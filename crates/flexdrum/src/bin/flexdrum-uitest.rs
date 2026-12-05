@@ -16,6 +16,11 @@
 //!   wait MS                let the app run for MS milliseconds
 //!   idle [SECONDS]         wait until nothing is scanning, rendering or saving (default 120 s)
 //!   shot PATH.png          screenshot of the window
+//!   record PATH.mp4 SECONDS [FPS]
+//!                          video of the window for SECONDS (default 30 fps) through ffmpeg;
+//!                          real-time pacing: a frame that comes late repeats the last one.
+//!                          Needs ffmpeg; build the harness with --release for smooth video
+//!                          (a debug build captures about 8 fps, release over 150)
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
 //!   open PATH              open a file as if picked in the Open dialog
@@ -70,6 +75,68 @@ impl Harness {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Captures the window into an H.264 video through ffmpeg, paced in real time.
+    fn record(&mut self, path: &str, secs: f32, fps: f32) -> Result<(), String> {
+        use std::io::Write;
+        let first = self
+            .cx
+            .capture_screenshot(self.window)
+            .map_err(|e| format!("screenshot: {e}"))?;
+        let (w, h) = first.dimensions();
+        let mut ff = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgba",
+            ])
+            .args([
+                "-s",
+                &format!("{w}x{h}"),
+                "-framerate",
+                &fps.to_string(),
+                "-i",
+                "-",
+            ])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", path])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("record: starting ffmpeg: {e}"))?;
+        let mut pipe = ff.stdin.take().ok_or("record: no ffmpeg stdin")?;
+        let start = Instant::now();
+        let total = (secs * fps).round() as u64;
+        let (mut written, mut captured) = (0u64, 0u64);
+        let mut last = first.into_raw();
+        while written < total {
+            // Write the latest frame for every slot that has come due.
+            let due = ((start.elapsed().as_secs_f32() * fps) as u64 + 1).min(total);
+            while written < due {
+                pipe.write_all(&last).map_err(|e| format!("record: {e}"))?;
+                written += 1;
+            }
+            self.pump(1);
+            last = self
+                .cx
+                .capture_screenshot(self.window)
+                .map_err(|e| format!("screenshot: {e}"))?
+                .into_raw();
+            captured += 1;
+        }
+        drop(pipe);
+        let status = ff.wait().map_err(|e| format!("record: {e}"))?;
+        if !status.success() {
+            return Err(format!("record: ffmpeg {status}"));
+        }
+        println!(
+            "record {path} {total} frames, {captured} captured ({:.1} fps)",
+            captured as f32 / start.elapsed().as_secs_f32()
+        );
+        Ok(())
     }
 
     fn point(x: f32, y: f32) -> Point<Pixels> {
@@ -315,6 +382,18 @@ impl Harness {
                     self.pump(50);
                 }
                 self.pump(100);
+            }
+            "record" => {
+                let mut args = rest.split_whitespace();
+                let (Some(path), Some(secs)) = (args.next(), args.next()) else {
+                    return Err("record: PATH SECONDS [FPS]".into());
+                };
+                let secs: f32 = secs.parse().map_err(|e| format!("record: {e}"))?;
+                let fps: f32 = args
+                    .next()
+                    .map_or(Ok(30.0), str::parse)
+                    .map_err(|e| format!("record: {e}"))?;
+                self.record(path, secs, fps)?;
             }
             "shot" => {
                 self.pump(30);
