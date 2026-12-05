@@ -1,6 +1,7 @@
 //! `flexctl`: scan with a Flextight from the command line, and convert 3F files.
 //!
-//! Every hardware command accepts `--sim` to run against the built-in simulated 848.
+//! Every hardware command accepts `--sim` to run against the built-in simulated 848, which scans
+//! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -228,11 +229,31 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
     Ok(req)
 }
 
+/// The image `FLEXDRUM_SIM_IMAGE` names (a 3F or TIFF) for the simulator to scan; a warning and
+/// None when unset or unreadable.
+fn sim_image() -> Option<flextight::sim::SimImage> {
+    let path = PathBuf::from(std::env::var_os("FLEXDRUM_SIM_IMAGE")?);
+    let doc = match workflow::open_scan_file(&path) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!(
+                "warning: FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
+                path.display()
+            );
+            return None;
+        }
+    };
+    let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
+    flextight::sim::SimImage::new(image.width, image.height, std::sync::Arc::new(image.data))
+}
+
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if dev.sim {
-        return Ok(Scanner::open(Box::new(flextight::sim::Sim848::new(
-            flextight::sim::test_chart,
-        )))?);
+        let mut sim = flextight::sim::Sim848::new(flextight::sim::test_chart);
+        if let Some(image) = sim_image() {
+            sim = sim.with_image(image);
+        }
+        return Ok(Scanner::open(Box::new(sim))?);
     }
     let devices = flextight_transport::enumerate()?;
     let candidates: Vec<_> = match &dev.device {

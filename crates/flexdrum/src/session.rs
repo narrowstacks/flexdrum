@@ -246,10 +246,37 @@ impl Session {
     }
 }
 
+/// The image `FLEXDRUM_SIM_IMAGE` names (a 3F or TIFF), loaded once per process; None when unset
+/// or unreadable (a warning is logged and the simulator keeps its test chart).
+fn sim_image() -> Option<flextight::sim::SimImage> {
+    static IMAGE: std::sync::OnceLock<Option<flextight::sim::SimImage>> =
+        std::sync::OnceLock::new();
+    IMAGE
+        .get_or_init(|| {
+            let path = std::path::PathBuf::from(std::env::var_os("FLEXDRUM_SIM_IMAGE")?);
+            let doc = match flexdrum_imaging::workflow::open_scan_file(&path) {
+                Ok(d) => d,
+                Err(e) => {
+                    log::warn!(
+                        "FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
+                        path.display()
+                    );
+                    return None;
+                }
+            };
+            let image = Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
+            flextight::sim::SimImage::new(image.width, image.height, Arc::new(image.data))
+        })
+        .clone()
+}
+
 fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
     match source {
         Source::Simulator => {
             let mut sim = flextight::sim::Sim848::new(flextight::sim::test_chart);
+            if let Some(image) = sim_image() {
+                sim = sim.with_image(image);
+            }
             sim.speed = speed.clone();
             // FLEXDRUM_SIM_HOLDER=7707 (hex code) or "none" picks the simulated holder.
             if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {

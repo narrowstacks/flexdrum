@@ -40,6 +40,87 @@ pub fn test_chart(x: f32, y: f32, c: usize) -> f32 {
     base * grid
 }
 
+/// A linear RGB image the simulator can "scan" in place of the synthetic film: interleaved
+/// samples on the scanner's 0..16383 scale, where 16383 is full transmission. A color negative
+/// scan stays a color negative; a positive stays a positive.
+#[derive(Clone, Debug)]
+pub struct SimImage {
+    pub width: usize,
+    pub height: usize,
+    /// RGB interleaved, row-major, `width * height * 3` samples.
+    pub data: Arc<Vec<u16>>,
+}
+
+impl SimImage {
+    /// None when the dimensions are zero or `data` is not `width * height * 3` samples.
+    pub fn new(width: usize, height: usize, data: Arc<Vec<u16>>) -> Option<SimImage> {
+        (width > 0 && height > 0 && data.len() == width * height * 3).then_some(SimImage {
+            width,
+            height,
+            data,
+        })
+    }
+
+    fn at(&self, x: usize, y: usize, c: usize) -> f32 {
+        f32::from(self.data[(y * self.width + x) * 3 + c])
+    }
+}
+
+/// A rectangle on the film, in cm from the film origin (frame left, aperture top).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FilmRect {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A [`SimImage`] fitted into a frame area: scaled to fit keeping its aspect, centered.
+#[derive(Clone, Debug)]
+struct PlacedImage {
+    image: SimImage,
+    /// Image origin on the film, cm.
+    x0: f32,
+    y0: f32,
+    cm_per_px: f32,
+}
+
+impl PlacedImage {
+    fn fit(image: SimImage, area: FilmRect) -> PlacedImage {
+        let cm_per_px = (area.width / image.width as f32).min(area.height / image.height as f32);
+        let (w, h) = (
+            image.width as f32 * cm_per_px,
+            image.height as f32 * cm_per_px,
+        );
+        PlacedImage {
+            x0: area.left + (area.width - w) / 2.0,
+            y0: area.top + (area.height - h) / 2.0,
+            cm_per_px,
+            image,
+        }
+    }
+
+    /// Transmission 0..1 of channel `c` at a film point (bilinear), None outside the image.
+    fn transmission(&self, x_cm: f32, y_cm: f32, c: usize) -> Option<f32> {
+        let (fx, fy) = (
+            (x_cm - self.x0) / self.cm_per_px,
+            (y_cm - self.y0) / self.cm_per_px,
+        );
+        let (w, h) = (self.image.width, self.image.height);
+        if fx < 0.0 || fy < 0.0 || fx >= w as f32 || fy >= h as f32 {
+            return None;
+        }
+        // Pixel centers sit at +0.5.
+        let (u, v) = ((fx - 0.5).max(0.0), (fy - 0.5).max(0.0));
+        let (xi, yi) = (u as usize, v as usize);
+        let (x1, y1) = ((xi + 1).min(w - 1), (yi + 1).min(h - 1));
+        let (tx, ty) = (u - xi as f32, v - yi as f32);
+        let top = self.image.at(xi, yi, c) * (1.0 - tx) + self.image.at(x1, yi, c) * tx;
+        let bottom = self.image.at(xi, y1, c) * (1.0 - tx) + self.image.at(x1, y1, c) * tx;
+        Some(((top * (1.0 - ty) + bottom * ty) / 16383.0).clamp(0.0, 1.0))
+    }
+}
+
 /// Timing model of the simulated scanner. Every number here is **inferred, calibrate on hardware**:
 /// the RE notes give the integration-time limits per take (`_kIntegrTime`), 20 lines per READ and
 /// the raw line sizes, but no wall-clock figures. The sim reads the window's integration time as
@@ -163,6 +244,8 @@ pub fn parse_speed(v: &str) -> Option<f32> {
 
 pub struct Sim848 {
     film: Film,
+    /// Real image on the film in place of the film model inside its area.
+    image: Option<PlacedImage>,
     window: Window,
     mode: Mode,
     line: u32,
@@ -184,6 +267,7 @@ impl Sim848 {
     pub fn new(film: Film) -> Sim848 {
         Sim848 {
             film,
+            image: None,
             window: Window::default(),
             mode: Mode::Idle,
             line: 0,
@@ -195,6 +279,28 @@ impl Sim848 {
             speed: SimSpeed::default(),
             busy_until: None,
         }
+    }
+
+    /// Puts `image` on the film, fitted and centered in the 60x60 frame; the film model shows
+    /// around it. Scans see it at the film position the scan plan addresses.
+    pub fn with_image(self, image: SimImage) -> Sim848 {
+        let f = crate::frames::FRAMES_848
+            .iter()
+            .find(|f| f.name == "60x60")
+            .expect("60x60 frame");
+        let area = FilmRect {
+            left: 0.0,
+            top: 0.0,
+            width: f.width_mode1,
+            height: f.height,
+        };
+        self.with_image_in(image, area)
+    }
+
+    /// Like [`Sim848::with_image`] with an explicit frame area.
+    pub fn with_image_in(mut self, image: SimImage, area: FilmRect) -> Sim848 {
+        self.image = Some(PlacedImage::fit(image, area));
+        self
     }
 
     /// Modeled duration of a command, at 1x.
@@ -327,7 +433,10 @@ impl Sim848 {
                                 (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
                             let x_cm = (w.x + px - special) as f32 * 2.54 / dpi;
                             let y_cm = film_line.max(0.0) * 2.54 / dpi;
-                            (self.film)(x_cm, y_cm, c)
+                            self.image
+                                .as_ref()
+                                .and_then(|i| i.transmission(x_cm, y_cm, c))
+                                .unwrap_or_else(|| (self.film)(x_cm, y_cm, c))
                         }
                         _ => 1.0,
                     };
@@ -558,6 +667,173 @@ mod tests {
     #[test]
     fn crop_top_moves_down_the_film() {
         scan_and_check(3.0);
+    }
+
+    /// 64x48: R rises left to right, G top to bottom, B is constant.
+    fn gradient_image() -> SimImage {
+        let (w, h) = (64usize, 48usize);
+        let mut d = Vec::with_capacity(w * h * 3);
+        for y in 0..h {
+            for x in 0..w {
+                d.push((x as f32 / (w - 1) as f32 * 16383.0) as u16);
+                d.push((y as f32 / (h - 1) as f32 * 16383.0) as u16);
+                d.push(8000);
+            }
+        }
+        SimImage::new(w, h, Arc::new(d)).unwrap()
+    }
+
+    fn scan_with_image(image: SimImage, crop: Option<[f32; 4]>) -> crate::scanner::Acquired {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let sim = Sim848::new(test_chart).with_image(image);
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        if let Some([l, t, w, h]) = crop {
+            (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (l, t, w, h);
+        }
+        scanner.acquire(&req, &mut ()).unwrap()
+    }
+
+    /// Where the 64x48 image sits in the 60x60 frame: (x0, y0, cm per image pixel).
+    fn image_placement() -> (f32, f32, f32) {
+        let f = FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let s = f.width_mode1 / 64.0;
+        (0.0, (f.height - 48.0 * s) / 2.0, s)
+    }
+
+    /// Expected output of the gradient image at a film point: out = 17406 * trans + 35.
+    fn gradient_want(x_cm: f32, y_cm: f32, c: usize) -> f32 {
+        let (x0, y0, s) = image_placement();
+        let t = match c {
+            0 => ((x_cm - x0) / s - 0.5).clamp(0.0, 63.0) / 63.0,
+            1 => ((y_cm - y0) / s - 0.5).clamp(0.0, 47.0) / 47.0,
+            _ => 8000.0 / 16383.0,
+        };
+        (17406.0 * t + 35.0).min(16383.0)
+    }
+
+    #[test]
+    fn scanning_an_image_reproduces_its_structure() {
+        let a = scan_with_image(gradient_image(), None);
+        let (w, h) = (a.width as usize, a.height());
+        let dpi = a.info.plan.dpi;
+        let (x0, y0, s) = image_placement();
+        let px = |x: usize, y: usize, c: usize| f32::from(a.data[(y * w + x) * 3 + c]);
+        let cm = |p: usize| p as f32 * 2.54 / dpi;
+        // Pixels well inside the image match the gradient.
+        for &(fx, fy) in &[(0.1f32, 0.1f32), (0.5, 0.5), (0.9, 0.2), (0.3, 0.8)] {
+            let (x, y) = (
+                ((x0 + 64.0 * s * fx) * dpi / 2.54) as usize,
+                ((y0 + 48.0 * s * fy) * dpi / 2.54) as usize,
+            );
+            for c in 0..3 {
+                let want = gradient_want(cm(x), cm(y), c);
+                assert!(
+                    (px(x, y, c) - want).abs() < 150.0,
+                    "({x},{y}) c{c}: got {}, want {want}",
+                    px(x, y, c)
+                );
+            }
+        }
+        // Monotonic: R along a row, G down a column, through the image.
+        let (ya, xa) = (
+            ((y0 + 24.0 * s) * dpi / 2.54) as usize,
+            ((x0 + 32.0 * s) * dpi / 2.54) as usize,
+        );
+        let (xs, xe) = (
+            (x0 * dpi / 2.54) as usize + 8,
+            ((x0 + 64.0 * s) * dpi / 2.54) as usize - 8,
+        );
+        for x in xs..xe {
+            assert!(
+                px(x + 1, ya, 0) >= px(x, ya, 0) - 40.0,
+                "R not rising at {x}"
+            );
+        }
+        assert!(px(xe, ya, 0) > px(xs, ya, 0) + 10000.0);
+        let (ys, ye) = (
+            (y0 * dpi / 2.54) as usize + 8,
+            ((y0 + 48.0 * s) * dpi / 2.54) as usize - 8,
+        );
+        for y in ys..ye {
+            assert!(
+                px(xa, y + 1, 1) >= px(xa, y, 1) - 40.0,
+                "G not rising at {y}"
+            );
+        }
+        assert!(px(xa, ye, 1) > px(xa, ys, 1) + 10000.0);
+        assert_eq!(h as u32, a.info.plan.lines);
+    }
+
+    #[test]
+    fn image_channels_stay_registered_across_the_line_gap() {
+        // Top half dark, bottom half bright in all channels: the edge must land on the same
+        // line in R, G and B once the driver has handled the trilinear gap.
+        let (w, h) = (64usize, 48usize);
+        let d: Vec<u16> = (0..w * h * 3)
+            .map(|i| if i / 3 / w < h / 2 { 2000 } else { 14000 })
+            .collect();
+        let a = scan_with_image(SimImage::new(w, h, Arc::new(d)).unwrap(), None);
+        let width = a.width as usize;
+        let x = width / 2;
+        let (_, y0, s) = image_placement();
+        let start = (y0 * a.info.plan.dpi / 2.54) as usize + 5;
+        let edge = |c: usize| {
+            (start..a.height())
+                .find(|&y| f32::from(a.data[(y * width + x) * 3 + c]) > 8000.0)
+                .unwrap()
+        };
+        let (r, g, b) = (edge(0), edge(1), edge(2));
+        assert!(
+            r.abs_diff(g) <= 1 && g.abs_diff(b) <= 1,
+            "edge lines {r} {g} {b}"
+        );
+        // And at the film position of the image's middle row.
+        let want = ((y0 + 24.0 * s) * a.info.plan.dpi / 2.54) as usize;
+        assert!(r.abs_diff(want) <= 3, "edge at {r}, want {want}");
+    }
+
+    #[test]
+    fn a_crop_window_samples_its_own_region() {
+        let a = scan_with_image(gradient_image(), Some([2.0, 1.5, 2.0, 2.0]));
+        let (w, h) = (a.width as usize, a.height());
+        let p = &a.info.plan;
+        assert_eq!(h as u32, p.lines);
+        for &(x, y) in &[(20usize, 20usize), (w / 2, h / 2), (w - 20, h - 20)] {
+            let xc = (p.x as usize + x) as f32 * 2.54 / p.dpi;
+            let yc = (p.y as usize + y) as f32 * 2.54 / p.dpi;
+            for c in 0..3 {
+                let want = gradient_want(xc, yc, c);
+                let got = f32::from(a.data[(y * w + x) * 3 + c]);
+                assert!(
+                    (got - want).abs() < 150.0,
+                    "({x},{y}) c{c}: {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn outside_the_image_the_film_model_shows() {
+        let a = scan_with_image(gradient_image(), None);
+        let w = a.width as usize;
+        let dpi = a.info.plan.dpi;
+        // 0.3 cm from the top is above the 4:3 image (it starts about 0.8 cm down).
+        let (x, y) = (1000usize, (0.3 * dpi / 2.54) as usize);
+        for c in 0..3 {
+            let want = (17406.0 * test_chart(x as f32 * 2.54 / dpi, y as f32 * 2.54 / dpi, c)
+                + 35.0)
+                .min(16383.0);
+            let got = f32::from(a.data[(y * w + x) * 3 + c]);
+            assert!((got - want).abs() < 120.0, "c{c}: {got} vs {want}");
+        }
+    }
+
+    #[test]
+    fn bad_image_dimensions_are_rejected() {
+        assert!(SimImage::new(0, 4, Arc::new(vec![])).is_none());
+        assert!(SimImage::new(2, 2, Arc::new(vec![0; 11])).is_none());
     }
 
     #[test]

@@ -8,6 +8,17 @@ use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 
 pub use crate::develop::{EngineKind, Film};
 
+/// Opens a 3F scan, or a TIFF that holds FlexColor data (a 3F that another program re-saved).
+pub fn open_scan_file(path: &std::path::Path) -> crate::Result<ScanDocument> {
+    ScanDocument::open(path).or_else(|_| {
+        ScanDocument::import_tiff(
+            path,
+            crate::document::PixelEncoding::FlexColorGamma2,
+            default_setting(Film::ColorNegative),
+        )
+    })
+}
+
 pub fn default_setting(film: Film) -> ImageSetting {
     let (name, mut c) = match film {
         Film::Positive => ("Positive", ImageCorrection::positive()),
