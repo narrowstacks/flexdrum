@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 use flextight_transport::{DataPhase, ScsiDevice, TransportError};
 use log::{debug, info, warn};
 
+use crate::calib_cache::{
+    BlackOffsetTimer, CalCache, CalData, CalKey, CalPolicy, Clock, SystemClock,
+};
 use crate::calibration::{self, Gains};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
@@ -140,7 +143,11 @@ pub struct Scanner {
     pub inquiry: Inquiry,
     pub model: Model,
     calibration: Option<Calibration>,
-    black_offset_checked: bool,
+    /// Dark/white reuse policy. Defaults to FlexColor's behavior (reuse).
+    pub cal_policy: CalPolicy,
+    cal_cache: CalCache,
+    black_offset: BlackOffsetTimer,
+    clock: Box<dyn Clock>,
     scanner_name: String,
     serial: String,
 }
@@ -173,13 +180,21 @@ impl Scanner {
             inquiry,
             model,
             calibration: None,
-            black_offset_checked: false,
+            cal_policy: CalPolicy::default(),
+            cal_cache: CalCache::default(),
+            black_offset: BlackOffsetTimer::default(),
+            clock: Box::new(SystemClock::new()),
             scanner_name,
             serial: String::new(),
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
         s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
         Ok(s)
+    }
+
+    /// Replaces the time source for the black-offset timer and calibration idle limit (tests).
+    pub fn set_clock(&mut self, clock: Box<dyn Clock>) {
+        self.clock = clock;
     }
 
     /// Scanner name and serial, read once when the connection was opened. The serial is empty
@@ -506,16 +521,19 @@ impl Scanner {
         info!("scan plan {plan:?}");
         self.wait_ready(obs, Duration::from_secs(30))?;
 
-        // Black offset: let the firmware calibrate the ADC once per session (`UpdateBlackOffset`).
-        if !self.black_offset_checked {
-            let mb = self.mainboard()?;
-            if mb.offsets_uncalibrated() || !self.black_offset_checked {
-                self.scan_mode(0, 1, obs)?;
-            }
-            self.black_offset_checked = true;
+        // Black offset (`UpdateBlackOffset`): the firmware recalibrates the ADC when the offsets
+        // are unset, on the first scan and on FlexColor's back-off timer. That invalidates the
+        // cached dark and white (`+0x6c8`).
+        let now = self.clock.now();
+        let mb = self.mainboard()?;
+        if mb.offsets_uncalibrated() || self.black_offset.due(now) {
+            self.scan_mode(0, 1, obs)?;
+            self.black_offset.refreshed(now);
+            self.cal_cache.invalidate();
         }
 
-        // Calibration over the full CCD width at this take (`StartScanCalibrate`).
+        // Calibration over the full CCD width at this take (`StartScanCalibrate`), skipped when
+        // the cache matches (`ReuseBlackAndWhite`).
         obs.progress(0.0, "Calibrating");
         let full = f848::CCD_PIXELS / u32::from(take);
         let cal_samples = ((full + special) * 3) as usize;
@@ -532,11 +550,91 @@ impl Scanner {
             optic_pos: plan.optic_pos,
             drum_pos: plan.drum_pos,
         };
+        let key = CalKey {
+            take,
+            resolution: win.resolution,
+            transmissive: win.transmissive,
+            adaptive: 0,
+        };
+        let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
+        let cal = match cached {
+            Some(c) => {
+                info!("reusing dark/white calibration");
+                win.integration = c.integration;
+                self.set_shutter(c.shutter, c.integration, take)?;
+                c
+            }
+            None => {
+                let c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                self.cal_cache.store(c.clone(), now);
+                c
+            }
+        };
+        let (integration, shutter) = (cal.integration, cal.shutter);
+        let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
+
+        // The real window.
+        win.x = plan.x;
+        win.width = plan.width;
+        self.set_window(&win)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        self.exec(&cdb::scan(1, 0), None, TIMEOUT)?;
+        self.wait_ready(obs, Duration::from_secs(60))?;
+
+        let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);
+        let samples = ((plan.width + special) * 3) as usize;
+        let total = plan.lines;
+        let mut emitted = 0u32;
+        let raw_lines = plan.lines + 2 * gap + 1;
+        let result = self.read_raw(
+            raw_lines,
+            samples,
+            f848::MAX_LINES_PER_READ,
+            0,
+            obs,
+            |_, raw| {
+                if let Some(line) = asm.push(&raw) {
+                    if emitted < total {
+                        on_line(&line)?;
+                        emitted += 1;
+                    }
+                }
+                Ok(())
+            },
+        );
+        // Always stop the scan, even after an error or cancel.
+        let stop = self
+            .exec(&cdb::stop(), None, TIMEOUT)
+            .and_then(|_| self.wait_ready(&(), Duration::from_secs(60)));
+        result?;
+        stop?;
+        obs.progress(1.0, "Done");
+        Ok(ScanInfo {
+            plan,
+            integration_time: integration,
+            shutter,
+            frame: req.frame,
+            white_target: req.white_target,
+            scanner: self.scanner_name.clone(),
+            serial: self.serial.clone(),
+        })
+    }
+
+    /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).
+    fn calibrate(
+        &mut self,
+        win: &mut Window,
+        key: CalKey,
+        cal_samples: usize,
+        special: u32,
+        obs: &mut dyn Observer,
+    ) -> Result<CalData> {
+        let take = key.take;
         self.set_shutter(0, 0, take)?;
-        self.set_window(&win)?;
-        let (integration, shutter) = self.adjust_exposure(&mut win, cal_samples, obs)?;
+        self.set_window(win)?;
+        let (integration, shutter) = self.adjust_exposure(win, cal_samples, obs)?;
         win.integration = integration;
-        self.set_window(&win)?;
+        self.set_window(win)?;
 
         self.scan_mode(1, 2, obs)?;
         let mut white = Vec::new();
@@ -589,52 +687,12 @@ impl Scanner {
                 ));
             }
         }
-        let gains = Gains::new(dark, &white, req.white_target, f848::PEDESTAL);
-
-        // The real window.
-        win.x = plan.x;
-        win.width = plan.width;
-        self.set_window(&win)?;
-        self.wait_ready(obs, Duration::from_secs(30))?;
-        self.exec(&cdb::scan(1, 0), None, TIMEOUT)?;
-        self.wait_ready(obs, Duration::from_secs(60))?;
-
-        let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);
-        let samples = ((plan.width + special) * 3) as usize;
-        let total = plan.lines;
-        let mut emitted = 0u32;
-        let raw_lines = plan.lines + 2 * gap + 1;
-        let result = self.read_raw(
-            raw_lines,
-            samples,
-            f848::MAX_LINES_PER_READ,
-            0,
-            obs,
-            |_, raw| {
-                if let Some(line) = asm.push(&raw) {
-                    if emitted < total {
-                        on_line(&line)?;
-                        emitted += 1;
-                    }
-                }
-                Ok(())
-            },
-        );
-        // Always stop the scan, even after an error or cancel.
-        let stop = self
-            .exec(&cdb::stop(), None, TIMEOUT)
-            .and_then(|_| self.wait_ready(&(), Duration::from_secs(60)));
-        result?;
-        stop?;
-        obs.progress(1.0, "Done");
-        Ok(ScanInfo {
-            plan,
-            integration_time: integration,
+        Ok(CalData {
+            key,
+            dark,
+            white,
+            integration,
             shutter,
-            frame: req.frame,
-            white_target: req.white_target,
-            scanner: self.scanner_name.clone(),
-            serial: self.serial.clone(),
         })
     }
 

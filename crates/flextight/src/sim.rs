@@ -332,4 +332,144 @@ mod tests {
         assert_eq!(b.info.serial, a.info.serial);
         assert_eq!(b.data.len(), b.width as usize * b.height() * 3);
     }
+
+    /// Forwards to a `Sim848` and records the `ScanMode` commands (mode, sub) for opcode checks.
+    struct Probe {
+        sim: Sim848,
+        modes: std::sync::Arc<std::sync::Mutex<Vec<(u8, u8)>>>,
+    }
+
+    impl ScsiDevice for Probe {
+        fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, t: Duration) -> Result<usize> {
+            if cdb[0] == 0xF0 {
+                let sub = cdb[2] * 2 + cdb[4];
+                self.modes.lock().unwrap().push((cdb[3], sub));
+            }
+            self.sim.execute(cdb, data, t)
+        }
+    }
+
+    struct TestClock(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+    impl crate::calib_cache::Clock for TestClock {
+        fn now(&self) -> Duration {
+            Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+
+    /// A scanner on the simulator with a controllable clock (seconds) and a mode log.
+    struct Rig {
+        scanner: Scanner,
+        modes: std::sync::Arc<std::sync::Mutex<Vec<(u8, u8)>>>,
+        secs: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    }
+
+    impl Rig {
+        fn new() -> Rig {
+            let modes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let secs = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            let probe = Probe {
+                sim: Sim848::new(test_chart),
+                modes: modes.clone(),
+            };
+            let mut scanner = Scanner::open(Box::new(probe)).unwrap();
+            scanner.set_clock(Box::new(TestClock(secs.clone())));
+            Rig {
+                scanner,
+                modes,
+                secs,
+            }
+        }
+
+        fn advance(&self, s: u64) {
+            self.secs.fetch_add(s, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        fn scan(&mut self, dpi: f32) -> Vec<u16> {
+            let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+            let mut req = ScanRequest::whole_frame(frame);
+            req.dpi = Some(dpi);
+            req.crop_height = 1.0;
+            self.scanner.acquire(&req, &mut ()).unwrap().data
+        }
+
+        /// (black-offset refreshes, white reads, dark reads) so far.
+        fn counts(&self) -> (usize, usize, usize) {
+            let m = self.modes.lock().unwrap();
+            let n = |want: (u8, u8)| m.iter().filter(|&&x| x == want).count();
+            (n((0, 1)), n((1, 2)), n((0, 2)))
+        }
+    }
+
+    #[test]
+    fn identical_scans_calibrate_once_and_match_per_scan_calibration() {
+        let mut reuse = Rig::new();
+        let first = reuse.scan(800.0);
+        for _ in 0..4 {
+            reuse.advance(5);
+            assert_eq!(reuse.scan(800.0), first);
+        }
+        assert_eq!(reuse.counts(), (1, 1, 1));
+
+        let mut every = Rig::new();
+        every.scanner.cal_policy.calibrate_every_scan = true;
+        for _ in 0..3 {
+            every.advance(5);
+            assert_eq!(
+                every.scan(800.0),
+                first,
+                "reuse must match calibrating each scan"
+            );
+        }
+        // Black offset still follows its own timer; dark and white run every scan.
+        assert_eq!(every.counts(), (1, 3, 3));
+    }
+
+    #[test]
+    fn a_different_dpi_recalibrates() {
+        let mut rig = Rig::new();
+        rig.scan(800.0);
+        rig.scan(1600.0);
+        assert_eq!(rig.counts(), (1, 2, 2));
+        rig.scan(1600.0);
+        assert_eq!(rig.counts(), (1, 2, 2));
+    }
+
+    #[test]
+    fn idle_gap_recalibrates_dark_and_white_only() {
+        let mut rig = Rig::new();
+        rig.scanner.cal_policy.idle_limit = Duration::from_secs(30);
+        rig.scan(800.0);
+        rig.advance(20);
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (1, 1, 1));
+        rig.advance(35); // past the idle limit, before the 1 minute black-offset timer
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (1, 2, 2));
+    }
+
+    #[test]
+    fn black_offset_refresh_follows_the_backoff_and_drops_the_cache() {
+        let mut rig = Rig::new();
+        rig.scan(800.0); // t=0, first refresh, next in 1 minute
+        rig.advance(59);
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (1, 1, 1));
+        rig.advance(1); // t=60
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (2, 2, 2), "refresh invalidates the cache");
+        rig.advance(119); // next interval is 2 minutes
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (2, 2, 2));
+        rig.advance(1);
+        rig.scan(800.0);
+        assert_eq!(rig.counts(), (3, 3, 3));
+        // The following intervals are 4, 8 and 15 minutes, then 15 again.
+        for (minutes, refreshes) in [(4u64, 4), (8, 5), (15, 6), (15, 7)] {
+            rig.advance(minutes * 60);
+            rig.scan(800.0);
+            assert_eq!(rig.counts().0, refreshes);
+            // Scans minutes apart stay within the 10 minute idle limit for the short intervals.
+        }
+    }
 }

@@ -3,6 +3,7 @@
 //! Status: written against the decompiled original and a simulator. Not yet verified on a
 //! real scanner. Nothing here writes to scanner flash.
 
+pub mod calib_cache;
 pub mod calibration;
 pub mod cdb;
 pub mod firmware;
