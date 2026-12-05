@@ -931,11 +931,12 @@ impl Workspace {
         }
         d.rendering = true;
         let view = d.view.clone();
+        let dark = d.doc.dark_std_dev();
         let doc_id = d.id;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, 2.0) })
+                .spawn(async move { render::render_view(&view, &setting, dark) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -962,10 +963,11 @@ impl Workspace {
         }
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view.clone(), d.original.clone(), d.id);
+        let dark = d.doc.dark_std_dev();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, 2.0) })
+                .spawn(async move { render::render_view(&view, &setting, dark) })
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
