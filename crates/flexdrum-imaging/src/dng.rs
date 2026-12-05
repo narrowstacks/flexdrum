@@ -68,7 +68,9 @@ const CLIP: u16 = 16383;
 const POSITIVE_WHITE: f32 = 32767.5;
 
 /// What the DNG holds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum DngContent {
     /// The linear scan as calibrated: a positive for slides, a raw negative for negatives.
     #[default]

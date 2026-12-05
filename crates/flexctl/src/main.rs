@@ -117,6 +117,8 @@ enum FormatArg {
     Png,
     Webp,
     Avif,
+    /// Same as --dng (uses --dng-content).
+    Dng,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -171,7 +173,7 @@ struct Output {
     /// TIFF bit depth.
     #[arg(long, default_value_t = 16)]
     bits: u16,
-    /// Also export the corrected image as JPEG, PNG, WebP, AVIF or TIFF, chosen by
+    /// Also export the corrected image as JPEG, PNG, WebP, AVIF, TIFF (or DNG), chosen by
     /// --export-format or the file's extension. Uses --rounding, --output-space, --gray-output and
     /// --input-profile.
     #[arg(long)]
@@ -542,12 +544,13 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
         Some(FormatArg::Png) => Format::Png,
         Some(FormatArg::Webp) => Format::WebP,
         Some(FormatArg::Avif) => Format::Avif,
+        Some(FormatArg::Dng) => Format::Dng,
         None => path
             .extension()
             .and_then(|e| Format::from_extension(&e.to_string_lossy()))
             .ok_or_else(|| {
                 format!(
-                    "{}: unknown export format; use .jpg, .png, .webp, .avif, .tif or --export-format",
+                    "{}: unknown export format; use .jpg, .png, .webp, .avif, .tif, .dng or --export-format",
                     path.display()
                 )
             })?,
@@ -562,6 +565,10 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
             SharpenArg::Low => OutputSharpening::Low,
             SharpenArg::Standard => OutputSharpening::Standard,
             SharpenArg::High => OutputSharpening::High,
+        },
+        dng_content: match out.dng_content {
+            DngContentArg::Scan => DngContent::Scan,
+            DngContentArg::Positive => DngContent::LinearPositive,
         },
     })
 }

@@ -516,13 +516,15 @@ impl Workspace {
         );
         let e = &self.settings.export;
         out += &format!(
-            "export: format={:?} bits={} quality={} long_edge={} sharpening={:?} rounding={:?}\n",
+            "export: format={:?} bits={} quality={} long_edge={} sharpening={:?} rounding={:?} \
+             dng={:?}\n",
             e.format,
             e.bits(),
             e.quality(),
             e.long_edge.map_or("full".into(), |v| v.to_string()),
             e.sharpening,
             self.settings.export_rounding,
+            e.dng_content,
         );
         out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",

@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use flexdrum_imaging::dng::DngContent;
 use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ProfileOrigin};
@@ -333,6 +334,7 @@ fn format_id(f: Format) -> &'static str {
         Format::Png => "png",
         Format::WebP => "webp",
         Format::Avif => "avif",
+        Format::Dng => "dng",
     }
 }
 
@@ -348,6 +350,10 @@ fn format_note(f: Format) -> &'static str {
         Format::Avif => {
             "For the web; always sRGB (whatever the color space below), gray images as RGB. \
              Slow to encode."
+        }
+        Format::Dng => {
+            "Linear DNG for raw editors: the scan's own data with color matrices from the scanner \
+             profile. Not resized, sharpened or converted."
         }
     }
 }
@@ -1085,7 +1091,28 @@ impl Workspace {
                 })),
             );
         }
-        let eight_bit = spec.bits() == 8;
+        let mut dng_content = segmented(cx);
+        for (c, id, label) in [
+            (DngContent::Scan, "scan", "Scan"),
+            (DngContent::LinearPositive, "positive", "Linear positive"),
+        ] {
+            dng_content = dng_content.child(
+                segment(
+                    SharedString::from(format!("pref-dng-{id}")),
+                    label,
+                    None,
+                    spec.dng_content == c,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.dng_content = c;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let rendered = spec.format.is_rendered();
+        let eight_bit = rendered && spec.bits() == 8;
 
         let profile = self.input_profile.clone();
         let user_copy = profile.origin() == &ProfileOrigin::File(user_profile_path());
@@ -1237,6 +1264,19 @@ impl Workspace {
                 Some(Self::note(format_note(spec.format), cx)),
                 cx,
             ))
+            .when(spec.format == Format::Dng, |d| {
+                d.child(Self::pref_row(
+                    "Negatives",
+                    dng_content,
+                    Some(Self::note(
+                        "Scan: the raw negative, to invert in the raw editor. Linear positive: \
+                         the Print or Flat engine's inversion before its tone curve. Slides are \
+                         always the scan.",
+                        cx,
+                    )),
+                    cx,
+                ))
+            })
             .when(spec.format.bit_depths().len() > 1, |d| {
                 d.child(Self::pref_row("Bit depth", bits, None, cx))
             })
@@ -1259,25 +1299,27 @@ impl Workspace {
                     cx,
                 ))
             })
-            .child(Self::pref_row(
-                "Long edge",
-                size,
-                Some(Self::note(
-                    "Resized in linear light; smaller images are never enlarged.",
+            .when(rendered, |d| {
+                d.child(Self::pref_row(
+                    "Long edge",
+                    size,
+                    Some(Self::note(
+                        "Resized in linear light; smaller images are never enlarged.",
+                        cx,
+                    )),
                     cx,
-                )),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "Output sharpening",
-                out_sharpen,
-                Some(Self::note(
-                    "For the export's own size, after resizing; separate from the image's \
-                     sharpening.",
+                ))
+                .child(Self::pref_row(
+                    "Output sharpening",
+                    out_sharpen,
+                    Some(Self::note(
+                        "For the export's own size, after resizing; separate from the image's \
+                         sharpening.",
+                        cx,
+                    )),
                     cx,
-                )),
-                cx,
-            ))
+                ))
+            })
             .when(spec.format == Format::Tiff, |d| {
                 d.child(Self::pref_row(
                     "TIFF compression",
@@ -1532,6 +1574,14 @@ impl Workspace {
                     .text_color(p.muted)
                     .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
             )
+            // jpeg-encoder's IJG license asks for this notice.
+            .child(
+                div()
+                    .text_xs()
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("JPEG export is based in part on the work of the Independent JPEG Group."),
+            )
     }
 }
 
@@ -1565,6 +1615,25 @@ mod tests {
         assert!(back.max_flexcolor_compat);
         let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
         assert!(!old.max_flexcolor_compat);
+    }
+
+    #[test]
+    fn export_choices_default_to_16_bit_tiff_and_persist() {
+        use flexdrum_imaging::document::Rounding8;
+        use flexdrum_imaging::export::{Format, OutputSharpening};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.export.format, Format::Tiff);
+        assert_eq!(old.export.bits(), 16);
+        assert_eq!(old.export_rounding, Rounding8::Round);
+        let mut s = AppSettings::default();
+        s.export.format = Format::WebP;
+        s.export.quality = 75;
+        s.export.long_edge = Some(2048);
+        s.export.sharpening = OutputSharpening::High;
+        s.export_rounding = Rounding8::Dither;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.export, s.export);
+        assert_eq!(back.export_rounding, Rounding8::Dither);
     }
 
     #[test]

@@ -13,8 +13,8 @@
 //! on sRGB's tone curve. AVIF is written by ravif, which can only tag sRGB (CICP 1/13/6, no ICC
 //! box), so AVIF exports are always converted to sRGB.
 //!
-//! DNG is not a variant here yet: it is written from the linear scan by its own module, and
-//! joins [`Format`] as one more variant whose [`ScanDocument::export`] arm calls that writer.
+//! DNG is the exception: [`Format::Dng`] hands the linear scan (or a negative's linear positive)
+//! to the `dng` module, with no output conversion, resize or sharpening; a raw editor does those.
 
 use std::borrow::Cow;
 use std::io::{BufWriter, Write};
@@ -23,6 +23,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::develop;
+use crate::dng::{DngContent, DngOptions};
 use crate::document::{
     ExportOptions, PlainTiff, Rounding8, SOFTWARE, ScanDocument, flexcolor16, write_plain_with,
 };
@@ -45,15 +46,18 @@ pub enum Format {
     WebP,
     /// AVIF (AV1, 10 bits inside, from 8-bit samples), always sRGB.
     Avif,
+    /// Linear DNG for raw editors (the `dng` module): never resized, sharpened or converted.
+    Dng,
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [
+    pub const ALL: [Format; 6] = [
         Format::Tiff,
         Format::Jpeg,
         Format::Png,
         Format::WebP,
         Format::Avif,
+        Format::Dng,
     ];
 
     pub fn label(self) -> &'static str {
@@ -63,6 +67,7 @@ impl Format {
             Format::Png => "PNG",
             Format::WebP => "WebP",
             Format::Avif => "AVIF",
+            Format::Dng => "DNG",
         }
     }
 
@@ -74,6 +79,7 @@ impl Format {
             Format::Png => "png",
             Format::WebP => "webp",
             Format::Avif => "avif",
+            Format::Dng => "dng",
         }
     }
 
@@ -85,6 +91,7 @@ impl Format {
             "png" => Format::Png,
             "webp" => Format::WebP,
             "avif" => Format::Avif,
+            "dng" => Format::Dng,
             _ => return None,
         })
     }
@@ -94,12 +101,19 @@ impl Format {
         match self {
             Format::Tiff | Format::Png => &[8, 16],
             Format::Jpeg | Format::WebP | Format::Avif => &[8],
+            Format::Dng => &[16],
         }
     }
 
     /// Whether the format is lossy, with a quality setting.
     pub fn has_quality(self) -> bool {
         matches!(self, Format::Jpeg | Format::WebP | Format::Avif)
+    }
+
+    /// Whether the export is the developed image, which resize and output sharpening apply to
+    /// (not the raw data of a DNG).
+    pub fn is_rendered(self) -> bool {
+        self != Format::Dng
     }
 
     /// Whether gray documents can be written as one gray channel.
@@ -115,7 +129,7 @@ impl Format {
     /// The largest width or height the format can store.
     pub fn max_side(self) -> usize {
         match self {
-            Format::Tiff | Format::Png => u32::MAX as usize,
+            Format::Tiff | Format::Png | Format::Dng => u32::MAX as usize,
             Format::Jpeg | Format::Avif => 65535,
             Format::WebP => 16383,
         }
@@ -175,6 +189,8 @@ pub struct ExportSpec {
     /// Never enlarges.
     pub long_edge: Option<u32>,
     pub sharpening: OutputSharpening,
+    /// What a DNG holds (negatives: the raw scan or the linear positive).
+    pub dng_content: DngContent,
 }
 
 impl Default for ExportSpec {
@@ -185,6 +201,7 @@ impl Default for ExportSpec {
             quality: 90,
             long_edge: None,
             sharpening: OutputSharpening::Off,
+            dng_content: DngContent::Scan,
         }
     }
 }
@@ -241,6 +258,16 @@ impl ScanDocument {
         let setting = self.current();
         let (width, height) = develop::oriented_size(self.image.width, self.image.height, &setting);
         let format = spec.format;
+        if format == Format::Dng {
+            let dng = DngOptions {
+                content: spec.dng_content,
+                input: opts.color.as_ref().and_then(|c| c.input.clone()),
+            };
+            for note in self.export_dng(path, &dng)?.notes {
+                log::info!("{}: {note}", path.display());
+            }
+            return Ok(());
+        }
         if format == Format::Tiff && !spec.processes(width, height) {
             return self.export_tiff_with(path, spec.bits(), opts);
         }
@@ -317,6 +344,7 @@ impl ScanDocument {
                 std::fs::write(path, avif(&img, spec.quality(), rounding)?)?;
                 Ok(())
             }
+            Format::Dng => unreachable!("written above"),
         }
     }
 
@@ -1045,6 +1073,31 @@ mod tests {
         assert_eq!(
             std::fs::read(d.join("a.tif")).unwrap(),
             std::fs::read(d.join("b.tif")).unwrap()
+        );
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn dng_is_the_dng_writer_and_ignores_resize() {
+        let doc = scan(40, 30, Some(Film::ColorNegative));
+        let d = dir("dng");
+        let o = opts(OutputSpace::AdobeRgb);
+        let spec = ExportSpec {
+            format: Format::Dng,
+            long_edge: Some(10),
+            sharpening: OutputSharpening::High,
+            dng_content: DngContent::LinearPositive,
+            ..ExportSpec::default()
+        };
+        doc.export(&d.join("a.dng"), &spec, &o).unwrap();
+        let direct = DngOptions {
+            content: DngContent::LinearPositive,
+            input: o.color.as_ref().unwrap().input.clone(),
+        };
+        doc.export_dng(&d.join("b.dng"), &direct).unwrap();
+        assert_eq!(
+            std::fs::read(d.join("a.dng")).unwrap(),
+            std::fs::read(d.join("b.dng")).unwrap()
         );
         std::fs::remove_dir_all(d).ok();
     }

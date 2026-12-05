@@ -60,11 +60,11 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Strict FlexColor 3F compatibility](flexcolor-3f-compatibility.md) | Strict files match FlexColor (tags, preview size); 0xB4C5 read/write (byte-exact on the real file, opt-in), 0xB4C0 read, §12 contract test; open: UI toggle, more real files, old-Mac check | done-partly | M | golden tests |
-| [DNG output](dng-output.md) | Linear DNG (LinearRaw, matrices from the scanner profile) of the scan or a negative's linear positive, in the library and `flexctl --dng`; follow-ups: app export option, `dng_validate`, compression | done-partly | M | ICC, headroom |
+| [DNG output](dng-output.md) | Linear DNG (LinearRaw, matrices from the scanner profile) of the scan or a negative's linear positive, in the app's export formats and `flexctl --dng`; follow-ups: `dng_validate`, compression | done-partly | M | ICC, headroom |
 | [BigTIFF and large scans](bigtiff-and-large-scans.md) | 64-bit offsets above 4 GiB, banded streaming export, memory budget | done | M | none |
 | [Preview cache](preview-cache.md) | Disk-backed previews and render cache, restore session without rescanning | done-partly | M | none |
 | [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done-partly | M | batch queue, auto detection |
-| [Non-TIFF export](non-tiff-export.md) | JPEG, JPEG XL, PNG 8/16, AVIF/HEIF, WebP; resize, output sharpening, export presets, batch | planned | M | ICC, name presets, roll metadata |
+| [Non-TIFF export](non-tiff-export.md) | Export format choice: TIFF, JPEG, PNG 8/16, WebP, AVIF (sRGB), DNG, with embedded profiles, long-edge resize and output sharpening; follow-ups: JPEG XL, HEIF, presets, batch, metadata | done-partly | M | ICC, name presets, roll metadata |
 | [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | done-partly | S | bring-up |
 
 ## UI and workflow

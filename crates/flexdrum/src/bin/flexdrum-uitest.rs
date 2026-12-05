@@ -428,6 +428,9 @@ impl Harness {
             }
             "export" => {
                 let path = output_path(rest.trim());
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("export: {e}"))?;
+                }
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, cx| w.export_to(path, cx)));
                 self.pump(50);
