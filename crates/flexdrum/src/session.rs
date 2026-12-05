@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use flexdrum_imaging::image::Image;
-use flextight::frames::{FRAMES_848, Frame};
+use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
 use flextight_transport::DeviceInfo;
@@ -53,7 +53,6 @@ pub enum Event {
         frame: Option<Frame>,
     },
     Preview {
-        frame: Frame,
         image: Image,
         info: ScanInfo,
     },
@@ -64,11 +63,8 @@ pub enum Event {
     Scanned {
         job: u64,
         name: String,
-        frame: Frame,
         image: Image,
         info: ScanInfo,
-        serial: String,
-        scanner: String,
     },
     JobFailed {
         job: u64,
@@ -170,18 +166,17 @@ fn worker(
     let send = |e: Event| {
         let _ = events.send_blocking(e);
     };
-    let mut scanner: Option<(Scanner, String, String)> = None;
+    let mut scanner: Option<Scanner> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Command::Connect(source) => match open(&source) {
-                Ok(mut s) => {
-                    let name = format!("{} {}", s.inquiry.vendor(), s.inquiry.product());
-                    let serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
+                Ok(s) => {
+                    let (name, serial) = s.identity();
                     send(Event::Connected {
-                        name: name.clone(),
-                        serial: serial.clone(),
+                        name: name.to_owned(),
+                        serial: serial.to_owned(),
                     });
-                    scanner = Some((s, name, serial));
+                    scanner = Some(s);
                 }
                 Err(e) => send(Event::Error(format!("Could not connect: {e}"))),
             },
@@ -190,7 +185,7 @@ fn worker(
                 send(Event::Disconnected);
             }
             Command::Preview { frame, detect } => {
-                let Some((s, ..)) = scanner.as_mut() else {
+                let Some(s) = scanner.as_mut() else {
                     send(Event::Error("No scanner connected".into()));
                     continue;
                 };
@@ -213,12 +208,7 @@ fn worker(
                             continue;
                         }
                     };
-                    let found = match detection {
-                        Detection::Code(code) => holders::holder_frame(code)
-                            .and_then(|id| FRAMES_848.iter().find(|f| f.id == id).copied())
-                            .or_else(|| custom.iter().find(|(c, _)| *c == code).map(|(_, f)| *f)),
-                        _ => None,
-                    };
+                    let found = holders::resolve(&detection, &custom);
                     send(Event::HolderDetected {
                         detection,
                         frame: found,
@@ -239,21 +229,17 @@ fn worker(
                     base: 0.0,
                     span: 1.0,
                 };
-                let mut rows = Vec::new();
-                match s.scan(&req, &mut obs, |l| {
-                    rows.push(l.to_vec());
-                    Ok(())
-                }) {
-                    Ok(info) => {
-                        let image = Image::from_rows(info.plan.width as usize, &rows);
-                        send(Event::Preview { frame, image, info });
+                match s.acquire(&req, &mut obs) {
+                    Ok(a) => {
+                        let image = Image::from_interleaved(a.width as usize, a.data);
+                        send(Event::Preview { image, info: a.info });
                     }
                     Err(e) => send(Event::Error(format!("Preview failed: {e}"))),
                 }
                 send(Event::Idle);
             }
             Command::Scan(jobs) => {
-                let Some((s, name, serial)) = scanner.as_mut() else {
+                let Some(s) = scanner.as_mut() else {
                     send(Event::Error("No scanner connected".into()));
                     continue;
                 };
@@ -280,22 +266,14 @@ fn worker(
                         base: i as f32 / n,
                         span: 1.0 / n,
                     };
-                    let mut rows = Vec::new();
-                    let frame = job.request.frame;
-                    match s.scan(&job.request, &mut obs, |l| {
-                        rows.push(l.to_vec());
-                        Ok(())
-                    }) {
-                        Ok(info) => {
-                            let image = Image::from_rows(info.plan.width as usize, &rows);
+                    match s.acquire(&job.request, &mut obs) {
+                        Ok(a) => {
+                            let image = Image::from_interleaved(a.width as usize, a.data);
                             send(Event::Scanned {
                                 job: job.id,
                                 name: job.name,
-                                frame,
                                 image,
-                                info,
-                                serial: serial.clone(),
-                                scanner: name.clone(),
+                                info: a.info,
                             });
                         }
                         Err(e) => send(Event::JobFailed {
@@ -307,5 +285,57 @@ fn worker(
                 send(Event::Idle);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flextight::frames::FRAMES_848;
+
+    fn job(id: u64) -> ScanJob {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut request = ScanRequest::whole_frame(frame);
+        request.dpi = Some(800.0);
+        request.crop_height = 1.0;
+        request.white_target = 16000.0;
+        ScanJob {
+            id,
+            name: format!("job {id}"),
+            request,
+        }
+    }
+
+    #[test]
+    fn skipped_job_reports_removed_and_progress_never_decreases() {
+        let (session, events) = Session::start();
+        session.send(Command::Connect(Source::Simulator));
+        session.skip(2);
+        session.send(Command::Scan(vec![job(1), job(2), job(3)]));
+        let mut last = 0.0f32;
+        let mut scanned = Vec::new();
+        let mut removed = Vec::new();
+        loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Progress { fraction, .. } => {
+                    assert!(fraction >= last, "progress went {last} -> {fraction}");
+                    last = fraction;
+                }
+                Event::Scanned { job, info, .. } => {
+                    assert_eq!(info.white_target, 16000.0);
+                    assert_eq!(info.serial, "SIM0000848");
+                    scanned.push(job);
+                }
+                Event::JobFailed { job, error } => {
+                    assert_eq!(error, "removed");
+                    removed.push(job);
+                }
+                Event::Error(e) => panic!("{e}"),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        assert_eq!(scanned, [1, 3]);
+        assert_eq!(removed, [2]);
     }
 }

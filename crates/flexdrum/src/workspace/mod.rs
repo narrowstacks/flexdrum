@@ -357,6 +357,21 @@ fn film_of(s: &ImageSetting) -> Film {
     }
 }
 
+/// Everything a scan's metadata needs, straight from the acquisition (preview or batch alike).
+fn scan_details(info: &flextight::scanner::ScanInfo) -> ScanDetails {
+    ScanDetails::new(
+        f64::from(info.plan.dpi),
+        info.frame.name,
+        info.frame.id as i16,
+        i64::from(info.plan.take),
+        f64::from(info.plan.field_width_cm),
+        i64::from(info.integration_time),
+        f64::from(info.white_target),
+        &info.scanner,
+        &info.serial,
+    )
+}
+
 impl Workspace {
     /// True when no scan, render or save is in flight (used by the UI test harness).
     pub fn is_idle(&self) -> bool {
@@ -672,15 +687,9 @@ impl Workspace {
                 };
                 self.detected = Some(what);
             }
-            Event::Preview { frame, image, info } => {
-                let details = ScanDetails {
-                    dpi: f64::from(info.plan.dpi),
-                    frame_name: frame.name.into(),
-                    frame_id: frame.id as i16,
-                    take: i64::from(info.plan.take),
-                    field_width_cm: f64::from(info.plan.field_width_cm),
-                    ..Default::default()
-                };
+            Event::Preview { image, info } => {
+                let frame = info.frame;
+                let details = scan_details(&info);
                 let setting = fit_for(
                     self.film,
                     self.engine,
@@ -721,23 +730,10 @@ impl Workspace {
             Event::Scanned {
                 job,
                 name,
-                frame,
                 image,
                 info,
-                serial,
-                scanner,
             } => {
-                let details = ScanDetails {
-                    dpi: f64::from(info.plan.dpi),
-                    frame_name: frame.name.into(),
-                    frame_id: frame.id as i16,
-                    take: i64::from(info.plan.take),
-                    field_width_cm: f64::from(info.plan.field_width_cm),
-                    integration_time: i64::from(info.integration_time),
-                    white_target: 17406.0,
-                    scanner,
-                    serial,
-                };
+                let details = scan_details(&info);
                 // The batch shares the preview's setting; levels for the classic engine are
                 // re-fitted per frame, negative parameters stay shared for consistency. Without a
                 // preview every frame is fitted on its own.

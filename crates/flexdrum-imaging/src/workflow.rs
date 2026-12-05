@@ -97,6 +97,33 @@ pub struct ScanDetails {
     pub serial: String,
 }
 
+impl ScanDetails {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        dpi: f64,
+        frame_name: &str,
+        frame_id: i16,
+        take: i64,
+        field_width_cm: f64,
+        integration_time: i64,
+        white_target: f64,
+        scanner: &str,
+        serial: &str,
+    ) -> ScanDetails {
+        ScanDetails {
+            dpi,
+            frame_name: frame_name.into(),
+            frame_id,
+            take,
+            field_width_cm,
+            integration_time,
+            white_target,
+            scanner: scanner.into(),
+            serial: serial.into(),
+        }
+    }
+}
+
 pub fn document_from_scan(image: Image, d: &ScanDetails, setting: ImageSetting) -> ScanDocument {
     let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     let meta = ScanMetadata {

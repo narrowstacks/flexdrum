@@ -5,6 +5,8 @@
 //! and data bit i is cell 30 - 2i (`CFrameManager::FrameId` 0x2daaf6). The code then maps to the
 //! holder's frame through FlexColor's holder table (`_kStdHolderTable`, rows for the 848 only).
 
+use crate::frames::{FRAMES_848, Frame};
+
 /// One row of the holder table: what a code means for one aperture of a holder.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HolderRow {
@@ -110,6 +112,17 @@ pub fn holder_frame(code: u16) -> Option<i32> {
         .iter()
         .find(|r| r.code == code && r.aperture_no == 1)
         .map(|r| r.holder_frame)
+}
+
+/// The frame a detection names: a standard holder first, then the user's custom holders.
+/// `None` for an empty drum, an unreadable strip or an unknown code.
+pub fn resolve(d: &Detection, custom: &[(u16, Frame)]) -> Option<Frame> {
+    let Detection::Code(code) = *d else {
+        return None;
+    };
+    holder_frame(code)
+        .and_then(|id| FRAMES_848.iter().find(|f| f.id == id).copied())
+        .or_else(|| custom.iter().find(|(c, _)| *c == code).map(|(_, f)| *f))
 }
 
 /// What one read of the code strip found.
@@ -263,6 +276,19 @@ mod tests {
             Detection::Empty
         );
         assert_eq!(decode_strip(&vec![300; 2000], 15000), Detection::Unreadable);
+    }
+
+    #[test]
+    fn resolve_prefers_standard_holders_over_custom() {
+        let mine = *FRAMES_848.iter().find(|f| f.id != 55).unwrap();
+        // A custom entry on a standard code loses; on an unknown code it wins.
+        let custom = [(0x760a, mine), (0x1234, mine)];
+        let std55 = resolve(&Detection::Code(0x760a), &custom).unwrap();
+        assert_eq!(std55.id, 55);
+        assert_eq!(resolve(&Detection::Code(0x1234), &custom), Some(mine));
+        assert_eq!(resolve(&Detection::Code(0x1235), &custom), None);
+        assert_eq!(resolve(&Detection::Empty, &custom), None);
+        assert_eq!(resolve(&Detection::Unreadable, &custom), None);
     }
 
     #[test]

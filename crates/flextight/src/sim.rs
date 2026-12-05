@@ -302,4 +302,34 @@ mod tests {
         let mut scanner = Scanner::open(Box::new(empty)).unwrap();
         assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Empty);
     }
+
+    #[test]
+    fn acquire_reports_identity_target_and_frame_for_preview_and_scan() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut scanner = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let (name, serial) = scanner.identity();
+        assert_eq!(serial, "SIM0000848");
+        let name = name.to_owned();
+        assert!(!name.trim().is_empty());
+
+        let mut preview = ScanRequest::whole_frame(frame);
+        preview.preview = true;
+        preview.white_target = 16000.0;
+        let a = scanner.acquire(&preview, &mut ()).unwrap();
+        assert_eq!(a.data.len(), a.width as usize * a.height() * 3);
+        assert_eq!(a.height() as u32, a.info.plan.lines);
+        assert_eq!(a.info.serial, "SIM0000848");
+        assert_eq!(a.info.scanner, name);
+        assert!(a.info.integration_time > 0);
+        assert_eq!(a.info.white_target, 16000.0);
+        assert_eq!(a.info.frame, frame);
+
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        req.crop_height = 1.0;
+        let b = scanner.acquire(&req, &mut ()).unwrap();
+        assert_eq!(b.info.white_target, req.white_target);
+        assert_eq!(b.info.serial, a.info.serial);
+        assert_eq!(b.data.len(), b.width as usize * b.height() * 3);
+    }
 }

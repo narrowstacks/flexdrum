@@ -105,12 +105,34 @@ pub struct ScanPlan {
     pub drum_pos: u32,
 }
 
-/// Result of a scan: pixel geometry and the data needed to reproduce the correction.
+/// Result of a scan: pixel geometry, the data needed to reproduce the correction, and where the
+/// pixels came from.
 #[derive(Clone, Debug)]
 pub struct ScanInfo {
     pub plan: ScanPlan,
     pub integration_time: u32,
     pub shutter: u8,
+    /// The frame that was scanned.
+    pub frame: Frame,
+    /// What open film base mapped to on the 0..16383 scale (the request's, not a constant).
+    pub white_target: f32,
+    /// Vendor and product, e.g. "Hasselblad Flextight 848".
+    pub scanner: String,
+    pub serial: String,
+}
+
+/// A finished scan held in memory: `width` pixels per row, interleaved 14-bit linear RGB.
+#[derive(Clone, Debug)]
+pub struct Acquired {
+    pub width: u32,
+    pub data: Vec<u16>,
+    pub info: ScanInfo,
+}
+
+impl Acquired {
+    pub fn height(&self) -> usize {
+        self.data.len() / (self.width as usize * 3)
+    }
 }
 
 pub struct Scanner {
@@ -119,6 +141,8 @@ pub struct Scanner {
     pub model: Model,
     calibration: Option<Calibration>,
     black_offset_checked: bool,
+    scanner_name: String,
+    serial: String,
 }
 
 impl Scanner {
@@ -143,13 +167,42 @@ impl Scanner {
             )));
         }
         info!("connected {} firmware {}", model.name(), inquiry.revision());
-        Ok(Scanner {
+        let scanner_name = format!("{} {}", inquiry.vendor(), inquiry.product());
+        let mut s = Scanner {
             dev,
             inquiry,
             model,
             calibration: None,
             black_offset_checked: false,
-        })
+            scanner_name,
+            serial: String::new(),
+        };
+        // The serial is optional metadata: a scanner that will not report it still scans.
+        s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
+        Ok(s)
+    }
+
+    /// Scanner name and serial, read once when the connection was opened. The serial is empty
+    /// when the scanner would not report one.
+    pub fn identity(&self) -> (&str, &str) {
+        (&self.scanner_name, &self.serial)
+    }
+
+    /// Scans into memory. The one place that turns streamed lines into a finished image, so every
+    /// caller (CLI, preview, batch) gets the same metadata.
+    pub fn acquire(&mut self, req: &ScanRequest, obs: &mut dyn Observer) -> Result<Acquired> {
+        if self.calibration.is_none() {
+            self.load_calibration()?;
+        }
+        let width = self.plan(req)?.width;
+        let row = width as usize * 3;
+        let mut data = Vec::new();
+        let info = self.scan(req, obs, |line| {
+            // Lines may carry padding past the delivered width.
+            data.extend_from_slice(&line[..row]);
+            Ok(())
+        })?;
+        Ok(Acquired { width, data, info })
     }
 
     fn exec(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
@@ -578,6 +631,10 @@ impl Scanner {
             plan,
             integration_time: integration,
             shutter,
+            frame: req.frame,
+            white_target: req.white_target,
+            scanner: self.scanner_name.clone(),
+            serial: self.serial.clone(),
         })
     }
 

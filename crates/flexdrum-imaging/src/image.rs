@@ -17,14 +17,12 @@ impl Image {
         }
     }
 
-    pub fn from_rows(width: usize, rows: &[Vec<u16>]) -> Image {
-        let mut data = Vec::with_capacity(width * rows.len() * 3);
-        for r in rows {
-            data.extend_from_slice(&r[..width * 3]);
-        }
+    /// Wraps interleaved RGB samples, `width` pixels per row.
+    pub fn from_interleaved(width: usize, data: Vec<u16>) -> Image {
+        assert!(width > 0 && data.len() % (width * 3) == 0, "ragged image data");
         Image {
             width,
-            height: rows.len(),
+            height: data.len() / (width * 3),
             data,
         }
     }

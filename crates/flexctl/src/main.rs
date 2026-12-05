@@ -382,27 +382,22 @@ fn run(cli: Cli) -> Result<()> {
         } => {
             let req = request(&geo)?;
             let mut s = open_scanner(&dev)?;
-            let serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
-            let mut rows: Vec<Vec<u16>> = Vec::new();
-            let info = s.scan(&req, &mut Progress, |line| {
-                rows.push(line.to_vec());
-                Ok(())
-            })?;
+            let acq = s.acquire(&req, &mut Progress)?;
             eprintln!();
-            let width = info.plan.width as usize;
-            let image = Image::from_rows(width, &rows);
+            let info = &acq.info;
+            let details = ScanDetails::new(
+                f64::from(info.plan.dpi),
+                info.frame.name,
+                info.frame.id as i16,
+                i64::from(info.plan.take),
+                f64::from(info.plan.field_width_cm),
+                i64::from(info.integration_time),
+                f64::from(info.white_target),
+                &info.scanner,
+                &info.serial,
+            );
+            let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
-            let details = ScanDetails {
-                dpi: f64::from(info.plan.dpi),
-                frame_name: req.frame.name.into(),
-                frame_id: req.frame.id as i16,
-                take: i64::from(info.plan.take),
-                field_width_cm: f64::from(info.plan.field_width_cm),
-                integration_time: i64::from(info.integration_time),
-                white_target: f64::from(req.white_target),
-                scanner: format!("{} {}", s.inquiry.vendor(), s.inquiry.product()),
-                serial,
-            };
             let doc = workflow::document_from_scan(image, &details, setting);
             eprintln!(
                 "{} x {} px at {:.0} dpi",
