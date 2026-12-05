@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod info;
 mod menus;
 mod panels;
 mod prefs;
@@ -238,7 +239,8 @@ fn standard_frame(id: i32) -> Frame {
 }
 
 /// Everything a scan's metadata needs, straight from the acquisition (preview or batch alike).
-fn scan_details(info: &flextight::scanner::ScanInfo) -> ScanDetails {
+fn scan_details(info: &flextight::scanner::ScanInfo, include_serial: bool) -> ScanDetails {
+    let serial = if include_serial { &info.serial } else { "" };
     ScanDetails::new(
         f64::from(info.plan.dpi),
         info.frame.name,
@@ -248,7 +250,7 @@ fn scan_details(info: &flextight::scanner::ScanInfo) -> ScanDetails {
         i64::from(info.integration_time),
         f64::from(info.white_target),
         &info.scanner,
-        &info.serial,
+        serial,
     )
     .with_driver(DriverFacts {
         shutter: Some(i64::from(info.shutter)),
@@ -357,6 +359,30 @@ impl Workspace {
             self.settings.auto_detect_holder,
             self.editor.is_some()
         );
+        out += &format!(
+            "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
+            self.settings.calibrate_every_scan,
+            self.settings.idle_minutes,
+            self.settings.include_serial,
+            if self.collapsed.contains("Info") {
+                "collapsed"
+            } else {
+                "open"
+            },
+        );
+        if let Some(rows) = self
+            .selected
+            .map(|i| self.docs[i].doc())
+            .map(|d| info::info_rows(d))
+        {
+            out += &match rows {
+                Some(rows) => rows
+                    .iter()
+                    .map(|(k, v)| format!("info {k}: {v}\n"))
+                    .collect::<String>(),
+                None => "info: none\n".into(),
+            };
+        }
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
                 .apertures
@@ -387,9 +413,14 @@ impl Workspace {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workspace {
-        let settings = AppSettings::load();
+        let mut settings = AppSettings::load();
         crate::theme::apply(settings.brightness, settings.accent, settings.text_size, cx);
+        if !settings.info_section_seen {
+            settings.info_section_seen = true;
+            settings.collapsed.push("Info".into());
+        }
         let (session, events) = Session::start();
+        session.send(Command::SetCalPolicy(settings.cal_policy()));
         let profiles = cx.new(|_| Profiles::load(config_dir().join("holders.json")));
         let profiles_watch = cx.observe(&profiles, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
@@ -552,6 +583,8 @@ impl Workspace {
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         self.settings.collapsed = self.collapsed.iter().cloned().collect();
+        self.session
+            .send(Command::SetCalPolicy(self.settings.cal_policy()));
         self.settings.save();
         self.refresh_menus(cx);
         cx.notify();
@@ -593,7 +626,7 @@ impl Workspace {
             }
             Event::Preview { image, info } => {
                 let frame = info.frame;
-                let details = scan_details(&info);
+                let details = scan_details(&info, self.settings.include_serial);
                 let setting = fit_for(self.engine, workflow::default_setting(self.film), &image);
                 let doc = workflow::document_from_scan(image, &details, setting);
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
@@ -632,7 +665,7 @@ impl Workspace {
                 image,
                 info,
             } => {
-                let details = scan_details(&info);
+                let details = scan_details(&info, self.settings.include_serial);
                 // The batch shares the preview's setting; levels for the classic engine are
                 // re-fitted per frame, negative parameters stay shared for consistency. Without a
                 // preview every frame is fitted on its own.

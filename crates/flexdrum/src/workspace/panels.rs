@@ -28,7 +28,7 @@ impl Workspace {
     }
 
     /// A collapsible section header; returns whether the body should be drawn.
-    fn header(
+    pub(super) fn header(
         &self,
         title: &'static str,
         icon_name: IconName,
@@ -1011,7 +1011,7 @@ impl Workspace {
                 }
             }
         }
-        panel
+        self.info_section(panel, cx)
     }
 
     fn is_preview_selected(&self) -> bool {

@@ -1,0 +1,25 @@
+# The Info section shows a scan's provenance; it starts collapsed and says so for imported files.
+sim
+idle 60
+expect info_section: collapsed
+expect info Scanner: Imacon Flextight 848
+expect info Serial: SIM0000848
+expect info Firmware: R185
+expect info Optical dpi: 800
+expect info Output dpi: 800
+expect info Take: 4
+expect info Calibration: Measured for this scan
+expect info Software: Flexdrum
+# Open it: the header is the last row once the panel is scrolled down.
+scroll 1290 400 3000
+click 1190 720
+expect info_section: open
+scroll 1290 400 3000
+shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-open.png
+# An imported TIFF has no provenance.
+open tests/ui/fixtures/imported.tif
+idle 20
+expect info: none
+shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-empty.png
+click 1190 663
+expect info_section: collapsed

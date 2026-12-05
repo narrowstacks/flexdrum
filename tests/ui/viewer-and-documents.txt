@@ -22,7 +22,7 @@ expect Closed 2 document(s)
 # Settings: J typed into a text field stays in the field.
 keys secondary-,
 expect sheet: Some(Preferences)
-click 800 503
+click 800 599
 keys end
 type _j
 expect clipping: shadows=false highlights=false
