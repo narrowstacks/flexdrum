@@ -1,5 +1,6 @@
-//! Minimal baseline TIFF reader and writer: uncompressed chunky strips, either byte order, any
-//! private tags. Enough for 3F files and plain exports, without pulling in a codec library.
+//! Minimal baseline TIFF reader and writer: chunky strips, either byte order, any private tags,
+//! uncompressed or Deflate with the horizontal predictor. Enough for 3F files (always
+//! uncompressed) and plain exports.
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -48,6 +49,7 @@ pub mod tag {
     pub const IMAGE_LENGTH: u16 = 0x101;
     pub const BITS_PER_SAMPLE: u16 = 0x102;
     pub const COMPRESSION: u16 = 0x103;
+    pub const PREDICTOR: u16 = 0x13D;
     pub const PHOTOMETRIC: u16 = 0x106;
     pub const IMAGE_DESCRIPTION: u16 = 0x10E;
     pub const STRIP_OFFSETS: u16 = 0x111;
@@ -162,6 +164,101 @@ pub struct IfdSpec<'a> {
     pub rows_per_strip: Option<u32>,
     /// Write PlanarConfiguration (chunky, 1). It is the TIFF default, and FlexColor omits it.
     pub planar_config: bool,
+    /// Compress each strip with Deflate (Adobe, compression 8) after the horizontal predictor
+    /// (predictor 2, per row and per sample, 16-bit aware). Never for 3F IFD0: FlexColor's reader
+    /// expects uncompressed data.
+    pub deflate: bool,
+}
+
+/// COMPRESSION value for Adobe-style Deflate.
+const DEFLATE: u32 = 8;
+/// The older, equivalent code some writers emit.
+const DEFLATE_OLD: u32 = 32946;
+
+/// Horizontal differencing of one row in place (predictor 2). 16-bit samples are differenced as
+/// 16-bit values in the file's byte order, not byte by byte.
+fn predict_row(o: ByteOrder, bits: u16, samples: usize, row: &mut [u8]) {
+    if bits == 16 {
+        let mut prev = vec![0u16; samples];
+        for px in row.chunks_exact_mut(2 * samples) {
+            for (c, p) in prev.iter_mut().enumerate() {
+                let v = o.read_u16(&px[2 * c..]);
+                px[2 * c..2 * c + 2].copy_from_slice(&o.u16(v.wrapping_sub(*p)));
+                *p = v;
+            }
+        }
+    } else {
+        for i in (samples..row.len()).rev() {
+            row[i] = row[i].wrapping_sub(row[i - samples]);
+        }
+    }
+}
+
+/// Inverse of [`predict_row`].
+fn unpredict_row(o: ByteOrder, bits: u16, samples: usize, row: &mut [u8]) {
+    if bits == 16 {
+        let mut acc = vec![0u16; samples];
+        for px in row.chunks_exact_mut(2 * samples) {
+            for (c, a) in acc.iter_mut().enumerate() {
+                *a = a.wrapping_add(o.read_u16(&px[2 * c..]));
+                px[2 * c..2 * c + 2].copy_from_slice(&o.u16(*a));
+            }
+        }
+    } else {
+        for i in samples..row.len() {
+            row[i] = row[i].wrapping_add(row[i - samples]);
+        }
+    }
+}
+
+/// Collects the pixel stream into strips, predicts and deflates each, and writes it out.
+struct StripEncoder<'a, W: Write + Seek> {
+    w: &'a mut W,
+    order: ByteOrder,
+    bits: u16,
+    samples: usize,
+    row_bytes: usize,
+    strip_bytes: usize,
+    buf: Vec<u8>,
+    offsets: Vec<u32>,
+    counts: Vec<u32>,
+}
+
+impl<W: Write + Seek> StripEncoder<'_, W> {
+    fn emit(&mut self, mut strip: Vec<u8>) -> io::Result<()> {
+        for row in strip.chunks_mut(self.row_bytes) {
+            predict_row(self.order, self.bits, self.samples, row);
+        }
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&strip)?;
+        let packed = z.finish()?;
+        self.offsets.push(self.w.stream_position()? as u32);
+        self.counts.push(packed.len() as u32);
+        self.w.write_all(&packed)
+    }
+
+    fn finish(mut self) -> io::Result<(Vec<u32>, Vec<u32>)> {
+        if !self.buf.is_empty() {
+            let rest = std::mem::take(&mut self.buf);
+            self.emit(rest)?;
+        }
+        Ok((self.offsets, self.counts))
+    }
+}
+
+impl<W: Write + Seek> Write for StripEncoder<'_, W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.buf.extend_from_slice(data);
+        while self.buf.len() >= self.strip_bytes {
+            let rest = self.buf.split_off(self.strip_bytes);
+            let strip = std::mem::replace(&mut self.buf, rest);
+            self.emit(strip)?;
+        }
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl IfdSpec<'_> {
@@ -201,21 +298,38 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
         }
         let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
         let data_at = align2(&mut w)?;
-        (spec.pixels)(&mut w)?;
-        let written = w.stream_position()? - data_at;
-        if written != total {
-            return Err(Error::Format(format!(
-                "pixel writer produced {written} bytes, expected {total}"
-            )));
-        }
-        let strips = spec.height.div_ceil(rps).max(1);
-        let mut offsets = Vec::new();
-        let mut counts = Vec::new();
-        for s in 0..strips {
-            let rows = rps.min(spec.height - s * rps);
-            offsets.push((data_at + u64::from(s * rps) * spec.row_bytes()) as u32);
-            counts.push((u64::from(rows) * spec.row_bytes()) as u32);
-        }
+        let (offsets, counts) = if spec.deflate {
+            let mut enc = StripEncoder {
+                w: &mut w,
+                order,
+                bits: spec.bits,
+                samples: usize::from(spec.samples),
+                row_bytes: spec.row_bytes() as usize,
+                strip_bytes: (u64::from(rps) * spec.row_bytes()) as usize,
+                buf: Vec::new(),
+                offsets: Vec::new(),
+                counts: Vec::new(),
+            };
+            (spec.pixels)(&mut enc)?;
+            enc.finish()?
+        } else {
+            (spec.pixels)(&mut w)?;
+            let written = w.stream_position()? - data_at;
+            if written != total {
+                return Err(Error::Format(format!(
+                    "pixel writer produced {written} bytes, expected {total}"
+                )));
+            }
+            let strips = spec.height.div_ceil(rps).max(1);
+            let mut offsets = Vec::new();
+            let mut counts = Vec::new();
+            for s in 0..strips {
+                let rows = rps.min(spec.height - s * rps);
+                offsets.push((data_at + u64::from(s * rps) * spec.row_bytes()) as u32);
+                counts.push((u64::from(rows) * spec.row_bytes()) as u32);
+            }
+            (offsets, counts)
+        };
 
         let o = order;
         let mut entries = spec.entries;
@@ -226,7 +340,11 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
             tag::BITS_PER_SAMPLE,
             &vec![spec.bits; spec.samples as usize],
         ));
-        entries.push(Entry::shorts(o, tag::COMPRESSION, &[1]));
+        let compression = if spec.deflate { DEFLATE as u16 } else { 1 };
+        entries.push(Entry::shorts(o, tag::COMPRESSION, &[compression]));
+        if spec.deflate {
+            entries.push(Entry::shorts(o, tag::PREDICTOR, &[2]));
+        }
         entries.push(Entry::shorts(o, tag::PHOTOMETRIC, &[spec.photometric]));
         entries.push(Entry::longs(o, tag::STRIP_OFFSETS, &offsets));
         entries.push(Entry::shorts(o, tag::SAMPLES_PER_PIXEL, &[spec.samples]));
@@ -405,10 +523,18 @@ impl TiffFile {
         let height = need(tag::IMAGE_LENGTH)? as usize;
         let samples = ifd.uint(o, tag::SAMPLES_PER_PIXEL).unwrap_or(1) as usize;
         let bits = ifd.uint(o, tag::BITS_PER_SAMPLE).unwrap_or(1) as u16;
-        if ifd.uint(o, tag::COMPRESSION).unwrap_or(1) != 1 {
-            return Err(Error::Format(
-                "compressed TIFF data is not supported".into(),
-            ));
+        let compression = ifd.uint(o, tag::COMPRESSION).unwrap_or(1);
+        let deflate = compression == DEFLATE || compression == DEFLATE_OLD;
+        if compression != 1 && !deflate {
+            return Err(Error::Format(format!(
+                "TIFF compression {compression} is not supported"
+            )));
+        }
+        let predictor = ifd.uint(o, tag::PREDICTOR).unwrap_or(1);
+        if predictor != 1 && predictor != 2 {
+            return Err(Error::Format(format!(
+                "TIFF predictor {predictor} is not supported"
+            )));
         }
         if ifd.uint(o, tag::PLANAR_CONFIG).unwrap_or(1) != 1 {
             return Err(Error::Format("planar TIFF data is not supported".into()));
@@ -424,14 +550,42 @@ impl TiffFile {
         let counts = ifd
             .uints(o, tag::STRIP_BYTE_COUNTS)
             .ok_or_else(|| Error::Format("no strip sizes".into()))?;
-        let total = width * height * samples * usize::from(bits / 8);
+        let rps = ifd
+            .uint(o, tag::ROWS_PER_STRIP)
+            .map_or(height, |r| (r as usize).clamp(1, height.max(1)));
+        let row_bytes = width * samples * usize::from(bits / 8);
+        let total = row_bytes * height;
         let mut raw = Vec::with_capacity(total);
-        for (&off, &cnt) in offsets.iter().zip(&counts) {
-            let take = (cnt as usize).min(total - raw.len());
+        for (s, (&off, &cnt)) in offsets.iter().zip(&counts).enumerate() {
+            if raw.len() >= total {
+                break;
+            }
             self.file.seek(SeekFrom::Start(u64::from(off)))?;
-            let start = raw.len();
-            raw.resize(start + take, 0);
-            self.file.read_exact(&mut raw[start..])?;
+            if deflate {
+                let rows = rps.min(height.saturating_sub(s * rps));
+                let want = rows * row_bytes;
+                let mut packed = vec![0u8; cnt as usize];
+                self.file.read_exact(&mut packed)?;
+                let mut strip = Vec::with_capacity(want);
+                flate2::read::ZlibDecoder::new(&packed[..])
+                    .take(want as u64)
+                    .read_to_end(&mut strip)
+                    .map_err(|e| Error::Format(format!("bad Deflate strip: {e}")))?;
+                if strip.len() != want {
+                    return Err(Error::Format("image data is truncated".into()));
+                }
+                if predictor == 2 {
+                    for row in strip.chunks_mut(row_bytes) {
+                        unpredict_row(o, bits, samples, row);
+                    }
+                }
+                raw.extend(strip);
+            } else {
+                let take = (cnt as usize).min(total - raw.len());
+                let start = raw.len();
+                raw.resize(start + take, 0);
+                self.file.read_exact(&mut raw[start..])?;
+            }
         }
         if raw.len() < total {
             return Err(Error::Format("image data is truncated".into()));
@@ -477,6 +631,7 @@ mod tests {
                     pixels: Box::new(move |w| w.write_all(&data)),
                     rows_per_strip: Some(2),
                     planar_config: true,
+                    deflate: false,
                 }],
             )
             .unwrap();

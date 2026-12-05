@@ -73,7 +73,10 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 18. **QuickLook thumbnails for .fff on macOS** (M). FlexColor wrote a Finder thumbnail
     (`gWritePlatformThumbnail`, `docs/re/3f-format.md` §5.2, C); a QuickLook thumbnail extension
     reading tag 0xC51A or IFD1 restores that on modern macOS for any 3F, ours or FlexColor's.
-19. **Lossless compression for exports.** TIFF exports with Deflate + horizontal predictor (or
+19. **Lossless compression for exports.** (Done: Deflate + predictor 2, 16-bit aware, in
+    `tiff.rs` via `flate2` (already in the lockfile through `tiff`). `ExportOptions.compress`
+    defaults on for Flexdrum exports, off for `ExportOptions::flexcolor()`; Settings > Output has
+    "Compress"; `flexctl --no-compress`. 3F files are never compressed. ZSTD not done.) TIFF exports with Deflate + horizontal predictor (or
     ZSTD where supported) roughly halve 16-bit files (I: typical for film scans). Never for the 3F
     IFD0: FlexColor's reader expects uncompressed data (`3f-format.md` §11, C).
 20. **Photoshop-resaved 3F low bits.** Files resaved by the 3F plugin have low bits 0 or 3 from a

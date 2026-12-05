@@ -479,6 +479,7 @@ impl ScanDocument {
                     pixels: ifd0_pixels,
                     rows_per_strip: None,
                     planar_config: !classic,
+                    deflate: false,
                 },
                 IfdSpec {
                     width: pw,
@@ -490,6 +491,7 @@ impl ScanDocument {
                     pixels: Box::new(move |wr: &mut dyn Write| wr.write_all(&preview8)),
                     rows_per_strip: None,
                     planar_config: !classic,
+                    deflate: false,
                 },
                 IfdSpec {
                     width: pw,
@@ -501,6 +503,7 @@ impl ScanDocument {
                     pixels: Box::new(move |wr: &mut dyn Write| wr.write_all(&preview16)),
                     rows_per_strip: None,
                     planar_config: !classic,
+                    deflate: false,
                 },
             ],
         )
@@ -779,6 +782,8 @@ impl Rounding8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExportOptions {
     pub rounding: Rounding8,
+    /// Deflate with the horizontal predictor (lossless). Off writes plain strips.
+    pub compress: bool,
 }
 
 impl Default for ExportOptions {
@@ -786,15 +791,17 @@ impl Default for ExportOptions {
     fn default() -> Self {
         ExportOptions {
             rounding: Rounding8::Round,
+            compress: true,
         }
     }
 }
 
 impl ExportOptions {
-    /// Bit-for-bit what FlexColor's output handlers write.
+    /// Bit-for-bit what FlexColor's output handlers write: truncated and uncompressed.
     pub fn flexcolor() -> Self {
         ExportOptions {
             rounding: Rounding8::Truncate,
+            compress: false,
         }
     }
 }
@@ -883,6 +890,7 @@ fn write_plain_with(
                     / (img.width as u32 * if gray { 1 } else { 3 } * u32::from(bits / 8)).max(1),
             ),
             planar_config: true,
+            deflate: opts.compress,
         }],
     )
 }
@@ -1040,7 +1048,10 @@ mod tests {
             (Rounding8::Dither, 0.0),
         ] {
             let p = dir.join(format!("{rounding:?}.tif"));
-            let opts = ExportOptions { rounding };
+            let opts = ExportOptions {
+                rounding,
+                compress: false,
+            };
             write_plain_with(&p, &img, false, 8, 0.0, flexcolor16, None, &opts).unwrap();
             let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
             let mut seen = [false; 256];
@@ -1336,6 +1347,7 @@ mod tests {
                 pixels: Box::new(move |w| w.write_all(&data)),
                 rows_per_strip: None,
                 planar_config: false,
+                deflate: false,
             }],
         )
         .unwrap();
@@ -1367,6 +1379,7 @@ mod tests {
                 pixels: Box::new(move |w| w.write_all(&data)),
                 rows_per_strip: None,
                 planar_config: false,
+                deflate: false,
             }],
         )
         .unwrap();

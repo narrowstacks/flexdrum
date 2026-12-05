@@ -129,6 +129,9 @@ struct Output {
     /// FlexColor does) with --flexcolor.
     #[arg(long, value_enum)]
     rounding: Option<RoundingArg>,
+    /// Write TIFF exports without Deflate compression (default: compressed unless --flexcolor).
+    #[arg(long)]
+    no_compress: bool,
     /// Also export the uncorrected linear scan as a 16-bit TIFF.
     #[arg(long)]
     linear: Option<PathBuf>,
@@ -325,6 +328,9 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
         } else {
             ExportOptions::default()
         };
+        if out.no_compress {
+            opts.compress = false;
+        }
         if let Some(r) = out.rounding {
             opts.rounding = match r {
                 RoundingArg::Truncate => Rounding8::Truncate,
