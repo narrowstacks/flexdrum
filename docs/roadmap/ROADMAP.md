@@ -29,7 +29,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |
 | [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
-| [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly |  S | bring-up |
+| [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
 | [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY) | Proposed | M | bring-up |
 | [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
 
