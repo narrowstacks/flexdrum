@@ -175,6 +175,9 @@ pub struct AppSettings {
     pub name_template: String,
     /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
     pub compress_exports: bool,
+    /// Strict FlexColor 3F saves also write the binary settings tag that FlexColor versions older
+    /// than 4.x read (docs/re/3f-format.md 7.3). Flexdrum 3F saves are unchanged.
+    pub max_flexcolor_compat: bool,
     /// Color space of RGB TIFF exports.
     pub output_space: OutputSpace,
     /// Gray space of gray (B&W) TIFF exports.
@@ -249,6 +252,7 @@ impl Default for AppSettings {
             output_dir: None,
             name_template: "{frame} {n}".into(),
             compress_exports: true,
+            max_flexcolor_compat: false,
             output_space: OutputSpace::default(),
             gray_output: GrayOutput::default(),
             default_film: FilmPref::ColorNegative,
@@ -1081,6 +1085,22 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(Self::pref_row(
+                "3F files",
+                Self::pref_check(
+                    "pref-max-compat",
+                    "Maximum FlexColor compatibility",
+                    s.max_flexcolor_compat,
+                    |s| s.max_flexcolor_compat = !s.max_flexcolor_compat,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Also write binary settings for FlexColor versions older than 4.x \
+                     (FlexColor 3F saves only).",
+                    cx,
+                )),
+                cx,
+            ))
             .child(Self::pref_group("Color", cx))
             .child(Self::pref_row(
                 "Color space",
@@ -1309,6 +1329,18 @@ mod tests {
         let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert!(back.calibrate_every_scan && !back.include_serial);
         assert_eq!(back.cal_policy().idle_limit, Duration::from_secs(25 * 60));
+    }
+
+    #[test]
+    fn max_flexcolor_compat_is_off_by_default_and_persists() {
+        let d = AppSettings::default();
+        assert!(!d.max_flexcolor_compat);
+        let mut s = d;
+        s.max_flexcolor_compat = true;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(back.max_flexcolor_compat);
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert!(!old.max_flexcolor_compat);
     }
 
     #[test]
