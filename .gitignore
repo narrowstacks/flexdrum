@@ -1,0 +1,9 @@
+.DS_Store
+# Original Hasselblad installer and anything derived from it stay local (proprietary)
+*.mpkg/
+/vendor/
+/re/
+.build/
+*.xcodeproj/xcuserdata/
+DerivedData/
+/dist/
