@@ -406,9 +406,25 @@ So USM and color noise run *after* all tone/color corrections and *before* the I
 conversion. **confirmed**
 
 The concrete class on Mac is `CSharpenAndBlurSSE` (created by `CImageDataMac::NewSharpenAndBlur`
-0x4512e); it only overrides HorizontalSum/VerticalSum with SSE2 versions of the same integer
-math (vtable 0x60b5c0, `DeterminateFunctionPtrs` 0x428190). The scalar reference is
-`CSharpenAndBlur`. **confirmed**
+0x4512e); it overrides HorizontalSum/VerticalSum (vtable 0x60b5c0, `DeterminateFunctionPtrs`
+0x428190), but its wrappers (0x42875e, 0x4286ec) only take the SSE2 path when sigma2 >= 0.01,
+that is with the color noise filter on. Luminance-only USM always runs the scalar
+`CSharpenAndBlur` integer code. **confirmed**. The SSE2 path packs the taps into 16-bit vectors
+and multiplies by a float reciprocal of the sum (`SetupHorizontalCoeffsVectors` 0x428358,
+`SetupVerticalCoeffsVectors` 0x428222) instead of dividing, so with the color noise filter its
+rounding can differ from the scalar code by a level. **inferred** (the SSE2 sum loops were not
+read).
+
+Which scale and source the callers pass (**confirmed**):
+
+- The 5-argument `CLineCorrection` constructor (0x327d1a), used by `CLineHandlerCorrection`, passes
+  scale 1.0. `CCaptureFlow::Scan` builds the 3F's corrected preview (IFD1) this way, from the
+  resized preview lines, after `SetScannerType(2)`: IFD1 is sharpened at the full-resolution
+  radius on the small image, without the +120, and with no line handler, so without ICC.
+- The on-screen preview (`CImageConverterOffscreen::ConvertRect` 0x2e810c, via
+  `CLineCorrection::Reset`) passes noise 0 and scale `1/DownSizeFactor`.
+- The noise argument is the scanner's `GetDarkStdDev` (for a live scan the value stored in the
+  3F's 0xB4C7).
 
 ## II.2. Unsharp mask and color noise filter (CSharpenAndBlur)
 
@@ -462,8 +478,10 @@ returns a stored float 0x3b6e54, CScannerSCSI returns `3*sqrt(min(d,10))+10` 0x3
 exist. Per channel c: `x = Shadow14[c]^2 / 16383 + 4*(3*sqrt(min(noise,10)) + 10)`, clamp to
 16383, `y_c = FinalGrad_c[x]`, then the three y_c go through `ApplyYGrad`. Their mean becomes a
 lower bound for D: the dark limit is never below the output level of "shadow point plus scanner
-noise". Shadow14 is at +0x5b8 (`GetShadow14` 0x2e8ff0). For FilmType != 0 the result is 0.
-**confirmed**
+noise". Shadow14 is at +0x5b8 (`GetShadow14` 0x2e8ff0). For FilmType != 0 the three values
+stay 0 but still go through `ApplyYGrad`, so the floor is the lightness of black (0 unless
+Lightness lifts it). x is computed in float: `(float)(S*S/16383) + (sqrt(min(noise,10))*3+10)*4`,
+truncated. **confirmed**
 
 ### II.2.3 Gaussian kernel (CalcMatrix 0x3c0714, Distribution 0x3c06a8)
 
@@ -478,8 +496,11 @@ sigma == 0 the function uses 0.1, if sigma < 0 it returns 1 (constants 0.1 at 0x
   sumLarger/sumSmaller. If the larger center tap exceeds 65500, both kernels are rescaled by
   65000/center and sums recomputed.
 - Example: USMRadius 10 at full size gives sigma1 = 1.0, taps [3678, 10000, 3678], sum 17356.
-  USMRadius 25 gives sigma1 = 2.5, 7 taps [2369, 5272, 8521, 10000, ...]. **inferred**
-  (arithmetic from the formula)
+  USMRadius 25 gives sigma1 = 2.5, 7 taps [2369, 5272, 8521, 10000, ...]. **confirmed** by the
+  port's unit tests and the golden test.
+- Precision (**confirmed**, disassembly of 0x3c06a8): `t = (float)((double)x / (double)sigma)`,
+  `w = expf(-t*t)`, tap = `(uint)(w * 10000.0f)`. Sum equalisation keeps the larger sum as the
+  divisor without recomputing it from the scaled taps.
 
 Blur is separable: horizontal sum per line then vertical sum over a ring buffer of `taps`
 lines, each pass `sum(v*k)/sum(k)` with integer division. Edges replicate: each line is padded
@@ -500,7 +521,10 @@ Otherwise, with `Dc = min(D, 16383)`, `K = clamp(1638400/(A+100), 1000, 10000)`,
 
 f is a two-piece quadratic with f(Dc) = K, slope 3 at Dc, f(16383) = 16383, so the amount
 rises from about -100 at black to about K*g - 100 at the dark limit and to A at white. For
-A < 1538, K = 10000. **confirmed** (formula), **inferred** (interpretation)
+A < 1538, K = 10000. **confirmed** (formula), **inferred** (interpretation). All of it is float
+(f32) arithmetic. Above the dark limit f usually overshoots 16384 in the midtones (A = 100,
+D = 640 peaks near v = 9523), where the table holds A itself; at white it is 16383*g - 100,
+which truncates to A - 1. **confirmed** (port)
 
 ### II.2.5 Noise (threshold) table (CalcNoiseTab 0x3c05ce), 16384 bytes
 

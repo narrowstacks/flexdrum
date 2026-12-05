@@ -22,9 +22,10 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 use flexdrum_imaging::tiff::TiffFile;
 
-/// Fails the run when any file's mean error (8-bit levels) exceeds this. Tightens to 0.5 (and
-/// p99 under 3) once unsharp mask and ICC color management land.
-const MAX_MEAN: f64 = 1.0;
+/// Fails the run when any file's mean error (8-bit levels) exceeds this. With unsharp mask ported
+/// the owner's first real file is at 0.02 to 0.04 (p99 1, max 1). FlexColor's stored corrected
+/// preview is not ICC converted (docs/re/3f-format.md §5.2), so ICC will not change this.
+const MAX_MEAN: f64 = 0.1;
 
 /// Structural differences we know a strict re-save still has (see roadmap item
 /// flexcolor-3f-compatibility). They are reported but do not fail the run; anything else does.
