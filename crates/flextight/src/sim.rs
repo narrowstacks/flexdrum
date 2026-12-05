@@ -2,7 +2,9 @@
 //! driver and the app without hardware; its behavior mirrors what the driver expects, so it
 //! cannot prove the driver matches a real scanner.
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 
@@ -38,6 +40,127 @@ pub fn test_chart(x: f32, y: f32, c: usize) -> f32 {
     base * grid
 }
 
+/// Timing model of the simulated scanner. Every number here is **inferred, calibrate on hardware**:
+/// the RE notes give the integration-time limits per take (`_kIntegrTime`), 20 lines per READ and
+/// the raw line sizes, but no wall-clock figures. The sim reads the window's integration time as
+/// microseconds per line, adds the time to move the raw line over FireWire, and charges fixed
+/// costs for the mechanical steps. With the sim's auto-exposure (12000, capped at 25000/take) that
+/// gives about 15 s for a 6x6 preview and about 2 minutes for a full 3200 dpi 6x6 scan.
+pub mod timing {
+    use std::time::Duration;
+
+    /// Effective transfer rate for image data (FireWire 400 with SCSI overhead), bytes/s.
+    pub const THROUGHPUT: f64 = 16_000_000.0;
+    /// Command overhead per READ.
+    pub const READ_OVERHEAD: Duration = Duration::from_micros(500);
+    /// Drum spin-up and carriage positioning after SCAN (0x1B).
+    pub const SCAN_START: Duration = Duration::from_millis(1500);
+    /// Stopping the drum (0xDB).
+    pub const SCAN_STOP: Duration = Duration::from_millis(400);
+    /// A ScanMode (0xF0) step: lamp, exposure or offset adjustment.
+    pub const SCAN_MODE: Duration = Duration::from_millis(250);
+
+    /// Time for one raw line: integration (read as microseconds) plus the transfer of `samples`
+    /// 16-bit samples.
+    pub fn line(integration: u32, samples: u32) -> Duration {
+        Duration::from_micros(u64::from(integration))
+            + Duration::from_secs_f64(f64::from(samples) * 2.0 / THROUGHPUT)
+    }
+
+    /// Time for one READ of `lines` raw lines.
+    pub fn read(lines: u32, integration: u32, samples: u32) -> Duration {
+        READ_OVERHEAD + line(integration, samples) * lines
+    }
+
+    /// Time to stream `lines` image lines of `width` pixels at `take` (dark reference pixels
+    /// included) in READs of 20 lines, plus the start and stop of the drum. Calibration and
+    /// exposure come on top when they run.
+    pub fn image(take: u8, width: u32, lines: u32, integration: u32) -> Duration {
+        let samples = (width + crate::model::f848::special_pixels(take)) * 3;
+        let reads = lines.div_ceil(20);
+        SCAN_START + SCAN_STOP + READ_OVERHEAD * reads + line(integration, samples) * lines
+    }
+}
+
+/// How fast the simulator runs against its timing model, shared between the app and the sim
+/// so it can change mid-scan. 1 is realistic, 4 is four times faster, 0 is instant (no sleeping;
+/// the default for `Sim848::new`, so tests never wait). Also accumulates the modeled time.
+#[derive(Clone, Debug, Default)]
+pub struct SimSpeed(Arc<SpeedInner>);
+
+#[derive(Debug, Default)]
+struct SpeedInner {
+    /// f32 bits of the multiplier.
+    speed: AtomicU32,
+    /// Modeled scanner time so far at 1x, microseconds.
+    modeled_us: AtomicU64,
+}
+
+impl SimSpeed {
+    pub const REALISTIC: f32 = 1.0;
+    pub const INSTANT: f32 = 0.0;
+
+    pub fn new(speed: f32) -> SimSpeed {
+        let s = SimSpeed::default();
+        s.set(speed);
+        s
+    }
+
+    /// `FLEXDRUM_SIM_SPEED` ("instant", "1", "4x", "16x", ...), or `default` when unset or bad.
+    pub fn from_env(default: f32) -> SimSpeed {
+        SimSpeed::new(
+            std::env::var("FLEXDRUM_SIM_SPEED")
+                .ok()
+                .and_then(|v| parse_speed(&v))
+                .unwrap_or(default),
+        )
+    }
+
+    pub fn set(&self, speed: f32) {
+        let v = if speed.is_finite() {
+            speed.max(0.0)
+        } else {
+            0.0
+        };
+        self.0.speed.store(v.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn get(&self) -> f32 {
+        f32::from_bits(self.0.speed.load(Ordering::Relaxed))
+    }
+
+    /// Scanner time modeled so far, at realistic speed.
+    pub fn modeled(&self) -> Duration {
+        Duration::from_micros(self.0.modeled_us.load(Ordering::Relaxed))
+    }
+
+    /// Wall-clock time `modeled` takes at the current speed; zero when instant.
+    pub fn wall(&self, modeled: Duration) -> Duration {
+        let s = self.get();
+        if s <= 0.0 {
+            Duration::ZERO
+        } else {
+            modeled.div_f32(s)
+        }
+    }
+
+    fn add(&self, d: Duration) {
+        self.0
+            .modeled_us
+            .fetch_add(d.as_micros() as u64, Ordering::Relaxed);
+    }
+}
+
+/// "instant"/"0" = 0, otherwise a positive multiplier with an optional trailing "x".
+pub fn parse_speed(v: &str) -> Option<f32> {
+    let v = v.trim().to_ascii_lowercase();
+    if v == "instant" {
+        return Some(0.0);
+    }
+    let n: f32 = v.trim_end_matches('x').parse().ok()?;
+    (n.is_finite() && n >= 0.0).then_some(n)
+}
+
 pub struct Sim848 {
     film: Film,
     window: Window,
@@ -49,6 +172,10 @@ pub struct Sim848 {
     pub holder: Option<u16>,
     /// Log of opcodes received, for tests.
     pub log: Vec<u8>,
+    /// Pace against [`timing`]; instant unless set.
+    pub speed: SimSpeed,
+    /// When the modeled scanner finishes its current work, in wall-clock time.
+    busy_until: Option<Instant>,
 }
 
 impl Sim848 {
@@ -62,6 +189,52 @@ impl Sim848 {
             white_level: 15200,
             holder: Some(0x760a),
             log: Vec::new(),
+            speed: SimSpeed::default(),
+            busy_until: None,
+        }
+    }
+
+    /// Modeled duration of a command, at 1x.
+    fn cost(&self, cdb: &[u8]) -> Duration {
+        match cdb[0] {
+            0x28 => {
+                let w = &self.window;
+                let take = w.take.max(1);
+                let samples = (w.width + f848::special_pixels(take)) * 3;
+                // Before exposure is set the sim's firmware runs at its default.
+                let integration = if w.integration > 0 {
+                    w.integration
+                } else {
+                    12000.min(25000 / u32::from(take))
+                };
+                timing::read(
+                    u32::from(u16::from_be_bytes([cdb[3], cdb[4]])),
+                    integration,
+                    samples,
+                )
+            }
+            0x1B => timing::SCAN_START,
+            0xDB => timing::SCAN_STOP,
+            0xF0 => timing::SCAN_MODE,
+            _ => Duration::ZERO,
+        }
+    }
+
+    /// Sleeps until the modeled scanner would have finished `cost`, counting the time already
+    /// spent producing the data since `start`.
+    fn pace(&mut self, start: Instant, cost: Duration) {
+        self.speed.add(cost);
+        let wall = self.speed.wall(cost);
+        if wall.is_zero() {
+            self.busy_until = None;
+            return;
+        }
+        let from = self.busy_until.map_or(start, |b| b.max(start));
+        let until = from + wall;
+        self.busy_until = Some(until);
+        let now = Instant::now();
+        if until > now {
+            std::thread::sleep(until - now);
         }
     }
 
@@ -170,6 +343,16 @@ impl Sim848 {
 
 impl ScsiDevice for Sim848 {
     fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, _timeout: Duration) -> Result<usize> {
+        let start = Instant::now();
+        let cost = self.cost(cdb);
+        let r = self.respond(cdb, data);
+        self.pace(start, cost);
+        r
+    }
+}
+
+impl Sim848 {
+    fn respond(&mut self, cdb: &[u8], data: DataPhase<'_>) -> Result<usize> {
         self.log.push(cdb[0]);
         match (cdb[0], data) {
             (0x12, DataPhase::In(buf)) => {
@@ -279,6 +462,78 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The sim's auto-exposure result per take (Mainboard 12000, capped at 25000/take).
+    fn sim_integration(take: u8) -> u32 {
+        12000.min(25000 / u32::from(take))
+    }
+
+    fn modeled(req: &ScanRequest) -> Duration {
+        let p = crate::scanner::plan_scan(req, &crate::optics::Calibration::DEFAULT).unwrap();
+        timing::image(p.take, p.width, p.lines, sim_integration(p.take))
+    }
+
+    #[test]
+    fn timing_model_scales_with_lines_and_take() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut preview = ScanRequest::whole_frame(frame);
+        preview.preview = true;
+        let full = ScanRequest::whole_frame(frame);
+        let mut crop = ScanRequest::whole_frame(frame);
+        crop.dpi = Some(800.0);
+        crop.crop_width = 1.0;
+        crop.crop_height = 1.0;
+        let (p, f, c) = (modeled(&preview), modeled(&full), modeled(&crop));
+        assert!(
+            (Duration::from_secs(8)..Duration::from_secs(25)).contains(&p),
+            "preview {p:?}"
+        );
+        assert!(
+            (Duration::from_secs(60)..Duration::from_secs(300)).contains(&f),
+            "full 3200 dpi {f:?}"
+        );
+        assert!(c < Duration::from_secs(5), "small crop {c:?}");
+        assert!(f > p * 5);
+    }
+
+    #[test]
+    fn speed_parses_and_divides_wall_time() {
+        assert_eq!(parse_speed("instant"), Some(0.0));
+        assert_eq!(parse_speed("16x"), Some(16.0));
+        assert_eq!(parse_speed(" 4 "), Some(4.0));
+        assert_eq!(parse_speed("fast"), None);
+        assert_eq!(parse_speed("-2"), None);
+        let s = SimSpeed::new(4.0);
+        assert_eq!(s.wall(Duration::from_secs(10)), Duration::from_millis(2500));
+        s.set(SimSpeed::INSTANT);
+        assert_eq!(s.wall(Duration::from_secs(10)), Duration::ZERO);
+        // New sims never sleep unless asked.
+        assert_eq!(Sim848::new(test_chart).speed.get(), SimSpeed::INSTANT);
+    }
+
+    #[test]
+    fn sim_accumulates_modeled_time_and_paces_to_the_speed() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        req.crop_width = 1.0;
+        req.crop_height = 1.0;
+        let run = |speed: f32| {
+            let sim = Sim848::new(test_chart);
+            sim.speed.set(speed);
+            let handle = sim.speed.clone();
+            let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+            let t = std::time::Instant::now();
+            scanner.acquire(&req, &mut ()).unwrap();
+            (handle.modeled(), t.elapsed())
+        };
+        let (modeled_instant, _) = run(SimSpeed::INSTANT);
+        // The image stream plus calibration and exposure steps.
+        assert!(modeled_instant > modeled(&req), "{modeled_instant:?}");
+        let (modeled_fast, wall) = run(1000.0);
+        assert_eq!(modeled_fast, modeled_instant);
+        assert!(wall >= modeled_fast / 1000, "{wall:?} for {modeled_fast:?}");
     }
 
     #[test]
