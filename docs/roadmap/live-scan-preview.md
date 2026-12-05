@@ -57,7 +57,8 @@ Bands carry full-resolution rows with their index, width and the scan's row coun
   crop is dimmed.
 - Orientation hook: `live::Orientation` maps scanner rows to viewer space: `to_view` for the
   developed image, `scanned` / `unscanned` / `advance_angle` for the rectangles and the direction
-  the effects use. It is identity today; per-crop rotation only has to set it.
+  the effects use. Previews use their display turn, batch jobs their crop's output orientation
+  (`per-crop-rotation.md`).
 
 ### Placeholder effects (Settings > Interface > Live scan, persisted)
 
@@ -66,14 +67,19 @@ Bands carry full-resolution rows with their index, width and the scan's row coun
   low opacity; without one, the newest row (48 px wide) smeared ahead of the scan line and fading
   out. Static between bands, so it costs nothing per frame and does not animate (good under
   reduced motion), while still looking alive. This is why it is the default.
-- **Shimmer**: up to 96 x 6 small accent boxes pulsing in a wave ahead of the line, redrawn about
-  30 times a second only while a scan runs; frozen when `reduce_motion` is set.
+- **Shimmer**: up to 80 x 12 small boxes ahead of the line, each twinkling on its own
+  (`live::twinkle`: a hashed period of 0.5 to 1.6 s and phase per box, a random flash or none
+  per cycle, fast rise and slower fall, so most boxes are dark at any moment). Near the line they
+  take the hue of the newest developed row (80 samples, computed with each live frame), further
+  out the accent; they fade with distance. Flashes are likelier for a moment after a band lands.
+  Redrawn about 30 times a second only while a scan runs; frozen when `reduce_motion` is set.
 - **Glowing scan line** (checkbox, default on): four stacked translucent quads; off draws one thin
   line.
 
 Per-frame cost: no CPU image work per frame. Blur and None are 2 to 4 quads plus 1 to 2 images,
-drawn only when a band lands (about 10 Hz). Shimmer adds at most 576 quads and a full window
-re-layout at 30 fps during a scan.
+drawn only when a band lands (about 10 Hz). Shimmer adds at most 960 quads (one element per box;
+only lit boxes are drawn, typically a few hundred), a hash and a few multiplies per box, and a
+full window re-layout at 30 fps during a scan.
 
 ## Tests
 

@@ -814,14 +814,22 @@ impl Workspace {
                                 .cursor_pointer()
                                 .when(sel, |d| d.bg(p.accent_soft))
                                 .hover(|d| d.bg(p.hover))
-                                .child(format!(
-                                    "{}   {:.1} x {:.1} cm   at {:.1}, {:.1}",
-                                    n + 1,
-                                    c.w * wcm,
-                                    c.h * hcm,
-                                    c.x * wcm,
-                                    c.y * hcm
-                                ))
+                                .child({
+                                    // Size as the scan comes out, place on the film.
+                                    let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
+                                    let turn = c.orient.label();
+                                    format!(
+                                        "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}",
+                                        n + 1,
+                                        c.x * wcm,
+                                        c.y * hcm,
+                                        if turn.is_empty() {
+                                            String::new()
+                                        } else {
+                                            format!("   {turn}")
+                                        }
+                                    )
+                                })
                                 .child(
                                     tool_button(("crop-del", n), IconName::Trash, "Remove crop")
                                         .xsmall()

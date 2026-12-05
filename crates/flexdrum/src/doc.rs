@@ -3,6 +3,10 @@
 //! Every change goes through [`OpenDoc`], which records undo steps. One user gesture (a slider
 //! drag, a crop move) is one step: its edits pass [`Step::Continue`] and the gesture ends with
 //! [`OpenDoc::end_step`]. Also the crop geometry (aspect ratios, minimum size). No UI types here.
+//!
+//! Crops stay in film coordinates. A preview can be turned for display only (Flexdrum's own
+//! state, never FlexColor's keys); the viewer works in that view space through the `*_view_*`
+//! methods, which map back to film coordinates.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +17,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::Frame;
 
-use crate::batch::Crop;
+use crate::batch::{Crop, Orient};
 
 /// Smallest crop drawn on a preview, in cm: anything smaller is a slip of the mouse.
 pub const MIN_CROP_CM: f32 = 0.4;
@@ -50,8 +54,16 @@ impl Aspect {
 }
 
 pub enum Kind {
-    Preview { frame: Frame, crops: Vec<Crop> },
-    Scan { path: Option<PathBuf> },
+    Preview {
+        frame: Frame,
+        crops: Vec<Crop>,
+        /// How the preview is turned on screen. Display only: the preview's setting keeps the
+        /// film's orientation.
+        display: Orient,
+    },
+    Scan {
+        path: Option<PathBuf>,
+    },
 }
 
 /// How an edit joins the edit history.
@@ -64,21 +76,12 @@ pub enum Step {
     Continue,
 }
 
-/// Rotate and flip apply to scans; previews keep the film's orientation so crops stay on it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PreviewOrientationRefused;
-
-impl std::fmt::Display for PreviewOrientationRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Rotate and flip apply to scans; previews keep the film's orientation.")
-    }
-}
-
-/// One undo step: the setting, and the crops when the document is a preview.
+/// One undo step: the setting, and the crops and display orientation when the document is a
+/// preview.
 #[derive(Clone, PartialEq)]
 struct Snapshot {
     setting: ImageSetting,
-    crops: Option<Vec<Crop>>,
+    preview: Option<(Vec<Crop>, Orient)>,
 }
 
 /// A document open in the window, with its edit history.
@@ -182,20 +185,76 @@ impl OpenDoc {
         true
     }
 
-    /// Rotates by quarter turns (clockwise) and optionally mirrors. Scans only.
-    pub fn rotate(&mut self, turns: i64, mirror: bool) -> Result<(), PreviewOrientationRefused> {
-        if self.is_preview() {
-            return Err(PreviewOrientationRefused);
+    /// How the document is shown: a scan as its setting asks, a preview as turned for display.
+    pub fn orientation(&self) -> Orient {
+        match &self.kind {
+            Kind::Preview { display, .. } => *display,
+            Kind::Scan { .. } => Orient::of_setting(&self.setting()),
         }
-        let mut s = self.setting();
-        let mut d = s.description.clone().unwrap_or_default();
-        d.rotation = Some((d.rotation.unwrap_or(0) + turns).rem_euclid(4));
-        if mirror {
-            d.mirror = Some(!d.mirror.unwrap_or(false));
+    }
+
+    /// The setting to render the document with: a preview's display orientation goes in here
+    /// and nowhere else.
+    pub fn render_setting(&self) -> ImageSetting {
+        self.oriented(self.setting())
+    }
+
+    /// The opening setting, rendered for before/after.
+    pub fn render_original(&self) -> ImageSetting {
+        self.oriented(self.original.clone())
+    }
+
+    fn oriented(&self, s: ImageSetting) -> ImageSetting {
+        match &self.kind {
+            Kind::Preview { display, .. } => {
+                let mut s = s;
+                let mut d = s.description.take().unwrap_or_default();
+                d.rotation = Some(i64::from(display.turns));
+                d.mirror = Some(display.mirror);
+                s.description = Some(d);
+                s
+            }
+            Kind::Scan { .. } => s,
         }
-        s.description = Some(d);
+    }
+
+    /// Size in cm as shown (quarter turns swap the sides).
+    pub fn view_size_cm(&self) -> (f32, f32) {
+        self.orientation().size(self.size_cm())
+    }
+
+    /// Rotates by quarter turns (clockwise on screen), then flips left to right when `mirror`.
+    /// A scan stores it in FlexColor's `Rotation`/`Mirror`; a preview only turns its display.
+    pub fn rotate(&mut self, turns: i64, mirror: bool) {
+        let turn = |o: Orient| {
+            let o = o.rotated(turns);
+            if mirror { o.flipped() } else { o }
+        };
+        if let Kind::Preview { display, .. } = &self.kind {
+            let new = turn(*display);
+            if new == *display {
+                return;
+            }
+            self.record(Step::New);
+            if let Kind::Preview { display, .. } = &mut self.kind {
+                *display = new;
+            }
+            return;
+        }
+        let s = turn(self.orientation()).apply_to(self.setting());
         self.set_setting(s, Step::New);
-        Ok(())
+    }
+
+    /// Turns the output of crop `i` (clockwise on screen, then a left-right flip when `mirror`).
+    /// One undo step. False when there is no such crop.
+    pub fn rotate_crop(&mut self, i: usize, turns: i64, mirror: bool) -> bool {
+        let Some(&c) = self.crops().get(i) else {
+            return false;
+        };
+        let o = c.orient.rotated(turns);
+        let orient = if mirror { o.flipped() } else { o };
+        self.edit_crop(i, Crop { orient, ..c }, Step::New);
+        true
     }
 
     /// The crops of a preview; scans have none.
@@ -204,6 +263,35 @@ impl OpenDoc {
             Kind::Preview { crops, .. } => crops,
             Kind::Scan { .. } => &[],
         }
+    }
+
+    /// The crops as the preview is shown (0..1 of the turned image).
+    pub fn view_crops(&self) -> Vec<Crop> {
+        let o = self.orientation();
+        self.crops().iter().map(|c| c.to_view(o)).collect()
+    }
+
+    /// Adds a crop drawn on the preview as shown. It comes out the way it was drawn: the scan
+    /// inherits the display orientation.
+    pub fn add_view_crop(&mut self, c: Crop) -> Option<usize> {
+        let o = self.orientation();
+        self.add_crop(Crop { orient: o, ..c }.from_view(o))
+    }
+
+    /// Changes crop `i` to a rectangle on the preview as shown, keeping its orientation.
+    pub fn edit_view_crop(&mut self, i: usize, c: Crop, step: Step) {
+        let Some(&old) = self.crops().get(i) else {
+            return;
+        };
+        let o = self.orientation();
+        self.edit_crop(
+            i,
+            Crop {
+                orient: old.orient,
+                ..c.from_view(o)
+            },
+            step,
+        );
     }
 
     /// Adds a crop to a preview, returning its index (None for a scan).
@@ -284,8 +372,8 @@ impl OpenDoc {
     fn snapshot(&self) -> Snapshot {
         Snapshot {
             setting: self.setting(),
-            crops: match &self.kind {
-                Kind::Preview { crops, .. } => Some(crops.clone()),
+            preview: match &self.kind {
+                Kind::Preview { crops, display, .. } => Some((crops.clone(), *display)),
                 Kind::Scan { .. } => None,
             },
         }
@@ -313,8 +401,9 @@ impl OpenDoc {
         if s.setting != self.setting() {
             self.write_setting(s.setting);
         }
-        if let (Kind::Preview { crops, .. }, Some(c)) = (&mut self.kind, s.crops) {
+        if let (Kind::Preview { crops, display, .. }, Some((c, o))) = (&mut self.kind, s.preview) {
             *crops = c;
+            *display = o;
         }
     }
 
@@ -370,6 +459,7 @@ pub fn fit_to_aspect(c: Crop, ratio: f32, size_cm: (f32, f32)) -> Crop {
         y: cy0 - h / hcm / 2.0,
         w: w / wcm,
         h: h / hcm,
+        orient: c.orient,
     }
     .clamped((0.0, 0.0))
 }
@@ -405,6 +495,7 @@ mod tests {
         open(Kind::Preview {
             frame: FRAMES_848[0],
             crops: Vec::new(),
+            display: Orient::IDENTITY,
         })
     }
 
@@ -418,6 +509,7 @@ mod tests {
             y: 0.1,
             w: 0.2,
             h: 0.2,
+            orient: Orient::IDENTITY,
         }
     }
 
@@ -528,7 +620,7 @@ mod tests {
     #[test]
     fn paste_keeps_rotation() {
         let mut a = scan();
-        a.rotate(1, false).unwrap();
+        a.rotate(1, false);
         let mut b = scan();
         let mut s = b.setting();
         develop::set_adjustments(
@@ -556,15 +648,106 @@ mod tests {
     }
 
     #[test]
-    fn rotating_a_preview_is_refused() {
-        let mut p = preview();
-        assert_eq!(p.rotate(1, false), Err(PreviewOrientationRefused));
-        assert_eq!(p.history_len(), (0, 0));
+    fn rotating_a_scan_writes_flexcolor_keys_and_flips_on_screen() {
         let mut s = scan();
-        s.rotate(3, true).unwrap();
-        s.rotate(2, false).unwrap();
+        s.rotate(3, false);
+        s.rotate(0, true);
+        // A left-right flip of a quarter-turned image: mirror, and the turn reversed.
         assert_eq!(rotation(&s), Some(1));
-        assert_eq!(s.history_len(), (2, 0));
+        assert_eq!(s.setting().description.and_then(|d| d.mirror), Some(true));
+        s.rotate(2, false);
+        assert_eq!(rotation(&s), Some(3));
+        assert_eq!(s.history_len(), (3, 0));
+        assert_eq!(s.view_size_cm(), (s.size_cm().1, s.size_cm().0));
+    }
+
+    #[test]
+    fn rotating_a_preview_turns_its_display_only() {
+        let mut p = preview();
+        let before = p.setting();
+        p.rotate(1, false);
+        assert!(
+            p.setting() == before,
+            "the preview's setting keeps the film's orientation"
+        );
+        assert_eq!(p.orientation(), Orient::IDENTITY.rotated(1));
+        assert_eq!(
+            p.render_setting().description.and_then(|d| d.rotation),
+            Some(1)
+        );
+        assert_eq!(p.history_len(), (1, 0));
+        assert!(!p.is_dirty());
+        assert!(p.undo());
+        assert_eq!(p.orientation(), Orient::IDENTITY);
+        assert!(p.redo());
+        assert_eq!(p.orientation().turns, 1);
+    }
+
+    #[test]
+    fn crops_drawn_on_a_turned_preview_map_back_to_the_film() {
+        let film = Crop {
+            x: 0.25,
+            y: 0.125,
+            w: 0.5,
+            h: 0.25,
+            orient: Orient::IDENTITY,
+        };
+        for k in 0..8u8 {
+            let o = Orient {
+                turns: k % 4,
+                mirror: k >= 4,
+            };
+            let mut p = preview();
+            p.rotate(i64::from(o.turns), false);
+            if o.mirror {
+                // Flip on screen, then turn back to land on exactly `o`.
+                p.rotate(0, true);
+                let now = p.orientation();
+                p.rotate(i64::from(o.turns) - i64::from(now.turns), false);
+            }
+            assert_eq!(p.orientation(), o);
+            // Draw on screen where the film rectangle appears.
+            let drawn = film.to_view(o);
+            let i = p.add_view_crop(drawn).unwrap();
+            let c = p.crops()[i];
+            assert_eq!(
+                (c.x, c.y, c.w, c.h),
+                (film.x, film.y, film.w, film.h),
+                "{o:?}"
+            );
+            // It inherits the display orientation, so it comes out as drawn.
+            assert_eq!(c.orient, o);
+            assert_eq!(p.view_crops()[i], Crop { orient: o, ..drawn });
+            // Moving it on screen moves it on the film and keeps its orientation.
+            let moved = Crop {
+                x: drawn.x + 0.125,
+                ..drawn
+            };
+            p.edit_view_crop(i, moved, Step::New);
+            assert_eq!(p.crops()[i].orient, o);
+            let back = p.view_crops()[i];
+            assert!((back.x - moved.x).abs() < 1e-6 && (back.y - moved.y).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn rotating_a_crop_is_one_undo_step_and_keeps_the_rectangle() {
+        let mut p = preview();
+        p.add_crop(crop(0.1));
+        assert!(p.rotate_crop(0, 1, false));
+        assert_eq!(p.crops()[0].orient, Orient::IDENTITY.rotated(1));
+        assert!(p.rotate_crop(0, 0, true));
+        assert_eq!(p.crops()[0].orient, Orient::IDENTITY.rotated(1).flipped());
+        let c = p.crops()[0];
+        assert_eq!((c.x, c.y, c.w, c.h), (0.1, 0.1, 0.2, 0.2));
+        assert_eq!(p.history_len(), (3, 0));
+        assert!(p.undo());
+        assert_eq!(p.crops()[0].orient, Orient::IDENTITY.rotated(1));
+        assert!(p.undo());
+        assert_eq!(p.crops()[0], crop(0.1));
+        assert!(!p.rotate_crop(5, 1, false));
+        // The display orientation is not the crop's.
+        assert_eq!(p.orientation(), Orient::IDENTITY);
     }
 
     #[test]

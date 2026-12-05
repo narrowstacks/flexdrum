@@ -3,6 +3,8 @@
 //! One place owns the crop to request math, so the batch list, the queue and the crop labels
 //! on the preview always agree. No UI types here.
 
+use flexdrum_imaging::image::Image;
+use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::Frame;
 use flextight::model::f848;
 use flextight::optics::Calibration;
@@ -11,13 +13,144 @@ use flextight::scanner::{ScanPlan, ScanRequest, plan_scan};
 /// Smallest crop edge sent to the scanner, in cm.
 const MIN_CROP_CM: f32 = 0.1;
 
-/// A crop on a preview, in 0..1 of the preview image.
+/// A quarter-turn orientation: mirror (left to right), then `turns` quarter turns clockwise, as
+/// FlexColor's `Mirror`/`Rotation` keys and `develop::orient_image` apply them. Maps film
+/// (scanner) space to the space shown or written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Orient {
+    pub turns: u8,
+    pub mirror: bool,
+}
+
+impl Orient {
+    pub const IDENTITY: Orient = Orient {
+        turns: 0,
+        mirror: false,
+    };
+
+    /// The orientation a FlexColor setting asks for.
+    pub fn of_setting(s: &ImageSetting) -> Orient {
+        let d = s.description.clone().unwrap_or_default();
+        Orient {
+            turns: d.rotation.unwrap_or(0).clamp(0, 3) as u8,
+            mirror: d.mirror.unwrap_or(false),
+        }
+    }
+
+    /// `s` with this orientation in FlexColor's `Rotation`/`Mirror` keys. A setting without an
+    /// image description stays without one when there is nothing to store.
+    pub fn apply_to(self, mut s: ImageSetting) -> ImageSetting {
+        if s.description.is_none() && self == Orient::IDENTITY {
+            return s;
+        }
+        let mut d = s.description.take().unwrap_or_default();
+        d.rotation = Some(i64::from(self.turns % 4));
+        d.mirror = Some(self.mirror);
+        s.description = Some(d);
+        s
+    }
+
+    /// Then `quarter` more quarter turns clockwise on screen (negative: counterclockwise).
+    pub fn rotated(self, quarter: i64) -> Orient {
+        Orient {
+            turns: (i64::from(self.turns) + quarter).rem_euclid(4) as u8,
+            ..self
+        }
+    }
+
+    /// Then flipped left to right on screen. Mirroring first and rotating after, a screen flip
+    /// toggles the mirror and reverses the turns.
+    pub fn flipped(self) -> Orient {
+        Orient {
+            turns: (4 - self.turns % 4) % 4,
+            mirror: !self.mirror,
+        }
+    }
+
+    /// The orientation that undoes this one.
+    pub fn inverse(self) -> Orient {
+        Orient {
+            turns: if self.mirror {
+                self.turns % 4
+            } else {
+                (4 - self.turns % 4) % 4
+            },
+            mirror: self.mirror,
+        }
+    }
+
+    /// `self` applied after `first`.
+    pub fn after(self, first: Orient) -> Orient {
+        // R^a M^m R^b M^n: moving R^b past a mirror reverses it.
+        let b = i64::from(first.turns);
+        let turns = i64::from(self.turns) + if self.mirror { -b } else { b };
+        Orient {
+            turns: turns.rem_euclid(4) as u8,
+            mirror: self.mirror != first.mirror,
+        }
+    }
+
+    /// Quarter turns that swap width and height.
+    pub fn swaps(self) -> bool {
+        self.turns % 2 == 1
+    }
+
+    /// A size in film orientation as it comes out.
+    pub fn size<T>(self, (w, h): (T, T)) -> (T, T) {
+        if self.swaps() { (h, w) } else { (w, h) }
+    }
+
+    /// A point in 0..1 film space (x across a row, y down the rows) to oriented space.
+    pub fn point(self, (mut x, y): (f32, f32)) -> (f32, f32) {
+        if self.mirror {
+            x = 1.0 - x;
+        }
+        match self.turns % 4 {
+            0 => (x, y),
+            1 => (1.0 - y, x),
+            2 => (1.0 - x, 1.0 - y),
+            _ => (y, 1.0 - x),
+        }
+    }
+
+    /// An image in film orientation, oriented.
+    pub fn image(self, img: Image) -> Image {
+        let img = if self.mirror { img.mirror() } else { img };
+        img.rotate(u32::from(self.turns % 4))
+    }
+
+    /// "r1", "r3m": quarter turns and mirror, for state dumps.
+    pub fn code(self) -> String {
+        format!("r{}{}", self.turns % 4, if self.mirror { "m" } else { "" })
+    }
+
+    /// "90° right, flipped"; empty when upright.
+    pub fn label(self) -> String {
+        let turn = match self.turns % 4 {
+            0 => "",
+            1 => "90° right",
+            2 => "180°",
+            _ => "90° left",
+        };
+        match (turn, self.mirror) {
+            ("", false) => String::new(),
+            ("", true) => "flipped".into(),
+            (t, false) => t.into(),
+            (t, true) => format!("{t}, flipped"),
+        }
+    }
+}
+
+/// A crop on a preview, in 0..1 of the preview image in film orientation (as the scanner reads
+/// it), plus the orientation of the scan it makes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Crop {
     pub x: f32,
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    /// How the finished scan is turned, relative to the film.
+    pub orient: Orient,
 }
 
 impl Crop {
@@ -26,6 +159,7 @@ impl Crop {
         y: 0.0,
         w: 1.0,
         h: 1.0,
+        orient: Orient::IDENTITY,
     };
 
     pub fn from_points(a: (f32, f32), b: (f32, f32)) -> Crop {
@@ -36,6 +170,7 @@ impl Crop {
             y: y0,
             w: x1 - x0,
             h: y1 - y0,
+            orient: Orient::IDENTITY,
         }
     }
 
@@ -46,6 +181,31 @@ impl Crop {
         self.x = self.x.clamp(0.0, 1.0 - self.w);
         self.y = self.y.clamp(0.0, 1.0 - self.h);
         self
+    }
+
+    /// The rectangle as a preview shown in orientation `o` has it (the crop's own orientation
+    /// is kept).
+    pub fn to_view(self, o: Orient) -> Crop {
+        let (ax, ay) = o.point((self.x, self.y));
+        let (bx, by) = o.point((self.x + self.w, self.y + self.h));
+        Crop {
+            x: ax.min(bx),
+            y: ay.min(by),
+            w: (ax - bx).abs(),
+            h: (ay - by).abs(),
+            orient: self.orient,
+        }
+    }
+
+    /// A rectangle on a preview shown in orientation `o`, back in film space.
+    pub fn from_view(self, o: Orient) -> Crop {
+        self.to_view(o.inverse())
+    }
+
+    /// The crop's orientation relative to a preview shown in orientation `display`: how the
+    /// output is turned against what is on screen.
+    pub fn relative_to(self, display: Orient) -> Orient {
+        self.orient.after(display.inverse())
     }
 }
 
@@ -69,19 +229,34 @@ pub struct PlannedJob {
     pub request: ScanRequest,
     pub plan: Result<ScanPlan, String>,
     pub note: Option<&'static str>,
+    /// How the finished scan is turned; the request is in film orientation either way.
+    pub orient: Orient,
 }
 
 impl PlannedJob {
-    /// "300 dpi, 4000 x 6000 px (note)", or the planning error.
+    /// Width and height in pixels of the finished file, after rotation.
+    pub fn output_px(&self) -> Option<(u32, u32)> {
+        let p = self.plan.as_ref().ok()?;
+        Some(self.orient.size((p.width, p.lines)))
+    }
+
+    /// "300 dpi, 4000 x 6000 px, 90° right (note)", or the planning error.
     pub fn detail(&self) -> String {
         match &self.plan {
-            Ok(p) => format!(
-                "{:.0} dpi, {} x {} px{}",
-                p.dpi,
-                p.width,
-                p.lines,
-                self.note.map(|n| format!(" ({n})")).unwrap_or_default()
-            ),
+            Ok(p) => {
+                let (w, h) = self.orient.size((p.width, p.lines));
+                let turn = self.orient.label();
+                format!(
+                    "{:.0} dpi, {w} x {h} px{}{}",
+                    p.dpi,
+                    if turn.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", {turn}")
+                    },
+                    self.note.map(|n| format!(" ({n})")).unwrap_or_default()
+                )
+            }
             Err(e) => e.clone(),
         }
     }
@@ -91,17 +266,26 @@ impl PlannedJob {
         self.label_parts().join("  ")
     }
 
-    /// The label's pieces (size, resolution, pixel count), so a narrow crop can wrap them.
+    /// The label's pieces (size, resolution, pixel count, rotation), in the orientation of the
+    /// finished scan, so a narrow crop can wrap them.
     pub fn label_parts(&self) -> Vec<String> {
         match &self.plan {
-            Ok(p) => vec![
-                format!(
-                    "{:.1} x {:.1} cm",
-                    self.request.crop_width, self.request.crop_height
-                ),
-                format!("{:.0} dpi", p.dpi),
-                format!("{} x {}", p.width, p.lines),
-            ],
+            Ok(p) => {
+                let (wcm, hcm) = self
+                    .orient
+                    .size((self.request.crop_width, self.request.crop_height));
+                let (w, h) = self.orient.size((p.width, p.lines));
+                let mut parts = vec![
+                    format!("{wcm:.1} x {hcm:.1} cm"),
+                    format!("{:.0} dpi", p.dpi),
+                    format!("{w} x {h}"),
+                ];
+                let turn = self.orient.label();
+                if !turn.is_empty() {
+                    parts.push(turn);
+                }
+                parts
+            }
             Err(e) => vec![e.clone()],
         }
     }
@@ -139,6 +323,7 @@ pub fn plan_crop(
         request: req,
         plan,
         note,
+        orient: crop.orient,
     }
 }
 
@@ -265,8 +450,11 @@ impl LimitWarning {
 /// What one planned job will cost.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Estimate {
+    /// Scanner pixels per line and lines, in film orientation.
     pub width: u32,
     pub lines: u32,
+    /// Width and height of the finished file, after rotation.
+    pub output: (u32, u32),
     pub take: u8,
     pub pixels: u64,
     /// Size of the 3F Flexdrum writes (16-bit RGB), about.
@@ -297,6 +485,7 @@ impl PlannedJob {
         Some(Estimate {
             width: p.width,
             lines: p.lines,
+            output: self.orient.size((p.width, p.lines)),
             take: p.take,
             pixels,
             bytes_3f: pixel_bytes + BYTES_3F_OVERHEAD,
@@ -458,6 +647,7 @@ mod tests {
             y: 0.0,
             w: 0.2,
             h: 0.2,
+            orient: Orient::IDENTITY,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         assert!(!job.request.zoom_to_crop);
@@ -473,6 +663,7 @@ mod tests {
             y: 0.35,
             w: 0.3,
             h: 0.3,
+            orient: Orient::IDENTITY,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         if job.request.zoom_to_crop {
@@ -489,6 +680,7 @@ mod tests {
             y: 0.0,
             w: 0.2,
             h: 0.2,
+            orient: Orient::IDENTITY,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert!(job.note.is_none());
@@ -501,6 +693,7 @@ mod tests {
             y: 0.5,
             w: 0.0,
             h: 0.0,
+            orient: Orient::IDENTITY,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert_eq!(job.request.crop_width, MIN_CROP_CM);
@@ -514,6 +707,7 @@ mod tests {
             y: 0.1,
             w: 0.4,
             h: 0.4,
+            orient: Orient::IDENTITY,
         };
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
@@ -527,6 +721,168 @@ mod tests {
         assert_eq!(jobs[0].name, format!("{dpi:.0}"));
         assert!(one.label().contains(&format!("{dpi:.0} dpi")));
         assert!(jobs[0].detail().starts_with(&format!("{dpi:.0} dpi")));
+    }
+
+    fn all_orients() -> Vec<Orient> {
+        (0..8)
+            .map(|k| Orient {
+                turns: k % 4,
+                mirror: k >= 4,
+            })
+            .collect()
+    }
+
+    fn rect() -> Crop {
+        Crop {
+            x: 0.1,
+            y: 0.2,
+            w: 0.3,
+            h: 0.5,
+            orient: Orient::IDENTITY,
+        }
+    }
+
+    #[test]
+    fn a_rotated_crop_requests_the_same_scan_and_swaps_the_output() {
+        let o = ScanOptions {
+            resolution: Resolution::Dpi(1000.0),
+            zoom: false,
+        };
+        let flat = plan_crop(frame(), size(), rect(), &o, &Calibration::DEFAULT);
+        let (fw, fh) = flat.output_px().unwrap();
+        for orient in all_orients() {
+            let c = Crop { orient, ..rect() };
+            let job = plan_crop(frame(), size(), c, &o, &Calibration::DEFAULT);
+            // ScanRequest has no PartialEq; its Debug form lists every field.
+            assert_eq!(
+                format!("{:?}", job.request),
+                format!("{:?}", flat.request),
+                "{orient:?}"
+            );
+            assert_eq!(job.orient, orient);
+            let p = job.plan.as_ref().unwrap();
+            assert_eq!((p.width, p.lines), (fw, fh));
+            let want = if orient.swaps() { (fh, fw) } else { (fw, fh) };
+            assert_eq!(job.output_px(), Some(want), "{orient:?}");
+            let e = job.estimate(OutputFormat::RGB16).unwrap();
+            assert_eq!(e.output, want);
+            assert_eq!((e.width, e.lines), (fw, fh), "the scan itself is unchanged");
+            let parts = job.label_parts();
+            assert_eq!(parts[2], format!("{} x {}", want.0, want.1));
+            assert!(
+                job.detail()
+                    .contains(&format!("{} x {} px", want.0, want.1))
+            );
+            assert_eq!(parts.len() == 4, orient != Orient::IDENTITY);
+        }
+        let turned = Crop {
+            orient: Orient::IDENTITY.rotated(1),
+            ..rect()
+        };
+        let job = plan_crop(frame(), size(), turned, &o, &Calibration::DEFAULT);
+        let (wcm, hcm) = (rect().w * size().0, rect().h * size().1);
+        assert!(job.label().starts_with(&format!("{hcm:.1} x {wcm:.1} cm")));
+        assert!(job.label().ends_with("90° right"));
+    }
+
+    #[test]
+    fn the_scan_setting_carries_the_crop_rotation_in_flexcolor_keys() {
+        use flexdrum_imaging::develop::Film;
+        use flexdrum_imaging::workflow::default_setting;
+        let base = default_setting(Film::ColorNegative);
+        // Upright crops leave the setting as it was.
+        assert!(Orient::IDENTITY.apply_to(base.clone()) == base);
+        for orient in all_orients() {
+            let c = Crop { orient, ..rect() };
+            let job = plan_crop(frame(), size(), c, &opts(false), &Calibration::DEFAULT);
+            let s = job.orient.apply_to(base.clone());
+            if orient != Orient::IDENTITY {
+                let d = s.description.clone().unwrap();
+                assert_eq!(d.rotation, Some(i64::from(orient.turns)));
+                assert_eq!(d.mirror, Some(orient.mirror));
+            }
+            assert_eq!(Orient::of_setting(&s), orient);
+            // The rest of the setting is the batch's.
+            assert!(
+                flexdrum_imaging::develop::adjustments(&s)
+                    == flexdrum_imaging::develop::adjustments(&base)
+            );
+        }
+    }
+
+    #[test]
+    fn orientations_compose_invert_and_match_image_rotation() {
+        let img = {
+            let mut i = Image::new(3, 2);
+            for (k, v) in i.data.iter_mut().enumerate() {
+                *v = k as u16;
+            }
+            i
+        };
+        for a in all_orients() {
+            assert_eq!(a.inverse().after(a), Orient::IDENTITY, "{a:?}");
+            assert_eq!(a.after(a.inverse()), Orient::IDENTITY, "{a:?}");
+            assert_eq!(a.rotated(1).rotated(-1), a);
+            assert_eq!(a.flipped().flipped(), a);
+            for b in all_orients() {
+                // Composition agrees with doing the images one after the other.
+                let two = b.image(a.image(img.clone()));
+                assert_eq!(b.after(a).image(img.clone()).data, two.data, "{a:?} {b:?}");
+                // And with mapping points.
+                let p = (0.2, 0.7);
+                let (x, y) = b.after(a).point(p);
+                let (x2, y2) = b.point(a.point(p));
+                assert!((x - x2).abs() < 1e-6 && (y - y2).abs() < 1e-6);
+            }
+            // Points map like the pixels of `Image::rotate` / `mirror`.
+            let out = a.image(img.clone());
+            for (px, py) in [(0usize, 0usize), (2, 0), (1, 1)] {
+                let (u, v) = a.point(((px as f32 + 0.5) / 3.0, (py as f32 + 0.5) / 2.0));
+                let (ox, oy) = (
+                    (u * out.width as f32) as usize,
+                    (v * out.height as f32) as usize,
+                );
+                assert_eq!(out.pixel(ox, oy), img.pixel(px, py), "{a:?}");
+            }
+        }
+        // A screen flip of a quarter-turned output is still a left-right flip on screen.
+        let q = Orient::IDENTITY.rotated(1);
+        let f = q.flipped();
+        assert_eq!(f.point((0.25, 0.5)).0, 1.0 - q.point((0.25, 0.5)).0);
+        assert_eq!(f.point((0.25, 0.5)).1, q.point((0.25, 0.5)).1);
+    }
+
+    #[test]
+    fn crops_map_to_a_rotated_view_and_back() {
+        for o in all_orients() {
+            let c = Crop {
+                orient: Orient::IDENTITY.rotated(3),
+                ..rect()
+            };
+            let v = c.to_view(o);
+            assert_eq!(v.orient, c.orient);
+            let (vw, vh) = o.size((c.w, c.h));
+            assert!((v.w - vw).abs() < 1e-6 && (v.h - vh).abs() < 1e-6, "{o:?}");
+            let back = v.from_view(o);
+            for (a, b) in [(back.x, c.x), (back.y, c.y), (back.w, c.w), (back.h, c.h)] {
+                assert!((a - b).abs() < 1e-6, "{o:?}: {back:?} vs {c:?}");
+            }
+            assert_eq!(back.orient, c.orient);
+            // A crop drawn upright on the view comes out upright.
+            let drawn = Crop { orient: o, ..v }.from_view(o);
+            assert_eq!(drawn.relative_to(o), Orient::IDENTITY);
+        }
+        // Binary fractions survive exactly.
+        let exact = Crop {
+            x: 0.25,
+            y: 0.125,
+            w: 0.5,
+            h: 0.375,
+            orient: Orient::IDENTITY,
+        };
+        for o in all_orients() {
+            assert_eq!(exact.to_view(o).from_view(o), exact, "{o:?}");
+        }
     }
 }
 

@@ -1,7 +1,43 @@
-# Per-crop rotation (planned)
+# Per-crop rotation
 
-Status: planned | Size: M | Group: UI and workflow
+Status: done (follow-ups listed) | Size: M | Group: UI and workflow
 Depends on: crop editing, rotate-and-mirror, live-scan-preview
+
+Implemented (2026-12-05). See "What exists" below; the original plan follows it.
+
+## What exists
+
+- `batch::Orient { turns, mirror }`: mirror then quarter turns clockwise, as FlexColor's
+  `Mirror`/`Rotation` and `develop::orient_image`. Composition (`after`, `rotated`, `flipped`,
+  `inverse`), point and image mapping. `live::Orientation` is the same type.
+- `Crop` keeps its rectangle in film coordinates and gains `orient`. `plan_crop` copies it to
+  `PlannedJob::orient`; the request is unchanged. Labels, the batch list detail ("..., 90° right")
+  and `Estimate::output` give the output's size. The finished scan's setting gets
+  `Rotation`/`Mirror` from the crop (`Orient::apply_to`), in both 3F flavors.
+- Previews: `Kind::Preview::display` turns the preview on screen only (part of the undo step,
+  never in FlexColor's keys). `OpenDoc::render_setting` puts it into the render. The viewer works
+  in view space through `view_crops` / `add_view_crop` / `edit_view_crop`, which map back to film
+  coordinates. New crops inherit the display turn; a new preview of the same frame inherits the
+  previous preview's turn. Scanning without crops scans the whole frame turned as displayed.
+- Controls: Rotate Left/Right (Cmd [ / Cmd ]) and Flip Horizontal turn the selected crop (one undo
+  step each), else the preview's display or the scan. Flip is a left-right flip on screen whatever
+  the turn (it also reverses the turn), for scans too. Each crop shows an accent tab on the edge
+  that will be the top of its scan. Aspect presets and portrait/landscape apply to the output: on
+  a crop turned a quarter against the screen the ratio is inverted on screen.
+- Live display: previews fill in with their display turn (backdrop and smear turned too); a batch
+  job fills in over its crop in its output orientation (a quarter turn against the screen fills a
+  box of the same center with swapped sides), so the scan line sweeps the way the file will read.
+- The holder editor's preview backdrop only uses unturned previews.
+- Tests: `batch.rs` (same request for every orientation, swapped output, setting keys, composition
+  against `Image::rotate`, view round trips), `doc.rs` (display turn is undoable and leaves the
+  setting alone, crops drawn on all 8 display orientations map back exactly, crop rotation undo),
+  `live.rs` (all 8 orientations tile and sweep the right way), `tests/ui/crop-rotation.txt`.
+
+## Follow-ups
+
+- File names do not carry the rotation (the name template has no field for it).
+- Paste/sync never touch crop orientation; a "rotate all crops" action could help a sideways roll.
+- No shortcut for Flip Horizontal (menu only).
 
 ## Goal
 

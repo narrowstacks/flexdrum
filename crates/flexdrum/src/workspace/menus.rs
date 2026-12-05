@@ -302,7 +302,6 @@ impl Workspace {
     pub(super) fn refresh_menus(&self, cx: &App) {
         let s = &self.settings;
         let doc = self.selected.is_some();
-        let scan_doc = self.selected.is_some_and(|i| !self.docs[i].is_preview());
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
         let pos = self.film.is_positive();
@@ -404,9 +403,9 @@ impl Workspace {
                 MenuItem::separator(),
                 item("Auto Adjust", AutoAdjust).disabled(!doc),
                 MenuItem::separator(),
-                item("Rotate Left", RotateLeft).disabled(!scan_doc),
-                item("Rotate Right", RotateRight).disabled(!scan_doc),
-                item("Flip Horizontal", FlipHorizontal).disabled(!scan_doc),
+                item("Rotate Left", RotateLeft).disabled(!doc),
+                item("Rotate Right", RotateRight).disabled(!doc),
+                item("Flip Horizontal", FlipHorizontal).disabled(!doc),
             ],
             disabled: false,
         };

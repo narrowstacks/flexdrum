@@ -20,8 +20,9 @@ fine rotation stored in Flexdrum metadata.
 
 ## Follow-ups
 
-- Crops must rotate with the image: keep crops in unrotated scan coordinates, transform only for
-  display, so the scan and the 3F crop stay correct.
+- Done in `per-crop-rotation.md`: crops stay in film coordinates and carry their own turn;
+  previews turn for display only. Flip Horizontal now flips left to right on screen whatever the
+  turn (it reverses the turn too); before, on a quarter-turned scan it flipped top to bottom.
 - Fine rotation (deskew) via the crop's rotate handle, Flexdrum metadata only
   (`auto-frame-detection.md`).
 - Check the order of mirror and rotation against FlexColor (mirror then rotate, or the reverse) on

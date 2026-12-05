@@ -4,7 +4,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 
 - **Preview**: a low-resolution (take 4) scan of a whole frame, used to place crops.
 - **Frame**: one opening (aperture) of a film holder, with its size in cm.
-- **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview.
+- **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
+  orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Display orientation**: how a preview is turned on screen only; Flexdrum state, never written
+  to FlexColor's keys. New crops inherit it.
 - **Scan request**: what to scan: frame, crop in cm, dpi, zoom, white target.
 - **Scan plan**: the take, window and motor positions worked out for a scan request.
 - **Batch plan**: the planned jobs (name, request, plan, note) built from one preview's crops.
