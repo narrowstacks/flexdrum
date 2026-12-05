@@ -8,7 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
-use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
+use flexdrum_imaging::document::{ExportOptions, Flavor, PixelEncoding, Rounding8, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
@@ -68,6 +68,15 @@ enum Film {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum RoundingArg {
+    /// FlexColor's `v >> 6`.
+    Truncate,
+    Round,
+    /// Ordered (Bayer 8x8) dither.
+    Dither,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum GrayMixArg {
     /// FlexColor's luminance weights.
     Luminance,
@@ -116,6 +125,10 @@ struct Output {
     /// TIFF bit depth.
     #[arg(long, default_value_t = 16)]
     bits: u16,
+    /// How 8-bit TIFF samples are made from 14-bit ones. Default: round, or truncate (as
+    /// FlexColor does) with --flexcolor.
+    #[arg(long, value_enum)]
+    rounding: Option<RoundingArg>,
     /// Also export the uncorrected linear scan as a 16-bit TIFF.
     #[arg(long)]
     linear: Option<PathBuf>,
@@ -307,7 +320,19 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
         eprintln!("wrote {}", p.display());
     }
     if let Some(p) = &out.tiff {
-        doc.export_tiff(p, out.bits)?;
+        let mut opts = if out.flexcolor {
+            ExportOptions::flexcolor()
+        } else {
+            ExportOptions::default()
+        };
+        if let Some(r) = out.rounding {
+            opts.rounding = match r {
+                RoundingArg::Truncate => Rounding8::Truncate,
+                RoundingArg::Round => Rounding8::Round,
+                RoundingArg::Dither => Rounding8::Dither,
+            };
+        }
+        doc.export_tiff_with(p, out.bits, &opts)?;
         eprintln!("wrote {}", p.display());
     }
     if let Some(p) = &out.linear {

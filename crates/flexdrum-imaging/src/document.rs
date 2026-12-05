@@ -12,6 +12,8 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use serde::{Deserialize, Serialize};
+
 use crate::develop;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
 use crate::provenance::Provenance;
@@ -685,11 +687,18 @@ impl ScanDocument {
             self.dpi,
             to16,
             self.provenance_json().as_deref(),
+            &ExportOptions::default(),
         )
     }
 
-    /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel).
+    /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel) with
+    /// Flexdrum's default export options.
     pub fn export_tiff(&self, path: &Path, bits: u16) -> Result<()> {
+        self.export_tiff_with(path, bits, &ExportOptions::default())
+    }
+
+    /// [`ScanDocument::export_tiff`] with explicit options.
+    pub fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
         let (img, gray) = self.render();
         write_plain_with(
             path,
@@ -699,6 +708,7 @@ impl ScanDocument {
             self.dpi,
             flexcolor16,
             self.provenance_json().as_deref(),
+            opts,
         )
     }
 
@@ -722,6 +732,73 @@ fn resolution(o: ByteOrder, dpi: f64) -> Vec<Entry> {
     ]
 }
 
+/// How a 14-bit sample becomes an 8-bit one in TIFF exports.
+///
+/// FlexColor truncates (`v >> 6`, docs/re/image-pipeline.md section I.6), which darkens every
+/// channel by half a code on average. Flexdrum exports round by default. `Dither` adds an 8x8
+/// Bayer threshold (0..63, one step is 64 levels of 14 bits) before the shift: the mean is exact
+/// (the expected result of `(v + t) >> 6` over the matrix is `v / 64`), and smooth gradients get a
+/// fixed, fine pattern instead of bands. It is ordered, not random, so exports are reproducible.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Rounding8 {
+    /// `v >> 6`, as FlexColor does. For strict FlexColor parity only.
+    Truncate,
+    /// Nearest code.
+    #[default]
+    Round,
+    /// Ordered (Bayer 8x8) dither.
+    Dither,
+}
+
+/// 8x8 Bayer matrix, values 0..63.
+const BAYER8: [[u8; 8]; 8] = [
+    [0, 32, 8, 40, 2, 34, 10, 42],
+    [48, 16, 56, 24, 50, 18, 58, 26],
+    [12, 44, 4, 36, 14, 46, 6, 38],
+    [60, 28, 52, 20, 62, 30, 54, 22],
+    [3, 35, 11, 43, 1, 33, 9, 41],
+    [51, 19, 59, 27, 49, 17, 57, 25],
+    [15, 47, 7, 39, 13, 45, 5, 37],
+    [63, 31, 55, 23, 61, 29, 53, 21],
+];
+
+impl Rounding8 {
+    /// The 8-bit code of a 14-bit sample at pixel (x, y).
+    pub fn to8(self, v: u16, x: usize, y: usize) -> u8 {
+        let v = u32::from(v.min(16383));
+        let add = match self {
+            Rounding8::Truncate => 0,
+            Rounding8::Round => 32,
+            Rounding8::Dither => u32::from(BAYER8[y & 7][x & 7]),
+        };
+        ((v + add) >> 6).min(255) as u8
+    }
+}
+
+/// What a plain TIFF export does. 3F files are not affected by any of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExportOptions {
+    pub rounding: Rounding8,
+}
+
+impl Default for ExportOptions {
+    /// Flexdrum exports.
+    fn default() -> Self {
+        ExportOptions {
+            rounding: Rounding8::Round,
+        }
+    }
+}
+
+impl ExportOptions {
+    /// Bit-for-bit what FlexColor's output handlers write.
+    pub fn flexcolor() -> Self {
+        ExportOptions {
+            rounding: Rounding8::Truncate,
+        }
+    }
+}
+
 /// FlexColor's 16-bit output samples: 14-bit `v << 2` for both RGB 16 and Gray 16
 /// (`CRGB16LineHandler`, `CGray16LineHandler`, docs/re/image-pipeline.md §I.6). The top code is
 /// 65532, not 65535.
@@ -730,8 +807,18 @@ pub fn flexcolor16(v: u16) -> u16 {
 }
 
 /// Plain little-endian TIFF from a 14-bit image, 16-bit samples encoded like FlexColor's output.
+/// 8-bit samples truncate like FlexColor's, so this stays valid for parity comparisons.
 pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) -> Result<()> {
-    write_plain_with(path, img, gray, bits, dpi, flexcolor16, None)
+    write_plain_with(
+        path,
+        img,
+        gray,
+        bits,
+        dpi,
+        flexcolor16,
+        None,
+        &ExportOptions::flexcolor(),
+    )
 }
 
 /// `write_plain` with a chosen 14-bit to 16-bit mapping.
@@ -743,6 +830,7 @@ fn write_plain_with(
     dpi: f64,
     enc16: fn(u16) -> u16,
     description: Option<&str>,
+    opts: &ExportOptions,
 ) -> Result<()> {
     if bits != 8 && bits != 16 {
         return Err(Error::Format("bit depth must be 8 or 16".into()));
@@ -758,18 +846,23 @@ fn write_plain_with(
         entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
     }
     let data = &img.data;
+    let (width, rounding) = (img.width.max(1), opts.rounding);
     let pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
         let step = if gray { 3 } else { 1 };
         let mut buf = Vec::with_capacity(1 << 16);
+        // Sample index of the chunk start; chunks are whole pixels (3 << 14 is a multiple of 3).
+        let mut at = 0usize;
         for chunk in data.chunks(3 << 14) {
             buf.clear();
-            for v in chunk.iter().step_by(step) {
+            for (i, v) in chunk.iter().enumerate().step_by(step) {
                 if bits == 16 {
                     buf.extend(o.u16(enc16(*v)));
                 } else {
-                    buf.push((v.min(&16383) >> 6) as u8);
+                    let p = (at + i) / 3;
+                    buf.push(rounding.to8(*v, p % width, p / width));
                 }
             }
+            at += chunk.len();
             w.write_all(&buf)?;
         }
         Ok(())
@@ -883,7 +976,8 @@ mod tests {
         assert!(gray);
         for bits in [8u16, 16] {
             let p = dir.join(format!("g{bits}.tif"));
-            d.export_tiff(&p, bits).unwrap();
+            d.export_tiff_with(&p, bits, &ExportOptions::flexcolor())
+                .unwrap();
             let mut t = tiff::TiffFile::open(&p).unwrap();
             assert_eq!(t.ifds[0].uint(t.order, tag::PHOTOMETRIC), Some(1));
             let px = t.read_pixels(0).unwrap();
@@ -910,6 +1004,96 @@ mod tests {
         doc().export_tiff(&p, 8).unwrap();
         let mut t = tiff::TiffFile::open(&p).unwrap();
         assert_eq!(t.read_pixels(0).unwrap().samples, 3);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rounding_modes_map_14_to_8_bits() {
+        // Truncation is FlexColor's `v >> 6`; rounding is nearest and tops out at 255.
+        assert_eq!(Rounding8::Truncate.to8(63, 0, 0), 0);
+        assert_eq!(Rounding8::Round.to8(31, 0, 0), 0);
+        assert_eq!(Rounding8::Round.to8(32, 0, 0), 1);
+        assert_eq!(Rounding8::Truncate.to8(16383, 0, 0), 255);
+        assert_eq!(Rounding8::Round.to8(16383, 0, 0), 255);
+        assert_eq!(Rounding8::Round.to8(u16::MAX, 0, 0), 255);
+        // Over one 8x8 cell the dither is unbiased: the codes sum to exactly the 14-bit value.
+        for v in 0..=16320u16 {
+            let sum: u32 = (0..64)
+                .map(|i| u32::from(Rounding8::Dither.to8(v, i % 8, i / 8)))
+                .sum();
+            assert_eq!(sum, u32::from(v), "v {v}");
+        }
+    }
+
+    #[test]
+    fn eight_bit_ramp_exports_have_no_missing_codes() {
+        // A full-range 14-bit ramp, 16384 wide, so every pixel is a distinct input level.
+        let mut img = Image::new(16384, 8);
+        for (i, px) in img.data.chunks_exact_mut(3).enumerate() {
+            px.fill((i % 16384) as u16);
+        }
+        let dir = std::env::temp_dir().join(format!("fc-ramp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (rounding, mean_error) in [
+            (Rounding8::Truncate, -0.5),
+            (Rounding8::Round, 0.0),
+            (Rounding8::Dither, 0.0),
+        ] {
+            let p = dir.join(format!("{rounding:?}.tif"));
+            let opts = ExportOptions { rounding };
+            write_plain_with(&p, &img, false, 8, 0.0, flexcolor16, None, &opts).unwrap();
+            let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
+            let mut seen = [false; 256];
+            let mut err = 0.0f64;
+            for (i, v) in px.data.iter().enumerate() {
+                seen[*v as usize] = true;
+                err += f64::from(*v) - f64::from(img.data[i]) / 64.0;
+            }
+            assert!(seen.iter().all(|s| *s), "{rounding:?} misses a code");
+            let mean = err / px.data.len() as f64;
+            assert!((mean - mean_error).abs() < 0.02, "{rounding:?} mean {mean}");
+            // The first row is monotone for the deterministic modes (no banding is added).
+            if rounding != Rounding8::Dither {
+                let row = &px.data[..16384 * 3];
+                assert!(
+                    row.chunks_exact(3)
+                        .zip(row.chunks_exact(3).skip(1))
+                        .all(|(a, b)| a[0] <= b[0])
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn flexdrum_exports_round_and_strict_exports_truncate() {
+        let dir = std::env::temp_dir().join(format!("fc-round-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = doc();
+        let (img, _) = d.render();
+        let read = |name: &str, opts: Option<ExportOptions>| {
+            let p = dir.join(name);
+            match opts {
+                Some(o) => d.export_tiff_with(&p, 8, &o).unwrap(),
+                None => d.export_tiff(&p, 8).unwrap(),
+            }
+            tiff::TiffFile::open(&p)
+                .unwrap()
+                .read_pixels(0)
+                .unwrap()
+                .data
+        };
+        let strict = read("s.tif", Some(ExportOptions::flexcolor()));
+        let flexdrum = read("f.tif", None);
+        let trunc: Vec<u16> = img.data.iter().map(|v| v >> 6).collect();
+        let round: Vec<u16> = img
+            .data
+            .iter()
+            .map(|v| ((v.min(&16383) + 32) >> 6).min(255))
+            .collect();
+        assert_eq!(strict, trunc);
+        assert_eq!(flexdrum, round);
+        assert_ne!(strict, flexdrum);
         std::fs::remove_dir_all(&dir).ok();
     }
 

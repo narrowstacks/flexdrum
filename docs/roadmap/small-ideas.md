@@ -5,7 +5,11 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 
 ## Image pipeline
 
-1. **8-bit output truncates.** Gray8/RGB8 use `v >> 6` with no rounding or dither
+1. **8-bit output truncates.** (Done: `Rounding8` in `document.rs`. `ScanDocument::export_tiff`
+   rounds by default; `ExportOptions::flexcolor()`, `write_plain` (parity tools) and
+   `flexctl --flexcolor` truncate; `flexctl --rounding truncate|round|dither` picks explicitly.
+   Dither is the ordered Bayer 8x8 kind, unbiased and reproducible. Default is plain rounding: no
+   texture in flat areas. The app exports 16-bit only, so it has no control for this.) Gray8/RGB8 use `v >> 6` with no rounding or dither
    (`docs/re/image-pipeline.md` §I.6, C). Round to nearest in the classic engine's Flexdrum mode and
    offer ordered/blue-noise dither for 8-bit exports; keep truncation for strict FlexColor
    matching. Test: ramp export, histogram has no missing codes and no banding.
