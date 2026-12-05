@@ -1204,17 +1204,23 @@ impl Workspace {
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
             let id = d.id;
-            let (tag, color): (&str, Hsla) = match (d.kind(), &d.save) {
-                (Kind::Preview { .. }, _) => ("preview", p.muted),
-                (_, SaveState::Saving) => ("saving...", p.muted),
-                (_, SaveState::Failed(_)) => ("NOT SAVED", p.danger),
-                (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved", p.ok),
-                _ => ("3F", p.muted),
+            let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
+                (Kind::Preview { .. }, _) => match d.crops().len() {
+                    0 => ("no crops yet".into(), p.muted),
+                    1 => ("1 crop".into(), p.accent),
+                    n => (format!("{n} crops"), p.accent),
+                },
+                (_, SaveState::Saving) => ("saving...".into(), p.muted),
+                (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
+                (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved".into(), p.ok),
+                _ => ("3F".into(), p.muted),
             };
+            // Inside a tray (a preview with crops) the picture gives up the tray's padding.
+            let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
             let thumb = match &d.rendered {
                 Some(r) => div()
                     .w_full()
-                    .h(px(78.))
+                    .h(px(thumb_h))
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
@@ -1224,8 +1230,28 @@ impl Workspace {
                             .h_full()
                             .object_fit(ObjectFit::Contain),
                     ),
-                None => div().w_full().h(px(78.)).rounded(px(4.)).bg(p.raised),
+                None => div().w_full().h(px(thumb_h)).rounded(px(4.)).bg(p.raised),
             };
+            let is_preview = d.is_preview();
+            // A preview is marked as one on its picture, so it reads apart from its crops.
+            let thumb = thumb.relative().when(is_preview, |t| {
+                t.child(
+                    div()
+                        .absolute()
+                        .left(px(4.))
+                        .bottom(px(4.))
+                        .h_flex()
+                        .gap_1()
+                        .px_1p5()
+                        .rounded(px(4.))
+                        .bg(gpui_kit::black().opacity(0.7))
+                        .text_color(gpui_kit::white())
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(icon(IconName::Eye).xsmall())
+                        .child("PREVIEW"),
+                )
+            });
             let cell = div()
                 .id(("doc", i))
                 .relative()
@@ -1243,6 +1269,7 @@ impl Workspace {
                 } else {
                     gpui_kit::transparent_black()
                 })
+                .when(is_preview, |d| d.bg(p.raised))
                 .when(marked && !selected, |d| d.bg(p.accent_soft))
                 .hover(|d| d.bg(p.hover))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1281,10 +1308,33 @@ impl Workspace {
                             this.close_docs(vec![id], cx);
                         })),
                 ));
-            strip = strip.child(tid(format_args!("doc-{i}"), cell));
-            for n in 0..d.crops().len() {
-                strip = strip.child(self.crop_cell(i, n, cx));
+            let cell = tid(format_args!("doc-{i}"), cell);
+            if d.crops().is_empty() {
+                strip = strip.child(cell);
+                continue;
             }
+            // A preview and the crops drawn on it share a tray: the preview first, then an
+            // arrow, then its crops.
+            let mut tray = div()
+                .h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1p5()
+                .p(px(3.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(p.accent.opacity(0.3))
+                .bg(p.accent.opacity(0.05))
+                .child(cell)
+                .child(
+                    icon(IconName::ChevronRight)
+                        .small()
+                        .text_color(p.accent.opacity(0.7)),
+                );
+            for n in 0..d.crops().len() {
+                tray = tray.child(self.crop_cell(i, n, cx));
+            }
+            strip = strip.child(tid(format_args!("doc-group-{i}"), tray));
         }
         strip
     }
@@ -1307,7 +1357,7 @@ impl Workspace {
         let thumb = match d.crop_thumb(n, 220) {
             Some(r) => div()
                 .w_full()
-                .h(px(78.))
+                .h(px(64.))
                 .rounded(px(4.))
                 .overflow_hidden()
                 .bg(p.viewer)
@@ -1317,23 +1367,40 @@ impl Workspace {
                         .h_full()
                         .object_fit(ObjectFit::Contain),
                 ),
-            None => div().w_full().h(px(78.)).rounded(px(4.)).bg(p.raised),
+            None => div().w_full().h(px(64.)).rounded(px(4.)).bg(p.raised),
         };
+        let thumb = thumb.relative().child(
+            div()
+                .absolute()
+                .left(px(4.))
+                .top(px(4.))
+                .size(px(16.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(p.accent)
+                .text_color(p.accent_fg)
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child(format!("{}", n + 1)),
+        );
         let cell = div()
             .id(("crop-cell", i * 1000 + n))
             .relative()
             .v_flex()
             .gap_0p5()
-            .w(px(120.))
+            .w(px(108.))
             .p(px(4.))
             .rounded(px(7.))
             .cursor_pointer()
-            .bg(p.raised.opacity(0.5))
             .border_2()
-            .border_color(if selected {
-                p.accent
-            } else {
-                gpui_kit::transparent_black()
+            .map(|d| {
+                if selected {
+                    d.border_color(p.accent).bg(p.accent_soft)
+                } else {
+                    d.border_dashed().border_color(p.accent.opacity(0.5))
+                }
             })
             .hover(|d| d.bg(p.hover))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
