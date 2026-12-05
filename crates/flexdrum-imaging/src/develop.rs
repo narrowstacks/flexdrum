@@ -429,13 +429,12 @@ mod tests {
             assert!(!flexcolor_setting(&back).extra.contains_key(GRAY_MIX_KEY));
             let d = develop(&scan, &back, 2.0, false);
             assert!(d.gray);
-            for (o, c) in d
-                .image
-                .data
-                .chunks_exact(3)
-                .zip(rgb.image.data.chunks_exact(3))
-            {
-                assert_eq!(o, [mix.apply(c); 3], "{mix:?}");
+            let (out, before) = (
+                d.image.data.as_chunks::<3>().0,
+                rgb.image.data.as_chunks::<3>().0,
+            );
+            for (o, c) in out.iter().zip(before) {
+                assert_eq!(*o, [mix.apply(c); 3], "{mix:?}");
             }
         }
         let mut red = s.clone();

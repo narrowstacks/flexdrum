@@ -829,7 +829,9 @@ mod tests {
             // Gray 8 truncates like FlexColor's CGrayLineHandler; 16-bit widens like RGB 16.
             let want: Vec<u16> = img
                 .data
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|c| if bits == 8 { c[0] >> 6 } else { to16(c[0]) })
                 .collect();
             assert_eq!(px.data, want);
