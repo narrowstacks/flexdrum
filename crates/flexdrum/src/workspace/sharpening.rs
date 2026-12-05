@@ -7,6 +7,7 @@ use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::palette;
 
@@ -43,10 +44,13 @@ impl Workspace {
                       on: bool,
                       f: fn(&mut Sharpening),
                       cx: &mut Context<Self>| {
-            Checkbox::new(id)
-                .label(label)
-                .checked(on)
-                .on_click(cx.listener(move |this, _: &bool, _, cx| this.set_sharpening(f, cx)))
+            tid(
+                id,
+                Checkbox::new(id)
+                    .label(label)
+                    .checked(on)
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| this.set_sharpening(f, cx))),
+            )
         };
         panel
             .child(div().py_1().child(toggle(

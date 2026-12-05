@@ -14,6 +14,8 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::workspace::testid::tid;
+
 /// The user's holder profiles and where they live on disk. Shared by the editor and the window.
 pub struct Profiles {
     pub store: ProfileStore,
@@ -497,13 +499,13 @@ impl HolderEditor {
         )
     }
 
-    fn field(label: &str, input: &Entity<InputState>, suffix: &str) -> Div {
+    fn field(id: &str, label: &str, input: &Entity<InputState>, suffix: &str) -> Div {
         div()
             .h_flex()
             .gap_2()
             .items_center()
             .child(div().w(px(70.)).text_xs().child(label.to_string()))
-            .child(div().flex_1().child(Input::new(input).small()))
+            .child(div().flex_1().child(tid(id, Input::new(input).small())))
             .child(div().w(px(24.)).text_xs().child(suffix.to_string()))
     }
 }
@@ -603,8 +605,8 @@ impl Render for HolderEditor {
             .p_3()
             .gap_2()
             .child(div().text_xs().text_color(theme.muted_foreground).child("CUSTOM HOLDER"))
-            .child(Self::field("Name", &self.name, ""))
-            .child(Self::field("Code", &self.code, "hex"))
+            .child(Self::field("holder-name", "Name", &self.name, ""))
+            .child(Self::field("holder-code", "Code", &self.code, "hex"))
             .child(div().text_xs().text_color(theme.muted_foreground).child(
                 "With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.",
             ))
@@ -619,24 +621,22 @@ impl Render for HolderEditor {
                 let mut row = div().h_flex().flex_wrap().gap_1();
                 for (i, g) in flextight::frames::FORMAT_GROUPS.iter().enumerate() {
                     let g = *g;
-                    row = row.child(
-                        Button::new(("category", i))
+                    row = row.child(tid(format_args!("category-{g}"), Button::new(("category", i))
                             .xsmall()
                             .label(g)
                             .when(g == current, |b| b.primary())
-                            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),
-                    );
+                            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),));
                 }
                 row
             })
             .child(
-                gpui_kit::component::checkbox::Checkbox::new("show-backdrop")
+                tid("show-backdrop", gpui_kit::component::checkbox::Checkbox::new("show-backdrop")
                     .label("Show preview behind apertures")
                     .checked(self.show_backdrop)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.show_backdrop = *checked;
                         cx.notify();
-                    })),
+                    }))),
             )
             .when(self.show_backdrop && self.backdrop.is_none(), |d| {
                 d.child(div().text_xs().text_color(theme.muted_foreground).child(
@@ -650,7 +650,7 @@ impl Render for HolderEditor {
                 div()
                     .h_flex()
                     .gap_1()
-                    .child(Button::new("ap-add").xsmall().icon(crate::theme::icon(crate::icons::IconName::Plus)).label("Add").on_click(cx.listener(|this, _, _, cx| {
+                    .child(tid("ap-add", Button::new("ap-add").xsmall().icon(crate::theme::icon(crate::icons::IconName::Plus)).label("Add").on_click(cx.listener(|this, _, _, cx| {
                         let id = this.holder;
                         let added = this.profiles.update(cx, |p, cx| {
                             let ok = p.store.add_aperture(id);
@@ -664,9 +664,8 @@ impl Render for HolderEditor {
                         }
                         this.stale = true;
                         cx.notify();
-                    })))
-                    .child(
-                        Button::new("ap-del")
+                    }))))
+                    .child(tid("ap-del", Button::new("ap-del")
                             .xsmall()
                             .icon(crate::theme::icon(crate::icons::IconName::Minus))
                             .label("Remove")
@@ -679,11 +678,9 @@ impl Render for HolderEditor {
                                     }
                                 });
                                 this.stale = true;
-                            })),
-                    )
+                            })),))
                     .child(div().w(px(8.)))
-                    .child(
-                        Button::new("split-minus")
+                    .child(tid("split-minus", Button::new("split-minus")
                             .xsmall()
                             .ghost()
                             .label("-")
@@ -691,10 +688,8 @@ impl Render for HolderEditor {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_n = this.split_n.saturating_sub(1).max(2);
                                 cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("split")
+                            })),))
+                    .child(tid("split", Button::new("split")
                             .xsmall()
                             .label(format!("Split into {n}"))
                             .disabled(max_split < 2)
@@ -709,10 +704,8 @@ impl Render for HolderEditor {
                                 });
                                 this.stale = true;
                                 cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("split-plus")
+                            })),))
+                    .child(tid("split-plus", Button::new("split-plus")
                             .xsmall()
                             .ghost()
                             .label("+")
@@ -720,15 +713,14 @@ impl Render for HolderEditor {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_n += 1;
                                 cx.notify();
-                            })),
-                    ),
+                            })),)),
             )
             .when_some(a, |d, _| {
                 d.child(div().pt_2().text_xs().text_color(theme.muted_foreground).child("SELECTED APERTURE"))
-                    .child(Self::field("Name", &self.ap_name, ""))
-                    .child(Self::field("Offset", &self.offset, "mm"))
-                    .child(Self::field("Width", &self.width, "mm"))
-                    .child(Self::field("Length", &self.height, "mm"))
+                    .child(Self::field("aperture-name", "Name", &self.ap_name, ""))
+                    .child(Self::field("aperture-offset", "Offset", &self.offset, "mm"))
+                    .child(Self::field("aperture-width", "Width", &self.width, "mm"))
+                    .child(Self::field("aperture-length", "Length", &self.height, "mm"))
                     .child(div().text_xs().text_color(theme.muted_foreground).child(
                         "Drag the aperture in the drawing to move it, or its bottom edge to change its length.",
                     ))
@@ -777,16 +769,18 @@ impl Render for HolderEditor {
                     .p_3()
                     .border_t_1()
                     .border_color(theme.border)
-                    .child(
+                    .child(tid(
+                        "done",
                         Button::new("done")
                             .small()
                             .primary()
                             .icon(crate::theme::icon(crate::icons::IconName::Check))
                             .label("Done")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Close))),
-                    )
+                    ))
                     .when_some(selected_frame, |d, f| {
-                        d.child(
+                        d.child(tid(
+                            "use",
                             Button::new("use")
                                 .small()
                                 .icon(crate::theme::icon(crate::icons::IconName::Eye))
@@ -794,10 +788,11 @@ impl Render for HolderEditor {
                                 .on_click(
                                     cx.listener(move |_, _, _, cx| cx.emit(EditorEvent::Use(f))),
                                 ),
-                        )
+                        ))
                     })
                     .child(div().flex_1())
-                    .child(
+                    .child(tid(
+                        "delete-holder",
                         Button::new("delete-holder")
                             .small()
                             .danger()
@@ -813,7 +808,7 @@ impl Render for HolderEditor {
                                 });
                                 cx.emit(EditorEvent::Close);
                             })),
-                    ),
+                    )),
             );
 
         div()

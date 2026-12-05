@@ -5,13 +5,13 @@ idle 60
 keys j
 expect clipping: shadows=true highlights=true
 # Histogram corner: shadows off, highlights stay.
-click 1208 155
+click-id hist-lo
 expect clipping: shadows=false highlights=true
 # Viewer control: highlights off.
-click 404 725
+click-id clip-hi
 expect clipping: shadows=false highlights=false
 # Viewer control: shadows on alone.
-click 385 725
+click-id clip-lo
 expect clipping: shadows=true highlights=false
 # J with either showing turns both off, then both on.
 keys j

@@ -2,7 +2,7 @@
 sim
 idle 60
 # Positive forces the classic engine and the panel follows.
-click 1198 350
+click-id film-pos
 idle 30
 expect engine: Classic
 # Undo restores the color negative setting.

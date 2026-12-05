@@ -10,9 +10,8 @@ expect info Output dpi: 800
 expect info Take: 4
 expect info Calibration: Measured for this scan
 expect info Software: Flexdrum
-# Open it: the header is the last row once the panel is scrolled down.
-scroll 1290 400 3000
-click 1190 720
+# Open it.
+click-id section-info
 expect info_section: open
 scroll 1290 400 3000
 shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-open.png
@@ -21,6 +20,5 @@ open tests/ui/fixtures/imported.tif
 idle 20
 expect info: none
 shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-empty.png
-scroll 1290 400 3000
-click 1190 703
+click-id section-info
 expect info_section: collapsed

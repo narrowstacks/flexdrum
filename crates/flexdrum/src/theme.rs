@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::icons::IconName;
+use crate::workspace::testid::{Tagged, tid};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Brightness {
@@ -271,28 +272,32 @@ pub fn segment(
     selected: bool,
     disabled: bool,
     cx: &App,
-) -> Stateful<Div> {
+) -> Tagged<Stateful<Div>> {
     let p = palette(cx);
-    div()
-        .id(id)
-        .flex_1()
-        .h_flex()
-        .justify_center()
-        .gap_1()
-        .px_2()
-        .py(px(3.))
-        .rounded(px(5.))
-        .text_xs()
-        .whitespace_nowrap()
-        .when(selected, |d| d.bg(p.accent).text_color(p.accent_fg))
-        .when(!selected && !disabled, |d| {
-            d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
-        })
-        .when(disabled && !selected, |d| {
-            d.text_color(p.muted.opacity(0.5))
-        })
-        .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
-        .child(label.to_string())
+    let id = id.into();
+    tid(
+        &id,
+        div()
+            .id(id.clone())
+            .flex_1()
+            .h_flex()
+            .justify_center()
+            .gap_1()
+            .px_2()
+            .py(px(3.))
+            .rounded(px(5.))
+            .text_xs()
+            .whitespace_nowrap()
+            .when(selected, |d| d.bg(p.accent).text_color(p.accent_fg))
+            .when(!selected && !disabled, |d| {
+                d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
+            })
+            .when(disabled && !selected, |d| {
+                d.text_color(p.muted.opacity(0.5))
+            })
+            .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
+            .child(label.to_string()),
+    )
 }
 
 /// A panel section title: small caps, optional icon, a chevron when it can collapse.
@@ -302,32 +307,36 @@ pub fn section_header(
     icon_name: Option<IconName>,
     collapsed: Option<bool>,
     cx: &App,
-) -> Stateful<Div> {
+) -> Tagged<Stateful<Div>> {
     let p = palette(cx);
-    div()
-        .id(id)
-        .h_flex()
-        .gap_1p5()
-        .pt_3()
-        .pb_1p5()
-        .text_xs()
-        .font_semibold()
-        .text_color(p.muted)
-        .when(collapsed.is_some(), |d| {
-            d.cursor_pointer().hover(|d| d.text_color(p.fg))
-        })
-        .when_some(collapsed, |d, c| {
-            d.child(
-                icon(if c {
-                    IconName::ChevronRight
-                } else {
-                    IconName::ChevronDown
-                })
-                .xsmall(),
-            )
-        })
-        .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
-        .child(title.to_uppercase())
+    let id = id.into();
+    tid(
+        &id,
+        div()
+            .id(id.clone())
+            .h_flex()
+            .gap_1p5()
+            .pt_3()
+            .pb_1p5()
+            .text_xs()
+            .font_semibold()
+            .text_color(p.muted)
+            .when(collapsed.is_some(), |d| {
+                d.cursor_pointer().hover(|d| d.text_color(p.fg))
+            })
+            .when_some(collapsed, |d, c| {
+                d.child(
+                    icon(if c {
+                        IconName::ChevronRight
+                    } else {
+                        IconName::ChevronDown
+                    })
+                    .xsmall(),
+                )
+            })
+            .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
+            .child(title.to_uppercase()),
+    )
 }
 
 /// A small rounded label, e.g. a count or a state.

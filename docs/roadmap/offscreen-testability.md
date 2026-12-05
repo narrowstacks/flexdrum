@@ -12,17 +12,23 @@ scripted input, state assertions and GPU screenshots, against the simulator.
 
 - `tools/ui-test.sh` and `crates/flexdrum/src/bin/flexdrum-uitest.rs`: offscreen window,
   commands `click`, `drag`, `move`, `scroll`, `keys`, `type`, `wait`, `idle`, `shot`, `state`,
-  `sim`, `open`, `expect`, `echo`; `# env:` lines per script; outputs to temp folders.
+  `sim`, `open`, `expect`, `echo`, and the element-addressed `click-id`, `scroll-to`,
+  `expect-visible`, `drag-id`, `ids`; `# env:` lines per script; outputs to temp folders.
 - Scripts: `tests/ui/batch-scan.txt`, `custom-holder.txt`, `review-fixes.txt`.
 - Project rule: no `screencapture`, no posted CGEvents (project note "UI testing offscreen").
-- Limits: window size fixed at launch; coordinates are raw points, so layout changes break
-  scripts.
+- Limits: window size fixed at launch; viewer canvas gestures (drawing and moving crops) still
+  use raw coordinates, which is inherent to them.
 
 ## Implementation ideas
 
-- Element-addressed commands: `click-id ELEMENT_ID` and `expect-visible ELEMENT_ID`, resolving
-  GPUI element ids to bounds, so scripts survive layout changes. Element ids already exist for
-  many controls (`pref-choose-dir` and similar).
+- Element-addressed commands (done): controls are tagged in the app with `tid("id", element)`
+  (crates/flexdrum/src/workspace/testid.rs), which records the element's window bounds and its
+  clip rectangle while drawing; with the `ui-test` feature off `tid` returns the element
+  unchanged. `click-id ID [MODS]` scrolls the panel under the element into view, then clicks its
+  center; `scroll-to`, `expect-visible`, `drag-id` (sliders) and `ids` (list what is drawn) round
+  out the set. Ids are lower-case words joined by dashes (`film-bwpos`, `aspect-4-3`,
+  `section-info`, `pref-file-names`); `segment` and `section_header` tag themselves. A new
+  control that a script needs gets a `tid`; a script never needs a coordinate for it.
 - `action NAME` to dispatch an action directly (tests behavior without menus).
 - Structured state: `state --json` and `expect-json PATH VALUE` instead of substring matching.
 - Screenshot comparison: `shot-compare PATH.png TOLERANCE` against committed references, used
