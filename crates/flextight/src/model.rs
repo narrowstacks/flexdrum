@@ -53,7 +53,8 @@ pub enum Model {
 impl Model {
     /// Exact product-prefix match on scanners whose revision starts with 'R'.
     pub fn from_inquiry(inq: &Inquiry) -> Option<Model> {
-        if !inq.raw.get(8..14).is_some_and(|v| v == b"Imacon") {
+        let hasselbl = inq.raw.get(8..16).is_some_and(|v| v == b"Hasselbl");
+        if !hasselbl && !inq.raw.get(8..14).is_some_and(|v| v == b"Imacon") {
             return None;
         }
         if inq.raw.get(32) != Some(&b'R') {
@@ -71,10 +72,20 @@ impl Model {
             (b"Flextight X1", Model::X1),
             (b"Flextight X5", Model::X5),
         ];
-        TABLE
+        let model = TABLE
             .iter()
             .find(|(name, _)| p.starts_with(name))
-            .map(|(_, m)| *m)
+            .map(|(_, m)| *m)?;
+        if hasselbl {
+            // FlexColor's IOKit matching lists `Hasselbl` but its scanner layer refuses it
+            // (docs/re/scsi-commands.md section 2). There is no protocol reason to, so accept it
+            // for the 848 only, the one model verified here, and say so.
+            if model != Model::F848 {
+                return None;
+            }
+            log::info!("accepting INQUIRY vendor \"Hasselbl\" for {}", model.name());
+        }
+        Some(model)
     }
 
     pub fn name(self) -> &'static str {
@@ -154,9 +165,23 @@ mod tests {
     }
 
     #[test]
-    fn rejects_hasselbl_vendor_like_flexcolor() {
+    fn accepts_hasselbl_vendor_for_the_848() {
         let mut inq = inquiry_848();
         inq.raw[8..16].copy_from_slice(b"Hasselbl");
+        assert_eq!(Model::from_inquiry(&inq), Some(Model::F848));
+        assert_eq!(inq.vendor(), "Hasselbl");
+    }
+
+    #[test]
+    fn hasselbl_vendor_is_limited_to_the_848_and_other_vendors_stay_rejected() {
+        let mut inq = inquiry_848();
+        inq.raw[8..16].copy_from_slice(b"Hasselbl");
+        inq.raw[16..32].copy_from_slice(b"Flextight 646   ");
         assert_eq!(Model::from_inquiry(&inq), None);
+        inq.raw[16..32].copy_from_slice(b"Flextight 848   ");
+        inq.raw[8..16].copy_from_slice(b"Hasselxx");
+        assert_eq!(Model::from_inquiry(&inq), None);
+        inq.raw[8..16].copy_from_slice(b"Imacon  ");
+        assert_eq!(Model::from_inquiry(&inq), Some(Model::F848));
     }
 }

@@ -14,7 +14,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::{Aspect, JobState, Kind, SaveState, Sheet, Workspace};
-use crate::batch::Resolution;
+use crate::batch::{self, OutputFormat, Resolution};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{badge, icon, palette, section_header, segment, segmented, tool_button};
@@ -581,6 +581,7 @@ impl Workspace {
                         })),
                 ),
             );
+            panel = panel.child(self.scan_estimate(cx));
         }
 
         let pos = self.film.is_positive();
@@ -894,15 +895,24 @@ impl Workspace {
             );
             panel = panel.child(head);
             if open {
+                let out = self.output_format();
                 for job in jobs {
                     let line = job.detail();
+                    let est = job.estimate(out);
                     let name = job.name;
                     panel = panel.child(
                         div()
                             .v_flex()
                             .py_0p5()
                             .child(div().text_xs().child(name))
-                            .child(div().text_xs().text_color(p.muted).child(line)),
+                            .child(div().text_xs().text_color(p.muted).child(line))
+                            .when_some(est, |d, e| {
+                                d.child(div().text_xs().text_color(p.muted).child(e.size_line(out)))
+                                    .child(div().text_xs().text_color(p.muted).child(e.time_line()))
+                                    .children(e.warnings.iter().map(|w| {
+                                        div().text_xs().text_color(p.warn).child(w.text())
+                                    }))
+                            }),
                     );
                 }
             }
@@ -1012,6 +1022,54 @@ impl Workspace {
             }
         }
         self.info_section(panel, cx)
+    }
+
+    /// Samples and depth of what this scan will be exported as (the app exports 16-bit TIFFs).
+    pub(super) fn output_format(&self) -> OutputFormat {
+        OutputFormat {
+            gray: self.film.is_gray(),
+            bits: 16,
+        }
+    }
+
+    /// Size and time of everything the Scan button would scan now.
+    fn scan_estimate(&self, cx: &App) -> Div {
+        let p = palette(cx);
+        let out = self.output_format();
+        let jobs = self.jobs();
+        let total = batch::estimate_batch(&jobs, out);
+        let mut d = div()
+            .v_flex()
+            .gap_0p5()
+            .pt_2()
+            .text_xs()
+            .text_color(p.muted);
+        if total.jobs == 0 {
+            return d.child("Nothing to scan with these settings.");
+        }
+        // Always three lines, so the sections below do not move as crops come and go.
+        let what = match jobs.as_slice() {
+            [job] => job
+                .estimate(out)
+                .map_or_else(String::new, |e| format!("{} x {} px", e.width, e.lines)),
+            _ => format!("{} crops", total.jobs),
+        };
+        d = d
+            .child(what)
+            .child(format!(
+                "3F {}, TIFF {} {}",
+                batch::format_bytes(total.bytes_3f),
+                out.label(),
+                batch::format_bytes(total.bytes_tiff)
+            ))
+            .child(format!(
+                "Time: about {}",
+                batch::format_duration(total.seconds)
+            ));
+        for w in &total.warnings {
+            d = d.child(div().text_color(p.warn).child(w.text()));
+        }
+        d
     }
 
     fn is_preview_selected(&self) -> bool {

@@ -308,6 +308,19 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
+        let jobs = self.jobs();
+        let total = batch::estimate_batch(&jobs, self.output_format());
+        out += &format!(
+            "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",
+            total.jobs,
+            total.bytes_3f,
+            total.seconds,
+            if total.warnings.is_empty() {
+                ""
+            } else {
+                ", over 3F limits"
+            }
+        );
         for (i, d) in self.docs.iter().enumerate() {
             let kind = match d.kind() {
                 Kind::Preview { frame, crops } => {
@@ -1494,6 +1507,10 @@ impl Workspace {
         let doc = self.docs[i].doc().clone();
         let name = format!("{}.tif", self.docs[i].name);
         let dir = self.output_dir();
+        let opts = flexdrum_imaging::document::ExportOptions {
+            compress: self.settings.compress_exports,
+            ..Default::default()
+        };
         let _ = std::fs::create_dir_all(&dir);
         let target = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
@@ -1503,7 +1520,7 @@ impl Workspace {
             let p = path.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { doc.export_tiff(&p, 16) })
+                .spawn(async move { doc.export_tiff_with(&p, 16, &opts) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.status = match result {

@@ -83,6 +83,8 @@ pub struct AppSettings {
     /// None: Pictures/Flexdrum.
     pub output_dir: Option<PathBuf>,
     pub name_template: String,
+    /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
+    pub compress_exports: bool,
     pub default_film: FilmPref,
     /// Conversion for negatives (positives always use FlexColor's).
     pub default_engine: EnginePref,
@@ -142,6 +144,7 @@ impl Default for AppSettings {
             text_size: TextSize::Normal,
             output_dir: None,
             name_template: "{frame} {n}".into(),
+            compress_exports: true,
             default_film: FilmPref::ColorNegative,
             default_engine: EnginePref::Print,
             show_left: true,
@@ -593,6 +596,17 @@ impl Workspace {
                             .child(format!("Fields: {TOKENS}")),
                     )
                     .child(div().text_xs().child(format!("Example: {example}.fff"))),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "TIFF export",
+                check(
+                    "pref-compress",
+                    "Compress (lossless Deflate)",
+                    s.compress_exports,
+                    |s| s.compress_exports = !s.compress_exports,
+                    cx,
+                ),
                 cx,
             ))
             .child(heading("Interface"))
