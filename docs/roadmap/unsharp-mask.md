@@ -1,6 +1,6 @@
 # Unsharp mask and color noise filter (FlexColor port)
 
-Status: planned | Size: M | Group: Image processing and color
+Status: done-partly (FlexColor port done; modern sharpener and UI open) | Size: M | Group: Image processing and color
 Depends on: nothing for the port; preview-cache for interactive speed
 
 ## Goal
@@ -62,3 +62,36 @@ modern sharpener for the modern engines.
 - Classic output with USM on matches FlexColor's own output on the owner's real files within the
   golden test tolerance.
 - Previews and exports use the same code path; only the scale differs.
+
+## Status
+
+Done (2026-12-05), the FlexColor port: `crates/flexdrum-imaging/src/sharpen.rs`.
+
+- `Params::new` ports `Reset` (scale floor, sigma1/sigma2, ApplyUSM off, dark limit floored by
+  `FinalNoiseLimit`, noise limit, mirrored table for color negatives). `Kernels`, `amount_table`
+  and `noise_table` port `CalcMatrix`, `CalcAmountTab` and `CalcNoiseTab` with FlexColor's float
+  and integer precision; `ClassicSharpen::apply` runs the scalar `HorizontalSum`/`VerticalSum`,
+  `Sharpen` and `Factor` on whole images with the same edge replication, plus the color noise
+  filter (`RGBToYrbY`/`YrbYToRGB`).
+- The classic engine sharpens after lightness and converts gray Modes after the filters, as
+  FlexColor's line handlers do. `develop` uses scale 1 (exports, and the 3F corrected preview,
+  which FlexColor also sharpens at scale 1); the app's view uses `develop_scaled` with the view's
+  size over the scan.
+- The +120 quirk: Flexdrum always renders as FlexColor reprocessing a file (`Source::File`, no
+  +120); `Source::Live` exists for a future live-scan path.
+- Golden test on the owner's 848 file (USMAmount -60, radius 10): mean 0.87/0.87/0.85, p99 9,
+  max 40 before; 0.02/0.03/0.04, p99 1, max 1 after. The 3F's corrected preview is not ICC
+  converted (docs/re/3f-format.md §5.2), so USM was the whole residual. The golden threshold is
+  now mean 0.1.
+- Speed: 7992 x 7992 USM in about 0.5 s single-threaded (debug build, imaging at opt-level 3);
+  with the color noise filter about 2 s.
+
+Follow-ups:
+
+- Modern sharpener for the modern engines (linear light, radius in microns on film,
+  grain-aware threshold).
+- UI: a Sharpening section (Amount, Radius, Threshold, Dark limit) shown at 100 % zoom.
+- The color noise filter follows the scalar reference; FlexColor on Intel uses an SSE2 path with
+  a float reciprocal for it, which may round differently by a level (docs/re/image-pipeline.md
+  §II.1). No real file with the filter on has been compared yet.
+- Auto-USM (`CalcAutoUSM`) is left out until its trigger is understood.

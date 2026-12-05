@@ -10,6 +10,7 @@ pub mod negative;
 pub mod pipeline;
 pub mod provenance;
 pub mod settings;
+pub mod sharpen;
 pub mod tiff;
 pub mod workflow;
 

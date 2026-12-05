@@ -2,8 +2,8 @@
 //!
 //! Two engines share one interface. `Classic` reproduces FlexColor 4.8.13 (docs/re/image-pipeline.md);
 //! `negative::Modern` is a density-domain negative conversion in the style of current tools.
-//! Not yet ported from FlexColor: USM, color noise filter, dust/grain repair, ICC conversion
-//! (output is FlexColor's gamma-2.0 working encoding, untagged).
+//! Not yet ported from FlexColor: dust/grain repair, ICC conversion (output is FlexColor's
+//! gamma-2.0 working encoding, untagged).
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +12,7 @@ use crate::curves;
 use crate::image::{Image, gamma2_lut};
 use crate::negative::{self, NegativeParams};
 use crate::settings::{FilmType, ImageCorrection};
+use crate::sharpen::{self, ClassicSharpen};
 
 /// Which engine renders a setting. Stored in the setting under `FlexdrumEngine`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -30,39 +31,56 @@ pub trait Engine: Send + Sync {
 }
 
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
-/// it (the classic engine always uses FlexColor's `RGBToGray`).
+/// it (the classic engine always uses FlexColor's `RGBToGray`). `scale` is the render's size over
+/// the full scan (1 for exports), which sets the classic engine's sharpening radius.
 pub fn engine(
     choice: &EngineChoice,
     c: &ImageCorrection,
     dark_std_dev: f32,
     mix: GrayMix,
+    scale: f32,
 ) -> Box<dyn Engine> {
     match choice {
-        EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev)),
+        EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev, scale)),
         EngineChoice::Modern(p) => {
             Box::new(negative::Modern::new(p.clone(), c.is_gray().then_some(mix)))
         }
     }
 }
 
-/// FlexColor's scanner path: gamma 2.0, EnhancedShadow, per-channel LUT, color map, lightness.
+/// FlexColor's scanner path: gamma 2.0, EnhancedShadow, per-channel LUT, color map, lightness,
+/// then USM and color noise filter, then gray conversion for gray Modes.
 pub struct Classic {
     gamma2: Vec<u16>,
     luts: [Vec<u16>; 3],
     color_map: Option<ColorMap>,
     lightness: Option<Lightness>,
     dark: Option<DarkColorFilter>,
+    sharpen: Option<ClassicSharpen>,
     gray: bool,
 }
 
 impl Classic {
-    pub fn new(c: &ImageCorrection, dark_std_dev: f32) -> Classic {
+    /// `scale` is the render's size over the full scan; see [`sharpen::Params::new`].
+    pub fn new(c: &ImageCorrection, dark_std_dev: f32, scale: f32) -> Classic {
+        let luts = curves::final_luts(c);
+        let lightness = Lightness::new(c);
+        // Flexdrum renders from stored scan data, which FlexColor treats as a file (no +120).
+        let params = sharpen::Params::new(
+            c,
+            &luts,
+            lightness.as_ref(),
+            dark_std_dev,
+            scale,
+            sharpen::Source::File,
+        );
         Classic {
             gamma2: gamma2_lut(),
-            luts: curves::final_luts(c),
+            luts,
             color_map: ColorMap::new(c),
-            lightness: Lightness::new(c),
+            lightness,
             dark: DarkColorFilter::new(c, dark_std_dev),
+            sharpen: ClassicSharpen::new(params),
             gray: c.is_gray(),
         }
     }
@@ -85,9 +103,6 @@ impl Classic {
             if let Some(l) = &self.lightness {
                 l.apply(&mut px);
             }
-            if self.gray {
-                px = [color::gray(&px); 3];
-            }
             d.copy_from_slice(&px);
         }
     }
@@ -98,6 +113,15 @@ impl Engine for Classic {
         let mut out = Image::new(linear.width, linear.height);
         for y in 0..linear.height {
             self.line(linear.row(y), out.row_mut(y));
+        }
+        if let Some(s) = &self.sharpen {
+            out = s.apply(&out);
+        }
+        // FlexColor converts to gray in the line handler, after the filters.
+        if self.gray {
+            for px in out.data.as_chunks_mut::<3>().0 {
+                *px = [color::gray(px); 3];
+            }
         }
         out
     }
@@ -233,7 +257,7 @@ mod tests {
 
     #[test]
     fn classic_positive_is_monotone() {
-        let out = Classic::new(&ImageCorrection::positive(), 2.0).render(&ramp());
+        let out = Classic::new(&ImageCorrection::positive(), 2.0, 1.0).render(&ramp());
         let g: Vec<u16> = out.data.chunks(3).map(|p| p[1]).collect();
         assert!(g.windows(2).all(|w| w[1] >= w[0]));
     }
@@ -256,7 +280,7 @@ mod tests {
             mode: Some(2),
             ..ImageCorrection::positive()
         };
-        let out = Classic::new(&c, 2.0).render(&ramp());
+        let out = Classic::new(&c, 2.0, 1.0).render(&ramp());
         assert!(out.data.chunks(3).all(|p| p[0] == p[1] && p[1] == p[2]));
     }
 }

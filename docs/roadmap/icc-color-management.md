@@ -61,7 +61,9 @@ or CMYK), display previews color-managed, and fix the gaps FlexColor had.
 
 - Unit: round trips (sRGB to sRGB identity), known patches through the 848 profile compared with
   values from ColorSync on a Mac (`sips` or a tiny Swift script run once to make fixtures).
-- Golden: real 3F IFD2 to IFD1 match improves (target mean under 0.5 levels with USM ported).
+- Golden: not applicable to IFD1, which FlexColor writes without ICC conversion (the IFD2 to
+  IFD1 match is already 0.03 levels with USM ported). Compare exports against FlexColor TIFFs
+  instead.
 - Offscreen UI: export with each output space, inspect the embedded profile tag in `state` or with
   `flexctl inspect`.
 

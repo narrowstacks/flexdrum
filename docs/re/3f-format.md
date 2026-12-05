@@ -173,7 +173,10 @@ Written by `CCaptureFlow::Scan` 0x2921b6 in this order (**confirmed** unless not
 * Created with `AddDirectory` as the next IFD of IFD0, NewSubfileType = 1.
 * For scanners (device type != 1) it is written as mode `param_1` = 0, i.e. RGB 8-bit, 72 dpi,
   ResolutionUnit 1, size = preview width x height (`CCaptureFlow::PreviewWidth/PreviewHeight`).
-* Each byte = `corrected14 >> 6`. Input is the preview after the image correction pipeline.
+* Each byte = `corrected14 >> 6`. Input is the preview after the image correction pipeline:
+  a `CLineHandlerResize` shrinks the raw scan lines (kept for IFD2) and a
+  `CLineHandlerCorrection` corrects them with ScannerType 2 and USM scale 1.0, with no line
+  handler, so there is no ICC conversion (see image-pipeline.md §II.1).
 * The same bytes are passed to `gWritePlatformThumbnail` (Finder icon), and are downsampled with
   `CResize` to fit 300x300 (aspect preserved, long side = 300) and stored in tag 0xC51A.
 * Camera files (device type 1) instead turn IFD0 itself into mode 0 and copy it; ignore.
@@ -478,9 +481,10 @@ Confirmed by dumping a real scanner 3F and decoding it with `flexctl inspect`:
   application), string2 `"FX04261010"` (**the scanner serial**), approvalLevel 0.
 * IFD0 samples are FlexColor's gamma-2.0 14-bit values << 2. Running IFD2 through our port of the
   correction pipeline with the file's own setting ("Negative RGB standard") reproduces IFD1 to a
-  mean of 0.87 8-bit levels per channel (86 % of samples within 1 level, none off by more than 25).
-  The residual is consistent with the ColorSync conversion (Flextight Input to Adobe RGB) and USM,
-  which are not ported yet.
+  mean of 0.87 8-bit levels per channel (86 % of samples within 1 level, none off by more than 25)
+  without USM. With the USM port (the setting has USMAmount -60, radius 10, so it softens) the
+  mean is 0.02 to 0.04 levels, p99 1, max 1. IFD1 has no ColorSync conversion (§5.2), so the
+  residual was USM alone.
 * A 3F re-saved by Photoshop (3F plugin) keeps IFD0's samples but drops every FlexColor tag; its low
   two bits are 0 or 3 (Photoshop's 15-bit round trip). `flexctl convert --import flexcolor` reads
   such files.
