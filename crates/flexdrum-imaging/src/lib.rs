@@ -1,5 +1,6 @@
 //! Image side of the FlexColor rebuild: settings, the correction pipeline (FlexColor's classic
-//! engine and a modern negative engine), scan documents in 3F format, and TIFF export.
+//! engine and a modern negative engine), scan documents in 3F format, and exports (TIFF, JPEG,
+//! PNG, WebP, AVIF).
 
 pub mod color;
 pub mod curves;
@@ -7,6 +8,7 @@ pub mod density;
 pub mod develop;
 pub mod dng;
 pub mod document;
+pub mod export;
 pub mod icc;
 pub mod image;
 pub mod negative;

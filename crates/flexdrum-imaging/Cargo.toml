@@ -15,8 +15,22 @@ flate2 = "1"
 # Little CMS 2 for ICC conversions. `static` always compiles the vendored C source with cc (no
 # pkg-config or system dylib), so each target (arm64 and x86_64 macOS, Windows, Linux) links its own copy.
 lcms2 = { version = "6.3", features = ["static"] }
+# Export encoders (non-tiff-export.md). JPEG and PNG are pure Rust; jpeg-encoder is a port of
+# libjpeg's encoder (IJG notice, see the roadmap item). PNG is the version `image` already uses.
+jpeg-encoder = "0.7"
+png = "0.18"
+# Lossy WebP: libwebp's vendored C source compiled with cc and linked statically (no system lib).
+libwebp-sys = "0.14"
+# AVIF through rav1e (pure Rust). Its x86_64 assembly needs nasm, so only arm64 builds enable
+# the `asm` feature (below); Intel builds use rav1e's Rust code paths.
+ravif = { version = "0.13", default-features = false, features = ["threading"] }
+
+[target.'cfg(target_arch = "aarch64")'.dependencies]
+ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
 
 [dev-dependencies]
 tiff = "0.11"
+# Independent decoders for the export round trips (zune-jpeg, png and image-webp underneath).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # Peak memory (getrusage) in the ignored large-scan test; already in the lockfile.
 libc = "0.2"

@@ -860,7 +860,7 @@ impl ScanDocument {
     }
 
     /// Provenance as JSON for export descriptions (without the serial).
-    fn provenance_json(&self) -> Option<String> {
+    pub(crate) fn provenance_json(&self) -> Option<String> {
         self.provenance().map(|p| p.export_json())
     }
 }
@@ -989,20 +989,20 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
 }
 
 /// Hands an image to a [`develop::BandSink`] in bands of rows from the top.
-type Bands<'a> = Box<dyn FnMut(&mut develop::BandSink<'_>) -> std::io::Result<()> + 'a>;
+pub(crate) type Bands<'a> = Box<dyn FnMut(&mut develop::BandSink<'_>) -> std::io::Result<()> + 'a>;
 
 /// How a plain TIFF is written, beyond its pixels.
-struct PlainTiff<'a> {
-    dpi: f64,
+pub(crate) struct PlainTiff<'a> {
+    pub dpi: f64,
     /// 14-bit to 16-bit mapping.
-    enc16: fn(u16) -> u16,
-    description: Option<&'a str>,
+    pub enc16: fn(u16) -> u16,
+    pub description: Option<&'a str>,
     /// ICC profile for tag 34675.
-    icc: Option<&'a [u8]>,
-    opts: ExportOptions,
+    pub icc: Option<&'a [u8]>,
+    pub opts: ExportOptions,
 }
 
-fn write_plain_with(
+pub(crate) fn write_plain_with(
     path: &Path,
     (width, height): (usize, usize),
     gray: bool,

@@ -1,0 +1,64 @@
+# Export formats: choose each format in Settings > Output and export the selected document; every
+# file must exist with its format's signature. The rows shown follow the format (quality for
+# lossy formats, bit depth for TIFF and PNG, the negatives row for DNG).
+sim
+idle 60
+expect export: format=Tiff bits=16 quality=90 long_edge=full sharpening=Off rounding=Round
+keys secondary-,
+click-id pref-pane-output
+expect settings pane: Output
+click-id pref-format-jpeg
+expect export: format=Jpeg bits=8 quality=90
+click-id pref-quality-less
+click-id pref-size-1600
+click-id pref-out-sharpen-standard
+expect export: format=Jpeg bits=8 quality=85 long_edge=1600 sharpening=Standard
+click-id pref-rounding-dither
+expect rounding=Dither
+scroll-to pref-format-jpeg
+shot out/prefs-export.png
+keys escape
+export frame.jpg
+wait-for frame.jpg
+expect status: Exported
+expect-file frame.jpg JFIF
+# PNG at 16 bits.
+keys secondary-,
+click-id pref-format-png
+click-id pref-bits-16
+expect export: format=Png bits=16
+keys escape
+export frame.png
+wait-for frame.png
+expect-file frame.png PNG
+keys secondary-,
+click-id pref-format-webp
+keys escape
+export frame.webp
+wait-for frame.webp
+expect-file frame.webp WEBP
+keys secondary-,
+click-id pref-format-avif
+keys escape
+export frame.avif
+wait-for frame.avif
+expect-file frame.avif ftypavif
+# DNG: no size or sharpening rows; the negatives content choice instead.
+keys secondary-,
+click-id pref-format-dng
+click-id pref-dng-positive
+expect export: format=Dng
+expect dng=LinearPositive
+shot out/prefs-export-dng.png
+keys escape
+export frame.dng
+wait-for frame.dng
+expect-file frame.dng II*
+# The choices persist across reopening Settings.
+keys secondary-,
+expect settings pane: Output
+expect format=Dng
+click-id pref-format-tiff
+expect format=Tiff bits=16
+keys escape
+expect sheet: None

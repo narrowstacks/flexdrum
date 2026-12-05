@@ -4,8 +4,9 @@ Status: done-partly | Size: M | Group: Files and formats
 Depends on: icc-color-management (color matrices), highlight-headroom-calibration
 
 Library and CLI implemented (2026-12-05): `flexctl --dng FILE [--dng-content scan|positive]`
-writes a linear DNG of the scan or of a negative's linear positive. The app's export option and
-`dng_validate` are follow-ups (see below).
+writes a linear DNG of the scan or of a negative's linear positive. The app exports it too: DNG
+is a format in Settings > Output with a Scan / Linear positive choice for negatives
+(`non-tiff-export.md`). `dng_validate` is a follow-up (see below).
 
 ## What was done
 
@@ -84,8 +85,6 @@ tools. Nothing else changes; scans without a `WhiteTarget` use FlexColor's 17406
 
 ## Follow-ups
 
-- App: a "Linear DNG" choice (scan or linear positive) in the export settings and dialog, part of
-  the non-TIFF export work (`non-tiff-export.md`); `crates/flexdrum/src/workspace/` was left alone.
 - Run Adobe's `dng_validate` (DNG SDK) on exports, locally and in macOS CI, and open them in
   Lightroom, Capture One and darktable; check a scanned gray patch and an IT8 target if the owner
   has one, then refine the matrix (or add a second illuminant or a HueSatMap from the profile's

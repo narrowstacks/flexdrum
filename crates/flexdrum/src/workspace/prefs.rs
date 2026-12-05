@@ -3,6 +3,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use flexdrum_imaging::dng::DngContent;
+use flexdrum_imaging::document::Rounding8;
+use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ProfileOrigin};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::calib_cache::CalPolicy;
@@ -175,6 +178,10 @@ pub struct AppSettings {
     pub name_template: String,
     /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
     pub compress_exports: bool,
+    /// Export format, depth, quality, size and output sharpening.
+    pub export: ExportSpec,
+    /// How 16-bit samples become 8-bit ones in 8-bit exports.
+    pub export_rounding: Rounding8,
     /// Strict FlexColor 3F saves also write the binary settings tag that FlexColor versions older
     /// than 4.x read (docs/re/3f-format.md 7.3). Flexdrum 3F saves are unchanged.
     pub max_flexcolor_compat: bool,
@@ -252,6 +259,8 @@ impl Default for AppSettings {
             output_dir: None,
             name_template: "{frame} {n}".into(),
             compress_exports: true,
+            export: ExportSpec::default(),
+            export_rounding: Rounding8::Round,
             max_flexcolor_compat: false,
             output_space: OutputSpace::default(),
             gray_output: GrayOutput::default(),
@@ -304,6 +313,51 @@ impl AppSettings {
     }
 }
 
+/// Long edges offered for exports, in pixels (`None`: full size).
+pub const EXPORT_SIZES: [Option<u32>; 6] = [
+    None,
+    Some(1600),
+    Some(2048),
+    Some(3000),
+    Some(4096),
+    Some(6000),
+];
+
+/// Export quality range and step in Settings.
+const QUALITY: (u8, u8, u8) = (10, 100, 5);
+
+/// Test id part for an export format.
+fn format_id(f: Format) -> &'static str {
+    match f {
+        Format::Tiff => "tiff",
+        Format::Jpeg => "jpeg",
+        Format::Png => "png",
+        Format::WebP => "webp",
+        Format::Avif => "avif",
+        Format::Dng => "dng",
+    }
+}
+
+/// What the Format row says about the chosen format.
+fn format_note(f: Format) -> &'static str {
+    match f {
+        Format::Tiff => "Lossless, any size; written in bands to keep memory low.",
+        Format::Jpeg => "8-bit, for sharing and the web. At most 65535 pixels a side.",
+        Format::Png => "Lossless, 8 or 16-bit.",
+        Format::WebP => {
+            "8-bit, for the web. At most 16383 pixels a side; gray images are written as RGB."
+        }
+        Format::Avif => {
+            "For the web; always sRGB (whatever the color space below), gray images as RGB. \
+             Slow to encode."
+        }
+        Format::Dng => {
+            "Linear DNG for raw editors: the scan's own data with color matrices from the scanner \
+             profile. Not resized, sharpened or converted."
+        }
+    }
+}
+
 /// Test id part for an output space.
 fn space_id(o: OutputSpace) -> &'static str {
     match o {
@@ -320,6 +374,7 @@ fn gray_id(g: GrayOutput) -> &'static str {
         GrayOutput::Unconverted => "none",
         GrayOutput::Gamma18 => "18",
         GrayOutput::Gamma22 => "22",
+        GrayOutput::Srgb => "srgb",
     }
 }
 
@@ -946,6 +1001,119 @@ impl Workspace {
             );
         }
 
+        let spec = s.export.clone();
+        let mut format = segmented(cx);
+        for f in Format::ALL {
+            format = format.child(
+                segment(
+                    SharedString::from(format!("pref-format-{}", format_id(f))),
+                    f.label(),
+                    None,
+                    spec.format == f,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.format = f;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut bits = segmented(cx);
+        for b in spec.format.bit_depths().iter().copied() {
+            bits = bits.child(
+                segment(
+                    SharedString::from(format!("pref-bits-{b}")),
+                    &format!("{b}-bit"),
+                    None,
+                    spec.bits() == b,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.bits = b;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut size = segmented(cx);
+        for e in EXPORT_SIZES {
+            let (id, label) = match e {
+                None => ("full".to_string(), "Full size".to_string()),
+                Some(px) => (px.to_string(), px.to_string()),
+            };
+            size = size.child(
+                segment(
+                    SharedString::from(format!("pref-size-{id}")),
+                    &label,
+                    None,
+                    spec.long_edge == e,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.long_edge = e;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut out_sharpen = segmented(cx);
+        for o in OutputSharpening::ALL {
+            out_sharpen = out_sharpen.child(
+                segment(
+                    SharedString::from(format!("pref-out-sharpen-{}", o.label().to_lowercase())),
+                    o.label(),
+                    None,
+                    spec.sharpening == o,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.sharpening = o;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut rounding = segmented(cx);
+        for (r, label) in [(Rounding8::Round, "Round"), (Rounding8::Dither, "Dither")] {
+            rounding = rounding.child(
+                segment(
+                    SharedString::from(format!("pref-rounding-{}", label.to_lowercase())),
+                    label,
+                    None,
+                    s.export_rounding == r,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export_rounding = r;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut dng_content = segmented(cx);
+        for (c, id, label) in [
+            (DngContent::Scan, "scan", "Scan"),
+            (DngContent::LinearPositive, "positive", "Linear positive"),
+        ] {
+            dng_content = dng_content.child(
+                segment(
+                    SharedString::from(format!("pref-dng-{id}")),
+                    label,
+                    None,
+                    spec.dng_content == c,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.export.dng_content = c;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let rendered = spec.format.is_rendered();
+        let eight_bit = rendered && spec.bits() == 8;
+
         let profile = self.input_profile.clone();
         let user_copy = profile.origin() == &ProfileOrigin::File(user_profile_path());
         let profile_note = match profile.origin() {
@@ -1074,18 +1242,6 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "TIFF compression",
-                Self::pref_check(
-                    "pref-compress",
-                    "Compress exports (lossless Deflate)",
-                    s.compress_exports,
-                    |s| s.compress_exports = !s.compress_exports,
-                    cx,
-                ),
-                None,
-                cx,
-            ))
-            .child(Self::pref_row(
                 "3F files",
                 Self::pref_check(
                     "pref-max-compat",
@@ -1101,6 +1257,83 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(Self::pref_group("Export", cx))
+            .child(Self::pref_row(
+                "Format",
+                format,
+                Some(Self::note(format_note(spec.format), cx)),
+                cx,
+            ))
+            .when(spec.format == Format::Dng, |d| {
+                d.child(Self::pref_row(
+                    "Negatives",
+                    dng_content,
+                    Some(Self::note(
+                        "Scan: the raw negative, to invert in the raw editor. Linear positive: \
+                         the Print or Flat engine's inversion before its tone curve. Slides are \
+                         always the scan.",
+                        cx,
+                    )),
+                    cx,
+                ))
+            })
+            .when(spec.format.bit_depths().len() > 1, |d| {
+                d.child(Self::pref_row("Bit depth", bits, None, cx))
+            })
+            .when(spec.format.has_quality(), |d| {
+                d.child(Self::pref_row(
+                    "Quality",
+                    self.quality_stepper(cx),
+                    None,
+                    cx,
+                ))
+            })
+            .when(eight_bit, |d| {
+                d.child(Self::pref_row(
+                    "8-bit samples",
+                    rounding,
+                    Some(Self::note(
+                        "Dither adds a fine fixed pattern that hides banding in smooth skies.",
+                        cx,
+                    )),
+                    cx,
+                ))
+            })
+            .when(rendered, |d| {
+                d.child(Self::pref_row(
+                    "Long edge",
+                    size,
+                    Some(Self::note(
+                        "Resized in linear light; smaller images are never enlarged.",
+                        cx,
+                    )),
+                    cx,
+                ))
+                .child(Self::pref_row(
+                    "Output sharpening",
+                    out_sharpen,
+                    Some(Self::note(
+                        "For the export's own size, after resizing; separate from the image's \
+                         sharpening.",
+                        cx,
+                    )),
+                    cx,
+                ))
+            })
+            .when(spec.format == Format::Tiff, |d| {
+                d.child(Self::pref_row(
+                    "TIFF compression",
+                    Self::pref_check(
+                        "pref-compress",
+                        "Compress exports (lossless Deflate)",
+                        s.compress_exports,
+                        |s| s.compress_exports = !s.compress_exports,
+                        cx,
+                    ),
+                    None,
+                    cx,
+                ))
+            })
             .child(Self::pref_group("Color", cx))
             .child(Self::pref_row(
                 "Color space",
@@ -1285,6 +1518,39 @@ impl Workspace {
             ))
     }
 
+    fn quality_stepper(&self, cx: &mut Context<Self>) -> Div {
+        let q = self.settings.export.quality();
+        div()
+            .h_flex()
+            .gap_2()
+            .child(tid(
+                "pref-quality-less",
+                tool_button("pref-quality-less", IconName::Minus, "Lower quality")
+                    .disabled(q <= QUALITY.0)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_quality(-1, cx))),
+            ))
+            .child(
+                div()
+                    .w(px(64.))
+                    .text_sm()
+                    .text_center()
+                    .child(q.to_string()),
+            )
+            .child(tid(
+                "pref-quality-more",
+                tool_button("pref-quality-more", IconName::Plus, "Higher quality")
+                    .disabled(q >= QUALITY.1)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_quality(1, cx))),
+            ))
+    }
+
+    fn step_quality(&mut self, by: i32, cx: &mut Context<Self>) {
+        let (lo, hi, step) = QUALITY;
+        let q = i32::from(self.settings.export.quality()) + by * i32::from(step);
+        self.settings.export.quality = q.clamp(i32::from(lo), i32::from(hi)) as u8;
+        self.save_settings(cx);
+    }
+
     fn step_idle(&mut self, by: i32, cx: &mut Context<Self>) {
         let m = self.settings.idle_minutes as i32 + by;
         self.settings.idle_minutes = m.clamp(IDLE_MINUTES.0 as i32, IDLE_MINUTES.1 as i32) as u32;
@@ -1307,6 +1573,14 @@ impl Workspace {
                     .text_center()
                     .text_color(p.muted)
                     .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
+            )
+            // jpeg-encoder's IJG license asks for this notice.
+            .child(
+                div()
+                    .text_xs()
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("JPEG export is based in part on the work of the Independent JPEG Group."),
             )
     }
 }
@@ -1341,6 +1615,25 @@ mod tests {
         assert!(back.max_flexcolor_compat);
         let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
         assert!(!old.max_flexcolor_compat);
+    }
+
+    #[test]
+    fn export_choices_default_to_16_bit_tiff_and_persist() {
+        use flexdrum_imaging::document::Rounding8;
+        use flexdrum_imaging::export::{Format, OutputSharpening};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.export.format, Format::Tiff);
+        assert_eq!(old.export.bits(), 16);
+        assert_eq!(old.export_rounding, Rounding8::Round);
+        let mut s = AppSettings::default();
+        s.export.format = Format::WebP;
+        s.export.quality = 75;
+        s.export.long_edge = Some(2048);
+        s.export.sharpening = OutputSharpening::High;
+        s.export_rounding = Rounding8::Dither;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.export, s.export);
+        assert_eq!(back.export_rounding, Rounding8::Dither);
     }
 
     #[test]
