@@ -429,8 +429,9 @@ impl Workspace {
         }
     }
 
-    /// The size, resolution and pixel count a crop would scan at.
-    fn crop_label(&self, d: &Doc, c: Crop, n: Option<usize>) -> String {
+    /// The size, resolution and pixel count a crop would scan at, wrapped onto lines that fit
+    /// `max_w` points.
+    fn crop_label(&self, d: &Doc, c: Crop, n: Option<usize>, max_w: f32) -> String {
         let frame = match d.kind() {
             Kind::Preview { frame, .. } => *frame,
             Kind::Scan { .. } => return String::new(),
@@ -445,8 +446,8 @@ impl Workspace {
             },
             &Calibration::DEFAULT,
         );
-        let num = n.map(|n| format!("#{}  ", n + 1)).unwrap_or_default();
-        format!("{num}{}", job.label())
+        let num = n.map(|n| format!("#{}", n + 1));
+        fit_label(num.as_deref(), &job.label_parts(), max_w)
     }
 
     // ---- drawing -------------------------------------------------------------------------
@@ -601,13 +602,19 @@ impl Workspace {
                             b.border_1()
                         }
                     });
-                if self.settings.show_crop_labels || selected || idx.is_none() {
+                let label_w = (cw - 30.0).max(18.0);
+                let label = if self.settings.show_crop_labels || selected || idx.is_none() {
+                    self.crop_label(d, c, idx, label_w)
+                } else {
+                    String::new()
+                };
+                if !label.is_empty() {
                     b = b.child(
                         div()
                             .absolute()
                             .top(px(2.))
                             .left(px(2.))
-                            .max_w(px((cw - 30.0).max(18.0)))
+                            .max_w(px(label_w))
                             .overflow_hidden()
                             .px_1()
                             .rounded(px(3.))
@@ -619,7 +626,7 @@ impl Workspace {
                             .text_xs()
                             .text_color(if selected { p.accent_fg } else { accent })
                             .whitespace_nowrap()
-                            .child(self.crop_label(d, c, idx)),
+                            .child(label),
                     );
                 }
                 if let Some(n) = idx {
@@ -1045,5 +1052,67 @@ impl Workspace {
                         cx,
                     )),
             )
+    }
+}
+
+/// Average advance of the small label font, in points, measured at about 5.1 and kept generous so a chosen
+/// label never clips.
+const LABEL_CHAR_W: f32 = 5.6;
+/// The label's horizontal padding (`px_1` on both sides).
+const LABEL_PAD: f32 = 8.0;
+
+/// Packs `num` and `parts` onto lines no wider than `max_w` points, in order, joining pieces
+/// on a line with two spaces. A piece too wide for any line is left out, so the label never
+/// clips; the result is empty when not even the number fits.
+fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
+    let width = |t: &str| t.chars().count() as f32 * LABEL_CHAR_W + LABEL_PAD;
+    let mut lines: Vec<String> = Vec::new();
+    for piece in num
+        .into_iter()
+        .map(str::to_string)
+        .chain(parts.iter().cloned())
+    {
+        if width(&piece) > max_w {
+            continue;
+        }
+        match lines.last_mut() {
+            Some(line) if width(&format!("{line}  {piece}")) <= max_w => {
+                line.push_str("  ");
+                line.push_str(&piece);
+            }
+            _ => lines.push(piece),
+        }
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::fit_label;
+
+    fn parts() -> Vec<String> {
+        vec![
+            "2.6 x 4.2 cm".into(),
+            "3200 dpi".into(),
+            "3238 x 5265".into(),
+        ]
+    }
+
+    #[test]
+    fn wide_crops_get_one_line() {
+        assert_eq!(
+            fit_label(Some("#1"), &parts(), 400.0),
+            "#1  2.6 x 4.2 cm  3200 dpi  3238 x 5265"
+        );
+    }
+
+    #[test]
+    fn narrow_crops_wrap_instead_of_clipping() {
+        assert_eq!(
+            fit_label(Some("#1"), &parts(), 120.0),
+            "#1  2.6 x 4.2 cm\n3200 dpi\n3238 x 5265"
+        );
+        assert_eq!(fit_label(Some("#1"), &parts(), 60.0), "#1\n3200 dpi");
+        assert_eq!(fit_label(Some("#12"), &parts(), 16.0), "");
     }
 }

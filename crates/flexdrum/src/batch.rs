@@ -88,12 +88,21 @@ impl PlannedJob {
 
     /// The size, resolution and pixel count, as shown on a crop in the viewer.
     pub fn label(&self) -> String {
+        self.label_parts().join("  ")
+    }
+
+    /// The label's pieces (size, resolution, pixel count), so a narrow crop can wrap them.
+    pub fn label_parts(&self) -> Vec<String> {
         match &self.plan {
-            Ok(p) => format!(
-                "{:.1} x {:.1} cm  {:.0} dpi  {} x {}",
-                self.request.crop_width, self.request.crop_height, p.dpi, p.width, p.lines
-            ),
-            Err(e) => e.clone(),
+            Ok(p) => vec![
+                format!(
+                    "{:.1} x {:.1} cm",
+                    self.request.crop_width, self.request.crop_height
+                ),
+                format!("{:.0} dpi", p.dpi),
+                format!("{} x {}", p.width, p.lines),
+            ],
+            Err(e) => vec![e.clone()],
         }
     }
 }
