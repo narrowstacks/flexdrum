@@ -71,6 +71,14 @@ pub fn engine(s: &ImageSetting) -> EngineKind {
     }
 }
 
+/// The negative parameters of a setting that uses the Flat or Print engine.
+pub fn negative_params(s: &ImageSetting) -> Option<NegativeParams> {
+    match choice(s) {
+        EngineChoice::Modern(p) => Some(p),
+        EngineChoice::Classic => None,
+    }
+}
+
 /// Which profile describes a setting's developed RGB: the scanner's input profile for the
 /// classic engine (as FlexColor), sRGB for the Print and Flat engines.
 pub fn color_source(s: &ImageSetting) -> icc::Source {

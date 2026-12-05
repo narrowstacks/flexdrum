@@ -25,6 +25,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   approximate stand-in.
 - **Output space**: the color space an export is converted to and tagged with (sRGB, Adobe RGB,
   ProPhoto, Display P3, or no conversion; gray gamma 1.8/2.2 for gray documents).
+- **Linear DNG**: a DNG export for raw editors. Its content is either the scan (the calibrated
+  linear data; for a negative, a raw negative the editor inverts, white balanced on the film
+  base) or a negative's linear positive (the Flat/Print engine's scene-linear result before any
+  output curve).
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
 - **Edit history**: one document's undo/redo stack, where one user gesture is one step.
