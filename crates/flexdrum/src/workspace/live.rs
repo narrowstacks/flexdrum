@@ -8,7 +8,8 @@
 //!
 //! Scanner rows reach the screen through [`Orientation`]: it turns the developed rows into
 //! viewer space and says where the scanned part, the scan line and the area still to come lie.
-//! Everything is identity today; a rotated crop only needs a different `Orientation`.
+//! A preview uses its display orientation, a batch job its crop's output orientation, so the
+//! scan line sweeps the way the finished image will read.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -31,6 +32,53 @@ pub const LIVE_SIDE: usize = 1024;
 const TICK: Duration = Duration::from_millis(33);
 /// Dark noise level used for live development (the documents' default).
 const LIVE_DARK: f32 = 2.0;
+/// Shimmer grid: at most this many boxes along the scan line and rows ahead of it (960 quads).
+const SHIMMER_COLS: usize = 80;
+const SHIMMER_ROWS: usize = 12;
+/// Smallest shimmer box, points.
+const SHIMMER_CELL: f32 = 8.0;
+
+/// A cheap integer hash (a few multiplies and shifts), for per-box randomness.
+fn hash(a: u32, b: u32, c: u32) -> u32 {
+    let mut h =
+        a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77) ^ c.wrapping_mul(0xC2B2_AE3D);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 15;
+    h
+}
+
+/// A hash as a fraction in 0..1.
+fn unit(h: u32) -> f32 {
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Brightness (0..1) of shimmer box (`col`, `row`) at `t` seconds. Each box keeps its own
+/// period (0.5 to 1.6 s) and phase, and in each of its cycles flashes or stays dark at random:
+/// a fast rise, a slower fall, then dark. `boost` (0..1, just after rows arrive) makes flashes
+/// likelier. Deterministic, so a frozen `t` is a still picture.
+pub fn twinkle(col: u32, row: u32, t: f32, boost: f32) -> f32 {
+    const ATTACK: f32 = 0.04;
+    const DECAY: f32 = 0.3;
+    let h = hash(col, row, 0x5EED);
+    let period = 0.5 + 1.1 * unit(h);
+    let phase = unit(hash(h, 1, 2));
+    let x = t.max(0.0) / period + phase;
+    let cycle = x.floor();
+    let u = x - cycle;
+    let rate = 0.3 + 0.45 * boost.clamp(0.0, 1.0);
+    if unit(hash(col, row, cycle as u32 ^ 0xA5A5)) >= rate {
+        return 0.0;
+    }
+    if u < ATTACK {
+        u / ATTACK
+    } else {
+        let d = 1.0 - (u - ATTACK) / DECAY;
+        if d <= 0.0 { 0.0 } else { d * d }
+    }
+}
 
 /// What the area not scanned yet shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -68,26 +116,9 @@ pub struct NRect {
 
 /// How scanner rows map to the viewer: mirror, then quarter turns clockwise (as
 /// `develop::orient_image`). Scanner rows run top to bottom before the mapping.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Orientation {
-    pub turns: u8,
-    pub mirror: bool,
-}
+pub type Orientation = crate::batch::Orient;
 
 impl Orientation {
-    /// A point in scanner space (x across a row, y down the rows) to viewer space.
-    fn point(self, (mut x, y): (f32, f32)) -> (f32, f32) {
-        if self.mirror {
-            x = 1.0 - x;
-        }
-        match self.turns % 4 {
-            0 => (x, y),
-            1 => (1.0 - y, x),
-            2 => (1.0 - x, 1.0 - y),
-            _ => (y, 1.0 - x),
-        }
-    }
-
     /// A scanner-space rectangle in viewer space.
     pub fn rect(self, r: NRect) -> NRect {
         let (ax, ay) = self.point((r.x, r.y));
@@ -102,8 +133,7 @@ impl Orientation {
 
     /// The developed rows received so far, as the viewer shows them.
     pub fn to_view(self, img: Image) -> Image {
-        let img = if self.mirror { img.mirror() } else { img };
-        img.rotate(u32::from(self.turns % 4))
+        self.image(img)
     }
 
     /// Where rows `0..f` (a fraction of the scan) appear.
@@ -212,9 +242,29 @@ pub struct LiveLook {
     pub engine: EngineKind,
 }
 
-/// The developed rows so far (14-bit display-encoded, in viewer space) and a one-row smear of
-/// the newest rows for the Blur effect.
-pub fn develop_live(filled: &Image, look: &LiveLook, orient: Orientation) -> (Image, Image) {
+/// Colors of the newest developed row, `n` samples along it (scanner order), 0..1.
+fn row_tint(img: &Image, n: usize) -> Vec<[f32; 3]> {
+    if img.height == 0 || img.width == 0 {
+        return Vec::new();
+    }
+    let row = img.row(img.height - 1);
+    (0..n)
+        .map(|i| {
+            let x = (i * img.width / n.max(1)).min(img.width - 1);
+            let px = &row[x * 3..x * 3 + 3];
+            [0, 1, 2].map(|c| f32::from(px[c].min(16383)) / 16383.0)
+        })
+        .collect()
+}
+
+/// The developed rows so far (14-bit display-encoded, in viewer space), a one-row smear of
+/// the newest rows for the Blur effect (turned the same way) and the newest row's colors for
+/// the Shimmer effect (scanner order).
+pub fn develop_live(
+    filled: &Image,
+    look: &LiveLook,
+    orient: Orientation,
+) -> (Image, Image, Vec<[f32; 3]>) {
     let base = match &look.setting {
         Some(s) => s.clone(),
         None => develop::fit(
@@ -237,13 +287,16 @@ pub fn develop_live(filled: &Image, look: &LiveLook, orient: Orientation) -> (Im
         data: out.row(last).to_vec(),
     }
     .downscale(48);
-    (orient.to_view(out), smear)
+    let tint = row_tint(&out, SHIMMER_COLS);
+    (orient.to_view(out), orient.to_view(smear), tint)
 }
 
 /// A developed live frame, uploaded.
 pub struct LiveFrame {
     pub image: Arc<RenderImage>,
     pub smear: Arc<RenderImage>,
+    /// The newest row's colors, for the Shimmer effect.
+    pub tint: Vec<[f32; 3]>,
 }
 
 pub struct LiveScan {
@@ -264,6 +317,8 @@ pub struct LiveScan {
     /// Tiny render of the frame's previous preview, for the Blur effect on previews.
     pub backdrop: Option<Arc<RenderImage>>,
     pub started: Instant,
+    /// When the last band arrived: the shimmer sparkles more just after.
+    pub last_band: Instant,
     /// Where a batch job sits on its preview: (document id, crop).
     pub on_preview: Option<(u64, Crop)>,
 }
@@ -316,6 +371,7 @@ impl Workspace {
         let Some(l) = self.live.as_mut() else { return };
         l.received = band.first + band.rows();
         l.bands += 1;
+        l.last_band = Instant::now();
         l.pending.push(band);
         self.ensure_live_render(cx);
         self.ensure_live_ticker(cx);
@@ -324,7 +380,7 @@ impl Workspace {
     fn start_live(&mut self, band: &RowBand, cx: &mut Context<Self>) {
         let buffer = LiveBuffer::new(band.width, band.total);
         let size = buffer.size();
-        let (look, on_preview) = match band.target {
+        let (look, on_preview, orientation) = match band.target {
             LiveTarget::Preview => (
                 LiveLook {
                     setting: None,
@@ -332,6 +388,7 @@ impl Workspace {
                     engine: self.engine,
                 },
                 None,
+                self.preview_display(self.frame.id),
             ),
             LiveTarget::Job(job) => (
                 LiveLook {
@@ -340,6 +397,7 @@ impl Workspace {
                     engine: self.batch_engine,
                 },
                 self.job_crops.get(&job).copied(),
+                self.job_orients.get(&job).copied().unwrap_or_default(),
             ),
         };
         self.live = Some(LiveScan {
@@ -354,9 +412,10 @@ impl Workspace {
             shown: 0,
             rendering: false,
             look,
-            orientation: Orientation::default(),
+            orientation,
             backdrop: None,
             started: Instant::now(),
+            last_band: Instant::now(),
             on_preview,
         });
         if band.target == LiveTarget::Preview {
@@ -373,14 +432,15 @@ impl Workspace {
         ) else {
             return;
         };
-        let (view, setting) = (d.view().clone(), d.setting());
+        // Turned as the new preview will be shown.
+        let (view, setting) = (d.view().clone(), d.render_setting());
         cx.spawn(async move |this, cx| {
             let tiny = cx
                 .background_executor()
                 .spawn(async move {
                     let small = view.downscale(40);
                     render::to_render_image(
-                        &develop::develop(&small, &setting, LIVE_DARK, false).image,
+                        &develop::develop(&small, &setting, LIVE_DARK, true).image,
                     )
                 })
                 .await;
@@ -407,7 +467,7 @@ impl Workspace {
         let (buffer, look, orient, target) =
             (l.buffer.clone(), l.look.clone(), l.orientation, l.target);
         cx.spawn(async move |this, cx| {
-            let (image, smear) = cx
+            let (image, smear, tint) = cx
                 .background_executor()
                 .spawn(async move {
                     let filled = {
@@ -417,17 +477,18 @@ impl Workspace {
                         }
                         b.filled()
                     };
-                    let (img, smear) = develop_live(&filled, &look, orient);
+                    let (img, smear, tint) = develop_live(&filled, &look, orient);
                     (
                         render::to_render_image(&img),
                         render::to_render_image(&smear),
+                        tint,
                     )
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(l) = w.live.as_mut().filter(|l| l.target == target) {
                     l.rendering = false;
-                    l.frame = Some(LiveFrame { image, smear });
+                    l.frame = Some(LiveFrame { image, smear, tint });
                     l.shown = rows;
                     w.ensure_live_render(cx);
                 }
@@ -547,9 +608,13 @@ impl Workspace {
                     out.push(
                         place(band)
                             .opacity(if preview { 0.8 } else { 0.5 })
+                            .overflow_hidden()
                             .child(
+                                // Sized in points: a percentage size lets the image's own
+                                // aspect (48 x 1) decide the other side.
                                 img(ImageSource::Render(fr.smear.clone()))
-                                    .size_full()
+                                    .w(px(band.w * aw))
+                                    .h(px(band.h * ah))
                                     .object_fit(ObjectFit::Fill),
                             )
                             .into_any_element(),
@@ -568,11 +633,16 @@ impl Workspace {
                 }
             }
             LiveEffect::Shimmer => {
-                // Up to 96 columns by 6 rows of boxes ahead of the line: at most 576 quads.
-                let t = if cx.reduce_motion() {
-                    0.0
+                // Up to 80 x 12 boxes ahead of the line, each twinkling on its own; only the
+                // lit ones are drawn (at most 960 quads). Near the line they take the colors
+                // of the newest rows, further out the accent, and they fade with distance.
+                let (t, boost) = if cx.reduce_motion() {
+                    (0.0, 0.0)
                 } else {
-                    l.started.elapsed().as_secs_f32()
+                    (
+                        l.started.elapsed().as_secs_f32(),
+                        (-l.last_band.elapsed().as_secs_f32() / 0.3).exp(),
+                    )
                 };
                 let (span_w, span_h) = {
                     let r = o.rect(NRect {
@@ -583,36 +653,57 @@ impl Workspace {
                     });
                     (r.w * aw, r.h * ah)
                 };
-                let along = if o.turns % 2 == 1 { span_h } else { span_w };
-                let down = if o.turns % 2 == 1 { span_w } else { span_h };
-                let cell = (along / 96.0).max(10.0);
-                let cols = (along / cell).ceil() as usize;
-                let rows = 6usize;
-                for r in 0..rows {
+                let along = if o.swaps() { span_h } else { span_w };
+                let down = if o.swaps() { span_w } else { span_h };
+                let cols = ((along / SHIMMER_CELL).floor() as usize).clamp(1, SHIMMER_COLS);
+                let cell = along / cols as f32;
+                let accent = Rgba::from(p.accent);
+                let tint = l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]);
+                for r in 0..SHIMMER_ROWS {
                     let y0 = f + r as f32 * cell / down.max(1.0);
                     let hgt = (cell / down.max(1.0)).min(1.0 - y0);
                     if hgt <= 0.0 {
                         break;
                     }
+                    let away = r as f32 / (SHIMMER_ROWS - 1) as f32;
+                    let fade = (1.0 - away).powf(1.5);
                     for c in 0..cols {
-                        let phase = t * 5.0 - c as f32 * 0.35 + r as f32 * 0.8;
-                        let a = (0.5 + 0.5 * phase.sin()) * (1.0 - r as f32 / rows as f32);
-                        let x0 = c as f32 / cols as f32;
-                        let cell_r = o.rect(NRect {
-                            x: x0,
+                        let lit = twinkle(c as u32, r as u32, t, boost);
+                        let sample = tint.get(c * tint.len() / cols).copied();
+                        let lum = sample.map_or(0.5, |[r, g, b]| 0.3 * r + 0.59 * g + 0.11 * b);
+                        let a = fade * (0.06 + 0.94 * lit) * (0.75 + 0.25 * lum);
+                        if a < 0.03 {
+                            continue;
+                        }
+                        // The arriving hue at full strength (dark film still sparkles), lifted
+                        // toward white at the peak of a flash.
+                        let k = sample.map_or(0.0, |_| (1.0 - away) * 0.85);
+                        let [pr, pg, pb] = sample.map_or([accent.r, accent.g, accent.b], |c| {
+                            let m = c[0].max(c[1]).max(c[2]).max(0.2);
+                            c.map(|v| v / m + (1.0 - v / m) * 0.5 * lit)
+                        });
+                        let color = Rgba {
+                            r: accent.r + (pr - accent.r) * k,
+                            g: accent.g + (pg - accent.g) * k,
+                            b: accent.b + (pb - accent.b) * k,
+                            a,
+                        };
+                        let cr = o.rect(NRect {
+                            x: c as f32 / cols as f32,
                             y: y0,
                             w: 1.0 / cols as f32,
                             h: hgt,
                         });
+                        let inset = 1.5;
                         out.push(
-                            place(cell_r)
-                                .p(px(1.5))
-                                .child(
-                                    div()
-                                        .size_full()
-                                        .rounded(px(2.))
-                                        .bg(p.accent.opacity(0.05 + 0.45 * a)),
-                                )
+                            div()
+                                .absolute()
+                                .left(px(ax + cr.x * aw + inset))
+                                .top(px(ay + cr.y * ah + inset))
+                                .w(px((cr.w * aw - 2.0 * inset).max(1.0)))
+                                .h(px((cr.h * ah - 2.0 * inset).max(1.0)))
+                                .rounded(px(2.))
+                                .bg(color)
                                 .into_any_element(),
                         );
                     }
@@ -746,6 +837,97 @@ mod tests {
     }
 
     #[test]
+    fn every_orientation_maps_the_scan_onto_the_view() {
+        for k in 0..8u8 {
+            let o = Orientation {
+                turns: k % 4,
+                mirror: k >= 4,
+            };
+            let f = 0.25;
+            let (done, rest) = (o.scanned(f), o.unscanned(f));
+            // The two parts tile the view.
+            let area = |r: NRect| r.w * r.h;
+            assert!((area(done) - f).abs() < 1e-6, "{o:?}");
+            assert!((area(rest) - (1.0 - f)).abs() < 1e-6, "{o:?}");
+            assert!((area(done) + area(rest) - 1.0).abs() < 1e-6);
+            // The scan line sits between them and the advance points from done to rest.
+            let mid = |r: NRect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let (d, r) = (mid(done), mid(rest));
+            let want = match ((r.0 - d.0).abs() > 1e-3, r.0 > d.0, r.1 > d.1) {
+                (true, true, _) => 90.0,
+                (true, false, _) => 270.0,
+                (false, _, true) => 180.0,
+                (false, _, false) => 0.0,
+            };
+            assert_eq!(o.advance_angle(), want, "{o:?}");
+            // Odd turns sweep across, even turns down or up.
+            assert_eq!(done.w < 1.0, o.swaps(), "{o:?}");
+            // The developed rows turn the same way.
+            let img = flexdrum_imaging::image::Image::new(6, 2);
+            let v = o.to_view(img);
+            assert_eq!((v.width, v.height), o.size((6, 2)));
+        }
+    }
+
+    #[test]
+    fn twinkle_is_deterministic_sparse_and_flashes_fast_then_fades() {
+        use super::twinkle;
+        let mut lit = 0;
+        let mut dark = 0;
+        let mut peak: f32 = 0.0;
+        let mut mean = [0.0f32; 2];
+        for c in 0..80 {
+            for r in 0..12 {
+                for step in 0..30 {
+                    let t = step as f32 * 0.033;
+                    let v = twinkle(c, r, t, 0.0);
+                    assert_eq!(v, twinkle(c, r, t, 0.0));
+                    assert!((0.0..=1.0).contains(&v));
+                    peak = peak.max(v);
+                    if v < 0.1 {
+                        dark += 1;
+                    } else {
+                        lit += 1;
+                    }
+                    mean[0] += v;
+                    mean[1] += twinkle(c, r, t, 1.0);
+                }
+            }
+        }
+        // Most boxes are dim most of the time, some flash brightly, a boost lights more.
+        assert!(dark > 3 * lit, "dark {dark} lit {lit}");
+        assert!(peak > 0.9);
+        assert!(mean[1] > mean[0] * 1.5);
+        // Neighbours do not move together (no coherent wave).
+        let a: Vec<f32> = (0..200)
+            .map(|i| twinkle(3, 4, i as f32 * 0.05, 1.0))
+            .collect();
+        let b: Vec<f32> = (0..200)
+            .map(|i| twinkle(4, 4, i as f32 * 0.05, 1.0))
+            .collect();
+        assert_ne!(a, b);
+        // A flash rises in fewer frames than it falls.
+        let (c, r) = (0..400u32)
+            .map(|c| (c, 0u32))
+            .find(|&(c, r)| twinkle(c, r, 0.0, 0.0) > 0.0)
+            .expect("some box is lit at the start");
+        let samples: Vec<f32> = (0..2000)
+            .map(|i| twinkle(c, r, i as f32 * 0.001, 0.0))
+            .collect();
+        let top = samples
+            .iter()
+            .enumerate()
+            .max_by(|x, y| x.1.total_cmp(y.1))
+            .unwrap()
+            .0;
+        let rise = (0..top).rev().take_while(|&i| samples[i] > 0.0).count();
+        let fall = (top + 1..samples.len())
+            .take_while(|&i| samples[i] > 0.0)
+            .count();
+        assert!(fall > 3 * rise.max(1), "rise {rise} fall {fall}");
+    }
+
+    #[test]
     fn live_develop_skips_sharpening_and_keeps_the_rows() {
         let mut b = LiveBuffer::new(200, 100);
         b.push(&band(0, 40, 200, 100));
@@ -754,8 +936,18 @@ mod tests {
             film: Film::ColorNegative,
             engine: EngineKind::Print,
         };
-        let (img, smear) = develop_live(&b.filled(), &look, Orientation::default());
+        let (img, smear, tint) = develop_live(&b.filled(), &look, Orientation::default());
         assert_eq!((img.width, img.height), (200, 40));
         assert_eq!((smear.width, smear.height), (48, 1));
+        assert_eq!(tint.len(), super::SHIMMER_COLS);
+        assert!(tint.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+        // Turned a quarter, the smear runs down the side of the scan.
+        let q = Orientation {
+            turns: 1,
+            mirror: false,
+        };
+        let (img, smear, _) = develop_live(&b.filled(), &look, q);
+        assert_eq!((img.width, img.height), (40, 200));
+        assert_eq!((smear.width, smear.height), (1, 48));
     }
 }

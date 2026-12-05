@@ -83,7 +83,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Native menu bar](native-menu-bar.md) | App/File/Edit/Scanner/Image/View/Window/Help, shortcuts sheet | done | S | none |
 | [Preferences](preferences.md) | Settings sheet; follow-ups: scanner section, versioned file | done | S | theme, naming |
 | [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
-| [Per-crop rotation](per-crop-rotation.md) | Quarter turns per crop, carried into the batch scans; preview, overlays and live scan display rotate too | planned | M | crop editing, live scan preview |
+| [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
 | [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |
 
 ## Library and workflow

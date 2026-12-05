@@ -1,0 +1,41 @@
+# Per-crop rotation: a crop turned a quarter scans the same film area, fills in live in its
+# output orientation and comes out upright (FlexColor's Rotation key, width and height swapped).
+# The preview's display turns too, and crops drawn on it map back to film coordinates.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+# A small crop, turned right: one undo step.
+drag 500 300 545 390
+expect crops=[(0.010,0.367 0.119x0.132)]
+keys secondary-]
+expect crops=[(0.010,0.367 0.119x0.132 r1)]
+expect Crop 1 scans turned 90° right
+expect orient=r0 shown=1998x3591
+keys secondary-z
+expect crops=[(0.010,0.367 0.119x0.132)]
+keys secondary-shift-z
+expect crops=[(0.010,0.367 0.119x0.132 r1)]
+# The batch scans it in film orientation and shows it filling in turned.
+keys secondary-r
+wait-for live: Job(1) partial rendered
+expect job 1:
+idle 60
+expect live: none
+expect [scan
+expect 948x1896 film=
+expect save=Saved dirty=false undo=0 redo=0 orient=r1 shown=1896x948
+# With no crop selected, rotate turns the preview's display only.
+keys escape
+keys secondary-[
+expect view=r3]
+expect orient=r3 shown=3591x1998
+# A crop drawn on the turned preview lands on the film and inherits the turn.
+drag 600 200 700 260
+expect (0.010,0.367 0.119x0.132 r1) (0.769,0.402 0.123x0.114 r3)] view=r3]
+# A new preview of the frame keeps the display turn, live and finished.
+keys escape
+keys secondary-p
+wait-for live: Preview partial rendered
+idle 60
+expect (2) [preview 60x60 / 60x45 crops=[] view=r3]

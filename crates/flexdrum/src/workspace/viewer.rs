@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::{Aspect, Doc, Gesture, Workspace};
-use crate::batch::{self, Crop, ScanOptions};
+use crate::batch::{self, Crop, Orient, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
@@ -23,13 +23,8 @@ const MAX_ZOOM: f32 = 16.0;
 
 /// Width and height of the document as shown (quarter turns swap them).
 fn display_size(d: &Doc) -> (f32, f32) {
-    let turns = d
-        .setting()
-        .description
-        .and_then(|x| x.rotation)
-        .unwrap_or(0);
-    let (w, h) = (d.view().width as f32, d.view().height as f32);
-    if turns % 2 == 1 { (h, w) } else { (w, h) }
+    d.orientation()
+        .size((d.view().width as f32, d.view().height as f32))
 }
 
 impl Workspace {
@@ -93,7 +88,7 @@ impl Workspace {
         Some(((px - x) / w, (py - y) / h))
     }
 
-    fn clamp_pan(&mut self) {
+    pub(super) fn clamp_pan(&mut self) {
         let Some(i) = self.selected else { return };
         let (iw, ih) = display_size(&self.docs[i]);
         let s = self.fit_scale(iw, ih) * self.view_zoom;
@@ -171,30 +166,48 @@ impl Workspace {
 
     // ---- crops ---------------------------------------------------------------------------
 
-    /// Width / height in cm for the chosen aspect, None when free.
-    fn aspect_ratio(&self) -> Option<f32> {
-        self.aspect.ratio(self.portrait)
+    /// Width / height in cm on screen for the chosen aspect, None when free. The aspect is
+    /// the output's: a crop turned a quarter against the screen gets the inverse on screen.
+    fn aspect_ratio(&self, rel: Orient) -> Option<f32> {
+        self.aspect
+            .ratio(self.portrait)
+            .map(|r| if rel.swaps() { 1.0 / r } else { r })
     }
 
+    /// The selected document's size in cm as shown.
     fn selected_cm(&self) -> (f32, f32) {
         self.selected
-            .map(|i| self.docs[i].size_cm())
+            .map(|i| self.docs[i].view_size_cm())
             .unwrap_or((1.0, 1.0))
     }
 
-    /// The crop spanned from `anchor` toward `to`, held to the aspect ratio and the image.
-    fn constrained(&self, anchor: (f32, f32), to: (f32, f32)) -> Crop {
-        doc::constrain(anchor, to, self.aspect_ratio(), self.selected_cm())
+    /// The selected document's display orientation.
+    fn display(&self) -> Orient {
+        self.selected
+            .map(|i| self.docs[i].orientation())
+            .unwrap_or_default()
+    }
+
+    /// The crop spanned from `anchor` toward `to` on screen, held to the aspect ratio (of an
+    /// output turned `rel` against the screen) and the image.
+    fn constrained(&self, anchor: (f32, f32), to: (f32, f32), rel: Orient) -> Crop {
+        doc::constrain(anchor, to, self.aspect_ratio(rel), self.selected_cm())
     }
 
     fn min_crop(&self) -> (f32, f32) {
         doc::min_crop(self.selected_cm())
     }
 
-    /// Changes crop `index` of the selected preview.
+    /// Crop `index` of the selected preview as shown.
+    fn view_crop(&self, index: usize) -> Option<Crop> {
+        let d = &self.docs[self.selected?];
+        Some(d.crops().get(index)?.to_view(d.orientation()))
+    }
+
+    /// Changes crop `index` of the selected preview to a rectangle as shown.
     fn edit_crop(&mut self, index: usize, c: Crop, step: Step) {
         if let Some(i) = self.selected {
-            self.docs[i].edit_crop(index, c, step);
+            self.docs[i].edit_view_crop(index, c, step);
         }
     }
 
@@ -210,10 +223,11 @@ impl Workspace {
 
     /// Reshapes the selected crop to the aspect ratio around its center.
     fn fit_selected_crop(&mut self, cx: &mut Context<Self>) {
-        if let (Some(r), Some(ci), Some(i)) = (self.aspect_ratio(), self.crop_sel, self.selected)
-            && let Some(&c) = self.docs[i].crops().get(ci)
+        if let (Some(ci), Some(i)) = (self.crop_sel, self.selected)
+            && let Some(c) = self.view_crop(ci)
+            && let Some(r) = self.aspect_ratio(c.relative_to(self.display()))
         {
-            let n = doc::fit_to_aspect(c, r, self.docs[i].size_cm());
+            let n = doc::fit_to_aspect(c, r, self.docs[i].view_size_cm());
             self.edit_crop(ci, n, Step::New);
         }
         cx.notify();
@@ -253,7 +267,7 @@ impl Workspace {
         let (Some(ci), Some((_, _, w, h))) = (self.crop_sel, self.selected_rect()) else {
             return;
         };
-        let Some(&c) = self.selected.and_then(|i| self.docs[i].crops().get(ci)) else {
+        let Some(c) = self.view_crop(ci) else {
             return;
         };
         if w <= 0.0 {
@@ -272,7 +286,7 @@ impl Workspace {
     /// Which edges of the selected crop the pointer is on: left, top, right, bottom.
     fn grab_edges(&self, p: (f32, f32)) -> Option<(usize, [bool; 4])> {
         let ci = self.crop_sel?;
-        let c = *self.docs[self.selected?].crops().get(ci)?;
+        let c = self.view_crop(ci)?;
         let (x, y, w, h) = self.selected_rect()?;
         let (l, t, r, b) = (
             x + c.x * w,
@@ -300,7 +314,7 @@ impl Workspace {
     fn crop_at(&self, p: (f32, f32)) -> Option<usize> {
         self.selected.and_then(|i| {
             self.docs[i]
-                .crops()
+                .view_crops()
                 .iter()
                 .rposition(|c| p.0 >= c.x && p.0 <= c.x + c.w && p.1 >= c.y && p.1 <= c.y + c.h)
         })
@@ -329,15 +343,18 @@ impl Workspace {
         let Some(p) = self.to_image_coords(ev.position) else {
             return;
         };
-        if let Some((index, edges)) = self.grab_edges(local) {
-            let orig = self.docs[i].crops()[index];
+        if let Some((index, edges)) = self.grab_edges(local)
+            && let Some(orig) = self.view_crop(index)
+        {
             self.gesture = Some(Gesture::Resize { index, edges, orig });
-        } else if let Some(index) = self.crop_at(p) {
+        } else if let Some(index) = self.crop_at(p)
+            && let Some(orig) = self.view_crop(index)
+        {
             self.crop_sel = Some(index);
             self.gesture = Some(Gesture::Move {
                 index,
                 grab: p,
-                orig: self.docs[i].crops()[index],
+                orig,
             });
         } else {
             self.crop_sel = None;
@@ -366,11 +383,12 @@ impl Workspace {
                 self.edit_crop(index, n, Step::Continue);
             }
             Gesture::Resize { index, edges, orig } => {
-                let n = if self.aspect_ratio().is_some() {
+                let rel = orig.relative_to(self.display());
+                let n = if self.aspect_ratio(rel).is_some() {
                     // Corner drag: the opposite corner stays put.
                     let ax = if edges[0] { orig.x + orig.w } else { orig.x };
                     let ay = if edges[1] { orig.y + orig.h } else { orig.y };
-                    self.constrained((ax, ay), p)
+                    self.constrained((ax, ay), p, rel)
                 } else {
                     let l = if edges[0] { p.0 } else { orig.x };
                     let t = if edges[1] { p.1 } else { orig.y };
@@ -399,10 +417,10 @@ impl Workspace {
     fn on_up(&mut self, cx: &mut Context<Self>) {
         let Some(g) = self.gesture.take() else { return };
         if let (Gesture::Draw { anchor, to }, Some(i)) = (g, self.selected) {
-            let c = self.constrained(anchor, to);
+            let c = self.constrained(anchor, to, Orient::IDENTITY);
             let min = self.min_crop();
             if c.w >= min.0 && c.h >= min.1 {
-                if let Some(n) = self.docs[i].add_crop(c) {
+                if let Some(n) = self.docs[i].add_view_crop(c) {
                     self.crop_sel = Some(n);
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
@@ -429,8 +447,8 @@ impl Workspace {
         }
     }
 
-    /// The size, resolution and pixel count a crop would scan at, wrapped onto lines that fit
-    /// `max_w` points.
+    /// The size, resolution and pixel count a crop (in film space) would scan at, in the
+    /// orientation of the finished scan, wrapped onto lines that fit `max_w` points.
     fn crop_label(&self, d: &Doc, c: Crop, n: Option<usize>, max_w: f32) -> String {
         let frame = match d.kind() {
             Kind::Preview { frame, .. } => *frame,
@@ -532,11 +550,17 @@ impl Workspace {
                 }
             }
         }
-        // A batch job fills in over its crop on the preview it came from.
+        // A batch job fills in over its crop on the preview it came from, in the orientation
+        // it will come out in: a crop turned a quarter against the screen fills a box of the
+        // same center with its sides swapped.
         if let Some(l) = self.live.as_ref()
             && let Some((_, c)) = l.on_preview.filter(|(doc, _)| *doc == d.id)
         {
-            let area = (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
+            let c = c.to_view(d.orientation());
+            let (cw, ch) = (c.w * w, c.h * h);
+            let (cxm, cym) = (x + c.x * w + cw / 2.0, y + c.y * h + ch / 2.0);
+            let (aw, ah) = c.relative_to(d.orientation()).size((cw, ch));
+            let area = (cxm - aw / 2.0, cym - ah / 2.0, aw, ah);
             v = v.children(self.live_layers(l, area, cx));
         }
         if let Some(split) = self.compare {
@@ -605,6 +629,8 @@ impl Workspace {
 
         if d.is_preview() {
             let accent = p.accent;
+            let display = d.orientation();
+            // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
                 let selected = idx.is_some() && idx == self.crop_sel;
                 let (cxp, cyp, cw, ch) = (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
@@ -624,10 +650,35 @@ impl Workspace {
                     });
                 let label_w = (cw - 30.0).max(18.0);
                 let label = if self.settings.show_crop_labels || selected || idx.is_none() {
-                    self.crop_label(d, c, idx, label_w)
+                    self.crop_label(d, c.from_view(display), idx, label_w)
                 } else {
                     String::new()
                 };
+                // An "up" tab on the edge that will be the top of the scan.
+                let (ux, uy) = c.relative_to(display).inverse().point((0.5, 0.0));
+                let (tab_l, tab_s) = (18.0f32.min(cw.min(ch) * 0.5), 5.0f32);
+                let (tw, th) = if ux == 0.5 {
+                    (tab_l, tab_s)
+                } else {
+                    (tab_s, tab_l)
+                };
+                // Just outside the edge, centered on it.
+                let (tx, ty) = (
+                    ux * cw - tw / 2.0
+                        + (ux - 0.5).signum() * if ux == 0.5 { 0.0 } else { tw / 2.0 + 1.0 },
+                    uy * ch - th / 2.0
+                        + (uy - 0.5).signum() * if uy == 0.5 { 0.0 } else { th / 2.0 + 1.0 },
+                );
+                b = b.child(
+                    div()
+                        .absolute()
+                        .left(px(tx))
+                        .top(px(ty))
+                        .w(px(tw))
+                        .h(px(th))
+                        .rounded(px(2.))
+                        .bg(accent),
+                );
                 if !label.is_empty() {
                     b = b.child(
                         div()
@@ -697,11 +748,15 @@ impl Workspace {
                 b
             };
             let mut overlays = Vec::new();
-            for (n, c) in d.crops().iter().enumerate() {
-                overlays.push(draw(*c, Some(n), cx));
+            for (n, c) in d.view_crops().into_iter().enumerate() {
+                overlays.push(draw(c, Some(n), cx));
             }
             if let Some(Gesture::Draw { anchor, to }) = self.gesture {
-                overlays.push(draw(self.constrained(anchor, to), None, cx));
+                let c = Crop {
+                    orient: display,
+                    ..self.constrained(anchor, to, Orient::IDENTITY)
+                };
+                overlays.push(draw(c, None, cx));
             }
             v = v.children(overlays).cursor_crosshair();
         } else if self.view_zoom > 1.0 {

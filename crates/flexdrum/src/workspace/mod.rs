@@ -33,7 +33,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
-use crate::batch::{self, Crop, Resolution, ScanOptions};
+use crate::batch::{self, Crop, Orient, Resolution, ScanOptions};
 pub(crate) use crate::doc::Aspect;
 use crate::doc::{Kind, OpenDoc, Step};
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
@@ -181,6 +181,8 @@ pub struct Workspace {
     live_ticking: bool,
     /// Batch jobs' places on their preview: job -> (document id, crop).
     job_crops: HashMap<u64, (u64, Crop)>,
+    /// How each batch job's scan is turned: job -> the crop's orientation.
+    job_orients: HashMap<u64, Orient>,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -329,12 +331,28 @@ impl Workspace {
         );
         for (i, d) in self.docs.iter().enumerate() {
             let kind = match d.kind() {
-                Kind::Preview { frame, crops } => {
+                Kind::Preview {
+                    frame,
+                    crops,
+                    display,
+                } => {
                     let c: Vec<String> = crops
                         .iter()
-                        .map(|c| format!("({:.3},{:.3} {:.3}x{:.3})", c.x, c.y, c.w, c.h))
+                        .map(|c| {
+                            let o = if c.orient == Orient::IDENTITY {
+                                String::new()
+                            } else {
+                                format!(" {}", c.orient.code())
+                            };
+                            format!("({:.3},{:.3} {:.3}x{:.3}{o})", c.x, c.y, c.w, c.h)
+                        })
                         .collect();
-                    format!("preview {} crops=[{}]", frame.name, c.join(" "))
+                    let view = if *display == Orient::IDENTITY {
+                        String::new()
+                    } else {
+                        format!(" view={}", display.code())
+                    };
+                    format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
                 }
                 Kind::Scan { path } => format!(
                     "scan {}",
@@ -343,8 +361,11 @@ impl Workspace {
                         .unwrap_or_default()
                 ),
             };
+            let (sw, sh) = d
+                .orientation()
+                .size((d.doc().image.width, d.doc().image.height));
             out += &format!(
-                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={}\n",
+                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh}\n",
                 d.name,
                 d.doc().image.width,
                 d.doc().image.height,
@@ -358,7 +379,8 @@ impl Workspace {
                 d.save,
                 d.is_dirty(),
                 d.history_len().0,
-                d.history_len().1
+                d.history_len().1,
+                d.orientation().code()
             );
         }
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
@@ -558,6 +580,7 @@ impl Workspace {
             live: None,
             live_ticking: false,
             job_crops: HashMap::new(),
+            job_orients: HashMap::new(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),
@@ -723,12 +746,14 @@ impl Workspace {
                     format!("Preview {} ({})", frame.name, n + 1)
                 };
                 let id = self.alloc_doc();
+                let display = self.preview_display(frame.id);
                 let mut d = Doc::new(
                     id,
                     name,
                     Kind::Preview {
                         frame,
                         crops: Vec::new(),
+                        display,
                     },
                     doc,
                 );
@@ -754,6 +779,8 @@ impl Workspace {
                 // preview every frame is fitted on its own.
                 let base = self.batch_setting.clone();
                 let (film, engine) = (self.batch_film, self.batch_engine);
+                // The crop's rotation goes into FlexColor's keys, so the file opens upright.
+                let orient = self.job_orients.remove(&job).unwrap_or_default();
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
                 let path = match reserve_path(&dir, &name, "fff") {
@@ -779,6 +806,7 @@ impl Workspace {
                                 Some(b) => b,
                                 None => fit_for(engine, workflow::default_setting(film), &image),
                             };
+                            let setting = orient.apply_to(setting);
                             let doc = workflow::document_from_scan(image, &details, setting);
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                             (doc, view)
@@ -932,7 +960,7 @@ impl Workspace {
 
     fn ensure_render(&mut self, i: usize, cx: &mut Context<Self>) {
         let d = &mut self.docs[i];
-        let setting = d.setting();
+        let setting = d.render_setting();
         let key = render::setting_key(&setting);
         if d.rendering || (d.rendered.is_some() && d.rendered_key == key) {
             return;
@@ -971,7 +999,7 @@ impl Workspace {
             return;
         }
         d.rendering_before = true;
-        let (view, setting, doc_id) = (d.view().clone(), d.original().clone(), d.id);
+        let (view, setting, doc_id) = (d.view().clone(), d.render_original(), d.id);
         let dark = d.doc().dark_std_dev();
         let scale = view_scale(&view, d.doc());
         cx.spawn(async move |this, cx| {
@@ -1183,18 +1211,50 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Rotates (quarter turns, clockwise) or mirrors a scan; previews keep their orientation so
-    /// crops stay on the film.
+    /// Rotates (quarter turns, clockwise) or flips: the selected crop's scan, else the document
+    /// (a scan in FlexColor's keys, a preview on screen only, its crops staying on the film).
     fn orient(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if let Err(e) = self.docs[i].rotate(turns, mirror) {
-            self.status = e.to_string();
+        if let Some(ci) = self.crop_sel.filter(|_| self.docs[i].is_preview())
+            && self.docs[i].rotate_crop(ci, turns, mirror)
+        {
+            let o = self.docs[i].crops()[ci].orient;
+            let label = o.label();
+            self.status = format!(
+                "Crop {} scans {}",
+                ci + 1,
+                if label.is_empty() {
+                    "upright".to_string()
+                } else {
+                    format!("turned {label}")
+                }
+            );
             cx.notify();
             return;
         }
+        self.docs[i].rotate(turns, mirror);
+        self.gesture = None;
+        self.view_zoom = 1.0;
+        self.pan = (0.0, 0.0);
         self.docs[i].before = None;
         self.ensure_render(i, cx);
+        if self.compare.is_some() {
+            self.ensure_before(i, cx);
+        }
         cx.notify();
+    }
+
+    /// How a new preview of `frame` is shown: as the newest earlier preview of it was.
+    fn preview_display(&self, frame: i32) -> Orient {
+        self.docs
+            .iter()
+            .find_map(|d| match d.kind() {
+                Kind::Preview {
+                    frame: f, display, ..
+                } if f.id == frame => Some(*display),
+                _ => None,
+            })
+            .unwrap_or_default()
     }
 
     fn undo(&mut self, cx: &mut Context<Self>) {
@@ -1220,6 +1280,12 @@ impl Workspace {
     }
 
     fn after_restore(&mut self, i: usize, cx: &mut Context<Self>) {
+        // The orientation may have changed: before/after renders again when shown.
+        self.docs[i].before = None;
+        if self.compare.is_some() {
+            self.ensure_before(i, cx);
+        }
+        self.clamp_pan();
         let s = self.docs[i].setting();
         self.engine = develop::engine(&s);
         self.film = develop::film(&s);
@@ -1381,11 +1447,30 @@ impl Workspace {
         self.connected.is_some() && !self.busy
     }
 
+    /// The crops a scan would make: the target preview's, or its whole frame (turned as the
+    /// preview is shown) when it has none. With the preview's document id.
+    fn batch_crops(&self) -> Option<(u64, Vec<Crop>)> {
+        let i = self.target_preview()?;
+        let d = &self.docs[i];
+        let crops = d.crops().to_vec();
+        Some((
+            d.id,
+            if crops.is_empty() {
+                vec![Crop {
+                    orient: d.orientation(),
+                    ..Crop::WHOLE
+                }]
+            } else {
+                crops
+            },
+        ))
+    }
+
     /// Planned scans for the target preview's crops (or the whole frame without crops).
     fn jobs(&self) -> Vec<batch::PlannedJob> {
-        let (crops, size) = match self.target_preview() {
-            Some(i) => (self.docs[i].crops().to_vec(), Some(self.docs[i].size_cm())),
-            None => (Vec::new(), None),
+        let (crops, size) = match (self.batch_crops(), self.target_preview()) {
+            (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
+            _ => (Vec::new(), None),
         };
         let opts = ScanOptions {
             resolution: self.resolution,
@@ -1447,18 +1532,7 @@ impl Workspace {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
-        let target = self.target_preview().map(|i| {
-            let d = &self.docs[i];
-            let crops = d.crops().to_vec();
-            (
-                d.id,
-                if crops.is_empty() {
-                    vec![Crop::WHOLE]
-                } else {
-                    crops
-                },
-            )
-        });
+        let target = self.batch_crops();
         let jobs: Vec<ScanJob> = self
             .jobs()
             .into_iter()
@@ -1470,6 +1544,7 @@ impl Workspace {
                 {
                     self.job_crops.insert(id, (*doc, *c));
                 }
+                self.job_orients.insert(id, job.orient);
                 self.next_job += 1;
                 let detail = job.detail();
                 let (name, request) = (job.name, job.request);
@@ -1770,13 +1845,18 @@ impl Workspace {
         self.docs
             .iter()
             .find_map(|d| match (d.kind(), &d.rendered) {
-                (Kind::Preview { frame, .. }, Some(image)) => Some(Backdrop {
-                    image: image.clone(),
-                    y_offset: frame.aux[1],
-                    width: frame.width_mode1,
-                    height: frame.height,
-                    label: format!("Preview: {}", frame.name),
-                }),
+                // The holder editor draws in film orientation.
+                (Kind::Preview { frame, display, .. }, Some(image))
+                    if *display == Orient::IDENTITY =>
+                {
+                    Some(Backdrop {
+                        image: image.clone(),
+                        y_offset: frame.aux[1],
+                        width: frame.width_mode1,
+                        height: frame.height,
+                        label: format!("Preview: {}", frame.name),
+                    })
+                }
                 _ => None,
             })
     }
