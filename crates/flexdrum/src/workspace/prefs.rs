@@ -222,6 +222,9 @@ pub struct AppSettings {
     /// The Sharpening section starts collapsed once, like Info.
     #[serde(default)]
     pub sharpening_section_seen: bool,
+    /// The Negative section (roll fit, crosstalk) starts collapsed once, like Sharpening.
+    #[serde(default)]
+    pub negative_section_seen: bool,
     /// The user's changes to the keyboard shortcuts.
     pub shortcuts: super::shortcuts::Overrides,
     /// The Settings pane shown last, shown again when Settings opens.
@@ -282,6 +285,7 @@ impl Default for AppSettings {
                 "Other".into(),
                 "Info".into(),
                 "Sharpening".into(),
+                "Negative".into(),
             ],
             calibrate_every_scan: false,
             idle_minutes: 10,
@@ -291,6 +295,7 @@ impl Default for AppSettings {
             glow_line: true,
             effects_quality: EffectsQuality::default(),
             sharpening_section_seen: true,
+            negative_section_seen: true,
             shortcuts: Default::default(),
             settings_pane: SettingsPane::default(),
             frame_margin_mm: 0.0,

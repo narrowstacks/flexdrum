@@ -355,6 +355,12 @@ impl Workspace {
         };
         self.docs[i].end_step();
         let pan = ev.button == MouseButton::Middle || ev.modifiers.alt;
+        if !pan && self.neg_ui.picking {
+            if let Some(p) = self.to_image_coords(ev.position) {
+                self.wb_pick_at(p, cx);
+            }
+            return cx.notify();
+        }
         if !pan && self.dens.on {
             if let Some(p) = self.to_image_coords(ev.position) {
                 let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
@@ -899,7 +905,7 @@ impl Workspace {
             v = v.cursor_grab();
         }
         v = v.children(self.densitometer_overlays((x, y, w, h), cx));
-        if self.dens.on {
+        if self.dens.on || self.neg_ui.picking {
             v = v.cursor_crosshair();
         }
         if d.rendering && d.rendered.is_none() {

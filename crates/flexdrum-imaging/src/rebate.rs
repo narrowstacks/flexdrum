@@ -1,0 +1,295 @@
+//! Film base from the rebate: the clear, unexposed film between and around the frames that frame
+//! detection (`detect.rs`) leaves outside the pictures. Its density is exactly what a negative
+//! conversion divides out, so sampling it beats guessing the base from the clearest pixels
+//! (which open light around the film, or a thin shadow, can fool).
+//!
+//! Works on the linear scan, in the units of `negative.rs` (values over full scale).
+
+use crate::detect::{self, DetectOptions};
+use crate::image::Image;
+
+/// Long side of the work copy, pixels.
+const WORK_SIDE: usize = 1000;
+/// Densest film taken for rebate (the holder mask and opaque areas are denser), D.
+const MAX_D: f32 = 2.5;
+/// Clearest film taken for rebate: denser than open light in at least one channel, D.
+const OPEN_D: f32 = 0.06;
+/// Width of the band above the clearest rebate that counts as base, summed D over 3 channels.
+const BAND: f32 = 0.15;
+
+/// What sampling the film found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FilmSample {
+    /// Base transmittance per channel (0..1 of full scale) when the rebate showed.
+    pub base: Option<[f32; 3]>,
+    /// The pixels of each picture found (inset from its edges), for fitting density ranges on
+    /// pictures only. Empty when detection found none.
+    pub pictures: Vec<Vec<[u16; 3]>>,
+}
+
+/// Finds the frames on a linear negative scan and samples the rebate around them. `size_cm` is
+/// the image's size on the film (across, along), `nominal_cm` the holder's picture size if known.
+pub fn sample(image: &Image, size_cm: (f32, f32), nominal_cm: Option<(f32, f32)>) -> FilmSample {
+    let work = image.downscale(WORK_SIDE);
+    if work.width < 8 || work.height < 8 || size_cm.0 <= 0.0 || size_cm.1 <= 0.0 {
+        return FilmSample::default();
+    }
+    let found = detect::detect(
+        &work,
+        &DetectOptions {
+            size_cm,
+            positive: Some(false),
+            nominal_cm,
+        },
+    );
+    let (kx, ky) = (
+        work.width as f32 / size_cm.0,
+        work.height as f32 / size_cm.1,
+    );
+    // Blank frames are unexposed film too: they stay in the rebate.
+    let found: Vec<Picture> = found
+        .pictures()
+        .map(|f| Picture {
+            center: (f.center.0 * kx, f.center.1 * ky),
+            size: (f.size.0 * kx, f.size.1 * ky),
+            skew_deg: f.skew_deg,
+        })
+        .collect();
+    let pictures = found
+        .iter()
+        .map(|p| region(&work, inset(p.bounds(), 0.03)))
+        .filter(|r| !r.is_empty())
+        .collect();
+    FilmSample {
+        base: rebate_base(&work, &found),
+        pictures,
+    }
+}
+
+/// A picture on the work image, pixels: its center, size (across, along) and tilt (degrees,
+/// clockwise as shown).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picture {
+    pub center: (f32, f32),
+    pub size: (f32, f32),
+    pub skew_deg: f32,
+}
+
+impl Picture {
+    /// Whether a pixel center lies within the turned picture grown by `grow` pixels.
+    fn contains(&self, x: usize, y: usize, grow: f32) -> bool {
+        let (s, c) = self.skew_deg.to_radians().sin_cos();
+        let (dx, dy) = (
+            x as f32 + 0.5 - self.center.0,
+            y as f32 + 0.5 - self.center.1,
+        );
+        (dx * c + dy * s).abs() <= self.size.0 / 2.0 + grow
+            && (-dx * s + dy * c).abs() <= self.size.1 / 2.0 + grow
+    }
+
+    /// The axis-aligned box (left, top, width, height) inside the turned picture's middle: the
+    /// picture less what its tilt moves in at the edges.
+    fn bounds(&self) -> [f32; 4] {
+        let t = self.skew_deg.to_radians().sin().abs();
+        let (w, h) = (
+            (self.size.0 - self.size.1 * t).max(1.0),
+            (self.size.1 - self.size.0 * t).max(1.0),
+        );
+        [self.center.0 - w / 2.0, self.center.1 - h / 2.0, w, h]
+    }
+}
+
+/// `b` (left, top, width, height) shrunk by `share` of its size on every side.
+fn inset(b: [f32; 4], share: f32) -> [f32; 4] {
+    let (dx, dy) = (b[2] * share, b[3] * share);
+    [b[0] + dx, b[1] + dy, b[2] - 2.0 * dx, b[3] - 2.0 * dy]
+}
+
+/// Integer pixel bounds x0, y0, x1, y1 of a box, clamped to the image.
+fn px_bounds(img: &Image, b: [f32; 4]) -> (usize, usize, usize, usize) {
+    let c = |v: f32, n: usize| (v.max(0.0) as usize).min(n);
+    (
+        c(b[0].floor(), img.width),
+        c(b[1].floor(), img.height),
+        c((b[0] + b[2]).ceil(), img.width),
+        c((b[1] + b[3]).ceil(), img.height),
+    )
+}
+
+/// The pixels inside a box.
+fn region(img: &Image, b: [f32; 4]) -> Vec<[u16; 3]> {
+    let (x0, y0, x1, y1) = px_bounds(img, b);
+    let mut out = Vec::with_capacity((x1 - x0) * (y1 - y0));
+    for y in y0..y1 {
+        for x in x0..x1 {
+            out.push(img.pixel(x, y));
+        }
+    }
+    out
+}
+
+fn density(v: u16) -> f32 {
+    -(f32::from(v.max(1)) / 16383.0).log10()
+}
+
+/// Summed density of a pixel when it can be film base: unclipped, not open light, not opaque.
+fn film_density(p: [u16; 3]) -> Option<f32> {
+    if p.iter().any(|&v| v >= 16000) {
+        return None;
+    }
+    let d = p.map(density);
+    if d.iter().all(|&x| x < OPEN_D) || d.iter().any(|&x| x > MAX_D) {
+        return None;
+    }
+    Some(d.iter().sum())
+}
+
+/// Film base sampled from a linear image outside the pictures (work pixels). None when too
+/// little rebate shows or what shows does not look like base: it must be one clear, even
+/// population, and no denser than the clearest picture areas.
+pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
+    if pictures.is_empty() {
+        return None;
+    }
+    // Grown a little so the pictures' soft edges stay out (a rebate can be under a millimeter).
+    let grow = |p: &Picture| (p.size.0.min(p.size.1) * 0.004).max(2.0);
+    let inside = |x: usize, y: usize| pictures.iter().any(|p| p.contains(x, y, grow(p)));
+    let mut film: Vec<(f32, [u16; 3])> = Vec::new();
+    for y in 0..img.height {
+        for x in 0..img.width {
+            if inside(x, y) {
+                continue;
+            }
+            let p = img.pixel(x, y);
+            if let Some(s) = film_density(p) {
+                film.push((s, p));
+            }
+        }
+    }
+    let total = img.width * img.height;
+    if film.len() < (total / 500).max(100) {
+        return None;
+    }
+    film.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // The clearest few percent (pinholes and dust holes are clearer still), then what lies close
+    // to them: the rebate is the bulk of the film outside the pictures, edge print the rest.
+    let lo = film[film.len() * 3 / 100].0;
+    let near: Vec<[u16; 3]> = film
+        .iter()
+        .take_while(|f| f.0 < lo + BAND)
+        .map(|f| f.1)
+        .collect();
+    if near.len() * 5 < film.len() {
+        return None;
+    }
+    let base: [u16; 3] = std::array::from_fn(|c| {
+        let mut v: Vec<u16> = near.iter().map(|p| p[c]).collect();
+        v.sort_unstable();
+        v[v.len() / 2]
+    });
+    let base_sum: f32 = base.map(density).iter().sum();
+    // Base is the clearest film there is: pictures may only reach it in their deepest shadows.
+    let mut clearer = 0usize;
+    let mut picture = 0usize;
+    for p in pictures {
+        let (x0, y0, x1, y1) = px_bounds(img, inset(p.bounds(), 0.03));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                if let Some(s) = film_density(img.pixel(x, y)) {
+                    picture += 1;
+                    clearer += usize::from(s < base_sum - 0.06);
+                }
+            }
+        }
+    }
+    if picture > 0 && clearer * 100 > picture {
+        return None;
+    }
+    Some(base.map(|v| f32::from(v) / 16383.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Transmittance of a color negative: orange base, then `d` more density in every channel.
+    const BASE: [f32; 3] = [0.70, 0.45, 0.22];
+
+    fn picture(b: [f32; 4]) -> Picture {
+        Picture {
+            center: (b[0] + b[2] / 2.0, b[1] + b[3] / 2.0),
+            size: (b[2], b[3]),
+            skew_deg: 0.0,
+        }
+    }
+
+    fn px(t: [f32; 3]) -> [u16; 3] {
+        t.map(|v| (v * 16383.0).round() as u16)
+    }
+
+    /// A strip 2.4 cm across and 9 cm along at 100 px/cm with two pictures, rebate around them,
+    /// open light at the sides and the holder mask at the ends.
+    fn strip() -> (Image, [[f32; 4]; 2]) {
+        let (w, h) = (300, 900);
+        let mut img = Image::new(w, h);
+        let pics = [[38.0, 60.0, 224.0, 340.0], [38.0, 480.0, 224.0, 340.0]];
+        for y in 0..h {
+            for x in 0..w {
+                let t = if !(20..280).contains(&x) {
+                    [1.2; 3] // open light (clips)
+                } else if !(20..880).contains(&y) {
+                    [0.001; 3] // holder mask
+                } else if let Some(p) = pics.iter().find(|p| {
+                    (x as f32) >= p[0]
+                        && (x as f32) < p[0] + p[2]
+                        && (y as f32) >= p[1]
+                        && (y as f32) < p[1] + p[3]
+                }) {
+                    // Picture: a ramp of density over base, never as clear as the base.
+                    let d = 0.15 + 1.6 * ((x as f32 - p[0]) / p[2]);
+                    let k = 10f32.powf(-d);
+                    std::array::from_fn(|c| BASE[c] * k)
+                } else {
+                    BASE
+                };
+                let v = px(t.map(|v| v.min(1.0)));
+                img.row_mut(y)[x * 3..x * 3 + 3].copy_from_slice(&v);
+            }
+        }
+        (img, pics)
+    }
+
+    #[test]
+    fn base_comes_from_the_rebate_not_open_light() {
+        let (img, pics) = strip();
+        let base = rebate_base(&img, &pics.map(picture)).expect("rebate");
+        for c in 0..3 {
+            assert!((base[c] - BASE[c]).abs() < 0.005, "{base:?}");
+        }
+    }
+
+    #[test]
+    fn no_rebate_when_the_boxes_cover_everything_but_picture() {
+        let (img, _) = strip();
+        // A "frame" covering only part of a picture: what lies around it is picture, denser
+        // than the clearest picture areas inside the box.
+        let boxes = [[38.0, 60.0, 60.0, 340.0]];
+        let crop = region(&img, [38.0, 60.0, 224.0, 340.0]);
+        let img = Image::from_interleaved(224, crop.iter().flatten().copied().collect());
+        assert_eq!(
+            rebate_base(&img, &boxes.map(|b| picture([0.0, 0.0, b[2], b[3]]))),
+            None
+        );
+    }
+
+    #[test]
+    fn sample_finds_pictures_and_base_on_a_strip() {
+        let (img, _) = strip();
+        let s = sample(&img, (3.0, 9.0), None);
+        assert_eq!(s.pictures.len(), 2, "{:?}", s.pictures.len());
+        let base = s.base.expect("rebate");
+        for c in 0..3 {
+            assert!((base[c] - BASE[c]).abs() < 0.005, "{base:?}");
+        }
+    }
+}

@@ -4,6 +4,7 @@
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
 mod detect;
+mod negative;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -282,6 +283,9 @@ enum Cmd {
     },
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
+    /// Render color negatives with the Print/Flat engine in several fits (plain, rebate base,
+    /// crosstalk, roll, picked white balance) for comparison.
+    Negative(negative::NegativeArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -713,6 +717,7 @@ fn run(cli: Cli) -> Result<()> {
             write_outputs(&doc, &out, Some(&output))?;
         }
         Cmd::Detect(args) => detect::run(args)?,
+        Cmd::Negative(args) => negative::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {

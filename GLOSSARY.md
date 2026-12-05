@@ -46,3 +46,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Bounded reading**: a density the scanner cannot measure exactly: at most the shown value
   when a sample is clipped at full scale, at least the noise limit when the signal is lost in dark
   noise.
+- **Rebate**: the clear, unexposed film between and around the pictures; the Print and Flat
+  engines sample the film base there when frame detection finds it.
+- **Roll fit**: one film base and set of density ranges fitted over every frame of a strip or of
+  several scans and shared by them (Flexdrum state in `FlexdrumEngine`), so a roll develops
+  alike. A frame can opt out and use its own fit.
+- **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that
+  undoes part of the dyes' overlap; its strength is an adjustment of the Print and Flat engines.

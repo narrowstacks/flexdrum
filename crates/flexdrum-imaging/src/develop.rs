@@ -11,9 +11,11 @@ use crate::Result;
 pub use crate::color::GrayMix;
 use crate::icc;
 use crate::image::Image;
-use crate::negative::{NegOutput, NegativeParams};
+use crate::negative::{self, DEFAULT_CROSSTALK, MAX_CROSSTALK, NegOutput, NegativeParams};
 use crate::pipeline::{self, EngineChoice};
+use crate::rebate::{self, FilmSample};
 use crate::repair::{self, Mask};
+use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::straighten;
 
@@ -99,14 +101,39 @@ pub fn color_source(s: &ImageSetting) -> icc::Source {
     }
 }
 
+/// What a fit knows about the film besides its pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FitHints<'a> {
+    /// The image's size on the film (across, along), cm. With it the Print and Flat engines find
+    /// the frames, sample the film base from the rebate around them and fit the density ranges
+    /// on the pictures only. Two or more pictures make the fit a roll fit.
+    pub size_cm: Option<(f32, f32)>,
+    /// The holder's nominal picture size (across, along), cm, when known.
+    pub nominal_cm: Option<(f32, f32)>,
+    /// What [`rebate::sample`] found on this image, when the caller keeps it (saves detecting
+    /// the frames again); `size_cm` and `nominal_cm` are then not needed.
+    pub sample: Option<&'a FilmSample>,
+}
+
 /// Fits `base` to a scan (any size; it is downscaled for analysis) and sets its engine.
 /// Positives always get the classic engine, whatever `engine` asks for. `auto_levels` re-derives
 /// the classic Highlight/Shadow values; leave it off to keep levels from a preset or the file.
 pub fn fit(
+    base: ImageSetting,
+    engine: EngineKind,
+    image: &Image,
+    auto_levels: bool,
+) -> Result<ImageSetting> {
+    fit_with(base, engine, image, auto_levels, FitHints::default())
+}
+
+/// [`fit`] with what is known about the film (see [`FitHints`]).
+pub fn fit_with(
     mut base: ImageSetting,
     engine: EngineKind,
     image: &Image,
     auto_levels: bool,
+    hints: FitHints<'_>,
 ) -> Result<ImageSetting> {
     let engine = if film(&base).is_positive() {
         EngineKind::Classic
@@ -121,21 +148,116 @@ pub fn fit(
             }
             EngineChoice::Classic
         }
-        EngineKind::Flat => EngineChoice::Modern(NegativeParams::analyze(
-            &preview,
-            None,
-            NegOutput::Flat,
-            0.1,
-        )),
-        EngineKind::Print => EngineChoice::Modern(NegativeParams::analyze(
-            &preview,
-            None,
-            NegOutput::Print { contrast: 1.0 },
-            0.5,
-        )),
+        EngineKind::Flat | EngineKind::Print => {
+            let (output, clip) = match engine {
+                EngineKind::Flat => (NegOutput::Flat, 0.1),
+                _ => (NegOutput::Print { contrast: 1.0 }, 0.5),
+            };
+            EngineChoice::Modern(fit_negative(
+                &preview,
+                film(&base),
+                output,
+                clip,
+                hints,
+                None,
+            ))
+        }
     };
     set_choice(&mut base, &choice)?;
     Ok(base)
+}
+
+/// The negative fit of one image: base from the rebate and ranges on the pictures when the film
+/// size is known and they show, else from the whole image. Color negatives start with the default
+/// crosstalk correction.
+fn fit_negative(
+    preview: &Image,
+    film: Film,
+    output: NegOutput,
+    clip: f32,
+    hints: FitHints<'_>,
+    base: Option<[f32; 3]>,
+) -> NegativeParams {
+    let owned;
+    let sample = match hints.sample {
+        Some(s) => s,
+        None => {
+            owned = hints
+                .size_cm
+                .map(|cm| rebate::sample(preview, cm, hints.nominal_cm))
+                .unwrap_or_default();
+            &owned
+        }
+    };
+    let given = base.or(sample.base);
+    let mut p = if sample.pictures.is_empty() {
+        NegativeParams::analyze(preview, given, output, clip)
+    } else {
+        // Without a rebate sample the base is still estimated over all the film: the pictures
+        // alone rarely hold clear film.
+        let base =
+            given.unwrap_or_else(|| NegativeParams::estimate_base(&negative::pixels(preview)));
+        NegativeParams::analyze_regions(&sample.pictures, Some(base), output, clip)
+    };
+    p.rebate_base = sample.base.is_some();
+    if film == Film::ColorNegative {
+        p.crosstalk = DEFAULT_CROSSTALK;
+    }
+    // A strip: the fit covers all its frames, and the frames scanned from it share it.
+    if base.is_none() && sample.pictures.len() >= 2 {
+        let fit = p.clone();
+        p.join_roll(&roll::new_id(), sample.pictures.len() as u32, &fit);
+    }
+    p
+}
+
+/// A fit of `image` alone for a frame on a roll that opts out of the roll's fit: its density
+/// ranges measured over the roll's base (see [`NegativeParams::follow_roll`]).
+pub fn fit_own(s: &ImageSetting, image: &Image, hints: FitHints<'_>) -> Option<NegativeParams> {
+    let p = negative_params(s)?;
+    let clip = match p.output {
+        NegOutput::Flat => 0.1,
+        NegOutput::Print { .. } => 0.5,
+    };
+    let base = p.roll.as_ref().map(|r| r.base);
+    Some(fit_negative(
+        &image.downscale(1024),
+        film(s),
+        p.output,
+        clip,
+        hints,
+        base,
+    ))
+}
+
+/// Puts a setting on a roll: the roll's base and ranges, its id and frame count. Classic
+/// settings are left alone (false).
+pub fn join_roll(s: &mut ImageSetting, id: &str, frames: u32, fit: &NegativeParams) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.join_roll(id, frames, fit);
+    set_choice(s, &EngineChoice::Modern(p)).is_ok()
+}
+
+/// Switches a roll frame between the roll's fit and `own` (see [`fit_own`]).
+pub fn follow_roll(s: &mut ImageSetting, follow: bool, own: &NegativeParams) {
+    if let Some(mut p) = negative_params(s) {
+        p.follow_roll(follow, own);
+        let _ = set_choice(s, &EngineChoice::Modern(p));
+    }
+}
+
+/// The crosstalk strength of a Print or Flat setting (None for classic).
+pub fn crosstalk(s: &ImageSetting) -> Option<f32> {
+    negative_params(s).map(|p| p.crosstalk)
+}
+
+pub fn set_crosstalk(s: &mut ImageSetting, strength: f32) {
+    if let Some(mut p) = negative_params(s) {
+        p.crosstalk = strength.clamp(0.0, MAX_CROSSTALK);
+        let _ = set_choice(s, &EngineChoice::Modern(p));
+    }
 }
 
 /// The classic engine's unsharp mask and color noise filter, in FlexColor's own units (the
