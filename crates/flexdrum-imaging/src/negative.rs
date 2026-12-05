@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::color::GrayMix;
 use crate::image::Image;
 use crate::pipeline::Engine;
 
@@ -134,11 +135,12 @@ impl NegativeParams {
 pub struct Modern {
     params: NegativeParams,
     luts: [Vec<u16>; 3],
-    gray: bool,
+    /// Gray output, and how it is mixed from the three channels.
+    gray: Option<GrayMix>,
 }
 
 impl Modern {
-    pub fn new(params: NegativeParams, gray: bool) -> Modern {
+    pub fn new(params: NegativeParams, gray: Option<GrayMix>) -> Modern {
         let luts = std::array::from_fn(|c| {
             (0..16384u16)
                 .map(|v| {
@@ -167,8 +169,8 @@ impl Engine for Modern {
             for c in 0..3 {
                 d[c] = self.luts[c][usize::from(s[c].min(16383))];
             }
-            if self.gray {
-                let g = crate::color::gray(d);
+            if let Some(mix) = self.gray {
+                let g = mix.apply(d);
                 d.fill(g);
             }
         }
@@ -176,7 +178,7 @@ impl Engine for Modern {
     }
 
     fn grayscale(&self) -> bool {
-        self.gray
+        self.gray.is_some()
     }
 }
 
@@ -204,7 +206,7 @@ mod tests {
         let neg = negative();
         // Known base, as if sampled from the rebate (this synthetic strip has no rebate).
         let p = NegativeParams::analyze(&neg, Some([0.80, 0.55, 0.30]), NegOutput::Flat, 0.0);
-        let out = Modern::new(p, false).render(&neg);
+        let out = Modern::new(p, None).render(&neg);
         let px: Vec<[u16; 3]> = (0..100).map(|x| out.pixel(x, 0)).collect();
         assert!(px[0][1] < px[99][1], "brighter scene must be brighter");
         for p in &px[5..95] {

@@ -810,6 +810,66 @@ mod tests {
     }
 
     #[test]
+    fn gray_exports_one_sample_per_pixel() {
+        let dir = std::env::temp_dir().join(format!("fc-gray-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = doc();
+        *d.settings.current_mut().unwrap() =
+            crate::workflow::default_setting(develop::Film::BwPositive);
+        let (img, gray) = d.render();
+        assert!(gray);
+        for bits in [8u16, 16] {
+            let p = dir.join(format!("g{bits}.tif"));
+            d.export_tiff(&p, bits).unwrap();
+            let mut t = tiff::TiffFile::open(&p).unwrap();
+            assert_eq!(t.ifds[0].uint(t.order, tag::PHOTOMETRIC), Some(1));
+            let px = t.read_pixels(0).unwrap();
+            assert_eq!((px.samples, px.bits), (1, bits));
+            assert_eq!((px.width, px.height), (img.width, img.height));
+            // Gray 8 truncates like FlexColor's CGrayLineHandler; 16-bit widens like RGB 16.
+            let want: Vec<u16> = img
+                .data
+                .chunks_exact(3)
+                .map(|c| if bits == 8 { c[0] >> 6 } else { to16(c[0]) })
+                .collect();
+            assert_eq!(px.data, want);
+        }
+        // A color setting still exports RGB.
+        let p = dir.join("rgb.tif");
+        doc().export_tiff(&p, 8).unwrap();
+        let mut t = tiff::TiffFile::open(&p).unwrap();
+        assert_eq!(t.read_pixels(0).unwrap().samples, 3);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn gray_settings_survive_both_save_flavors() {
+        let dir = std::env::temp_dir().join(format!("fc-grayfff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = doc();
+        let mut s = crate::workflow::default_setting(develop::Film::BwPositive);
+        develop::set_gray_mix(&mut s, crate::color::GrayMix::Green);
+        *d.settings.current_mut().unwrap() = s;
+        for (flavor, name) in [(Flavor::Flexdrum, "a.fff"), (Flavor::FlexColor, "b.fff")] {
+            let p = dir.join(name);
+            d.save(&p, flavor).unwrap();
+            let back = ScanDocument::open(&p).unwrap().current();
+            assert_eq!(develop::film(&back), develop::Film::BwPositive);
+            assert_eq!(
+                (back.correction.film_type, back.correction.mode),
+                (Some(0), Some(2))
+            );
+            let mix = develop::gray_mix(&back);
+            if flavor == Flavor::FlexColor {
+                assert_eq!(mix, crate::color::GrayMix::Luminance);
+            } else {
+                assert_eq!(mix, crate::color::GrayMix::Green);
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn flexdrum_flavor_round_trips_exactly() {
         let dir = std::env::temp_dir().join(format!("fc-doc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

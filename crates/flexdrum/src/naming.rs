@@ -27,6 +27,7 @@ pub fn expand_template(template: &str, f: &NameFields) -> String {
         Film::Positive => "pos",
         Film::ColorNegative => "neg",
         Film::BwNegative => "bw",
+        Film::BwPositive => "bwpos",
     };
     let s = template
         .replace("{frame}", f.frame)
