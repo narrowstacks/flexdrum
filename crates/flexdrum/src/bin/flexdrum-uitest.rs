@@ -35,7 +35,9 @@
 //!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
-//! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset.
+//! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset; temp
+//! folders the harness makes (output and config) are deleted at exit unless
+//! $FLEXDRUM_UITEST_KEEP is set.
 //! The simulator runs instantly unless $FLEXDRUM_SIM_SPEED is set (e.g. `# env:
 //! FLEXDRUM_SIM_SPEED=8`).
 
@@ -380,9 +382,13 @@ impl Harness {
 
 fn main() {
     env_logger::init();
+    // Folders this run made for itself; removed at exit (a full-frame scan is hundreds of MB)
+    // unless FLEXDRUM_UITEST_KEEP is set.
+    let mut throwaway = Vec::new();
     // Scans and saves go to a throwaway folder unless the caller chose one.
     if std::env::var_os("FLEXDRUM_OUTPUT_DIR").is_none() {
         let dir = std::env::temp_dir().join(format!("flexdrum-uitest-{}", std::process::id()));
+        throwaway.push(dir.clone());
         // SAFETY: single-threaded at this point, before any other thread is started.
         unsafe { std::env::set_var("FLEXDRUM_OUTPUT_DIR", &dir) };
         println!("output dir {}", dir.display());
@@ -391,6 +397,7 @@ fn main() {
     if std::env::var_os("FLEXDRUM_CONFIG_DIR").is_none() {
         let dir =
             std::env::temp_dir().join(format!("flexdrum-uitest-config-{}", std::process::id()));
+        throwaway.push(dir.clone());
         // SAFETY: as above.
         unsafe { std::env::set_var("FLEXDRUM_CONFIG_DIR", &dir) };
     }
@@ -456,6 +463,11 @@ fn main() {
             eprintln!("line {}: {line}: {e}", n + 1);
             failed = true;
             break;
+        }
+    }
+    if std::env::var_os("FLEXDRUM_UITEST_KEEP").is_none() {
+        for dir in &throwaway {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
     std::process::exit(i32::from(failed));
