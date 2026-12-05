@@ -1,7 +1,52 @@
 # Customizable keyboard shortcuts
 
-Status: planned | Size: M | Group: Library and workflow
+Status: done (follow-ups listed) | Size: M | Group: Library and workflow
 Depends on: native-menu-bar and preferences (both done)
+
+Implemented (2026-12-05): a folding Keyboard Shortcuts section in Settings lists every action by
+menu, with search; click a key to re-record it, + to add another, Remove to drop one. Keys another
+action has, or keys the system keeps, ask first (Replace or Use Anyway, Cancel). Reset per action
+and Reset All; import and export as versioned JSON. Changes apply at once to the GPUI keymap, the
+native menus and the shortcuts sheet, no restart.
+
+## What was built
+
+- `workspace/shortcuts.rs`: the model. `ACTIONS` (menu, action, label) covers every action in
+  `menus.rs` (a unit test checks the `actions!` list against it); `defaults()` replaces the old
+  `SHORTCUTS` table and is spelled with `secondary-`. The user's changes are an `Overrides` diff
+  (`version`, `added`, `removed`) kept in `settings.json` as `shortcuts`, so new defaults still
+  arrive and an empty diff is exactly the shipped set. `effective` merges (a replacement keeps the
+  replaced binding's place, so the menu still shows it first), `diff`, `assign`, `unassign`,
+  `conflicts`, `reset_action`, `import`/`export`, `normalize` (one canonical spelling, Cmd on
+  macOS and Ctrl elsewhere become `secondary`), `display` (macOS symbols, `Ctrl+Shift+S`
+  elsewhere), `reserved` (Cmd-Tab, Cmd-Space, Cmd-Shift-3/4/5, Alt-F4, Win-key combos, ...).
+- `install` rebuilds the keymap: it keeps the UI components' bindings, clears the keymap and binds
+  them again with ours (`cx.clear_key_bindings()` then `cx.bind_keys`). The native menus read key
+  equivalents from the keymap, so `refresh_menus` after it shows the new keys.
+- Key contexts: plain keys (no Cmd/Ctrl; F-keys excepted) bind in `Workspace && !Input` and the
+  editor says "Not while typing in a field"; Quit and Hide bind app-wide.
+- Recording uses a keystroke interceptor (`cx.intercept_keystrokes`) that runs before action
+  dispatch, so the pressed keys never trigger their current action. Esc stops recording.
+- `workspace/shortcut_editor.rs`: the Settings section and the read-only shortcuts sheet, now
+  built from the live bindings. The section starts folded: drawing all rows every frame is
+  costly in debug builds while a live scan animates.
+- Tests: unit tests in `shortcuts.rs` and `prefs.rs` (merge and diff, conflicts, reset to the
+  shipped set, import of an unversioned file with an unknown action and unreadable keys, contexts,
+  display, settings round trip); `tests/ui/keyboard-shortcuts.txt` rebinds Filmstrip, checks the
+  new keys toggle it and the old ones do nothing, the conflict prompt and Replace, Esc while
+  recording, a system-reserved warning, search, reset one and reset all. The state text lists
+  `shortcut ACTION: keys` and the installed GPUI `keymap ACTION: keys`.
+
+## Follow-ups
+
+- The shipped set has one clash on macOS: Option-Cmd-H is both Hide Others (system convention)
+  and Histogram; in the window Histogram wins. The editor flags it; pick a new default for one.
+- Tooltips still name fixed keys ("Preview (Cmd/Ctrl P)"); build them from the bindings.
+- Import replaces the user's changes; offer merge.
+- Multi-keystroke chords (`ctrl-k ctrl-s`) are not recorded; one keystroke per binding.
+- Non-US layouts: keys are recorded as GPUI reports them; test with a German layout.
+- A virtualized list (`uniform_list`) so the open section costs nothing off screen.
+- Offscreen UI cannot open the import/export file dialogs; import and export are unit-tested only.
 
 ## Goal
 

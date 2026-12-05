@@ -5,7 +5,7 @@ use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::*;
 
-use super::{Sheet, Workspace};
+use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
 
 actions!(
@@ -90,186 +90,11 @@ pub const MOD: &str = if cfg!(target_os = "macos") {
     "ctrl"
 };
 
-/// Every shortcut, written with `cmd`; elsewhere `cmd` becomes Ctrl.
-const SHORTCUTS: &[(&str, &str)] = &[
-    ("cmd-,", "Preferences"),
-    ("cmd-/", "ShowShortcuts"),
-    ("cmd-o", "Open"),
-    ("cmd-s", "Save"),
-    ("shift-cmd-s", "SaveAs"),
-    ("cmd-e", "ExportTiff"),
-    ("cmd-w", "CloseDocument"),
-    ("cmd-z", "Undo"),
-    ("shift-cmd-z", "Redo"),
-    ("shift-cmd-c", "CopySettings"),
-    ("shift-cmd-v", "PasteSettings"),
-    ("cmd-a", "SelectAllDocs"),
-    ("backspace", "DeleteCrop"),
-    ("delete", "DeleteCrop"),
-    ("left", "NudgeLeft"),
-    ("right", "NudgeRight"),
-    ("up", "NudgeUp"),
-    ("down", "NudgeDown"),
-    ("shift-left", "NudgeLeftBig"),
-    ("shift-right", "NudgeRightBig"),
-    ("shift-up", "NudgeUpBig"),
-    ("shift-down", "NudgeDownBig"),
-    ("cmd-p", "Preview"),
-    ("cmd-r", "Scan"),
-    ("escape", "Cancel"),
-    ("alt-cmd-d", "ToggleAutoDetect"),
-    ("cmd-1", "FilmPositive"),
-    ("cmd-2", "FilmColorNeg"),
-    ("cmd-3", "FilmBw"),
-    ("cmd-4", "FilmBwPositive"),
-    ("alt-cmd-1", "EngineClassic"),
-    ("alt-cmd-2", "EnginePrint"),
-    ("alt-cmd-3", "EngineFlat"),
-    ("cmd-l", "AutoAdjust"),
-    ("cmd-[", "RotateLeft"),
-    ("cmd-]", "RotateRight"),
-    ("alt-cmd-[", "RotateAllLeft"),
-    ("alt-cmd-]", "RotateAllRight"),
-    ("shift-cmd-h", "FlipHorizontal"),
-    ("cmd-=", "ZoomIn"),
-    ("cmd-+", "ZoomIn"),
-    ("cmd--", "ZoomOut"),
-    ("cmd-0", "ZoomFit"),
-    ("alt-cmd-0", "ZoomActual"),
-    ("\\", "ToggleCompare"),
-    ("alt-cmd-h", "ToggleHistogram"),
-    ("j", "ToggleClipping"),
-    ("alt-cmd-l", "ToggleLeftPanel"),
-    ("alt-cmd-i", "ToggleRightPanel"),
-    ("alt-cmd-f", "ToggleFilmstrip"),
-    ("cmd-m", "Minimize"),
-];
-
-/// The binding of `keys` to the action called `name`, in the window's key context.
-fn binding(keys: &'static str, name: &str) -> KeyBinding {
-    // Plain keys (J, \\, arrows, Delete) must not fire while a text field has focus.
-    let context = if keys.contains("cmd") || keys.contains("ctrl") {
-        "Workspace"
-    } else {
-        "Workspace && !Input"
-    };
-    macro_rules! table {
-        ($($a:ident),*) => {
-            match name {
-                $(stringify!($a) => KeyBinding::new(keys, $a, Some(context)),)*
-                _ => unreachable!("no action {name}"),
-            }
-        };
-    }
-    table!(
-        Preferences,
-        ShowShortcuts,
-        Open,
-        Save,
-        SaveAs,
-        ExportTiff,
-        CloseDocument,
-        Undo,
-        Redo,
-        CopySettings,
-        PasteSettings,
-        SelectAllDocs,
-        DeleteCrop,
-        NudgeLeft,
-        NudgeRight,
-        NudgeUp,
-        NudgeDown,
-        NudgeLeftBig,
-        NudgeRightBig,
-        NudgeUpBig,
-        NudgeDownBig,
-        Preview,
-        Scan,
-        Cancel,
-        ToggleAutoDetect,
-        FilmPositive,
-        FilmColorNeg,
-        FilmBw,
-        FilmBwPositive,
-        EngineClassic,
-        EnginePrint,
-        EngineFlat,
-        AutoAdjust,
-        RotateLeft,
-        RotateRight,
-        RotateAllLeft,
-        RotateAllRight,
-        FlipHorizontal,
-        ZoomIn,
-        ZoomOut,
-        ZoomFit,
-        ZoomActual,
-        ToggleCompare,
-        ToggleHistogram,
-        ToggleClipping,
-        ToggleLeftPanel,
-        ToggleRightPanel,
-        ToggleFilmstrip,
-        Minimize
-    )
-}
-
-/// A shortcut in this platform's spelling (bindings are parsed from `'static` strings).
-fn platform_keys(keys: &str) -> &'static str {
-    if cfg!(target_os = "macos") {
-        Box::leak(keys.to_string().into_boxed_str())
-    } else {
-        Box::leak(keys.replace("cmd", "ctrl").into_boxed_str())
-    }
-}
-
-/// The shortcut for an action, as shown in the shortcuts sheet (macOS symbols on a Mac).
-pub(super) fn shortcut_list() -> Vec<(String, &'static str)> {
-    SHORTCUTS
-        .iter()
-        .filter(|(_, a)| !a.starts_with("Nudge") || *a == "NudgeLeft")
-        .map(|(k, a)| {
-            let shown = if cfg!(target_os = "macos") {
-                k.replace("shift-", "\u{21E7}")
-                    .replace("alt-", "\u{2325}")
-                    .replace("cmd-", "\u{2318}")
-            } else {
-                k.replace("cmd-", "Ctrl+")
-                    .replace("shift-", "Shift+")
-                    .replace("alt-", "Alt+")
-            };
-            let shown = if *a == "NudgeLeft" {
-                "Arrows (Shift: x10)".to_string()
-            } else {
-                shown
-                    .to_uppercase()
-                    .replace("BACKSPACE", "Backspace")
-                    .replace("DELETE", "Delete")
-                    .replace("ESCAPE", "Esc")
-            };
-            (shown, *a)
-        })
-        .collect()
-}
-
+/// Installs the shortcuts (the shipped set with the user's changes from settings) and the
+/// app-wide action handlers.
 pub fn bind_keys(cx: &mut App) {
-    let mut bindings: Vec<KeyBinding> = SHORTCUTS
-        .iter()
-        .map(|(k, a)| binding(platform_keys(k), a))
-        .collect();
-    bindings.push(KeyBinding::new(platform_keys("cmd-q"), Quit, None));
-    if cfg!(target_os = "macos") {
-        bindings.push(KeyBinding::new("cmd-h", HideApp, None));
-        bindings.push(KeyBinding::new("alt-cmd-h", HideOthers, None));
-        bindings.push(KeyBinding::new(
-            "ctrl-cmd-f",
-            ToggleFullScreen,
-            Some("Workspace"),
-        ));
-    } else {
-        bindings.push(KeyBinding::new("f11", ToggleFullScreen, Some("Workspace")));
-    }
-    cx.bind_keys(bindings);
+    let overrides = super::AppSettings::load().shortcuts;
+    shortcuts::install(&shortcuts::effective(&overrides), cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &HideApp, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());

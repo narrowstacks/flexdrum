@@ -13,6 +13,8 @@ mod menus;
 mod panels;
 mod prefs;
 mod sharpening;
+mod shortcut_editor;
+mod shortcuts;
 pub mod testid;
 mod viewer;
 
@@ -278,6 +280,8 @@ pub struct Workspace {
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     sheet: Option<Sheet>,
     template_input: Option<Entity<InputState>>,
+    /// The shortcut editor in Settings.
+    key_edit: shortcut_editor::KeyEditor,
     sliders: SliderSet,
     syncing_sliders: bool,
     pending_slider_sync: bool,
@@ -513,6 +517,7 @@ impl Workspace {
                 None => "info: none\n".into(),
             };
         }
+        out += &self.shortcuts_state(cx);
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
                 .apertures
@@ -602,6 +607,15 @@ impl Workspace {
             ));
         }
         subs.push(profiles_watch);
+        // While the shortcut editor records, keys go to it instead of running their actions.
+        let weak = cx.weak_entity();
+        subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
+            let Some(ws) = weak.upgrade() else { return };
+            if ws.read(cx).is_recording_keys() {
+                cx.stop_propagation();
+                ws.update(cx, |w, cx| w.record_keystroke(&ev.keystroke, cx));
+            }
+        }));
         let events_task = cx.spawn(async move |this, cx| {
             while let Ok(ev) = events.recv().await {
                 if this.update(cx, |w, cx| w.on_event(ev, cx)).is_err() {
@@ -677,6 +691,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             sheet: None,
             template_input: None,
+            key_edit: Default::default(),
             sliders,
             syncing_sliders: false,
             pending_slider_sync: false,

@@ -1,0 +1,66 @@
+# Keyboard shortcuts editor in Settings: rebind, conflicts, system keys, reset; the new keys work
+# at once and the old ones stop.
+expect keymap ToggleFilmstrip: alt-secondary-f
+expect panels: left=true right=true filmstrip=true
+keys secondary-,
+expect sheet: Some(Preferences)
+click-id key-section
+# Click Filmstrip's keys and press new ones.
+click-id key-togglefilmstrip-0
+expect shortcut recording: Some(("ToggleFilmstrip", Some("alt-secondary-f")))
+keys alt-secondary-g
+expect shortcut ToggleFilmstrip: alt-secondary-g
+expect keymap ToggleFilmstrip: alt-secondary-g
+expect shortcut recording: None
+expect shortcuts changed: true
+# Recording swallowed the keys: Settings is still open and the filmstrip still shows.
+expect sheet: Some(Preferences)
+expect filmstrip=true
+keys escape
+expect sheet: None
+# The old keys do nothing, the new ones toggle the filmstrip.
+keys alt-secondary-f
+expect filmstrip=true
+keys alt-secondary-g
+expect filmstrip=false
+keys alt-secondary-g
+expect filmstrip=true
+# Keys another action has: the editor asks first.
+keys secondary-,
+click-id key-add-toggleleftpanel
+keys alt-secondary-g
+expect shortcut pending: Some(("ToggleLeftPanel", "alt-secondary-g", ["ToggleFilmstrip"], None))
+expect shortcut ToggleFilmstrip: alt-secondary-g
+click-id key-replace
+expect shortcut ToggleLeftPanel: alt-secondary-l alt-secondary-g
+expect-not shortcut ToggleFilmstrip:
+expect shortcut pending: None
+# Esc while recording stops recording and leaves Settings open.
+click-id key-add-open
+expect shortcut recording: Some(("Open", None))
+keys escape
+expect shortcut recording: None
+expect sheet: Some(Preferences)
+# Keys the system keeps get a warning; Cancel leaves everything as it was.
+click-id key-add-open
+keys secondary-space
+expect shortcut pending: Some(("Open", "secondary-space", [], Some(
+click-id key-cancel
+expect shortcut pending: None
+expect shortcut Open: secondary-o
+# Reset one action, then everything.
+click-id key-reset-toggleleftpanel
+expect shortcut ToggleLeftPanel: alt-secondary-l
+expect-not alt-secondary-g
+click-id key-reset-all
+expect shortcut ToggleFilmstrip: alt-secondary-f
+expect keymap ToggleFilmstrip: alt-secondary-f
+expect shortcuts changed: false
+# Searching narrows the list.
+click-id key-search
+type filmstrip
+wait 100
+expect-visible key-add-togglefilmstrip
+keys escape
+keys alt-secondary-f
+expect filmstrip=false

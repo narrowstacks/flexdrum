@@ -119,6 +119,8 @@ pub struct AppSettings {
     /// The Sharpening section starts collapsed once, like Info.
     #[serde(default)]
     pub sharpening_section_seen: bool,
+    /// The user's changes to the keyboard shortcuts.
+    pub shortcuts: super::shortcuts::Overrides,
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -175,6 +177,7 @@ impl Default for AppSettings {
             glow_line: true,
             effects_quality: EffectsQuality::default(),
             sharpening_section_seen: true,
+            shortcuts: Default::default(),
         }
     }
 }
@@ -222,12 +225,16 @@ impl Workspace {
             self._subscriptions.push(sub);
             self.template_input = Some(input);
         }
+        if sheet == Sheet::Preferences {
+            self.open_key_editor(window, cx);
+        }
         self.sheet = Some(sheet);
         cx.notify();
     }
 
     fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
+        self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -251,7 +258,10 @@ impl Workspace {
         let (title, body) = match sheet {
             Sheet::Preferences => ("Settings", self.preferences(window, cx).into_any_element()),
             Sheet::About => ("About", self.about(cx).into_any_element()),
-            Sheet::Shortcuts => ("Keyboard Shortcuts", self.shortcuts(cx).into_any_element()),
+            Sheet::Shortcuts => (
+                "Keyboard Shortcuts",
+                self.shortcuts_sheet(cx).into_any_element(),
+            ),
         };
         let card = div()
             .id("sheet-card")
@@ -745,6 +755,7 @@ impl Workspace {
                 ),
                 cx,
             ))
+            .child(self.shortcut_section(cx))
     }
 
     /// Minus and plus around the idle limit in minutes.
@@ -798,47 +809,6 @@ impl Workspace {
                     .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
             )
     }
-
-    fn shortcuts(&self, cx: &App) -> Div {
-        let p = palette(cx);
-        let mut list = div().v_flex().pt_2();
-        for (keys, action) in super::menus::shortcut_list() {
-            let name = humanize(action);
-            list = list.child(
-                div()
-                    .h_flex()
-                    .justify_between()
-                    .py_0p5()
-                    .border_b_1()
-                    .border_color(p.border.opacity(0.5))
-                    .child(div().text_sm().child(name))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_family("Menlo")
-                            .text_color(p.muted)
-                            .child(keys),
-                    ),
-            );
-        }
-        list
-    }
-}
-
-/// "ToggleLeftPanel" -> "Toggle left panel".
-fn humanize(action: &str) -> String {
-    let mut out = String::new();
-    for (i, ch) in action.chars().enumerate() {
-        if ch.is_uppercase() && i > 0 {
-            out.push(' ');
-            out.extend(ch.to_lowercase());
-        } else {
-            out.push(ch);
-        }
-    }
-    out.replace("Nudge left", "Move selected crop")
-        .replace("Rotate all ", "Rotate all crops ")
-        .replace("tiff", "TIFF")
 }
 
 #[cfg(test)]
@@ -867,5 +837,24 @@ mod tests {
         assert!(!old.calibrate_every_scan && old.include_serial);
         assert_eq!(old.idle_minutes, 10);
         assert!(!old.info_section_seen && !old.sharpening_section_seen);
+    }
+
+    #[test]
+    fn shortcut_changes_persist_in_the_settings_file_and_old_files_get_the_defaults() {
+        use super::super::shortcuts::{assign, defaults, diff, effective, keys_for};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert!(old.shortcuts.is_empty());
+        let mut binds = defaults();
+        assign(&mut binds, "Scan", Some("secondary-r"), "secondary-k");
+        let s = AppSettings {
+            shortcuts: diff(&binds),
+            ..Default::default()
+        };
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.shortcuts, s.shortcuts);
+        assert_eq!(
+            keys_for(&effective(&back.shortcuts), "Scan"),
+            vec!["secondary-k"]
+        );
     }
 }
