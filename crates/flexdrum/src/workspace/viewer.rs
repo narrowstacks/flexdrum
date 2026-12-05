@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, ScanOptions};
+use crate::doc::{self, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
 use crate::session::{Command, Source};
@@ -19,8 +20,6 @@ const MARGIN: f32 = 16.0;
 /// How close (points) the pointer must be to a crop edge to grab it.
 const GRAB: f32 = 7.0;
 const MAX_ZOOM: f32 = 16.0;
-/// Smallest crop, cm: anything smaller is a slip of the mouse.
-const MIN_CROP_CM: f32 = 0.4;
 
 /// Width and height of the document as shown (quarter turns swap them).
 fn display_size(d: &Doc) -> (f32, f32) {
@@ -29,7 +28,7 @@ fn display_size(d: &Doc) -> (f32, f32) {
         .description
         .and_then(|x| x.rotation)
         .unwrap_or(0);
-    let (w, h) = (d.view.width as f32, d.view.height as f32);
+    let (w, h) = (d.view().width as f32, d.view().height as f32);
     if turns % 2 == 1 { (h, w) } else { (w, h) }
 }
 
@@ -155,7 +154,7 @@ impl Workspace {
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih) * self.view_zoom;
-        Some(s * d.view.width as f32 / d.doc.image.width.max(1) as f32 * 100.0)
+        Some(s * d.view().width as f32 / d.doc().image.width.max(1) as f32 * 100.0)
     }
 
     pub(super) fn toggle_compare(&mut self, cx: &mut Context<Self>) {
@@ -174,10 +173,7 @@ impl Workspace {
 
     /// Width / height in cm for the chosen aspect, None when free.
     fn aspect_ratio(&self) -> Option<f32> {
-        match self.aspect {
-            Aspect::Free => None,
-            Aspect::Ratio(a, b) => Some(if self.portrait { b / a } else { a / b }),
-        }
+        self.aspect.ratio(self.portrait)
     }
 
     fn selected_cm(&self) -> (f32, f32) {
@@ -188,38 +184,17 @@ impl Workspace {
 
     /// The crop spanned from `anchor` toward `to`, held to the aspect ratio and the image.
     fn constrained(&self, anchor: (f32, f32), to: (f32, f32)) -> Crop {
-        let to = (to.0.clamp(0.0, 1.0), to.1.clamp(0.0, 1.0));
-        let Some(r) = self.aspect_ratio() else {
-            return Crop::from_points(anchor, to);
-        };
-        let (wcm, hcm) = self.selected_cm();
-        let (sx, sy) = ((to.0 - anchor.0).signum(), (to.1 - anchor.1).signum());
-        let mut aw = (to.0 - anchor.0).abs() * wcm;
-        let mut ah = (to.1 - anchor.1).abs() * hcm;
-        if ah <= 0.0 || aw / ah > r {
-            aw = ah * r;
-        } else {
-            ah = aw / r;
-        }
-        Crop::from_points(anchor, (anchor.0 + sx * aw / wcm, anchor.1 + sy * ah / hcm))
+        doc::constrain(anchor, to, self.aspect_ratio(), self.selected_cm())
     }
 
     fn min_crop(&self) -> (f32, f32) {
-        let (wcm, hcm) = self.selected_cm();
-        (MIN_CROP_CM / wcm, MIN_CROP_CM / hcm)
+        doc::min_crop(self.selected_cm())
     }
 
-    /// Changes crop `index` of the selected preview, recording one undo step per gesture.
-    fn edit_crop(&mut self, index: usize, c: Crop) {
-        let Some(i) = self.selected else { return };
-        if self.docs[i].crops().get(index) == Some(&c) {
-            return;
-        }
-        if !std::mem::replace(&mut self.gesture_checkpoint, true) {
-            self.docs[i].checkpoint();
-        }
-        if let Some(crops) = self.docs[i].crops_mut() {
-            crops[index] = c;
+    /// Changes crop `index` of the selected preview.
+    fn edit_crop(&mut self, index: usize, c: Crop, step: Step) {
+        if let Some(i) = self.selected {
+            self.docs[i].edit_crop(index, c, step);
         }
     }
 
@@ -235,27 +210,11 @@ impl Workspace {
 
     /// Reshapes the selected crop to the aspect ratio around its center.
     fn fit_selected_crop(&mut self, cx: &mut Context<Self>) {
-        if let (Some(r), Some(ci), Some(i)) = (self.aspect_ratio(), self.crop_sel, self.selected) {
-            let (wcm, hcm) = self.docs[i].size_cm();
-            if let Some(&c) = self.docs[i].crops().get(ci) {
-                let (cx0, cy0) = (c.x + c.w / 2.0, c.y + c.h / 2.0);
-                // Keep the area about the same: geometric mean of the sides.
-                let side = (c.w * wcm * c.h * hcm).sqrt();
-                let (mut w, mut h) = (side * r.sqrt(), side / r.sqrt());
-                let k = (wcm / w).min(hcm / h).min(1.0);
-                w *= k;
-                h *= k;
-                let n = Crop {
-                    x: cx0 - w / wcm / 2.0,
-                    y: cy0 - h / hcm / 2.0,
-                    w: w / wcm,
-                    h: h / hcm,
-                }
-                .clamped((0.0, 0.0));
-                self.gesture_checkpoint = false;
-                self.edit_crop(ci, n);
-                self.gesture_checkpoint = false;
-            }
+        if let (Some(r), Some(ci), Some(i)) = (self.aspect_ratio(), self.crop_sel, self.selected)
+            && let Some(&c) = self.docs[i].crops().get(ci)
+        {
+            let n = doc::fit_to_aspect(c, r, self.docs[i].size_cm());
+            self.edit_crop(ci, n, Step::New);
         }
         cx.notify();
     }
@@ -267,10 +226,7 @@ impl Workspace {
         if ci >= self.docs[i].crops().len() {
             return;
         }
-        self.docs[i].checkpoint();
-        if let Some(crops) = self.docs[i].crops_mut() {
-            crops.remove(ci);
-        }
+        self.docs[i].remove_crop(ci);
         self.crop_sel = None;
         self.status = "Crop removed (Cmd/Ctrl+Z brings it back)".into();
         self.refresh_menus(cx);
@@ -287,10 +243,7 @@ impl Workspace {
         if self.docs[i].crops().is_empty() {
             return;
         }
-        self.docs[i].checkpoint();
-        if let Some(crops) = self.docs[i].crops_mut() {
-            crops.clear();
-        }
+        self.docs[i].clear_crops();
         self.crop_sel = None;
         cx.notify();
     }
@@ -312,9 +265,7 @@ impl Workspace {
             ..c
         }
         .clamped((0.0, 0.0));
-        self.gesture_checkpoint = false;
-        self.edit_crop(ci, n);
-        self.gesture_checkpoint = false;
+        self.edit_crop(ci, n, Step::New);
         cx.notify();
     }
 
@@ -361,7 +312,7 @@ impl Workspace {
         let Some((x, _, w, _)) = self.selected_rect() else {
             return;
         };
-        self.gesture_checkpoint = false;
+        self.docs[i].end_step();
         if ev.button == MouseButton::Middle || ev.modifiers.alt || !self.docs[i].is_preview() {
             self.gesture = Some(Gesture::Pan {
                 start: local,
@@ -412,7 +363,7 @@ impl Workspace {
                     ..orig
                 }
                 .clamped((0.0, 0.0));
-                self.edit_crop(index, n);
+                self.edit_crop(index, n, Step::Continue);
             }
             Gesture::Resize { index, edges, orig } => {
                 let n = if self.aspect_ratio().is_some() {
@@ -429,7 +380,7 @@ impl Workspace {
                 };
                 let min = self.min_crop();
                 if n.w >= min.0 && n.h >= min.1 {
-                    self.edit_crop(index, n);
+                    self.edit_crop(index, n, Step::Continue);
                 }
             }
             Gesture::Pan { start, orig } => {
@@ -451,16 +402,16 @@ impl Workspace {
             let c = self.constrained(anchor, to);
             let min = self.min_crop();
             if c.w >= min.0 && c.h >= min.1 {
-                self.docs[i].checkpoint();
-                if let Some(crops) = self.docs[i].crops_mut() {
-                    crops.push(c);
-                    self.crop_sel = Some(crops.len() - 1);
+                if let Some(n) = self.docs[i].add_crop(c) {
+                    self.crop_sel = Some(n);
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
                 self.status = format!("Crops must be at least {MIN_CROP_CM} cm across.");
             }
         }
-        self.gesture_checkpoint = false;
+        if let Some(i) = self.selected {
+            self.docs[i].end_step();
+        }
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -480,9 +431,9 @@ impl Workspace {
 
     /// The size, resolution and pixel count a crop would scan at.
     fn crop_label(&self, d: &Doc, c: Crop, n: Option<usize>) -> String {
-        let frame = match &d.kind {
-            super::Kind::Preview { frame, .. } => *frame,
-            super::Kind::Scan { .. } => return String::new(),
+        let frame = match d.kind() {
+            Kind::Preview { frame, .. } => *frame,
+            Kind::Scan { .. } => return String::new(),
         };
         let job = batch::plan_crop(
             frame,

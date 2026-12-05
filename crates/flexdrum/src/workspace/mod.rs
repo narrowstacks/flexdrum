@@ -30,6 +30,8 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
 use crate::batch::{self, Crop, Resolution, ScanOptions};
+pub(crate) use crate::doc::Aspect;
+use crate::doc::{Kind, OpenDoc, Step};
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, ScanJob, Session, Source};
@@ -37,31 +39,6 @@ use crate::session::{Command, Event, ScanJob, Session, Source};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
 use prefs::config_dir;
-
-/// Crop aspect ratios offered for drawing and for fitting the selected crop (long : short side).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Aspect {
-    Free,
-    Ratio(f32, f32),
-}
-
-impl Aspect {
-    const PRESETS: [(&'static str, Aspect); 8] = [
-        ("Free", Aspect::Free),
-        ("1:1", Aspect::Ratio(1.0, 1.0)),
-        ("5:4", Aspect::Ratio(5.0, 4.0)),
-        ("4:3", Aspect::Ratio(4.0, 3.0)),
-        ("7:6", Aspect::Ratio(7.0, 6.0)),
-        ("3:2", Aspect::Ratio(3.0, 2.0)),
-        ("16:9", Aspect::Ratio(16.0, 9.0)),
-        ("65:24", Aspect::Ratio(65.0, 24.0)),
-    ];
-}
-
-enum Kind {
-    Preview { frame: Frame, crops: Vec<Crop> },
-    Scan { path: Option<PathBuf> },
-}
 
 #[derive(Clone, Debug, PartialEq)]
 enum SaveState {
@@ -72,23 +49,10 @@ enum SaveState {
     Failed(String),
 }
 
-/// One undo step: the setting, and the crops when the document is a preview.
-#[derive(Clone, PartialEq)]
-struct Snapshot {
-    setting: ImageSetting,
-    crops: Option<Vec<Crop>>,
-}
-
+/// An open document as the window holds it: the document and its edit history, plus what the
+/// window renders and saves for it.
 struct Doc {
-    /// Stable identity across inserts and removals in `docs`.
-    id: u64,
-    name: String,
-    kind: Kind,
-    doc: Arc<ScanDocument>,
-    /// The setting the document opened with, for before/after.
-    original: ImageSetting,
-    /// Downscaled linear copy that every edit re-renders.
-    view: Arc<Image>,
+    open: OpenDoc,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
     clipping: Option<render::Clipping>,
@@ -97,10 +61,6 @@ struct Doc {
     before: Option<Arc<RenderImage>>,
     rendering_before: bool,
     save: SaveState,
-    /// Settings changed since the document was last written.
-    dirty: bool,
-    undo: Vec<Snapshot>,
-    redo: Vec<Snapshot>,
 }
 
 impl Doc {
@@ -111,12 +71,7 @@ impl Doc {
 
     fn with_view(id: u64, name: String, kind: Kind, doc: ScanDocument, view: Arc<Image>) -> Doc {
         Doc {
-            id,
-            name,
-            kind,
-            original: doc.current(),
-            doc: Arc::new(doc),
-            view,
+            open: OpenDoc::new(id, name, kind, doc, view),
             rendered: None,
             histogram: None,
             clipping: None,
@@ -125,83 +80,20 @@ impl Doc {
             before: None,
             rendering_before: false,
             save: SaveState::None,
-            dirty: false,
-            undo: Vec::new(),
-            redo: Vec::new(),
         }
     }
+}
 
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            setting: self.setting(),
-            crops: match &self.kind {
-                Kind::Preview { crops, .. } => Some(crops.clone()),
-                Kind::Scan { .. } => None,
-            },
-        }
+impl std::ops::Deref for Doc {
+    type Target = OpenDoc;
+    fn deref(&self) -> &OpenDoc {
+        &self.open
     }
+}
 
-    /// Records the current state so the next change can be undone.
-    fn checkpoint(&mut self) {
-        let s = self.snapshot();
-        if self.undo.last() != Some(&s) {
-            self.undo.push(s);
-            if self.undo.len() > 100 {
-                self.undo.remove(0);
-            }
-        }
-        self.redo.clear();
-    }
-
-    fn restore(&mut self, s: Snapshot) {
-        if s.setting != self.setting() {
-            self.set_setting(s.setting);
-        }
-        if let (Kind::Preview { crops, .. }, Some(c)) = (&mut self.kind, s.crops) {
-            *crops = c;
-        }
-    }
-
-    fn setting(&self) -> ImageSetting {
-        self.doc.current()
-    }
-
-    fn set_setting(&mut self, s: ImageSetting) {
-        if matches!(self.kind, Kind::Scan { .. }) {
-            self.dirty = true;
-        }
-        let doc = Arc::make_mut(&mut self.doc);
-        match doc.settings.current_mut() {
-            Some(cur) => *cur = s,
-            None => doc.settings.settings.push(s),
-        }
-    }
-
-    fn crops(&self) -> &[Crop] {
-        match &self.kind {
-            Kind::Preview { crops, .. } => crops,
-            Kind::Scan { .. } => &[],
-        }
-    }
-
-    fn crops_mut(&mut self) -> Option<&mut Vec<Crop>> {
-        match &mut self.kind {
-            Kind::Preview { crops, .. } => Some(crops),
-            Kind::Scan { .. } => None,
-        }
-    }
-
-    /// Size of the image in cm (from its pixel count and resolution).
-    fn size_cm(&self) -> (f32, f32) {
-        let dpi = self.doc.dpi.max(1.0) as f32;
-        (
-            self.doc.image.width as f32 / dpi * 2.54,
-            self.doc.image.height as f32 / dpi * 2.54,
-        )
-    }
-
-    fn is_preview(&self) -> bool {
-        matches!(self.kind, Kind::Preview { .. })
+impl std::ops::DerefMut for Doc {
+    fn deref_mut(&mut self) -> &mut OpenDoc {
+        &mut self.open
     }
 }
 
@@ -304,13 +196,9 @@ pub struct Workspace {
     queue: Vec<QueueItem>,
     next_job: u64,
     next_doc: u64,
-    /// The next slider change starts a new undo step (set again when a drag ends).
-    slider_undo_armed: bool,
     focus: FocusHandle,
     // Viewer.
     gesture: Option<Gesture>,
-    /// Whether the current gesture has pushed an undo step yet.
-    gesture_checkpoint: bool,
     crop_sel: Option<usize>,
     aspect: Aspect,
     portrait: bool,
@@ -392,7 +280,7 @@ impl Workspace {
             self.marked.len(),
         );
         for (i, d) in self.docs.iter().enumerate() {
-            let kind = match &d.kind {
+            let kind = match d.kind() {
                 Kind::Preview { frame, crops } => {
                     let c: Vec<String> = crops
                         .iter()
@@ -410,13 +298,13 @@ impl Workspace {
             out += &format!(
                 "doc {i}: {} [{kind}] {}x{} engine={:?} save={:?} dirty={} undo={} redo={}\n",
                 d.name,
-                d.doc.image.width,
-                d.doc.image.height,
+                d.doc().image.width,
+                d.doc().image.height,
                 develop::engine(&d.setting()),
                 d.save,
-                d.dirty,
-                d.undo.len(),
-                d.redo.len()
+                d.is_dirty(),
+                d.history_len().0,
+                d.history_len().1
             );
         }
         out += &format!(
@@ -508,8 +396,12 @@ impl Workspace {
                 s,
                 window,
                 |this: &mut Workspace, _, ev: &SliderEvent, window, cx| match ev {
-                    SliderEvent::Change(_) => this.apply_sliders(window, cx),
-                    SliderEvent::Release(_) => this.slider_undo_armed = true,
+                    SliderEvent::Change(_) => this.apply_sliders(Step::Continue, window, cx),
+                    SliderEvent::Release(_) => {
+                        if let Some(i) = this.selected {
+                            this.docs[i].end_step();
+                        }
+                    }
                 },
             ));
         }
@@ -572,10 +464,8 @@ impl Workspace {
             queue: Vec::new(),
             next_job: 1,
             next_doc: 1,
-            slider_undo_armed: true,
             focus,
             gesture: None,
-            gesture_checkpoint: false,
             crop_sel: None,
             aspect: Aspect::Free,
             portrait: false,
@@ -688,7 +578,7 @@ impl Workspace {
                     .docs
                     .iter()
                     .filter(
-                        |d| matches!(&d.kind, Kind::Preview { frame: f, .. } if f.id == frame.id),
+                        |d| matches!(d.kind(), Kind::Preview { frame: f, .. } if f.id == frame.id),
                     )
                     .count();
                 let name = if n == 0 {
@@ -867,11 +757,11 @@ impl Workspace {
             if self.film != Film::Positive {
                 self.negative_engine = self.engine;
             }
-            if let Kind::Preview { frame, .. } = &self.docs[i].kind {
+            if let Kind::Preview { frame, .. } = self.docs[i].kind() {
                 self.frame = *frame;
             }
             self.pending_slider_sync = true;
-            self.slider_undo_armed = true;
+            self.docs[i].end_step();
             self.ensure_render(i, cx);
             if self.compare.is_some() {
                 self.ensure_before(i, cx);
@@ -889,8 +779,8 @@ impl Workspace {
             return;
         }
         d.rendering = true;
-        let view = d.view.clone();
-        let dark = d.doc.dark_std_dev();
+        let view = d.view().clone();
+        let dark = d.doc().dark_std_dev();
         let doc_id = d.id;
         cx.spawn(async move |this, cx| {
             let r = cx
@@ -921,8 +811,8 @@ impl Workspace {
             return;
         }
         d.rendering_before = true;
-        let (view, setting, doc_id) = (d.view.clone(), d.original.clone(), d.id);
-        let dark = d.doc.dark_std_dev();
+        let (view, setting, doc_id) = (d.view().clone(), d.original().clone(), d.id);
+        let dark = d.doc().dark_std_dev();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
@@ -986,15 +876,12 @@ impl Workspace {
         self.syncing_sliders = false;
     }
 
-    fn apply_sliders(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn apply_sliders(&mut self, step: Step, _window: &mut Window, cx: &mut Context<Self>) {
         if self.syncing_sliders {
             return;
         }
         let Some(i) = self.selected else { return };
         let v = |e: &Entity<SliderState>, cx: &Context<Self>| e.read(cx).value().start();
-        if std::mem::take(&mut self.slider_undo_armed) {
-            self.docs[i].checkpoint();
-        }
         let mut s = self.docs[i].setting();
         let a = match develop::adjustments(&s) {
             Adjustments::Classic { .. } => Adjustments::Classic {
@@ -1013,7 +900,7 @@ impl Workspace {
             },
         };
         develop::set_adjustments(&mut s, &a);
-        self.docs[i].set_setting(s);
+        self.docs[i].set_setting(s, step);
         self.ensure_render(i, cx);
         cx.notify();
     }
@@ -1026,10 +913,8 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.slider_undo_armed = true;
         which.update(cx, |st, cx| st.set_value(value, window, cx));
-        self.apply_sliders(window, cx);
-        self.slider_undo_armed = true;
+        self.apply_sliders(Step::New, window, cx);
     }
 
     fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
@@ -1062,7 +947,7 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let view = self.docs[i].view.clone();
+        let view = self.docs[i].view().clone();
         // Keep the orientation the user chose.
         let s = develop::keep_orientation(
             &self.docs[i].setting(),
@@ -1070,8 +955,7 @@ impl Workspace {
         );
         // Positives always use the classic engine; keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
-        self.docs[i].checkpoint();
-        self.docs[i].set_setting(s);
+        self.docs[i].set_setting(s, Step::New);
         self.pending_slider_sync = true;
         self.ensure_render(i, cx);
         self.refresh_menus(cx);
@@ -1082,21 +966,11 @@ impl Workspace {
     /// crops stay on the film.
     fn orient(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        if self.docs[i].is_preview() {
-            self.status =
-                "Rotate and flip apply to scans; previews keep the film's orientation.".into();
+        if let Err(e) = self.docs[i].rotate(turns, mirror) {
+            self.status = e.to_string();
             cx.notify();
             return;
         }
-        self.docs[i].checkpoint();
-        let mut s = self.docs[i].setting();
-        let mut d = s.description.clone().unwrap_or_default();
-        d.rotation = Some((d.rotation.unwrap_or(0) + turns).rem_euclid(4));
-        if mirror {
-            d.mirror = Some(!d.mirror.unwrap_or(false));
-        }
-        s.description = Some(d);
-        self.docs[i].set_setting(s);
         self.docs[i].before = None;
         self.ensure_render(i, cx);
         cx.notify();
@@ -1104,28 +978,22 @@ impl Workspace {
 
     fn undo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let Some(prev) = self.docs[i].undo.pop() else {
+        if !self.docs[i].undo() {
             self.status = "Nothing to undo".into();
             cx.notify();
             return;
-        };
-        let now = self.docs[i].snapshot();
-        self.docs[i].redo.push(now);
-        self.docs[i].restore(prev);
+        }
         self.after_restore(i, cx);
         self.status = "Undone".into();
     }
 
     fn redo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let Some(next) = self.docs[i].redo.pop() else {
+        if !self.docs[i].redo() {
             self.status = "Nothing to redo".into();
             cx.notify();
             return;
-        };
-        let now = self.docs[i].snapshot();
-        self.docs[i].undo.push(now);
-        self.docs[i].restore(next);
+        }
         self.after_restore(i, cx);
         self.status = "Redone".into();
     }
@@ -1136,7 +1004,6 @@ impl Workspace {
         self.film = develop::film(&s);
         self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].crops().len());
         self.pending_slider_sync = true;
-        self.slider_undo_armed = true;
         self.ensure_render(i, cx);
         cx.notify();
     }
@@ -1167,12 +1034,9 @@ impl Workspace {
     fn apply_to_marked(&mut self, s: ImageSetting, cx: &mut Context<Self>) {
         let mut n = 0;
         for i in 0..self.docs.len() {
-            if !self.marked.contains(&self.docs[i].id) || self.docs[i].setting() == s {
+            if !self.marked.contains(&self.docs[i].id) || !self.docs[i].paste_adjustments(&s) {
                 continue;
             }
-            let new = develop::keep_orientation(&self.docs[i].setting(), s.clone());
-            self.docs[i].checkpoint();
-            self.docs[i].set_setting(new);
             self.ensure_render(i, cx);
             n += 1;
         }
@@ -1234,7 +1098,7 @@ impl Workspace {
         let unsaved = self
             .docs
             .iter()
-            .filter(|d| ids.contains(&d.id) && (d.dirty || d.save == SaveState::Saving))
+            .filter(|d| ids.contains(&d.id) && (d.is_dirty() || d.save == SaveState::Saving))
             .count();
         if unsaved > 0 && !self.close_armed {
             self.close_armed = true;
@@ -1275,8 +1139,7 @@ impl Workspace {
     /// the newest preview of that frame.
     fn target_preview(&self) -> Option<usize> {
         let cur = self.frame.id;
-        let shows =
-            |i: usize| matches!(&self.docs[i].kind, Kind::Preview { frame, .. } if frame.id == cur);
+        let shows = |i: usize| matches!(self.docs[i].kind(), Kind::Preview { frame, .. } if frame.id == cur);
         self.selected
             .filter(|&i| shows(i))
             .or_else(|| (0..self.docs.len()).find(|&i| shows(i)))
@@ -1484,7 +1347,7 @@ impl Workspace {
 
     fn export_selected(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let doc = self.docs[i].doc.clone();
+        let doc = self.docs[i].doc().clone();
         let name = format!("{}.tif", self.docs[i].name);
         let dir = self.output_dir();
         let _ = std::fs::create_dir_all(&dir);
@@ -1514,11 +1377,11 @@ impl Workspace {
     fn save(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let d = &mut self.docs[i];
-        let path = match (&d.kind, &d.save) {
+        let path = match (d.kind(), &d.save) {
             (Kind::Scan { path: Some(p) }, SaveState::Saved | SaveState::Failed(_)) => p.clone(),
             _ => return self.save_selected(Flavor::Flexdrum, cx),
         };
-        let (doc, id) = (d.doc.clone(), d.id);
+        let (doc, id) = (d.doc().clone(), d.id);
         d.save = SaveState::Saving;
         cx.spawn(async move |this, cx| {
             let p = path.clone();
@@ -1532,7 +1395,9 @@ impl Workspace {
                         Ok(()) => SaveState::Saved,
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
-                    d.dirty &= result.is_err();
+                    if result.is_ok() {
+                        d.mark_saved();
+                    }
                 }
                 w.status = match result {
                     Ok(()) => format!("Saved {}", path.display()),
@@ -1548,7 +1413,7 @@ impl Workspace {
     fn save_selected(&mut self, flavor: Flavor, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let id = self.docs[i].id;
-        let doc = self.docs[i].doc.clone();
+        let doc = self.docs[i].doc().clone();
         let suffix = if flavor == Flavor::FlexColor {
             " (FlexColor)"
         } else {
@@ -1570,7 +1435,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 if result.is_ok() && flavor == Flavor::Flexdrum {
                     if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                        d.dirty = false;
+                        d.mark_saved();
                     }
                 }
                 w.status = match result {
@@ -1659,16 +1524,18 @@ impl Workspace {
 
     /// The newest rendered preview, placed on the holder by its frame's offset and size.
     fn backdrop(&self) -> Option<Backdrop> {
-        self.docs.iter().find_map(|d| match (&d.kind, &d.rendered) {
-            (Kind::Preview { frame, .. }, Some(image)) => Some(Backdrop {
-                image: image.clone(),
-                y_offset: frame.aux[1],
-                width: frame.width_mode1,
-                height: frame.height,
-                label: format!("Preview: {}", frame.name),
-            }),
-            _ => None,
-        })
+        self.docs
+            .iter()
+            .find_map(|d| match (d.kind(), &d.rendered) {
+                (Kind::Preview { frame, .. }, Some(image)) => Some(Backdrop {
+                    image: image.clone(),
+                    y_offset: frame.aux[1],
+                    width: frame.width_mode1,
+                    height: frame.height,
+                    label: format!("Preview: {}", frame.name),
+                }),
+                _ => None,
+            })
     }
 
     fn new_holder(&mut self, window: &mut Window, cx: &mut Context<Self>) {

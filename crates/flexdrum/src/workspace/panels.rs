@@ -1007,7 +1007,7 @@ impl Workspace {
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
             let id = d.id;
-            let (tag, color): (&str, Hsla) = match (&d.kind, &d.save) {
+            let (tag, color): (&str, Hsla) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => ("preview", p.muted),
                 (_, SaveState::Saving) => ("saving...", p.muted),
                 (_, SaveState::Failed(_)) => ("NOT SAVED", p.danger),
@@ -1058,7 +1058,7 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .text_xs()
-                        .when(d.dirty, |r| {
+                        .when(d.is_dirty(), |r| {
                             r.child(div().text_color(p.warn).child("\u{25CF}"))
                         })
                         .child(div().flex_1().min_w_0().truncate().child(d.name.clone())),
