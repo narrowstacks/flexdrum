@@ -49,6 +49,8 @@ pub struct Sim848 {
     pub holder: Option<u16>,
     /// Log of opcodes received, for tests.
     pub log: Vec<u8>,
+    /// INQUIRY vendor field (8 bytes, space padded). Real units report `Imacon`.
+    pub vendor: [u8; 8],
 }
 
 impl Sim848 {
@@ -62,6 +64,7 @@ impl Sim848 {
             white_level: 15200,
             holder: Some(0x760a),
             log: Vec::new(),
+            vendor: *b"Imacon  ",
         }
     }
 
@@ -175,7 +178,7 @@ impl ScsiDevice for Sim848 {
             (0x12, DataPhase::In(buf)) => {
                 let mut inq = vec![0u8; 96];
                 inq[0] = 6;
-                inq[8..16].copy_from_slice(b"Imacon  ");
+                inq[8..16].copy_from_slice(&self.vendor);
                 inq[16..32].copy_from_slice(b"Flextight 848   ");
                 inq[32..36].copy_from_slice(b"R185");
                 let n = buf.len().min(96);
@@ -246,6 +249,17 @@ mod tests {
     use crate::frames::FRAMES_848;
     use crate::scanner::{CropCm, ScanRequest, Scanner};
     use std::time::Duration;
+
+    #[test]
+    fn opens_a_unit_that_reports_the_hasselbl_vendor() {
+        let mut sim = Sim848::new(test_chart);
+        sim.vendor = *b"Hasselbl";
+        let scanner = Scanner::open(Box::new(sim)).unwrap();
+        assert_eq!(scanner.model, crate::model::Model::F848);
+        let mut other = Sim848::new(test_chart);
+        other.vendor = *b"Acme    ";
+        assert!(Scanner::open(Box::new(other)).is_err());
+    }
 
     /// Scans 60x60 at 800 dpi with a crop and checks pixels against the chart at the film
     /// position the plan says it scanned.

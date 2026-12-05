@@ -5,7 +5,11 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 
 ## Image pipeline
 
-1. **8-bit output truncates.** Gray8/RGB8 use `v >> 6` with no rounding or dither
+1. **8-bit output truncates.** (Done: `Rounding8` in `document.rs`. `ScanDocument::export_tiff`
+   rounds by default; `ExportOptions::flexcolor()`, `write_plain` (parity tools) and
+   `flexctl --flexcolor` truncate; `flexctl --rounding truncate|round|dither` picks explicitly.
+   Dither is the ordered Bayer 8x8 kind, unbiased and reproducible. Default is plain rounding: no
+   texture in flat areas. The app exports 16-bit only, so it has no control for this.) Gray8/RGB8 use `v >> 6` with no rounding or dither
    (`docs/re/image-pipeline.md` §I.6, C). Round to nearest in the classic engine's Flexdrum mode and
    offer ordered/blue-noise dither for 8-bit exports; keep truncation for strict FlexColor
    matching. Test: ramp export, histogram has no missing codes and no banding.
@@ -39,7 +43,8 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 11. **Higher-resolution previews at no extra scan cost.** FlexColor downsamples the take-4
     1998 px line to 666 px (`scan-flow.md` §1.3, C). Keep 1998 px for crop precision and
     detection (see `preview-cache.md`).
-12. **Accept "Hasselbl" INQUIRY vendor.** FlexColor's IOKit matching includes `Hasselbl`, but its
+12. **Accept "Hasselbl" INQUIRY vendor.** (Done: `Model::from_inquiry` accepts `Hasselbl` for the
+    848 only and logs it; tests in `model.rs` and `sim.rs`.) FlexColor's IOKit matching includes `Hasselbl`, but its
     scanner layer then rejects anything but `Imacon` (`docs/re/scsi-commands.md` §2, C), and the
     Flexdrum copies that with a test (`crates/flextight/src/model.rs`
     `rejects_hasselbl_vendor_like_flexcolor`). If a Hasselblad-branded 848 reports `Hasselbl`
@@ -49,7 +54,10 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
     (`docs/re/scanner-lifecycle.md` §5, I by exhaustive search) and writes a flag into the
     scanner; the flash-defaults fallback (§2.5) destroys factory focus data. Keep both out of the
     Flexdrum entirely; see `scanner-state-backup.md`.
-14. **Scan time and size estimate before scanning.** Show output pixels, file size, estimated
+14. **Scan time and size estimate before scanning.** (Done: `batch.rs` `PlannedJob::estimate`,
+    `estimate_batch`, `OutputFormat`; shown in the Scan section (batch total) and per job in
+    Batch, with a warning past the 3F limits. The time model (`batch::timing`, integration time
+    from `f848::INTEGRATION`) is inferred and needs calibrating on hardware.) Show output pixels, file size, estimated
     time (from take, lines and measured line rate) and whether the strict 3F limits (2 GiB,
     65500 lines) are exceeded. Size: S.
 15. **Detect holder on insertion.** FlexColor reads the code only at preview time
@@ -68,7 +76,10 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 18. **QuickLook thumbnails for .fff on macOS** (M). FlexColor wrote a Finder thumbnail
     (`gWritePlatformThumbnail`, `docs/re/3f-format.md` §5.2, C); a QuickLook thumbnail extension
     reading tag 0xC51A or IFD1 restores that on modern macOS for any 3F, ours or FlexColor's.
-19. **Lossless compression for exports.** TIFF exports with Deflate + horizontal predictor (or
+19. **Lossless compression for exports.** (Done: Deflate + predictor 2, 16-bit aware, in
+    `tiff.rs` via `flate2` (already in the lockfile through `tiff`). `ExportOptions.compress`
+    defaults on for Flexdrum exports, off for `ExportOptions::flexcolor()`; Settings > Output has
+    "Compress"; `flexctl --no-compress`. 3F files are never compressed. ZSTD not done.) TIFF exports with Deflate + horizontal predictor (or
     ZSTD where supported) roughly halve 16-bit files (I: typical for film scans). Never for the 3F
     IFD0: FlexColor's reader expects uncompressed data (`3f-format.md` §11, C).
 20. **Photoshop-resaved 3F low bits.** Files resaved by the 3F plugin have low bits 0 or 3 from a

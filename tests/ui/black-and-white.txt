@@ -14,7 +14,7 @@ keys alt-secondary-2
 idle 60
 expect film=BwNegative engine=Print gray=true mix=Luminance histogram=gray
 # Gray from Green in the Adjust panel.
-click 1325 563
+click 1325 625
 idle 60
 expect mix=Green
 # Auto keeps the mix; undo goes back to luminance.
