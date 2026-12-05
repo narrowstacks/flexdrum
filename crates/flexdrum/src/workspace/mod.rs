@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod densitometer;
 mod fx;
 mod info;
 mod live;
@@ -207,6 +208,8 @@ enum Gesture {
     Pan { start: (f32, f32), orig: (f32, f32) },
     /// Dragging the before/after divider.
     Split,
+    /// Densitometer: a click pins a point, a drag measures an area (image coordinates, 0..1).
+    Sample { anchor: (f32, f32), to: (f32, f32) },
 }
 
 /// An overlay sheet over the window.
@@ -278,6 +281,7 @@ pub struct Workspace {
     /// Before/after: the share of the image (from the left) showing the original setting.
     compare: Option<f32>,
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
+    dens: densitometer::Densi,
     sheet: Option<Sheet>,
     template_input: Option<Entity<InputState>>,
     /// The shortcut editor in Settings.
@@ -474,6 +478,7 @@ impl Workspace {
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
+        out += &self.densitometer_state();
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={}\nsim: simulated={} speed={}\n",
             self.live
@@ -689,6 +694,7 @@ impl Workspace {
             pan: (0.0, 0.0),
             compare: None,
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
+            dens: Default::default(),
             sheet: None,
             template_input: None,
             key_edit: Default::default(),

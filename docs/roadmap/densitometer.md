@@ -1,8 +1,59 @@
 # Densitometer
 
-Status: planned | Size: M | Group: Image processing and color
+Status: done-partly (follow-ups listed) | Size: M | Group: Image processing and color
 Depends on: zoom-and-pan (loupe), highlight-headroom-calibration (unclipped base for accurate
 Dmin), library-management optional (per-roll statistics)
+
+Implemented (2026-12-05): the hardware-independent core.
+
+- `crates/flexdrum-imaging/src/density.rs`: `Densitometer` turns linear values into transmittance
+  `T = (v - 35) / white_target` and density, with the white target from the scan's provenance
+  (17406 when it has none) and a noise limit `log10(white_target / (2 * dark std dev))` from the
+  document's dark noise (D 2.74 at the 848's 16; the simulator's lower noise gives about 3.6).
+  Point readings average transmittance over a 1, 5, 11 or 31 px box; area statistics give the
+  density of the mean transmittance, 1st/99th percentile Dmin/Dmax (dust and pinholes do not set
+  them), std, clipped share, and the 0.1th percentile of unclipped densities as a film base
+  estimate. Large areas are strided to about 400 000 samples.
+- Clipping is labeled, not hidden: a reading with any sample at full scale is "at most" (shown
+  `≤0.03`; the film passed at least that much light, so the density is at most that), a reading
+  past the noise limit is "at least" (shown `>2.74`), and a range with either end bounded is a
+  lower bound. Bounded values are drawn in the warning color.
+- Viewer tool (pipette in the view controls): a loupe follows the pointer with the magnified
+  render, the sample box and live R G B readings; a click pins a point (up to 8), a drag measures
+  an area, Alt-drag or middle-drag still pans. Points and the area are kept in film space for the
+  window, so they stay on the same film when the view turns and read every document the user
+  switches to (comparing frames of a roll).
+- Densitometer section in the adjustments panel (shown while the tool is on or holds points or
+  an area): sample size, "over film base (net density)", the frame's or selected crop's base,
+  Dmin, Dmax and range, the area's mean and range, the points, and a note on scanner densities
+  and the bound markers.
+- Film base: estimated from the whole document (clearest unclipped film, which skips open light
+  around the film), or set from a measured area ("Use as film base", e.g. the rebate).
+- Engine calibration: "Neutral gray" solves the Print/Flat engine's red and blue balance so the
+  measured area comes out neutral (`NegativeParams::neutral_balance`, `develop::neutral_balance`),
+  clamped to the balance sliders' range, as one undo step.
+- Tests: synthetic transmittances within 0.01 D up to the noise limit, pedestal handling, white
+  target, bounds, dust/pinhole robustness, striding, base estimate next to open light, a
+  simulator scan of the test chart read within 0.01 D, gray card balance through the Print
+  engine, and `tests/ui/densitometer.txt` (hover, pins across documents, area, base, balance).
+
+## Follow-ups
+
+- Highlight headroom calibration: with a white target under full scale the base and thin areas
+  stop clipping and the `≤` markers mostly go away; nothing here changes.
+- Per-channel area noise limit: an area mean is less noisy than one pixel (by the square root of
+  the sample count); the limit is per reading for now. Measure the real limit on the 848 with a
+  step tablet (flare will lower it).
+- Pedestal from the scan: 35 is a constant; store it in provenance when the driver reports it.
+- Rebate base from auto frame detection instead of the whole-document estimate.
+- Thin/normal/dense guidance per stock (needs the stock database in roll cataloging).
+- Step wedge: enter a tablet's published densities and fit a per-channel correction to true
+  density; fit the engine's curve to a wedge.
+- Roll report: per-frame Dmin/Dmax/range table with CSV export.
+- Persist sample size and pins per session; a keyboard shortcut for the tool (left out to keep
+  out of the shortcut editor work); clicking a pin in the viewer to select or drag it.
+- Readings on 100 % tiles once tiled rendering exists (readings already use the full-resolution
+  linear data; only the loupe picture comes from the screen render).
 
 ## Goal
 

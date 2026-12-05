@@ -116,6 +116,27 @@ impl NegativeParams {
         }
     }
 
+    /// Balance offsets that make a patch with mean linear values `patch` come out neutral:
+    /// green keeps its offset and red and blue move to land at green's place in their ranges.
+    /// The Print curve and Flat output are the same function of that place in every channel, so
+    /// equal places give equal output.
+    pub fn neutral_balance(&self, patch: [f32; 3]) -> [f32; 3] {
+        let e = self.exposure / LOG2_10;
+        let d: [f32; 3] = std::array::from_fn(|c| {
+            density(patch[c].round().clamp(0.0, 16383.0) as u16, self.base[c])
+        });
+        let place =
+            |c: usize, bal: f32| (d[c] + e - bal - self.d_min[c]) / (self.d_max[c] - self.d_min[c]);
+        let n = place(1, self.balance[1]);
+        std::array::from_fn(|c| {
+            if c == 1 {
+                self.balance[1]
+            } else {
+                d[c] + e - self.d_min[c] - n * (self.d_max[c] - self.d_min[c])
+            }
+        })
+    }
+
     /// Positive value 0..1 for a linear sample of channel c.
     fn positive(&self, v: u16, c: usize) -> f32 {
         let d = density(v, self.base[c]) + self.exposure / LOG2_10 - self.balance[c];
@@ -218,5 +239,24 @@ mod tests {
         }
         // Flat keeps headroom.
         assert!(px[0][1] > 300 && px[99][1] < 16083);
+    }
+
+    #[test]
+    fn neutral_balance_neutralizes_a_gray_patch() {
+        let neg = negative();
+        let mut p = NegativeParams::analyze(
+            &neg,
+            Some([0.80, 0.55, 0.30]),
+            NegOutput::Print { contrast: 1.2 },
+            0.0,
+        );
+        // A cast: the patch comes out colored before.
+        p.balance = [0.08, 0.02, -0.06];
+        let patch = neg.pixel(40, 0).map(f32::from);
+        p.balance = p.neutral_balance(patch);
+        assert_eq!(p.balance[1], 0.02, "green keeps its offset");
+        let out = Modern::new(p, None).render(&neg).pixel(40, 0);
+        let (mn, mx) = (*out.iter().min().unwrap(), *out.iter().max().unwrap());
+        assert!(mx - mn <= 40, "still a cast: {out:?}");
     }
 }

@@ -224,6 +224,15 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
     }
 }
 
+/// Balance offsets that make a patch (mean linear values per channel) neutral in the Print or
+/// Flat engine, for a gray card pick; None for the classic engine.
+pub fn neutral_balance(s: &ImageSetting, patch: [f32; 3]) -> Option<[f32; 3]> {
+    match choice(s) {
+        EngineChoice::Modern(p) => Some(p.neutral_balance(patch)),
+        EngineChoice::Classic => None,
+    }
+}
+
 /// `onto` with the orientation (the image description) of `from`, when `from` has one.
 pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting {
     ImageSetting {
