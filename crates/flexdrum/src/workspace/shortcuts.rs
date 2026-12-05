@@ -193,12 +193,29 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("secondary-m", "Minimize"),
 ];
 
+/// Shipped bindings that later versions replaced: (old keys, action, current keys). A saved
+/// change that took the old binding away also takes the replacement away, so a user who moved or
+/// cleared the action does not get the new default next to their own.
+const RENAMED: &[(&str, &str, &str)] = &[("alt-secondary-h", "HideOthers", "ctrl-alt-secondary-h")];
+
+/// Whether the user took the shipped binding `d` away, directly or as its earlier spelling.
+fn is_removed(o: &Overrides, d: &Bind) -> bool {
+    o.removed.contains(d)
+        || RENAMED.iter().any(|(old, action, new)| {
+            *action == d.action
+                && normalize(new).as_deref() == Some(d.keys.as_str())
+                && o.removed
+                    .iter()
+                    .any(|b| b.action == d.action && normalize(old).as_deref() == Some(&b.keys))
+        })
+}
+
 /// The shipped shortcuts for this platform.
 pub fn defaults() -> Vec<Bind> {
     let mut out: Vec<Bind> = DEFAULTS.iter().map(|(k, a)| Bind::new(k, a)).collect();
     if cfg!(target_os = "macos") {
         out.push(Bind::new("secondary-h", "HideApp"));
-        out.push(Bind::new("alt-secondary-h", "HideOthers"));
+        out.push(Bind::new("ctrl-alt-secondary-h", "HideOthers"));
         out.push(Bind::new("ctrl-secondary-f", "ToggleFullScreen"));
     } else {
         out.push(Bind::new("f11", "ToggleFullScreen"));
@@ -236,7 +253,7 @@ pub fn effective(o: &Overrides) -> Vec<Bind> {
         .collect();
     let mut out: Vec<Bind> = Vec::new();
     for d in defaults() {
-        if !o.removed.contains(&d) {
+        if !is_removed(o, &d) {
             out.push(d);
         } else if let Some(b) = added
             .iter_mut()
@@ -679,6 +696,50 @@ mod tests {
             assert!(is_action(&b.action), "{}", b.action);
             assert_eq!(normalize(&b.keys).as_deref(), Some(b.keys.as_str()));
         }
+    }
+
+    #[test]
+    fn shipped_defaults_have_no_conflicts() {
+        let binds = defaults();
+        for b in &binds {
+            assert!(
+                conflicts(&binds, &b.keys, &b.action).is_empty(),
+                "{} is bound to {} and {:?}",
+                b.keys,
+                b.action,
+                conflicts(&binds, &b.keys, &b.action)
+            );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn hide_others_moved_off_the_histogram_key_and_old_overrides_survive() {
+        let binds = defaults();
+        assert_eq!(keys_for(&binds, "HideOthers"), vec!["ctrl-alt-secondary-h"]);
+        assert_eq!(keys_for(&binds, "ToggleHistogram"), vec!["alt-secondary-h"]);
+        // Saved by an older version: the user moved Hide Others to another key.
+        let old = Overrides {
+            version: KEYMAP_VERSION,
+            added: vec![bind("alt-secondary-x", "HideOthers")],
+            removed: vec![Bind {
+                keys: "alt-secondary-h".into(),
+                action: "HideOthers".into(),
+            }],
+        };
+        let e = effective(&old);
+        assert_eq!(keys_for(&e, "HideOthers"), vec!["alt-secondary-x"]);
+        // Saved by an older version: the user cleared Hide Others.
+        let cleared = Overrides {
+            removed: old.removed.clone(),
+            ..Overrides::default()
+        };
+        assert!(keys_for(&effective(&cleared), "HideOthers").is_empty());
+        // Untouched settings pick up the new key.
+        assert_eq!(
+            keys_for(&effective(&Overrides::default()), "HideOthers"),
+            vec!["ctrl-alt-secondary-h"]
+        );
     }
 
     #[test]

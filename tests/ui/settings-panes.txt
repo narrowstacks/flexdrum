@@ -26,6 +26,12 @@ click-id pref-gray-18
 expect gray=Gamma18
 click-id pref-gray-22
 expect gray=Gamma22
+expect max_flexcolor_compat=false
+click-id pref-max-compat
+expect max_flexcolor_compat=true
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/output-pane-max-compat.png
+click-id pref-max-compat
+expect max_flexcolor_compat=false
 # Viewer
 click-id pref-pane-viewer
 expect settings pane: Viewer

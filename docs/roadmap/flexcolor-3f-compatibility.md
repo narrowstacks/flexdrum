@@ -46,9 +46,10 @@ own, and read every 3F variant in the wild, while new features live in Flexdrum-
 
 ## Follow-ups
 
-- UI toggle for maximum compatibility in Settings (the option exists in the library and
-  flexctl; the app always saves without 0xB4C5). Left out because the Settings UI was being
-  reorganized in parallel.
+- Done: Settings > Output has "Maximum FlexColor compatibility" (`max_flexcolor_compat`, off by
+  default); it makes the app's strict FlexColor 3F saves (`save_selected`) write 0xB4C5. Batch
+  and Flexdrum 3F saves never write strict files.
+
 - Validate the other real FlexColor 3F files the owner has, ideally one with non-default
   ColorCorr, DotColor or curves and one with several settings: this would confirm those orders by
   data and not only by the decompile.

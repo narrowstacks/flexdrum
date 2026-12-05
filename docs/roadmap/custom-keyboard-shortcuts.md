@@ -41,8 +41,10 @@ native menus and the shortcuts sheet, no restart.
 
 ## Follow-ups
 
-- The shipped set has one clash on macOS: Option-Cmd-H is both Hide Others (system convention)
-  and Histogram; in the window Histogram wins. The editor flags it; pick a new default for one.
+- Hide Others moved to Ctrl-Opt-Cmd-H (it clashed with Histogram on Option-Cmd-H). Saved changes that
+  moved or cleared the old Hide Others key still apply (`RENAMED` in `shortcuts.rs`); a unit test
+  checks the shipped set has no conflicts.
+
 - Tooltips still name fixed keys ("Preview (Cmd/Ctrl P)"); build them from the bindings.
 - Import replaces the user's changes; offer merge.
 - Multi-keystroke chords (`ctrl-k ctrl-s`) are not recorded; one keystroke per binding.

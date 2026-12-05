@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
-use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
+use flexdrum_imaging::document::{Flavor, PixelEncoding, SaveOptions, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
@@ -509,6 +509,10 @@ impl Workspace {
             self.settings.gray_output,
             self.input_profile.name(),
             self.input_profile.is_approximate(),
+        );
+        out += &format!(
+            "output prefs: compress={} max_flexcolor_compat={}\n",
+            self.settings.compress_exports, self.settings.max_flexcolor_compat,
         );
         out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
@@ -1893,6 +1897,9 @@ impl Workspace {
             ""
         };
         let name = format!("{}{suffix}.fff", self.docs[i].name);
+        let opts = SaveOptions {
+            binary_settings: self.settings.max_flexcolor_compat,
+        };
         let dir = self.output_dir();
         let _ = std::fs::create_dir_all(&dir);
         let target = cx.prompt_for_new_path(&dir, Some(&name));
@@ -1903,7 +1910,7 @@ impl Workspace {
             let p = path.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { doc.save(&p, flavor) })
+                .spawn(async move { doc.save_with(&p, flavor, opts) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if result.is_ok() && flavor == Flavor::Flexdrum {
