@@ -67,7 +67,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 
 ## 2. Transport behavior (CHWInterface / CHWInterfaceSCSITaskMac)
 
-**Device matching** (`Initialize` 000446ba, `MatchVendor` 0004457c): IOKit matching on `SCSITaskDeviceCategory = SCSITaskUserClientDevice` plus `Vendor Identification` equal to each of `Imacon`, `Hasselbl`, `ColrCrsp`, `LEICA` (CFStrings @ 0x60d534..). **C** `AddService` 00043da0 assigns bus 9 to FireWire devices (`Physical Interconnect == "FireWire"`), bus 5+ otherwise, and reads LUN/unit from registry properties. **C** The scanner layer still requires INQUIRY vendor bytes 8..13 == `"Imacon"` (section 4), so a 848 that answered `Hasselbl` would be rejected. **C**
+**Device matching** (`Initialize` 000446ba, `MatchVendor` 0004457c): IOKit matching on `SCSITaskDeviceCategory = SCSITaskUserClientDevice` plus `Vendor Identification` equal to each of `Imacon`, `Hasselbl`, `ColrCrsp`, `LEICA` (CFStrings @ 0x60d534..). **C** `AddService` 00043da0 assigns bus 9 to FireWire devices (`Physical Interconnect == "FireWire"`), bus 5+ otherwise, and reads LUN/unit from registry properties. **C** The scanner layer still requires INQUIRY vendor bytes 8..13 == `"Imacon"` (section 4), so a 848 that answered `Hasselbl` would be rejected. **C** (Flexdrum deliberately differs and accepts `Hasselbl` for the 848, see `docs/roadmap/small-ideas.md` item 12.)
 
 **Connect/disconnect** (00043c4e / 0004388a): `ObtainExclusiveAccess` (vtable +0x20 of the device interface). Success if `kIOReturnSuccess` or `0xE00002C5` (`kIOReturnExclusiveAccess`). `Disconnect` calls `ReleaseExclusiveAccess` (+0x24) and deletes tasks. **C** (vtable slot names per Apple `SCSITaskDeviceInterface` layout: **I**)
 

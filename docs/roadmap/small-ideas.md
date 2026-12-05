@@ -39,7 +39,8 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 11. **Higher-resolution previews at no extra scan cost.** FlexColor downsamples the take-4
     1998 px line to 666 px (`scan-flow.md` §1.3, C). Keep 1998 px for crop precision and
     detection (see `preview-cache.md`).
-12. **Accept "Hasselbl" INQUIRY vendor.** FlexColor's IOKit matching includes `Hasselbl`, but its
+12. **Accept "Hasselbl" INQUIRY vendor.** (Done: `Model::from_inquiry` accepts `Hasselbl` for the
+    848 only and logs it; tests in `model.rs` and `sim.rs`.) FlexColor's IOKit matching includes `Hasselbl`, but its
     scanner layer then rejects anything but `Imacon` (`docs/re/scsi-commands.md` §2, C), and the
     Flexdrum copies that with a test (`crates/flextight/src/model.rs`
     `rejects_hasselbl_vendor_like_flexcolor`). If a Hasselblad-branded 848 reports `Hasselbl`
