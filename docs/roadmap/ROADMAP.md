@@ -106,7 +106,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 |---|---|---|---|---|
 | [Display-off testability](offscreen-testability.md) | Offscreen harness for every feature; element-addressed commands, JSON state | done-partly | M | none |
 | [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI | Proposed | M | bring-up to record |
-| [Golden reference tests](golden-reference-tests.md) | Measure classic engine vs FlexColor's own previews on the owner's 3F files | Proposed | M | none |
+| [Golden reference tests](golden-reference-tests.md) | Measure classic engine vs FlexColor's own previews on the owner's 3F files | done-partly | M | none |
 
 ## Small ideas
 

@@ -1,6 +1,6 @@
-# Golden reference tests against FlexColor's own output (Proposed)
+# Golden reference tests against FlexColor's own output (done-partly)
 
-Status: Proposed | Size: M | Group: Testing
+Status: done-partly | Size: M | Group: Testing
 Depends on: nothing; tightens as unsharp-mask and icc-color-management land
 
 ## Goal
@@ -34,3 +34,22 @@ catch regressions in 3F reading/writing, using the owner's real FlexColor files.
 
 - One command produces the report for all of the owner's files; regressions beyond the threshold
   fail the run.
+
+## Status
+
+Done: `crates/flexdrum-imaging/tests/golden.rs`. `FLEXDRUM_GOLDEN_DIR=<dir> cargo test -p flexdrum-imaging
+--test golden -- --ignored --nocapture` renders IFD2 with the stored setting on the classic engine,
+compares with IFD1 (mean, p99, max per channel in 8-bit levels), writes `golden.csv` to
+`$FLEXDRUM_GOLDEN_OUT` (default `out/golden/`) and fails on mean > 1.0. It also strict re-saves each
+file into a temp dir and diffs tag sets per IFD and the stored settings. A generated synthetic set
+(positive, negative, B&W) runs in the normal `cargo test`. First real file (Flextight 848, 596x739
+preview): mean 0.87/0.87/0.85, p99 9, max 40.
+
+Follow-ups:
+
+- Diff heatmap PNG for the worst files.
+- Strict re-save still loses 0xB4C5 and IFD2's NewSubfileType and adds PlanarConfiguration (0x011c);
+  these are listed in `KNOWN_GAPS` in the test and should be fixed under flexcolor-3f-compatibility.
+- Move the comparison stats into a library module so `flexctl inspect --compare` shares them.
+- Tighten to mean < 0.5, p99 < 3 after unsharp-mask and icc-color-management.
+- Photoshop-resaved 3F files have no preview IFDs and are skipped; they need a structure-only check.
