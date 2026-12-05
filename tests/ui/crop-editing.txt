@@ -21,6 +21,6 @@ expect crops=[(0.062,0.044 0.791x0.367)]
 # Pick 4:3 for crop 1.
 click 650 200
 # The estimate in the Scan section pushed the aspect buttons down; scroll the panel to the end.
-scroll 1290 500 400
-click 1250 442
+scroll 1290 500 3000
+click 1250 410
 expect aspect: Ratio(4.0, 3.0)

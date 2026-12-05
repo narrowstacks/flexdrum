@@ -455,6 +455,7 @@ mod tests {
                     saturation: k * 5,
                     contrast: 0,
                     brightness: 0,
+                    sharpen: develop::Sharpening::NEUTRAL,
                 },
             );
             d.set_setting(s, Step::Continue);
@@ -464,6 +465,51 @@ mod tests {
         assert_eq!(d.history_len(), (1, 0));
         d.undo();
         assert!(d.setting() == before);
+    }
+
+    #[test]
+    fn a_usm_drag_is_one_undo_step_and_undo_restores_the_keys() {
+        let mut d = scan();
+        let before = d.setting();
+        let develop::Adjustments::Classic {
+            saturation,
+            contrast,
+            brightness,
+            sharpen,
+        } = develop::adjustments(&before)
+        else {
+            panic!("a scan starts classic");
+        };
+        for k in 1..=8 {
+            let mut s = d.setting();
+            develop::set_adjustments(
+                &mut s,
+                &develop::Adjustments::Classic {
+                    saturation,
+                    contrast,
+                    brightness,
+                    sharpen: develop::Sharpening {
+                        amount: k * 20,
+                        ..sharpen
+                    },
+                },
+            );
+            d.set_setting(s, Step::Continue);
+        }
+        d.end_step();
+        assert_eq!(d.setting().correction.usm_amount, Some(160));
+        assert_eq!(d.history_len(), (1, 0));
+        // Toggling is a step of its own.
+        let mut s = d.setting();
+        s.correction.apply_usm = Some(false);
+        d.set_setting(s, Step::New);
+        assert_eq!(d.history_len(), (2, 0));
+        assert!(d.undo());
+        assert_eq!(d.setting().correction.apply_usm, Some(true));
+        assert!(d.undo());
+        assert!(d.setting() == before);
+        assert!(d.redo());
+        assert_eq!(d.setting().correction.usm_amount, Some(160));
     }
 
     #[test]
@@ -491,6 +537,14 @@ mod tests {
                 saturation: 20,
                 contrast: -10,
                 brightness: 5,
+                sharpen: develop::Sharpening {
+                    usm: true,
+                    amount: 150,
+                    radius: 20,
+                    threshold: 4,
+                    color_noise: true,
+                    color_noise_radius: 10,
+                },
             },
         );
         b.set_setting(s.clone(), Step::New);

@@ -108,6 +108,9 @@ pub struct AppSettings {
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
+    /// The Sharpening section starts collapsed once, like Info.
+    #[serde(default)]
+    pub sharpening_section_seen: bool,
 }
 
 impl AppSettings {
@@ -138,11 +141,17 @@ impl Default for AppSettings {
             show_crop_labels: true,
             clip_shadows: false,
             clip_highlights: false,
-            collapsed: vec!["Reflective".into(), "Other".into(), "Info".into()],
+            collapsed: vec![
+                "Reflective".into(),
+                "Other".into(),
+                "Info".into(),
+                "Sharpening".into(),
+            ],
             calibrate_every_scan: false,
             idle_minutes: 10,
             include_serial: true,
             info_section_seen: true,
+            sharpening_section_seen: true,
         }
     }
 }
@@ -749,6 +758,6 @@ mod tests {
         let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
         assert!(!old.calibrate_every_scan && old.include_serial);
         assert_eq!(old.idle_minutes, 10);
-        assert!(!old.info_section_seen);
+        assert!(!old.info_section_seen && !old.sharpening_section_seen);
     }
 }

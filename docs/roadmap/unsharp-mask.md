@@ -1,6 +1,6 @@
 # Unsharp mask and color noise filter (FlexColor port)
 
-Status: done-partly (FlexColor port done; modern sharpener and UI open) | Size: M | Group: Image processing and color
+Status: done-partly (FlexColor port and classic UI done; modern sharpener open) | Size: M | Group: Image processing and color
 Depends on: nothing for the port; preview-cache for interactive speed
 
 ## Goal
@@ -86,11 +86,23 @@ Done (2026-12-05), the FlexColor port: `crates/flexdrum-imaging/src/sharpen.rs`.
 - Speed: 7992 x 7992 USM in about 0.5 s single-threaded (debug build, imaging at opt-level 3);
   with the color noise filter about 2 s.
 
+UI (2026-12-05): a collapsed "Sharpening" section above Info in the right panel, classic engine
+only (the Print and Flat engines show a note that they have no sharpener yet). It has the USM
+toggle (`ApplyUSM`), Amount (`USMAmount`, -100 to 500 %), Radius (`USMRadius`, 0.1 to 5.0 px),
+Threshold (`USMNoiseLimit`, 0 to 255), the color noise filter toggle (`ApplyColorNoise`) and its
+strength (`ColorNoiseRadius`, 0.0 to 4.0 px). The values are `develop::Sharpening` inside
+`Adjustments::Classic`, so they are part of edit history (a drag is one undo step), copy/paste
+adjustments and saves, in FlexColor's own keys. Viewer cost on a 2400 x 1800 view (debug build,
+imaging at opt-level 3): 11 ms without USM, 42 ms with it; the color noise filter adds nothing in
+the view (skipped at scale 0.8 and below) and costs 128 ms at scale 1.
+
 Follow-ups:
 
 - Modern sharpener for the modern engines (linear light, radius in microns on film,
   grain-aware threshold).
-- UI: a Sharpening section (Amount, Radius, Threshold, Dark limit) shown at 100 % zoom.
+- Dark limit slider, and showing sharpening at 100 % zoom (`zoom-and-pan.md`): the section edits
+  the view render, where the radius is scaled by the view size, so a fit-to-window view hides
+  most of the effect.
 - The color noise filter follows the scalar reference; FlexColor on Intel uses an SSE2 path with
   a float reciprocal for it, which may round differently by a level (docs/re/image-pipeline.md
   §II.1). No real file with the filter on has been compared yet.
