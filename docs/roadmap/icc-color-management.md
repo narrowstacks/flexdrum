@@ -100,7 +100,8 @@ from the real profile will not match the screen for the classic engine.
   (placeholders `.dfR:`, `.dfG:`, `.dp:`); today the choice is an app setting.
 - Modern engines: a linear working space from a matrix fit of the scanner profile instead of
   sRGB.
-- Linear exports: tag with a linear scanner profile once one exists; DNG color matrices.
+- Linear exports: tag with a linear scanner profile once one exists. DNG color matrices are
+  done (`InputProfile::linear_matrix`, dng-output).
 - Soft proof world, and FlexColor's Saturation-intent quirk if parity needs it.
 - Golden comparison of classic exports against FlexColor TIFFs written with ColorSync on.
 - Import the profile with the firmware during onboarding (firmware-import-onboarding).

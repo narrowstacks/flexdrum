@@ -804,6 +804,15 @@ impl ScanDocument {
         write_plain_with(path, size, false, 16, &plain, bands)
     }
 
+    /// Linear DNG for raw editors (`dng` module docs): the scan, or a negative's linear positive.
+    pub fn export_dng(
+        &self,
+        path: &Path,
+        opts: &crate::dng::DngOptions,
+    ) -> Result<crate::dng::DngReport> {
+        crate::dng::export(self, path, opts)
+    }
+
     /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel) with
     /// Flexdrum's default export options.
     pub fn export_tiff(&self, path: &Path, bits: u16) -> Result<()> {

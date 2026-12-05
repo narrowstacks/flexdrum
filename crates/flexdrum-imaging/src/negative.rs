@@ -43,6 +43,10 @@ pub struct NegativeParams {
 
 const LOG2_10: f32 = std::f32::consts::LOG2_10;
 
+/// Film gamma (density per log10 exposure) assumed when a density range is turned back into scene
+/// stops for linear output: typical of color negative film. Inferred, not measured per film.
+pub const FILM_GAMMA: f32 = 0.6;
+
 fn density(v: u16, base: f32) -> f32 {
     let t = (f32::from(v).max(1.0) / 16383.0).min(base);
     (base / t).log10()
@@ -137,11 +141,32 @@ impl NegativeParams {
         })
     }
 
-    /// Positive value 0..1 for a linear sample of channel c.
-    fn positive(&self, v: u16, c: usize) -> f32 {
+    /// Where a linear sample of channel c sits in the channel's density range, after exposure and
+    /// balance: 0 at the thinnest image areas (positive black), 1 at the densest (positive white).
+    fn place(&self, v: u16, c: usize) -> f32 {
         let d = density(v, self.base[c]) + self.exposure / LOG2_10 - self.balance[c];
         // Thin negative (low density) = dark positive.
-        let n = (d - self.d_min[c]) / (self.d_max[c] - self.d_min[c]);
+        (d - self.d_min[c]) / (self.d_max[c] - self.d_min[c])
+    }
+
+    /// Scene range in stops between the thinnest and densest image areas: the mean density range
+    /// over [`FILM_GAMMA`], kept within 4 to 14 stops.
+    pub fn scene_stops(&self) -> f32 {
+        let range = (0..3).map(|c| self.d_max[c] - self.d_min[c]).sum::<f32>() / 3.0;
+        (range / FILM_GAMMA * LOG2_10).clamp(4.0, 14.0)
+    }
+
+    /// Scene-linear positive for a linear sample of channel c, before any output curve: 1.0 at the
+    /// densest image areas (positive white), `2^-stops` at the thinnest, and continuing past both
+    /// ends instead of clipping. The same `stops` for every channel keeps balanced neutrals
+    /// neutral; use [`NegativeParams::scene_stops`].
+    pub fn linear_positive(&self, v: u16, c: usize, stops: f32) -> f32 {
+        (stops * (self.place(v, c) - 1.0)).exp2()
+    }
+
+    /// Positive value 0..1 for a linear sample of channel c.
+    fn positive(&self, v: u16, c: usize) -> f32 {
+        let n = self.place(v, c);
         match self.output {
             NegOutput::Flat => 0.04 + 0.92 * n.clamp(-0.04 / 0.92, 1.0 + 0.04 / 0.92),
             NegOutput::Print { contrast } => {
@@ -258,5 +283,31 @@ mod tests {
         let out = Modern::new(p, None).render(&neg).pixel(40, 0);
         let (mn, mx) = (*out.iter().min().unwrap(), *out.iter().max().unwrap());
         assert!(mx - mn <= 40, "still a cast: {out:?}");
+    }
+
+    #[test]
+    fn linear_positive_is_scene_linear_and_neutral() {
+        let neg = negative();
+        let p = NegativeParams::analyze(&neg, Some([0.80, 0.55, 0.30]), NegOutput::Flat, 0.0);
+        let stops = p.scene_stops();
+        assert!((4.0..=14.0).contains(&stops), "{stops}");
+        let lin = |x: usize| -> [f32; 3] {
+            let px = neg.pixel(x, 0);
+            std::array::from_fn(|c| p.linear_positive(px[c], c, stops))
+        };
+        // Densest image area is white, the thinnest about `stops` below it.
+        let (dark, bright) = (lin(0), lin(99));
+        for c in 0..3 {
+            assert!((bright[c] - 1.0).abs() < 0.05, "{bright:?}");
+            assert!((dark[c].log2() + stops).abs() < 0.3, "{dark:?}");
+        }
+        // Equal scene steps give equal stops, and neutrals stay neutral.
+        let mid = lin(50);
+        let logs = mid.map(f32::log2);
+        let spread = logs.iter().fold(f32::MIN, |m, v| m.max(*v))
+            - logs.iter().fold(f32::MAX, |m, v| m.min(*v));
+        assert!(spread < 0.15, "{mid:?}");
+        let step = (mid[1] / bright[1]).log2() + stops * 49.0 / 99.0;
+        assert!(step.abs() < 0.3, "{step} {stops} {mid:?} {bright:?}");
     }
 }

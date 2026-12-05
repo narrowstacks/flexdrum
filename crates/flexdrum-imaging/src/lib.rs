@@ -6,6 +6,7 @@ pub mod color;
 pub mod curves;
 pub mod density;
 pub mod develop;
+pub mod dng;
 pub mod document;
 pub mod export;
 pub mod icc;

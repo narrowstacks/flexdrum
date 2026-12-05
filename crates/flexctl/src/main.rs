@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
+use flexdrum_imaging::dng::{DngContent, DngOptions};
 use flexdrum_imaging::document::{
     ExportOptions, Flavor, PixelEncoding, Rounding8, SaveOptions, ScanDocument,
 };
@@ -210,6 +211,21 @@ struct Output {
     /// Also export the uncorrected linear scan as a 16-bit TIFF.
     #[arg(long)]
     linear: Option<PathBuf>,
+    /// Also export a linear DNG for raw editors (color matrices from --input-profile).
+    #[arg(long)]
+    dng: Option<PathBuf>,
+    /// What the DNG holds.
+    #[arg(long, value_enum, default_value = "scan")]
+    dng_content: DngContentArg,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DngContentArg {
+    /// The linear scan as calibrated: a positive for slides, a raw negative (to invert in the
+    /// editor) for negatives.
+    Scan,
+    /// Negatives: the Flat/Print engine's scene-linear positive, before its output curve.
+    Positive,
 }
 
 #[derive(Subcommand)]
@@ -438,6 +454,38 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
     if let Some(p) = &out.linear {
         doc.export_linear_tiff(p)?;
         eprintln!("wrote {}", p.display());
+    }
+    if let Some(p) = &out.dng {
+        let opts = DngOptions {
+            content: match out.dng_content {
+                DngContentArg::Scan => DngContent::Scan,
+                DngContentArg::Positive => DngContent::LinearPositive,
+            },
+            input: out
+                .input_profile
+                .as_ref()
+                .map(|p| InputProfile::from_file(p).map(Arc::new))
+                .transpose()?,
+        };
+        let r = doc.export_dng(p, &opts)?;
+        for n in &r.notes {
+            eprintln!("note: {n}");
+        }
+        eprintln!(
+            "wrote {} ({:?}, {} x {}, black {} white {}, baseline exposure {:+.2}, neutral \
+             {:.3}/{:.3}/{:.3}, {})",
+            p.display(),
+            r.content,
+            r.width,
+            r.height,
+            r.black_level,
+            r.white_level,
+            r.baseline_exposure,
+            r.as_shot_neutral[0],
+            r.as_shot_neutral[1],
+            r.as_shot_neutral[2],
+            r.profile_name
+        );
     }
     Ok(())
 }

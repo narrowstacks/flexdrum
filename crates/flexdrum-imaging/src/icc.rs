@@ -812,6 +812,132 @@ pub fn fit_gray_gamma(input: &InputProfile) -> Result<f64> {
     Ok(g)
 }
 
+/// White of the ICC profile connection space (D50), XYZ with Y = 1.
+pub const D50_XYZ: [f64; 3] = [0.9642, 1.0, 0.8249];
+
+/// Linear sRGB to XYZ D50 (Bradford adapted from D65), as in Little CMS's sRGB profile. Rows are
+/// X, Y, Z; each row sums to [`D50_XYZ`], so R=G=B is D50 gray.
+pub const SRGB_TO_XYZ_D50: [[f64; 3]; 3] = [
+    [0.436_074_7, 0.385_064_9, 0.143_080_4],
+    [0.222_504_5, 0.716_878_6, 0.060_616_9],
+    [0.013_932_2, 0.097_104_5, 0.714_173_3],
+];
+
+/// A 3x3 from linear scanner RGB (each channel relative to open light, so R=G=B is the lamp's
+/// own neutral) to XYZ D50. What DNG exports use for their color matrices.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LinearMatrix {
+    /// Rows X, Y, Z. `to_xyz * [1, 1, 1]` is [`D50_XYZ`].
+    pub to_xyz: [[f64; 3]; 3],
+    /// Fitted from a measured profile (true), or the approximate profile's sRGB primaries.
+    pub fitted: bool,
+    /// Mean CIE76 Delta E between the matrix and the profile over the fit samples (0 when not
+    /// fitted).
+    pub mean_delta_e: f64,
+}
+
+impl InputProfile {
+    /// The scanner profile as a matrix on linear data. The profile describes the classic engine's
+    /// output, which is the gamma-2.0 encoding of the linear scan (FlexColor's `CGammaCurve`
+    /// with Gamma 2.0 is the identity on it; levels and curves of a default positive left out).
+    /// So a grid of linear values is encoded with gamma 2.0, sent through the profile's
+    /// colorimetric table (relative colorimetric, A2B1) to XYZ D50, and a matrix is fitted by
+    /// least squares with open light (R=G=B=1) held at D50 white. The approximate profile is
+    /// sRGB, so it gives [`SRGB_TO_XYZ_D50`].
+    pub fn linear_matrix(&self) -> Result<LinearMatrix> {
+        if self.is_approximate() {
+            return Ok(LinearMatrix {
+                to_xyz: SRGB_TO_XYZ_D50,
+                fitted: false,
+                mean_delta_e: 0.0,
+            });
+        }
+        let ctx = ThreadContext::new();
+        let src = Profile::new_icc_context(&ctx, self.icc()).map_err(cms)?;
+        let xyz = Profile::new_xyz_context(&ctx);
+        let t: Transform<[f64; 3], [f64; 3], ThreadContext, DisallowCache> =
+            Transform::new_flags_context(
+                &ctx,
+                &src,
+                PixelFormat::RGB_DBL,
+                &xyz,
+                PixelFormat::XYZ_DBL,
+                Intent::RelativeColorimetric,
+                Flags::NO_CACHE,
+            )
+            .map_err(cms)?;
+        const LEVELS: [f64; 7] = [0.03, 0.08, 0.18, 0.35, 0.6, 0.85, 1.0];
+        let mut lin = Vec::with_capacity(LEVELS.len().pow(3));
+        for r in LEVELS {
+            for g in LEVELS {
+                for b in LEVELS {
+                    lin.push([r, g, b]);
+                }
+            }
+        }
+        // Gamma 2.0 fits the 848 profile best (mean Delta E 7.4; 1.8 gives 8.2, 2.2 gives 8.0).
+        let device: Vec<[f64; 3]> = lin.iter().map(|p| p.map(f64::sqrt)).collect();
+        let mut target = vec![[0.0; 3]; device.len()];
+        t.transform_pixels(&device, &mut target);
+        let to_xyz = fit_matrix(&lin, &target, D50_XYZ);
+        let mean_delta_e = lin
+            .iter()
+            .zip(&target)
+            .map(|(l, want)| delta_e(mul3(&to_xyz, *l), *want))
+            .sum::<f64>()
+            / lin.len() as f64;
+        Ok(LinearMatrix {
+            to_xyz,
+            fitted: true,
+            mean_delta_e,
+        })
+    }
+}
+
+/// `m * v`.
+pub fn mul3(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|r| m[r][0] * v[0] + m[r][1] * v[1] + m[r][2] * v[2])
+}
+
+/// Least-squares 3x3 with `m * [1, 1, 1] = white`: per row, the third coefficient is fixed by the
+/// constraint and the other two solve a 2x2 normal system.
+fn fit_matrix(src: &[[f64; 3]], dst: &[[f64; 3]], white: [f64; 3]) -> [[f64; 3]; 3] {
+    std::array::from_fn(|row| {
+        let w = white[row];
+        let (mut a00, mut a01, mut a11, mut b0, mut b1) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (s, d) in src.iter().zip(dst) {
+            let (u, v) = (s[0] - s[2], s[1] - s[2]);
+            let y = d[row] - w * s[2];
+            a00 += u * u;
+            a01 += u * v;
+            a11 += v * v;
+            b0 += u * y;
+            b1 += v * y;
+        }
+        let det = a00 * a11 - a01 * a01;
+        let m0 = (b0 * a11 - b1 * a01) / det;
+        let m1 = (a00 * b1 - a01 * b0) / det;
+        [m0, m1, w - m0 - m1]
+    })
+}
+
+/// CIE76 Delta E between two D50 XYZ colors.
+fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let lab = |c: [f64; 3]| {
+        let f = |t: f64| {
+            if t > 216.0 / 24389.0 {
+                t.cbrt()
+            } else {
+                (24389.0 / 27.0 * t + 16.0) / 116.0
+            }
+        };
+        let [x, y, z] = std::array::from_fn(|i| f(c[i] / D50_XYZ[i]));
+        [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
+    };
+    let (p, q) = (lab(a), lab(b));
+    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1148,5 +1274,59 @@ mod tests {
         assert!(img.data[3..].iter().all(|&v| v < 200), "{img:?}");
         let gray = o.conversion(Source::Scanner, true).unwrap();
         assert!(!gray.is_identity());
+    }
+
+    #[test]
+    fn approximate_matrix_is_srgb_and_keeps_white() {
+        let m = InputProfile::approximate().linear_matrix().unwrap();
+        assert!(!m.fitted);
+        let w = mul3(&m.to_xyz, [1.0; 3]);
+        for c in 0..3 {
+            assert!((w[c] - D50_XYZ[c]).abs() < 5e-4, "{w:?}");
+        }
+    }
+
+    #[test]
+    fn matrix_fit_recovers_a_known_matrix() {
+        let src: Vec<[f64; 3]> = (0..27)
+            .map(|i| {
+                [
+                    (i % 3) as f64 * 0.4 + 0.1,
+                    (i / 3 % 3) as f64 * 0.4 + 0.1,
+                    (i / 9) as f64 * 0.4 + 0.1,
+                ]
+            })
+            .collect();
+        let dst: Vec<[f64; 3]> = src.iter().map(|s| mul3(&SRGB_TO_XYZ_D50, *s)).collect();
+        let white = mul3(&SRGB_TO_XYZ_D50, [1.0; 3]);
+        let m = fit_matrix(&src, &dst, white);
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!((m[r][c] - SRGB_TO_XYZ_D50[r][c]).abs() < 1e-9, "{m:?}");
+            }
+        }
+        assert!(delta_e(D50_XYZ, D50_XYZ) < 1e-9);
+    }
+
+    #[test]
+    fn vendor_848_linear_matrix() {
+        let Some(p) = vendor_848() else {
+            eprintln!("skipped: no vendor 848 profile");
+            return;
+        };
+        let m = p.linear_matrix().unwrap();
+        eprintln!(
+            "848 linear matrix {:?}, mean dE {:.2}",
+            m.to_xyz, m.mean_delta_e
+        );
+        assert!(m.fitted);
+        let w = mul3(&m.to_xyz, [1.0; 3]);
+        for c in 0..3 {
+            assert!((w[c] - D50_XYZ[c]).abs() < 1e-9, "{w:?}");
+        }
+        // Red, green and blue each push their own XYZ corner.
+        assert!(m.to_xyz[0][0] > m.to_xyz[0][2] && m.to_xyz[1][1] > m.to_xyz[1][2]);
+        assert!(m.to_xyz[2][2] > m.to_xyz[2][0]);
+        assert!(m.mean_delta_e < 8.0, "{}", m.mean_delta_e);
     }
 }
