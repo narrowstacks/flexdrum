@@ -7,6 +7,7 @@ use gpui_kit::component::{Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
@@ -835,13 +836,14 @@ impl Workspace {
             .border_1()
             .border_color(p.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
+            .child(tid(
+                "zoom-out",
                 tool_button("zoom-out", IconName::ZoomOut, "Zoom out (Cmd/Ctrl -)")
                     .xsmall()
                     .on_click(
                         cx.listener(|this, _, _, cx| this.zoom_by(1.0 / 2f32.sqrt(), None, cx)),
                     ),
-            )
+            ))
             .child(
                 div()
                     .w(px(44.))
@@ -850,7 +852,8 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(pct),
             )
-            .child(
+            .child(tid(
+                "zoom-in",
                 tool_button(
                     "zoom-in",
                     IconName::ZoomIn,
@@ -858,21 +861,24 @@ impl Workspace {
                 )
                 .xsmall()
                 .on_click(cx.listener(|this, _, _, cx| this.zoom_by(2f32.sqrt(), None, cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "zoom-fit",
                 tool_button("zoom-fit", IconName::Maximize2, "Fit (Cmd/Ctrl 0)")
                     .xsmall()
                     .selected(self.view_zoom == 1.0)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
-            )
+            ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
-            .child(
+            .child(tid(
+                "compare",
                 tool_button("compare", IconName::Columns2, "Before / after (\\)")
                     .xsmall()
                     .selected(self.compare.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_compare(cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "clip-lo",
                 tool_button(
                     "clip-lo",
                     IconName::ArrowDownToLine,
@@ -881,8 +887,9 @@ impl Workspace {
                 .xsmall()
                 .selected(self.settings.clip_shadows)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(false), cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "clip-hi",
                 tool_button(
                     "clip-hi",
                     IconName::ArrowUpToLine,
@@ -891,8 +898,9 @@ impl Workspace {
                 .xsmall()
                 .selected(self.settings.clip_highlights)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(true), cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "histogram",
                 tool_button("histogram", IconName::ChartColumn, "Histogram")
                     .xsmall()
                     .selected(self.settings.show_histogram)
@@ -900,7 +908,7 @@ impl Workspace {
                         this.settings.show_histogram = !this.settings.show_histogram;
                         this.save_settings(cx);
                     })),
-            )
+            ))
     }
 
     fn empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -916,7 +924,8 @@ impl Workspace {
         let mut buttons = div().h_flex().gap_2().pt_2();
         if self.connected.is_none() {
             buttons = buttons
-                .child(
+                .child(tid(
+                    "empty-sim",
                     Button::new("empty-sim")
                         .small()
                         .primary()
@@ -926,30 +935,33 @@ impl Workspace {
                             this.session.send(Command::Connect(Source::Simulator));
                             cx.notify();
                         })),
-                )
-                .child(
+                ))
+                .child(tid(
+                    "empty-find",
                     Button::new("empty-find")
                         .small()
                         .icon(icon(IconName::ScanSearch))
                         .label("Find scanners")
                         .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
-                );
+                ));
         } else if !self.busy {
-            buttons = buttons.child(
+            buttons = buttons.child(tid(
+                "empty-preview",
                 Button::new("empty-preview")
                     .small()
                     .primary()
                     .icon(icon(IconName::Eye))
                     .label("Preview")
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
-            );
+            ));
             if self.settings.auto_detect_holder
                 && self
                     .detected
                     .as_ref()
                     .is_some_and(|d| !d.starts_with("Holder:"))
             {
-                buttons = buttons.child(
+                buttons = buttons.child(tid(
+                    "empty-manual",
                     Button::new("empty-manual")
                         .small()
                         .label(format!("Preview {} without detection", self.frame.name))
@@ -957,17 +969,18 @@ impl Workspace {
                             this.toggle_auto_detect(cx);
                             this.start_preview(cx);
                         })),
-                );
+                ));
             }
         }
-        buttons = buttons.child(
+        buttons = buttons.child(tid(
+            "empty-open",
             Button::new("empty-open")
                 .small()
                 .ghost()
                 .icon(icon(IconName::FolderOpen))
                 .label("Open...")
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
-        );
+        ));
         div()
             .absolute()
             .size_full()
@@ -1019,28 +1032,31 @@ impl Workspace {
                       on: bool,
                       highlights: bool,
                       cx: &mut Context<Self>| {
-            div()
-                .id(id)
-                .h_flex()
-                .gap_1()
-                .px_1()
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_color(if clipped { p.warn } else { p.muted })
-                .when(on, |d| {
-                    d.bg(if highlights {
-                        rgba(0xff30304d)
-                    } else {
-                        rgba(0x2070ff4d)
+            tid(
+                id,
+                div()
+                    .id(id)
+                    .h_flex()
+                    .gap_1()
+                    .px_1()
+                    .rounded(px(4.))
+                    .cursor_pointer()
+                    .text_color(if clipped { p.warn } else { p.muted })
+                    .when(on, |d| {
+                        d.bg(if highlights {
+                            rgba(0xff30304d)
+                        } else {
+                            rgba(0x2070ff4d)
+                        })
+                        .text_color(p.fg)
                     })
-                    .text_color(p.fg)
-                })
-                .hover(|d| d.bg(p.hover))
-                .child(icon(IconName::TriangleAlert).xsmall())
-                .child(label)
-                .on_click(
-                    cx.listener(move |this, _, _, cx| this.toggle_clipping(Some(highlights), cx)),
-                )
+                    .hover(|d| d.bg(p.hover))
+                    .child(icon(IconName::TriangleAlert).xsmall())
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_clipping(Some(highlights), cx)
+                    })),
+            )
         };
         let (lo, hi) = hist.clipped();
         let warn = |v: Vec<f32>| v.iter().any(|x| *x > 0.005);

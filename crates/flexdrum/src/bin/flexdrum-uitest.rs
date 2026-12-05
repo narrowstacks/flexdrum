@@ -24,6 +24,17 @@
 //!   wait-for TEXT          let the app run until `state` contains TEXT (fails after 30 s)
 //!   echo TEXT              print TEXT
 //!
+//! Element commands address a control by the id it is tagged with in the app (`tid(...)` in
+//! crates/flexdrum/src/workspace/testid.rs: `film-bw-pos`, `aspect-4-3`, `section-Info`,
+//! `pref-file-names`, ...), so a script survives layout changes. Prefer them to coordinates for
+//! anything that is not a gesture on the viewer canvas. The app records each tagged element's
+//! bounds in window coordinates while drawing, scrolling included.
+//!   click-id ID [MODS]     click the center of element ID; scrolls its panel first when needed
+//!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
+//!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
+//!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
+//!   ids                    list every tagged id currently drawn, with its bounds
+//!
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset.
 //! The simulator runs instantly unless $FLEXDRUM_SIM_SPEED is set (e.g. `# env:
 //! FLEXDRUM_SIM_SPEED=8`).
@@ -33,6 +44,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use flexdrum_app::workspace::Workspace;
+use flexdrum_app::workspace::testid::{Placed, TestIds};
 use gpui_kit::*;
 
 struct Harness {
@@ -62,6 +74,119 @@ impl Harness {
         point(px(x), px(y))
     }
 
+    fn modifiers<'a>(words: impl Iterator<Item = &'a str>) -> Result<Modifiers, String> {
+        let mut m = Modifiers::default();
+        for word in words {
+            match word {
+                "shift" => m.shift = true,
+                "alt" => m.alt = true,
+                "secondary" if cfg!(target_os = "macos") => m.platform = true,
+                "secondary" => m.control = true,
+                other => return Err(format!("unknown modifier {other}")),
+            }
+        }
+        Ok(m)
+    }
+
+    fn click_at(&mut self, at: Point<Pixels>, m: Modifiers) {
+        self.cx.simulate_mouse_move(self.window, at, None, m);
+        self.cx.simulate_click(self.window, at, m);
+        self.pump(50);
+    }
+
+    fn drag_between(&mut self, a: Point<Pixels>, b: Point<Pixels>) {
+        let w = self.window;
+        self.cx
+            .simulate_mouse_move(w, a, None, Modifiers::default());
+        self.cx
+            .simulate_mouse_down(w, a, MouseButton::Left, Modifiers::default());
+        for i in 1..=12 {
+            let t = i as f32 / 12.0;
+            let p = point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            self.cx
+                .simulate_mouse_move(w, p, MouseButton::Left, Modifiers::default());
+            self.pump(5);
+        }
+        self.cx
+            .simulate_mouse_up(w, b, MouseButton::Left, Modifiers::default());
+        self.pump(50);
+    }
+
+    /// Where the tagged element was drawn in the latest frame.
+    fn placed(&mut self, id: &str) -> Result<Placed, String> {
+        // Forget old frames so an element that is no longer drawn is not found.
+        self.cx.update(TestIds::clear);
+        self.pump(30);
+        self.cx.read(|cx| TestIds::get(cx, id)).ok_or_else(|| {
+            let mut known: Vec<String> = self
+                .cx
+                .read(TestIds::all)
+                .into_iter()
+                .map(|(k, _)| k.to_string())
+                .collect();
+            known.sort();
+            format!(
+                "no element tagged {id:?} on screen; tagged: {}",
+                known.join(" ")
+            )
+        })
+    }
+
+    fn centered_in_view(p: &Placed) -> bool {
+        p.clip.contains(&p.bounds.center())
+    }
+
+    fn fully_in_view(p: &Placed) -> bool {
+        p.clip.contains(&p.bounds.origin) && p.clip.contains(&p.bounds.bottom_right())
+    }
+
+    /// Scrolls the element's clipping ancestor until it is in view and returns its placement.
+    fn reveal(&mut self, id: &str) -> Result<Placed, String> {
+        let mut placed = self.placed(id)?;
+        for _ in 0..10 {
+            if Self::fully_in_view(&placed) {
+                return Ok(placed);
+            }
+            let from = placed.bounds.origin;
+            // Scroll along an axis only when the element sticks out of the clip on it.
+            let axis = |lo: Pixels, hi: Pixels, clip_lo: Pixels, clip_hi: Pixels| {
+                if lo < clip_lo || hi > clip_hi {
+                    (lo + hi) / 2.0 - (clip_lo + clip_hi) / 2.0
+                } else {
+                    px(0.0)
+                }
+            };
+            let (b, c) = (placed.bounds, placed.clip);
+            let dx = axis(b.left(), b.right(), c.left(), c.right());
+            let dy = axis(b.top(), b.bottom(), c.top(), c.bottom());
+            let pos = placed.clip.center();
+            self.cx
+                .simulate_mouse_move(self.window, pos, None, Modifiers::default());
+            self.cx.simulate_event(
+                self.window,
+                ScrollEvent {
+                    position: pos,
+                    delta: ScrollDelta::Pixels(point(-dx, -dy)),
+                    ..Default::default()
+                },
+            );
+            self.pump(50);
+            placed = self.placed(id)?;
+            if placed.bounds.origin == from {
+                // The panel cannot scroll further.
+                break;
+            }
+        }
+        if Self::centered_in_view(&placed) {
+            Ok(placed)
+        } else {
+            Err(format!(
+                "cannot scroll {id} into view: at {:?}, clipped to {:?}",
+                placed.bounds, placed.clip
+            ))
+        }
+    }
+
     fn run(&mut self, line: &str) -> Result<(), String> {
         let line = line.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -85,20 +210,52 @@ impl Harness {
                         .parse()
                         .map_err(|e| format!("click: {e}"))?;
                 }
-                let mut m = Modifiers::default();
-                for word in parts {
-                    match word {
-                        "shift" => m.shift = true,
-                        "alt" => m.alt = true,
-                        "secondary" if cfg!(target_os = "macos") => m.platform = true,
-                        "secondary" => m.control = true,
-                        other => return Err(format!("unknown modifier {other}")),
-                    }
+                let m = Self::modifiers(parts)?;
+                self.click_at(Self::point(n[0], n[1]), m);
+            }
+            "click-id" => {
+                let mut parts = rest.split_whitespace();
+                let id = parts.next().ok_or("click-id ID [MODS]")?;
+                let m = Self::modifiers(parts)?;
+                let placed = self.reveal(id)?;
+                self.click_at(placed.bounds.center(), m);
+            }
+            "scroll-to" => {
+                self.reveal(rest.trim())?;
+            }
+            "expect-visible" => {
+                let id = rest.trim();
+                let placed = self.placed(id)?;
+                if !Self::centered_in_view(&placed) {
+                    return Err(format!(
+                        "{id} is drawn at {:?} but clipped to {:?}",
+                        placed.bounds, placed.clip
+                    ));
                 }
-                self.cx
-                    .simulate_mouse_move(w, Self::point(n[0], n[1]), None, m);
-                self.cx.simulate_click(w, Self::point(n[0], n[1]), m);
-                self.pump(50);
+            }
+            "drag-id" => {
+                let mut parts = rest.split_whitespace();
+                let id = parts.next().ok_or("drag-id ID DX DY")?;
+                let mut d = [0f32; 2];
+                for v in &mut d {
+                    *v = parts
+                        .next()
+                        .ok_or("drag-id ID DX DY")?
+                        .parse()
+                        .map_err(|e| format!("drag-id: {e}"))?;
+                }
+                let from = self.reveal(id)?.bounds.center();
+                let to = point(from.x + px(d[0]), from.y + px(d[1]));
+                self.drag_between(from, to);
+            }
+            "ids" => {
+                self.cx.update(TestIds::clear);
+                self.pump(30);
+                let mut all = self.cx.read(TestIds::all);
+                all.sort_by(|a, b| a.0.cmp(&b.0));
+                for (id, p) in all {
+                    println!("{id} {:?}", p.bounds);
+                }
             }
             "move" => {
                 let n = nums()?;
@@ -108,21 +265,7 @@ impl Harness {
             }
             "drag" => {
                 let n = nums()?;
-                let (a, b) = (Self::point(n[0], n[1]), Self::point(n[2], n[3]));
-                self.cx
-                    .simulate_mouse_move(w, a, None, Modifiers::default());
-                self.cx
-                    .simulate_mouse_down(w, a, MouseButton::Left, Modifiers::default());
-                for i in 1..=12 {
-                    let t = i as f32 / 12.0;
-                    let p = Self::point(n[0] + (n[2] - n[0]) * t, n[1] + (n[3] - n[1]) * t);
-                    self.cx
-                        .simulate_mouse_move(w, p, MouseButton::Left, Modifiers::default());
-                    self.pump(5);
-                }
-                self.cx
-                    .simulate_mouse_up(w, b, MouseButton::Left, Modifiers::default());
-                self.pump(50);
+                self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]));
             }
             "scroll" => {
                 let n = nums()?;

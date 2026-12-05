@@ -3,36 +3,36 @@ sim
 idle 60
 expect scanner prefs: calibrate_every_scan=false idle_minutes=10 include_serial=true
 # A second preview reuses the first one's calibration.
-click 283 16
+click-id preview
 idle 60
 expect info Calibration: Reused
 keys secondary-,
 expect sheet: Some(Preferences)
 shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/prefs-scanner.png
-click 602 426
+click-id pref-cal-every
 expect calibrate_every_scan=true
-click 704 456
-click 704 456
+click-id pref-idle-more
+click-id pref-idle-more
 expect idle_minutes=12
-click 605 456
-click 605 456
-click 605 456
+click-id pref-idle-less
+click-id pref-idle-less
+click-id pref-idle-less
 expect idle_minutes=9
-click 602 487
+click-id pref-serial
 expect include_serial=false
 keys escape
 # With the toggle on the next preview measures again, and without the serial it is not recorded.
-click 283 16
+click-id preview
 idle 60
 expect info Calibration: Measured for this scan
 expect-not info Serial
 # Turning both back restores the defaults.
 keys secondary-,
-click 602 426
-click 602 487
+click-id pref-cal-every
+click-id pref-serial
 expect scanner prefs: calibrate_every_scan=false idle_minutes=9 include_serial=true
 keys escape
-click 283 16
+click-id preview
 idle 60
 expect info Calibration: Reused
 expect info Serial: SIM0000848

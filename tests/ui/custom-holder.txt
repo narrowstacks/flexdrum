@@ -4,20 +4,19 @@ sim
 idle 60
 expect Unknown holder code 1234
 # Make a profile for it from the selected frame, give it the code, file it under Slides, split it.
-scroll 115 400 3000
-click 72 709
+click-id new-holder
 idle 30
 expect editor: true
-click 422 106
+click-id holder-code
 type 1234
 keys enter
-click 468 224
-click 406 396
+click-id category-slides
+click-id split
 wait 200
 state
 expect group=Slides code=Some("1234")
 expect apertures=[1a@
-click 270 727
+click-id done
 wait 100
 expect editor: false
 # Preview again: the code now names our holder.

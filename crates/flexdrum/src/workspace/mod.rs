@@ -12,6 +12,7 @@ mod menus;
 mod panels;
 mod prefs;
 mod sharpening;
+pub mod testid;
 mod viewer;
 
 use std::cell::Cell;

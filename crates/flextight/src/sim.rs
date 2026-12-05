@@ -871,7 +871,12 @@ mod tests {
         let pos = image.clone().with_positive(true).film_base();
         // R and G are ramps; B is flat, so its base is the same either way.
         for c in 0..2 {
-            assert!(neg[c] > 0.95 && pos[c] < 0.05, "c{c}: {} vs {}", neg[c], pos[c]);
+            assert!(
+                neg[c] > 0.95 && pos[c] < 0.05,
+                "c{c}: {} vs {}",
+                neg[c],
+                pos[c]
+            );
         }
         assert_eq!(neg[2], pos[2]);
     }

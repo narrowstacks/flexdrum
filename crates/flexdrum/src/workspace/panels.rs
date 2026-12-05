@@ -13,6 +13,7 @@ use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::testid::tid;
 use super::{Aspect, JobState, Kind, SaveState, Sheet, Workspace};
 use crate::batch::{self, OutputFormat, Resolution};
 use crate::icons::IconName;
@@ -87,19 +88,21 @@ impl Workspace {
                             }))
                             .child(format!("{name} {serial}")),
                     )
-                    .child(
+                    .child(tid(
+                        "disconnect",
                         tool_button("disconnect", IconName::Unplug, "Disconnect").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.session.send(Command::Disconnect);
                                 cx.notify();
                             }),
                         ),
-                    );
+                    ));
             }
             None => {
                 for (i, d) in self.devices.iter().enumerate() {
                     let info = d.clone();
-                    bar = bar.child(
+                    bar = bar.child(tid(
+                        format_args!("dev-{i}"),
                         Button::new(("dev", i))
                             .small()
                             .primary()
@@ -110,10 +113,11 @@ impl Workspace {
                                     .send(Command::Connect(Source::Device(info.clone())));
                                 cx.notify();
                             })),
-                    );
+                    ));
                 }
                 bar = bar
-                    .child(
+                    .child(tid(
+                        "sim",
                         Button::new("sim")
                             .small()
                             .icon(icon(IconName::Cpu))
@@ -122,16 +126,18 @@ impl Workspace {
                                 this.session.send(Command::Connect(Source::Simulator));
                                 cx.notify();
                             })),
-                    )
-                    .child(
+                    ))
+                    .child(tid(
+                        "rescan",
                         tool_button("rescan", IconName::ScanSearch, "Find scanners")
                             .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
-                    );
+                    ));
             }
         }
         bar = bar
             .child(Self::divider(cx))
-            .child(
+            .child(tid(
+                "preview",
                 Button::new("preview")
                     .small()
                     .icon(icon(IconName::Eye))
@@ -139,8 +145,9 @@ impl Workspace {
                     .tooltip("Preview (Cmd/Ctrl P)")
                     .disabled(!can_scan)
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "scan",
                 Button::new("scan")
                     .small()
                     .primary()
@@ -149,9 +156,10 @@ impl Workspace {
                     .tooltip("Scan (Cmd/Ctrl R)")
                     .disabled(!can_scan)
                     .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
-            )
+            ))
             .when(self.busy, |b| {
-                b.child(
+                b.child(tid(
+                    "cancel",
                     Button::new("cancel")
                         .small()
                         .danger()
@@ -162,23 +170,26 @@ impl Workspace {
                             this.status = "Canceling...".into();
                             cx.notify();
                         })),
-                )
+                ))
             })
             .child(div().flex_1())
-            .child(
+            .child(tid(
+                "open",
                 tool_button(
                     "open",
                     IconName::FolderOpen,
                     "Open 3F or TIFF... (Cmd/Ctrl O)",
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "save",
                 tool_button("save", IconName::Save, "Save 3F (Cmd/Ctrl S)")
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "save-fc",
                 tool_button(
                     "save-fc",
                     IconName::HardDriveDownload,
@@ -186,44 +197,49 @@ impl Workspace {
                 )
                 .disabled(!doc)
                 .on_click(cx.listener(|this, _, _, cx| this.save_selected(Flavor::FlexColor, cx))),
-            )
-            .child(
+            ))
+            .child(tid(
+                "export",
                 tool_button("export", IconName::ImageDown, "Export TIFF... (Cmd/Ctrl E)")
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
-            )
+            ))
             .child(Self::divider(cx))
-            .child(
+            .child(tid(
+                "toggle-left",
                 tool_button("toggle-left", IconName::PanelLeft, "Frames panel")
                     .selected(self.settings.show_left)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_left = !this.settings.show_left;
                         this.save_settings(cx);
                     })),
-            )
-            .child(
+            ))
+            .child(tid(
+                "toggle-strip",
                 tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
                     .selected(self.settings.show_filmstrip)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_filmstrip = !this.settings.show_filmstrip;
                         this.save_settings(cx);
                     })),
-            )
-            .child(
+            ))
+            .child(tid(
+                "toggle-right",
                 tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
                     .selected(self.settings.show_right)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_right = !this.settings.show_right;
                         this.save_settings(cx);
                     })),
-            )
-            .child(
+            ))
+            .child(tid(
+                "settings",
                 tool_button("settings", IconName::Settings, "Settings (Cmd/Ctrl ,)").on_click(
                     cx.listener(|this, _, window, cx| {
                         this.open_sheet(Sheet::Preferences, window, cx)
                     }),
                 ),
-            );
+            ));
         bar
     }
 
@@ -301,7 +317,10 @@ impl Workspace {
                 .enumerate()
                 .filter(|(_, f)| format_group(f) == g)
             {
-                list = list.child(self.frame_row(("frame", i), *f, f.name.to_string(), false, cx));
+                list = list.child(tid(
+                    format_args!("frame-{i}"),
+                    self.frame_row(("frame", i), *f, f.name.to_string(), false, cx),
+                ));
             }
             let holders: Vec<_> = self
                 .profiles
@@ -374,23 +393,19 @@ impl Workspace {
                     .gap_1()
                     .px_2()
                     .pt_1()
-                    .child(
-                        Button::new("new-holder")
+                    .child(tid("new-holder", Button::new("new-holder")
                             .xsmall()
                             .icon(icon(IconName::Plus))
                             .label("New from selected")
                             .tooltip("Start a custom holder from the selected frame's size and position")
-                            .on_click(cx.listener(|this, _, window, cx| this.new_holder(window, cx))),
-                    )
-                    .child(
-                        Button::new("import-holders")
+                            .on_click(cx.listener(|this, _, window, cx| this.new_holder(window, cx))),))
+                    .child(tid("import-holders", Button::new("import-holders")
                             .xsmall()
                             .ghost()
                             .icon(icon(IconName::FolderOpen))
                             .label("Import FlexColor...")
                             .tooltip("Bring custom frames and holders over from FlexColor's \"FlexColor Frame Preferences.xml\"")
-                            .on_click(cx.listener(|this, _, _, cx| this.import_holders(cx))),
-                    ),
+                            .on_click(cx.listener(|this, _, _, cx| this.import_holders(cx))),)),
             );
         }
 
@@ -421,12 +436,13 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(
+            .child(tid(
+                "auto-holder",
                 Checkbox::new("auto-holder")
                     .label("Detect holder automatically")
                     .checked(auto)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_detect(cx))),
-            )
+            ))
             .child(
                 div()
                     .text_xs()
@@ -464,7 +480,8 @@ impl Workspace {
                             .h_flex()
                             .gap_1()
                             .child(div().font_family("Menlo").text_color(p.muted).child(value))
-                            .child(
+                            .child(tid(
+                                format_args!("reset-{id}"),
                                 tool_button(
                                     SharedString::from(format!("reset-{id}")),
                                     IconName::RefreshCw,
@@ -476,10 +493,10 @@ impl Workspace {
                                         this.reset_slider(&entity, neutral, window, cx)
                                     },
                                 )),
-                            ),
+                            )),
                     ),
             )
-            .child(Slider::new(s))
+            .child(tid(format_args!("slider-{id}"), Slider::new(s)))
     }
 
     fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -517,14 +534,16 @@ impl Workspace {
                         div()
                             .h_flex()
                             .gap_1()
-                            .child(
+                            .child(tid(
+                                "sync",
                                 Button::new("sync")
                                     .xsmall()
                                     .icon(icon(IconName::Copy))
                                     .label("Apply these adjustments to all")
                                     .on_click(cx.listener(|this, _, _, cx| this.sync_marked(cx))),
-                            )
-                            .child(
+                            ))
+                            .child(tid(
+                                "close-marked",
                                 tool_button(
                                     "close-marked",
                                     IconName::X,
@@ -532,7 +551,7 @@ impl Workspace {
                                 )
                                 .xsmall()
                                 .on_click(cx.listener(|this, _, _, cx| this.close_marked(cx))),
-                            ),
+                            )),
                     ),
             );
         }
@@ -552,14 +571,18 @@ impl Workspace {
         panel = panel.child(head);
         if open {
             let res_btn = |label: String, r: Resolution, this: &Self, cx: &mut Context<Self>| {
-                Button::new(SharedString::from(format!("res-{label}")))
-                    .xsmall()
-                    .label(label)
-                    .selected(this.resolution == r)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.resolution = r;
-                        cx.notify();
-                    }))
+                let id = SharedString::from(format!("res-{label}"));
+                tid(
+                    &id,
+                    Button::new(id.clone())
+                        .xsmall()
+                        .label(label)
+                        .selected(this.resolution == r)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.resolution = r;
+                            cx.notify();
+                        })),
+                )
             };
             let mut res = div().h_flex().flex_wrap().gap_1();
             res = res.child(res_btn("Native".into(), Resolution::Native, self, cx));
@@ -571,7 +594,8 @@ impl Workspace {
                 }
             }
             panel = panel.child(res).child(
-                div().pt_2().child(
+                div().pt_2().child(tid(
+                    "zoom",
                     Checkbox::new("zoom")
                         .label("Zoom lens to crop (true resolution)")
                         .checked(self.zoom)
@@ -579,7 +603,7 @@ impl Workspace {
                             this.zoom = *checked;
                             cx.notify();
                         })),
-                ),
+                )),
             );
             panel = panel.child(self.scan_estimate(cx));
         }
@@ -636,7 +660,7 @@ impl Workspace {
             let (head, open) = self.header(
                 "Adjust",
                 IconName::SlidersHorizontal,
-                Some(auto.into_any_element()),
+                Some(tid("auto", auto).into_any_element()),
                 cx,
             );
             panel = panel.child(head);
@@ -750,17 +774,15 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .pt_1()
-                        .child(Button::new("copy-adj").xsmall().ghost().icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx))))
-                        .child(
-                            Button::new("paste-adj")
+                        .child(tid("copy-adj", Button::new("copy-adj").xsmall().ghost().icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
+                        .child(tid("paste-adj", Button::new("paste-adj")
                                 .xsmall()
                                 .ghost()
                                 .icon(icon(IconName::ClipboardPaste))
                                 .label("Paste")
                                 .tooltip("Paste adjustments onto the selected documents (Shift Cmd/Ctrl V)")
                                 .disabled(self.clipboard.is_none())
-                                .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
-                        ),
+                                .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),)),
                 );
             }
         }
@@ -771,27 +793,30 @@ impl Workspace {
             if open {
                 let mut aspects = div().h_flex().flex_wrap().gap_1();
                 for (label, a) in Aspect::PRESETS {
-                    aspects = aspects.child(
+                    aspects = aspects.child(tid(
+                        format_args!("aspect-{label}"),
                         Button::new(SharedString::from(format!("aspect-{label}")))
                             .xsmall()
                             .label(label)
                             .selected(self.aspect == a)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_aspect(a, cx))),
-                    );
+                    ));
                 }
                 aspects = aspects
-                    .child(
+                    .child(tid(
+                        "landscape",
                         tool_button("landscape", IconName::RectangleHorizontal, "Landscape")
                             .xsmall()
                             .selected(!self.portrait)
                             .on_click(cx.listener(|this, _, _, cx| this.set_portrait(false, cx))),
-                    )
-                    .child(
+                    ))
+                    .child(tid(
+                        "portrait",
                         tool_button("portrait", IconName::RectangleVertical, "Portrait")
                             .xsmall()
                             .selected(self.portrait)
                             .on_click(cx.listener(|this, _, _, cx| this.set_portrait(true, cx))),
-                    );
+                    ));
                 panel = panel.child(aspects);
                 let i = self.selected.unwrap_or(0);
                 let crops = self.docs[i].crops().to_vec();
@@ -801,7 +826,8 @@ impl Workspace {
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {
                         let sel = self.crop_sel == Some(n);
-                        panel = panel.child(
+                        panel = panel.child(tid(
+                            format_args!("crop-row-{n}"),
                             div()
                                 .id(("crop-row", n))
                                 .h_flex()
@@ -830,19 +856,20 @@ impl Workspace {
                                         }
                                     )
                                 })
-                                .child(
+                                .child(tid(
+                                    format_args!("crop-del-{n}"),
                                     tool_button(("crop-del", n), IconName::Trash, "Remove crop")
                                         .xsmall()
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.remove_crop(n, cx)
                                         })),
-                                )
+                                ))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.crop_sel = Some(n);
                                     this.refresh_menus(cx);
                                     cx.notify();
                                 })),
-                        );
+                        ));
                     }
                     panel = panel.child(div().text_xs().text_color(p.muted).pt_1().child(
                         "Arrows move the selected crop (Shift: faster), Delete removes it.",
@@ -867,7 +894,8 @@ impl Workspace {
                         .gap_1()
                         .child(icon(IconName::FolderOpen).xsmall().text_color(p.muted))
                         .child(div().flex_1().min_w_0().truncate().text_xs().child(folder))
-                        .child(
+                        .child(tid(
+                            "out-choose",
                             tool_button(
                                 "out-choose",
                                 IconName::FolderCog,
@@ -875,12 +903,13 @@ impl Workspace {
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
-                        )
-                        .child(
+                        ))
+                        .child(tid(
+                            "out-reveal",
                             tool_button("out-reveal", IconName::Eye, "Show output folder")
                                 .xsmall()
                                 .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
-                        ),
+                        )),
                 )
                 .child(div().text_xs().text_color(p.muted).child(format!(
                     "Names: {}  (Settings to change)",
@@ -942,8 +971,12 @@ impl Workspace {
                 .ghost()
                 .label("Clear finished")
                 .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx)));
-            let (head, open) =
-                self.header("Queue", IconName::Clock, Some(clear.into_any_element()), cx);
+            let (head, open) = self.header(
+                "Queue",
+                IconName::Clock,
+                Some(tid("queue-clear", clear).into_any_element()),
+                cx,
+            );
             panel = panel.child(head);
             if open {
                 if active > 0 {
@@ -1163,7 +1196,8 @@ impl Workspace {
                         .child(div().flex_1().min_w_0().truncate().child(d.name.clone())),
                 )
                 .child(div().text_xs().text_color(color).child(tag))
-                .child(
+                .child(tid(
+                    format_args!("doc-close-{i}"),
                     div()
                         .id(("doc-close", i))
                         .absolute()
@@ -1181,8 +1215,8 @@ impl Workspace {
                             cx.stop_propagation();
                             this.close_docs(vec![id], cx);
                         })),
-                );
-            strip = strip.child(cell);
+                ));
+            strip = strip.child(tid(format_args!("doc-{i}"), cell));
         }
         strip
     }

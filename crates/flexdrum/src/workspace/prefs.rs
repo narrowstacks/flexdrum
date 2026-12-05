@@ -11,6 +11,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::testid::tid;
 use super::{LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::{NameFields, TOKENS, expand_template};
@@ -268,11 +269,12 @@ impl Workspace {
                     .border_b_1()
                     .border_color(p.border)
                     .child(div().text_sm().font_semibold().child(title))
-                    .child(
+                    .child(tid(
+                        "sheet-close",
                         tool_button("sheet-close", IconName::X, "Close (Esc)").on_click(
                             cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                         ),
-                    ),
+                    )),
             )
             .child(
                 div()
@@ -352,7 +354,8 @@ impl Workspace {
         let mut accents = div().h_flex().gap_2();
         for a in Accent::ALL {
             let selected = s.accent == a;
-            accents = accents.child(
+            accents = accents.child(tid(
+                format_args!("pref-accent-{}", a.label()),
                 div()
                     .id(SharedString::from(format!("pref-accent-{}", a.label())))
                     .size(px(22.))
@@ -366,7 +369,7 @@ impl Workspace {
                         let (b, t) = (st.brightness, st.text_size);
                         this.set_look(b, a, t, cx)
                     })),
-            );
+            ));
         }
         accents = accents.child(div().text_xs().text_color(p.muted).child(s.accent.label()));
         let mut text = segmented(cx);
@@ -472,13 +475,16 @@ impl Workspace {
                      on: bool,
                      f: fn(&mut AppSettings),
                      cx: &mut Context<Self>| {
-            Checkbox::new(id)
-                .label(label)
-                .checked(on)
-                .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                    f(&mut this.settings);
-                    this.save_settings(cx);
-                }))
+            tid(
+                id,
+                Checkbox::new(id)
+                    .label(label)
+                    .checked(on)
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                        f(&mut this.settings);
+                        this.save_settings(cx);
+                    })),
+            )
         };
 
         let example = expand_template(
@@ -568,18 +574,20 @@ impl Workspace {
                             .text_sm()
                             .child(out.display().to_string()),
                     )
-                    .child(
+                    .child(tid(
+                        "pref-choose-dir",
                         tool_button("pref-choose-dir", IconName::FolderCog, "Choose folder...")
                             .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
-                    )
-                    .child(
+                    ))
+                    .child(tid(
+                        "pref-reveal-dir",
                         tool_button(
                             "pref-reveal-dir",
                             IconName::FolderOpen,
                             "Show in file browser",
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
-                    ),
+                    )),
                 cx,
             ))
             .when(env_dir, |d| {
@@ -596,7 +604,7 @@ impl Workspace {
                     .v_flex()
                     .gap_1()
                     .when_some(self.template_input.clone(), |d, i| {
-                        d.child(Input::new(&i).small())
+                        d.child(tid("pref-file-names", Input::new(&i).small()))
                     })
                     .child(
                         div()
@@ -716,11 +724,12 @@ impl Workspace {
         div()
             .h_flex()
             .gap_2()
-            .child(
+            .child(tid(
+                "pref-idle-less",
                 tool_button("pref-idle-less", IconName::Minus, "Shorter")
                     .disabled(minutes <= IDLE_MINUTES.0)
                     .on_click(cx.listener(|this, _, _, cx| this.step_idle(-1, cx))),
-            )
+            ))
             .child(
                 div()
                     .w(px(64.))
@@ -728,11 +737,12 @@ impl Workspace {
                     .text_center()
                     .child(format!("{minutes} min")),
             )
-            .child(
+            .child(tid(
+                "pref-idle-more",
                 tool_button("pref-idle-more", IconName::Plus, "Longer")
                     .disabled(minutes >= IDLE_MINUTES.1)
                     .on_click(cx.listener(|this, _, _, cx| this.step_idle(1, cx))),
-            )
+            ))
     }
 
     fn step_idle(&mut self, by: i32, cx: &mut Context<Self>) {
