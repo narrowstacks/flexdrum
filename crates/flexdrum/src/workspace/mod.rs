@@ -11,6 +11,7 @@ mod live;
 mod menus;
 mod panels;
 mod prefs;
+mod sharpening;
 mod viewer;
 
 use std::cell::Cell;
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix};
+use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
@@ -106,6 +107,11 @@ struct SliderSet {
     saturation: Entity<SliderState>,
     contrast: Entity<SliderState>,
     brightness: Entity<SliderState>,
+    // Classic engine sharpening.
+    usm_amount: Entity<SliderState>,
+    usm_radius: Entity<SliderState>,
+    usm_threshold: Entity<SliderState>,
+    color_noise: Entity<SliderState>,
     // Modern engine.
     exposure: Entity<SliderState>,
     red: Entity<SliderState>,
@@ -355,6 +361,25 @@ impl Workspace {
                 d.history_len().1
             );
         }
+        if let Some(Adjustments::Classic { sharpen: u, .. }) = self
+            .selected
+            .map(|i| develop::adjustments(&self.docs[i].setting()))
+        {
+            out += &format!(
+                "usm: on={} amount={} radius={} threshold={} color_noise={} color_noise_radius={}\nsharpening_section: {}\n",
+                u.usm,
+                u.amount,
+                u.radius,
+                u.threshold,
+                u.color_noise,
+                u.color_noise_radius,
+                if self.collapsed.contains("Sharpening") {
+                    "collapsed"
+                } else {
+                    "open"
+                },
+            );
+        }
         out += &format!(
             "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
             self.settings.clip_shadows,
@@ -452,6 +477,10 @@ impl Workspace {
             settings.info_section_seen = true;
             settings.collapsed.push("Info".into());
         }
+        if !settings.sharpening_section_seen {
+            settings.sharpening_section_seen = true;
+            settings.collapsed.push("Sharpening".into());
+        }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         let profiles = cx.new(|_| Profiles::load(config_dir().join("holders.json")));
@@ -462,6 +491,10 @@ impl Workspace {
             saturation: slider(-50.0, 50.0, 1.0, 0.0, cx),
             contrast: slider(-50.0, 50.0, 1.0, 0.0, cx),
             brightness: slider(-50.0, 50.0, 1.0, 0.0, cx),
+            usm_amount: slider(-100.0, 500.0, 5.0, 0.0, cx),
+            usm_radius: slider(1.0, 50.0, 1.0, 10.0, cx),
+            usm_threshold: slider(0.0, 255.0, 1.0, 0.0, cx),
+            color_noise: slider(0.0, 40.0, 1.0, 0.0, cx),
             exposure: slider(-2.0, 2.0, 0.05, 0.0, cx),
             red: slider(-0.3, 0.3, 0.005, 0.0, cx),
             green: slider(-0.3, 0.3, 0.005, 0.0, cx),
@@ -473,6 +506,10 @@ impl Workspace {
             &sliders.saturation,
             &sliders.contrast,
             &sliders.brightness,
+            &sliders.usm_amount,
+            &sliders.usm_radius,
+            &sliders.usm_threshold,
+            &sliders.color_noise,
             &sliders.exposure,
             &sliders.red,
             &sliders.green,
@@ -968,7 +1005,16 @@ impl Workspace {
                 saturation,
                 contrast,
                 brightness,
+                sharpen,
             } => {
+                for (e, v) in [
+                    (&self.sliders.usm_amount, sharpen.amount),
+                    (&self.sliders.usm_radius, sharpen.radius),
+                    (&self.sliders.usm_threshold, sharpen.threshold),
+                    (&self.sliders.color_noise, sharpen.color_noise_radius),
+                ] {
+                    set(&e.clone(), v as f32, window, cx);
+                }
                 set(
                     &self.sliders.saturation.clone(),
                     saturation as f32,
@@ -1008,10 +1054,18 @@ impl Workspace {
         let v = |e: &Entity<SliderState>, cx: &Context<Self>| e.read(cx).value().start();
         let mut s = self.docs[i].setting();
         let a = match develop::adjustments(&s) {
-            Adjustments::Classic { .. } => Adjustments::Classic {
+            Adjustments::Classic { sharpen, .. } => Adjustments::Classic {
                 saturation: v(&self.sliders.saturation, cx).round() as i64,
                 contrast: v(&self.sliders.contrast, cx).round() as i64,
                 brightness: v(&self.sliders.brightness, cx).round() as i64,
+                // The toggles live in the setting; the sliders carry the numbers.
+                sharpen: Sharpening {
+                    amount: v(&self.sliders.usm_amount, cx).round() as i64,
+                    radius: v(&self.sliders.usm_radius, cx).round() as i64,
+                    threshold: v(&self.sliders.usm_threshold, cx).round() as i64,
+                    color_noise_radius: v(&self.sliders.color_noise, cx).round() as i64,
+                    ..sharpen
+                },
             },
             Adjustments::Negative { print_contrast, .. } => Adjustments::Negative {
                 exposure: v(&self.sliders.exposure, cx),
@@ -1056,6 +1110,34 @@ impl Workspace {
     }
 
     /// How the modern engines make gray for the selected document.
+    /// Flips one of the sharpening toggles on the selected document, as one undo step.
+    fn set_sharpening(&mut self, f: fn(&mut Sharpening), cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let mut s = self.docs[i].setting();
+        let Adjustments::Classic {
+            saturation,
+            contrast,
+            brightness,
+            mut sharpen,
+        } = develop::adjustments(&s)
+        else {
+            return;
+        };
+        f(&mut sharpen);
+        develop::set_adjustments(
+            &mut s,
+            &Adjustments::Classic {
+                saturation,
+                contrast,
+                brightness,
+                sharpen,
+            },
+        );
+        self.docs[i].set_setting(s, Step::New);
+        self.ensure_render(i, cx);
+        cx.notify();
+    }
+
     fn set_gray_mix(&mut self, mix: GrayMix, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let mut s = self.docs[i].setting();

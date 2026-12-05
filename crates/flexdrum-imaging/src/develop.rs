@@ -107,6 +107,35 @@ pub fn fit(
     Ok(base)
 }
 
+/// The classic engine's unsharp mask and color noise filter, in FlexColor's own units (the
+/// setting's `ApplyUSM`, `USMAmount`, `USMRadius`, `USMNoiseLimit`, `ApplyColorNoise` and
+/// `ColorNoiseRadius`). The dark limit stays as the setting has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sharpening {
+    pub usm: bool,
+    /// Percent; negative softens.
+    pub amount: i64,
+    /// Tenths of a pixel at full size.
+    pub radius: i64,
+    /// Noise threshold, 0 to 255.
+    pub threshold: i64,
+    pub color_noise: bool,
+    /// Tenths of a pixel; 0 leaves the color noise filter with nothing to do.
+    pub color_noise_radius: i64,
+}
+
+impl Sharpening {
+    /// FlexColor's defaults for a setting that has none of the keys.
+    pub const NEUTRAL: Sharpening = Sharpening {
+        usm: true,
+        amount: 0,
+        radius: 10,
+        threshold: 0,
+        color_noise: true,
+        color_noise_radius: 0,
+    };
+}
+
 /// The slider values of the engine a setting uses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Adjustments {
@@ -114,6 +143,7 @@ pub enum Adjustments {
         saturation: i64,
         contrast: i64,
         brightness: i64,
+        sharpen: Sharpening,
     },
     /// `print_contrast` is present for the Print engine only.
     Negative {
@@ -131,6 +161,14 @@ pub fn adjustments(s: &ImageSetting) -> Adjustments {
                 saturation: c.saturation.unwrap_or(0),
                 contrast: c.contrast.unwrap_or(0),
                 brightness: c.brightness.unwrap_or(0),
+                sharpen: Sharpening {
+                    usm: c.apply_usm(),
+                    amount: c.usm_amount.unwrap_or(0),
+                    radius: c.usm_radius.unwrap_or(10),
+                    threshold: c.usm_noise_limit.unwrap_or(0),
+                    color_noise: c.apply_color_noise.unwrap_or(true),
+                    color_noise_radius: c.color_noise_radius.unwrap_or(0),
+                },
             }
         }
         EngineChoice::Modern(p) => Adjustments::Negative {
@@ -152,10 +190,18 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             saturation,
             contrast,
             brightness,
+            sharpen,
         } => {
-            s.correction.saturation = Some(saturation);
-            s.correction.contrast = Some(contrast);
-            s.correction.brightness = Some(brightness);
+            let c = &mut s.correction;
+            c.saturation = Some(saturation);
+            c.contrast = Some(contrast);
+            c.brightness = Some(brightness);
+            c.apply_usm = Some(sharpen.usm);
+            c.usm_amount = Some(sharpen.amount);
+            c.usm_radius = Some(sharpen.radius);
+            c.usm_noise_limit = Some(sharpen.threshold.clamp(0, 255));
+            c.apply_color_noise = Some(sharpen.color_noise);
+            c.color_noise_radius = Some(sharpen.color_noise_radius);
         }
         Adjustments::Negative {
             exposure,
@@ -370,6 +416,14 @@ mod tests {
                     saturation: 12,
                     contrast: -7,
                     brightness: 3,
+                    sharpen: Sharpening {
+                        usm: true,
+                        amount: 180,
+                        radius: 25,
+                        threshold: 12,
+                        color_noise: true,
+                        color_noise_radius: 15,
+                    },
                 },
             ),
             (
@@ -398,6 +452,83 @@ mod tests {
             let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
             assert_eq!(adjustments(&back), a, "{e:?}");
         }
+    }
+
+    #[test]
+    fn sharpening_is_stored_in_flexcolors_keys_and_changes_the_render() {
+        // A hard vertical edge, which the unsharp mask overshoots.
+        let mut scan = negative_scan();
+        for (i, px) in scan.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            if i % 64 >= 32 {
+                *px = [12000; 3];
+            }
+        }
+        let mut s = fit(
+            default_setting(Film::Positive),
+            EngineKind::Classic,
+            &scan,
+            true,
+        )
+        .unwrap();
+        let sharp = Sharpening {
+            usm: true,
+            amount: 250,
+            radius: 20,
+            threshold: 7,
+            color_noise: false,
+            color_noise_radius: 12,
+        };
+        let Adjustments::Classic {
+            sharpen: before, ..
+        } = adjustments(&s)
+        else {
+            panic!("classic");
+        };
+        assert_ne!(before, sharp);
+        let plain = develop(&scan, &s, 2.0, false).image;
+        let Adjustments::Classic {
+            saturation,
+            contrast,
+            brightness,
+            ..
+        } = adjustments(&s)
+        else {
+            panic!("classic");
+        };
+        set_adjustments(
+            &mut s,
+            &Adjustments::Classic {
+                saturation,
+                contrast,
+                brightness,
+                sharpen: sharp,
+            },
+        );
+        let c = &s.correction;
+        assert_eq!(
+            (c.usm_amount, c.usm_radius, c.usm_noise_limit),
+            (Some(250), Some(20), Some(7))
+        );
+        assert_eq!(
+            (c.apply_usm, c.apply_color_noise, c.color_noise_radius),
+            (Some(true), Some(false), Some(12))
+        );
+        // FlexColor reads the same keys, and they survive a save.
+        for t in [s.clone(), flexcolor_setting(&s)] {
+            let back = ImageSetting::from_plist(&t.to_plist()).unwrap();
+            let Adjustments::Classic { sharpen, .. } = adjustments(&back) else {
+                panic!("classic");
+            };
+            assert_eq!(sharpen, sharp);
+        }
+        let sharpened = develop(&scan, &s, 2.0, false).image;
+        assert_ne!(sharpened.data, plain.data);
+        s.correction.apply_usm = Some(false);
+        s.correction.color_noise_radius = Some(0);
+        assert_eq!(develop(&scan, &s, 2.0, false).image.data, {
+            s.correction.usm_amount = Some(0);
+            develop(&scan, &s, 2.0, false).image.data
+        });
     }
 
     #[test]

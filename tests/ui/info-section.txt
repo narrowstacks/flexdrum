@@ -21,5 +21,6 @@ open tests/ui/fixtures/imported.tif
 idle 20
 expect info: none
 shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-empty.png
-click 1190 725
+scroll 1290 400 3000
+click 1190 703
 expect info_section: collapsed

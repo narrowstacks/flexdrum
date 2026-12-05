@@ -438,7 +438,7 @@ impl Workspace {
             .child(list)
     }
 
-    fn slider_row(
+    pub(super) fn slider_row(
         &self,
         id: &'static str,
         label: &str,
@@ -1021,6 +1021,7 @@ impl Workspace {
                 }
             }
         }
+        let panel = self.sharpening_section(panel, cx);
         self.info_section(panel, cx)
     }
 
