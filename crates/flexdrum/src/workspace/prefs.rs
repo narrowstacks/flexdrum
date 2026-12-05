@@ -494,6 +494,7 @@ impl Workspace {
                 n: 1,
                 film: self.film,
                 dpi: 3200.0,
+                orient: crate::batch::Orient::IDENTITY,
                 now: chrono::Local::now(),
             },
         );
@@ -610,7 +611,9 @@ impl Workspace {
                         div()
                             .text_xs()
                             .text_color(p.muted)
-                            .child(format!("Fields: {TOKENS}")),
+                            .child(format!(
+                                "Fields: {TOKENS}. {{rotation}} is the crop's turn: r90, r180, r270, m for flipped, r90m for both, empty when upright."
+                            )),
                     )
                     .child(div().text_xs().child(format!("Example: {example}.fff"))),
                 cx,
@@ -808,6 +811,7 @@ fn humanize(action: &str) -> String {
         }
     }
     out.replace("Nudge left", "Move selected crop")
+        .replace("Rotate all ", "Rotate all crops ")
         .replace("tiff", "TIFF")
 }
 

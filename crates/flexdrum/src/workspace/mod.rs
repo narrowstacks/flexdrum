@@ -1227,7 +1227,16 @@ impl Workspace {
                 if label.is_empty() {
                     "upright".to_string()
                 } else {
-                    format!("turned {label}")
+                    format!(
+                        "{} {label}",
+                        if o.turns.is_multiple_of(4) {
+                            ""
+                        } else {
+                            "turned"
+                        }
+                    )
+                    .trim()
+                    .to_string()
                 }
             );
             cx.notify();
@@ -1242,6 +1251,37 @@ impl Workspace {
         if self.compare.is_some() {
             self.ensure_before(i, cx);
         }
+        cx.notify();
+    }
+
+    /// Turns every crop of the selected preview, and of every other marked preview when several
+    /// are marked, as one undo step each.
+    fn orient_all(&mut self, turns: i64, cx: &mut Context<Self>) {
+        let Some(sel) = self.selected else { return };
+        let many = self.marked.len() > 1 && self.marked.contains(&self.docs[sel].id);
+        let (mut docs, mut crops) = (0, 0);
+        for i in 0..self.docs.len() {
+            if i != sel && !(many && self.marked.contains(&self.docs[i].id)) {
+                continue;
+            }
+            let n = self.docs[i].crops().len();
+            if self.docs[i].rotate_all_crops(turns) {
+                docs += 1;
+                crops += n;
+            }
+        }
+        self.status = match (docs, crops) {
+            (0, _) => "No crops to turn".to_string(),
+            (1, n) => format!(
+                "Turned {n} crop{} {}",
+                if n == 1 { "" } else { "s" },
+                if turns < 0 { "left" } else { "right" }
+            ),
+            (d, n) => format!(
+                "Turned {n} crops on {d} previews {}",
+                if turns < 0 { "left" } else { "right" }
+            ),
+        };
         cx.notify();
     }
 
@@ -1484,7 +1524,7 @@ impl Workspace {
             &crops,
             &opts,
             &Calibration::DEFAULT,
-            |n, dpi| {
+            |n, dpi, orient| {
                 crate::naming::expand_template(
                     &self.settings.name_template,
                     &crate::naming::NameFields {
@@ -1492,6 +1532,7 @@ impl Workspace {
                         n,
                         film: self.film,
                         dpi,
+                        orient,
                         now,
                     },
                 )

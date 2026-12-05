@@ -1,0 +1,26 @@
+# Rotate all crops: Alt-Cmd-[ / Alt-Cmd-] turn every crop of the preview together (one undo
+# step, display turn untouched); Shift-Cmd-H flips the selected crop; the shortcuts sheet lists them.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+drag 500 300 545 390
+drag 700 300 760 380
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+keys alt-secondary-]
+expect crops=[(0.010,0.367 0.119x0.132 r1) (0.537,0.367 0.158x0.117 r1)]
+expect orient=r0 shown=1998x3591
+shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/rotfu-all-right.png
+keys secondary-z
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+keys alt-secondary-[
+expect crops=[(0.010,0.367 0.119x0.132 r3) (0.537,0.367 0.158x0.117 r3)]
+keys alt-secondary-]
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+# Flip Horizontal on the selected crop only.
+keys shift-secondary-h
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r0m)]
+expect Crop 2 scans flipped
+keys secondary-/
+scroll 720 600 400
+shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/rotfu-shortcuts.png

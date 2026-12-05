@@ -1,6 +1,6 @@
 # Per-crop rotation
 
-Status: done (follow-ups listed) | Size: M | Group: UI and workflow
+Status: done | Size: M | Group: UI and workflow
 Depends on: crop editing, rotate-and-mirror, live-scan-preview
 
 Implemented (2026-12-05). See "What exists" below; the original plan follows it.
@@ -35,9 +35,17 @@ Implemented (2026-12-05). See "What exists" below; the original plan follows it.
 
 ## Follow-ups
 
-- File names do not carry the rotation (the name template has no field for it).
-- Paste/sync never touch crop orientation; a "rotate all crops" action could help a sideways roll.
-- No shortcut for Flip Horizontal (menu only).
+Done (2026-12-05):
+
+- File names: the `{rotation}` field is the crop's turn as "r90", "r180", "r270", "m" (flipped left
+  to right first), "r90m", and empty when upright (`naming::rotation_code`; shown in the Settings
+  fields hint).
+- Rotate All Crops Left/Right (Alt-Cmd-[ / Alt-Cmd-]) turn every crop of the selected preview, and
+  of the other marked previews when several are marked, one undo step per preview. The display
+  turn is untouched. Paste/sync still never touch crop orientation.
+- Flip Horizontal has a shortcut, Shift-Cmd-H (it also shows in the shortcuts sheet; before, it was
+  menu only). Cmd-H is Hide and Alt-Cmd-H the histogram, so the Shift form was the free mnemonic.
+- Tests: `doc.rs` (rotate all), `naming.rs`, `tests/ui/crop-rotate-all.txt`.
 
 ## Goal
 

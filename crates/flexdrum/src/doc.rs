@@ -257,6 +257,21 @@ impl OpenDoc {
         true
     }
 
+    /// Turns the output of every crop by quarter turns (clockwise on screen), as one undo step
+    /// that leaves the display orientation alone. False when there are no crops.
+    pub fn rotate_all_crops(&mut self, turns: i64) -> bool {
+        if self.crops().is_empty() || turns.rem_euclid(4) == 0 {
+            return false;
+        }
+        self.record(Step::New);
+        if let Some(crops) = self.crops_mut() {
+            for c in crops {
+                c.orient = c.orient.rotated(turns);
+            }
+        }
+        true
+    }
+
     /// The crops of a preview; scans have none.
     pub fn crops(&self) -> &[Crop] {
         match &self.kind {
@@ -748,6 +763,29 @@ mod tests {
         assert!(!p.rotate_crop(5, 1, false));
         // The display orientation is not the crop's.
         assert_eq!(p.orientation(), Orient::IDENTITY);
+    }
+
+    #[test]
+    fn rotating_all_crops_is_one_undo_step_and_leaves_the_display_alone() {
+        let mut p = preview();
+        p.add_crop(crop(0.1));
+        p.add_crop(crop(0.5));
+        p.rotate_crop(1, 0, true);
+        p.rotate(1, false);
+        let before = p.crops().to_vec();
+        let steps = p.history_len().0;
+        assert!(p.rotate_all_crops(-1));
+        for (c, b) in p.crops().iter().zip(&before) {
+            assert_eq!(c.orient, b.orient.rotated(-1));
+            assert_eq!((c.x, c.y, c.w, c.h), (b.x, b.y, b.w, b.h));
+        }
+        assert_eq!(p.orientation(), Orient::IDENTITY.rotated(1));
+        assert_eq!(p.history_len().0, steps + 1);
+        assert!(p.undo());
+        assert_eq!(p.crops(), &before[..]);
+        assert!(p.redo());
+        assert!(!p.rotate_all_crops(4));
+        assert!(!preview().rotate_all_crops(1));
     }
 
     #[test]

@@ -329,14 +329,14 @@ pub fn plan_crop(
 
 /// Plans every crop, or the whole frame when there are none. `size_cm` is the preview size,
 /// `None` for the frame's own size. `name` gets the 1-based job number and the planned dpi
-/// (0 when planning failed).
+/// (0 when planning failed) and the crop's output orientation.
 pub fn plan_batch(
     frame: Frame,
     size_cm: Option<(f32, f32)>,
     crops: &[Crop],
     opts: &ScanOptions,
     cal: &Calibration,
-    name: impl Fn(usize, f32) -> String,
+    name: impl Fn(usize, f32, Orient) -> String,
 ) -> Vec<PlannedJob> {
     let size = size_cm.unwrap_or((frame.width_mode1, frame.height));
     let whole = [Crop::WHOLE];
@@ -347,7 +347,7 @@ pub fn plan_batch(
         .map(|(i, &c)| {
             let mut job = plan_crop(frame, size, c, opts, cal);
             let dpi = job.plan.as_ref().map_or(0.0, |p| p.dpi);
-            job.name = name(i + 1, dpi);
+            job.name = name(i + 1, dpi, c.orient);
             job
         })
         .collect()
@@ -615,7 +615,7 @@ mod tests {
             &[],
             &opts(false),
             &Calibration::DEFAULT,
-            |n, _| format!("scan{n}"),
+            |n, _, _| format!("scan{n}"),
         );
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].name, "scan1");
@@ -633,7 +633,7 @@ mod tests {
             &crops,
             &opts(false),
             &Calibration::DEFAULT,
-            |n, d| format!("{n}-{d:.0}"),
+            |n, d, _| format!("{n}-{d:.0}"),
         );
         let dpi = jobs[0].plan.as_ref().unwrap().dpi;
         assert_eq!(jobs[0].name, format!("1-{dpi:.0}"));
@@ -713,9 +713,14 @@ mod tests {
             resolution: Resolution::Dpi(1000.0),
             zoom: true,
         };
-        let jobs = plan_batch(frame(), None, &[crop], &o, &Calibration::DEFAULT, |_, d| {
-            format!("{d:.0}")
-        });
+        let jobs = plan_batch(
+            frame(),
+            None,
+            &[crop],
+            &o,
+            &Calibration::DEFAULT,
+            |_, d, _| format!("{d:.0}"),
+        );
         let one = plan_crop(frame(), size(), crop, &o, &Calibration::DEFAULT);
         let dpi = jobs[0].plan.as_ref().unwrap().dpi;
         assert_eq!(jobs[0].name, format!("{dpi:.0}"));

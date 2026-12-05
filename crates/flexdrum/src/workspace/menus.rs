@@ -61,6 +61,8 @@ actions!(
         AutoAdjust,
         RotateLeft,
         RotateRight,
+        RotateAllLeft,
+        RotateAllRight,
         FlipHorizontal,
         ZoomIn,
         ZoomOut,
@@ -126,6 +128,9 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("cmd-l", "AutoAdjust"),
     ("cmd-[", "RotateLeft"),
     ("cmd-]", "RotateRight"),
+    ("alt-cmd-[", "RotateAllLeft"),
+    ("alt-cmd-]", "RotateAllRight"),
+    ("shift-cmd-h", "FlipHorizontal"),
     ("cmd-=", "ZoomIn"),
     ("cmd-+", "ZoomIn"),
     ("cmd--", "ZoomOut"),
@@ -192,6 +197,9 @@ fn binding(keys: &'static str, name: &str) -> KeyBinding {
         AutoAdjust,
         RotateLeft,
         RotateRight,
+        RotateAllLeft,
+        RotateAllRight,
+        FlipHorizontal,
         ZoomIn,
         ZoomOut,
         ZoomFit,
@@ -405,6 +413,8 @@ impl Workspace {
                 MenuItem::separator(),
                 item("Rotate Left", RotateLeft).disabled(!doc),
                 item("Rotate Right", RotateRight).disabled(!doc),
+                item("Rotate All Crops Left", RotateAllLeft).disabled(!doc),
+                item("Rotate All Crops Right", RotateAllRight).disabled(!doc),
                 item("Flip Horizontal", FlipHorizontal).disabled(!doc),
             ],
             disabled: false,
@@ -540,6 +550,8 @@ impl Workspace {
         let d = on!(d, AutoAdjust, |this, window, cx| this.refit(cx));
         let d = on!(d, RotateLeft, |this, window, cx| this.orient(-1, false, cx));
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
+        let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));
+        let d = on!(d, RotateAllRight, |this, window, cx| this.orient_all(1, cx));
         let d = on!(d, FlipHorizontal, |this, window, cx| this
             .orient(0, true, cx));
         let d = on!(d, ZoomIn, |this, window, cx| this.zoom_by(
