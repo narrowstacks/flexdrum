@@ -772,7 +772,6 @@ impl Workspace {
                     // Turn and flip right on the crop: under it, or inside its bottom edge when
                     // there is no room below.
                     let below = cyp + ch + 40.0 < f32::from(self.viewer_bounds.get().size.height);
-                    let turn = c.relative_to(display).label();
                     b = b.child(
                         div()
                             .absolute()
@@ -832,16 +831,6 @@ impl Workspace {
                                             this.orient(0, true, cx)
                                         })),
                                     ))
-                                    .when(!turn.is_empty(), |d| {
-                                        d.child(
-                                            div()
-                                                .px_1p5()
-                                                .text_xs()
-                                                .text_color(p.muted)
-                                                .whitespace_nowrap()
-                                                .child(turn),
-                                        )
-                                    }),
                             )),
                     );
                     for (hx, hy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {

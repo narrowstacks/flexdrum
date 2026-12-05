@@ -817,41 +817,36 @@ impl Workspace {
                             .selected(self.portrait)
                             .on_click(cx.listener(|this, _, _, cx| this.set_portrait(true, cx))),
                     ));
-                panel = panel.child(aspects);
                 let i = self.selected.unwrap_or(0);
                 let crops = self.docs[i].crops().to_vec();
+                if !crops.is_empty() {
+                    aspects = aspects
+                        .child(div().w(px(1.)).h(px(14.)).mx_0p5().bg(p.border))
+                        .child(tid(
+                            "crops-rotate-left",
+                            tool_button(
+                                "crops-rotate-left",
+                                IconName::RotateCcwSquare,
+                                "Rotate all crops left (Alt Cmd/Ctrl [)",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
+                        ))
+                        .child(tid(
+                            "crops-rotate-right",
+                            tool_button(
+                                "crops-rotate-right",
+                                IconName::RotateCwSquare,
+                                "Rotate all crops right (Alt Cmd/Ctrl ])",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
+                        ));
+                }
+                panel = panel.child(aspects);
                 if crops.is_empty() {
                     panel = panel.child(div().text_xs().text_color(p.muted).pt_1p5().child("Drag on the preview to add crops. Without crops the whole frame is scanned."));
                 } else {
-                    panel = panel.child(
-                        div()
-                            .h_flex()
-                            .gap_1()
-                            .pt_1p5()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(div().flex_1().child("Turn every crop's scan"))
-                            .child(tid(
-                                "crops-rotate-left",
-                                tool_button(
-                                    "crops-rotate-left",
-                                    IconName::RotateCcwSquare,
-                                    "Rotate all crops left (Alt Cmd/Ctrl [)",
-                                )
-                                .xsmall()
-                                .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
-                            ))
-                            .child(tid(
-                                "crops-rotate-right",
-                                tool_button(
-                                    "crops-rotate-right",
-                                    IconName::RotateCwSquare,
-                                    "Rotate all crops right (Alt Cmd/Ctrl ])",
-                                )
-                                .xsmall()
-                                .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
-                            )),
-                    );
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {
                         let sel = self.crop_sel == Some(n);
@@ -936,9 +931,6 @@ impl Workspace {
                                     })),
                             ));
                     }
-                    panel = panel.child(div().text_xs().text_color(p.muted).pt_1().child(
-                        "Arrows move the selected crop (Shift: faster), Delete removes it. Click a crop in the filmstrip to zoom onto it.",
-                    ));
                 }
             }
         }
