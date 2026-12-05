@@ -285,6 +285,8 @@ pub struct Workspace {
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     dens: densitometer::Densi,
     sheet: Option<Sheet>,
+    /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
+    pane_focus: FocusHandle,
     template_input: Option<Entity<InputState>>,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
@@ -460,7 +462,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
             self.settings.clip_shadows,
             self.settings.clip_highlights,
             self.crop_sel,
@@ -468,6 +470,7 @@ impl Workspace {
             self.view_zoom,
             self.compare,
             self.sheet,
+            self.settings.settings_pane,
             self.settings.show_left,
             self.settings.show_right,
             self.settings.show_filmstrip,
@@ -625,9 +628,8 @@ impl Workspace {
         let weak = cx.weak_entity();
         subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
             let Some(ws) = weak.upgrade() else { return };
-            if ws.read(cx).is_recording_keys() {
+            if ws.update(cx, |w, cx| w.intercept_keystroke(&ev.keystroke, cx)) {
                 cx.stop_propagation();
-                ws.update(cx, |w, cx| w.record_keystroke(&ev.keystroke, cx));
             }
         }));
         let events_task = cx.spawn(async move |this, cx| {
@@ -706,6 +708,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             dens: Default::default(),
             sheet: None,
+            pane_focus: cx.focus_handle(),
             template_input: None,
             key_edit: Default::default(),
             sliders,

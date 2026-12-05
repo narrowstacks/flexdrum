@@ -4,7 +4,7 @@ expect keymap ToggleFilmstrip: alt-secondary-f
 expect panels: left=true right=true filmstrip=true
 keys secondary-,
 expect sheet: Some(Preferences)
-click-id key-section
+click-id pref-pane-shortcuts
 # Click Filmstrip's keys and press new ones.
 click-id key-togglefilmstrip-0
 expect shortcut recording: Some(("ToggleFilmstrip", Some("alt-secondary-f")))

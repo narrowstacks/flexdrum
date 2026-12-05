@@ -3,8 +3,7 @@
 Status: done (follow-ups listed) | Size: M | Group: Library and workflow
 Depends on: native-menu-bar and preferences (both done)
 
-Implemented (2026-12-05): a folding Keyboard Shortcuts section in Settings lists every action by
-menu, with search; click a key to re-record it, + to add another, Remove to drop one. Keys another
+Implemented (2026-12-05): the Shortcuts pane of Settings lists every action by menu, with search; click a key to re-record it, + to add another, Remove to drop one. Keys another
 action has, or keys the system keeps, ask first (Replace or Use Anyway, Cancel). Reset per action
 and Reset All; import and export as versioned JSON. Changes apply at once to the GPUI keymap, the
 native menus and the shortcuts sheet, no restart.
@@ -27,9 +26,12 @@ native menus and the shortcuts sheet, no restart.
   editor says "Not while typing in a field"; Quit and Hide bind app-wide.
 - Recording uses a keystroke interceptor (`cx.intercept_keystrokes`) that runs before action
   dispatch, so the pressed keys never trigger their current action. Esc stops recording.
-- `workspace/shortcut_editor.rs`: the Settings section and the read-only shortcuts sheet, now
-  built from the live bindings. The section starts folded: drawing all rows every frame is
-  costly in debug builds while a live scan animates.
+- `workspace/shortcut_editor.rs`: the Settings pane (toolbar fixed above a scrolling list) and the
+  read-only shortcuts sheet, built from the live bindings. The rows are drawn only while the
+  Shortcuts pane is shown, so the other panes stay cheap during a live scan. (Until the panes
+  landed this was a section at the end of Settings that started folded for the same reason.)
+- The recorder notes when it took a keystroke, so Esc while recording stops only the recording
+  even when focus is inside Settings (GPUI still calls the sheet's capture listener then).
 - Tests: unit tests in `shortcuts.rs` and `prefs.rs` (merge and diff, conflicts, reset to the
   shipped set, import of an unversioned file with an unknown action and unreadable keys, contexts,
   display, settings round trip); `tests/ui/keyboard-shortcuts.txt` rebinds Filmstrip, checks the
@@ -45,7 +47,8 @@ native menus and the shortcuts sheet, no restart.
 - Import replaces the user's changes; offer merge.
 - Multi-keystroke chords (`ctrl-k ctrl-s`) are not recorded; one keystroke per binding.
 - Non-US layouts: keys are recorded as GPUI reports them; test with a German layout.
-- A virtualized list (`uniform_list`) so the open section costs nothing off screen.
+- A virtualized list (`uniform_list`) if the open Shortcuts pane ever slows a live scan; rows
+  vary in height (conflict notes, the Replace prompt), so it needs fixed-height rows first.
 - Offscreen UI cannot open the import/export file dialogs; import and export are unit-tested only.
 
 ## Goal

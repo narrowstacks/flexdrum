@@ -6,6 +6,8 @@ idle 60
 expect color: rgb=AdobeRgb gray=Gamma22
 keys secondary-,
 expect sheet: Some(Preferences)
+click-id pref-pane-output
+expect settings pane: Output
 scroll-to pref-choose-profile
 expect-visible pref-space-srgb
 shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/prefs-color.png
@@ -19,9 +21,10 @@ click-id pref-gray-18
 expect gray=Gamma18
 click-id pref-gray-none
 expect gray=Unconverted
-# Choices persist: close and reopen the sheet.
+# Choices persist: close and reopen the sheet, which comes back on the Output pane.
 keys escape
 keys secondary-,
+expect settings pane: Output
 expect color: rgb=Unconverted gray=Unconverted
 click-id pref-space-adobe
 click-id pref-gray-22

@@ -94,6 +94,7 @@ pub const MOD: &str = if cfg!(target_os = "macos") {
 /// app-wide action handlers.
 pub fn bind_keys(cx: &mut App) {
     let overrides = super::AppSettings::load().shortcuts;
+    super::prefs::bind_pane_keys(cx);
     shortcuts::install(&shortcuts::effective(&overrides), cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &HideApp, cx| cx.hide());
@@ -353,7 +354,14 @@ impl Workspace {
         let d = on!(d, Scan, |this, window, cx| if this.can_scan() {
             this.start_scan(cx)
         });
-        let d = on!(d, Cancel, |this, window, cx| this.cancel(cx));
+        let d = on!(d, Cancel, |this, window, cx| {
+            let had_sheet = this.sheet.is_some();
+            this.cancel(cx);
+            // Focus may have been inside the sheet; give it back to the window.
+            if had_sheet && this.sheet.is_none() {
+                this.close_sheet(window, cx);
+            }
+        });
         let d = on!(d, ToggleAutoDetect, |this, window, cx| this
             .toggle_auto_detect(cx));
         let d = on!(d, NewHolder, |this, window, cx| this.new_holder(window, cx));

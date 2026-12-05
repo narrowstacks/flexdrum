@@ -1,5 +1,5 @@
-//! The Keyboard Shortcuts section of Settings: every action with its keys, recording new keys,
-//! conflicts, reset, import and export; and the read-only Keyboard Shortcuts sheet.
+//! The Shortcuts pane of Settings: every action with its keys, recording new keys, conflicts,
+//! reset, import and export; and the read-only Keyboard Shortcuts sheet.
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -11,19 +11,19 @@ use super::Workspace;
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, section_header, tool_button};
+use crate::theme::{icon, palette, tool_button};
 
 /// Where the editor is: recording keys for an action, or asking about the keys just pressed.
 #[derive(Default)]
 pub(super) struct KeyEditor {
-    /// The section is expanded (it starts folded so Settings stays quick to draw).
-    open: bool,
     /// Recording keys for an action, in place of one of its bindings when given.
     recording: Option<(String, Option<String>)>,
     pending: Option<Pending>,
     search: Option<Entity<InputState>>,
     /// The outcome of the last import or export.
     notice: Option<String>,
+    /// The last keystroke went to the recorder rather than to the app.
+    took_last_key: bool,
 }
 
 /// Keys that were pressed but need a decision: they belong to other actions or the system.
@@ -68,9 +68,19 @@ impl Workspace {
         }
     }
 
-    /// True while the editor waits for keys; the keystroke interceptor then hands every key here.
-    pub(super) fn is_recording_keys(&self) -> bool {
-        self.key_edit.recording.is_some()
+    /// Every keystroke passes here before the app sees it. While the editor records, the key is
+    /// recorded and true is returned: the app must not act on it.
+    pub(super) fn intercept_keystroke(&mut self, k: &Keystroke, cx: &mut Context<Self>) -> bool {
+        self.key_edit.took_last_key = self.key_edit.recording.is_some();
+        if self.key_edit.took_last_key {
+            self.record_keystroke(k, cx);
+        }
+        self.key_edit.took_last_key
+    }
+
+    /// Whether the keystroke being handled went to the recorder.
+    pub(super) fn recorder_took_last_key(&self) -> bool {
+        self.key_edit.took_last_key
     }
 
     fn start_recording(&mut self, action: &str, replacing: Option<String>, cx: &mut Context<Self>) {
@@ -79,14 +89,14 @@ impl Workspace {
         cx.notify();
     }
 
-    fn stop_recording(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stop_recording(&mut self, cx: &mut Context<Self>) {
         self.key_edit.recording = None;
         self.key_edit.pending = None;
         cx.notify();
     }
 
     /// A key pressed while recording. Esc stops recording; a modifier alone is ignored.
-    pub(super) fn record_keystroke(&mut self, k: &Keystroke, cx: &mut Context<Self>) {
+    fn record_keystroke(&mut self, k: &Keystroke, cx: &mut Context<Self>) {
         if k.key == "escape" && k.modifiers.number_of_modifiers() == 0 {
             self.stop_recording(cx);
             return;
@@ -224,57 +234,14 @@ impl Workspace {
         .detach();
     }
 
-    /// The folding Keyboard Shortcuts section at the end of Settings.
-    pub(super) fn shortcut_section(&mut self, cx: &mut Context<Self>) -> Div {
+    /// Search, import, export and Reset All, above the list; they stay put while it scrolls.
+    pub(super) fn shortcut_toolbar(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let open = self.key_edit.open;
         let changed = shortcuts::changed_actions(&self.settings.shortcuts);
-        div()
-            .v_flex()
-            .pt_1()
-            .child(
-                section_header(
-                    "key-section",
-                    "Keyboard shortcuts",
-                    Some(IconName::Keyboard),
-                    Some(!open),
-                    cx,
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.key_edit.open = !this.key_edit.open;
-                    this.key_edit.recording = None;
-                    this.key_edit.pending = None;
-                    cx.notify();
-                })),
-            )
-            .map(|d| {
-                if open {
-                    d.child(self.shortcut_editor(cx))
-                } else {
-                    d.child(div().text_xs().text_color(p.muted).child(match changed {
-                        0 => "All shortcuts as shipped. Open to change them.".to_string(),
-                        n => format!("{n} action(s) changed. Open to see or reset them."),
-                    }))
-                }
-            })
-    }
-
-    /// The editor listing every action with its keys.
-    fn shortcut_editor(&mut self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
-        let binds = self.key_binds();
-        let query = self
-            .key_edit
-            .search
-            .as_ref()
-            .map(|s| s.read(cx).value().trim().to_lowercase())
-            .unwrap_or_default();
-        let changed_any = !self.settings.shortcuts.is_empty();
 
         let bar = div()
             .h_flex()
             .gap_2()
-            .pb_1()
             .when_some(self.key_edit.search.clone(), |d, s| {
                 d.child(
                     div().flex_1().child(tid(
@@ -306,11 +273,51 @@ impl Workspace {
                     .small()
                     .icon(icon(IconName::RotateCcw))
                     .label("Reset All")
-                    .disabled(!changed_any)
+                    .disabled(changed == 0)
                     .on_click(cx.listener(|this, _, _, cx| this.reset_all_shortcuts(cx))),
             ));
 
+        div()
+            .v_flex()
+            .gap_1()
+            .pb_2()
+            .border_b_1()
+            .border_color(p.border)
+            .child(bar)
+            .child(
+                div().text_xs().text_color(p.muted).child(match changed {
+                    0 => {
+                        "Click keys to change them, + to add another. Changes apply at once, menus \
+                      included."
+                            .to_string()
+                    }
+                    1 => "Click keys to change them, + to add another. 1 action differs from the \
+                      shipped set."
+                        .to_string(),
+                    n => format!(
+                        "Click keys to change them, + to add another. {n} actions differ from the \
+                     shipped set."
+                    ),
+                }),
+            )
+            .when_some(self.key_edit.notice.clone(), |d, n| {
+                d.child(div().text_xs().child(n))
+            })
+    }
+
+    /// Every action with its keys, grouped like the menus and narrowed by the search.
+    pub(super) fn shortcut_list(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let binds = self.key_binds();
+        let query = self
+            .key_edit
+            .search
+            .as_ref()
+            .map(|s| s.read(cx).value().trim().to_lowercase())
+            .unwrap_or_default();
+
         let mut list = div().v_flex();
+        let mut list_is_empty = true;
         for group in shortcuts::GROUPS {
             let rows: Vec<_> = shortcuts::ACTIONS
                 .iter()
@@ -327,29 +334,31 @@ impl Workspace {
             if rows.is_empty() {
                 continue;
             }
+            list_is_empty = false;
             list = list.child(
                 div()
-                    .pt_2()
+                    .pt_3()
                     .pb_0p5()
                     .text_xs()
+                    .font_semibold()
                     .text_color(p.muted)
-                    .child(group.to_string()),
+                    .child(group.to_uppercase()),
             );
             for (_, action, label) in rows {
                 list = list.child(self.shortcut_row(action, label, &binds, cx));
             }
         }
 
-        div()
-            .v_flex()
-            .child(bar)
-            .child(div().text_xs().text_color(p.muted).child(
-                "Click keys to change them, + to add another. Changes apply at once, menus included.",
-            ))
-            .when_some(self.key_edit.notice.clone(), |d, n| {
-                d.child(div().pt_1().text_xs().child(n))
-            })
-            .child(list)
+        if list_is_empty {
+            list = list.child(
+                div()
+                    .pt_3()
+                    .text_sm()
+                    .text_color(p.muted)
+                    .child("No action matches the search."),
+            );
+        }
+        list
     }
 
     fn shortcut_row(
@@ -621,7 +630,7 @@ impl Workspace {
                 .pt_3()
                 .text_xs()
                 .text_color(p.muted)
-                .child("Change shortcuts in Settings."),
+                .child("Change shortcuts in Settings, under Shortcuts."),
         )
     }
 
