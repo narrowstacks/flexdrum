@@ -787,11 +787,12 @@ impl Workspace {
         d.rendering = true;
         let view = d.view().clone();
         let dark = d.doc().dark_std_dev();
+        let scale = view_scale(&view, d.doc());
         let doc_id = d.id;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark) })
+                .spawn(async move { render::render_view(&view, &setting, dark, scale) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -819,10 +820,11 @@ impl Workspace {
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view().clone(), d.original().clone(), d.id);
         let dark = d.doc().dark_std_dev();
+        let scale = view_scale(&view, d.doc());
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark) })
+                .spawn(async move { render::render_view(&view, &setting, dark, scale) })
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
@@ -1635,6 +1637,11 @@ fn reserve_path(dir: &std::path::Path, stem: &str, ext: &str) -> std::io::Result
 
 /// Fits a setting with auto levels (positives get the classic engine), keeping it as is if the
 /// fit fails.
+/// The working copy's size over the full scan, for the classic sharpening radius.
+fn view_scale(view: &Image, doc: &ScanDocument) -> f32 {
+    view.width as f32 / doc.image.width.max(1) as f32
+}
+
 fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image) -> ImageSetting {
     develop::fit(s.clone(), engine, image, true).unwrap_or(s)
 }

@@ -107,9 +107,16 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 }
 
 /// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
-/// document's (`ScanDocument::dark_std_dev`), so the screen matches the export.
-pub fn render_view(view: &Image, setting: &ImageSetting, dark_std_dev: f32) -> Rendered {
-    let d = develop::develop(view, setting, dark_std_dev, true);
+/// document's (`ScanDocument::dark_std_dev`), so the screen matches the export. `scale` is the
+/// working copy's size over the full scan; it scales the sharpening radius as FlexColor's
+/// on-screen preview does.
+pub fn render_view(
+    view: &Image,
+    setting: &ImageSetting,
+    dark_std_dev: f32,
+    scale: f32,
+) -> Rendered {
+    let d = develop::develop_scaled(view, setting, dark_std_dev, true, scale);
     let out = d.image;
     Rendered {
         image: to_render_image(&out),
@@ -157,7 +164,7 @@ mod tests {
         for (i, v) in view.data.iter_mut().enumerate() {
             *v = ((i / 3 % 64) * 260) as u16;
         }
-        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0);
+        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0, 1.0);
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
         let (lo, hi) = gray.histogram.clipped();
@@ -175,7 +182,7 @@ mod tests {
         };
         let (shadows, highlights) = masks(&gray.clipping);
         assert!(shadows > 0 && highlights > 0);
-        let color = render_view(&view, &default_setting(Film::Positive), 2.0);
+        let color = render_view(&view, &default_setting(Film::Positive), 2.0, 1.0);
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
     }

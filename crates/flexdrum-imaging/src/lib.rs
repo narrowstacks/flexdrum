@@ -9,6 +9,7 @@ pub mod image;
 pub mod negative;
 pub mod pipeline;
 pub mod settings;
+pub mod sharpen;
 pub mod tiff;
 pub mod workflow;
 

@@ -222,8 +222,22 @@ pub struct Developed {
 
 /// Develops linear 14-bit RGB (any size) with a setting. `dark_std_dev` is the scan's dark noise
 /// level (`ScanDocument::dark_std_dev`). `orient` mirrors and rotates as the setting asks.
+/// Sharpening uses the full-resolution radius, as FlexColor does for exports and for the
+/// corrected preview it stores in a 3F.
 pub fn develop(linear: &Image, s: &ImageSetting, dark_std_dev: f32, orient: bool) -> Developed {
-    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s));
+    develop_scaled(linear, s, dark_std_dev, orient, 1.0)
+}
+
+/// [`develop`] for a downscaled view of a scan: `scale` is the view's size over the full scan,
+/// and shrinks the classic sharpening radius the way FlexColor's on-screen preview does.
+pub fn develop_scaled(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    orient: bool,
+    scale: f32,
+) -> Developed {
+    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
     let image = engine.render(linear);
     Developed {
         image: if orient {
