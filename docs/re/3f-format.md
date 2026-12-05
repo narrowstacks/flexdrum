@@ -3,7 +3,7 @@
 Source: Ghidra decompile of `FlexColor.i386` (addresses below are i386 VAs in that binary), plus
 disassembly of the bundled Photoshop reader `Imacon3F.plugin/Contents/MacOS/3FPlugin` (x86_64 slice).
 Validated on 2026-12-05 against a real FlexColor 4.8.13 Mac scan from a Flextight 848 (a
-7153x8873 colour negative; the file itself is not in the repo, see section 14). Every claim is tagged **confirmed** (read directly from code) or **inferred** (deduced,
+7153x8873 color negative; the file itself is not in the repo, see section 14). Every claim is tagged **confirmed** (read directly from code) or **inferred** (deduced,
 needs a sample file to verify).
 
 Scope: scanner (Flextight) files. Camera paths (`.3fr`, X12, Ixpress, Leica DMR, DNG) share the
@@ -33,8 +33,8 @@ containing `.FFF`, see section 9). Cameras use `.3fr` (**confirmed**, strings).
 | `CImageFileDirectory` | Generic read/modify/write TIFF IFD engine with in-place space allocation. Parses IFD chain, SubIFDs (0x14A), EXIF (0x8769) and MakerNote (0x927C) sub-directories. |
 | `CTag` | One IFD entry (tag, type, count, value/offset). |
 | `CStream` / `CStreamBuffer` | Endian-aware byte stream used for all payloads. |
-| `CStreamable` | Base for binary serialisation (version byte + fields) and key/value (plist) serialisation. |
-| `CKeyCoderMac` | Wraps a CFDictionary, serialises it as an Apple XML plist. |
+| `CStreamable` | Base for binary serialization (version byte + fields) and key/value (plist) serialization. |
+| `CKeyCoderMac` | Wraps a CFDictionary, serializes it as an Apple XML plist. |
 | `CImageSetting`, `CImageCorrection`, `CImageDescription`, `CPointCurve`, `CCurvePoint`, `CDateTime`, `CFileSpec` | The embedded settings object graph. |
 | `CSourceInfo` | Capture metadata (device type, scanner model, scan ppi, frame, dark noise). |
 | `CScannerTIFF` | "Virtual scanner" that replays IFD0 of a 3F through the scan pipeline when processing. |
@@ -44,7 +44,7 @@ containing `.FFF`, see section 9). Cameras use `.3fr` (**confirmed**, strings).
 
 * Header written by `CImageFileDirectory::WriteTIFFHeader` 0x2fd7dc: two bytes `MM` if the stream is
   big-endian else `II`, then u16 42, then u32 offset of IFD0 (**confirmed**).
-* `CStream::CStream` 0x2b4014 initialises the stream as big-endian (`this[4]=1`) and nothing in the
+* `CStream::CStream` 0x2b4014 initializes the stream as big-endian (`this[4]=1`) and nothing in the
   3F write path calls `SetBigEndian(false)` or `SetToNativeEndian` (**confirmed** by grep), so files
   FlexColor creates are Motorola `MM` (**inferred**, high confidence).
 * On read, `CImageFileDirectory::ParseFile` 0x2fefda accepts `MM` or `II`, sets the stream endianness
@@ -303,7 +303,7 @@ AdaptiveLight, Zoom (percent, default 100), CropLeft, CropTop, CropRight, CropBo
 Rotation (0..3; a value of 1 read from old files is mapped to 0 by `DecodeFrom` 0x2f77cc),
 CaptureType, Exposure, Aperture, ResizeLevel, ISO, AutoFocus, FeederPosition.
 Crop units: `GetFileSize` 0x2f6f54 computes pixels as `crop_extent * resolution * zoom / 254`
-with zoom in percent, so crop coordinates are in millimetres (**inferred**: `mm * ppi/25.4 *
+with zoom in percent, so crop coordinates are in millimeters (**inferred**: `mm * ppi/25.4 *
 zoom/100` matches the formula). Zero crop on all four sides means "whole frame".
 
 `ImageCorrection` keys are emitted by `EncodePartTo` 0x2eb514 in 13 groups (0 sliders, 1 curves,
@@ -360,7 +360,7 @@ ISO v9; autofocus v10; feeder v11).
    `i16 DustLevel`, `String GrayProfile.name`, `i16 vRef`, `i32 parID`.
 
 The exact index order of the 36 ColorCorr shorts in the binary loop is **inferred** to match the
-XML array order; ApplyCurves, ApplyHistogram, ApplySliders, colour temperature and similar newer
+XML array order; ApplyCurves, ApplyHistogram, ApplySliders, color temperature and similar newer
 fields exist only in the XML form.
 
 ### 7.4 Legacy tag 0xB4C0 (**confirmed** read path only)
@@ -406,7 +406,7 @@ when absent).
 3FPlugin (`IsValidImaconFile` x86_64 0x8fa0, **confirmed**): uppercases the document path and
 accepts it only if it contains `.FFF`. It does not look at any private tag.
 
-## 10. Photoshop 3FPlugin behaviour (x86_64 slice, **confirmed** unless noted)
+## 10. Photoshop 3FPlugin behavior (x86_64 slice, **confirmed** unless noted)
 
 * Built on stock libtiff (`/Udvikling/ImaconPlugin/Imacon3f/Mac/libtiff`), no custom field info
   registered: no immediate or data reference to 0xB4xx/0xC51x anywhere in the slice.

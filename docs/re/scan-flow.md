@@ -57,7 +57,7 @@ the mechanism is in firmware; the host-side arithmetic is **confirmed**.)
 The line pump loop (`CImageData::Scan`, **confirmed**): `LineReady` (vt 0x78), `BufferFreeSpace` (vt 0x74,
 drain the scanner first when > 20 %), `NextLine` (vt 0x44) into a 16-bit RGB buffer, `AddGamma` (vt 0x94),
 `CLineBuffer::PutLine`, then per buffered line: `CImageBuffer::WriteLine` (stored copy) and
-`CLineCorrection::Correct` (host colour pipeline). `NextLine` itself calls `StopScan` after the last line.
+`CLineCorrection::Correct` (host color pipeline). `NextLine` itself calls `StopScan` after the last line.
 
 ### 1.2 Scanner-layer sequence (`CScannerSCSI::StartScan` 0x3b2922)
 
@@ -278,7 +278,7 @@ Also stores channel means of the gain (`this+0x434[3]`) and mean dark (`this+0x4
 Note the 848 target exceeds 14-bit full scale: open-gate white maps to about 106 % and clips. (**confirmed**
 values; intent **inferred**)
 
-### 4.3 RGB realignment and normalisation
+### 4.3 RGB realignment and normalization
 `NextLine` 0x3aa25c (**confirmed**). With `k` = number of image lines read so far (`this+0x1c`),
 `n = 2g + 1`, ring slots `slot[i] = this+0x248[i]` holding dark-subtracted lines:
 ```
@@ -312,7 +312,7 @@ window `out[x][c] = (out[x-1][c] + out[x+1][c]) >> 1`. This is the scanner's onl
   `CalcCoef_Aramini_2_3`) to the exact size. (**confirmed** structure; spline coefficients not traced)
 - Raw mode (`this[0x6e]`, StartScan `param_7`) bypasses the resize and returns input-resolution lines. (**confirmed**)
 
-### 4.6 After `NextLine` (still before the colour pipeline)
+### 4.6 After `NextLine` (still before the color pipeline)
 - `AddGamma` 0x394eec: `out = LUT[min(v, 16383)]` with `LUT[i] = min(16383, sqrt(i / 16383) * 16383)`
   (built in the constructor with `pow(x, 0.5)`), unless a `NoScannerGamma` file exists. `RemoveGamma` is the
   square. So everything downstream of the scanner layer, including the stored `CImageBuffer` copy, is
@@ -361,7 +361,7 @@ the requested dpi times the take and the crop is shifted by `MoveCropForTrueReso
   (rows: model 0xF -> row 2 {1940, 2300, 2700, 3100}; 0xC/0xD -> row 1 {1500, 1900, 2300, 2900}), so all four
   takes {1, 2, 3, 4} start enabled and are narrowed at run time by `CheckTakeResolutionBoundry`. (**confirmed**)
 - `MinimumTakeResolution` 0x3950da: from the learned accepted/rejected dpi per take, else
-  `round(rejected/10)*10 + 100`, never below `MinimumResolution` (950 when authorised, else
+  `round(rejected/10)*10 + 100`, never below `MinimumResolution` (950 when authorized, else
   `7992 * 2.54 / maxFrameWidth`). (**confirmed**)
 - `TakeResolution(i)` 0x399a7c = `TakeOneDpi / take[i]`.
 - Resize limit (`ResizeLimit` 0x392d2c -> `ChooseResizeLimit` 0x2f7436, table `_kResizeLimit` 0x909560):
@@ -409,7 +409,7 @@ Adjustments applied after the formulas (normal scans, `param_4 == 0`), all **con
 - descreen level `d`: with `s = (0.0009 * dpi / 2.54)^2`, `ccdPos += (s + 1)/sqrt(s^2 + 1) * d * 500`,
   `opticPos += s/sqrt(s^2 + 1) * d * 500`;
 - auto-focus offset `this+0x448` added to both;
-- -1000 on both for apertures 0/9/10 when not authorised for feature 2 (or `Focus` debug key, category 0,
+- -1000 on both for apertures 0/9/10 when not authorized for feature 2 (or `Focus` debug key, category 0,
   dpi > 5500).
 
 ### 5.5 Raw line counts

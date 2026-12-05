@@ -1,9 +1,10 @@
 #!/bin/sh
 # Builds universal (arm64 + x86_64) macOS binaries into dist/ and checks both slices are present.
-# Usage: tools/build-universal.sh [package ...]   (default: flexctl)
+# Usage: tools/build-universal.sh [package ...]   (default: flexctl flexdrum)
+# When flexdrum is built it is also wrapped in dist/Flexdrum.app.
 set -eu
 cd "$(dirname "$0")/.."
-packages=${*:-flexctl}
+packages=${*:-flexctl flexdrum}
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
 targets="aarch64-apple-darwin x86_64-apple-darwin"
 for t in $targets; do
@@ -22,3 +23,31 @@ for p in $packages; do
         *) echo "dist/$p is not universal: $archs" >&2; exit 1 ;;
     esac
 done
+
+case " $packages " in
+    *" flexdrum "*)
+        app="dist/Flexdrum.app"
+        rm -rf "$app"
+        mkdir -p "$app/Contents/MacOS"
+        cp dist/flexdrum "$app/Contents/MacOS/flexdrum"
+        version=$(cargo pkgid -p flexdrum | sed 's/.*[#@]//')
+        cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Flexdrum</string>
+    <key>CFBundleIdentifier</key><string>org.flexdrum.app</string>
+    <key>CFBundleExecutable</key><string>flexdrum</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>$version</string>
+    <key>CFBundleVersion</key><string>$version</string>
+    <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+        codesign --force --sign - "$app" >/dev/null 2>&1 || true
+        echo "$app"
+        ;;
+esac

@@ -47,12 +47,17 @@ fn u32le(b: &[u8], off: usize) -> u32 {
     u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
 }
 fn text(b: &[u8], off: usize, n: usize) -> String {
-    String::from_utf8_lossy(&b[off..off + n]).trim_end_matches(['\0', ' ']).to_string()
+    String::from_utf8_lossy(&b[off..off + n])
+        .trim_end_matches(['\0', ' '])
+        .to_string()
 }
 
 fn need(b: &[u8], n: usize, what: &str) -> crate::Result<()> {
     if b.len() < n {
-        return Err(crate::Error::Protocol(format!("{what} page too short ({} < {n})", b.len())));
+        return Err(crate::Error::Protocol(format!(
+            "{what} page too short ({} < {n})",
+            b.len()
+        )));
     }
     Ok(())
 }
@@ -180,12 +185,16 @@ pub fn parse_focus(b: &[u8]) -> crate::Result<Vec<FocusPoint>> {
     Ok((0..n)
         .map(|i| {
             let o = 0x0C + 12 * i;
-            FocusPoint { ccd_pos: u32le(b, o), optic_pos: u32le(b, o + 4), dpi_x100: u32le(b, o + 8) }
+            FocusPoint {
+                ccd_pos: u32le(b, o),
+                optic_pos: u32le(b, o + 4),
+                dpi_x100: u32le(b, o + 8),
+            }
         })
         .collect())
 }
 
-/// CCD page: optical centre and the per-channel bad-pixel ("imprint") spans.
+/// CCD page: optical center and the per-channel bad-pixel ("imprint") spans.
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct CcdPage {
     pub x_center: u16,
@@ -197,7 +206,11 @@ pub struct CcdPage {
 pub fn parse_ccd(b: &[u8]) -> crate::Result<CcdPage> {
     need(b, 0x15, "CCD")?;
     let counts = [i16le(b, 0x0F), i16le(b, 0x11), i16le(b, 0x13)];
-    let mut page = CcdPage { x_center: u16le(b, 0x0B), y_center: u16le(b, 0x0D), ..Default::default() };
+    let mut page = CcdPage {
+        x_center: u16le(b, 0x0B),
+        y_center: u16le(b, 0x0D),
+        ..Default::default()
+    };
     let mut o = 0x15;
     for c in 0..3 {
         need(b, o + 4, "CCD")?;
@@ -212,5 +225,7 @@ pub fn parse_ccd(b: &[u8]) -> crate::Result<CcdPage> {
 }
 
 pub fn drum_home(b: &[u8]) -> Option<u32> {
-    (b.len() >= 0x0F).then(|| u32le(b, 0x0B)).filter(|&v| v != u32::MAX)
+    (b.len() >= 0x0F)
+        .then(|| u32le(b, 0x0B))
+        .filter(|&v| v != u32::MAX)
 }

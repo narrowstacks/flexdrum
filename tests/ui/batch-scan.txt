@@ -1,0 +1,12 @@
+# Preview on the simulator, draw two crops, batch scan them; both must be saved for real.
+sim
+idle 60
+expect preview 60x60
+drag 400 120 650 370
+drag 700 418 980 708
+state
+keys secondary-r
+idle 300
+state
+expect scan
+expect save=Saved

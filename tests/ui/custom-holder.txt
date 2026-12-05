@@ -1,0 +1,27 @@
+# env: FLEXDRUM_SIM_HOLDER=1234
+# the simulated scanner holds a holder nobody knows yet.
+sim
+idle 60
+expect Unknown holder code 1234
+# Make a profile for it from the selected frame, give it the code, file it under Slides, split it.
+scroll 115 400 3000
+click 72 709
+idle 30
+expect editor: true
+click 422 106
+type 1234
+keys enter
+click 468 224
+click 406 396
+wait 200
+state
+expect group=Slides code=Some("1234")
+expect apertures=[1a@
+click 270 727
+wait 100
+expect editor: false
+# Preview again: the code now names our holder.
+keys secondary-p
+idle 60
+expect detected: Some("Holder: Custom holder 1")
+state

@@ -4,32 +4,52 @@
 /// Per-sample dark level: integer mean of lines 6 .. n-4 (`DarkCalibration` 0x3a23cc).
 pub fn dark_average(lines: &[Vec<u16>]) -> Vec<i32> {
     let n = lines.len();
-    let used: Vec<&Vec<u16>> = if n > 10 { lines[6..n - 4].iter().collect() } else { lines.iter().collect() };
+    let used: Vec<&Vec<u16>> = if n > 10 {
+        lines[6..n - 4].iter().collect()
+    } else {
+        lines.iter().collect()
+    };
     average(&used).into_iter().map(|v| v as i32).collect()
 }
 
 /// Per-sample white level: float mean of lines 6 .. n (`WhiteCalibration` 0x3a7704).
 pub fn white_average(lines: &[Vec<u16>]) -> Vec<f32> {
-    let used: Vec<&Vec<u16>> = if lines.len() > 6 { lines[6..].iter().collect() } else { lines.iter().collect() };
+    let used: Vec<&Vec<u16>> = if lines.len() > 6 {
+        lines[6..].iter().collect()
+    } else {
+        lines.iter().collect()
+    };
     average(&used)
 }
 
 fn average(lines: &[&Vec<u16>]) -> Vec<f32> {
-    let Some(first) = lines.first() else { return Vec::new() };
+    let Some(first) = lines.first() else {
+        return Vec::new();
+    };
     let mut acc = vec![0f64; first.len()];
     for l in lines {
         for (a, &v) in acc.iter_mut().zip(l.iter()) {
             *a += f64::from(v);
         }
     }
-    acc.into_iter().map(|a| (a / lines.len() as f64) as f32).collect()
+    acc.into_iter()
+        .map(|a| (a / lines.len() as f64) as f32)
+        .collect()
 }
 
 /// Dark sanity flags as FlexColor computes them: 1 if min < 3, 2 if max > 800 (past `special` samples).
 pub fn dark_status(dark: &[i32], special_samples: usize) -> u8 {
     let tail = &dark[special_samples.min(dark.len())..];
-    let (min, max) = tail.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
-    if max > 800 { 2 } else if min < 3 { 1 } else { 0 }
+    let (min, max) = tail
+        .iter()
+        .fold((i32::MAX, i32::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    if max > 800 {
+        2
+    } else if min < 3 {
+        1
+    } else {
+        0
+    }
 }
 
 /// Gain table and pedestal (`FinishDarkAndWhiteCalibration` 0x39b79c).
@@ -50,15 +70,27 @@ impl Gains {
             .zip(dark.iter())
             .map(|(&w, &d)| {
                 let w = w - d as f32;
-                if w >= 1.0 { (target * 10000.0 / w) as i32 } else { 10000 }
+                if w >= 1.0 {
+                    (target * 10000.0 / w) as i32
+                } else {
+                    10000
+                }
             })
             .collect();
-        Gains { dark, gain, pedestal }
+        Gains {
+            dark,
+            gain,
+            pedestal,
+        }
     }
 
     /// Identity correction, for diagnostics.
     pub fn unity(samples: usize) -> Gains {
-        Gains { dark: vec![0; samples], gain: vec![10000; samples], pedestal: 0 }
+        Gains {
+            dark: vec![0; samples],
+            gain: vec![10000; samples],
+            pedestal: 0,
+        }
     }
 }
 

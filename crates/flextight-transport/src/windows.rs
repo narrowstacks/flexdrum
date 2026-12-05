@@ -6,9 +6,13 @@
 use crate::{DeviceInfo, Result, ScsiDevice, TransportError};
 
 pub fn enumerate() -> Result<Vec<DeviceInfo>> {
-    Err(TransportError::Unsupported("Windows scsiscan backend not implemented yet"))
+    Err(TransportError::Unsupported(
+        "Windows scsiscan backend not implemented yet",
+    ))
 }
 
 pub fn open(_info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
-    Err(TransportError::Unsupported("Windows scsiscan backend not implemented yet"))
+    Err(TransportError::Unsupported(
+        "Windows scsiscan backend not implemented yet",
+    ))
 }

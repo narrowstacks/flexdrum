@@ -44,7 +44,7 @@ pub struct OpticalConstants(pub [f32; 4]);
 pub struct Calibration {
     /// (ccd, optic) for slots 3, 16, 7, 18.
     pub points: [(u32, u32); 4],
-    /// Optical centre pixel at take 1 (CCD page X center, slot 15).
+    /// Optical center pixel at take 1 (CCD page X center, slot 15).
     pub x_center: u32,
     /// Drum position of the first scan line for film (slot 1 value).
     pub drum_start: u32,
@@ -53,7 +53,12 @@ pub struct Calibration {
 impl Calibration {
     /// FlexColor's fallback table (`gDefaultMotorPos` rows for the 848). Real units differ.
     pub const DEFAULT: Calibration = Calibration {
-        points: [(289000, 980000), (458000, 816000), (309000, 514000), (51000, 203000)],
+        points: [
+            (289000, 980000),
+            (458000, 816000),
+            (309000, 514000),
+            (51000, 203000),
+        ],
         x_center: 4000,
         drum_start: 15500,
     };
@@ -75,15 +80,19 @@ impl Calibration {
 
     /// Reproduces `ValidatePositions` (0x391290): every point within 10 % of the default.
     pub fn plausible(&self) -> bool {
-        self.points.iter().zip(Calibration::DEFAULT.points.iter()).all(|(&(c, o), &(dc, dop))| {
-            let ok = |v: u32, d: u32| (i64::from(v) - i64::from(d)).abs() * 10 <= i64::from(d);
-            ok(c, dc) && ok(o, dop)
-        })
+        self.points
+            .iter()
+            .zip(Calibration::DEFAULT.points.iter())
+            .all(|(&(c, o), &(dc, dop))| {
+                let ok = |v: u32, d: u32| (i64::from(v) - i64::from(d)).abs() * 10 <= i64::from(d);
+                ok(c, dc) && ok(o, dop)
+            })
     }
 
     /// Port of `CalcOpticalConstants`, kept in f32 to match the original's rounding.
     pub fn constants(&self) -> OpticalConstants {
-        let [(c0, o0), (c1, o1), (c2, o2), (c3, o3)] = self.points.map(|(c, o)| (c as f32, o as f32));
+        let [(c0, o0), (c1, o1), (c2, o2), (c3, o3)] =
+            self.points.map(|(c, o)| (c as f32, o as f32));
         // Names follow the decompile: p1 = slot 16 (index 1), p0 = slot 3, p2 = slot 7, p3 = slot 18.
         let (f5, f16) = (o1, c1);
         let (f6a, f9a) = (o0, c0);
@@ -103,21 +112,36 @@ impl Calibration {
         f15 = ((f3 - f8 * f8) - f14 * f13) / f15;
         f14 -= f2 * f15;
         let f12b = f12 - f2 * f11;
-        let f3b = (((f4 - f6 * f9) / f7 - f10 * f11) - f12b) / (((f3 - f6 * f6) / f7 - f10 * f15) - f14);
+        let f3b =
+            (((f4 - f6 * f9) / f7 - f10 * f11) - f12b) / (((f3 - f6 * f6) / f7 - f10 * f15) - f14);
         let f6b = f14 * f3b - f12b;
         let k = 1.0
-            / ((((f5 * (f15 - f11 / f3b) - f5 * f5) + f16 * (f14 - f12b / f3b) + f4 / f3b + f6b * f6b
+            / ((((f5 * (f15 - f11 / f3b) - f5 * f5)
+                + f16 * (f14 - f12b / f3b)
+                + f4 / f3b
+                + f6b * f6b
                 + f15 * f3b * f14)
                 - f14 * f11)
                 - f15 * f12b
                 + (f11 * f12b) / f3b)
                 .sqrt();
-        OpticalConstants([2.0 - k * ((f6b + f6b + f15) - f11 / f3b), 1.0 - f6b * k, k / f3b, k])
+        OpticalConstants([
+            2.0 - k * ((f6b + f6b + f15) - f11 / f3b),
+            1.0 - f6b * k,
+            k / f3b,
+            k,
+        ])
     }
 }
 
 fn to_steps(v: f32) -> u32 {
-    if v.is_nan() || v <= 0.0 { 0 } else if v >= u32::MAX as f32 { u32::MAX } else { v as u32 }
+    if v.is_nan() || v <= 0.0 {
+        0
+    } else if v >= u32::MAX as f32 {
+        u32::MAX
+    } else {
+        v as u32
+    }
 }
 
 impl OpticalConstants {
@@ -160,11 +184,18 @@ mod tests {
         // The fitted model must send the carriages back near the calibration points they came from.
         let cal = Calibration::DEFAULT;
         let k = cal.constants();
-        for (&(ccd, optic), &dpi) in cal.points.iter().zip([5760.0f32, 2800.0, 1440.0, 960.0].iter()) {
+        for (&(ccd, optic), &dpi) in cal
+            .points
+            .iter()
+            .zip([5760.0f32, 2800.0, 1440.0, 960.0].iter())
+        {
             let (pc, po) = (k.ccd_pos(dpi), k.optic_pos(dpi));
             let err = |a: u32, b: u32| (a as f64 - b as f64).abs() / b as f64;
             assert!(err(po, optic) < 0.05, "optic {po} vs {optic} at {dpi}");
-            assert!(err(pc, ccd) < 0.10 || (pc as i64 - ccd as i64).abs() < 15000, "ccd {pc} vs {ccd} at {dpi}");
+            assert!(
+                err(pc, ccd) < 0.10 || (pc as i64 - ccd as i64).abs() < 15000,
+                "ccd {pc} vs {ccd} at {dpi}"
+            );
         }
     }
 }

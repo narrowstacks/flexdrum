@@ -1,0 +1,24 @@
+# Crops can be selected, moved, resized, nudged, deleted and undone; slips don't make crops.
+sim
+idle 60
+drag 520 80 820 330
+drag 520 400 820 700
+# A tiny slip of the mouse is not a crop.
+drag 600 360 604 362
+expect Crops must be at least
+# Drag inside crop 2 moves it, its corner resizes it.
+drag 650 550 680 560
+drag 850 710 860 690
+expect crop_sel: Some(1)
+keys right shift-down
+# Delete removes it, undo brings it back, redo removes it again.
+keys backspace
+expect crops=[(0.062,0.044 0.791x0.367)]
+keys secondary-z
+expect (0.062,0.044 0.791x0.367) (
+keys secondary-shift-z
+expect crops=[(0.062,0.044 0.791x0.367)]
+# Pick 4:3 for crop 1.
+click 650 200
+click 1250 730
+expect aspect: Ratio(4.0, 3.0)

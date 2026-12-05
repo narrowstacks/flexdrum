@@ -1,0 +1,53 @@
+[package]
+name = "flexdrum"
+description = "Flexdrum: scanning and film conversion app for Flextight scanners"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "flexdrum_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "flexdrum"
+path = "src/main.rs"
+
+# Drives the real window offscreen (no display needed) from a script: clicks, drags, keys and
+# screenshots rendered straight from the GPU. See src/bin/flexdrum-uitest.rs.
+[[bin]]
+name = "flexdrum-uitest"
+path = "src/bin/flexdrum-uitest.rs"
+required-features = ["ui-test"]
+
+[features]
+# Turns on GPUI's test support on the crates gpui-kit re-exports (gpui-kit's own test-support
+# feature also pulls its optional fast backend, whose wgpu pin conflicts).
+ui-test = [
+    "dep:gpui-pre",
+    "dep:gpui-pre-platform",
+    "dep:gpui-base",
+    "dep:gpui-component",
+    "image/png",
+]
+
+[dependencies]
+flextight-transport.workspace = true
+flextight.workspace = true
+flexdrum-imaging.workspace = true
+log.workspace = true
+env_logger = "0.11"
+gpui-kit = "0.10"
+async-channel = "2"
+dirs = "6"
+serde.workspace = true
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Only to build GPUI's in-memory image frames; matches the version GPUI uses.
+image = { version = "0.25", default-features = false }
+
+# Only for the ui-test feature; versions match what gpui-kit 0.10 pins.
+gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
+gpui-pre-platform = { version = "=0.3.12", optional = true, features = ["test-support"] }
+gpui-base = { version = "0.10.0", optional = true, features = ["test-support"] }
+gpui-component = { version = "0.10.0", optional = true, features = ["test-support"] }

@@ -6,7 +6,11 @@ use crate::calibration::Gains;
 /// (`SwapBuffer`: confirmed little-endian from the PPC build).
 pub fn decode_samples(bytes: &[u8], out: &mut Vec<u16>) {
     out.clear();
-    out.extend(bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]]) >> 2));
+    out.extend(
+        bytes
+            .chunks_exact(2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) >> 2),
+    );
 }
 
 /// Reassembles RGB from the trilinear CCD and applies dark/white correction.
@@ -58,7 +62,12 @@ impl LineAssembler {
         let slot = self.pushed % n;
         let mut line = raw.to_vec();
         for (j, v) in line.iter_mut().enumerate().skip(self.special_samples) {
-            let d = self.gains.dark.get(self.cal_offset - self.special_samples + j).copied().unwrap_or(0);
+            let d = self
+                .gains
+                .dark
+                .get(self.cal_offset - self.special_samples + j)
+                .copied()
+                .unwrap_or(0);
             *v = (i32::from(*v) - d).max(0) as u16;
         }
         self.ring[slot] = line;
@@ -75,7 +84,13 @@ impl LineAssembler {
             let j = self.special_samples + x * 3;
             for (c, src) in [r, g, b].into_iter().enumerate() {
                 let raw = i64::from(src.get(j + c).copied().unwrap_or(0));
-                let gain = i64::from(self.gains.gain.get(self.cal_offset + x * 3 + c).copied().unwrap_or(10000));
+                let gain = i64::from(
+                    self.gains
+                        .gain
+                        .get(self.cal_offset + x * 3 + c)
+                        .copied()
+                        .unwrap_or(10000),
+                );
                 let v = raw * gain / 10000 + i64::from(self.gains.pedestal);
                 out[x * 3 + c] = v.clamp(0, 0x3FFF) as u16;
             }
@@ -83,7 +98,9 @@ impl LineAssembler {
         for (c, cols) in self.bad_columns.iter().enumerate() {
             for &x in cols {
                 if x > 0 && x + 1 < self.width {
-                    out[x * 3 + c] = ((u32::from(out[(x - 1) * 3 + c]) + u32::from(out[(x + 1) * 3 + c])) >> 1) as u16;
+                    out[x * 3 + c] = ((u32::from(out[(x - 1) * 3 + c])
+                        + u32::from(out[(x + 1) * 3 + c]))
+                        >> 1) as u16;
                 }
             }
         }

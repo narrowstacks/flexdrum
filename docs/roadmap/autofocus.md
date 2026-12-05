@@ -1,0 +1,57 @@
+# Autofocus
+
+Status: planned | Size: M | Group: Scanning and hardware
+Depends on: hardware-bring-up-848 (to enable by default)
+
+## Goal
+
+Port FlexColor's per-scan focus correction, opt-in until verified on hardware, and extend it to
+batches (one focus per crop) and to the preview (an optional focus check).
+
+## Background
+
+`docs/re/scanner-lifecycle.md` §4.7 and `docs/re/scan-flow.md` §1.2 step 6, all confirmed:
+
+- Runs for final transmissive scans only, after calibration; preview never focuses.
+- Range 20000 steps at 800 dpi or more; `n = R/50` lines; window at 2167.4666 dpi with both
+  carriages offset by +R/2; `ScanCommand(6, 8)` steps both carriages 50 steps per line (inferred).
+- `CalcFocus`: sum of squared neighbor differences over a centered 55 mm span, normalized by
+  (max - min)^2, on luma. Best index b; if `1 < b < n-2`, `corr = (n/2 - b) * 50`, else fail.
+- The correction is added to both carriage targets in `SetCurrentPositions`.
+- Batch: `AutoFocusCropList` 0x3b2aba pre-computes focus per crop (`SetPreFocusCorrection`).
+- `ScanRequest.autofocus` exists in `crates/flextight/src/scanner.rs` but nothing implements it yet.
+
+## Implementation ideas
+
+- `crates/flextight/src/focus.rs`: pure functions `focus_score(line: &[u16]) -> f64` and
+  `best_offset(scores: &[f64]) -> Option<i32>` (unit-testable), plus `Scanner::focus_sweep(plan)`
+  doing the I/O.
+- Improve on FlexColor: fit a parabola through the best three scores for sub-step accuracy;
+  reject sweeps whose peak is not at least N % above the median (flat score = no texture, keep 0).
+- Focus at the crop's position, not only the frame center: choose the sweep line inside the crop
+  with the most texture (from the preview).
+- Store the applied offset in Flexdrum metadata (`scan-provenance-metadata.md`) and in the
+  ImageDescription `AutoFocus` flag for FlexColor compatibility.
+- UI: a "Focus" toggle on the scan panel (off by default until verified), plus a "Check focus"
+  action that sweeps and shows the score curve in a popover.
+- Simulator: add a focus model to `Sim848` (blur radius growing with |carriage - true focus|) so
+  the sweep finds a known optimum.
+
+## Open questions and risks
+
+- `ScanCommand(6, 8)` semantics are inferred; if wrong the sweep reads a static line.
+- Films that are not flat (curl) may need more than one focus point; the 848 bends film round a
+  virtual drum, which FlexColor treats as one focus (inferred sufficient).
+
+## How to test
+
+- Unit: score and peak picking on synthetic sharp/blurred lines; parabola fit accuracy.
+- Simulator: known defocus, sweep must return the correct offset within 25 steps.
+- Hardware: scan a resolution target or grainy negative with focus off, FlexColor-style focus, and
+  refined focus; compare grain sharpness (MTF50 on an edge if a target is available).
+
+## Acceptance criteria
+
+- Simulator finds the configured optimum; failure cases (flat field) return no correction.
+- On hardware, focused scans are never measurably softer than unfocused ones over 10 frames,
+  and the feature is then switched on by default.

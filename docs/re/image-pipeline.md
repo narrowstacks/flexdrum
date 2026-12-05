@@ -272,7 +272,7 @@ the post-GammaNeg domain. **confirmed**
 `(Gray[c], m)` (8-bit units, x64 in 14-bit). **confirmed**. If (Convert or EmbedProfile) and Gray != (128,128,128)
 and FilmType == 0 and a color manager exists, the target is adjusted: (m,m,m)*64 is pushed through the
 color manager (vtable +0x10, RGBToRGB) and each channel's target becomes
-`m - ((out_c - in_c) - mean(out - in)) / 64`, cancelling the output profile's gray cast.
+`m - ((out_c - in_c) - mean(out - in)) / 64`, canceling the output profile's gray cast.
 **confirmed** for the arithmetic, **inferred** for the purpose.
 
 CSinglePointCurve formula (same parabola pair as 4.3 with `A = 64*x0, B = 64*y0`); values outside
@@ -538,7 +538,7 @@ Mode with color noise filter (sigma2 > 0), `RGBToYrbY` 0x2a3822 / `YrbYToRGB` 0x
 
 - `CSharpenYcc` (0x3c22e0..0x3c29ac) is used only by the USM preview pane
   (`TUnsharpPreview::UpdateOffscreen` 0x10532c). Same tables and kernel (`CSharpen::CalcMatrix`
-  0x3bfd8e, no chroma kernel). Its luma weights are `601_c * USMColFactor_c/100` normalised to
+  0x3bfd8e, no chroma kernel). Its luma weights are `601_c * USMColFactor_c/100` normalized to
   sum 1 (`ResetYCC` 0x3c22e0); all-zero ColFactor falls back to 601. So **USMColFactor only
   affects the preview**, not the saved output. **confirmed**
 - `CSharpen::Sharpen` (0x3bfb08) applies per-channel `out_c = in_c + ColFactor_c/100 * F *
@@ -601,7 +601,7 @@ filter (4.4).
 ### II.4.3 Repair (CFilmRepairDamage, 0x2d3e52..0x2d55ac)
 
 `RepairSmallArea` (0x2d4298): for each marked pixel, find the nearest unmarked pixel up, left,
-right and down within 4 pixels; weight each found neighbour by `dmax/d_i`; result =
+right and down within 4 pixels; weight each found neighbor by `dmax/d_i`; result =
 weighted mean per channel. Larger areas use `RepairArea`/`SeedFillSize`/`DistToGood` (not
 decoded). Ghidra lost the weight multiplications (shows `*0.0`), so the exact weights are
 **inferred**; the search is **confirmed**. `CFilmRepairHole` uses the per-channel high

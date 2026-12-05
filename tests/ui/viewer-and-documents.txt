@@ -1,0 +1,31 @@
+# Zoom, before/after, clipping warnings, the batch queue, multi-select and closing documents.
+sim
+idle 60
+keys secondary-=
+expect view_zoom: 1.41
+keys secondary-0
+expect view_zoom: 1.00
+keys j
+expect clipping: shadows=true highlights=true
+keys j
+drag 520 80 820 330
+drag 520 400 820 700
+keys secondary-r
+idle 300
+expect job 1: 60x60-60x45 1 Done
+expect job 2: 60x60-60x45 2 Done
+click 245 800
+click 395 800 secondary
+expect marked: 2
+keys secondary-w
+expect Closed 2 document(s)
+# Settings: J typed into a text field stays in the field.
+keys secondary-,
+expect sheet: Some(Preferences)
+click 800 503
+keys end
+type _j
+expect clipping: shadows=false highlights=false
+expect template: {frame} {n}_j
+keys escape
+expect sheet: None

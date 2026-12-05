@@ -1,0 +1,11 @@
+# Regressions from the first UI review.
+sim
+idle 60
+# Positive forces the classic engine and the panel follows.
+click 1198 288
+idle 30
+expect engine: Classic
+# Undo restores the color negative setting.
+keys secondary-z
+idle 30
+expect engine=Print

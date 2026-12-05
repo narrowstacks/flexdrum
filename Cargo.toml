@@ -5,12 +5,12 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "Apache-2.0"
+license = "MIT"
 
 [workspace.dependencies]
 flextight-transport = { path = "crates/flextight-transport" }
 flextight = { path = "crates/flextight" }
-flexcolor-imaging = { path = "crates/flexcolor-imaging" }
+flexdrum-imaging = { path = "crates/flexdrum-imaging" }
 thiserror = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -18,3 +18,10 @@ plist = "1"
 
 [profile.release]
 lto = "thin"
+
+# Image processing is unusably slow unoptimised; keep debug builds responsive.
+[profile.dev.package.flexdrum-imaging]
+opt-level = 3
+
+[profile.dev.package.flextight]
+opt-level = 3

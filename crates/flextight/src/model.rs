@@ -8,7 +8,14 @@ pub struct Inquiry {
 
 impl Inquiry {
     fn field(&self, r: std::ops::Range<usize>) -> String {
-        self.raw.get(r).map(|b| String::from_utf8_lossy(b).trim_end_matches(['\0', ' ']).to_string()).unwrap_or_default()
+        self.raw
+            .get(r)
+            .map(|b| {
+                String::from_utf8_lossy(b)
+                    .trim_end_matches(['\0', ' '])
+                    .to_string()
+            })
+            .unwrap_or_default()
     }
     pub fn vendor(&self) -> String {
         self.field(8..16)
@@ -64,7 +71,10 @@ impl Model {
             (b"Flextight X1", Model::X1),
             (b"Flextight X5", Model::X5),
         ];
-        TABLE.iter().find(|(name, _)| p.starts_with(name)).map(|(_, m)| *m)
+        TABLE
+            .iter()
+            .find(|(name, _)| p.starts_with(name))
+            .map(|(_, m)| *m)
     }
 
     pub fn name(self) -> &'static str {
@@ -97,7 +107,12 @@ pub mod f848 {
     /// Binning factors ("takes").
     pub const TAKES: [u8; 4] = [1, 2, 3, 4];
     /// Integration time limits (min, max) per take (`_kIntegrTime`).
-    pub const INTEGRATION: [(u32, u32); 4] = [(8203, 262091), (4926, 314509), (3592, 340718), (3059, 393160)];
+    pub const INTEGRATION: [(u32, u32); 4] = [
+        (8203, 262091),
+        (4926, 314509),
+        (3592, 340718),
+        (3059, 393160),
+    ];
     /// White calibration target and pedestal for transmissive scans.
     pub const WHITE_TARGET: f32 = 17406.0;
     pub const PEDESTAL: i32 = 35;

@@ -7,20 +7,22 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use flexcolor_imaging::document::{Flavor, PixelEncoding, ScanDocument, SourceInfo};
-use flexcolor_imaging::image::Image;
-use flexcolor_imaging::negative::{NegOutput, NegativeParams};
-use flexcolor_imaging::pipeline::{self, EngineChoice};
-use flexcolor_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
+use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
+use flexdrum_imaging::image::Image;
+use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::workflow::{self, EngineKind, ScanDetails};
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
-use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
 use flextight::optics::Calibration;
+use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Parser)]
-#[command(version, about = "Scan with a Hasselblad/Imacon Flextight and convert 3F files")]
+#[command(
+    version,
+    about = "Scan with a Hasselblad/Imacon Flextight and convert 3F files"
+)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -47,7 +49,7 @@ struct Geometry {
     /// Crop in cm from the frame's top-left: left,top,width,height.
     #[arg(long, value_parser = parse_crop)]
     crop: Option<[f32; 4]>,
-    /// Zoom the lens to the crop for more real resolution (crop must be centred).
+    /// Zoom the lens to the crop for more real resolution (crop must be centered).
     #[arg(long)]
     zoom: bool,
 }
@@ -166,8 +168,12 @@ enum Cmd {
 }
 
 fn parse_crop(s: &str) -> std::result::Result<[f32; 4], String> {
-    let v: Vec<f32> = s.split(',').map(|p| p.trim().parse::<f32>().map_err(|e| e.to_string())).collect::<std::result::Result<_, _>>()?;
-    v.try_into().map_err(|_| "crop needs four values: left,top,width,height".into())
+    let v: Vec<f32> = s
+        .split(',')
+        .map(|p| p.trim().parse::<f32>().map_err(|e| e.to_string()))
+        .collect::<std::result::Result<_, _>>()?;
+    v.try_into()
+        .map_err(|_| "crop needs four values: left,top,width,height".into())
 }
 
 fn find_frame(name: &str) -> Result<Frame> {
@@ -190,7 +196,9 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
 
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if dev.sim {
-        return Ok(Scanner::open(Box::new(flextight::sim::Sim848::new(flextight::sim::test_chart)))?);
+        return Ok(Scanner::open(Box::new(flextight::sim::Sim848::new(
+            flextight::sim::test_chart,
+        )))?);
     }
     let devices = flextight_transport::enumerate()?;
     let candidates: Vec<_> = match &dev.device {
@@ -198,16 +206,26 @@ fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
         None => devices,
     };
     if candidates.is_empty() {
-        return Err("no SCSI devices found (is the scanner on, and ASFireWire installed on macOS 26+?)".into());
+        return Err(
+            "no SCSI devices found (is the scanner on, and ASFireWire installed on macOS 26+?)"
+                .into(),
+        );
     }
     let mut last_err = None;
     for info in &candidates {
-        match flextight_transport::open(info).map_err(flextight::Error::from).and_then(Scanner::open) {
+        match flextight_transport::open(info)
+            .map_err(flextight::Error::from)
+            .and_then(Scanner::open)
+        {
             Ok(s) => return Ok(s),
             Err(e) => last_err = Some(format!("{} {}: {e}", info.vendor, info.product)),
         }
     }
-    Err(format!("no supported Flextight found ({})", last_err.unwrap_or_default()).into())
+    Err(format!(
+        "no supported Flextight found ({})",
+        last_err.unwrap_or_default()
+    )
+    .into())
 }
 
 struct Progress;
@@ -223,47 +241,38 @@ fn base_setting(out: &Output) -> Result<ImageSetting> {
     if let Some(p) = &out.preset {
         return Ok(ImageSetting::load_preset(p)?);
     }
-    let (name, mut c) = match out.film {
-        Film::Positive => ("Positive", ImageCorrection::positive()),
-        Film::Negative => ("Colour negative", ImageCorrection::color_negative()),
-        Film::Bw => ("B&W negative", ImageCorrection::bw_negative()),
-    };
-    if !matches!(out.film, Film::Positive) {
-        c.remove_cast_highlight = Some(out.film == Film::Negative);
-        c.remove_cast_shadow = Some(out.film == Film::Negative);
-    }
-    Ok(ImageSetting::new(name, c))
-}
-
-impl PartialEq for Film {
-    fn eq(&self, o: &Film) -> bool {
-        std::mem::discriminant(self) == std::mem::discriminant(o)
-    }
+    Ok(workflow::default_setting(match out.film {
+        Film::Positive => workflow::Film::Positive,
+        Film::Negative => workflow::Film::ColorNegative,
+        Film::Bw => workflow::Film::BwNegative,
+    }))
 }
 
 /// Derives levels / negative parameters from the scan itself.
-fn fit_setting(mut s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSetting> {
-    let preview = image.downscale(1024);
-    let choice = match out.engine {
-        EngineArg::Classic => {
-            if out.preset.is_none() {
-                pipeline::auto_levels(&mut s.correction, &preview);
-            }
-            EngineChoice::Classic
-        }
-        EngineArg::Flat => EngineChoice::Modern(NegativeParams::analyze(&preview, None, NegOutput::Flat, 0.1)),
-        EngineArg::Print => EngineChoice::Modern(NegativeParams::analyze(&preview, None, NegOutput::Print { contrast: 1.0 }, 0.5)),
+fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSetting> {
+    let engine = match out.engine {
+        EngineArg::Classic => EngineKind::Classic,
+        EngineArg::Flat => EngineKind::Flat,
+        EngineArg::Print => EngineKind::Print,
     };
-    if out.flexcolor && choice != EngineChoice::Classic {
-        eprintln!("note: FlexColor only understands the classic engine; the file keeps the classic setting");
+    if out.flexcolor && engine != EngineKind::Classic {
+        eprintln!(
+            "note: FlexColor only understands the classic engine; the file keeps the classic setting"
+        );
     }
-    ScanDocument::set_engine_choice(&mut s, &choice)?;
-    Ok(s)
+    Ok(workflow::fit(s, engine, image, out.preset.is_none())?)
 }
 
 fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Result<()> {
     if let Some(p) = path {
-        doc.save(p, if out.flexcolor { Flavor::FlexColor } else { Flavor::Rebuild })?;
+        doc.save(
+            p,
+            if out.flexcolor {
+                Flavor::FlexColor
+            } else {
+                Flavor::Flexdrum
+            },
+        )?;
         eprintln!("wrote {}", p.display());
     }
     if let Some(p) = &out.tiff {
@@ -281,19 +290,35 @@ fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
         Cmd::List => {
             for d in flextight_transport::enumerate()? {
-                println!("{}\t{} {} {}\ttype {}", d.id, d.vendor, d.product, d.revision, d.peripheral_type);
+                println!(
+                    "{}\t{} {} {}\ttype {}",
+                    d.id, d.vendor, d.product, d.revision, d.peripheral_type
+                );
             }
         }
         Cmd::Frames => {
-            println!("{:<16} {:>9} {:>9} {:>10}", "frame", "width cm", "height cm", "native dpi");
+            println!(
+                "{:<16} {:>9} {:>9} {:>10}",
+                "frame", "width cm", "height cm", "native dpi"
+            );
             for f in FRAMES_848 {
-                let dpi = flextight::optics::take_one_dpi(flextight::optics::clamp_field_width(f.width_mode1));
-                println!("{:<16} {:>9.3} {:>9.3} {:>10.0}", f.name, f.width_mode1, f.height, dpi);
+                let dpi = flextight::optics::take_one_dpi(flextight::optics::clamp_field_width(
+                    f.width_mode1,
+                ));
+                println!(
+                    "{:<16} {:>9.3} {:>9.3} {:>10.0}",
+                    f.name, f.width_mode1, f.height, dpi
+                );
             }
         }
         Cmd::Info { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
-            println!("scanner   {} {} ({:?})", s.inquiry.vendor(), s.inquiry.product(), s.model);
+            println!(
+                "scanner   {} {} ({:?})",
+                s.inquiry.vendor(),
+                s.inquiry.product(),
+                s.model
+            );
             println!("firmware  {}", s.inquiry.revision());
             match s.conf() {
                 Ok(c) => println!("serial    {}", c.scanner_id),
@@ -305,11 +330,30 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(dir) = firmware {
                 let set = FirmwareSet::load(&dir)?;
                 let st = s.firmware_state(&set)?;
-                println!("files     OS {:?} main {} ccd {}", set.os_version(), set.main_fpga_version(), set.ccd_fpga_version());
-                println!("needs     {}", if st.up_to_date() { "nothing".into() } else { format!("{st:?}") });
+                println!(
+                    "files     OS {:?} main {} ccd {}",
+                    set.os_version(),
+                    set.main_fpga_version(),
+                    set.ccd_fpga_version()
+                );
+                println!(
+                    "needs     {}",
+                    if st.up_to_date() {
+                        "nothing".into()
+                    } else {
+                        format!("{st:?}")
+                    }
+                );
             }
             let cal = s.load_calibration()?;
-            println!("optics    {}", if cal == Calibration::DEFAULT { "defaults (no usable factory data)" } else { "factory calibration" });
+            println!(
+                "optics    {}",
+                if cal == Calibration::DEFAULT {
+                    "defaults (no usable factory data)"
+                } else {
+                    "factory calibration"
+                }
+            );
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
@@ -320,11 +364,22 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Plan { geo } => {
             let p = plan_scan(&request(&geo)?, &Calibration::DEFAULT)?;
             println!("field width   {:.3} cm", p.field_width_cm);
-            println!("optical dpi   {:.0} (binning x{} -> {:.0} dpi delivered)", p.take_one_dpi, p.take, p.dpi);
+            println!(
+                "optical dpi   {:.0} (binning x{} -> {:.0} dpi delivered)",
+                p.take_one_dpi, p.take, p.dpi
+            );
             println!("pixels        {} x {}", p.width, p.lines);
-            println!("size          {:.1} MB as 16-bit RGB", f64::from(p.width) * f64::from(p.lines) * 6.0 / 1e6);
+            println!(
+                "size          {:.1} MB as 16-bit RGB",
+                f64::from(p.width) * f64::from(p.lines) * 6.0 / 1e6
+            );
         }
-        Cmd::Scan { dev, geo, out, output } => {
+        Cmd::Scan {
+            dev,
+            geo,
+            out,
+            output,
+        } => {
             let req = request(&geo)?;
             let mut s = open_scanner(&dev)?;
             let serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
@@ -337,43 +392,68 @@ fn run(cli: Cli) -> Result<()> {
             let width = info.plan.width as usize;
             let image = Image::from_rows(width, &rows);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
-            let meta = ScanMetadata {
-                format_version: 1,
-                encoding: flexcolor_imaging::document::ENCODING_SQRT16.into(),
+            let details = ScanDetails {
                 dpi: f64::from(info.plan.dpi),
-                software: flexcolor_imaging::document::SOFTWARE.into(),
-                scanner: Some(format!("{} {}", s.inquiry.vendor(), s.inquiry.product())),
-                serial: Some(serial.clone()).filter(|v| !v.is_empty()),
-                frame_name: Some(req.frame.name.into()),
-                take: Some(i64::from(info.plan.take)),
-                field_width_cm: Some(f64::from(info.plan.field_width_cm)),
-                integration_time: Some(i64::from(info.integration_time)),
-                dark_std_dev: None,
-                white_target: Some(f64::from(req.white_target)),
-                extra: Default::default(),
+                frame_name: req.frame.name.into(),
+                frame_id: req.frame.id as i16,
+                take: i64::from(info.plan.take),
+                field_width_cm: f64::from(info.plan.field_width_cm),
+                integration_time: i64::from(info.integration_time),
+                white_target: f64::from(req.white_target),
+                scanner: format!("{} {}", s.inquiry.vendor(), s.inquiry.product()),
+                serial,
             };
-            let source = SourceInfo::scanner_848(f64::from(info.plan.dpi), req.frame.id as i16, 2.0, &serial);
-            let doc = ScanDocument::new(image, f64::from(info.plan.dpi), setting, meta, source);
-            eprintln!("{} x {} px at {:.0} dpi", doc.image.width, doc.image.height, doc.dpi);
+            let doc = workflow::document_from_scan(image, &details, setting);
+            eprintln!(
+                "{} x {} px at {:.0} dpi",
+                doc.image.width, doc.image.height, doc.dpi
+            );
             write_outputs(&doc, &out, Some(&output))?;
         }
         Cmd::Inspect { input, compare } => {
             let doc = ScanDocument::open(&input)?;
             let src = &doc.source;
-            println!("image     {} x {} px, {:.0} dpi", doc.image.width, doc.image.height, doc.dpi);
-            println!("source    device {} model {} dark sd {:.2}, frame {}, scanned {}-{:02}-{:02} {:02}:{:02}",
-                src.device_type, src.scanner_model, src.dark_std_dev, src.frame,
-                src.created.year, src.created.month, src.created.day, src.created.hour, src.created.minute);
-            println!("          app {:?}, scanner {:?}", src.application, src.scanner);
+            println!(
+                "image     {} x {} px, {:.0} dpi",
+                doc.image.width, doc.image.height, doc.dpi
+            );
+            println!(
+                "source    device {} model {} dark sd {:.2}, frame {}, scanned {}-{:02}-{:02} {:02}:{:02}",
+                src.device_type,
+                src.scanner_model,
+                src.dark_std_dev,
+                src.frame,
+                src.created.year,
+                src.created.month,
+                src.created.day,
+                src.created.hour,
+                src.created.minute
+            );
+            println!(
+                "          app {:?}, scanner {:?}",
+                src.application, src.scanner
+            );
             for (i, s) in doc.settings.settings.iter().enumerate() {
                 let c = &s.correction;
-                println!("{} setting {:?}: film {:?}, mode {}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?}",
-                    if i as i64 == doc.settings.current_ix { "*" } else { " " }, s.name.clone().unwrap_or_default(),
-                    c.film(), c.mode(), c.gamma(), c.highlight4(), c.shadow4(), c.saturation.unwrap_or(0),
-                    ScanDocument::engine_choice(s));
+                println!(
+                    "{} setting {:?}: film {:?}, mode {}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?}",
+                    if i as i64 == doc.settings.current_ix {
+                        "*"
+                    } else {
+                        " "
+                    },
+                    s.name.clone().unwrap_or_default(),
+                    c.film(),
+                    c.mode(),
+                    c.gamma(),
+                    c.highlight4(),
+                    c.shadow4(),
+                    c.saturation.unwrap_or(0),
+                    ScanDocument::engine_choice(s)
+                );
             }
             if let Some(m) = &doc.settings.metadata {
-                println!("rebuild   {m:?}");
+                println!("flexdrum  {m:?}");
             }
             if let Some(dir) = compare {
                 std::fs::create_dir_all(&dir)?;
@@ -385,22 +465,55 @@ fn run(cli: Cli) -> Result<()> {
                     for c in 0..3 {
                         let d = (i32::from(a[c] >> 6) - i32::from(b[c] >> 6)).abs();
                         sum[c] += f64::from(d);
-                        hist[match d { 0..=1 => 0, 2..=4 => 1, 5..=10 => 2, 11..=25 => 3, _ => 4 }] += 1;
+                        hist[match d {
+                            0..=1 => 0,
+                            2..=4 => 1,
+                            5..=10 => 2,
+                            11..=25 => 3,
+                            _ => 4,
+                        }] += 1;
                     }
                 }
                 let n = (ours.data.len() / 3) as f64;
-                println!("compare   mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
-                    sum[0] / n, sum[1] / n, sum[2] / n);
+                println!(
+                    "compare   mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
+                    sum[0] / n,
+                    sum[1] / n,
+                    sum[2] / n
+                );
                 let t = (n * 3.0) as usize;
-                println!("          samples within 1: {:.1}%, 2-4: {:.1}%, 5-10: {:.1}%, 11-25: {:.1}%, >25: {:.1}%",
-                    hist[0] as f64 * 100.0 / t as f64, hist[1] as f64 * 100.0 / t as f64, hist[2] as f64 * 100.0 / t as f64,
-                    hist[3] as f64 * 100.0 / t as f64, hist[4] as f64 * 100.0 / t as f64);
-                flexcolor_imaging::document::write_plain(&dir.join("preview-flexcolor.tif"), &theirs, false, 8, 0.0)?;
-                flexcolor_imaging::document::write_plain(&dir.join("preview-ours-classic.tif"), &ours, false, 8, 0.0)?;
+                println!(
+                    "          samples within 1: {:.1}%, 2-4: {:.1}%, 5-10: {:.1}%, 11-25: {:.1}%, >25: {:.1}%",
+                    hist[0] as f64 * 100.0 / t as f64,
+                    hist[1] as f64 * 100.0 / t as f64,
+                    hist[2] as f64 * 100.0 / t as f64,
+                    hist[3] as f64 * 100.0 / t as f64,
+                    hist[4] as f64 * 100.0 / t as f64
+                );
+                flexdrum_imaging::document::write_plain(
+                    &dir.join("preview-flexcolor.tif"),
+                    &theirs,
+                    false,
+                    8,
+                    0.0,
+                )?;
+                flexdrum_imaging::document::write_plain(
+                    &dir.join("preview-ours-classic.tif"),
+                    &ours,
+                    false,
+                    8,
+                    0.0,
+                )?;
                 eprintln!("wrote previews to {}", dir.display());
             }
         }
-        Cmd::Convert { input, out, output, keep_settings, import } => {
+        Cmd::Convert {
+            input,
+            out,
+            output,
+            keep_settings,
+            import,
+        } => {
             let mut doc = match import {
                 None => ScanDocument::open(&input)?,
                 Some(i) => {
@@ -411,7 +524,13 @@ fn run(cli: Cli) -> Result<()> {
                     ScanDocument::import_tiff(&input, enc, base_setting(&out)?)?
                 }
             };
-            eprintln!("{}: {} x {} px at {:.0} dpi", input.display(), doc.image.width, doc.image.height, doc.dpi);
+            eprintln!(
+                "{}: {} x {} px at {:.0} dpi",
+                input.display(),
+                doc.image.width,
+                doc.image.height,
+                doc.dpi
+            );
             if !keep_settings {
                 let s = fit_setting(base_setting(&out)?, &out, &doc.image)?;
                 doc.settings.settings.push(s);

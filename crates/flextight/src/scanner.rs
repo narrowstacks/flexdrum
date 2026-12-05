@@ -13,6 +13,7 @@ use crate::calibration::{self, Gains};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
 use crate::frames::Frame;
+use crate::holders::{Detection, decode_strip};
 use crate::lines::{LineAssembler, decode_samples};
 use crate::model::{Inquiry, Model, f848};
 use crate::optics::{self, Calibration};
@@ -25,7 +26,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// Progress and cancellation hooks for long operations.
 pub trait Observer {
     fn progress(&mut self, _fraction: f32, _message: &str) {}
-    fn cancelled(&self) -> bool {
+    fn canceled(&self) -> bool {
         false
     }
 }
@@ -61,7 +62,7 @@ pub struct ScanRequest {
     /// Requested output dpi. `None` = the native optical resolution at take 1.
     pub dpi: Option<f32>,
     /// Zoom the optics to the crop instead of the whole frame width (needs a crop near the
-    /// optical centre). FlexColor only does this in "true resolution" mode.
+    /// optical center). FlexColor only does this in "true resolution" mode.
     pub zoom_to_crop: bool,
     /// Low-resolution preview over the whole frame (take 4, no autofocus).
     pub preview: bool,
@@ -127,25 +128,45 @@ impl Scanner {
         let mut buf = vec![0u8; 0x60];
         dev.execute(&c.bytes, DataPhase::In(&mut buf), TIMEOUT)?;
         let inquiry = Inquiry { raw: buf };
-        let model = Model::from_inquiry(&inquiry)
-            .ok_or_else(|| Error::Unsupported(format!("{} {} {}", inquiry.vendor(), inquiry.product(), inquiry.revision())))?;
+        let model = Model::from_inquiry(&inquiry).ok_or_else(|| {
+            Error::Unsupported(format!(
+                "{} {} {}",
+                inquiry.vendor(),
+                inquiry.product(),
+                inquiry.revision()
+            ))
+        })?;
         if !model.is_supported() {
-            return Err(Error::Unsupported(format!("{} is not supported yet", model.name())));
+            return Err(Error::Unsupported(format!(
+                "{} is not supported yet",
+                model.name()
+            )));
         }
         info!("connected {} firmware {}", model.name(), inquiry.revision());
-        Ok(Scanner { dev, inquiry, model, calibration: None, black_offset_checked: false })
+        Ok(Scanner {
+            dev,
+            inquiry,
+            model,
+            calibration: None,
+            black_offset_checked: false,
+        })
     }
 
     fn exec(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
         debug!("cdb {:02x?}", c.bytes);
         let r = match c.dir {
-            Dir::None => self.dev.execute(&c.bytes, DataPhase::None, timeout).map(|_| Vec::new()),
+            Dir::None => self
+                .dev
+                .execute(&c.bytes, DataPhase::None, timeout)
+                .map(|_| Vec::new()),
             Dir::In(n) => {
                 let mut buf = vec![0u8; n];
-                self.dev.execute(&c.bytes, DataPhase::In(&mut buf), timeout).map(|got| {
-                    buf.truncate(got.min(n));
-                    buf
-                })
+                self.dev
+                    .execute(&c.bytes, DataPhase::In(&mut buf), timeout)
+                    .map(|got| {
+                        buf.truncate(got.min(n));
+                        buf
+                    })
             }
             Dir::Out(n) => {
                 let zeros;
@@ -156,11 +177,15 @@ impl Scanner {
                         &zeros
                     }
                 };
-                self.dev.execute(&c.bytes, DataPhase::Out(data), timeout).map(|_| Vec::new())
+                self.dev
+                    .execute(&c.bytes, DataPhase::Out(data), timeout)
+                    .map(|_| Vec::new())
             }
         };
         r.map_err(|e| match e {
-            TransportError::CheckCondition(s) => Error::Scanner { code: s.flexcolor_code() },
+            TransportError::CheckCondition(s) => Error::Scanner {
+                code: s.flexcolor_code(),
+            },
             e => Error::Transport(e),
         })
     }
@@ -168,7 +193,10 @@ impl Scanner {
     /// Vendor status (0xDF). Byte 0 == 0 means idle.
     pub fn status(&mut self) -> Result<[u8; 2]> {
         let r = self.exec(&cdb::status(), None, TIMEOUT)?;
-        Ok([r.first().copied().unwrap_or(0xFF), r.get(1).copied().unwrap_or(0)])
+        Ok([
+            r.first().copied().unwrap_or(0xFF),
+            r.get(1).copied().unwrap_or(0),
+        ])
     }
 
     /// Polls 0xDF every 250 ms until idle (`WaitUnitReady` 0x392094).
@@ -178,11 +206,11 @@ impl Scanner {
             match self.status() {
                 Ok([0, _]) => return Ok(()),
                 Ok(_) | Err(Error::Transport(TransportError::Busy)) => {}
-                Err(Error::Scanner { code: 0x09F0 }) => return Err(Error::Cancelled),
+                Err(Error::Scanner { code: 0x09F0 }) => return Err(Error::Canceled),
                 Err(e) => return Err(e),
             }
-            if obs.cancelled() {
-                return Err(Error::Cancelled);
+            if obs.canceled() {
+                return Err(Error::Canceled);
             }
             if start.elapsed() > limit {
                 return Err(Error::Protocol("scanner stayed busy".into()));
@@ -206,7 +234,9 @@ impl Scanner {
         };
         let buf = self.exec(&cdb::mode_sense(page, select as u8, len), None, TIMEOUT)?;
         if buf.len() < 2 || u16::from_le_bytes([buf[0], buf[1]]) == 0 {
-            return Err(Error::Protocol(format!("page {page:#x} select {select:?} is empty")));
+            return Err(Error::Protocol(format!(
+                "page {page:#x} select {select:?} is empty"
+            )));
         }
         Ok(buf)
     }
@@ -258,10 +288,14 @@ impl Scanner {
         let chunks = data.chunks(firmware::CHUNK);
         let total = chunks.len().max(1);
         for (i, chunk) in data.chunks(firmware::CHUNK).enumerate() {
-            if obs.cancelled() {
-                return Err(Error::Cancelled);
+            if obs.canceled() {
+                return Err(Error::Canceled);
             }
-            self.exec(&cdb::write_buffer(did, chunk.len() as u32), Some(chunk), DOWNLOAD_TIMEOUT)?;
+            self.exec(
+                &cdb::write_buffer(did, chunk.len() as u32),
+                Some(chunk),
+                DOWNLOAD_TIMEOUT,
+            )?;
             obs.progress((i + 1) as f32 / total as f32, "Downloading firmware");
         }
         Ok(())
@@ -271,12 +305,24 @@ impl Scanner {
     pub fn update_fpgas(&mut self, set: &FirmwareSet, obs: &mut dyn Observer) -> Result<()> {
         let state = self.firmware_state(set)?;
         if state.main_fpga_needed {
-            info!("main FPGA {} < {}, downloading", state.scanner_main_fpga, set.main_fpga_version());
-            self.download(Target::MainFpga, firmware::fpga_payload(&set.main_fpga)?, obs)?;
+            info!(
+                "main FPGA {} < {}, downloading",
+                state.scanner_main_fpga,
+                set.main_fpga_version()
+            );
+            self.download(
+                Target::MainFpga,
+                firmware::fpga_payload(&set.main_fpga)?,
+                obs,
+            )?;
             self.wait_ready(obs, Duration::from_secs(60))?;
         }
         if state.ccd_fpga_needed {
-            info!("CCD FPGA {} < {}, downloading", state.scanner_ccd_fpga, set.ccd_fpga_version());
+            info!(
+                "CCD FPGA {} < {}, downloading",
+                state.scanner_ccd_fpga,
+                set.ccd_fpga_version()
+            );
             self.download(Target::CcdFpga, firmware::fpga_payload(&set.ccd_fpga)?, obs)?;
             self.wait_ready(obs, Duration::from_secs(60))?;
         }
@@ -306,8 +352,9 @@ impl Scanner {
         let read = |s: &mut Scanner, sel| -> Result<Calibration> {
             let ccd = pages::parse_ccd(&s.read_page(pages::CCD, sel)?)?;
             let focus = pages::parse_focus(&s.read_page(pages::FOCUS, sel)?)?;
-            Calibration::from_focus_page(&focus, ccd.x_center)
-                .ok_or_else(|| Error::Protocol(format!("focus page has {} points, expected 4", focus.len())))
+            Calibration::from_focus_page(&focus, ccd.x_center).ok_or_else(|| {
+                Error::Protocol(format!("focus page has {} points, expected 4", focus.len()))
+            })
         };
         let cal = match read(self, Select::User).or_else(|_| read(self, Select::Factory)) {
             Ok(c) if c.plausible() => c,
@@ -331,12 +378,14 @@ impl Scanner {
     }
 
     fn set_window(&mut self, w: &Window) -> Result<()> {
-        self.exec(&cdb::set_window(), Some(&w.encode()), TIMEOUT).map(|_| ())
+        self.exec(&cdb::set_window(), Some(&w.encode()), TIMEOUT)
+            .map(|_| ())
     }
 
     fn scan_mode(&mut self, mode: u8, sub: u8, obs: &dyn Observer) -> Result<()> {
         self.wait_ready(obs, Duration::from_secs(30))?;
-        self.exec(&cdb::scan_mode(mode, sub, true), Some(&[0, 0]), TIMEOUT).map(|_| ())
+        self.exec(&cdb::scan_mode(mode, sub, true), Some(&[0, 0]), TIMEOUT)
+            .map(|_| ())
     }
 
     /// Electronic shutter as a percentage, 0 = off (`SetCCDShutterTime` 0x392350).
@@ -347,17 +396,25 @@ impl Scanner {
         for ch in [0x10u8, 0x20, 0x30] {
             payload.extend_from_slice(&[0x05, 0x04, ch | (v >> 8) as u8, v as u8]);
         }
-        self.exec(&cdb::write_registers(3), Some(&payload), TIMEOUT).map(|_| ())
+        self.exec(&cdb::write_registers(3), Some(&payload), TIMEOUT)
+            .map(|_| ())
     }
 
     /// Reads `count` raw lines of `samples` 16-bit values each, in blocks.
-    fn read_raw(&mut self, count: u32, samples: usize, per_read: u16, flag: u8, obs: &dyn Observer,
-                mut sink: impl FnMut(&mut Self, Vec<u16>) -> Result<()>) -> Result<()> {
+    fn read_raw(
+        &mut self,
+        count: u32,
+        samples: usize,
+        per_read: u16,
+        flag: u8,
+        obs: &dyn Observer,
+        mut sink: impl FnMut(&mut Self, Vec<u16>) -> Result<()>,
+    ) -> Result<()> {
         let mut left = count;
         let mut decoded = Vec::new();
         while left > 0 {
-            if obs.cancelled() {
-                return Err(Error::Cancelled);
+            if obs.canceled() {
+                return Err(Error::Canceled);
             }
             let n = left.min(u32::from(per_read)) as u16;
             let bytes = u32::from(n) * samples as u32 * 2;
@@ -380,8 +437,12 @@ impl Scanner {
     }
 
     /// Full scan: calibrate, scan and deliver corrected 14-bit linear RGB lines.
-    pub fn scan(&mut self, req: &ScanRequest, obs: &mut dyn Observer,
-                mut on_line: impl FnMut(&[u16]) -> Result<()>) -> Result<ScanInfo> {
+    pub fn scan(
+        &mut self,
+        req: &ScanRequest,
+        obs: &mut dyn Observer,
+        mut on_line: impl FnMut(&[u16]) -> Result<()>,
+    ) -> Result<ScanInfo> {
         if self.calibration.is_none() {
             self.load_calibration()?;
         }
@@ -426,30 +487,53 @@ impl Scanner {
 
         self.scan_mode(1, 2, obs)?;
         let mut white = Vec::new();
-        self.read_raw(u32::from(f848::WHITE_LINES), cal_samples, 10, 1, obs, |_, l| {
-            white.push(l);
-            Ok(())
-        })?;
+        self.read_raw(
+            u32::from(f848::WHITE_LINES),
+            cal_samples,
+            10,
+            1,
+            obs,
+            |_, l| {
+                white.push(l);
+                Ok(())
+            },
+        )?;
         let white = calibration::white_average(&white);
 
         let mut dark_lines = Vec::new();
         self.scan_mode(0, 2, obs)?;
-        self.read_raw(u32::from(f848::DARK_LINES), cal_samples, 10, 1, obs, |_, l| {
-            dark_lines.push(l);
-            Ok(())
-        })?;
+        self.read_raw(
+            u32::from(f848::DARK_LINES),
+            cal_samples,
+            10,
+            1,
+            obs,
+            |_, l| {
+                dark_lines.push(l);
+                Ok(())
+            },
+        )?;
         let mut dark = calibration::dark_average(&dark_lines);
         if calibration::dark_status(&dark, special as usize * 3) != 0 {
             warn!("dark calibration out of range, retrying");
             self.scan_mode(0, 3, obs)?;
             dark_lines.clear();
-            self.read_raw(u32::from(f848::DARK_LINES), cal_samples, 10, 1, obs, |_, l| {
-                dark_lines.push(l);
-                Ok(())
-            })?;
+            self.read_raw(
+                u32::from(f848::DARK_LINES),
+                cal_samples,
+                10,
+                1,
+                obs,
+                |_, l| {
+                    dark_lines.push(l);
+                    Ok(())
+                },
+            )?;
             dark = calibration::dark_average(&dark_lines);
             if calibration::dark_status(&dark, special as usize * 3) != 0 {
-                return Err(Error::Protocol("dark calibration values out of range".into()));
+                return Err(Error::Protocol(
+                    "dark calibration values out of range".into(),
+                ));
             }
         }
         let gains = Gains::new(dark, &white, req.white_target, f848::PEDESTAL);
@@ -467,34 +551,134 @@ impl Scanner {
         let total = plan.lines;
         let mut emitted = 0u32;
         let raw_lines = plan.lines + 2 * gap + 1;
-        let result = self.read_raw(raw_lines, samples, f848::MAX_LINES_PER_READ, 0, obs, |_, raw| {
-            if let Some(line) = asm.push(&raw) {
-                if emitted < total {
-                    on_line(&line)?;
-                    emitted += 1;
+        let result = self.read_raw(
+            raw_lines,
+            samples,
+            f848::MAX_LINES_PER_READ,
+            0,
+            obs,
+            |_, raw| {
+                if let Some(line) = asm.push(&raw) {
+                    if emitted < total {
+                        on_line(&line)?;
+                        emitted += 1;
+                    }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            },
+        );
         // Always stop the scan, even after an error or cancel.
-        let stop = self.exec(&cdb::stop(), None, TIMEOUT).and_then(|_| self.wait_ready(&(), Duration::from_secs(60)));
+        let stop = self
+            .exec(&cdb::stop(), None, TIMEOUT)
+            .and_then(|_| self.wait_ready(&(), Duration::from_secs(60)));
         result?;
         stop?;
         obs.progress(1.0, "Done");
-        Ok(ScanInfo { plan, integration_time: integration, shutter })
+        Ok(ScanInfo {
+            plan,
+            integration_time: integration,
+            shutter,
+        })
+    }
+
+    /// Reads the holder's code strip (`CScannerSCSI::ScanFrameID` 0x3a50ac): one full-width line
+    /// in frame-id mode, decoded from the green channel. Up to four tries, moving the drum 2500
+    /// steps between them. The drum moves use motor 8 with option 3 as FlexColor does for the
+    /// 848; the absolute targets from the calibrated drum start are inferred, not hardware-verified.
+    pub fn detect_holder(&mut self, obs: &dyn Observer) -> Result<Detection> {
+        if self.calibration.is_none() {
+            self.load_calibration()?;
+        }
+        let cal = self.calibration.unwrap_or(Calibration::DEFAULT);
+        // Optics as for a full-width 6x6 field: the strip is centered across the CCD.
+        let six = crate::frames::FRAMES_848
+            .iter()
+            .find(|f| f.id == 1)
+            .copied()
+            .expect("60x60 frame");
+        let mut req = ScanRequest::whole_frame(six);
+        req.preview = true;
+        let plan = self.plan(&req)?;
+        let take = 2u8;
+        let special = f848::special_pixels(take);
+        let full = f848::CCD_PIXELS / u32::from(take);
+        let samples = ((full + special) * 3) as usize;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        for attempt in 0..4u32 {
+            if attempt > 0 {
+                let target = cal.drum_start + 2500 * attempt;
+                self.exec(
+                    &cdb::move_motor(8, 3, 0),
+                    Some(&target.to_le_bytes()),
+                    TIMEOUT,
+                )?;
+                self.wait_ready(obs, Duration::from_secs(30))?;
+            }
+            let win = Window {
+                resolution: (plan.take_one_dpi / f32::from(take) * 10000.0) as u32,
+                x: 0,
+                y: 0,
+                width: full,
+                lines: 1,
+                transmissive: true,
+                take,
+                integration: 0,
+                ccd_pos: plan.ccd_pos,
+                optic_pos: plan.optic_pos,
+                drum_pos: plan.drum_pos,
+            };
+            self.set_window(&win)?;
+            self.set_shutter(0, 0, take)?;
+            self.scan_mode(2, 0, obs)?;
+            self.wait_ready(obs, Duration::from_secs(30))?;
+            let mut line = Vec::new();
+            self.read_raw(1, samples, 1, 1, obs, |_, l| {
+                line = l;
+                Ok(())
+            })?;
+            let green: Vec<u16> = line
+                .chunks_exact(3)
+                .skip(special as usize)
+                .map(|p| p[1])
+                .collect();
+            // Open light level: the brightest pixels (bright cells or an empty drum).
+            let mut sorted = green.clone();
+            sorted.sort_unstable();
+            let white = sorted
+                .get(sorted.len() * 99 / 100)
+                .copied()
+                .unwrap_or(8000)
+                .max(4000);
+            let d = decode_strip(&green, white);
+            debug!("holder read {attempt}: {d:?} (white {white})");
+            if d != Detection::Unreadable {
+                return Ok(d);
+            }
+        }
+        Ok(Detection::Unreadable)
     }
 
     /// Integration time via firmware auto-exposure, falling back to the electronic shutter loop
     /// when the firmware reports saturation (`AdjustIntegrationTime` 0x39e2fe).
-    fn adjust_exposure(&mut self, win: &mut Window, samples: usize, obs: &dyn Observer) -> Result<(u32, u8)> {
+    fn adjust_exposure(
+        &mut self,
+        win: &mut Window,
+        samples: usize,
+        obs: &dyn Observer,
+    ) -> Result<(u32, u8)> {
         let take = win.take;
         match self.scan_mode(1, 3, obs) {
             Ok(()) => {
                 self.wait_ready(obs, Duration::from_secs(30))?;
-                let t = self.mainboard()?.integration_time.min(25000 / u32::from(take));
+                let t = self
+                    .mainboard()?
+                    .integration_time
+                    .min(25000 / u32::from(take));
                 return Ok((t, 0));
             }
-            Err(Error::Scanner { code: 0x0900 | 0x0902 }) => info!("auto-exposure saturated, using CCD shutter"),
+            Err(Error::Scanner {
+                code: 0x0900 | 0x0902,
+            }) => info!("auto-exposure saturated, using CCD shutter"),
             Err(e) => return Err(e),
         }
         let min_int = f848::INTEGRATION[usize::from(take) - 1].0;
@@ -528,7 +712,10 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let frame = &req.frame;
     let frame_w = frame.width_mode1;
     if frame_w <= 0.0 {
-        return Err(Error::Unsupported(format!("frame {} has no width for the 848", frame.name)));
+        return Err(Error::Unsupported(format!(
+            "frame {} has no width for the 848",
+            frame.name
+        )));
     }
     let field_w = if req.zoom_to_crop && !req.preview {
         optics::clamp_field_width(req.crop_width.min(frame_w))
@@ -544,9 +731,9 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let dpi = dpi1 / f32::from(take);
     let px_per_cm = dpi / 2.54;
     let full = f848::CCD_PIXELS / u32::from(take);
-    // The zoomed field stays centred on the optical axis (`MoveCropForTrueResolution` 0x399978).
-    let centre = cal.x_center as f32 / f848::CCD_PIXELS as f32;
-    let field_left = (frame_w - field_w) * centre;
+    // The zoomed field stays centered on the optical axis (`MoveCropForTrueResolution` 0x399978).
+    let center = cal.x_center as f32 / f848::CCD_PIXELS as f32;
+    let field_left = (frame_w - field_w) * center;
     let (left, top, w, h) = if req.preview {
         (0.0, 0.0, frame_w, frame.height)
     } else {
@@ -555,11 +742,14 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let x_cm = left - field_left;
     if x_cm < -0.01 || x_cm + w > field_w + 0.01 {
         return Err(Error::Unsupported(format!(
-            "crop {left:.2}..{:.2} cm is outside the {field_w:.2} cm field centred in the frame", left + w
+            "crop {left:.2}..{:.2} cm is outside the {field_w:.2} cm field centered in the frame",
+            left + w
         )));
     }
     let x = (x_cm.max(0.0) * px_per_cm).round() as u32;
-    let width = ((w * px_per_cm).round() as u32).min(full.saturating_sub(x)).max(1);
+    let width = ((w * px_per_cm).round() as u32)
+        .min(full.saturating_sub(x))
+        .max(1);
     let lines = ((h * px_per_cm).round() as u32).max(1);
     // Frame Y offset: aux[1] holds the first aperture's offset (inferred, verify on hardware).
     let y = ((frame.aux[1] + top) * px_per_cm).round() as u32;
@@ -590,14 +780,18 @@ mod tests {
 
     #[test]
     fn native_6x6_is_3200() {
-        let p = plan_scan(&ScanRequest::whole_frame(frame("60x60")), &Calibration::DEFAULT).unwrap();
+        let p = plan_scan(
+            &ScanRequest::whole_frame(frame("60x60")),
+            &Calibration::DEFAULT,
+        )
+        .unwrap();
         assert_eq!(p.take, 1);
         assert_eq!(p.dpi, 3200.0);
         assert_eq!(p.width, 7992);
     }
 
     #[test]
-    fn zoom_to_centred_6x6_image() {
+    fn zoom_to_centered_6x6_image() {
         let f = frame("60x60");
         let mut r = ScanRequest::whole_frame(f);
         r.zoom_to_crop = true;
@@ -610,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn off_centre_zoom_is_rejected() {
+    fn off_center_zoom_is_rejected() {
         let f = frame("60x60");
         let mut r = ScanRequest::whole_frame(f);
         r.zoom_to_crop = true;

@@ -3,15 +3,17 @@
 //! Status: written against the decompiled original and a simulator. Not yet verified on a
 //! real scanner. Nothing here writes to scanner flash.
 
+pub mod calibration;
 pub mod cdb;
+pub mod firmware;
 pub mod frames;
+pub mod holders;
+pub mod lines;
 pub mod model;
 pub mod optics;
 pub mod pages;
-pub mod firmware;
+pub mod profiles;
 pub mod scanner;
-pub mod calibration;
-pub mod lines;
 pub mod sim;
 
 pub use flextight_transport as transport;
@@ -28,8 +30,8 @@ pub enum Error {
     Firmware(String),
     #[error("bad data from scanner: {0}")]
     Protocol(String),
-    #[error("cancelled")]
-    Cancelled,
+    #[error("canceled")]
+    Canceled,
     #[error("I/O: {0}")]
     Io(#[from] std::io::Error),
 }

@@ -36,17 +36,17 @@ stitching. The 848 has no lateral axis: the drum turns (vertical), and both moto
 axis (zoom and focus). Nothing can move the field of view sideways.
 
 What FlexColor itself shows (`MoveCropForTrueResolution` 0x399978, `FrameWidthForTrueResolution`
-0x3998ba): when it zooms in, the narrower field of view stays **centred on the optical axis**, and the crop
+0x3998ba): when it zooms in, the narrower field of view stays **centered on the optical axis**, and the crop
 is shifted to compensate. So "more pixels in the center" is true in a practical sense: only a region
-centred across the holder can be zoomed into.
+centered across the holder can be zoomed into.
 
 ## Improvements we can make
 
 1. **Crop-aware optical zoom by default.** FlexColor zooms to the crop only in "true resolution" mode
    (resize level 3). Otherwise it scans the whole frame width and upsamples the crop in software. We can
-   zoom the optics to the crop width whenever the crop is horizontally centred, up to 8000 dpi. Example:
-   a 3 cm wide centre crop of a 6x6 gets about 6770 true optical dpi instead of 3200 dpi plus
-   interpolation. The UI should show the centred zoom window and the true dpi live.
+   zoom the optics to the crop width whenever the crop is horizontally centered, up to 8000 dpi. Example:
+   a 3 cm wide center crop of a 6x6 gets about 6770 true optical dpi instead of 3200 dpi plus
+   interpolation. The UI should show the centered zoom window and the true dpi live.
 2. **Never upsample silently.** FlexColor hides 15 to 60 % spline upsampling (resize levels 1 and 2).
    We output native optical pixels and report the real dpi. Any resizing becomes an explicit export option.
 3. **Keep highlights in raw output.** The 848's white-calibration target (17406 on a 16383 scale) maps

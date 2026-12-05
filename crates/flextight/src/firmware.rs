@@ -26,11 +26,18 @@ pub const CCD_FPGA: &str = "P3CCD.bit";
 fn find_case_insensitive(dir: &Path, name: &str) -> Result<Vec<u8>> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(name)
+        {
             return Ok(std::fs::read(entry.path())?);
         }
     }
-    Err(Error::Firmware(format!("{name} not found in {}", dir.display())))
+    Err(Error::Firmware(format!(
+        "{name} not found in {}",
+        dir.display()
+    )))
 }
 
 impl FirmwareSet {
@@ -40,7 +47,9 @@ impl FirmwareSet {
             main_fpga: find_case_insensitive(dir, MAIN_FPGA)?,
             ccd_fpga: find_case_insensitive(dir, CCD_FPGA)?,
         };
-        set.os_version().ok_or_else(|| Error::Firmware("OSCode.BIN has no Flextight 848 version string".into()))?;
+        set.os_version().ok_or_else(|| {
+            Error::Firmware("OSCode.BIN has no Flextight 848 version string".into())
+        })?;
         Ok(set)
     }
 
@@ -48,7 +57,10 @@ impl FirmwareSet {
     /// `"Flextight 848" + 0x12`).
     pub fn os_version(&self) -> Option<u16> {
         let needle = b"Flextight 848";
-        let at = self.os_code.windows(needle.len()).position(|w| w == needle)?;
+        let at = self
+            .os_code
+            .windows(needle.len())
+            .position(|w| w == needle)?;
         let digits = self.os_code.get(at + 0x12..at + 0x15)?;
         let d = |c: u8| c.checked_sub(b'0').filter(|v| *v < 10).map(u16::from);
         Some(100 * d(digits[0])? + 10 * d(digits[1])? + d(digits[2])?)
@@ -115,7 +127,11 @@ mod tests {
         let mut code = vec![0u8; 64];
         code[10..23].copy_from_slice(b"Flextight 848");
         code[10 + 0x12..10 + 0x15].copy_from_slice(b"185");
-        let set = FirmwareSet { os_code: code, main_fpga: vec![10], ccd_fpga: vec![3] };
+        let set = FirmwareSet {
+            os_code: code,
+            main_fpga: vec![10],
+            ccd_fpga: vec![3],
+        };
         assert_eq!(set.os_version(), Some(185));
     }
 
@@ -124,7 +140,9 @@ mod tests {
     fn shipped_firmware_matches_spec() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../vendor/flexcolor48/FlexColor.app/Contents/Resources/Firmware");
-        let Ok(set) = FirmwareSet::load(&dir) else { return };
+        let Ok(set) = FirmwareSet::load(&dir) else {
+            return;
+        };
         assert_eq!(set.os_version(), Some(185));
         assert_eq!(set.main_fpga_version(), 10);
         assert_eq!(set.ccd_fpga_version(), 3);

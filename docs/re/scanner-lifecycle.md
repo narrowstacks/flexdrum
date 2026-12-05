@@ -163,7 +163,7 @@ Buffer ids used with the 848:
 - `WriteFlashSector(s, data)` (0x3927ae) sends cmd 0 (**inferred**: erase) and then cmd 2 with data (**inferred**: program).
 - On Protocol 2, `WriteFlash(user, factory, ccd)` (0x3ab566) does not use sectors. It writes mode pages: Focus page (positions), CCD page (bad-pixel "imprint" and XCenter), and Conf page (board IDs, ScannerID), with sel 1. Sel 2 (factory) is written only under service authority (`IsAuthorisedTo(1)`) and after a confirm dialog.
 
-## 2. Connect and initialise sequence (848)
+## 2. Connect and initialize sequence (848)
 
 ### 2.1 Discovery (`CDeviceManager`)
 
@@ -262,7 +262,7 @@ So **firmware and FPGA are re-verified before every scan**. **confirmed**
 1. `GetCCDImprint(false)` (0x3a9c46): reads the CCD page (`+0x580`, sel 1). `GetNumberOfBadPixels` sets the size of the bad-pixel list; the list itself goes to `+0x8c`/`+0x9c`/`+0xa2`.
 2. Read the Registry page (`+0x67c`, sel 0).
 3. `ReadFlashPositions(false)`, and if that fails, `ReadFlashPositions(true)` (0x3aaf7e). These fill 20 slots of (CCDpos, OpticPos, Value):
-   - Read the CCD page; slot 15 Value = `GetXCenter()`, the optical centre pixel.
+   - Read the CCD page; slot 15 Value = `GetXCenter()`, the optical center pixel.
    - Read the Focus page. It must hold exactly `FocusPositions()` = **4** entries (0x395602: 4 because model != 0xb and base model != 2).
    - Entry k goes to slot `kFocusPoints[0][k]` = **{3, 16, 7, 18}** as (`GetCCDPos`, `GetOpticPos`, `GetDPI`).
    - Constants: slot 1 Value = **15500**, slot 4 Value = **-7000**, slot 10 Value = 0.
@@ -281,7 +281,7 @@ All **confirmed**:
   - `tur` = TEST UNIT READY 0x00.
   - Otherwise vendor **0xDF**, 2 bytes in (`DF 00 00 00 02 00`): ready when byte0 == 0 and HWI status == 0; byte1 is returned. On failure it waits 15 ticks.
 - **`WaitUnitReady` (0x392094):**
-  - Loops on `UnitReady`, honouring progress cancel. HWI status 7 or 4 sets global cancel.
+  - Loops on `UnitReady`, honoring progress cancel. HWI status 7 or 4 sets global cancel.
   - Every 7 polls it checks sense keys 0x6000/0x8000 (`TestSenseKey`) and shows message 0x15/0x13. **inferred**: an operator action is needed.
 - **`TestScannerReady` (0x38fdba):** 0xDF, returns the 16-bit status. If byte0 != 0 it waits 5 ticks.
 - **`HomeDrum` (0x39ec0c), Protocol 2:** `ScanMode(4, 0, 1)` (raw `F0` CDB via 0x3925c4, which first spins on 0xDF), then spins on `TestScannerReady() == 0`.
@@ -299,7 +299,7 @@ All **confirmed**:
 
 ### 2.7 Ready to scan
 
-After 2.2, the scanner has the right FPGA bitstreams and OS code, knows its 4 calibrated optical positions and centre pixel, and has its bad-pixel list in RAM. **confirmed**
+After 2.2, the scanner has the right FPGA bitstreams and OS code, knows its 4 calibrated optical positions and center pixel, and has its bad-pixel list in RAM. **confirmed**
 
 `StartScan` (0x3b2922) then runs:
 
@@ -403,7 +403,7 @@ CCDPos(dpi)   = max(0, (c[0] - 1/m - m - 2) / c[2])
 ```
 
 - **inferred**: this is the thin-lens conjugate. The object distance is proportional to (1 + 1/m) and the total track to (2 + m + 1/m), and `c` holds offset and steps-per-focal-length terms.
-- The P2 variants, `FocalLength` and `PositionIndex`/`BaseIndex` interpolate between neighbouring slots. They are used for default slots 0x10-0x13 and on other models. **confirmed**
+- The P2 variants, `FocalLength` and `PositionIndex`/`BaseIndex` interpolate between neighboring slots. They are used for default slots 0x10-0x13 and on other models. **confirmed**
 - `CalcPositions` (0x39487a) uses f = 75 and 12800/3 steps per unit. **confirmed** constants. **inferred**: f = 75 mm and 4266.7 steps/mm, matching the service `Calibrate` (4.8).
 
 `gDefaultMotorPos` (0x9095a0, 24-byte rows) rows for mask 0x7A10 (848, 646, 949, RF, X1, X5). Columns are slot, resolution field, CCDpos, OpticPos, Value. **confirmed** dump:
@@ -493,7 +493,7 @@ The reflective path calls `LoadFixedWhite` (4.6) instead of steps 4 and 5. **con
 **`WhiteCalibrationCalcInfo` (0x393d10)** **confirmed**:
 
 1. Average 100 pixels around `CenterPixel` (slot-15 XCenter / take) per channel into `+0x400..0x408`.
-2. Walk outward on green with a peak that decays by 0.925 per step and up to 10 consecutive misses, stopping below 10% of the centre.
+2. Walk outward on green with a peak that decays by 0.925 per step and up to 10 consecutive misses, stopping below 10% of the center.
 3. The resulting illuminated edges go to `+0x3f8`/`+0x3fc`. **inferred**: they are used by `AdjustCropToCalibratedWidth`.
 
 ### 4.4 Exposure: integration time and CCD electronic shutter
@@ -583,7 +583,7 @@ This applies to the 848's reflective frames (4"x6" Reflective, A4: mask includes
 
 **`CalcFocus` (0x395264)** **confirmed**:
 
-- Over a centred 55 mm span: `S = sum(((p[i] - p[i+1])/64)^2)`, normalised by `(max - min)^2`.
+- Over a centered 55 mm span: `S = sum(((p[i] - p[i+1])/64)^2)`, normalized by `(max - min)^2`.
 - Score = `0.299 R + 0.587 G + 0.114 B`.
 
 `FocusCurve` (0x392e80) is a closed-form 3-point fit used by service sweeps. **confirmed** math, **inferred** caller context.
@@ -612,7 +612,7 @@ This applies to the 848's reflective frames (4"x6" Reflective, A4: mask includes
 | Optical positions, XCenter, bad pixels, board IDs | scanner flash mode pages (Focus, CCD, Conf) | service calibration, or `ReadFlashData` fallback (2.5 step 6) |
 | Take-resolution boundaries | RAM only | `CheckTakeResolutionBoundry` |
 
-## 5. Registration and licence
+## 5. Registration and license
 
 **Storage:** **confirmed**
 
@@ -633,15 +633,15 @@ This applies to the 848's reflective frames (4"x6" Reflective, A4: mask includes
 
 **What it gates:** **inferred** from exhaustive search for `RegistrationOK`/`CheckRegistry` virtual calls: **nothing in the scan path.**
 
-- **Connect:** the dialog is shown only at connect (above), and cancelling it is harmless; the code just continues.
+- **Connect:** the dialog is shown only at connect (above), and canceling it is harmless; the code just continues.
 - **`DoSetupMenus` (0x8b740):** it calls `RegistrationOK()`, but the result only feeds a dead `GetBaseModel` call.
 - **Service window (`TMotorPositionWindow`):** it prints "Registered / Not registered with Imacon" in the report.
 - **`FixedWhiteCalibrationVersion` / `ReadFixedWhiteBuffer`:** these use key 4, which only accepts fixed-white version 5. Key 4 is the 2848 white bar.
 - **`StartScan`, `StartScanCalibrate`, `Calibrate`:** none of these check registration.
 
-`IsAuthorisedTo(n)` (0x3d9dc2) is a separate in-app service/authority bitmask (`gAuthority`). It is not a licence. It gates service features: factory flash writes, `MinimumResolution` override, debug procedures.
+`IsAuthorisedTo(n)` (0x3d9dc2) is a separate in-app service/authority bitmask (`gAuthority`). It is not a license. It gates service features: factory flash writes, `MinimumResolution` override, debug procedures.
 
-## 6. Notes for the Swift rebuild
+## 6. Notes for Flexdrum
 
 - Minimum safe connect path:
   1. INQUIRY: check `Imacon` and `Flextight 848`, rev `Rxxx`.

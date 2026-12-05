@@ -1,0 +1,95 @@
+//! The app's icons: a hand-picked set of Lucide icons (ISC license) on top of the component
+//! library's own, so the binary carries only what the UI draws.
+
+use std::borrow::Cow;
+
+use gpui_kit::{AssetSource, Result, SharedString};
+
+pub use gpui_kit::assets::IconName;
+
+gpui_kit::assets::icon_assets!(
+    AppIcons,
+    [
+        Aperture,
+        ArrowDownToLine,
+        ArrowUpToLine,
+        Cable,
+        ChartColumn,
+        Check,
+        ChevronDown,
+        ChevronRight,
+        CircleCheck,
+        CircleX,
+        Clipboard,
+        ClipboardPaste,
+        Clock,
+        Columns2,
+        Copy,
+        Cpu,
+        Crop,
+        Ellipsis,
+        Eye,
+        EyeOff,
+        Film,
+        FolderCog,
+        FolderOpen,
+        Frame,
+        Hand,
+        HardDriveDownload,
+        Image,
+        ImageDown,
+        Info,
+        Keyboard,
+        Layers,
+        ListOrdered,
+        LoaderCircle,
+        Lock,
+        LockOpen,
+        Maximize2,
+        Minus,
+        Palette,
+        PanelBottom,
+        PanelLeft,
+        PanelRight,
+        Plus,
+        RectangleHorizontal,
+        RectangleVertical,
+        Redo2,
+        RefreshCw,
+        Save,
+        Scan,
+        ScanLine,
+        ScanSearch,
+        Settings,
+        SlidersHorizontal,
+        SquareDashed,
+        Trash,
+        TriangleAlert,
+        Undo2,
+        Unplug,
+        WandSparkles,
+        X,
+        ZoomIn,
+        ZoomOut,
+    ]
+);
+
+/// The app's icons first, then the component library's defaults.
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(bytes) = AppIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(AppIcons.list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}

@@ -49,7 +49,13 @@ impl Sense {
 
 impl std::fmt::Display for Sense {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "sense key {:X} ASC {:02X} ASCQ {:02X}", self.key(), self.asc(), self.ascq())
+        write!(
+            f,
+            "sense key {:X} ASC {:02X} ASCQ {:02X}",
+            self.key(),
+            self.asc(),
+            self.ascq()
+        )
     }
 }
 
@@ -116,7 +122,9 @@ pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
 pub(crate) fn check_status(status: u8, sense: &[u8]) -> Result<()> {
     match status {
         0x00 => Ok(()),
-        0x02 => Err(TransportError::CheckCondition(Sense { raw: sense.to_vec() })),
+        0x02 => Err(TransportError::CheckCondition(Sense {
+            raw: sense.to_vec(),
+        })),
         0x08 => Err(TransportError::Busy),
         s => Err(TransportError::Status(s)),
     }

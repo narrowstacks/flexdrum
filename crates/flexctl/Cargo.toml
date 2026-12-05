@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 flextight-transport.workspace = true
 flextight.workspace = true
-flexcolor-imaging.workspace = true
+flexdrum-imaging.workspace = true
 log.workspace = true
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"

@@ -42,14 +42,27 @@ pub fn enumerate() -> Result<Vec<DeviceInfo>> {
     let entries = std::fs::read_dir("/dev").map_err(|e| TransportError::Io(e.to_string()))?;
     let mut paths: Vec<_> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("sg")))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("sg"))
+        })
         .collect();
     paths.sort();
     for path in paths {
-        let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else { continue };
+        let Ok(file) = OpenOptions::new().read(true).write(true).open(&path) else {
+            continue;
+        };
         let mut dev = LinuxDevice { file };
         let mut inq = [0u8; 36];
-        if dev.execute(&[0x12, 0, 0, 0, 36, 0], DataPhase::In(&mut inq), Duration::from_secs(5)).is_ok() {
+        if dev
+            .execute(
+                &[0x12, 0, 0, 0, 36, 0],
+                DataPhase::In(&mut inq),
+                Duration::from_secs(5),
+            )
+            .is_ok()
+        {
             let s = |r: std::ops::Range<usize>| String::from_utf8_lossy(&inq[r]).trim().to_string();
             out.push(DeviceInfo {
                 id: path.display().to_string(),
@@ -64,7 +77,10 @@ pub fn enumerate() -> Result<Vec<DeviceInfo>> {
 }
 
 pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
-    let file = OpenOptions::new().read(true).write(true).open(&info.id)
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&info.id)
         .map_err(|e| TransportError::Io(format!("{}: {e}", info.id)))?;
     Ok(Box::new(LinuxDevice { file }))
 }
@@ -78,7 +94,11 @@ impl ScsiDevice for LinuxDevice {
         let mut sense = [0u8; 32];
         let (dir, ptr, len) = match data {
             DataPhase::None => (SG_DXFER_NONE, std::ptr::null_mut(), 0),
-            DataPhase::In(b) => (SG_DXFER_FROM_DEV, b.as_mut_ptr() as *mut libc::c_void, b.len()),
+            DataPhase::In(b) => (
+                SG_DXFER_FROM_DEV,
+                b.as_mut_ptr() as *mut libc::c_void,
+                b.len(),
+            ),
             DataPhase::Out(b) => (SG_DXFER_TO_DEV, b.as_ptr() as *mut libc::c_void, b.len()),
         };
         let mut hdr = SgIoHdr {
@@ -107,10 +127,15 @@ impl ScsiDevice for LinuxDevice {
         };
         let rc = unsafe { libc::ioctl(self.file.as_raw_fd(), SG_IO as _, &mut hdr) };
         if rc < 0 {
-            return Err(TransportError::Io(std::io::Error::last_os_error().to_string()));
+            return Err(TransportError::Io(
+                std::io::Error::last_os_error().to_string(),
+            ));
         }
         if hdr.host_status != 0 {
-            return Err(TransportError::Io(format!("host status {}", hdr.host_status)));
+            return Err(TransportError::Io(format!(
+                "host status {}",
+                hdr.host_status
+            )));
         }
         check_status(hdr.status, &sense[..hdr.sb_len_wr as usize])?;
         Ok(len.saturating_sub(hdr.resid.max(0) as usize))

@@ -1,0 +1,115 @@
+# Flexdrum roadmap
+
+Index of planned work. Each item has its own file with goal, background (with docs/re
+references), implementation ideas, risks, test plan and acceptance criteria.
+
+- **Status**: `planned`, `in progress` (being built now), `done-partly` (some of it exists),
+  `done` (implemented; follow-ups listed in the file), `Proposed` (new suggestion, not yet agreed
+  with the owner).
+- **Size**: S (days), M (one to two weeks), L (several weeks), rough.
+- UI statuses were updated on 2026-12-05 from the implemented app (`crates/flexdrum/src/`).
+- Evidence labels in the item files: "confirmed" from code or decompile, "inferred" when guessed.
+
+## Suggested order
+
+1. Hardware bring-up and trace recording (unblocks everything that needs the 848).
+2. Golden tests, then USM and ICC (classic engine parity).
+3. Auto frame detection, aperture probing, batch raw scanning (the daily workflow).
+4. Modern negative engines and outputs (DNG, flat positive, other export formats).
+5. Library and workflow: roll metadata, library, name presets.
+6. Windows and Linux.
+
+## Scanning and hardware
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details | planned | L | none |
+| [Firmware import during onboarding](firmware-import-onboarding.md) | First-run step: link to Hasselblad's FlexColor download, import the Mac or Windows installer (848 firmware is identical in both), verify and store | Proposed | M | none |
+| [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, opt-in until verified | planned | M | bring-up |
+| [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |
+| [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
+| [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
+| [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum does it once) | Proposed | S | bring-up |
+| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY) | Proposed | M | bring-up |
+| [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
+
+## Holders and frames
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Automatic frame detection](auto-frame-detection.md) | Find one or many frames on previews, deskew, "keep film base" margin; fine angle in Flexdrum metadata only | planned | L | crop editing, preview cache, rotate/mirror |
+| [Aperture probing](aperture-probing.md) | Find which opening of holders 55/41/40/33 has film, like FlexColor | planned | M | holder verification |
+| [Scan holder measurement](scan-holder-measurement.md) | Create custom holder profiles by scanning the empty holder | planned | M | bring-up, holder verification |
+| [Holder detection verification](holder-detection-verification.md) | Confirm code reading and drum-move retries on hardware, record fixtures | planned | S | bring-up |
+
+## Image processing and color
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Unsharp mask](unsharp-mask.md) | Exact `CSharpenAndBlur` port plus a modern sharpener | planned | M | none |
+| [ICC color management](icc-color-management.md) | 848 input profile to output spaces, color-managed viewer, BPC and intents | planned | L | none |
+| [Dust and scratch removal](dust-and-scratch-removal.md) | Port `CFilmRepair`, then editable automatic masks and inpainting | planned | L | preview cache, zoom |
+| [Modern negative engines](modern-negative-engines.md) | Density engine exists; add rebate base, roll analysis, WB picker, paper model, crosstalk | done-partly | L | ICC, headroom |
+| [Flat positive output](flat-positive-output.md) | Unclipped low-contrast positive as a first-class export | done-partly | S | negative engines |
+| [Densitometer](densitometer.md) | Point/area log density per channel, film base, Dmin/Dmax/range, loupe, engine calibration | planned | M | zoom, headroom |
+| [Channel registration](channel-registration.md) | Measure and correct sub-pixel R/B offsets from the trilinear line gap | Proposed | M | bring-up |
+
+## Files and formats
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Strict FlexColor 3F compatibility](flexcolor-3f-compatibility.md) | Keep strict output possible; read binary 0xB4C5/0xB4C0 settings; contract tests | done-partly | M | golden tests |
+| [DNG output](dng-output.md) | Linear DNG for raw editors, raw-negative or positive | planned | M | ICC, headroom |
+| [BigTIFF and large scans](bigtiff-and-large-scans.md) | 64-bit offsets above 4 GiB, banded streaming export, memory budget | planned | M | none |
+| [Preview cache](preview-cache.md) | Disk-backed previews and render cache, restore session without rescanning | done-partly | M | none |
+| [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done-partly | M | batch queue, auto detection |
+| [Non-TIFF export](non-tiff-export.md) | JPEG, JPEG XL, PNG 8/16, AVIF/HEIF, WebP; resize, output sharpening, export presets, batch | planned | M | ICC, name presets, roll metadata |
+| [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | Proposed | S | bring-up |
+
+## UI and workflow
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Crop editing](crop-editing.md) | Select, move, resize, aspect presets, arrow nudge, delete, undo/redo; follow-ups: snapping, numeric entry, rotated crops | done | M | none |
+| [Batch queue with log](batch-queue.md) | Per-job state, remove, reveal; follow-ups: persistent log, retry, CPU queue | done | M | batch raw scanning |
+| [Filmstrip selection and settings](filmstrip-selection-and-settings.md) | Cmd/Shift multi-select, copy/paste/apply adjustments, close; follow-up: selective paste | done | S | preview cache |
+| [Zoom and pan](zoom-and-pan.md) | Cmd-scroll zoom, Alt/middle-drag pan, before/after split; follow-ups: tiled 100 % rendering, navigator | done | M | preview cache |
+| [Histogram and before/after](histogram-and-before-after.md) | Histogram with clipping notes, clipping overlay (J), split compare; follow-ups: crop/raw histogram | done | S | ICC |
+| [Output folder and naming](output-folder-and-naming.md) | Folder picker, name template, no overwrites; presets move to file-name-presets | done | S | none |
+| [Panels and empty states](panels-and-empty-states.md) | Collapsible panels and sections, empty states | done | S | theme |
+| [Theme and icons](theme-and-icons.md) | Lucide icons, neutral theme with brightness/accent/text size; follow-up: contrast checks | done | S | none |
+| [Native menu bar](native-menu-bar.md) | App/File/Edit/Scanner/Image/View/Window/Help, shortcuts sheet | done | S | none |
+| [Preferences](preferences.md) | Settings sheet; follow-ups: scanner section, versioned file | done | S | theme, naming |
+| [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
+| [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |
+
+## Library and workflow
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Roll cataloging and metadata](roll-cataloging-and-metadata.md) | Per-roll and per-frame metadata entered once, film-stock database with presets, written to 3F and EXIF/XMP/IPTC | planned | L | library, name presets, non-TIFF export |
+| [Library management](library-management.md) | SQLite library of rolls, scans, previews, settings history; search, filters, moved-file relinking | planned | L | roll metadata; absorbs the disk side of preview cache |
+| [File name presets](file-name-presets.md) | Named presets, roll/frame variables, padded counters, live preview, conflict policies | planned | S | roll metadata |
+| [Custom keyboard shortcuts](custom-keyboard-shortcuts.md) | Shortcut editor in Settings, conflicts, reset, import/export | planned | M | native menu bar, preferences |
+
+## Platform and distribution
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport, Windows app builds | planned | L | bring-up |
+| [Linux support](linux-support.md) | SG_IO exists; udev rule, packaging, app on Wayland/X11 | done-partly | M | bring-up |
+| [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, plus signing and notarisation | done-partly | S | none |
+
+## Testing
+
+| Item | Summary | Status | Size | Depends on |
+|---|---|---|---|---|
+| [Display-off testability](offscreen-testability.md) | Offscreen harness for every feature; element-addressed commands, JSON state | done-partly | M | none |
+| [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI | Proposed | M | bring-up to record |
+| [Golden reference tests](golden-reference-tests.md) | Measure classic engine vs FlexColor's own previews on the owner's 3F files | Proposed | M | none |
+
+## Small ideas
+
+[small-ideas.md](small-ideas.md): 25 Proposed small fixes and limitations of FlexColor 4.8 (8-bit
+truncation, USM color factors that only affect the preview, defect columns uncorrected above
+take 1, discarded preview resolution, `Hasselbl` vendor refusal, QuickLook thumbnails, doc fixes).

@@ -19,14 +19,20 @@ pub struct Cdb {
 }
 
 fn cdb6(op: u8, b1: u8, b2: u8, b3: u8, b4: u8, dir: Dir) -> Cdb {
-    Cdb { bytes: vec![op, b1, b2, b3, b4, 0], dir }
+    Cdb {
+        bytes: vec![op, b1, b2, b3, b4, 0],
+        dir,
+    }
 }
 
 /// The generic 10-byte form: `[op, b1, p3 BE32, len BE24, 0]`.
 fn cdb10(op: u8, b1: u8, p3: u32, len: u32, dir: Dir) -> Cdb {
     let p = p3.to_be_bytes();
     let l = len.to_be_bytes();
-    Cdb { bytes: vec![op, b1, p[0], p[1], p[2], p[3], l[1], l[2], l[3], 0], dir }
+    Cdb {
+        bytes: vec![op, b1, p[0], p[1], p[2], p[3], l[1], l[2], l[3], 0],
+        dir,
+    }
 }
 
 pub fn inquiry() -> Cdb {
@@ -40,12 +46,24 @@ pub fn status() -> Cdb {
 
 /// MODE SENSE(10) with the raw page code and FlexColor's page selector in byte 3.
 pub fn mode_sense(page: u8, select: u8, len: u16) -> Cdb {
-    cdb10(0x5A, 0, (u32::from(page) << 24) | (u32::from(select) << 16), u32::from(len), Dir::In(len as usize))
+    cdb10(
+        0x5A,
+        0,
+        (u32::from(page) << 24) | (u32::from(select) << 16),
+        u32::from(len),
+        Dir::In(len as usize),
+    )
 }
 
 /// MODE SELECT(10). Not used by default: writing pages changes scanner state and select 2 is flash.
 pub fn mode_select(select: u8, len: u16) -> Cdb {
-    cdb10(0x55, 0x01, u32::from(select) << 16, u32::from(len), Dir::Out(len as usize))
+    cdb10(
+        0x55,
+        0x01,
+        u32::from(select) << 16,
+        u32::from(len),
+        Dir::Out(len as usize),
+    )
 }
 
 /// SET WINDOW, 68-byte payload on protocol 2.
@@ -68,12 +86,21 @@ pub fn stop() -> Cdb {
 pub fn read_lines(data_type: u8, lines: u16, flag: u8, bytes: u32) -> Cdb {
     let l = lines.to_be_bytes();
     let n = bytes.to_be_bytes();
-    Cdb { bytes: vec![0x28, 0, data_type, l[0], l[1], flag, n[1], n[2], n[3], 0], dir: Dir::In(bytes as usize) }
+    Cdb {
+        bytes: vec![0x28, 0, data_type, l[0], l[1], flag, n[1], n[2], n[3], 0],
+        dir: Dir::In(bytes as usize),
+    }
 }
 
 /// WRITE(10) to a download buffer: `2A 00 id 00 00 01 len BE24 00` (`DownloadP8000Firmware`).
 pub fn write_buffer(id: u8, len: u32) -> Cdb {
-    cdb10(0x2A, 0, (u32::from(id) << 24) | 1, len, Dir::Out(len as usize))
+    cdb10(
+        0x2A,
+        0,
+        (u32::from(id) << 24) | 1,
+        len,
+        Dir::Out(len as usize),
+    )
 }
 
 /// Vendor 0xD0: start the downloaded code in buffer `id` (6 = OS code). The scanner reboots.
@@ -83,7 +110,10 @@ pub fn boot(id: u8) -> Cdb {
 
 /// Vendor 0xF0 scan mode: `F0 00 sub>>1 mode sub&1 flag 00 00 02 00`, 2 zero bytes out.
 pub fn scan_mode(mode: u8, sub: u8, flag: bool) -> Cdb {
-    Cdb { bytes: vec![0xF0, 0, sub >> 1, mode, sub & 1, u8::from(flag), 0, 0, 2, 0], dir: Dir::Out(2) }
+    Cdb {
+        bytes: vec![0xF0, 0, sub >> 1, mode, sub & 1, u8::from(flag), 0, 0, 2, 0],
+        dir: Dir::Out(2),
+    }
 }
 
 /// Vendor 0xD4 lamp: `D4 00 lamp off 00 00`. lamp 1 = film, 2 = reflective.
@@ -93,17 +123,26 @@ pub fn lamp(lamp: u8, on: bool) -> Cdb {
 
 /// Vendor 0xE0 move motor; payload is the LE32 target.
 pub fn move_motor(motor: u8, opt: u8, p4: u8) -> Cdb {
-    Cdb { bytes: vec![0xE0, 0, opt, motor, p4, 0, 0, 0, 4, 0], dir: Dir::Out(4) }
+    Cdb {
+        bytes: vec![0xE0, 0, opt, motor, p4, 0, 0, 0, 4, 0],
+        dir: Dir::Out(4),
+    }
 }
 
 /// Vendor 0xE1 read motor position, 4 bytes LE32 in.
 pub fn motor_position(motor: u8, flag: u8) -> Cdb {
-    Cdb { bytes: vec![0xE1, 0, 0, 0, flag, motor, 0, 0, 4, 0], dir: Dir::In(4) }
+    Cdb {
+        bytes: vec![0xE1, 0, 0, 0, flag, motor, 0, 0, 4, 0],
+        dir: Dir::In(4),
+    }
 }
 
 /// Vendor 0xE4 register list write (CCD shutter). Payload is `n` 4-byte records.
 pub fn write_registers(n: u8) -> Cdb {
-    Cdb { bytes: vec![0xE4, 0, 0, 0, 1, 0, 0, 0, 4 * n, 0], dir: Dir::Out(4 * n as usize) }
+    Cdb {
+        bytes: vec![0xE4, 0, 0, 0, 1, 0, 0, 0, 4 * n, 0],
+        dir: Dir::Out(4 * n as usize),
+    }
 }
 
 /// Bytes of a 68-byte protocol-2 SET WINDOW payload (`SendSCSISetWindow` 0x39d738).
@@ -178,18 +217,38 @@ mod tests {
         assert_eq!(inquiry().bytes, [0x12, 0, 0, 0, 0x60, 0]);
         assert_eq!(status().bytes, [0xDF, 0, 0, 0, 2, 0]);
         assert_eq!(set_window().bytes, [0x24, 0, 0, 0, 0, 0, 0, 0, 0x44, 0]);
-        assert_eq!(scan_mode(1, 2, true).bytes, [0xF0, 0, 1, 1, 0, 1, 0, 0, 2, 0]);
+        assert_eq!(
+            scan_mode(1, 2, true).bytes,
+            [0xF0, 0, 1, 1, 0, 1, 0, 0, 2, 0]
+        );
         assert_eq!(boot(6).bytes, [0xD0, 0, 0, 6, 0, 0]);
         assert_eq!(write_buffer(5, 8).bytes, [0x2A, 0, 5, 0, 0, 1, 0, 0, 8, 0]);
         assert_eq!(scan(1, 0).bytes, [0x1B, 0, 0, 1, 1, 0]);
-        assert_eq!(mode_sense(0x25, 1, 0x17).bytes, [0x5A, 0, 0x25, 1, 0, 0, 0, 0, 0x17, 0]);
-        assert_eq!(mode_select(1, 0x1F).bytes, [0x55, 1, 0, 1, 0, 0, 0, 0, 0x1F, 0]);
+        assert_eq!(
+            mode_sense(0x25, 1, 0x17).bytes,
+            [0x5A, 0, 0x25, 1, 0, 0, 0, 0, 0x17, 0]
+        );
+        assert_eq!(
+            mode_select(1, 0x1F).bytes,
+            [0x55, 1, 0, 1, 0, 0, 0, 0, 0x1F, 0]
+        );
     }
 
     #[test]
     fn window_round_trip() {
-        let w = Window { resolution: 63_000_000, x: 1, y: 2, width: 7992, lines: 100, transmissive: true,
-                         take: 1, integration: 0, ccd_pos: 289000, optic_pos: 980000, drum_pos: 26500 };
+        let w = Window {
+            resolution: 63_000_000,
+            x: 1,
+            y: 2,
+            width: 7992,
+            lines: 100,
+            transmissive: true,
+            take: 1,
+            integration: 0,
+            ccd_pos: 289000,
+            optic_pos: 980000,
+            drum_pos: 26500,
+        };
         let b = w.encode();
         assert_eq!(b[7], 0x3C);
         assert_eq!(&b[0x0A..0x0E], &63_000_000u32.to_le_bytes());

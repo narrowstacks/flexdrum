@@ -60,12 +60,12 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | E3 | Read register | `E3 00 RRhi RRlo ww 00 00 00 nn 00` | in, `nn` = 1 or 2 | `ReadRegisterValue(reg, word)` 00393a52 (P2) | `ww`=1 for 16-bit read. The 16-bit result is assembled **big-endian** (`b0<<8|b1`). Only seen with reg 0x31C (feeder switches). **C** |
 | E4 | Write register list | `E4 00 00 00 01 00 00 00 LL 00` | out, LL = 4*n | `SetCCDShutterTime` 00392350, `LowLevelPowerDown` 003933e8 (both P2) | Payload is 4-byte records. Shutter: `05 04 1h ll`, `05 04 2h ll`, `05 04 3h ll` (one per channel, 16-bit value added into bytes 2-3, BE). Power-down: `07 03 00 01`. Records = `{device, register, BE16 value}`: **I** |
 | EE | NVRAM byte access | write: `EE 00 vv 01 01 aa 00 00 00 00`; read: `EE 00 00 00 01 aa 00 00 01 00` | write none; read in, 1 | `WriteServiceValues` 00397aca, `ReadServiceValues` 003986d0, `ResetLogPage` 003935a4 | One byte per command. Service record = 22 bytes at addresses 4..25: 4x LE32, u8, u8, u16, u16. `ResetLogPage` writes 0xFF to address 0x20. **C**. Byte 3 = write flag, byte 4 = bank: **I** |
-| EF | Motor setup | `EF 00 a b c t ?? ?? ?? ??` | none | `SetupMotor(type, a, b, c)` 0039222a | `a` clamped 0..0x40, `b` 0..0xFF, `c` 0..100, `t` = motor type. Bytes 6-9 are uninitialised stack (the caller builds 6 bytes, the transport sends 10). Only called from `ExecuteDebugProcedure`. **C**. Send zeros for 6-9: **I** |
+| EF | Motor setup | `EF 00 a b c t ?? ?? ?? ??` | none | `SetupMotor(type, a, b, c)` 0039222a | `a` clamped 0..0x40, `b` 0..0xFF, `c` 0..100, `t` = motor type. Bytes 6-9 are uninitialized stack (the caller builds 6 bytes, the transport sends 10). Only called from `ExecuteDebugProcedure`. **C**. Send zeros for 6-9: **I** |
 | F0 | Scan mode | `F0 00 h mm l bb 00 00 02 00` | **out**, 2 zero bytes | `ScanMode(mode, sub, bool)` 003925c4 (P2) | `h = sub>>1`, `l = sub&1`, `mm` = eScanMode, `bb` = bool. Observed (mode,sub): (0,0) (0,2) (1,0) (2,0) (4,0) (5,0), bool always 1. Waits until `DF` reports idle before sending. **C**. Mode meanings: unknown |
 
 `CommandDirectionOut` 002e51fe (C): **out** for `0A 24 2A 3B 55 D8 E0 E2 E4`, and for `F0` unless `CDB[7]==4`. Everything else is **in** when length > 0. `0A` and `E2` are never sent by scanner code (camera only). **C**
 
-## 2. Transport behaviour (CHWInterface / CHWInterfaceSCSITaskMac)
+## 2. Transport behavior (CHWInterface / CHWInterfaceSCSITaskMac)
 
 **Device matching** (`Initialize` 000446ba, `MatchVendor` 0004457c): IOKit matching on `SCSITaskDeviceCategory = SCSITaskUserClientDevice` plus `Vendor Identification` equal to each of `Imacon`, `Hasselbl`, `ColrCrsp`, `LEICA` (CFStrings @ 0x60d534..). **C** `AddService` 00043da0 assigns bus 9 to FireWire devices (`Physical Interconnect == "FireWire"`), bus 5+ otherwise, and reads LUN/unit from registry properties. **C** The scanner layer still requires INQUIRY vendor bytes 8..13 == `"Imacon"` (section 4), so a 848 that answered `Hasselbl` would be rejected. **C**
 
@@ -92,7 +92,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 - `FlashCommand`, `WriteModePage` and `DownloadFPGA`: up to 3 attempts. Each attempt checks for queued sense errors after `WaitUnitReady`. Errors are cleared between attempts and reported on the last one.
 - `UnitReady`/`WaitUnitReady` 00392094: poll `DF` (or `00`), sleeping 15 ticks (250 ms, `LoadTimer` uses `TickCount`) between polls. Status 7 or 4 sets cancel-from-scanner. Every 7th failed poll with a progress dialog it checks `TestSenseKey(0x6000)` / `(0x8000)`. The Mac override 0004a928 only acts for base model 2, so this is inert for the 848. Exits on user cancel. The meaning of statuses 4/7 (`DeviceNotPresent` / ?) is **I**.
 
-**Sense reporting** (`ReportSenseErrors` 0039106a): pops each queued code and looks it up in `kKeyInfo` @ 0x4fbe00 (pairs `code, show`): `0400 0401 0525 0800 0900 0901 0902 0910 0911 0912 0920 0921 0932 09F0(silent) 0930 0931`. A code in the table with show=1 displays string list 0x16 entry `index+1`. Unknown codes are formatted as "%d/%d" (key byte, ASC) via string 0x13/9. **C** Sense key 9 (vendor) is the main scanner error class, and 0x09F0 = "cancelled at scanner". **I**
+**Sense reporting** (`ReportSenseErrors` 0039106a): pops each queued code and looks it up in `kKeyInfo` @ 0x4fbe00 (pairs `code, show`): `0400 0401 0525 0800 0900 0901 0902 0910 0911 0912 0920 0921 0932 09F0(silent) 0930 0931`. A code in the table with show=1 displays string list 0x16 entry `index+1`. Unknown codes are formatted as "%d/%d" (key byte, ASC) via string 0x13/9. **C** Sense key 9 (vendor) is the main scanner error class, and 0x09F0 = "canceled at scanner". **I**
 
 **Other.** **C**
 - Block size: `MaxBlockSize` = 0x1F4000 (2,048,000) on SCSITask (base class 0x100000). `CReadBuffer` ctor 0038bcca sizes P2 multi-line reads to `min(requested, MaxBlockSize / (pixels*6))` lines, double-buffered.
@@ -127,7 +127,7 @@ Buffer layout. All offsets below are **buffer offsets**; page data starts at 0x0
 - Rebuilds the header as above and sends MODE SELECT with `CDB[3] = select | (flag ? 0x10 : 0)` and byte 1 = 0x01.
 - `WriteModePage` wraps it with 3 retries.
 
-Usage pattern: select 1 is always written, and select 2 only when the user is authorised and confirms "save to flash" (`WriteFlash` 003ab566). `Register` reads Conf from 2 when unauthorised. **C** Select 1 = working (RAM) copy and select 2 = persistent flash copy: **I**. The meaning of the 0x10 flag is unknown.
+Usage pattern: select 1 is always written, and select 2 only when the user is authorized and confirms "save to flash" (`WriteFlash` 003ab566). `Register` reads Conf from 2 when unauthorized. **C** Select 1 = working (RAM) copy and select 2 = persistent flash copy: **I**. The meaning of the 0x10 flag is unknown.
 
 The scanner owns these page objects (ctor 0039a350): Mainboard +0x55C, CCD +0x580, Conf +0x5A4, ExtConf +0x5C8, Focus +0x5EC, Drum +0x610, MotorConv +0x634, ScannerStatus +0x658, Registry +0x67C, MotorTable +0x6A0. Timing is created on the stack. **C**
 
@@ -324,9 +324,9 @@ The 96-byte INQUIRY result is copied to `this+0x4FC` (`CheckDevice` 003945f2). *
 
 ## 5. Open questions / blockers
 
-1. **FPGA bitstreams.** If the 848's FPGAs are SRAM-based and come up with ID 0 after power-on, every session needs `P3Main.bit`/`P3CCD.bit`, which are not in the analysed binary (they live in the resource fork or app bundle). The custom file prefix (version byte at offset 0, payload from the first `FFFFFFFF`) must also be confirmed against real files. **I**
+1. **FPGA bitstreams.** If the 848's FPGAs are SRAM-based and come up with ID 0 after power-on, every session needs `P3Main.bit`/`P3CCD.bit`, which are not in the analyzed binary (they live in the resource fork or app bundle). The custom file prefix (version byte at offset 0, payload from the first `FFFFFFFF`) must also be confirmed against real files. **I**
 2. **Unknown vendor semantics.** These are encoded exactly but not understood: eScanMode values for `F0`, READ(10) byte 5 (`!param_4`) and qualifier byte 4, MODE SELECT flag 0x10, mode page select 1 vs 2, `DF` byte 1 bits, `1B` move options, `E0` option/p4 bytes. Scan-flow analysis (StartScan/NextLine/calibration) is needed to pin these down.
 3. **Endianness: confirmed little-endian for image samples.** The PPC slice's `CScannerSCSIMac::SwapBuffer` (ppc 0x4d7f0) does `lhz`, swaps the two bytes, then `srawi 2`, while the i386 build only shifts. The scanner therefore sends LE u16 samples. Mode page and SET WINDOW fields are built LSB-first in both builds, consistent with an LE device.
 4. **`1B` direction** is "in" with 2 bytes even though standard SCAN is data-out. Replicate it as-is; a strict target could reject it. **I**
-5. **`EF` bytes 6-9** are uninitialised on the wire. Use zeros. **I**
+5. **`EF` bytes 6-9** are uninitialized on the wire. Use zeros. **I**
 6. **SCSITaskStatus 4/7** handling in `WaitUnitReady` and the `-7918` "success" code in INQUIRY/MODE SENSE have uncertain provenance. Treat them as "device gone" and "short transfer OK" respectively. **I**
