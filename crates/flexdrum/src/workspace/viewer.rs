@@ -7,6 +7,7 @@ use gpui_kit::component::{Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::live::fit_live_box;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
@@ -550,18 +551,31 @@ impl Workspace {
                 }
             }
         }
-        // A batch job fills in over its crop on the preview it came from, in the orientation
-        // it will come out in: a crop turned a quarter against the screen fills a box of the
-        // same center with its sides swapped.
+        // A batch job fills in over its crop on the preview, in the orientation it will come out
+        // in. A crop turned a quarter against the screen fits the turned output inside the
+        // crop's own rectangle, centered, and everything is clipped to the crop.
         if let Some(l) = self.live.as_ref()
             && let Some((_, c)) = l.on_preview.filter(|(doc, _)| *doc == d.id)
         {
             let c = c.to_view(d.orientation());
-            let (cw, ch) = (c.w * w, c.h * h);
-            let (cxm, cym) = (x + c.x * w + cw / 2.0, y + c.y * h + ch / 2.0);
-            let (aw, ah) = c.relative_to(d.orientation()).size((cw, ch));
-            let area = (cxm - aw / 2.0, cym - ah / 2.0, aw, ah);
-            v = v.children(self.live_layers(l, area, cx));
+            let (cx0, cy0) = ((x + c.x * w).max(x), (y + c.y * h).max(y));
+            let (cx1, cy1) = (
+                (x + (c.x + c.w) * w).min(x + w),
+                (y + (c.y + c.h) * h).min(y + h),
+            );
+            let crop = (cx0, cy0, (cx1 - cx0).max(0.0), (cy1 - cy0).max(0.0));
+            let (bx, by, bw, bh) = fit_live_box(crop, c.relative_to(d.orientation()));
+            let area = (bx - crop.0, by - crop.1, bw, bh);
+            v = v.child(
+                div()
+                    .absolute()
+                    .left(px(crop.0))
+                    .top(px(crop.1))
+                    .w(px(crop.2))
+                    .h(px(crop.3))
+                    .overflow_hidden()
+                    .children(self.live_layers(l, area, cx)),
+            );
         }
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {

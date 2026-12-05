@@ -25,8 +25,8 @@ Implemented (2026-12-05). See "What exists" below; the original plan follows it.
   that will be the top of its scan. Aspect presets and portrait/landscape apply to the output: on
   a crop turned a quarter against the screen the ratio is inverted on screen.
 - Live display: previews fill in with their display turn (backdrop and smear turned too); a batch
-  job fills in over its crop in its output orientation (a quarter turn against the screen fills a
-  box of the same center with swapped sides), so the scan line sweeps the way the file will read.
+  job fills in over its crop in its output orientation (a quarter turn against the screen fits the
+  turned output inside the crop's rectangle, centered and clipped to it), so the scan line sweeps the way the file will read.
 - The holder editor's preview backdrop only uses unturned previews.
 - Tests: `batch.rs` (same request for every orientation, swapped output, setting keys, composition
   against `Image::rotate`, view round trips), `doc.rs` (display turn is undoable and leaves the

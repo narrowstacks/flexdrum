@@ -105,6 +105,16 @@ impl LiveEffect {
     }
 }
 
+/// The box a live job fills inside `crop` (x, y, w, h): the output's aspect (sides swapped for a
+/// quarter turn), scaled to fit within the crop and centered. Turns of 0 and 2 fill it.
+pub fn fit_live_box(crop: (f32, f32, f32, f32), o: Orientation) -> (f32, f32, f32, f32) {
+    let (x, y, w, h) = crop;
+    let (sw, sh) = o.size((w, h));
+    let k = (w / sw.max(f32::EPSILON)).min(h / sh.max(f32::EPSILON));
+    let (bw, bh) = (sw * k, sh * k);
+    (x + (w - bw) / 2.0, y + (h - bh) / 2.0, bw, bh)
+}
+
 /// A rectangle in normalized coordinates (0..1) of an area.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NRect {
@@ -763,7 +773,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveBuffer, LiveLook, NRect, Orientation, develop_live};
+    use super::{LiveBuffer, LiveLook, NRect, Orientation, develop_live, fit_live_box};
     use crate::session::{LiveTarget, RowBand};
     use flexdrum_imaging::develop::{EngineKind, Film};
 
@@ -834,6 +844,39 @@ mod tests {
             }
         );
         assert_eq!(q.advance_angle(), 270.0);
+    }
+
+    #[test]
+    fn live_box_stays_inside_the_crop_for_every_orientation() {
+        // A narrow crop at the image edge, and a wide one.
+        for crop in [
+            (0.0, 40.0, 30.0, 90.0),
+            (50.0, 10.0, 200.0, 40.0),
+            (5.0, 5.0, 60.0, 60.0),
+        ] {
+            for k in 0..8u8 {
+                let o = Orientation {
+                    turns: k % 4,
+                    mirror: k >= 4,
+                };
+                let (x, y, w, h) = fit_live_box(crop, o);
+                let eps = 1e-3;
+                assert!(x >= crop.0 - eps && y >= crop.1 - eps, "{o:?} {crop:?}");
+                assert!(x + w <= crop.0 + crop.2 + eps, "{o:?} {crop:?}");
+                assert!(y + h <= crop.1 + crop.3 + eps, "{o:?} {crop:?}");
+                // The output's aspect, centered, touching the crop on at least one axis.
+                let (sw, sh) = o.size((crop.2, crop.3));
+                assert!((w / h - sw / sh).abs() < 1e-3, "{o:?}");
+                assert!(
+                    (w - crop.2).abs() < eps || (h - crop.3).abs() < eps,
+                    "{o:?}"
+                );
+                assert!(((x + w / 2.0) - (crop.0 + crop.2 / 2.0)).abs() < eps);
+                if !o.swaps() {
+                    assert_eq!((x, y, w, h), crop, "{o:?}");
+                }
+            }
+        }
     }
 
     #[test]
