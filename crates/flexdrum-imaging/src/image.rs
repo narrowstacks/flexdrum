@@ -19,7 +19,10 @@ impl Image {
 
     /// Wraps interleaved RGB samples, `width` pixels per row.
     pub fn from_interleaved(width: usize, data: Vec<u16>) -> Image {
-        assert!(width > 0 && data.len().is_multiple_of(width * 3), "ragged image data");
+        assert!(
+            width > 0 && data.len().is_multiple_of(width * 3),
+            "ragged image data"
+        );
         Image {
             width,
             height: data.len() / (width * 3),

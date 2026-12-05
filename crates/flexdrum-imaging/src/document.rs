@@ -12,15 +12,14 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::develop;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
-use crate::pipeline::{self, EngineChoice};
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
 
 pub const SOFTWARE: &str = concat!("Flexdrum ", env!("CARGO_PKG_VERSION"));
 pub const ENCODING_SQRT16: &str = "sqrt16";
-const ENGINE_KEY: &str = "FlexdrumEngine";
 const THUMB_SIDE: usize = 300;
 /// Preview IFD size. FlexColor's own preview size is not traced yet (3f-format.md §13).
 const PREVIEW_SIDE: usize = 1024;
@@ -320,26 +319,8 @@ impl ScanDocument {
             .unwrap_or_else(|| ImageSetting::new("Default", ImageCorrection::positive()))
     }
 
-    pub fn engine_choice(setting: &ImageSetting) -> EngineChoice {
-        setting
-            .extra
-            .get(ENGINE_KEY)
-            .and_then(|v| plist::from_value(v).ok())
-            .unwrap_or(EngineChoice::Classic)
-    }
-
-    pub fn set_engine_choice(setting: &mut ImageSetting, choice: &EngineChoice) -> Result<()> {
-        if *choice == EngineChoice::Classic {
-            setting.extra.remove(ENGINE_KEY);
-        } else {
-            setting
-                .extra
-                .insert(ENGINE_KEY.into(), plist::to_value(choice)?);
-        }
-        Ok(())
-    }
-
-    fn dark_std_dev(&self) -> f32 {
+    /// The scan's dark noise level: the file's own value when it has one, else the source's.
+    pub fn dark_std_dev(&self) -> f32 {
         self.settings
             .metadata
             .as_ref()
@@ -348,38 +329,10 @@ impl ScanDocument {
             .unwrap_or(self.source.dark_std_dev)
     }
 
-    /// Mirror then rotate as the setting's ImageDescription asks.
-    fn orient(img: Image, setting: &ImageSetting) -> Image {
-        let d = setting.description.clone().unwrap_or_default();
-        let img = if d.mirror.unwrap_or(false) {
-            img.mirror()
-        } else {
-            img
-        };
-        img.rotate(d.rotation.unwrap_or(0).clamp(0, 3) as u32)
-    }
-
-    /// Renders `img` (linear, any size) with a setting. Returns 14-bit output and whether it is gray.
-    pub fn render_with(
-        &self,
-        img: &Image,
-        setting: &ImageSetting,
-        classic_only: bool,
-    ) -> (Image, bool) {
-        let choice = if classic_only {
-            EngineChoice::Classic
-        } else {
-            Self::engine_choice(setting)
-        };
-        let engine = pipeline::engine(&choice, &setting.correction, self.dark_std_dev());
-        (engine.render(img), engine.grayscale())
-    }
-
     /// Full-resolution render of the current setting, oriented.
     pub fn render(&self) -> (Image, bool) {
-        let s = self.current();
-        let (img, gray) = self.render_with(&self.image, &s, false);
-        (Self::orient(img, &s), gray)
+        let d = develop::develop(&self.image, &self.current(), self.dark_std_dev(), true);
+        (d.image, d.gray)
     }
 
     pub fn save(&self, path: &Path, flavor: Flavor) -> Result<()> {
@@ -397,7 +350,7 @@ impl ScanDocument {
         if classic {
             list.metadata = None;
             for s in &mut list.settings {
-                s.extra.remove(ENGINE_KEY);
+                *s = develop::flexcolor_setting(s);
             }
         } else {
             let m = list.metadata.get_or_insert_with(|| ScanMetadata {
@@ -425,9 +378,13 @@ impl ScanDocument {
         settings_tag.resize((settings_tag.len() / 400_000 + 1) * 400_000, 0);
 
         // Previews: corrected (current setting, classic engine for FlexColor) and uncorrected.
-        let current = self.current();
+        let current = if classic {
+            develop::flexcolor_setting(&self.current())
+        } else {
+            self.current()
+        };
         let small = self.image.downscale(PREVIEW_SIDE);
-        let (corrected, _) = self.render_with(&small, &current, classic);
+        let corrected = develop::develop(&small, &current, self.dark_std_dev(), false).image;
         let thumb = corrected.downscale(THUMB_SIDE);
         let mut thumb_tag = Vec::with_capacity(6 + thumb.data.len());
         thumb_tag.extend(o.u16(3));
@@ -706,7 +663,7 @@ impl ScanDocument {
 
     /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented.
     pub fn export_linear_tiff(&self, path: &Path) -> Result<()> {
-        let img = Self::orient((*self.image).clone(), &self.current());
+        let img = develop::orient_image((*self.image).clone(), &self.current());
         write_plain(path, &img, false, 16, self.dpi)
     }
 
@@ -777,7 +734,7 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{FromPlist, ToPlist};
+    use crate::develop::ENGINE_KEY;
 
     fn doc() -> ScanDocument {
         let mut img = Image::new(40, 30);
@@ -886,21 +843,5 @@ mod tests {
             assert!((*a as i32 - *b as i32).abs() <= tol, "{a} vs {b}");
         }
         std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn engine_choice_is_stored_in_the_setting() {
-        let mut s = ImageSetting::new("x", ImageCorrection::color_negative());
-        let p = crate::negative::NegativeParams {
-            base: [0.8, 0.5, 0.3],
-            d_min: [0.0; 3],
-            d_max: [1.0; 3],
-            output: crate::negative::NegOutput::Flat,
-            exposure: 0.0,
-            balance: [0.0; 3],
-        };
-        ScanDocument::set_engine_choice(&mut s, &EngineChoice::Modern(p.clone())).unwrap();
-        let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
-        assert_eq!(ScanDocument::engine_choice(&back), EngineChoice::Modern(p));
     }
 }

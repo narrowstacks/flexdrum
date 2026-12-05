@@ -232,7 +232,10 @@ fn worker(
                 match s.acquire(&req, &mut obs) {
                     Ok(a) => {
                         let image = Image::from_interleaved(a.width as usize, a.data);
-                        send(Event::Preview { image, info: a.info });
+                        send(Event::Preview {
+                            image,
+                            info: a.info,
+                        });
                     }
                     Err(e) => send(Event::Error(format!("Preview failed: {e}"))),
                 }

@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use flexdrum_imaging::develop::{self, EngineKind};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow::{self, EngineKind, ScanDetails};
+use flexdrum_imaging::workflow::{self, ScanDetails};
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -242,9 +243,9 @@ fn base_setting(out: &Output) -> Result<ImageSetting> {
         return Ok(ImageSetting::load_preset(p)?);
     }
     Ok(workflow::default_setting(match out.film {
-        Film::Positive => workflow::Film::Positive,
-        Film::Negative => workflow::Film::ColorNegative,
-        Film::Bw => workflow::Film::BwNegative,
+        Film::Positive => develop::Film::Positive,
+        Film::Negative => develop::Film::ColorNegative,
+        Film::Bw => develop::Film::BwNegative,
     }))
 }
 
@@ -255,12 +256,14 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
         EngineArg::Flat => EngineKind::Flat,
         EngineArg::Print => EngineKind::Print,
     };
-    if out.flexcolor && engine != EngineKind::Classic {
+    if engine != EngineKind::Classic && develop::film(&s) == develop::Film::Positive {
+        eprintln!("note: positives always use the classic engine");
+    } else if out.flexcolor && engine != EngineKind::Classic {
         eprintln!(
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"
         );
     }
-    Ok(workflow::fit(s, engine, image, out.preset.is_none())?)
+    Ok(develop::fit(s, engine, image, out.preset.is_none())?)
 }
 
 fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Result<()> {
@@ -431,7 +434,7 @@ fn run(cli: Cli) -> Result<()> {
             for (i, s) in doc.settings.settings.iter().enumerate() {
                 let c = &s.correction;
                 println!(
-                    "{} setting {:?}: film {:?}, mode {}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?}",
+                    "{} setting {:?}: film {:?}, mode {}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?} {:?}",
                     if i as i64 == doc.settings.current_ix {
                         "*"
                     } else {
@@ -444,7 +447,8 @@ fn run(cli: Cli) -> Result<()> {
                     c.highlight4(),
                     c.shadow4(),
                     c.saturation.unwrap_or(0),
-                    ScanDocument::engine_choice(s)
+                    develop::engine(s),
+                    develop::adjustments(s)
                 );
             }
             if let Some(m) = &doc.settings.metadata {
@@ -453,7 +457,9 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(dir) = compare {
                 std::fs::create_dir_all(&dir)?;
                 let (theirs, uncorrected) = ScanDocument::read_previews(&input)?;
-                let (ours, _) = doc.render_with(&uncorrected, &doc.current(), true);
+                let classic = develop::flexcolor_setting(&doc.current());
+                let ours =
+                    develop::develop(&uncorrected, &classic, doc.dark_std_dev(), false).image;
                 let mut sum = [0f64; 3];
                 let mut hist = [0usize; 5];
                 for (a, b) in ours.data.chunks_exact(3).zip(theirs.data.chunks_exact(3)) {

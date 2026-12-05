@@ -17,12 +17,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::negative::NegOutput;
-use flexdrum_imaging::pipeline::EngineChoice;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow::{self, EngineKind, Film, ScanDetails};
+use flexdrum_imaging::workflow::{self, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
 use flextight::optics::Calibration;
@@ -349,14 +348,6 @@ fn standard_frame(id: i32) -> Frame {
         .unwrap_or(FRAMES_848[0])
 }
 
-fn film_of(s: &ImageSetting) -> Film {
-    match s.correction.film() {
-        flexdrum_imaging::settings::FilmType::Positive => Film::Positive,
-        flexdrum_imaging::settings::FilmType::ColorNegative => Film::ColorNegative,
-        flexdrum_imaging::settings::FilmType::BwNegative => Film::BwNegative,
-    }
-}
-
 /// Everything a scan's metadata needs, straight from the acquisition (preview or batch alike).
 fn scan_details(info: &flextight::scanner::ScanInfo) -> ScanDetails {
     ScanDetails::new(
@@ -421,7 +412,7 @@ impl Workspace {
                 d.name,
                 d.doc.image.width,
                 d.doc.image.height,
-                EngineKind::of(&d.setting()),
+                develop::engine(&d.setting()),
                 d.save,
                 d.dirty,
                 d.undo.len(),
@@ -690,12 +681,7 @@ impl Workspace {
             Event::Preview { image, info } => {
                 let frame = info.frame;
                 let details = scan_details(&info);
-                let setting = fit_for(
-                    self.film,
-                    self.engine,
-                    workflow::default_setting(self.film),
-                    &image,
-                );
+                let setting = fit_for(self.engine, workflow::default_setting(self.film), &image);
                 let doc = workflow::document_from_scan(image, &details, setting);
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self
@@ -758,13 +744,11 @@ impl Workspace {
                         .background_executor()
                         .spawn(async move {
                             let setting = match base {
-                                Some(b) if EngineKind::of(&b) == EngineKind::Classic => {
-                                    fit_for(film, EngineKind::Classic, b, &image)
+                                Some(b) if develop::engine(&b) == EngineKind::Classic => {
+                                    fit_for(EngineKind::Classic, b, &image)
                                 }
                                 Some(b) => b,
-                                None => {
-                                    fit_for(film, engine, workflow::default_setting(film), &image)
-                                }
+                                None => fit_for(engine, workflow::default_setting(film), &image),
                             };
                             let doc = workflow::document_from_scan(image, &details, setting);
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
@@ -878,8 +862,8 @@ impl Workspace {
         if let Some(i) = self.selected {
             self.marked.insert(self.docs[i].id);
             let s = self.docs[i].setting();
-            self.engine = EngineKind::of(&s);
-            self.film = film_of(&s);
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
             if self.film != Film::Positive {
                 self.negative_engine = self.engine;
             }
@@ -906,11 +890,12 @@ impl Workspace {
         }
         d.rendering = true;
         let view = d.view.clone();
+        let dark = d.doc.dark_std_dev();
         let doc_id = d.id;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, 2.0) })
+                .spawn(async move { render::render_view(&view, &setting, dark) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -937,10 +922,11 @@ impl Workspace {
         }
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view.clone(), d.original.clone(), d.id);
+        let dark = d.doc.dark_std_dev();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, 2.0) })
+                .spawn(async move { render::render_view(&view, &setting, dark) })
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
@@ -958,37 +944,43 @@ impl Workspace {
 
     fn sync_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let s = self.docs[i].setting();
-        let c = &s.correction;
+        let a = develop::adjustments(&self.docs[i].setting());
         self.syncing_sliders = true;
         let set = |e: &Entity<SliderState>, v: f32, window: &mut Window, cx: &mut Context<Self>| {
             e.update(cx, |st, cx| st.set_value(v, window, cx));
         };
-        set(
-            &self.sliders.saturation.clone(),
-            c.saturation.unwrap_or(0) as f32,
-            window,
-            cx,
-        );
-        set(
-            &self.sliders.contrast.clone(),
-            c.contrast.unwrap_or(0) as f32,
-            window,
-            cx,
-        );
-        set(
-            &self.sliders.brightness.clone(),
-            c.brightness.unwrap_or(0) as f32,
-            window,
-            cx,
-        );
-        if let EngineChoice::Modern(p) = ScanDocument::engine_choice(&s) {
-            set(&self.sliders.exposure.clone(), p.exposure, window, cx);
-            set(&self.sliders.red.clone(), p.balance[0], window, cx);
-            set(&self.sliders.green.clone(), p.balance[1], window, cx);
-            set(&self.sliders.blue.clone(), p.balance[2], window, cx);
-            if let NegOutput::Print { contrast } = p.output {
-                set(&self.sliders.print_contrast.clone(), contrast, window, cx);
+        match a {
+            Adjustments::Classic {
+                saturation,
+                contrast,
+                brightness,
+            } => {
+                set(
+                    &self.sliders.saturation.clone(),
+                    saturation as f32,
+                    window,
+                    cx,
+                );
+                set(&self.sliders.contrast.clone(), contrast as f32, window, cx);
+                set(
+                    &self.sliders.brightness.clone(),
+                    brightness as f32,
+                    window,
+                    cx,
+                );
+            }
+            Adjustments::Negative {
+                exposure,
+                balance,
+                print_contrast,
+            } => {
+                set(&self.sliders.exposure.clone(), exposure, window, cx);
+                set(&self.sliders.red.clone(), balance[0], window, cx);
+                set(&self.sliders.green.clone(), balance[1], window, cx);
+                set(&self.sliders.blue.clone(), balance[2], window, cx);
+                if let Some(c) = print_contrast {
+                    set(&self.sliders.print_contrast.clone(), c, window, cx);
+                }
             }
         }
         self.syncing_sliders = false;
@@ -1004,27 +996,23 @@ impl Workspace {
             self.docs[i].checkpoint();
         }
         let mut s = self.docs[i].setting();
-        match ScanDocument::engine_choice(&s) {
-            EngineChoice::Classic => {
-                s.correction.saturation = Some(v(&self.sliders.saturation, cx).round() as i64);
-                s.correction.contrast = Some(v(&self.sliders.contrast, cx).round() as i64);
-                s.correction.brightness = Some(v(&self.sliders.brightness, cx).round() as i64);
-            }
-            EngineChoice::Modern(mut p) => {
-                p.exposure = v(&self.sliders.exposure, cx);
-                p.balance = [
+        let a = match develop::adjustments(&s) {
+            Adjustments::Classic { .. } => Adjustments::Classic {
+                saturation: v(&self.sliders.saturation, cx).round() as i64,
+                contrast: v(&self.sliders.contrast, cx).round() as i64,
+                brightness: v(&self.sliders.brightness, cx).round() as i64,
+            },
+            Adjustments::Negative { print_contrast, .. } => Adjustments::Negative {
+                exposure: v(&self.sliders.exposure, cx),
+                balance: [
                     v(&self.sliders.red, cx),
                     v(&self.sliders.green, cx),
                     v(&self.sliders.blue, cx),
-                ];
-                if let NegOutput::Print { .. } = p.output {
-                    p.output = NegOutput::Print {
-                        contrast: v(&self.sliders.print_contrast, cx),
-                    };
-                }
-                let _ = ScanDocument::set_engine_choice(&mut s, &EngineChoice::Modern(p));
-            }
-        }
+                ],
+                print_contrast: print_contrast.map(|_| v(&self.sliders.print_contrast, cx)),
+            },
+        };
+        develop::set_adjustments(&mut s, &a);
         self.docs[i].set_setting(s);
         self.ensure_render(i, cx);
         cx.notify();
@@ -1075,16 +1063,13 @@ impl Workspace {
             return;
         };
         let view = self.docs[i].view.clone();
-        let mut s = fit_for(
-            self.film,
-            self.engine,
-            workflow::default_setting(self.film),
-            &view,
-        );
         // Keep the orientation the user chose.
-        s.description = self.docs[i].setting().description.clone().or(s.description);
+        let s = develop::keep_orientation(
+            &self.docs[i].setting(),
+            fit_for(self.engine, workflow::default_setting(self.film), &view),
+        );
         // Positives always use the classic engine; keep the panel in step with what was applied.
-        self.engine = EngineKind::of(&s);
+        self.engine = develop::engine(&s);
         self.docs[i].checkpoint();
         self.docs[i].set_setting(s);
         self.pending_slider_sync = true;
@@ -1147,8 +1132,8 @@ impl Workspace {
 
     fn after_restore(&mut self, i: usize, cx: &mut Context<Self>) {
         let s = self.docs[i].setting();
-        self.engine = EngineKind::of(&s);
-        self.film = film_of(&s);
+        self.engine = develop::engine(&s);
+        self.film = develop::film(&s);
         self.crop_sel = self.crop_sel.filter(|&c| c < self.docs[i].crops().len());
         self.pending_slider_sync = true;
         self.slider_undo_armed = true;
@@ -1185,12 +1170,7 @@ impl Workspace {
             if !self.marked.contains(&self.docs[i].id) || self.docs[i].setting() == s {
                 continue;
             }
-            let mut new = s.clone();
-            new.description = self.docs[i]
-                .setting()
-                .description
-                .clone()
-                .or(new.description);
+            let new = develop::keep_orientation(&self.docs[i].setting(), s.clone());
             self.docs[i].checkpoint();
             self.docs[i].set_setting(new);
             self.ensure_render(i, cx);
@@ -1198,8 +1178,8 @@ impl Workspace {
         }
         if let Some(i) = self.selected {
             let s = self.docs[i].setting();
-            self.engine = EngineKind::of(&s);
-            self.film = film_of(&s);
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
         }
         self.pending_slider_sync = true;
         self.status = format!("Adjustments applied to {n} document(s)");
@@ -1765,12 +1745,8 @@ fn reserve_path(dir: &std::path::Path, stem: &str, ext: &str) -> std::io::Result
     unreachable!()
 }
 
-/// Fits a setting for a film and engine; positives always use the classic engine.
-fn fit_for(film: Film, engine: EngineKind, s: ImageSetting, image: &Image) -> ImageSetting {
-    let engine = if film == Film::Positive {
-        EngineKind::Classic
-    } else {
-        engine
-    };
-    workflow::fit(s.clone(), engine, image, true).unwrap_or(s)
+/// Fits a setting with auto levels (positives get the classic engine), keeping it as is if the
+/// fit fails.
+fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image) -> ImageSetting {
+    develop::fit(s.clone(), engine, image, true).unwrap_or(s)
 }

@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
-use flexdrum_imaging::document::ScanDocument;
+use flexdrum_imaging::develop;
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::pipeline;
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
 use gpui_kit::RenderImage;
 
@@ -105,16 +104,10 @@ pub fn clipping_masks(img: &Image) -> Clipping {
     }
 }
 
-/// Renders the working copy with a setting, oriented as the setting asks.
+/// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
+/// document's (`ScanDocument::dark_std_dev`), so the screen matches the export.
 pub fn render_view(view: &Image, setting: &ImageSetting, dark_std_dev: f32) -> Rendered {
-    let choice = ScanDocument::engine_choice(setting);
-    let engine = pipeline::engine(&choice, &setting.correction, dark_std_dev);
-    let mut out = engine.render(view);
-    let d = setting.description.clone().unwrap_or_default();
-    if d.mirror.unwrap_or(false) {
-        out = out.mirror();
-    }
-    out = out.rotate(d.rotation.unwrap_or(0).clamp(0, 3) as u32);
+    let out = develop::develop(view, setting, dark_std_dev, true).image;
     Rendered {
         image: to_render_image(&out),
         histogram: Arc::new(Histogram::of(&out)),

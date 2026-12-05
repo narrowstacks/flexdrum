@@ -3,6 +3,7 @@
 
 pub mod color;
 pub mod curves;
+pub mod develop;
 pub mod document;
 pub mod image;
 pub mod negative;

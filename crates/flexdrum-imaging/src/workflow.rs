@@ -1,41 +1,11 @@
-//! Shared steps between the CLI and the app: default settings per film, fitting a setting to a
-//! scan, and turning a finished scan into a document.
+//! Shared steps between the CLI and the app: default settings per film and turning a finished
+//! scan into a document. Fitting and rendering a setting live in `develop`.
 
-use crate::Result;
 use crate::document::{ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
 use crate::image::Image;
-use crate::negative::{NegOutput, NegativeParams};
-use crate::pipeline::{self, EngineChoice};
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Film {
-    Positive,
-    ColorNegative,
-    BwNegative,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EngineKind {
-    /// FlexColor 4.8's pipeline.
-    Classic,
-    /// Density-based negative conversion, low contrast and unclipped.
-    Flat,
-    /// Density-based negative conversion with a print-like curve.
-    Print,
-}
-
-impl EngineKind {
-    pub fn of(setting: &ImageSetting) -> EngineKind {
-        match ScanDocument::engine_choice(setting) {
-            EngineChoice::Classic => EngineKind::Classic,
-            EngineChoice::Modern(p) => match p.output {
-                NegOutput::Flat => EngineKind::Flat,
-                NegOutput::Print { .. } => EngineKind::Print,
-            },
-        }
-    }
-}
+pub use crate::develop::{EngineKind, Film};
 
 pub fn default_setting(film: Film) -> ImageSetting {
     let (name, mut c) = match film {
@@ -48,39 +18,6 @@ pub fn default_setting(film: Film) -> ImageSetting {
         c.remove_cast_shadow = Some(true);
     }
     ImageSetting::new(name, c)
-}
-
-/// Fits a setting to a scan (any size; it is downscaled for analysis). `auto_levels` re-derives
-/// the classic Highlight/Shadow values; leave it off to keep levels from a preset or the file.
-pub fn fit(
-    mut s: ImageSetting,
-    engine: EngineKind,
-    image: &Image,
-    auto_levels: bool,
-) -> Result<ImageSetting> {
-    let preview = image.downscale(1024);
-    let choice = match engine {
-        EngineKind::Classic => {
-            if auto_levels {
-                pipeline::auto_levels(&mut s.correction, &preview);
-            }
-            EngineChoice::Classic
-        }
-        EngineKind::Flat => EngineChoice::Modern(NegativeParams::analyze(
-            &preview,
-            None,
-            NegOutput::Flat,
-            0.1,
-        )),
-        EngineKind::Print => EngineChoice::Modern(NegativeParams::analyze(
-            &preview,
-            None,
-            NegOutput::Print { contrast: 1.0 },
-            0.5,
-        )),
-    };
-    ScanDocument::set_engine_choice(&mut s, &choice)?;
-    Ok(s)
 }
 
 /// What the scanner side knows about a finished scan.
