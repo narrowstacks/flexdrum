@@ -242,6 +242,8 @@ pub struct Workspace {
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
+    /// The scanner profile the FlexColor engine's exports convert from.
+    input_profile: Arc<flexdrum_imaging::icc::InputProfile>,
     /// What the last holder read found, for the left panel.
     detected: Option<String>,
     editor: Option<(Entity<HolderEditor>, Subscription)>,
@@ -499,6 +501,13 @@ impl Workspace {
             self.editor.is_some()
         );
         out += &format!(
+            "color: rgb={:?} gray={:?} input={:?} approximate={}\n",
+            self.settings.output_space,
+            self.settings.gray_output,
+            self.input_profile.name(),
+            self.input_profile.is_approximate(),
+        );
+        out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
             self.settings.calibrate_every_scan,
             self.settings.idle_minutes,
@@ -658,6 +667,7 @@ impl Workspace {
             frame: standard_frame(1),
             profiles,
             settings,
+            input_profile: Arc::new(prefs::load_input_profile()),
             detected: None,
             editor: None,
             collapsed,
@@ -1803,6 +1813,11 @@ impl Workspace {
         let dir = self.output_dir();
         let opts = flexdrum_imaging::document::ExportOptions {
             compress: self.settings.compress_exports,
+            color: Some(flexdrum_imaging::icc::ColorOptions {
+                rgb: self.settings.output_space,
+                gray: self.settings.gray_output,
+                input: Some(self.input_profile.clone()),
+            }),
             ..Default::default()
         };
         let _ = std::fs::create_dir_all(&dir);

@@ -4,10 +4,19 @@
 use std::path::PathBuf;
 
 use flexdrum_imaging::document::{ExportOptions, Flavor, ScanDocument, SourceInfo, flexcolor16};
+use flexdrum_imaging::icc::ColorOptions;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 use flexdrum_imaging::tiff::{self, tag};
 use flexdrum_imaging::workflow;
+
+/// Flexdrum's export options without the output conversion, so pixels equal the render.
+fn unconverted() -> ExportOptions {
+    ExportOptions {
+        color: Some(ColorOptions::unconverted()),
+        ..ExportOptions::default()
+    }
+}
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("fd-deflate-{}", std::process::id()));
@@ -66,11 +75,11 @@ fn rgb16_deflate_round_trips_and_shrinks() {
         16,
         &ExportOptions {
             compress: false,
-            ..Default::default()
+            ..unconverted()
         },
     )
     .unwrap();
-    d.export_tiff(&packed, 16).unwrap();
+    d.export_tiff_with(&packed, 16, &unconverted()).unwrap();
     let (sp, sc) = (
         std::fs::metadata(&plain).unwrap().len(),
         std::fs::metadata(&packed).unwrap().len(),
@@ -101,7 +110,7 @@ fn predictor_wraps_correctly_for_16_bit_steps_across_byte_boundaries() {
     }
     let d = doc_from(img);
     let c = temp("wrap-c.tif");
-    d.export_tiff(&c, 16).unwrap();
+    d.export_tiff_with(&c, 16, &unconverted()).unwrap();
     let (_, _, got, _) = decode_with_tiff_crate(&c);
     let (rendered, _) = d.render();
     let want: Vec<u16> = rendered.data.iter().map(|&v| flexcolor16(v)).collect();
@@ -117,7 +126,7 @@ fn gray_and_eight_bit_deflate_decode() {
     assert!(gray);
     for bits in [8u16, 16] {
         let p = temp(&format!("g{bits}.tif"));
-        d.export_tiff(&p, bits).unwrap();
+        d.export_tiff_with(&p, bits, &unconverted()).unwrap();
         let (_, _, v16, v8) = decode_with_tiff_crate(&p);
         let want: Vec<u16> = img
             .data

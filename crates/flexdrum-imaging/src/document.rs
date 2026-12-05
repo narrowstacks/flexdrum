@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::develop;
+use crate::icc::ColorOptions;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
 use crate::provenance::Provenance;
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
@@ -717,7 +718,11 @@ impl ScanDocument {
             dpi: self.dpi,
             enc16: to16,
             description: json.as_deref(),
-            opts: ExportOptions::default(),
+            icc: None,
+            opts: ExportOptions {
+                color: None,
+                ..ExportOptions::default()
+            },
         };
         let size = develop::oriented_size(self.image.width, self.image.height, &setting);
         let image = &self.image;
@@ -740,16 +745,30 @@ impl ScanDocument {
         let setting = self.current();
         let gray = develop::is_gray(&setting);
         let json = self.provenance_json();
+        let conversion = opts
+            .color
+            .as_ref()
+            .map(|c| c.conversion(develop::color_source(&setting), gray))
+            .transpose()?;
         let plain = PlainTiff {
             dpi: self.dpi,
             enc16: flexcolor16,
             description: json.as_deref(),
-            opts: *opts,
+            icc: conversion.as_ref().map(|c| c.icc()),
+            opts: opts.clone(),
         };
         let size = develop::oriented_size(self.image.width, self.image.height, &setting);
         let (image, dark) = (&self.image, self.dark_std_dev());
-        let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-            develop::develop_bands(image, &setting, dark, sink)
+        let convert = conversion.clone();
+        let bands = Box::new(move |sink: &mut develop::BandSink<'_>| match &convert {
+            Some(c) if !c.is_identity() => {
+                develop::develop_bands(image, &setting, dark, &mut |b| {
+                    let mut b = b.clone();
+                    c.apply(&mut b);
+                    sink(&b)
+                })
+            }
+            _ => develop::develop_bands(image, &setting, dark, sink),
         });
         write_plain_with(path, size, gray, bits, &plain, bands)
     }
@@ -817,12 +836,16 @@ impl Rounding8 {
     }
 }
 
-/// What a plain TIFF export does. 3F files are not affected by any of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a plain TIFF export does. 3F files are not affected by any of it (FlexColor never puts
+/// a profile in a 3F's IFD0, and neither does Flexdrum).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExportOptions {
     pub rounding: Rounding8,
     /// Deflate with the horizontal predictor (lossless). Off writes plain strips.
     pub compress: bool,
+    /// Conversion to an output space and the embedded ICC profile; `None` writes the developed
+    /// pixels with no profile at all.
+    pub color: Option<ColorOptions>,
 }
 
 impl Default for ExportOptions {
@@ -831,16 +854,19 @@ impl Default for ExportOptions {
         ExportOptions {
             rounding: Rounding8::Round,
             compress: true,
+            color: Some(ColorOptions::default()),
         }
     }
 }
 
 impl ExportOptions {
-    /// Bit-for-bit what FlexColor's output handlers write: truncated and uncompressed.
+    /// Bit-for-bit what FlexColor's output handlers write with ColorSync off: truncated,
+    /// uncompressed, unconverted, tagged with the source profile.
     pub fn flexcolor() -> Self {
         ExportOptions {
             rounding: Rounding8::Truncate,
             compress: false,
+            color: Some(ColorOptions::unconverted()),
         }
     }
 }
@@ -859,7 +885,11 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
         dpi,
         enc16: flexcolor16,
         description: None,
-        opts: ExportOptions::flexcolor(),
+        icc: None,
+        opts: ExportOptions {
+            color: None,
+            ..ExportOptions::flexcolor()
+        },
     };
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(img));
     write_plain_with(path, (img.width, img.height), gray, bits, &plain, bands)
@@ -874,6 +904,8 @@ struct PlainTiff<'a> {
     /// 14-bit to 16-bit mapping.
     enc16: fn(u16) -> u16,
     description: Option<&'a str>,
+    /// ICC profile for tag 34675.
+    icc: Option<&'a [u8]>,
     opts: ExportOptions,
 }
 
@@ -889,6 +921,7 @@ fn write_plain_with(
         dpi,
         enc16,
         description,
+        icc,
         opts,
     } = plain;
     let (dpi, enc16, description) = (*dpi, *enc16, *description);
@@ -904,6 +937,9 @@ fn write_plain_with(
     entries.push(Entry::ascii(tag::SOFTWARE, SOFTWARE));
     if let Some(d) = description {
         entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
+    }
+    if let Some(icc) = icc {
+        entries.push(Entry::bytes(tag::ICC_PROFILE, ty::UNDEFINED, icc.to_vec()));
     }
     let rounding = opts.rounding;
     let pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
@@ -979,6 +1015,97 @@ mod tests {
             meta,
             SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
         )
+    }
+
+    /// Flexdrum's export options without the output conversion.
+    fn unconverted() -> ExportOptions {
+        ExportOptions {
+            color: Some(ColorOptions::unconverted()),
+            ..ExportOptions::default()
+        }
+    }
+
+    fn embedded_profile(path: &Path) -> Option<Vec<u8>> {
+        let t = tiff::TiffFile::open(path).unwrap();
+        t.ifds[0].get(tag::ICC_PROFILE).map(|e| e.bytes.clone())
+    }
+
+    #[test]
+    fn exports_convert_and_embed_the_output_profile() {
+        use crate::icc::{self, GrayOutput, InputProfile, OutputSpace};
+        let dir = std::env::temp_dir().join(format!("fc-icc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = doc();
+        let input = std::sync::Arc::new(InputProfile::approximate());
+        let opts = |rgb, gray| ExportOptions {
+            color: Some(ColorOptions {
+                rgb,
+                gray,
+                input: Some(input.clone()),
+            }),
+            ..ExportOptions::default()
+        };
+        let (img, _) = d.render();
+        for space in OutputSpace::ALL {
+            let p = dir.join(format!("{space:?}.tif"));
+            let o = opts(space, GrayOutput::Gamma22);
+            d.export_tiff_with(&p, 16, &o).unwrap();
+            let c = o
+                .color
+                .as_ref()
+                .unwrap()
+                .conversion(icc::Source::Scanner, false)
+                .unwrap();
+            let icc = embedded_profile(&p).expect("profile tag");
+            assert_eq!(icc, c.icc());
+            assert_eq!(
+                icc::profile_description(&icc).as_deref(),
+                Some(c.description())
+            );
+            let mut want = img.clone();
+            c.apply(&mut want);
+            let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
+            let want: Vec<u16> = want.data.iter().map(|&v| flexcolor16(v)).collect();
+            assert_eq!(px.data, want, "{space:?}");
+        }
+        // Unconverted: the pixels as rendered, tagged with the scanner profile.
+        let p = dir.join("none.tif");
+        d.export_tiff_with(&p, 16, &opts(OutputSpace::Unconverted, GrayOutput::Gamma22))
+            .unwrap();
+        assert_eq!(embedded_profile(&p).as_deref(), Some(input.icc()));
+        // Gray documents carry a gray profile.
+        *d.settings.current_mut().unwrap() =
+            crate::workflow::default_setting(develop::Film::BwPositive);
+        let p = dir.join("gray.tif");
+        d.export_tiff_with(&p, 16, &opts(OutputSpace::AdobeRgb, GrayOutput::Gamma18))
+            .unwrap();
+        let icc = embedded_profile(&p).unwrap();
+        assert_eq!(
+            icc::profile_description(&icc).as_deref(),
+            Some("Flexdrum Gray gamma 1.8")
+        );
+        // No color options, linear exports and 3F files carry no profile.
+        let p = dir.join("plain.tif");
+        d.export_tiff_with(
+            &p,
+            16,
+            &ExportOptions {
+                color: None,
+                ..ExportOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(embedded_profile(&p).is_none());
+        let p = dir.join("linear.tif");
+        d.export_linear_tiff(&p).unwrap();
+        assert!(embedded_profile(&p).is_none());
+        for flavor in [Flavor::FlexColor, Flavor::Flexdrum] {
+            let p = dir.join(format!("{flavor:?}.fff"));
+            d.save(&p, flavor).unwrap();
+            let t = tiff::TiffFile::open(&p).unwrap();
+            assert!(t.ifds.iter().all(|i| i.get(tag::ICC_PROFILE).is_none()));
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -1103,11 +1230,13 @@ mod tests {
             let opts = ExportOptions {
                 rounding,
                 compress: false,
+                color: None,
             };
             let plain = PlainTiff {
                 dpi: 0.0,
                 enc16: flexcolor16,
                 description: None,
+                icc: None,
                 opts,
             };
             let size = (img.width, img.height);
@@ -1147,7 +1276,7 @@ mod tests {
             let p = dir.join(name);
             match opts {
                 Some(o) => d.export_tiff_with(&p, 8, &o).unwrap(),
-                None => d.export_tiff(&p, 8).unwrap(),
+                None => d.export_tiff_with(&p, 8, &unconverted()).unwrap(),
             }
             tiff::TiffFile::open(&p)
                 .unwrap()
@@ -1240,7 +1369,7 @@ mod tests {
         let (img, gray) = d.render();
         assert!(!gray);
         let p = dir.join("c.tif");
-        d.export_tiff(&p, 16).unwrap();
+        d.export_tiff_with(&p, 16, &unconverted()).unwrap();
         let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
         let want: Vec<u16> = img.data.iter().map(|&v| flexcolor16(v)).collect();
         assert_eq!(px.data, want);

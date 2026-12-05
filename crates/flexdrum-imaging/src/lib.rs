@@ -6,6 +6,7 @@ pub mod curves;
 pub mod density;
 pub mod develop;
 pub mod document;
+pub mod icc;
 pub mod image;
 pub mod negative;
 pub mod pipeline;

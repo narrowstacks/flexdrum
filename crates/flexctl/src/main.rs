@@ -6,10 +6,12 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::document::{ExportOptions, Flavor, PixelEncoding, Rounding8, ScanDocument};
+use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
@@ -87,6 +89,24 @@ enum GrayMixArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum SpaceArg {
+    Srgb,
+    AdobeRgb,
+    Prophoto,
+    DisplayP3,
+    /// No conversion: the developed pixels, tagged with the profile they are in.
+    None,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum GrayArg {
+    Gamma22,
+    Gamma18,
+    /// No conversion: tagged with the synthesized scanner gray profile.
+    None,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum EngineArg {
     /// FlexColor 4.8's own correction pipeline.
     Classic,
@@ -133,6 +153,16 @@ struct Output {
     /// Write TIFF exports without Deflate compression (default: compressed unless --flexcolor).
     #[arg(long)]
     no_compress: bool,
+    /// Color space of RGB TIFF exports. Default: adobe-rgb, or none with --flexcolor.
+    #[arg(long, value_enum)]
+    output_space: Option<SpaceArg>,
+    /// Gray space of gray TIFF exports. Default: gamma22, or none with --flexcolor.
+    #[arg(long, value_enum)]
+    gray_output: Option<GrayArg>,
+    /// Scanner input profile (.icc). Default: the 848 profile from $FLEXDRUM_INPUT_PROFILE or
+    /// a FlexColor install, else Flexdrum's approximate one.
+    #[arg(long)]
+    input_profile: Option<PathBuf>,
     /// Also export the uncorrected linear scan as a 16-bit TIFF.
     #[arg(long)]
     linear: Option<PathBuf>,
@@ -176,6 +206,8 @@ enum Cmd {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Print the ICC profile embedded in a TIFF (or say there is none).
+    Profile { input: PathBuf },
     /// Print what a 3F file contains; optionally compare our classic engine with FlexColor's
     /// own corrected preview stored in the file.
     Inspect {
@@ -361,6 +393,30 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
                 RoundingArg::Dither => Rounding8::Dither,
             };
         }
+        let color = opts.color.get_or_insert_with(ColorOptions::default);
+        if let Some(s) = out.output_space {
+            color.rgb = match s {
+                SpaceArg::Srgb => OutputSpace::Srgb,
+                SpaceArg::AdobeRgb => OutputSpace::AdobeRgb,
+                SpaceArg::Prophoto => OutputSpace::ProPhoto,
+                SpaceArg::DisplayP3 => OutputSpace::DisplayP3,
+                SpaceArg::None => OutputSpace::Unconverted,
+            };
+        }
+        if let Some(g) = out.gray_output {
+            color.gray = match g {
+                GrayArg::Gamma22 => GrayOutput::Gamma22,
+                GrayArg::Gamma18 => GrayOutput::Gamma18,
+                GrayArg::None => GrayOutput::Unconverted,
+            };
+        }
+        if let Some(path) = &out.input_profile {
+            color.input = Some(Arc::new(InputProfile::from_file(path)?));
+        }
+        let input = color.input();
+        if input.is_approximate() {
+            eprintln!("note: no scanner profile found; using {}", input.name());
+        }
         doc.export_tiff_with(p, out.bits, &opts)?;
         eprintln!("wrote {}", p.display());
     }
@@ -505,6 +561,17 @@ fn run(cli: Cli) -> Result<()> {
                 doc.image.width, doc.image.height, doc.dpi
             );
             write_outputs(&doc, &out, Some(&output))?;
+        }
+        Cmd::Profile { input } => {
+            let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
+            match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
+                Some(e) => println!(
+                    "{} ({} bytes)",
+                    icc::profile_description(&e.bytes).unwrap_or_else(|| "unreadable".into()),
+                    e.bytes.len()
+                ),
+                None => println!("no embedded profile"),
+            }
         }
         Cmd::Inspect { input, compare } => {
             let doc = ScanDocument::open(&input)?;
