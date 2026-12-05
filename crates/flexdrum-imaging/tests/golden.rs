@@ -143,8 +143,16 @@ fn check_file(path: &Path, tmp: &Path) -> Result<Option<Report>, String> {
     };
     let doc = ScanDocument::open(path).map_err(|e| e.to_string())?;
     let classic = flexdrum_imaging::develop::flexcolor_setting(&doc.current());
-    let ours =
-        flexdrum_imaging::develop::develop(&uncorrected, &classic, doc.dark_std_dev(), false).image;
+    // FlexColor repairs dust in its preview at the preview's resolution.
+    let preview_dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
+    let ours = flexdrum_imaging::develop::develop(
+        &uncorrected,
+        &classic,
+        doc.dark_std_dev(),
+        preview_dpi,
+        false,
+    )
+    .image;
     let stats = compare(&ours, &theirs);
 
     let resaved = tmp.join("resave.3f");

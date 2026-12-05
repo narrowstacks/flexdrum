@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::develop;
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::repair::{Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
 use gpui_kit::RenderImage;
 
@@ -58,11 +59,55 @@ impl Histogram {
     }
 }
 
-/// A rendered working copy: the picture, its histogram, and its clipping overlays.
+/// A rendered working copy: the picture, its histogram, and its clipping overlays, and the dust
+/// mask overlay when the setting removes dust.
 pub struct Rendered {
     pub image: Arc<RenderImage>,
     pub histogram: Arc<Histogram>,
     pub clipping: Clipping,
+    pub dust: Option<DustOverlay>,
+}
+
+/// What the dust repair marked, drawn as FlexColor's `ShowDamage` did: dust green, scratches
+/// yellow, transparent elsewhere. Marks are grown by a pixel so single-pixel specks show.
+#[derive(Clone)]
+pub struct DustOverlay {
+    pub image: Arc<RenderImage>,
+    /// Pixels the repair marked (before the growing).
+    pub marked: usize,
+}
+
+const GREEN: [u8; 4] = [0x20, 0xff, 0x20, 0xff]; // BGRA
+const YELLOW: [u8; 4] = [0x00, 0xe6, 0xff, 0xff];
+
+pub fn dust_overlay(m: &Mask) -> DustOverlay {
+    let (w, h) = (m.width, m.height);
+    let mut buf = image::RgbaImage::new(w as u32, h as u32);
+    {
+        let raw: &mut [u8] = &mut buf;
+        for y in 0..h {
+            for x in 0..w {
+                let mut color = None;
+                for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                    for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                        match m.get(xx, yy) {
+                            state::CLEAN => {}
+                            state::DUST | state::GROWN => color = Some(GREEN),
+                            _ => color = color.or(Some(YELLOW)),
+                        }
+                    }
+                }
+                if let Some(c) = color {
+                    let i = (y * w + x) * 4;
+                    raw[i..i + 4].copy_from_slice(&c);
+                }
+            }
+        }
+    }
+    DustOverlay {
+        image: Arc::new(RenderImage::new(vec![image::Frame::new(buf)])),
+        marked: m.marked(),
+    }
 }
 
 /// Lightroom-style clipping overlays, drawn independently: blue where every channel is at
@@ -109,19 +154,21 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 /// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
 /// document's (`ScanDocument::dark_std_dev`), so the screen matches the export. `scale` is the
 /// working copy's size over the full scan; it scales the sharpening radius as FlexColor's
-/// on-screen preview does.
+/// on-screen preview does, and with the scan's `dpi` sizes the dust repair.
 pub fn render_view(
     view: &Image,
     setting: &ImageSetting,
     dark_std_dev: f32,
+    dpi: f64,
     scale: f32,
 ) -> Rendered {
-    let d = develop::develop_scaled(view, setting, dark_std_dev, true, scale);
+    let d = develop::develop_scaled(view, setting, dark_std_dev, dpi, true, scale);
     let out = d.image;
     Rendered {
         image: to_render_image(&out),
         histogram: Arc::new(Histogram::of(&out, d.gray)),
         clipping: clipping_masks(&out),
+        dust: d.dust.as_ref().map(dust_overlay),
     }
 }
 
@@ -176,6 +223,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dust_overlay_grows_marks_and_colors_scratches() {
+        let mut m = Mask::new(5, 5);
+        m.data[12] = state::DUST;
+        m.data[0] = state::SCRATCH;
+        let o = dust_overlay(&m);
+        assert_eq!(o.marked, 2);
+        let px = o.image.as_bytes(0).unwrap();
+        let at = |x: usize, y: usize| &px[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
+        assert_eq!(
+            (at(2, 2), at(1, 1), at(3, 3)),
+            (&GREEN[..], &GREEN[..], &GREEN[..])
+        );
+        assert_eq!(at(0, 0), &YELLOW[..]);
+        assert_eq!(at(4, 0)[3], 0);
+    }
+
+    #[test]
     fn clipping_marks_blown_and_blocked_pixels() {
         let img = Image {
             width: 3,
@@ -227,7 +291,7 @@ mod tests {
         for (i, v) in view.data.iter_mut().enumerate() {
             *v = ((i / 3 % 64) * 260) as u16;
         }
-        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0, 1.0);
+        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0, 0.0, 1.0);
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
         let (lo, hi) = gray.histogram.clipped();
@@ -245,7 +309,7 @@ mod tests {
         };
         let (shadows, highlights) = masks(&gray.clipping);
         assert!(shadows > 0 && highlights > 0);
-        let color = render_view(&view, &default_setting(Film::Positive), 2.0, 1.0);
+        let color = render_view(&view, &default_setting(Film::Positive), 2.0, 0.0, 1.0);
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
     }

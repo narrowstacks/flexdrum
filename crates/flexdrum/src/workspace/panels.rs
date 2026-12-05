@@ -1120,6 +1120,7 @@ impl Workspace {
             }
         }
         let panel = self.sharpening_section(panel, cx);
+        let panel = self.dust_section(panel, cx);
         let panel = self.densitometer_section(panel, cx);
         self.info_section(panel, cx)
     }
