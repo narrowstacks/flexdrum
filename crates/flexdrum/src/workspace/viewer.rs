@@ -203,7 +203,7 @@ impl Workspace {
     }
 
     /// The selected document's display orientation.
-    fn display(&self) -> Orient {
+    pub(super) fn display(&self) -> Orient {
         self.selected
             .map(|i| self.docs[i].orientation())
             .unwrap_or_default()
@@ -348,7 +348,15 @@ impl Workspace {
             return;
         };
         self.docs[i].end_step();
-        if ev.button == MouseButton::Middle || ev.modifiers.alt || !self.docs[i].is_preview() {
+        let pan = ev.button == MouseButton::Middle || ev.modifiers.alt;
+        if !pan && self.dens.on {
+            if let Some(p) = self.to_image_coords(ev.position) {
+                let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
+                self.gesture = Some(Gesture::Sample { anchor: a, to: a });
+            }
+            return cx.notify();
+        }
+        if pan || !self.docs[i].is_preview() {
             self.gesture = Some(Gesture::Pan {
                 start: local,
                 orig: self.pan,
@@ -392,8 +400,14 @@ impl Workspace {
     }
 
     fn on_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(g) = self.gesture else { return };
         let local = self.local(ev.position);
+        if self.dens.on {
+            self.dens_hover(self.to_image_coords(ev.position), local);
+            if self.gesture.is_none() {
+                return cx.notify();
+            }
+        }
+        let Some(g) = self.gesture else { return };
         let Some(p) = self.to_image_coords(ev.position) else {
             return;
         };
@@ -436,12 +450,23 @@ impl Workspace {
                     self.compare = Some(((local.0 - x) / w.max(1.0)).clamp(0.0, 1.0));
                 }
             }
+            Gesture::Sample { anchor, .. } => {
+                self.gesture = Some(Gesture::Sample {
+                    anchor,
+                    to: (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0)),
+                })
+            }
         }
         cx.notify();
     }
 
     fn on_up(&mut self, cx: &mut Context<Self>) {
         let Some(g) = self.gesture.take() else { return };
+        if let (Gesture::Sample { anchor, to }, Some((_, _, w, h))) = (g, self.selected_rect()) {
+            // Under 4 points of travel is a click.
+            let click = ((to.0 - anchor.0) * w).abs() < 4.0 && ((to.1 - anchor.1) * h).abs() < 4.0;
+            self.dens_sample(anchor, to, click);
+        }
         if let (Gesture::Draw { anchor, to }, Some(i)) = (g, self.selected) {
             let c = self.constrained(anchor, to, Orient::IDENTITY);
             let min = self.min_crop();
@@ -863,6 +888,10 @@ impl Workspace {
         } else if self.view_zoom > 1.0 {
             v = v.cursor_grab();
         }
+        v = v.children(self.densitometer_overlays((x, y, w, h), cx));
+        if self.dens.on {
+            v = v.cursor_crosshair();
+        }
         if d.rendering && d.rendered.is_none() {
             v = v.child(
                 div()
@@ -897,7 +926,12 @@ impl Workspace {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.on_up(cx)),
             )
-            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_scroll(ev, cx)));
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_scroll(ev, cx)))
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !*hovered && this.dens.hover.take().is_some() {
+                    cx.notify();
+                }
+            }));
         v.child(self.view_controls(cx)).when_some(
             // With the adjustments panel open the histogram lives at its top instead.
             (self.settings.show_histogram && !self.settings.show_right)
@@ -1045,6 +1079,18 @@ impl Workspace {
                         this.settings.show_histogram = !this.settings.show_histogram;
                         this.save_settings(cx);
                     })),
+            ))
+            .child(tid(
+                "densitometer",
+                tool_button(
+                    "densitometer",
+                    IconName::Pipette,
+                    "Densitometer: density under the pointer, click to pin a point, drag to measure an area",
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .selected(self.dens.on)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
             ))
     }
 

@@ -52,6 +52,7 @@ gpui_kit::assets::icon_assets!(
         PanelBottom,
         PanelLeft,
         PanelRight,
+        Pipette,
         Plus,
         RectangleHorizontal,
         RectangleVertical,

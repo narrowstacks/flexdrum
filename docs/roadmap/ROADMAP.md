@@ -51,7 +51,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Dust and scratch removal](dust-and-scratch-removal.md) | Port `CFilmRepair`, then editable automatic masks and inpainting | planned | L | preview cache, zoom |
 | [Modern negative engines](modern-negative-engines.md) | Density engine exists; add rebate base, roll analysis, WB picker, paper model, crosstalk | done-partly | L | ICC, headroom |
 | [Flat positive output](flat-positive-output.md) | Unclipped low-contrast positive as a first-class export | done-partly | S | negative engines |
-| [Densitometer](densitometer.md) | Point/area log density per channel, film base, Dmin/Dmax/range, loupe, engine calibration | planned | M | zoom, headroom |
+| [Densitometer](densitometer.md) | Point/area log density per channel, film base, Dmin/Dmax/range, loupe, gray balance; clipped and noisy readings shown as bounds; follow-ups: step wedge, roll report, headroom | done-partly | M | zoom, headroom |
 | [Black-and-white film](black-and-white.md) | B&W positive and negative develop to true gray (1-sample TIFF), gray mix for Print/Flat, gray UI; follow-ups: gray ICC, Gray 16 encoding | done | S | none |
 | [Channel registration](channel-registration.md) | Measure and correct sub-pixel R/B offsets from the trilinear line gap | Proposed | M | bring-up |
 

@@ -25,3 +25,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Edit history**: one document's undo/redo stack, where one user gesture is one step.
 - **Acquisition**: one finished scan's pixels plus everything known about how it was made.
 - **Dark noise level** (dark std dev): the scanner's dark-signal standard deviation, which drives the classic engine's dark color filter.
+- **Density**: `D = -log10(T)` per channel, with T the transmittance relative to open light
+  (no film), taken from the linear scan after the pedestal. Scanner density, not Status M.
+- **Film base**: the density of clear, unexposed film (base plus fog), per channel. Net density
+  is density over film base.
+- **Bounded reading**: a density the scanner cannot measure exactly: at most the shown value
+  when a sample is clipped at full scale, at least the noise limit when the signal is lost in dark
+  noise.

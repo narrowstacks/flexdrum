@@ -1,0 +1,46 @@
+# Densitometer: readings under the pointer with a loupe, pinned points that stay as documents
+# change, a measured area, film base from that area, and a gray balance for the Print engine.
+sim
+idle 60
+# A crop to scan later, drawn before the tool is on (with it on, drags measure areas).
+drag 520 80 640 180
+expect crop_sel: Some(0)
+expect densitometer: on=false pins=0 area=false base=estimated
+click-id densitometer
+expect densitometer: on=true
+# The summary covers the selected crop.
+expect dens crop 1: base=
+move 600 300
+expect dens hover:
+click 560 400
+click 800 600
+expect pins=2
+expect dens pin 1:
+expect dens pin 2:
+drag 600 450 700 550
+expect area=true
+expect dens area: mean=
+move 760 330
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/densitometer-viewer.png
+click-id dens-size-31x31
+expect size=31x31
+click-id dens-relative
+expect relative=true
+click-id dens-set-base
+expect base=set
+click-id dens-neutralize
+wait-for Balanced on the measured area
+idle 30
+scroll-to dens-pin-2
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/densitometer-panel.png
+# Scan the crop: the points stay on the film and read the new document.
+keys secondary-r
+idle 300
+click-id doc-1
+expect selected: Some(1)
+expect dens frame: base=
+expect dens pin 2:
+click-id dens-pin-x-1
+expect pins=1
+click-id dens-off
+expect densitometer: on=false pins=0 area=false
