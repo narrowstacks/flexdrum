@@ -1,6 +1,6 @@
-# Calibration reuse and black-offset refresh (Proposed)
+# Calibration reuse and black-offset refresh (done-partly)
 
-Status: Proposed | Size: S | Group: Scanning and hardware
+Status: done-partly (hardware verification pending) | Size: S | Group: Scanning and hardware
 Depends on: hardware-bring-up-848
 
 ## Goal
@@ -47,3 +47,25 @@ Flexdrum driver refreshes the ADC black offset only once per session.
 - Batch of identical jobs calibrates once (plus timer refreshes); results match per-scan
   calibration within noise.
 - Black offset refresh follows FlexColor's 1/2/4/8/15 minute schedule.
+
+## Implementation status
+
+Done (`crates/flextight/src/calib_cache.rs`, `scanner.rs`, tests in `sim.rs`):
+
+- Single-entry calibration cache keyed by take, window resolution, transmissive and adaptive
+  (always 0: adaptive light is not applied yet). Dark and white averages plus integration and
+  shutter are cached; gains are rebuilt per scan so the white target can change.
+- Dropped on a black-offset refresh and after an idle gap (`CalPolicy::idle_limit`, default 10
+  minutes, measured from last use).
+- Black-offset refresh on FlexColor's schedule (first scan, then 1, 2, 4, 8, 15, 15 ... minutes),
+  checked every scan; mainboard offsets of 0x800 also force it. Clock is injectable
+  (`Scanner::set_clock`).
+- `Scanner::cal_policy.calibrate_every_scan` (default false = FlexColor reuse).
+
+Follow-ups:
+
+- Hardware: measure time saved, dark stability over a 30-minute batch, and whether the 10 minute
+  idle limit is right for a cold lamp.
+- Batch runner does not yet order jobs by calibration key; not changed here.
+- No preferences UI for "Calibrate every scan": the app has no scanner section in
+  `workspace/prefs.rs` yet. Add the toggle when one exists.
