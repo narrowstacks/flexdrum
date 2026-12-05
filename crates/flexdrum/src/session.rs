@@ -264,8 +264,10 @@ fn sim_image() -> Option<flextight::sim::SimImage> {
                     return None;
                 }
             };
+            let positive = flexdrum_imaging::develop::film(&doc.current()).is_positive();
             let image = Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
             flextight::sim::SimImage::new(image.width, image.height, Arc::new(image.data))
+                .map(|i| i.with_positive(positive))
         })
         .clone()
 }

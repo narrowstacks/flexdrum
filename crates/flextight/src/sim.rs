@@ -49,6 +49,9 @@ pub struct SimImage {
     pub height: usize,
     /// RGB interleaved, row-major, `width * height * 3` samples.
     pub data: Arc<Vec<u16>>,
+    /// Positive (slide) film: its unexposed base is dense, so the film around the image is dark.
+    /// Negatives (the default) have a clear base, so the film around the image is bright.
+    pub positive: bool,
 }
 
 impl SimImage {
@@ -58,7 +61,31 @@ impl SimImage {
             width,
             height,
             data,
+            positive: false,
         })
+    }
+
+    /// Marks the image as positive (slide) film, see [`SimImage::positive`].
+    pub fn with_positive(mut self, positive: bool) -> SimImage {
+        self.positive = positive;
+        self
+    }
+
+    /// Transmission 0..1 per channel of the film base: the clearest film for a negative (a high
+    /// percentile, so the orange mask of a color negative comes through), the densest for a
+    /// positive. Samples at most about 100 000 pixels.
+    fn film_base(&self) -> [f32; 3] {
+        let n = self.width * self.height;
+        let step = (n / 100_000).max(1);
+        let mut base = [0.0; 3];
+        for (c, b) in base.iter_mut().enumerate() {
+            let mut v: Vec<u16> = (0..n).step_by(step).map(|i| self.data[i * 3 + c]).collect();
+            v.sort_unstable();
+            let q = if self.positive { 0.005 } else { 0.995 };
+            let i = ((v.len() - 1) as f32 * q).round() as usize;
+            *b = f32::from(v[i]) / 16383.0;
+        }
+        base
     }
 
     fn at(&self, x: usize, y: usize, c: usize) -> f32 {
@@ -79,6 +106,8 @@ pub struct FilmRect {
 #[derive(Clone, Debug)]
 struct PlacedImage {
     image: SimImage,
+    /// Transmission of the film base, shown on the film around the image.
+    base: [f32; 3],
     /// Image origin on the film, cm.
     x0: f32,
     y0: f32,
@@ -93,6 +122,7 @@ impl PlacedImage {
             image.height as f32 * cm_per_px,
         );
         PlacedImage {
+            base: image.film_base(),
             x0: area.left + (area.width - w) / 2.0,
             y0: area.top + (area.height - h) / 2.0,
             cm_per_px,
@@ -433,10 +463,11 @@ impl Sim848 {
                                 (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
                             let x_cm = (w.x + px - special) as f32 * 2.54 / dpi;
                             let y_cm = film_line.max(0.0) * 2.54 / dpi;
-                            self.image
-                                .as_ref()
-                                .and_then(|i| i.transmission(x_cm, y_cm, c))
-                                .unwrap_or_else(|| (self.film)(x_cm, y_cm, c))
+                            match &self.image {
+                                // Around a real image the film is plain base, like a rebate.
+                                Some(i) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
+                                None => (self.film)(x_cm, y_cm, c),
+                            }
                         }
                         _ => 1.0,
                     };
@@ -815,19 +846,34 @@ mod tests {
     }
 
     #[test]
-    fn outside_the_image_the_film_model_shows() {
-        let a = scan_with_image(gradient_image(), None);
+    fn outside_the_image_the_film_is_plain_base() {
+        let image = gradient_image();
+        let base = image.film_base();
+        let a = scan_with_image(image, None);
         let w = a.width as usize;
         let dpi = a.info.plan.dpi;
-        // 0.3 cm from the top is above the 4:3 image (it starts about 0.8 cm down).
-        let (x, y) = (1000usize, (0.3 * dpi / 2.54) as usize);
-        for c in 0..3 {
-            let want = (17406.0 * test_chart(x as f32 * 2.54 / dpi, y as f32 * 2.54 / dpi, c)
-                + 35.0)
-                .min(16383.0);
-            let got = f32::from(a.data[(y * w + x) * 3 + c]);
-            assert!((got - want).abs() < 120.0, "c{c}: {got} vs {want}");
+        // 0.3 cm from the top is above the 4:3 image (it starts about 0.8 cm down); the test
+        // chart's grid lines would vary along the row, base does not.
+        let y = (0.3 * dpi / 2.54) as usize;
+        for x in [600usize, 1000, 1400] {
+            for c in 0..3 {
+                let want = (17406.0 * base[c] + 35.0).min(16383.0);
+                let got = f32::from(a.data[(y * w + x) * 3 + c]);
+                assert!((got - want).abs() < 200.0, "x{x} c{c}: {got} vs {want}");
+            }
         }
+    }
+
+    #[test]
+    fn film_base_is_clear_for_negatives_and_dense_for_positives() {
+        let image = gradient_image();
+        let neg = image.film_base();
+        let pos = image.clone().with_positive(true).film_base();
+        // R and G are ramps; B is flat, so its base is the same either way.
+        for c in 0..2 {
+            assert!(neg[c] > 0.95 && pos[c] < 0.05, "c{c}: {} vs {}", neg[c], pos[c]);
+        }
+        assert_eq!(neg[2], pos[2]);
     }
 
     #[test]
