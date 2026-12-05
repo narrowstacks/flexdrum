@@ -93,7 +93,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Roll cataloging and metadata](roll-cataloging-and-metadata.md) | Per-roll and per-frame metadata entered once, film-stock database with presets, written to 3F and EXIF/XMP/IPTC | planned | L | library, name presets, non-TIFF export |
 | [Library management](library-management.md) | SQLite library of rolls, scans, previews; non-destructive editing with persistent edit history, snapshots and virtual copies; search, filters, moved-file relinking | planned | L | roll metadata; absorbs the disk side of preview cache |
 | [File name presets](file-name-presets.md) | Named presets, roll/frame variables, padded counters, live preview, conflict policies | planned | S | roll metadata |
-| [Custom keyboard shortcuts](custom-keyboard-shortcuts.md) | Shortcut editor in Settings, conflicts, reset, import/export | planned | M | native menu bar, preferences |
+| [Custom keyboard shortcuts](custom-keyboard-shortcuts.md) | Shortcut editor in Settings, conflicts, reset, import/export; applied live to keymap and menus | done | M | native menu bar, preferences |
 
 ## Platform and distribution
 
