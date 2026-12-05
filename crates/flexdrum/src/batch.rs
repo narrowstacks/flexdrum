@@ -429,13 +429,15 @@ fn calibration_s(take: u8) -> f32 {
     f32::from(f848::DARK_LINES + f848::WHITE_LINES) * line_period_s(take)
 }
 
-/// Why a job cannot be saved as a strict FlexColor 3F.
+/// File size limits a job runs into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitWarning {
-    /// Pixel data over 2 GiB.
+    /// Pixel data over 2 GiB: no strict FlexColor 3F.
     TooBig,
-    /// More lines than FlexColor reads.
+    /// More lines than FlexColor reads: no strict FlexColor 3F.
     TooManyLines,
+    /// The TIFF passes 4 GiB and is written as BigTIFF.
+    BigTiff,
 }
 
 impl LimitWarning {
@@ -443,7 +445,32 @@ impl LimitWarning {
         match self {
             LimitWarning::TooBig => "Over 2 GiB: FlexColor cannot open this as a 3F",
             LimitWarning::TooManyLines => "Over 65500 lines: FlexColor cannot open this as a 3F",
+            LimitWarning::BigTiff => {
+                "Over 4 GiB: the TIFF is saved as BigTIFF, which some older apps cannot open"
+            }
         }
+    }
+}
+
+/// TIFF exports above about this size are written as BigTIFF (`flexdrum_imaging::tiff::write`).
+const BIGTIFF_ABOVE: u64 = u32::MAX as u64;
+
+/// Physical memory of this machine in bytes, when the OS reports it.
+pub fn physical_memory() -> Option<u64> {
+    #[cfg(unix)]
+    {
+        // SAFETY: sysconf only reads system configuration.
+        let (pages, size) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        (pages > 0 && size > 0).then(|| pages as u64 * size as u64)
+    }
+    #[cfg(not(unix))]
+    {
+        None
     }
 }
 
@@ -481,6 +508,10 @@ impl PlannedJob {
         if p.lines > FLEXCOLOR_3F_MAX_LINES {
             warnings.push(LimitWarning::TooManyLines);
         }
+        let bytes_tiff = out.tiff_bytes(p.width, p.lines);
+        if bytes_tiff > BIGTIFF_ABOVE {
+            warnings.push(LimitWarning::BigTiff);
+        }
         let scan_s = p.lines as f32 * line_period_s(p.take);
         Some(Estimate {
             width: p.width,
@@ -489,7 +520,7 @@ impl PlannedJob {
             take: p.take,
             pixels,
             bytes_3f: pixel_bytes + BYTES_3F_OVERHEAD,
-            bytes_tiff: out.tiff_bytes(p.width, p.lines),
+            bytes_tiff,
             scan_s,
             job_s: scan_s + timing::JOB_OVERHEAD_S,
             warnings,
@@ -507,6 +538,24 @@ pub struct BatchEstimate {
     /// between jobs of the same take), then every job.
     pub seconds: f32,
     pub warnings: Vec<LimitWarning>,
+    /// Memory the batch needs, about: every finished scan stays open as a document (16-bit RGB),
+    /// and the largest one is held twice while it is received and saved.
+    pub memory: u64,
+}
+
+impl BatchEstimate {
+    /// A warning when the batch needs more than half of `physical` bytes of memory, the point
+    /// where the app and the system start competing for RAM.
+    pub fn memory_warning(&self, physical: u64) -> Option<String> {
+        (self.memory > physical / 2).then(|| {
+            format!(
+                "Needs about {} of memory, this Mac has {}: scan fewer crops at a time or close \
+                 documents",
+                format_bytes(self.memory),
+                format_bytes(physical)
+            )
+        })
+    }
 }
 
 /// Adds up the jobs that planned; jobs that failed to plan are left out.
@@ -517,9 +566,14 @@ pub fn estimate_batch(jobs: &[PlannedJob], out: OutputFormat) -> BatchEstimate {
         bytes_tiff: 0,
         seconds: 0.0,
         warnings: Vec::new(),
+        memory: 0,
     };
     let mut takes = Vec::new();
+    let mut largest = 0;
     for e in jobs.iter().filter_map(|j| j.estimate(out)) {
+        let scan = e.pixels * BYTES_3F_PER_PIXEL;
+        total.memory += scan;
+        largest = largest.max(scan);
         total.jobs += 1;
         total.bytes_3f += e.bytes_3f;
         total.bytes_tiff += e.bytes_tiff;
@@ -537,6 +591,7 @@ pub fn estimate_batch(jobs: &[PlannedJob], out: OutputFormat) -> BatchEstimate {
     if total.jobs > 0 {
         total.seconds += timing::BATCH_SETUP_S;
     }
+    total.memory += largest;
     total
 }
 
@@ -1018,6 +1073,32 @@ mod estimate_tests {
         assert_eq!(e.warnings, vec![LimitWarning::TooBig]);
         let b = estimate_batch(&[job], OutputFormat::RGB16);
         assert_eq!(b.warnings, vec![LimitWarning::TooBig]);
+    }
+
+    #[test]
+    fn bigtiff_and_memory_are_flagged() {
+        let mut job = whole(Resolution::Native);
+        let mut p = job.plan.clone().unwrap();
+        p.width = 7992;
+        p.lines = 53_500; // 2.6 GB of 16-bit RGB
+        job.plan = Ok(p);
+        let rgb16 = job.estimate(OutputFormat::RGB16).unwrap();
+        assert!(!rgb16.warnings.contains(&LimitWarning::BigTiff));
+        let three = estimate_batch(
+            &[job.clone(), job.clone(), job.clone()],
+            OutputFormat::RGB16,
+        );
+        assert_eq!(three.memory, 4 * rgb16.pixels * 6);
+        assert!(three.memory_warning(32_000_000_000).is_none());
+        let w = three.memory_warning(16_000_000_000).unwrap();
+        assert!(w.contains("10.3 GB") && w.contains("16.0 GB"), "{w}");
+
+        let mut p = job.plan.clone().unwrap();
+        p.lines = 100_000; // 4.8 GB
+        job.plan = Ok(p);
+        let e = job.estimate(OutputFormat::RGB16).unwrap();
+        assert!(e.warnings.contains(&LimitWarning::BigTiff));
+        assert!(physical_memory().is_none_or(|m| m > 1 << 30));
     }
 
     #[test]

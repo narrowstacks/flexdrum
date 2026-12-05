@@ -1,7 +1,46 @@
 # BigTIFF and large scans (memory and file-size limits)
 
-Status: planned | Size: M | Group: Files and formats
+Status: done (follow-ups listed) | Size: M | Group: Files and formats
 Depends on: nothing; multi-pass-and-oversampling increases the need
+
+Implemented (2026-12-05):
+
+- BigTIFF writer and reader (`crates/flexdrum-imaging/src/tiff.rs`): `TiffKind::{Classic, Big}`,
+  header 43 with 8-byte offsets, 20-byte IFD entries, LONG8 strip tables. `tiff::write` picks
+  BigTIFF when the estimated file passes 4 GiB minus a 16 MiB margin, classic otherwise;
+  `write_as` forces a kind and refuses classic files that cannot fit before writing anything.
+  The reader opens both and reads strips straight into samples (no second full-size byte copy).
+- Strips of about 1 MB (`tiff::strip_rows`) for plain TIFF exports. 3F files keep FlexColor's single
+  strip in both flavors while FlexColor can open them; a Flexdrum flavor 3F past FlexColor's
+  limits (2 GiB or 65501 lines, `document::exceeds_flexcolor_limits`) is written in ~1 MB strips,
+  and as BigTIFF past 4 GiB. The FlexColor flavor refuses both limits.
+- Banded export (`develop::develop_bands`, `develop::orient_bands`): TIFF and linear TIFF exports
+  render 16 MiB bands with the engine's context rows (`Engine::margin`, the USM half width), so
+  the pixels equal the whole-image render (tested for every rotation and mirror, classic with USM
+  and color noise, and a modern gray engine). Measured: exporting a 0.96 GB scan raised peak RSS by
+  5.3 % (was about three extra full-size copies).
+- Pre-scan estimate (`crates/flexdrum/src/batch.rs`): the scan estimate panel warns when a TIFF
+  will be BigTIFF and when the batch needs more than half the machine's memory (every finished
+  scan stays open, the largest one counted twice).
+- Tests: BigTIFF round trips in both byte orders (plain and Deflate, multi-IFD), decode with the
+  `tiff` crate and `tiffinfo` when installed, size-based kind choice, strip layout past FlexColor's
+  limits, banded render equality. Ignored (`cargo test -p flexdrum-imaging --test bigtiff --release
+  -- --ignored`): a streamed 4.3 GB BigTIFF write and the export peak-memory check.
+
+## Follow-ups
+
+- Quarter-turn exports still hold one full-size output image (the turned rows are only known once
+  every input band is rendered), so they peak at about twice the scan. Fix with tiled TIFF output
+  or a two-pass write through a temporary file.
+- The viewer, the 3F save previews and `ScanDocument::render` (used by the app outside exports)
+  still work on whole images; opening a scan still holds it fully in memory. Measure the app's
+  real peak with a 2.6 GB scan once the 848 produces one.
+- Check whether FlexColor's `CImageFileDirectory::GetLine` reads multi-strip IFD0s; if it does,
+  write ~1 MB strips in every Flexdrum flavor 3F.
+- Float32 output (HDR merges, linear DNG float) is not implemented; when it is, it goes through the
+  same writer and picks BigTIFF on its own.
+- Confirm Photoshop and Affinity open our BigTIFF exports (libtiff's `tiffinfo` and the `tiff`
+  crate do).
 
 ## Goal
 

@@ -5,6 +5,8 @@
 //! user-facing adjustments of each engine, orientation, and the render itself. The CLI, the
 //! document's exports and the app's viewer all develop through this module, so they agree.
 
+use std::io;
+
 use crate::Result;
 pub use crate::color::GrayMix;
 use crate::image::Image;
@@ -297,13 +299,134 @@ pub fn develop_scaled(
 
 /// Mirror then rotate as the setting's ImageDescription asks.
 pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
-    let d = s.description.clone().unwrap_or_default();
-    let img = if d.mirror.unwrap_or(false) {
-        img.mirror()
+    let (mirror, quarter) = orientation(s);
+    let img = if mirror { img.mirror() } else { img };
+    img.rotate(quarter)
+}
+
+/// Size in pixels of a `width` x `height` scan once the setting's orientation is applied.
+pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
+    let (_, quarter) = orientation(s);
+    if quarter % 2 == 1 {
+        (height, width)
     } else {
-        img
+        (width, height)
+    }
+}
+
+/// Receives the rows of a banded render, top to bottom, a band at a time.
+pub type BandSink<'a> = dyn FnMut(&Image) -> io::Result<()> + 'a;
+
+/// About this much linear input per band of a banded render.
+const BAND_BYTES: usize = 16 << 20;
+
+fn band_rows(width: usize) -> usize {
+    (BAND_BYTES / (width.max(1) * 6)).max(16)
+}
+
+/// [`develop`] at full resolution, oriented, handed to `sink` in bands of rows from the top, so
+/// an export never holds a second full-size copy of the scan. The result is identical to
+/// [`develop`]: each band is rendered with the engine's [`margin`](pipeline::Engine::margin) of
+/// context rows. Quarter turns need the whole output before its first row is known, so those
+/// build one full-size output (still fewer copies than [`develop`]).
+pub fn develop_bands(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
+    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), 1.0);
+    let rows = band_rows(linear.width);
+    bands(
+        linear,
+        s,
+        engine.margin(),
+        rows,
+        &|b| engine.render(b),
+        sink,
+    )
+}
+
+/// The linear scan oriented as the setting asks, in bands like [`develop_bands`].
+pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -> io::Result<()> {
+    bands(linear, s, 0, band_rows(linear.width), &|b| b.clone(), sink)
+}
+
+/// Mirror flag and clockwise quarter turns of a setting.
+fn orientation(s: &ImageSetting) -> (bool, u32) {
+    let d = s.description.as_ref();
+    (
+        d.and_then(|d| d.mirror).unwrap_or(false),
+        d.and_then(|d| d.rotation).unwrap_or(0).clamp(0, 3) as u32,
+    )
+}
+
+/// Renders `linear` in bands of `rows` rows (each with `margin` rows of context), orients them like
+/// [`orient_image`] and hands the output to `sink` from the top.
+fn bands(
+    linear: &Image,
+    s: &ImageSetting,
+    margin: usize,
+    rows: usize,
+    render: &dyn Fn(&Image) -> Image,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
+    let (mirror, quarter) = orientation(s);
+    let (w, h) = (linear.width, linear.height);
+    let rows = rows.max(1);
+    let line = w * 3;
+    // Input rows y0..y0 + rows, rendered and mirrored.
+    let band = |y0: usize| {
+        let y1 = (y0 + rows).min(h);
+        let (c0, c1) = (y0.saturating_sub(margin), (y1 + margin).min(h));
+        let ctx = Image {
+            width: w,
+            height: c1 - c0,
+            data: linear.data[c0 * line..c1 * line].to_vec(),
+        };
+        let out = render(&ctx);
+        let out = Image {
+            width: w,
+            height: y1 - y0,
+            data: out.data[(y0 - c0) * line..(y1 - c0) * line].to_vec(),
+        };
+        if mirror { out.mirror() } else { out }
     };
-    img.rotate(d.rotation.unwrap_or(0).clamp(0, 3) as u32)
+    let starts = (0..h).step_by(rows);
+    match quarter {
+        0 => {
+            for y0 in starts {
+                sink(&band(y0))?;
+            }
+        }
+        2 => {
+            for y0 in starts.rev() {
+                sink(&band(y0).rotate(2))?;
+            }
+        }
+        q => {
+            // Output rows are input columns: assemble the turned image, then hand it out.
+            let mut out = Image::new(h, w);
+            for y0 in starts {
+                let b = band(y0).rotate(q);
+                // Clockwise, input row y lands in output column h - 1 - y; otherwise column y.
+                let x0 = if q == 1 { h - y0 - b.width } else { y0 };
+                for y in 0..b.height {
+                    out.row_mut(y)[x0 * 3..(x0 + b.width) * 3].copy_from_slice(b.row(y));
+                }
+            }
+            let out_line = h * 3;
+            for y0 in (0..w).step_by(rows) {
+                let y1 = (y0 + rows).min(w);
+                sink(&Image {
+                    width: h,
+                    height: y1 - y0,
+                    data: out.data[y0 * out_line..y1 * out_line].to_vec(),
+                })?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn choice(s: &ImageSetting) -> EngineChoice {
@@ -653,5 +776,109 @@ mod tests {
         assert_eq!(on_screen.data, export.data);
         let old_viewer = develop(&doc.image, &s, 2.0, true).image;
         assert_ne!(old_viewer.data, export.data);
+    }
+
+    /// A grainy 53 x 37 scan, so sharpening changes pixels near band edges.
+    fn grainy() -> Image {
+        let mut img = Image::new(53, 37);
+        let mut seed = 7u32;
+        for (i, v) in img.data.iter_mut().enumerate() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *v = ((i * 97) % 9000 + (seed >> 20) as usize) as u16;
+        }
+        img
+    }
+
+    fn collect(f: impl FnOnce(&mut BandSink<'_>) -> io::Result<()>) -> Image {
+        let mut out: Option<Image> = None;
+        f(&mut |b: &Image| {
+            match &mut out {
+                None => out = Some(b.clone()),
+                Some(o) => {
+                    assert_eq!(o.width, b.width);
+                    o.data.extend_from_slice(&b.data);
+                    o.height += b.height;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        out.unwrap()
+    }
+
+    #[test]
+    fn banded_develop_equals_the_whole_render() {
+        let scan = grainy();
+        let mut sharp = default_setting(Film::Positive);
+        set_adjustments(
+            &mut sharp,
+            &Adjustments::Classic {
+                saturation: 10,
+                contrast: 5,
+                brightness: 0,
+                sharpen: Sharpening {
+                    usm: true,
+                    amount: 180,
+                    radius: 25,
+                    threshold: 4,
+                    color_noise: true,
+                    color_noise_radius: 15,
+                },
+            },
+        );
+        let bw = fit(
+            default_setting(Film::BwNegative),
+            EngineKind::Print,
+            &scan,
+            false,
+        )
+        .unwrap();
+        let engine_margin = |s: &ImageSetting| {
+            pipeline::engine(&choice(s), &s.correction, 2.0, gray_mix(s), 1.0).margin()
+        };
+        assert!(
+            engine_margin(&sharp) > 0,
+            "sharpening must need context rows"
+        );
+        for base in [sharp, bw] {
+            for rotation in 0..4 {
+                for mirror in [false, true] {
+                    let mut s = base.clone();
+                    s.description = Some(ImageDescription {
+                        rotation: Some(rotation),
+                        mirror: Some(mirror),
+                        ..Default::default()
+                    });
+                    let whole = develop(&scan, &s, 2.0, true).image;
+                    let engine =
+                        pipeline::engine(&choice(&s), &s.correction, 2.0, gray_mix(&s), 1.0);
+                    for rows in [1, 5, 16, 100] {
+                        let banded = collect(|sink| {
+                            bands(
+                                &scan,
+                                &s,
+                                engine.margin(),
+                                rows,
+                                &|b| engine.render(b),
+                                sink,
+                            )
+                        });
+                        assert_eq!(
+                            (banded.width, banded.height),
+                            oriented_size(scan.width, scan.height, &s)
+                        );
+                        assert_eq!(
+                            banded, whole,
+                            "rotation {rotation} mirror {mirror} rows {rows}"
+                        );
+                    }
+                    assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, k)), whole);
+                    assert_eq!(
+                        collect(|k| orient_bands(&scan, &s, k)),
+                        orient_image(scan.clone(), &s)
+                    );
+                }
+            }
+        }
     }
 }
