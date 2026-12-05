@@ -1,0 +1,4 @@
+# Windows gives the main thread a 1 MB stack, which GPUI's layout overflows (macOS and Linux
+# default to 8 MB). Match them.
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
+rustflags = ["-C", "link-args=/STACK:8388608"]

@@ -1,18 +1,70 @@
 # Windows backend and app
 
-Status: planned | Size: L | Group: Platform and distribution
+Status: in progress | Size: L | Group: Platform and distribution
 Depends on: hardware-bring-up-848 (protocol confirmed on one OS first)
 
 ## Goal
 
 Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and app.
 
+## Progress
+
+- 2026-12-05: `windows.rs` implemented: opens `\\.\ScannerN` (tries 0..31) and sends
+  `IOCTL_SCSISCAN_CMD` (0x190012) directly from the 64-bit process. Confirmed against the
+  FlexColor 4.8.9.1 binaries: `HasDeviceLink64.dll` opens `\\.\Scanner%d` and uses the same
+  IOCTL; 32-bit FlexColor needs that 64-bit helper (`HasDeviceLinkMFC64.exe`) because the request
+  carries user-mode pointers. FlexColor never sends `IOCTL_SCSISCAN_SET_TIMEOUT`, so neither do we
+  yet; long commands may need it.
+- Tested on Windows 10 x86_64, VIA 1394 OHCI card, 848 (firmware R185) bound to `scsiscan` by
+  Hasselblad's INF: `flexctl list` and `flexctl info [--firmware]` (INQUIRY and MODE SENSE
+  only) work. Nothing that moves the scanner or writes to it has been run yet.
+- First scan attempt (60x60, 800 dpi, negative): data-out buffers must be writable
+  (METHOD_OUT_DIRECT locks them for writing; a constant `&[0, 0]` failed with error 998), so the
+  backend copies them. Auto-exposure, white and dark reads then worked, but after "dark
+  calibration out of range, retrying" (`scan_mode(0, 3)`) the next READ(10) never completed.
+  scsiscan applied no timeout: the blocking DeviceIoControl hung the process beyond
+  `Stop-Process -Force`, and a second process queued behind it. Commands now use overlapped I/O
+  with the caller's timeout and CancelIoEx; if the driver will not give a canceled command back,
+  the device is marked wedged and the error says to power-cycle the scanner. Second attempt, after
+  a power cycle and with that build: it wedged again, and the process could not be killed, so
+  scsiscan does not cancel an outstanding command. A command the scanner never answers needs a
+  scanner power cycle on Windows. The timeout itself fired as designed ("command 28 timed out
+  after 10s"); the process then sat in exit until the scanner was switched off. Both attempts
+  stalled at the same point: dark out of range → `F0 00 01 00 01 01` (`scan_mode(0, 3)`) →
+  first READ(10) never answered. Third attempt logged the dark values: min 3784, max 4584 over
+  the whole line (limit 800), i.e. "too bright" everywhere, not a light leak at the edges. Either
+  the lamp is not off after `scan_mode(0, 2)` (its meaning is inferred) or the dark read is set up
+  wrongly; capturing FlexColor's own command sequence on this machine is the way to settle it.
+  For flag 2 FlexColor also moves the drum (`MoveMotor(1, 0, 5)`) before the `scan_mode(0, 3)`
+  retry, which we skip and which may be why that READ never completes. After power-on the
+  scanner can drop off and rejoin the FireWire bus once before `\\.\Scanner0` is usable.
+  FlexColor 4.8.9.1 on the same machine, right after a power cycle, previewed the loaded 120
+  negative in about 9 s, so the hardware, FireWire card and scsiscan path are fine and the fault
+  is in our calibration sequence. FlexColor's own debug log (DebugDlg.dll, "Debug Log Consol",
+  level "SCSI/FW commands") is not reachable from its menus or accelerator tables. 32-bit
+  FlexColor hands commands to `HasDeviceLinkMFC64.exe` through named shared memory; that helper
+  makes the actual `DeviceIoControl` calls, so hooking `DeviceIoControl` in the helper is the
+  practical way to record FlexColor's command sequence. Done with `tools/scsiscan-trace`
+  (below); its capture of one FlexColor preview showed the dark-calibration bug: after
+  `scan_mode(0, 2)` the scanner is busy (DF `08 01`) for ~0.8 s and FlexColor waits for idle
+  before reading, while we read at once and got lit lines. `scan_mode` now waits for idle after
+  switching too. Still different from FlexColor: during the scan it reads mode page 0x20 (lines
+  buffered) before each 20-line READ, where we read and retry on "not ready". Open: why the dark retry read never delivers (FlexColor moves
+  the drum before retrying when the dark is too bright, max > 800; we don't).
+- First full scan on Windows with that fix (`flexctl scan --frame 60x60 --film negative`,
+  800 dpi): auto-exposure, white and dark calibration passed first time (no out-of-range
+  retry), the scan ran in about 16 s, and the 1998 x 2031 px 3F file and TIFF are correct (a
+  positive, sensibly coloured image of the loaded 120 negative). The page 0x20 difference above
+  did not cause trouble at 800 dpi; untested at higher resolutions.
+- The app needs an 8 MB main-thread stack on Windows (`.cargo/config.toml`); debug builds log a
+  harmless DXGI `0x887A002D` without the optional Graphics Tools feature.
+
 ## Background
 
 - Windows FlexColor 4.8.9.1 talks to `\\.\ScannerN` (still-image class driver `scsiscan.sys`)
   with `DeviceIoControl` (`crates/flextight-transport/src/windows.rs` comment; installer under
-  `vendor/win`). The comment points to `docs/transport.md`, which does not exist yet.
-- Transport is a stub returning `Unsupported`. The app crates have no OS-specific code
+  `vendor/win`).
+- The app crates have no OS-specific code
   (`main.rs`: "Nothing in the app is OS specific"); `rust-toolchain.toml` already lists the
   Windows MSVC targets.
 - FireWire on Windows: Microsoft's 1394 stack (1394ohci.sys) is still shipped but SBP-2 support
@@ -50,3 +102,19 @@ Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and
 
 - `flexctl` and the app preview and scan with the 848 on Windows 11 x86_64; CI builds both
   Windows targets.
+
+## Tracing FlexColor on Windows
+
+`tools/scsiscan-trace` (Windows only, its own Cargo package) records every scsiscan command a
+running program sends. Start FlexColor, then:
+
+```powershell
+cd tools/scsiscan-trace
+cargo build --release
+.\target\release\scsiscan-trace.exe        # attaches to HasDeviceLinkMFC64.exe
+```
+
+Preview or scan in FlexColor; each command's CDB, direction, data-out bytes, SRB status, sense and
+the start of any data read go to `target/release/scsiscan-trace.log`. It patches import tables in
+the helper's memory only and is gone when FlexColor quits; nothing on disk changes. Traces are
+derived from FlexColor's behaviour, so keep them in the git-ignored `re/traces/`.

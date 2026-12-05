@@ -58,7 +58,8 @@ Flexdrum never writes to scanner flash.
 ## Building
 
 Requirements: Rust (the version is pinned in `rust-toolchain.toml` and installed by `rustup`
-automatically), and on macOS the Xcode command line tools.
+automatically), on macOS the Xcode command line tools, and on Windows the Visual Studio Build
+Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK).
 
 ```sh
 cargo run -p flexdrum -- --simulator    # the app, connected to the built-in 848 simulator
@@ -89,7 +90,7 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | `crates/flexdrum` | The GPUI desktop app |
 | `crates/flexdrum-imaging` | 3F documents, FlexColor-compatible settings, correction engines, TIFF I/O |
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
-| `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask and Linux SG_IO; Windows is a placeholder) |
+| `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
 | `crates/flexctl` | Command line tool |
 | `docs/re` | Notes on how FlexColor and the scanners work, from reverse engineering for interoperability |
 | `docs/roadmap` | Planned work, one file per item |

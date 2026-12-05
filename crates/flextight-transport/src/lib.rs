@@ -5,7 +5,7 @@
 //!   need ASFireWire on macOS 26+, older Intel Macs use Apple's own FireWire stack.
 //! - Linux: SG_IO on /dev/sg* (firewire-sbp2 or a SCSI HBA).
 //! - Windows: the still-image class driver's `\\.\ScannerN` (IOCTL_SCSISCAN_CMD), which is
-//!   what Windows FlexColor 4.8.9.1 opens. Not implemented yet.
+//!   what Windows FlexColor 4.8.9.1 opens. Needs the scanner bound to scsiscan (Hasselblad's INF).
 
 use std::time::Duration;
 
@@ -118,7 +118,9 @@ pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
     }
 }
 
-/// Maps a completed command's SCSI status byte to a result.
+/// Maps a completed command's SCSI status byte to a result. Windows' scsiscan reports an SRB
+/// status instead, so its backend does its own mapping.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) fn check_status(status: u8, sense: &[u8]) -> Result<()> {
     match status {
         0x00 => Ok(()),

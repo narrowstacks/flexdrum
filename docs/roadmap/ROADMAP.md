@@ -99,7 +99,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport, Windows app builds | planned | L | bring-up |
+| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport, Windows app builds | in progress | L | bring-up |
 | [Linux support](linux-support.md) | SG_IO exists; udev rule, packaging, app on Wayland/X11 | done-partly | M | bring-up |
 | [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, plus signing and notarisation | done-partly | S | none |
 

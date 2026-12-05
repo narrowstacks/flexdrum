@@ -312,10 +312,17 @@ impl Scanner {
     /// Polls 0xDF every 250 ms until idle (`WaitUnitReady` 0x392094).
     pub fn wait_ready(&mut self, obs: &dyn Observer, limit: Duration) -> Result<()> {
         let start = Instant::now();
+        let mut last = None;
         loop {
             match self.status() {
                 Ok([0, _]) => return Ok(()),
-                Ok(_) | Err(Error::Transport(TransportError::Busy)) => {}
+                Ok(s) => {
+                    if last != Some(s) {
+                        debug!("busy, status {:02x} {:02x}", s[0], s[1]);
+                        last = Some(s);
+                    }
+                }
+                Err(Error::Transport(TransportError::Busy)) => {}
                 Err(Error::Scanner { code: 0x09F0 }) => return Err(Error::Canceled),
                 Err(e) => return Err(e),
             }
@@ -492,10 +499,14 @@ impl Scanner {
             .map(|_| ())
     }
 
+    /// Switches scan mode and waits until the scanner has finished switching. Switching to dark
+    /// (`0, 2`) keeps the scanner busy (DF `08 01`) for about 0.8 s while the lamp goes off;
+    /// FlexColor waits for idle before reading, and lines read before that are lit (a dark
+    /// average near 4000 instead of below 800). Seen in a trace of FlexColor 4.8.9.1 on an 848.
     fn scan_mode(&mut self, mode: u8, sub: u8, obs: &dyn Observer) -> Result<()> {
         self.wait_ready(obs, Duration::from_secs(30))?;
-        self.exec(&cdb::scan_mode(mode, sub, true), Some(&[0, 0]), TIMEOUT)
-            .map(|_| ())
+        self.exec(&cdb::scan_mode(mode, sub, true), Some(&[0, 0]), TIMEOUT)?;
+        self.wait_ready(obs, Duration::from_secs(30))
     }
 
     /// Electronic shutter as a percentage, 0 = off (`SetCCDShutterTime` 0x392350).
@@ -725,8 +736,19 @@ impl Scanner {
             },
         )?;
         let mut dark = calibration::dark_average(&dark_lines);
-        if calibration::dark_status(&dark, special as usize * 3) != 0 {
-            warn!("dark calibration out of range, retrying");
+        let dark_flag = calibration::dark_status(&dark, special as usize * 3);
+        if dark_flag != 0 {
+            let tail = &dark[(special as usize * 3).min(dark.len())..];
+            warn!(
+                "dark calibration out of range ({}: min {} max {}, want 3..=800), retrying",
+                if dark_flag == 2 {
+                    "too bright"
+                } else {
+                    "too dark"
+                },
+                tail.iter().min().unwrap_or(&0),
+                tail.iter().max().unwrap_or(&0)
+            );
             self.scan_mode(0, 3, obs)?;
             dark_lines.clear();
             self.read_raw(
