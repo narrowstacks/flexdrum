@@ -50,8 +50,18 @@ impl Image {
         if long <= max_side {
             return self.clone();
         }
-        let w = (self.width * max_side / long).max(1);
-        let h = (self.height * max_side / long).max(1);
+        self.downscale_to(
+            (self.width * max_side / long).max(1),
+            (self.height * max_side / long).max(1),
+        )
+    }
+
+    /// Box-filtered downscale to exactly `w` x `h` (each at most the current size, at least 1).
+    pub fn downscale_to(&self, w: usize, h: usize) -> Image {
+        let (w, h) = (
+            w.clamp(1, self.width.max(1)),
+            h.clamp(1, self.height.max(1)),
+        );
         let mut out = Image::new(w, h);
         for oy in 0..h {
             let (y0, y1) = (

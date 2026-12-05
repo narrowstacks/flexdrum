@@ -557,6 +557,29 @@ impl SettingsList {
     }
 }
 
+// Binary settings: tag 0xB4C5 (a list of `CImageSetting` bodies) and the legacy tag 0xB4C0 (one
+// bare correction and description), docs/re/3f-format.md §7.3 and §7.4. The layout follows
+// FlexColor's `ReadFrom`/`WriteTo` methods field by field, including the version gates of older
+// bodies. Fields that only exist in the binary form (film curve compensation, OptimizeBW, the
+// description's unit and extended white flags, curve selection) are not kept: FlexColor 4.8 itself
+// drops them when it reads the XML tag, and the writer emits FlexColor's defaults for them.
+
+/// Current stream versions FlexColor 4.8 writes (`GetCurrentVersion`).
+const CORRECTION_VERSION: u8 = 11;
+const DESCRIPTION_VERSION: u8 = 11;
+const SETTING_VERSION: u8 = 1;
+const DATE_VERSION: u8 = 1;
+const CURVE_VERSION: u8 = 1;
+/// `CStream::WriteStreamable` class type of a `CPointCurve`.
+const POINT_CURVE_CLASS: u16 = 3;
+/// `CPointCurve` holds at most this many points.
+const MAX_CURVE_POINTS: usize = 10;
+/// FlexColor reads strings into 256-byte buffers.
+const MAX_STRING: usize = 255;
+/// DotColor holds 7 entries per tone (highlight, shadow); the binary form stores the first 3 of
+/// each (`WriteTo` 0x2ea618 walks `this + 0x1f3` and `this + 0x1fa`, XML indices 0..3 and 7..10).
+const DOT_COLOR_BINARY: [usize; 6] = [0, 1, 2, 7, 8, 9];
+
 /// Cursor over a binary settings body in the file's byte order (docs/re/3f-format.md §7.1).
 struct BinReader<'a> {
     b: &'a [u8],
@@ -590,6 +613,9 @@ impl<'a> BinReader<'a> {
     fn u32(&mut self) -> Result<u32> {
         Ok(self.o.read_u32(self.take(4)?))
     }
+    fn i32(&mut self) -> Result<i64> {
+        Ok(i64::from(self.u32()? as i32))
+    }
     fn f32(&mut self) -> Result<f64> {
         Ok(f64::from(f32::from_bits(self.u32()?)))
     }
@@ -614,6 +640,79 @@ impl<'a> BinReader<'a> {
     }
 }
 
+/// The mirror of `BinReader`: FlexColor's `CStream` writes in the file's byte order.
+struct BinWriter {
+    b: Vec<u8>,
+    o: ByteOrder,
+}
+
+impl BinWriter {
+    fn new(o: ByteOrder) -> BinWriter {
+        BinWriter { b: Vec::new(), o }
+    }
+    fn u8(&mut self, v: i64) {
+        self.b.push(v as u8);
+    }
+    fn flag(&mut self, v: bool) {
+        self.b.push(u8::from(v));
+    }
+    fn i16(&mut self, v: i64) {
+        self.b.extend(self.o.u16(v as u16));
+    }
+    fn u32(&mut self, v: i64) {
+        self.b.extend(self.o.u32(v as u32));
+    }
+    fn f32(&mut self, v: f64) {
+        self.b.extend(self.o.u32((v as f32).to_bits()));
+    }
+    /// A C string, cut to what FlexColor's 256-byte read buffers hold.
+    fn cstr(&mut self, s: &str) {
+        let mut n = s.len().min(MAX_STRING);
+        while !s.is_char_boundary(n) {
+            n -= 1;
+        }
+        self.b.extend(s[..n].bytes().filter(|c| *c != 0));
+        self.b.push(0);
+    }
+    /// `WithOffset`: the body length, then the body.
+    fn with_offset(&mut self, body: BinWriter) {
+        self.u32(body.b.len() as i64);
+        self.b.extend(body.b);
+    }
+}
+
+fn extra_get<T: FromPlist>(extra: &Extra, key: &str) -> Option<T> {
+    extra.get(key).and_then(|v| T::from_plist(v).ok())
+}
+
+/// A FlexColor `CFileSpec` as `EncodeTo` stores it in XML: only the name, volume and directory
+/// carry information in a 3F.
+fn profile_dict(name: &str, vref: i64, par_id: i64) -> plist::Value {
+    let mut d = plist::Dictionary::new();
+    d.insert("Creator".into(), 0i64.to_plist());
+    d.insert("Name".into(), plist::Value::String(name.into()));
+    d.insert("ParID".into(), par_id.to_plist());
+    d.insert("Path".into(), plist::Value::String(String::new()));
+    d.insert("ReadOnly".into(), false.to_plist());
+    d.insert("Type".into(), 0i64.to_plist());
+    d.insert("VRefNum".into(), vref.to_plist());
+    d.insert("streamableVersion".into(), 1i64.to_plist());
+    plist::Value::Dictionary(d)
+}
+
+/// `(Name, VRefNum, ParID)` of a profile dict in `extra`; empty and zero when absent.
+fn profile_of(extra: &Extra, key: &str) -> (String, i64, i64) {
+    let Some(d) = extra.get(key).and_then(|v| v.as_dictionary()) else {
+        return (String::new(), 0, 0);
+    };
+    let get = |k: &str| d.get(k).and_then(|v| i64::from_plist(v).ok()).unwrap_or(0);
+    let name = d
+        .get("Name")
+        .and_then(|v| v.as_string())
+        .unwrap_or_default();
+    (name.to_owned(), get("VRefNum"), get("ParID"))
+}
+
 fn bin_date(r: &mut BinReader) -> Result<plist::Value> {
     let mut r = r.with_offset()?;
     let _version = r.u8()?;
@@ -626,15 +725,35 @@ fn bin_date(r: &mut BinReader) -> Result<plist::Value> {
     Ok(plist::Value::Dictionary(d))
 }
 
+/// `CDateTime::WriteTo` 0x2b9be0: version, u16 year, five bytes, a zero pad byte. An absent date
+/// is all zeros, as FlexColor stores an unset Modified.
+fn put_date(w: &mut BinWriter, date: Option<&plist::Value>) {
+    let field = |k: &str| {
+        date.and_then(|v| v.as_dictionary())
+            .and_then(|d| d.get(k))
+            .and_then(|v| i64::from_plist(v).ok())
+            .unwrap_or(0)
+    };
+    let mut b = BinWriter::new(w.o);
+    b.u8(i64::from(DATE_VERSION));
+    b.i16(field("Year"));
+    for key in ["Month", "Day", "Hour", "Minute", "Second"] {
+        b.u8(field(key));
+    }
+    b.u8(0);
+    w.with_offset(b);
+}
+
+/// `CStream::ReadStreamable` of a `CPointCurve` (`ReadFrom` 0x2b8042).
 fn bin_curve(r: &mut BinReader) -> Result<Gradation> {
-    if r.u16()? != 3 {
+    if r.u16()? != POINT_CURVE_CLASS {
         return Err(Error::Format(
             "binary settings: expected a point curve".into(),
         ));
     }
     let _version = r.u8()?;
     let n = r.i16()?;
-    if !(0..=10).contains(&n) {
+    if !(0..=MAX_CURVE_POINTS as i64).contains(&n) {
         return Err(Error::Format(format!("binary settings: {n} curve points")));
     }
     let mut points = Vec::new();
@@ -646,24 +765,38 @@ fn bin_curve(r: &mut BinReader) -> Result<Gradation> {
             extra: Extra::new(),
         });
     }
-    r.i16()?;
+    r.i16()?; // selected point, UI state
     Ok(Gradation {
         points,
         extra: Extra::new(),
     })
 }
 
-/// `CImageCorrection::WriteTo` version 11 (§7.3), up to the fields the model has. Shadow and
-/// highlight were stored as `value >> 6`, so they come back on the 14-bit scale with the low 6 bits
-/// lost. Stops after Lightness: later fields (film curve, dust) are not read.
-#[allow(clippy::field_reassign_with_default)]
-fn bin_correction(r: &mut BinReader) -> Result<ImageCorrection> {
-    let version = r.u8()?;
-    if version != 11 {
+fn put_curve(w: &mut BinWriter, g: &Gradation) -> Result<()> {
+    if g.points.len() > MAX_CURVE_POINTS {
         return Err(Error::Format(format!(
-            "binary settings: ImageCorrection version {version} is not supported"
+            "FlexColor curves hold at most {MAX_CURVE_POINTS} points, this one has {}",
+            g.points.len()
         )));
     }
+    w.i16(i64::from(POINT_CURVE_CLASS));
+    w.u8(i64::from(CURVE_VERSION));
+    w.i16(g.points.len() as i64);
+    for p in &g.points {
+        w.u8(p.x);
+        w.u8(p.y);
+        w.f32(p.dy);
+    }
+    w.i16(-1); // no point selected (`CPointCurve::SetDefault`)
+    Ok(())
+}
+
+/// `CImageCorrection::ReadFrom` 0x2e9842, every version FlexColor 4.8 reads. Fields a version lacks
+/// get the values `ReadFrom` assigns. Shadow and highlight were stored as `value >> 6`, so they
+/// come back on the 14-bit scale with the low 6 bits lost.
+#[allow(clippy::field_reassign_with_default)]
+fn bin_correction(r: &mut BinReader) -> Result<ImageCorrection> {
+    let v = r.u8()?;
     let mut c = ImageCorrection::default();
     c.gradations = Some((0..7).map(|_| bin_curve(r)).collect::<Result<Vec<_>>>()?);
     c.contrast = Some(r.i8()?);
@@ -685,57 +818,271 @@ fn bin_correction(r: &mut BinReader) -> Result<ImageCorrection> {
     c.auto_highlight = Some(r.i8()?);
     c.remove_cast_shadow = Some(r.flag()?);
     c.remove_cast_highlight = Some(r.flag()?);
-    // Two groups of {0, 3 DotColor bytes, EndPoint}. DotColor's byte mapping is unconfirmed.
+    let mut dot = c.dot_color().to_vec();
     let mut end_points = Vec::new();
-    for _ in 0..2 {
-        r.take(4)?;
+    for group in DOT_COLOR_BINARY.chunks(3) {
+        r.u8()?; // always 0
+        for &i in group {
+            dot[i] = i64::from(r.u8()?);
+        }
         end_points.push(i64::from(r.u8()?));
     }
+    c.dot_color = Some(dot);
     c.end_points = Some(end_points);
     c.convert = Some(r.flag()?);
-    r.cstr()?;
-    r.cstr()?;
+    let mut input = r.cstr()?;
+    // `ReadFrom` fixes the spelling of the old default input profile.
+    if input == "FlexTight Input" {
+        input = "Flextight Input".into();
+    }
+    let rgb = r.cstr()?;
     c.soft_proof = Some(r.flag()?);
     c.film_type = Some(i64::from(r.u8()?));
     c.apply_usm = Some(r.flag()?);
-    c.mode = Some(i64::from(r.u8()?));
-    c.saturation = Some(r.i16()?);
-    c.threshold = Some(r.i16()?);
-    c.usm_noise_limit = Some(i64::from(r.u8()?));
-    c.usm_col_factor = Some((0..3).map(|_| r.i16()).collect::<Result<_>>()?);
-    c.enhanced_shadow = Some(r.flag()?);
-    c.embed_profile = Some(r.flag()?);
-    r.take(3 * 6)?; // vRef (i16) and parID (i32) of the input, RGB and CMYK profiles
-    r.cstr()?;
-    c.lightness = Some(r.i16()?);
+    // Fields a version lacks keep the constructor's values (`SetDefaultValues` 0x2ecb86).
+    (c.mode, c.saturation, c.threshold) = (Some(0), Some(0), Some(128));
+    if v >= 2 {
+        c.mode = Some(i64::from(r.u8()?));
+        c.saturation = Some(r.i16()?);
+        c.threshold = Some(i64::from(r.u16()?));
+    }
+    c.usm_col_factor = Some(vec![100; 3]);
+    if v >= 3 {
+        c.usm_noise_limit = Some(i64::from(r.u8()?));
+        c.usm_col_factor = Some((0..3).map(|_| r.i16()).collect::<Result<_>>()?);
+    } else {
+        c.usm_noise_limit = Some(0);
+        c.usm_radius = Some(10);
+    }
+    c.enhanced_shadow = Some(if v >= 4 { r.flag()? } else { true });
+    // Version 5 added the profile locations and a separate CMYK profile (before, CMYK = RGB).
+    let mut specs = [(input, 0, 0), (rgb.clone(), 0, 0), (rgb, 0, 0)];
+    if v >= 5 {
+        c.embed_profile = Some(r.flag()?);
+        for s in &mut specs {
+            s.1 = r.i16()?;
+            s.2 = r.i32()?;
+        }
+        specs[2].0 = r.cstr()?;
+    } else {
+        c.embed_profile = Some(false);
+        c.convert = Some(c.mode() == 4);
+    }
+    c.lightness = Some(if v >= 6 { r.i16()? } else { 0 });
+    let mut sliders = [0i64; 6];
+    if v >= 7 {
+        for s in &mut sliders {
+            *s = r.i8()?;
+        }
+    }
+    if v >= 8 {
+        r.take(6)?; // FilmMidpoint, FilmShadowComp, FilmHighlightComp: binary only
+    }
+    if v >= 9 {
+        r.u8()?; // OptimizeBW: binary only
+    }
+    if v >= 10 {
+        c.apply_dust = Some(r.flag()?);
+        c.dust_level = Some(i64::from(r.u16()? as u8));
+    } else {
+        c.apply_dust = Some(false);
+        c.dust_level = Some(50);
+    }
+    let gray = if v >= 11 {
+        (r.cstr()?, r.i16()?, r.i32()?)
+    } else {
+        (String::new(), 0, 0)
+    };
+    for (key, (name, vref, par)) in ["InputProfile", "RGBProfile", "CMYKProfile"]
+        .into_iter()
+        .zip(&specs)
+        .chain(std::iter::once(("GrayProfile", &gray)))
+    {
+        c.extra.insert(key.into(), profile_dict(name, *vref, *par));
+    }
+    c.extra
+        .insert("GradationSliders".into(), sliders[..3].to_vec().to_plist());
+    c.extra.insert(
+        "streamableVersion".into(),
+        i64::from(CORRECTION_VERSION).to_plist(),
+    );
     Ok(c)
 }
 
-/// `CImageDescription::WriteTo` version 11 (§7.3).
+/// `CImageCorrection::WriteTo` 0x2ea618, version 11. Absent keys take FlexColor's reset values
+/// (`ResetSetup` 0x2ec924, `ResetCorrection` 0x2eca88).
+fn put_correction(w: &mut BinWriter, c: &ImageCorrection) -> Result<()> {
+    w.u8(i64::from(CORRECTION_VERSION));
+    for i in 0..7 {
+        put_curve(w, &c.gradation(i))?;
+    }
+    w.u8(c.contrast.unwrap_or(0));
+    w.u8(c.brightness.unwrap_or(0));
+    w.f32(c.gamma());
+    let (shadow, gray, highlight) = (c.shadow4(), c.gray4(), c.highlight4());
+    for i in 0..4 {
+        w.u8(shadow[i].clamp(0, 16383) >> 6);
+        w.u8(gray[i]);
+        w.u8(highlight[i].clamp(0, 16383) >> 6);
+    }
+    for v in c.color_corr() {
+        w.i16(v);
+    }
+    w.flag(c.apply_cc());
+    w.i16(c.usm_amount.unwrap_or(0));
+    w.i16(c.usm_dark_limit.unwrap_or(10));
+    w.i16(c.usm_radius.unwrap_or(10));
+    w.u8(c.auto_shadow.unwrap_or(0));
+    w.u8(c.auto_highlight.unwrap_or(0));
+    w.flag(c.remove_cast_shadow.unwrap_or(false));
+    w.flag(c.remove_cast_highlight.unwrap_or(false));
+    let (dot, end_points) = (c.dot_color(), c.end_points());
+    for (group, end) in DOT_COLOR_BINARY.chunks(3).zip(end_points) {
+        w.u8(0);
+        for &i in group {
+            w.u8(dot[i]);
+        }
+        w.u8(end);
+    }
+    let [input, rgb, cmyk, gray] = ["InputProfile", "RGBProfile", "CMYKProfile", "GrayProfile"]
+        .map(|k| profile_of(&c.extra, k));
+    w.flag(c.convert.unwrap_or(false));
+    w.cstr(&input.0);
+    w.cstr(&rgb.0);
+    w.flag(c.soft_proof.unwrap_or(false));
+    w.u8(c.film_type.unwrap_or(0));
+    w.flag(c.apply_usm());
+    w.u8(c.mode());
+    w.i16(c.saturation.unwrap_or(0));
+    w.i16(c.threshold.unwrap_or(128));
+    w.u8(c.usm_noise_limit.unwrap_or(0));
+    let col = c.usm_col_factor.as_deref().unwrap_or(&[]);
+    for i in 0..3 {
+        w.i16(col.get(i).copied().unwrap_or(100));
+    }
+    w.flag(c.enhanced_shadow.unwrap_or(false));
+    w.flag(c.embed_profile.unwrap_or(false));
+    for (_, vref, par) in [&input, &rgb, &cmyk] {
+        w.i16(*vref);
+        w.u32(*par);
+    }
+    w.cstr(&cmyk.0);
+    w.i16(c.lightness.unwrap_or(0));
+    let sliders: Vec<i64> = extra_get(&c.extra, "GradationSliders").unwrap_or_default();
+    for i in 0..6 {
+        // Only the first three are used; the other three are never set by FlexColor.
+        w.u8(sliders.get(i).copied().filter(|_| i < 3).unwrap_or(0));
+    }
+    for _ in 0..3 {
+        w.i16(50); // FilmMidpoint, FilmShadowComp, FilmHighlightComp (binary only)
+    }
+    w.flag(true); // OptimizeBW (binary only)
+    w.flag(c.apply_dust.unwrap_or(false));
+    w.i16(c.dust_level.unwrap_or(50) & 0xFF);
+    w.cstr(&gray.0);
+    w.i16(gray.1);
+    w.u32(gray.2);
+    Ok(())
+}
+
+/// `CImageDescription::ReadFrom` 0x2f7b22, every version. Keys our model has no field for go to
+/// `extra` under FlexColor's XML names.
 #[allow(clippy::field_reassign_with_default)]
 fn bin_description(r: &mut BinReader) -> Result<ImageDescription> {
-    let version = r.u8()?;
-    if version != 11 {
-        return Err(Error::Format(format!(
-            "binary settings: ImageDescription version {version} is not supported"
-        )));
-    }
+    let v = r.u8()?;
     let mut d = ImageDescription::default();
-    d.frame = Some(i64::from(r.u8()?));
-    d.mirror = Some(r.flag()?);
-    d.resolution = Some(i64::from(r.u16()?));
-    r.take(3)?; // Descreen, metric units flag, unused flag
-    r.take(1)?; // AdaptiveLight
-    d.zoom = Some(r.f32()?);
-    d.crop_left = Some(r.f32()?);
-    d.crop_top = Some(r.f32()?);
-    d.crop_right = Some(r.f32()?);
-    d.crop_bottom = Some(r.f32()?);
-    r.take(1)?;
-    d.rotation = Some(r.i16()?);
-    r.take(1 + 2 + 2 + 1 + 4)?; // CaptureType, Exposure, Aperture, ResizeLevel, ISO
-    d.auto_focus = Some(r.flag()?);
+    let mut put = |k: &str, val: plist::Value| d.extra.insert(k.into(), val);
+    put(
+        "streamableVersion",
+        i64::from(DESCRIPTION_VERSION).to_plist(),
+    );
+    let frame = i64::from(r.u8()?);
+    if v < 4 {
+        r.take(2)?;
+    }
+    let mirror = r.flag()?;
+    let resolution = i64::from(r.u16()?);
+    put("Descreen", r.i8()?.to_plist());
+    r.take(2)?; // unit is cm (binary only), always false
+    put("AdaptiveLight", i64::from(r.u8()?).to_plist());
+    // Defaults from `SetDefaultValues` 0x2f7aa6 for fields older versions lack.
+    let (mut zoom, mut crop) = (100.0, [0.0; 4]);
+    let (mut rotation, mut capture, mut exposure, mut aperture) = (0, 0, 12, 9);
+    let (mut resize, mut iso, mut auto_focus, mut feeder) = (1, 50.0, true, 1);
+    if v >= 2 {
+        zoom = r.f32()?;
+        for c in &mut crop {
+            *c = r.f32()?;
+        }
+        if v >= 3 {
+            r.u8()?; // extended white (binary only)
+        }
+        if v >= 5 {
+            rotation = r.i16()?;
+        }
+        if v >= 6 {
+            capture = i64::from(r.u8()?);
+        }
+        if v >= 7 {
+            exposure = r.i16()?;
+            aperture = r.i16()?;
+        }
+        if v >= 8 {
+            resize = r.i8()?;
+        }
+        if v >= 9 {
+            iso = r.f32()?;
+        }
+        if v >= 10 {
+            auto_focus = r.flag()?;
+        }
+        if v >= 11 {
+            feeder = r.i16()?;
+        }
+    }
+    put("CaptureType", capture.to_plist());
+    put("Exposure", exposure.to_plist());
+    put("Aperture", aperture.to_plist());
+    put("ResizeLevel", resize.to_plist());
+    put("ISO", iso.to_plist());
+    put("FeederPosition", feeder.to_plist());
+    d.frame = Some(frame);
+    d.mirror = Some(mirror);
+    d.resolution = Some(resolution);
+    d.zoom = Some(zoom);
+    [d.crop_left, d.crop_top, d.crop_right, d.crop_bottom] = crop.map(Some);
+    d.rotation = Some(rotation);
+    d.auto_focus = Some(auto_focus);
     Ok(d)
+}
+
+/// `CImageDescription::WriteTo` 0x2f6dd2, version 11. Absent keys take `SetDefaultValues`.
+fn put_description(w: &mut BinWriter, d: Option<&ImageDescription>) {
+    let fallback = ImageDescription::default();
+    let d = d.unwrap_or(&fallback);
+    let int = |k: &str, default: i64| extra_get::<i64>(&d.extra, k).unwrap_or(default);
+    w.u8(i64::from(DESCRIPTION_VERSION));
+    w.u8(d.frame.unwrap_or(1));
+    w.flag(d.mirror.unwrap_or(false));
+    w.i16(d.resolution.unwrap_or(300));
+    w.u8(int("Descreen", 0));
+    w.flag(true); // unit is cm (binary only, default true)
+    w.flag(false);
+    w.u8(int("AdaptiveLight", 0));
+    w.f32(d.zoom.unwrap_or(100.0));
+    for c in [d.crop_left, d.crop_top, d.crop_right, d.crop_bottom] {
+        w.f32(c.unwrap_or(0.0));
+    }
+    w.flag(true); // extended white (binary only, default true)
+    // `DecodeFrom` reads an XML Rotation of 1 as 0; store what FlexColor would hold.
+    w.i16(d.rotation.filter(|r| *r != 1).unwrap_or(0));
+    w.u8(int("CaptureType", 0));
+    w.i16(int("Exposure", 12));
+    w.i16(int("Aperture", 9));
+    w.u8(int("ResizeLevel", 1));
+    w.f32(extra_get::<f64>(&d.extra, "ISO").unwrap_or(50.0));
+    w.flag(d.auto_focus.unwrap_or(true));
+    w.i16(int("FeederPosition", 1));
 }
 
 fn bin_setting(r: &mut BinReader) -> Result<ImageSetting> {
@@ -753,10 +1100,27 @@ fn bin_setting(r: &mut BinReader) -> Result<ImageSetting> {
     Ok(s)
 }
 
+/// `CImageSetting::WriteTo` 0x30111c: correction before description.
+fn put_setting(w: &mut BinWriter, s: &ImageSetting) -> Result<()> {
+    w.u8(i64::from(SETTING_VERSION));
+    w.cstr(s.name.as_deref().unwrap_or_default());
+    w.cstr(s.info.as_deref().unwrap_or_default());
+    w.u32(s.flags.unwrap_or(0));
+    put_date(w, s.extra.get("Created"));
+    put_date(w, s.extra.get("Modified"));
+    let mut c = BinWriter::new(w.o);
+    put_correction(&mut c, &s.correction)?;
+    w.with_offset(c);
+    let mut d = BinWriter::new(w.o);
+    put_description(&mut d, s.description.as_ref());
+    w.with_offset(d);
+    Ok(())
+}
+
 impl SettingsList {
     /// Decodes the binary settings of tag 0xB4C5 (§7.3), the fallback for files without the XML
-    /// tag 0xC519. Only FlexColor 4.x layout (version 11 bodies) is understood; the binary form
-    /// lacks the newer curve, histogram and slider switches, which stay at their defaults.
+    /// tag 0xC519. Reads every body version FlexColor 4.8 reads; the binary form lacks the newer
+    /// switches (ApplyCurves and similar), which stay at their defaults.
     pub fn from_binary(o: ByteOrder, bytes: &[u8]) -> Result<SettingsList> {
         let mut r = BinReader {
             b: bytes,
@@ -775,6 +1139,60 @@ impl SettingsList {
             ..Default::default()
         })
     }
+
+    /// Decodes the legacy tag 0xB4C0 (§7.4): one correction body followed by one description
+    /// body, no list and no lengths. FlexColor names the setting after the file and dates it with
+    /// the file's creation time; the caller passes both.
+    pub fn from_legacy(
+        o: ByteOrder,
+        bytes: &[u8],
+        name: &str,
+        created: Option<plist::Value>,
+    ) -> Result<SettingsList> {
+        let mut r = BinReader {
+            b: bytes,
+            pos: 0,
+            o,
+        };
+        let mut s = ImageSetting {
+            name: Some(name.into()),
+            info: Some(String::new()),
+            flags: Some(0),
+            correction: bin_correction(&mut r)?,
+            ..Default::default()
+        };
+        s.description = Some(bin_description(&mut r)?);
+        if let Some(c) = created {
+            s.extra.insert("Created".into(), c);
+        }
+        Ok(SettingsList {
+            current_ix: 0,
+            settings: vec![s],
+            ..Default::default()
+        })
+    }
+
+    /// Encodes the list as tag 0xB4C5 (`CRawImageFile::WriteSettings` 0x38435a), without the
+    /// padding FlexColor reserves (`binary_tag_size`). Fails only on settings FlexColor cannot
+    /// hold, such as a curve with more than 10 points.
+    pub fn to_binary(&self, o: ByteOrder) -> Result<Vec<u8>> {
+        let mut w = BinWriter::new(o);
+        w.u32(self.current_ix);
+        w.u32(self.settings.len() as i64);
+        for s in &self.settings {
+            let mut b = BinWriter::new(o);
+            put_setting(&mut b, s)?;
+            w.with_offset(b);
+        }
+        Ok(w.b)
+    }
+}
+
+/// The tag count FlexColor allocates for binary settings of `len` bytes: its size estimate
+/// (`6 + Σ(body + 4)`, two less than the payload) rounded up past the next 200000 bytes, so the
+/// list can be rewritten in place.
+pub fn binary_tag_size(len: usize) -> usize {
+    (len.saturating_sub(2) / 200_000 + 1) * 200_000
 }
 
 #[cfg(test)]
@@ -1022,7 +1440,211 @@ pub(crate) mod tests {
         // flags 4, two dates 26, correction length 4.
         let at = 8 + 4 + 1 + 6 + 5 + 4 + 13 + 13 + 4;
         assert_eq!(old[at], 11);
+        // An older body reads only the fields its version has; the length skips the rest.
         old[at] = 5;
-        assert!(SettingsList::from_binary(ByteOrder::Big, &old).is_err());
+        let list = SettingsList::from_binary(ByteOrder::Big, &old).unwrap();
+        assert_eq!(list.settings[0].correction.lightness, Some(0));
+        assert_eq!(list.settings[0].correction.mode, Some(0));
+    }
+
+    #[test]
+    fn binary_settings_round_trip() {
+        let list = SettingsList::from_binary(ByteOrder::Big, &binary_fixture()).unwrap();
+        let c = &list.settings[0].correction;
+        assert_eq!(
+            c.dot_color(),
+            [1, 2, 3, 0, 0, 0, 0, 4, 5, 6, 255, 255, 255, 255]
+        );
+        let (name, ..) = profile_of(&c.extra, "RGBProfile");
+        assert_eq!(name, "Adobe RGB");
+        let bytes = list.to_binary(ByteOrder::Big).unwrap();
+        let back = SettingsList::from_binary(ByteOrder::Big, &bytes).unwrap();
+        assert_eq!(back, list);
+        assert_eq!(back.to_binary(ByteOrder::Big).unwrap(), bytes);
+        // Little-endian files (FlexColor on Windows) use the same layout.
+        let le = list.to_binary(ByteOrder::Little).unwrap();
+        assert_eq!(
+            SettingsList::from_binary(ByteOrder::Little, &le).unwrap(),
+            list
+        );
+    }
+
+    /// Settings built in Flexdrum (no FlexColor-only keys) survive the binary form in every field
+    /// it holds, and absent keys come back as FlexColor's defaults.
+    #[test]
+    fn model_settings_survive_the_binary_form() {
+        let mut c = ImageCorrection::color_negative();
+        c.shadow = Some(vec![448, 448, 4352, 8832]);
+        c.highlight = Some(vec![15232, 11072, 14336, 15232]);
+        c.gray = Some(vec![128, 94, 92, 90]);
+        c.color_corr = Some((0..36).map(|i| i * 3 - 50).collect());
+        c.usm_amount = Some(-60);
+        c.mode = Some(5);
+        c.dot_color = Some(vec![9, 8, 7, 0, 0, 0, 0, 250, 251, 252, 255, 255, 255, 255]);
+        c.extra.insert(
+            "InputProfile".into(),
+            profile_dict("Flextight Input", -1, 17419),
+        );
+        let mut s = ImageSetting::new("Neg", c);
+        s.description = Some(ImageDescription {
+            frame: Some(11),
+            resolution: Some(3200),
+            crop_left: Some(1.5),
+            rotation: Some(3),
+            ..Default::default()
+        });
+        let list = SettingsList {
+            current_ix: 0,
+            settings: vec![s],
+            ..Default::default()
+        };
+        let back =
+            SettingsList::from_binary(ByteOrder::Big, &list.to_binary(ByteOrder::Big).unwrap())
+                .unwrap();
+        let (a, b) = (&list.settings[0], &back.settings[0]);
+        assert_eq!(b.name, a.name);
+        let (ca, cb) = (&a.correction, &b.correction);
+        assert_eq!(cb.shadow4(), ca.shadow4());
+        assert_eq!(cb.highlight4(), ca.highlight4());
+        assert_eq!(cb.gray4(), ca.gray4());
+        assert_eq!(cb.color_corr(), ca.color_corr());
+        assert_eq!(cb.dot_color(), ca.dot_color());
+        assert_eq!(
+            (cb.usm_amount, cb.mode, cb.film_type),
+            (Some(-60), Some(5), Some(1))
+        );
+        assert_eq!((cb.saturation, cb.threshold), (Some(15), Some(128)));
+        assert_eq!(cb.end_points(), [1, 1]);
+        assert_eq!(cb.usm_col_factor, Some(vec![100; 3]));
+        assert_eq!(
+            profile_of(&cb.extra, "InputProfile"),
+            ("Flextight Input".into(), -1, 17419)
+        );
+        assert_eq!(cb.gradation(4), Gradation::identity());
+        let d = b.description.as_ref().unwrap();
+        assert_eq!(
+            (d.frame, d.resolution, d.rotation),
+            (Some(11), Some(3200), Some(3))
+        );
+        assert_eq!(
+            (d.crop_left, d.zoom, d.auto_focus),
+            (Some(1.5), Some(100.0), Some(true))
+        );
+        assert_eq!(extra_get::<f64>(&d.extra, "ISO"), Some(50.0));
+    }
+
+    #[test]
+    fn binary_writer_refuses_what_flexcolor_cannot_hold() {
+        let mut c = ImageCorrection::positive();
+        let p = |x| CurvePoint {
+            x,
+            y: x,
+            dy: 1.0,
+            extra: Extra::new(),
+        };
+        c.gradations = Some(vec![Gradation {
+            points: (0..11).map(|i| p(i * 20)).collect(),
+            extra: Extra::new(),
+        }]);
+        let list = SettingsList {
+            settings: vec![ImageSetting::new("x", c)],
+            ..Default::default()
+        };
+        assert!(list.to_binary(ByteOrder::Big).is_err());
+        assert_eq!(binary_tag_size(503), 200_000);
+        assert_eq!(binary_tag_size(200_001), 200_000);
+        assert_eq!(binary_tag_size(200_002), 400_000);
+    }
+
+    /// A version 1 correction and description, as the oldest FlexColor wrote them in tag 0xB4C0:
+    /// everything after ApplyUSM, and everything after AdaptiveLight, is missing.
+    fn legacy_fixture() -> Vec<u8> {
+        let mut c = vec![1u8];
+        for _ in 0..7 {
+            c.extend(3u16.to_be_bytes());
+            c.extend([1, 0, 0]); // version, no points
+            c.extend((-1i16).to_be_bytes());
+        }
+        c.extend([5, 0]);
+        c.extend(2.2f32.to_bits().to_be_bytes());
+        for _ in 0..4 {
+            c.extend([16, 128, 250]);
+        }
+        c.extend([0; 72]);
+        c.push(1); // ApplyCC
+        for v in [50i16, 10, 3] {
+            c.extend(v.to_be_bytes());
+        }
+        c.extend([0, 0, 0, 0]);
+        c.extend([0, 10, 10, 10, 1, 0, 255, 255, 255, 1]);
+        c.push(1); // Convert, replaced by Mode == 4 for versions below 5
+        c.extend(cstr("FlexTight Input"));
+        c.extend(cstr("Apple RGB"));
+        c.extend([0, 0, 1]); // SoftProof, FilmType, ApplyUSM
+        c.extend([1, 2, 1, 0, 0]); // description v1: Frame 2, two old fields, Mirror
+        c.extend(1200u16.to_be_bytes());
+        c.extend([0, 1, 0, 0]);
+        c
+    }
+
+    #[test]
+    fn legacy_settings_decode_with_flexcolor_defaults() {
+        let date = date_value(2005, 3, 4);
+        let list = SettingsList::from_legacy(
+            ByteOrder::Big,
+            &legacy_fixture(),
+            "Old scan",
+            Some(date.clone()),
+        )
+        .unwrap();
+        let s = list.current().unwrap();
+        assert_eq!(s.name.as_deref(), Some("Old scan"));
+        assert_eq!(s.extra.get("Created"), Some(&date));
+        let c = &s.correction;
+        assert_eq!((c.contrast, c.gamma()), (Some(5), f64::from(2.2f32)));
+        assert_eq!(c.shadow4(), [1024; 4]);
+        assert_eq!(c.usm_amount, Some(50));
+        // Versions below 3 reset the radius and noise limit; below 4 EnhancedShadow is on; below 5
+        // Convert follows Mode 4 and CMYK copies the RGB profile.
+        assert_eq!((c.usm_radius, c.usm_noise_limit), (Some(10), Some(0)));
+        assert_eq!(c.enhanced_shadow, Some(true));
+        assert_eq!((c.convert, c.embed_profile), (Some(false), Some(false)));
+        assert_eq!(profile_of(&c.extra, "InputProfile").0, "Flextight Input");
+        assert_eq!(profile_of(&c.extra, "CMYKProfile").0, "Apple RGB");
+        assert_eq!((c.dust_level, c.apply_dust), (Some(50), Some(false)));
+        assert_eq!(c.gradation(0).points.len(), 0);
+        let d = s.description.as_ref().unwrap();
+        assert_eq!(
+            (d.frame, d.mirror, d.resolution),
+            (Some(2), Some(false), Some(1200))
+        );
+        assert_eq!(
+            (d.zoom, d.rotation, d.auto_focus),
+            (Some(100.0), Some(0), Some(true))
+        );
+        assert_eq!(extra_get::<i64>(&d.extra, "Exposure"), Some(12));
+        // The decoded setting writes back as a current (version 11) binary list.
+        let bytes = list.to_binary(ByteOrder::Big).unwrap();
+        let mut back = SettingsList::from_binary(ByteOrder::Big, &bytes).unwrap();
+        assert!(back.settings[0].extra.remove("Modified").is_some());
+        assert_eq!(back, list);
+        assert!(
+            SettingsList::from_legacy(ByteOrder::Big, &legacy_fixture()[..60], "x", None).is_err()
+        );
+    }
+
+    fn date_value(y: i64, m: i64, d: i64) -> plist::Value {
+        let mut dict = plist::Dictionary::new();
+        for (k, v) in [
+            ("Year", y),
+            ("Month", m),
+            ("Day", d),
+            ("Hour", 0),
+            ("Minute", 0),
+            ("Second", 0),
+        ] {
+            dict.insert(k.into(), v.to_plist());
+        }
+        plist::Value::Dictionary(dict)
     }
 }

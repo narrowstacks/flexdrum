@@ -173,6 +173,12 @@ Written by `CCaptureFlow::Scan` 0x2921b6 in this order (**confirmed** unless not
 * Created with `AddDirectory` as the next IFD of IFD0, NewSubfileType = 1.
 * For scanners (device type != 1) it is written as mode `param_1` = 0, i.e. RGB 8-bit, 72 dpi,
   ResolutionUnit 1, size = preview width x height (`CCaptureFlow::PreviewWidth/PreviewHeight`).
+* Preview size: `CalcPreviewResize` 0x28cb74 sets the divisor `d = max(w, h) / 800 + 1`, rounded
+  up to even; `PreviewWidth/Height` 0x28cd0c return `w / d` and `h / d` (integer division) unless
+  a camera path set explicit sizes (**confirmed** from the decompile; 7153 x 8873 gives d = 12 and
+  596 x 739, exactly the real file, §14). `AdaptHiresDimensions` may first halve `w, h` to fit a
+  memory budget; halving gives the same result for the real file, and the exact budget is not
+  traced. Flexdrum's strict flavor uses this rule (`document::flexcolor_preview_size`).
 * Each byte = `corrected14 >> 6`. Input is the preview after the image correction pipeline:
   a `CLineHandlerResize` shrinks the raw scan lines (kept for IFD2) and a
   `CLineHandlerCorrection` corrects them with ScannerType 2 and USM scale 1.0, with no line
@@ -241,8 +247,8 @@ WriteTags, **confirmed**).
 A file holds a list of `CImageSetting` objects plus the index of the current one. Since 4.x the
 writer stores the list twice (**confirmed**, `CRawImageFile::WriteSettings` 0x38435a):
 XML in 0xC519 and binary in 0xB4C5. The reader (`ReadSettings` 0x3874c0) prefers 0xC519, then
-0xB4C5, then legacy 0xB4C0 (**confirmed**). A new implementation should read and write 0xC519
-only, and optionally write 0xB4C5 for old FlexColor versions.
+0xB4C5, then legacy 0xB4C0 (**confirmed**). A new implementation should read all three and write
+0xC519, optionally also 0xB4C5 for old FlexColor versions.
 
 ### 7.1 Stream primitives (big-endian in FlexColor-made files)
 
@@ -318,58 +324,114 @@ ColorModel, FilmCurve, NoiseFilterBias, ApplyCNFilter, LensCorrection, VignetteA
 ColorTemperature, Tint, EV, OptimizeBW (**confirmed** key strings in `_global.c`). Semantics are in
 image-pipeline.md.
 
-### 7.3 Tag 0xB4C5, binary settings (**confirmed** layout, field names mapped via EncodePartTo offsets)
+### 7.3 Tag 0xB4C5, binary settings (**confirmed**: decompile, and byte-exact against a real file)
 
 ```
 u32 currentIx
 u32 count
 count x { u32 bodyLength; CImageSetting body }
 ```
-Allocated as `(size / 200000) * 200000 + 200000` bytes. Read through a `CStreamBuffer`.
+Allocated as `(size / 200000) * 200000 + 200000` bytes, where `size = 6 + Σ(bodyLength + 4)`
+(`WriteSettings` 0x38435a starts its estimate at 6, so size is the payload length minus 2), and
+zero padded. Read through a `CStreamBuffer`. Every body is read with `ReadWithOffset`, which seeks
+past the declared length afterwards, so a reader may stop early inside a body.
 
 `CImageSetting::WriteTo` 0x30111c body:
-`u8 version`, `String Name`, `String Info`, `Long Flags`, `WithOffset CDateTime Created`,
+`u8 version` (1), `String Name`, `String Info`, `Long Flags`, `WithOffset CDateTime Created`,
 `WithOffset CDateTime Modified`, `WithOffset CImageCorrection`, `WithOffset CImageDescription`.
-(Note: correction precedes description.)
+(Note: correction precedes description.) An unset Modified is stored as all zeros.
 
 `CDateTime::WriteTo` 0x2b9be0: `u8 version(1)`, `u16 year`, `u8 month`, `u8 day`, `u8 hour`,
-`u8 minute`, `u8 second`, `u8 0`.
+`u8 minute`, `u8 second`, `u8 0` (the pad byte is read only from version 2).
 
-`CImageDescription::WriteTo` 0x2f6dd2, version 11:
-`u8 ver`, `u8 Frame`, `bool Mirror`, `u16 Resolution`, `char Descreen`, `bool metricUnits(0x35)`,
-`bool false`, `u8 AdaptiveLight`, `float Zoom`, `float CropLeft`, `float CropTop`,
-`float CropRight`, `float CropBottom`, `bool (0x38)`, `i16 Rotation`, `u8 CaptureType`,
-`i16 Exposure`, `i16 Aperture`, `char ResizeLevel`, `float ISO`, `bool AutoFocus`,
-`i16 FeederPosition`. `ReadFrom` 0x2f7b22 gates fields on version (v<4 has an extra byte+bool
-after Frame; floats from v2; rotation from v5; capture type v6; exposure/aperture v7; resize v8;
-ISO v9; autofocus v10; feeder v11).
+`CImageDescription::WriteTo` 0x2f6dd2, version 11 (memory offsets in brackets):
+`u8 ver`, `u8 Frame`, `bool Mirror`, `u16 Resolution`, `char Descreen`, `bool UnitCm [0x35]`
+(`SetUnitCm`, default true, not in XML), `bool false`, `u8 AdaptiveLight`, `float Zoom`,
+`float CropLeft [0xc]`, `float CropTop [0x14]`, `float CropRight [0x10]`, `float CropBottom [0x18]`,
+`bool ExtendedWhite [0x38]` (`SetExtendedWhite`, default true, not in XML), `i16 Rotation`,
+`u8 CaptureType`, `i16 Exposure`, `i16 Aperture`, `char ResizeLevel`, `float ISO`, `bool AutoFocus`,
+`i16 FeederPosition`. Crop order is confirmed by `EncodeTo` 0x2f75e4 using the same offsets.
+
+`CImageDescription::ReadFrom` 0x2f7b22 version gates: v<4 has an extra `u8` and `bool` after Frame;
+the floats (Zoom, crops) and everything after them need v>=2; ExtendedWhite v>=3; Rotation v>=5;
+CaptureType v>=6; Exposure and Aperture v>=7; ResizeLevel v>=8; ISO v>=9 (else 50); AutoFocus
+v>=10; FeederPosition v>=11. Missing fields keep `SetDefaultValues` 0x2f7aa6: Frame 1, Zoom 100,
+Resolution 300, Exposure 12, Aperture 9, ResizeLevel 1, ISO 50, AutoFocus true, Feeder 1.
 
 `CImageCorrection::WriteTo` 0x2ea618, version 11 (lossy: shadow/highlight are reduced to 8 bits):
 1. `u8 ver`
 2. 7 x WriteStreamable(gradation curve), each `u16 3` + `CPointCurve::WriteTo` 0x2b7838:
-   `u8 ver`, `i16 n` (max 10), n x {`u8 X`, `u8 Y`, `float DY`}, `i16 (0xBA)`.
+   `u8 ver` (1), `i16 n` (max 10), n x {`u8 X`, `u8 Y`, `float DY`}, `i16 selected` (the curve
+   editor's selected point, `SetSelected`; -1 = none, the `SetDefault` value; not in XML).
 3. `char Contrast`, `char Brightness`, `float Gamma`
 4. 4 x {`u8 Shadow[i]>>6`, `u8 Gray[i]`, `u8 Highlight[i]>>6`} for i = master,R,G,B
-5. 36 x `i16` ColorCorr
+5. 36 x `i16` ColorCorr, in XML array order: both `WriteTo` and `EncodePartTo` walk the same
+   36 contiguous shorts at `this + 0x1a8` (**confirmed** from the decompile; the real file's
+   values are all zero, so it cannot show the order).
 6. `bool ApplyCC`, `i16 USMAmount`, `i16 USMDarkLimit`, `i16 USMRadius`, `char AutoShadow`,
    `char AutoHighlight`, `bool RemoveCastShadow`, `bool RemoveCastHighlight`
-7. 2 x {`u8 0`, 3 x `u8` DotColor bytes, `u8 EndPoints[i]`}
-8. `bool Convert`, `String InputProfile.name`, `String RGBProfile.name`, `bool SoftProof`,
-   `u8 FilmType`, `bool ApplyUSM`, `u8 Mode`, `i16 Saturation`, `i16 Threshold`,
-   `u8 USMNoiseLimit`, 3 x `i16 USMColFactor`, `bool EnhancedShadow`, `bool EmbedProfile`,
-   `i16 vRef, i32 parID` for Input, RGB, CMYK profiles, `String CMYKProfile.name`,
-   `i16 Lightness`, 6 x `char` (0x224, first 3 = GradationSliders), `i16 FilmMidpoint`,
-   `i16 FilmShadowComp`, `i16 FilmHighlightComp`, `bool (0x5D8, unknown)`, `bool ApplyDust`,
-   `i16 DustLevel`, `String GrayProfile.name`, `i16 vRef`, `i32 parID`.
+7. 2 x {`u8 0`, 3 x `u8` DotColor, `u8 EndPoints[i]`}. DotColor is 14 bytes at `this + 0x1f3`
+   (`EncodePartTo` writes all 14 to XML), 7 per tone (`GetDotColor(hs, color)` = `this[0x1f2 +
+   hs*7 + color]`). The binary groups hold XML indices 0..3 and 7..10 (**confirmed** from the
+   loop; the real file has 0,0,0 and 255,255,255, the reset values). The other 8 entries exist
+   only in XML. The leading 0 is a literal, discarded on read.
+8. `bool Convert` (`kKeyUseColorSync`, XML key "Convert"), `String InputProfile.name`,
+   `String RGBProfile.name`, `bool SoftProof`, `u8 FilmType`, `bool ApplyUSM`, `u8 Mode`,
+   `i16 Saturation`, `i16 Threshold`, `u8 USMNoiseLimit`, 3 x `i16 USMColFactor`,
+   `bool EnhancedShadow`, `bool EmbedProfile`, then `i16 VRefNum, i32 ParID` for the Input, RGB and
+   CMYK profiles in that order, `String CMYKProfile.name`, `i16 Lightness`, 6 x `char` at 0x224,
+   `i16 FilmMidpoint`, `i16 FilmShadowComp`, `i16 FilmHighlightComp`, `bool OptimizeBW`,
+   `bool ApplyDust`, `i16 DustLevel` (a byte widened), `String GrayProfile.name`, `i16 VRefNum`,
+   `i32 ParID`.
 
-The exact index order of the 36 ColorCorr shorts in the binary loop is **inferred** to match the
-XML array order; ApplyCurves, ApplyHistogram, ApplySliders, color temperature and similar newer
-fields exist only in the XML form.
+Details settled with the decompile and the real file (FlexColor 4.8.13 Mac, §14):
+* Profile VRefNum/ParID are the XML `FileSpecification` values (**confirmed**: the real file's
+  Input profile has VRefNum -1, ParID 17419 in both tags; RGB and CMYK are 0, 0 in both).
+* The 6 chars at 0x224: the first 3 are GradationSliders (`Get/SetGradationSlider`, `ResetCC`
+  clears only 3). Nothing in FlexColor reads or sets the other 3 except `ReadFrom`; they are
+  0 in the real file (**inferred** unused).
+* 0x5D8 is `OptimizeBW` (`Set/GetOptimizeBW` 0x2eac6a; used by `CCaptureFlow` at scan time),
+  default true (`ResetSetup`), true in the real file. The key string "OptimizeBW" exists but
+  `EncodePartTo` never writes it, so it is binary only.
+* FilmMidpoint, FilmShadowComp, FilmHighlightComp (0x5d2..0x5d6) are binary only, default 50
+  (`ResetSetup`), 50 in the real file.
+* Fields only in XML: ApplyCurves, ApplyHistogram, ApplySliders, ApplyColorNoise,
+  ColorNoiseRadius, ApplyCNFilter, NoiseFilterBias, FilmCurve, ColorModel, ColorTemperature, Tint,
+  EV, LensCorrection, VignetteAmount, and DotColor indices 3..7 and 10..14.
+* Strings are written as stored (ASCII in the real file); a non-ASCII name's encoding in the
+  binary form is not determined (Flexdrum writes UTF-8, **inferred** harmless for ASCII names).
+
+Validation: encoding the real file's XML settings (tag 0xC519) with FlexColor's defaults for the
+binary-only fields reproduces its 0xB4C5 tag byte for byte, 200000 bytes including padding
+(`crates/flexdrum-imaging/tests/flexcolor_compat.rs`). A second FlexColor file with non-default
+DotColor, ColorCorr, curves or several settings would confirm the orders by data, not only by code.
+
+`CImageCorrection::ReadFrom` 0x2e9842 version gates (fields a version lacks keep the constructor
+values, or the value given here):
+* all versions: curves through ApplyUSM (items 2 to 8 up to ApplyUSM). An input profile named
+  "FlexTight Input" is renamed "Flextight Input".
+* v>=2: Mode, Saturation, Threshold.
+* v>=3: USMNoiseLimit, USMColFactor; else USMNoiseLimit 0 and USMRadius forced to 10.
+* v>=4: EnhancedShadow; else true.
+* v>=5: EmbedProfile, the three VRefNum/ParID pairs, CMYK name; else EmbedProfile false,
+  Convert = (Mode == 4), CMYK profile = the RGB profile.
+* v>=6: Lightness; else 0. v>=7: the 6 chars; else 0. v>=8: film compensations.
+* v>=9: OptimizeBW; else true. v>=10: ApplyDust, DustLevel; else false, 50.
+* v>=11: GrayProfile name, VRefNum, ParID; else empty.
+
+Flexdrum reads every version (`SettingsList::from_binary`) and writes version 11
+(`SettingsList::to_binary`), the latter only for the strict flavor with the maximum compatibility
+option (`SaveOptions::binary_settings`, `flexctl --flexcolor --max-compat`). Binary-only fields
+are not kept on read and are written with FlexColor's defaults.
 
 ### 7.4 Legacy tag 0xB4C0 (**confirmed** read path only)
 
 One `CImageCorrection` body immediately followed by one `CImageDescription` body (no list, no
-offsets). The setting gets the file name as Name and the file creation date.
+lengths), each starting with its version byte and read with the version gates of §7.3
+(`ReadSettings` 0x3874c0 calls the `ReadFrom` methods directly on the tag stream). The setting gets
+the file name as Name and the file creation date as Created. Flexdrum reads it as the last fallback
+(`SettingsList::from_legacy`; name = file name without extension, **inferred**). No sample file
+with 0xB4C0 has been seen; the reader is tested with a synthetic version 1 body only.
 
 ## 8. Tag 0xB4C7, CSourceInfo (`WriteTo` 0x3d997e, `ReadFrom` 0x3d9aa4, **confirmed**)
 
@@ -442,7 +504,8 @@ accepts it only if it contains `.FFF`. It does not look at any private tag.
 ## 12. Writer checklist (to produce files FlexColor 4.8 opens)
 
 1. Big-endian `MM`, 42, offset of IFD0.
-2. IFD0 entries sorted ascending: 0xFE=0, 0x100, 0x101, 0x102 = {16,16,16}, 0x103=1, 0x106=2,
+2. IFD0 entries sorted ascending: 0xFE=0, 0x100, 0x101 (SHORT below 16384, else LONG),
+   0x102 = {16,16,16}, 0x103=1, 0x106=2,
    0x111, 0x115=3, 0x116=height, 0x117=w*h*6, 0x11A/0x11B = 72/1 (FlexColor writes
    1179648/16384), 0x128=1, 0x83BB, 0x8568, 0x8649, 0xB4C5 (optional), 0xB4C7, 0xC519, 0xC51A.
 3. Strip: big-endian u16 RGB, value = 14-bit value << 2 (low bits zero).
@@ -456,11 +519,18 @@ accepts it only if it contains `.FFF`. It does not look at any private tag.
 8. Payloads longer than 4 bytes go out of line; word-align is not enforced by FlexColor
    (`SelectTagOffset` 0x2fbcf6 picks free space), but aligning to 2 bytes keeps libtiff happy.
 
+`crates/flexdrum-imaging/tests/flexcolor_compat.rs` checks each rule on strict files Flexdrum
+writes (with and without 0xB4C5), with its own TIFF parser, and the tag and type lists against
+the real file's (the type list per tag is the real file's, so a writer change that alters a type
+fails the test).
+
 ## 13. Open questions / blockers
 
-* No real `.fff` sample: byte order, preview sizes, the two CSourceInfo strings, eScannerModel
-  numbering and the ColorCorr binary ordering need verification against a file from the 848.
-* `CCaptureFlow::PreviewWidth/PreviewHeight` values (preview IFD size) not traced.
+* One real file so far (§14) settled byte order, preview size, the CSourceInfo strings and the
+  binary settings layout. Still open by data: ColorCorr and DotColor order with non-zero values,
+  several settings in one file, a 0xB4C0 file, a non-ASCII setting name.
+* The memory budget in `AdaptHiresDimensions` (whether very large scans halve before the preview
+  divisor) is not traced.
 * Whether 3F scanner data is linear or gamma encoded (affects pipeline, not container).
 * Plugin read-side scaling for Photoshop's 15-bit range not located.
 
@@ -473,7 +543,10 @@ Confirmed by dumping a real scanner 3F and decoding it with `flexctl inspect`:
   PlanarConfiguration, X/YResolution 1179648/16384 with ResolutionUnit 1.
 * IFD1: 596x739 RGB8, NewSubfileType 1. IFD2: 596x739 RGB16, NewSubfileType 0. So for this scan the
   preview long side is 739 px (about 1/12 of the scan).
-* 0xC519: count 400000, u32 big-endian length 0x2B62 then the XML plist. 0xB4C5: count 200000.
+* 0xC519: count 400000, u32 big-endian length 0x2B62 then the XML plist. 0xB4C5: count 200000,
+  503 bytes used (one setting, body 491 bytes: correction 384, description 45), the rest zero.
+  Every field decodes as §7.3 says and agrees with the XML; re-encoding the XML reproduces all
+  200000 bytes.
 * 0xC51A thumbnail: version 3, 241x300.
 * 0xB4C7 (56 bytes): length 52, version 4, approved 0, deviceType 0, **scannerModel 5 for the 848**,
   darkStdDev 15.96 (float), WithOffset CDateTime (length 9, version 1, year 2026 as u16, then month,
