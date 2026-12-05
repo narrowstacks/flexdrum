@@ -11,7 +11,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Sheet, Workspace};
+use super::{LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::{NameFields, TOKENS, expand_template};
 use crate::theme::{self, Accent, Brightness, TextSize, palette, segment, segmented, tool_button};
@@ -106,6 +106,22 @@ pub struct AppSettings {
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
+    /// What the not-yet-scanned area shows while a scan fills in.
+    pub live_effect: LiveEffect,
+    /// A soft glow around the live scan line.
+    pub glow_line: bool,
+}
+
+/// Simulator speeds offered in Settings (0 = instant).
+pub const SIM_SPEEDS: [f32; 4] = [1.0, 4.0, 16.0, 0.0];
+
+/// "1x", "16x", "instant".
+pub fn speed_label(speed: f32) -> String {
+    if speed <= 0.0 {
+        "instant".into()
+    } else {
+        format!("{speed}x")
+    }
 }
 
 impl AppSettings {
@@ -140,6 +156,8 @@ impl Default for AppSettings {
             idle_minutes: 10,
             include_serial: true,
             info_section_seen: true,
+            live_effect: LiveEffect::default(),
+            glow_line: true,
         }
     }
 }
@@ -402,6 +420,41 @@ impl Workspace {
             );
         }
 
+        let mut sim_speed = segmented(cx);
+        let current = self.sim_speed();
+        for v in SIM_SPEEDS {
+            let label = speed_label(v);
+            sim_speed = sim_speed.child(
+                segment(
+                    SharedString::from(format!("pref-sim-{label}")),
+                    if v == 0.0 { "Instant" } else { &label },
+                    None,
+                    current == v,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_sim_speed(v, cx))),
+            );
+        }
+        let mut live_effect = segmented(cx);
+        for e in LiveEffect::ALL {
+            live_effect = live_effect.child(
+                segment(
+                    SharedString::from(format!("pref-live-{}", e.label())),
+                    e.label(),
+                    None,
+                    s.live_effect == e,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.live_effect = e;
+                    this.save_settings(cx);
+                    this.ensure_live_ticker(cx);
+                })),
+            );
+        }
+
         let check = |id: &'static str,
                      label: &'static str,
                      on: bool,
@@ -486,6 +539,9 @@ impl Workspace {
                 ),
                 cx,
             ))
+            .when(self.simulated, |d| {
+                d.child(Self::pref_row("Simulator speed", sim_speed, cx))
+            })
             .child(heading("Output"))
             .child(Self::pref_row(
                 "Folder",
@@ -613,6 +669,18 @@ impl Workspace {
                     "Filmstrip",
                     s.show_filmstrip,
                     |s| s.show_filmstrip = !s.show_filmstrip,
+                    cx,
+                ),
+                cx,
+            ))
+            .child(Self::pref_row("Live scan", live_effect, cx))
+            .child(Self::pref_row(
+                "",
+                check(
+                    "pref-glow",
+                    "Glowing scan line",
+                    s.glow_line,
+                    |s| s.glow_line = !s.glow_line,
                     cx,
                 ),
                 cx,

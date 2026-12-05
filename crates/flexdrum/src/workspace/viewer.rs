@@ -12,7 +12,7 @@ use crate::batch::{self, Crop, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
-use crate::session::{Command, Source};
+use crate::session::{Command, LiveTarget, Source};
 use crate::theme::{icon, palette, tool_button};
 
 /// Margin around the fitted image, points.
@@ -483,6 +483,19 @@ impl Workspace {
                 .absolute()
                 .size_full(),
             );
+        // A running preview replaces the viewer's content until it is done.
+        if let Some(l) = self
+            .live
+            .as_ref()
+            .filter(|l| l.target == LiveTarget::Preview)
+        {
+            let (lw, lh) = l.view_size();
+            let s = self.fit_scale(lw, lh);
+            let (bw, bh) = self.viewer_size();
+            let (w, h) = (lw * s, lh * s);
+            let area = (MARGIN + (bw - w) / 2.0, MARGIN + (bh - h) / 2.0, w, h);
+            return v.children(self.live_layers(l, area, cx));
+        }
         let Some(i) = self.selected else {
             return v.child(self.empty_state(cx));
         };
@@ -517,6 +530,13 @@ impl Workspace {
                     );
                 }
             }
+        }
+        // A batch job fills in over its crop on the preview it came from.
+        if let Some(l) = self.live.as_ref()
+            && let Some((_, c)) = l.on_preview.filter(|(doc, _)| *doc == d.id)
+        {
+            let area = (x + c.x * w, y + c.y * h, c.w * w, c.h * h);
+            v = v.children(self.live_layers(l, area, cx));
         }
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {

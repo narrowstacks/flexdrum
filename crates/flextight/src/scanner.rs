@@ -232,15 +232,31 @@ impl Scanner {
     /// Scans into memory. The one place that turns streamed lines into a finished image, so every
     /// caller (CLI, preview, batch) gets the same metadata.
     pub fn acquire(&mut self, req: &ScanRequest, obs: &mut dyn Observer) -> Result<Acquired> {
+        self.acquire_streaming(req, obs, |_, _, _| {})
+    }
+
+    /// [`Scanner::acquire`] that also hands each finished row (`width` pixels, interleaved RGB)
+    /// to `on_row` with its index and the scan's row count as it arrives, for showing a scan
+    /// while it runs.
+    pub fn acquire_streaming(
+        &mut self,
+        req: &ScanRequest,
+        obs: &mut dyn Observer,
+        mut on_row: impl FnMut(u32, u32, &[u16]),
+    ) -> Result<Acquired> {
         if self.calibration.is_none() {
             self.load_calibration()?;
         }
-        let width = self.plan(req)?.width;
+        let plan = self.plan(req)?;
+        let (width, total) = (plan.width, plan.lines);
         let row = width as usize * 3;
         let mut data = Vec::new();
+        let mut index = 0u32;
         let info = self.scan(req, obs, |line| {
             // Lines may carry padding past the delivered width.
             data.extend_from_slice(&line[..row]);
+            on_row(index, total, &line[..row]);
+            index += 1;
             Ok(())
         })?;
         Ok(Acquired { width, data, info })

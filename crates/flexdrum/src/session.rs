@@ -6,12 +6,14 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use flexdrum_imaging::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
+use flextight::sim::SimSpeed;
 use flextight_transport::DeviceInfo;
 
 #[derive(Clone, Debug)]
@@ -40,11 +42,99 @@ pub enum Command {
     SetCalPolicy(CalPolicy),
 }
 
+/// What a band of live rows belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LiveTarget {
+    Preview,
+    Job(u64),
+}
+
+/// Rows of a running scan, sent while it runs so the window can show it filling in.
+#[derive(Clone, Debug)]
+pub struct RowBand {
+    pub target: LiveTarget,
+    /// Pixels per row and rows in the whole scan.
+    pub width: u32,
+    pub total: u32,
+    /// Index of the first row in `data`.
+    pub first: u32,
+    /// Interleaved 14-bit linear RGB, whole rows.
+    pub data: Vec<u16>,
+}
+
+impl RowBand {
+    pub fn rows(&self) -> u32 {
+        (self.data.len() / (self.width as usize * 3).max(1)) as u32
+    }
+}
+
+/// Live rows go out at most every [`LIVE_INTERVAL`] and at least [`LIVE_MIN_ROWS`] at a time
+/// (whichever is coarser), plus whatever is left when the scan ends.
+pub const LIVE_INTERVAL: Duration = Duration::from_millis(100);
+pub const LIVE_MIN_ROWS: u32 = 16;
+
+/// Collects rows into throttled bands.
+pub struct RowBatcher {
+    target: LiveTarget,
+    width: u32,
+    total: u32,
+    first: u32,
+    data: Vec<u16>,
+    last: Option<Instant>,
+}
+
+impl RowBatcher {
+    pub fn new(target: LiveTarget, width: u32, total: u32) -> RowBatcher {
+        RowBatcher {
+            target,
+            width,
+            total,
+            first: 0,
+            data: Vec::new(),
+            last: None,
+        }
+    }
+
+    /// Adds row `index` (rows arrive in order); returns a band when one is due at `now`.
+    pub fn push(&mut self, index: u32, row: &[u16], now: Instant) -> Option<RowBand> {
+        if self.data.is_empty() {
+            self.first = index;
+        }
+        self.data.extend_from_slice(row);
+        let rows = index + 1 - self.first;
+        let due = self
+            .last
+            .is_none_or(|t| now.duration_since(t) >= LIVE_INTERVAL);
+        if index + 1 == self.total || (rows >= LIVE_MIN_ROWS && due) {
+            self.last = Some(now);
+            return self.take();
+        }
+        None
+    }
+
+    /// Whatever has not been sent yet.
+    pub fn take(&mut self) -> Option<RowBand> {
+        if self.data.is_empty() {
+            return None;
+        }
+        Some(RowBand {
+            target: self.target,
+            width: self.width,
+            total: self.total,
+            first: self.first,
+            data: std::mem::take(&mut self.data),
+        })
+    }
+}
+
 pub enum Event {
     Connected {
         name: String,
         serial: String,
+        /// The simulator, not a real scanner.
+        simulated: bool,
     },
+    Rows(RowBand),
     Disconnected,
     Progress {
         fraction: f32,
@@ -83,6 +173,8 @@ pub struct Session {
     cancel: Arc<AtomicBool>,
     /// Queued jobs the user removed before they started.
     skipped: Arc<Mutex<HashSet<u64>>>,
+    /// Pace of the simulator when it is the source.
+    sim_speed: SimSpeed,
 }
 
 struct Progress {
@@ -107,21 +199,28 @@ impl Observer for Progress {
 }
 
 impl Session {
+    /// Starts with the simulator at realistic speed, or `FLEXDRUM_SIM_SPEED`.
     pub fn start() -> (Session, async_channel::Receiver<Event>) {
+        Session::start_with(SimSpeed::from_env(SimSpeed::REALISTIC))
+    }
+
+    pub fn start_with(sim_speed: SimSpeed) -> (Session, async_channel::Receiver<Event>) {
         let (tx, rx) = std::sync::mpsc::channel::<Command>();
         let (ev_tx, ev_rx) = async_channel::unbounded();
         let cancel = Arc::new(AtomicBool::new(false));
         let skipped: Arc<Mutex<HashSet<u64>>> = Default::default();
         let (worker_cancel, worker_skipped) = (cancel.clone(), skipped.clone());
+        let worker_speed = sim_speed.clone();
         thread::Builder::new()
             .name("scanner".into())
-            .spawn(move || worker(rx, ev_tx, worker_cancel, worker_skipped))
+            .spawn(move || worker(rx, ev_tx, worker_cancel, worker_skipped, worker_speed))
             .expect("spawn scanner thread");
         (
             Session {
                 commands: tx,
                 cancel,
                 skipped,
+                sim_speed,
             },
             ev_rx,
         )
@@ -136,16 +235,22 @@ impl Session {
         self.cancel.store(true, Ordering::Relaxed);
     }
 
+    /// The simulator's speed; changes apply mid-scan.
+    pub fn sim_speed(&self) -> &SimSpeed {
+        &self.sim_speed
+    }
+
     /// Drops a queued job that has not started yet.
     pub fn skip(&self, job: u64) {
         self.skipped.lock().unwrap().insert(job);
     }
 }
 
-fn open(source: &Source) -> flextight::Result<Scanner> {
+fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
     match source {
         Source::Simulator => {
             let mut sim = flextight::sim::Sim848::new(flextight::sim::test_chart);
+            sim.speed = speed.clone();
             // FLEXDRUM_SIM_HOLDER=7707 (hex code) or "none" picks the simulated holder.
             if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {
                 sim.holder = if v == "none" {
@@ -165,6 +270,7 @@ fn worker(
     events: async_channel::Sender<Event>,
     cancel: Arc<AtomicBool>,
     skipped: Arc<Mutex<HashSet<u64>>>,
+    sim_speed: SimSpeed,
 ) {
     let send = |e: Event| {
         let _ = events.send_blocking(e);
@@ -173,13 +279,14 @@ fn worker(
     let mut policy = CalPolicy::default();
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            Command::Connect(source) => match open(&source) {
+            Command::Connect(source) => match open(&source, &sim_speed) {
                 Ok(mut s) => {
                     s.cal_policy = policy;
                     let (name, serial) = s.identity();
                     send(Event::Connected {
                         name: name.to_owned(),
                         serial: serial.to_owned(),
+                        simulated: matches!(source, Source::Simulator),
                     });
                     scanner = Some(s);
                 }
@@ -240,7 +347,7 @@ fn worker(
                     base: 0.0,
                     span: 1.0,
                 };
-                match s.acquire(&req, &mut obs) {
+                match acquire_live(s, &req, &mut obs, LiveTarget::Preview, &events) {
                     Ok(a) => {
                         let image = Image::from_interleaved(a.width as usize, a.data);
                         send(Event::Preview {
@@ -280,7 +387,8 @@ fn worker(
                         base: i as f32 / n,
                         span: 1.0 / n,
                     };
-                    match s.acquire(&job.request, &mut obs) {
+                    match acquire_live(s, &job.request, &mut obs, LiveTarget::Job(job.id), &events)
+                    {
                         Ok(a) => {
                             let image = Image::from_interleaved(a.width as usize, a.data);
                             send(Event::Scanned {
@@ -302,6 +410,29 @@ fn worker(
     }
 }
 
+/// Acquires while sending the rows as throttled [`Event::Rows`] bands.
+fn acquire_live(
+    s: &mut Scanner,
+    req: &ScanRequest,
+    obs: &mut Progress,
+    target: LiveTarget,
+    events: &async_channel::Sender<Event>,
+) -> flextight::Result<flextight::scanner::Acquired> {
+    let mut batch: Option<RowBatcher> = None;
+    let (base, span) = (obs.base, obs.span);
+    s.acquire_streaming(req, obs, |i, total, row| {
+        let b = batch.get_or_insert_with(|| RowBatcher::new(target, (row.len() / 3) as u32, total));
+        if let Some(band) = b.push(i, row, Instant::now()) {
+            let done = (band.first + band.rows()) as f32 / total.max(1) as f32;
+            let _ = events.send_blocking(Event::Progress {
+                fraction: base + span * done,
+                message: "Scanning".into(),
+            });
+            let _ = events.send_blocking(Event::Rows(band));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,8 +452,74 @@ mod tests {
     }
 
     #[test]
+    fn batcher_waits_for_both_rows_and_time() {
+        let t0 = Instant::now();
+        let row = [0u16; 6];
+        let mut b = RowBatcher::new(LiveTarget::Preview, 2, 40);
+        // The first band goes out as soon as it has enough rows.
+        let mut bands = Vec::new();
+        for i in 0..40u32 {
+            // 10 ms per row: 16 rows are ready before 100 ms have passed.
+            let now = t0 + Duration::from_millis(10 * u64::from(i));
+            bands.extend(b.push(i, &row, now));
+        }
+        let firsts: Vec<(u32, u32)> = bands.iter().map(|b| (b.first, b.rows())).collect();
+        // 16 rows at once, 16 more once 100 ms have passed too, then the rest at the end.
+        assert_eq!(firsts, [(0, 16), (16, 16), (32, 8)]);
+        let mut slow = RowBatcher::new(LiveTarget::Preview, 2, 100);
+        let mut sent = Vec::new();
+        for i in 0..100u32 {
+            // 1 ms per row: time, not rows, holds the bands back after the first.
+            let now = t0 + Duration::from_millis(u64::from(i));
+            sent.extend(slow.push(i, &row, now).map(|b| (b.first, b.rows())));
+        }
+        assert_eq!(sent, [(0, 16), (16, 100 - 16)]);
+        assert!(b.take().is_none());
+    }
+
+    #[test]
+    fn live_rows_arrive_in_order_once_and_throttled() {
+        let (session, events) = Session::start_with(SimSpeed::new(20.0));
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(vec![job(1)]));
+        let mut next = 0u32;
+        let mut total = 0;
+        let mut bands = Vec::new();
+        let start = Instant::now();
+        loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Rows(b) => {
+                    assert_eq!(b.target, LiveTarget::Job(1));
+                    assert_eq!(b.first, next, "bands in order, no gaps or repeats");
+                    assert_eq!(b.data.len(), b.width as usize * 3 * b.rows() as usize);
+                    next += b.rows();
+                    total = b.total;
+                    bands.push(b.rows());
+                }
+                Event::Scanned { image, .. } => assert_eq!(image.height as u32, next),
+                Event::Error(e) => panic!("{e}"),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        assert_eq!(next, total, "every row exactly once");
+        let (last, rest) = bands.split_last().unwrap();
+        assert!(
+            *last >= 1 && rest.iter().all(|&n| n >= LIVE_MIN_ROWS),
+            "{bands:?}"
+        );
+        let ticks = (start.elapsed().as_millis() / LIVE_INTERVAL.as_millis()) as usize;
+        assert!(
+            bands.len() <= ticks + 2,
+            "{} bands in {ticks} ticks",
+            bands.len()
+        );
+        assert!(bands.len() >= 2, "a paced scan streams more than one band");
+    }
+
+    #[test]
     fn skipped_job_reports_removed_and_progress_never_decreases() {
-        let (session, events) = Session::start();
+        let (session, events) = Session::start_with(SimSpeed::default());
         session.send(Command::Connect(Source::Simulator));
         session.skip(2);
         session.send(Command::Scan(vec![job(1), job(2), job(3)]));
@@ -355,7 +552,7 @@ mod tests {
 
     #[test]
     fn cal_policy_set_before_connecting_applies_to_scans() {
-        let (session, events) = Session::start();
+        let (session, events) = Session::start_with(SimSpeed::default());
         session.send(Command::SetCalPolicy(CalPolicy {
             calibrate_every_scan: true,
             ..CalPolicy::default()
@@ -376,7 +573,7 @@ mod tests {
 
     #[test]
     fn default_policy_reuses_calibration_on_the_second_scan() {
-        let (session, events) = Session::start();
+        let (session, events) = Session::start_with(SimSpeed::default());
         session.send(Command::Connect(Source::Simulator));
         session.send(Command::Scan(vec![job(1), job(2)]));
         let mut reused = Vec::new();

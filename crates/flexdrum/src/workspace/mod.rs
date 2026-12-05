@@ -7,13 +7,14 @@
 //! shortcuts, the menu bar).
 
 mod info;
+mod live;
 mod menus;
 mod panels;
 mod prefs;
 mod viewer;
 
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -36,8 +37,9 @@ pub(crate) use crate::doc::Aspect;
 use crate::doc::{Kind, OpenDoc, Step};
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
-use crate::session::{Command, Event, ScanJob, Session, Source};
+use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 
+pub use live::LiveEffect;
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
 use prefs::config_dir;
@@ -165,6 +167,14 @@ enum Sheet {
 pub struct Workspace {
     session: Session,
     connected: Option<(String, String)>,
+    /// The connected scanner is the simulator.
+    simulated: bool,
+    /// The running scan as it fills in.
+    live: Option<live::LiveScan>,
+    /// A shimmer redraw timer is running.
+    live_ticking: bool,
+    /// Batch jobs' places on their preview: job -> (document id, crop).
+    job_crops: HashMap<u64, (u64, Crop)>,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -354,6 +364,16 @@ impl Workspace {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
         out += &format!(
+            "{}\nlive_effect: {:?} glow={}\nsim: simulated={} speed={}\n",
+            self.live
+                .as_ref()
+                .map_or_else(|| "live: none".to_string(), |l| l.summary()),
+            self.settings.live_effect,
+            self.settings.glow_line,
+            self.simulated,
+            prefs::speed_label(self.sim_speed()),
+        );
+        out += &format!(
             "detected: {:?}\nauto_detect: {}\neditor: {}\n",
             self.detected,
             self.settings.auto_detect_holder,
@@ -484,6 +504,10 @@ impl Workspace {
         let ws = Workspace {
             session,
             connected: None,
+            simulated: false,
+            live: None,
+            live_ticking: false,
+            job_crops: HashMap::new(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),
@@ -594,7 +618,12 @@ impl Workspace {
 
     fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
         match ev {
-            Event::Connected { name, serial } => {
+            Event::Connected {
+                name,
+                serial,
+                simulated,
+            } => {
+                self.simulated = simulated;
                 self.status = format!("Connected to {name} {serial}");
                 self.connected = Some((name, serial));
                 self.refresh_menus(cx);
@@ -606,6 +635,7 @@ impl Workspace {
                 self.refresh_menus(cx);
             }
             Event::Progress { fraction, message } => self.progress = Some((fraction, message)),
+            Event::Rows(band) => self.on_rows(band, cx),
             Event::HolderDetected { detection, frame } => {
                 let what = match (detection, frame) {
                     (_, Some(f)) => {
@@ -643,18 +673,20 @@ impl Workspace {
                     format!("Preview {} ({})", frame.name, n + 1)
                 };
                 let id = self.alloc_doc();
-                self.docs.insert(
-                    0,
-                    Doc::new(
-                        id,
-                        name,
-                        Kind::Preview {
-                            frame,
-                            crops: Vec::new(),
-                        },
-                        doc,
-                    ),
+                let mut d = Doc::new(
+                    id,
+                    name,
+                    Kind::Preview {
+                        frame,
+                        crops: Vec::new(),
+                    },
+                    doc,
                 );
+                // The finished live frame stands in until the real render lands (no blank flash).
+                if let Some(l) = self.live.take().filter(|l| l.received >= l.total) {
+                    d.rendered = l.frame.map(|f| f.image);
+                }
+                self.docs.insert(0, d);
                 self.select(Some(0), cx);
                 self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
             }
@@ -665,6 +697,7 @@ impl Workspace {
                 image,
                 info,
             } => {
+                self.end_live(LiveTarget::Job(job));
                 let details = scan_details(&info, self.settings.include_serial);
                 // The batch shares the preview's setting; levels for the classic engine are
                 // re-fitted per frame, negative parameters stay shared for consistency. Without a
@@ -751,6 +784,7 @@ impl Workspace {
                 .detach();
             }
             Event::JobFailed { job, error } => {
+                self.end_live(LiveTarget::Job(job));
                 let state = match error.as_str() {
                     "canceled" => JobState::Canceled,
                     "removed" => JobState::Removed,
@@ -765,17 +799,36 @@ impl Workspace {
                 self.set_job(job, state);
             }
             Event::Idle => {
+                self.live = None;
                 self.busy = false;
                 self.progress = None;
                 self.refresh_menus(cx);
             }
             Event::Error(e) => {
+                self.live = None;
                 self.busy = false;
                 self.progress = None;
                 self.status = e;
                 self.refresh_menus(cx);
             }
         }
+        cx.notify();
+    }
+
+    fn end_live(&mut self, target: LiveTarget) {
+        if self.live.as_ref().is_some_and(|l| l.target == target) {
+            self.live = None;
+        }
+    }
+
+    /// The simulator's speed multiplier (0 = instant).
+    pub fn sim_speed(&self) -> f32 {
+        self.session.sim_speed().get()
+    }
+
+    /// Sets the simulator's speed; a running scan picks it up from its next read.
+    pub fn set_sim_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
+        self.session.sim_speed().set(speed);
         cx.notify();
     }
 
@@ -1299,11 +1352,29 @@ impl Workspace {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
+        let target = self.target_preview().map(|i| {
+            let d = &self.docs[i];
+            let crops = d.crops().to_vec();
+            (
+                d.id,
+                if crops.is_empty() {
+                    vec![Crop::WHOLE]
+                } else {
+                    crops
+                },
+            )
+        });
         let jobs: Vec<ScanJob> = self
             .jobs()
             .into_iter()
-            .map(|job| {
+            .enumerate()
+            .map(|(n, job)| {
                 let id = self.next_job;
+                if let Some((doc, crops)) = &target
+                    && let Some(c) = crops.get(n)
+                {
+                    self.job_crops.insert(id, (*doc, *c));
+                }
                 self.next_job += 1;
                 let detail = job.detail();
                 let (name, request) = (job.name, job.request);

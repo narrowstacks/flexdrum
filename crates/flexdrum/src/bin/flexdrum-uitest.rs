@@ -21,9 +21,12 @@
 //!   open PATH              open a file as if picked in the Open dialog
 //!   expect TEXT            fail unless `state` output contains TEXT
 //!   expect-not TEXT        fail when `state` output contains TEXT
+//!   wait-for TEXT          let the app run until `state` contains TEXT (fails after 30 s)
 //!   echo TEXT              print TEXT
 //!
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset.
+//! The simulator runs instantly unless $FLEXDRUM_SIM_SPEED is set (e.g. `# env:
+//! FLEXDRUM_SIM_SPEED=8`).
 
 use std::io::{BufRead, Read};
 use std::sync::Arc;
@@ -193,6 +196,22 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.open_paths(vec![path], cx)));
                 self.pump(50);
             }
+            "wait-for" => {
+                let end = Instant::now() + Duration::from_secs(30);
+                loop {
+                    let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
+                    if state.contains(rest.trim()) {
+                        break;
+                    }
+                    if Instant::now() > end {
+                        return Err(format!(
+                            "no {:?} in state after 30 s:\n{state}",
+                            rest.trim()
+                        ));
+                    }
+                    self.pump(20);
+                }
+            }
             "expect" => {
                 // Fails the script unless the state text contains the given words.
                 let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
@@ -270,6 +289,11 @@ fn main() {
         window: window.into(),
         entity,
     };
+    // The simulator runs instantly in tests unless the script asks for a speed.
+    if std::env::var_os("FLEXDRUM_SIM_SPEED").is_none() {
+        let e = h.entity.clone();
+        h.cx.update(|cx| e.update(cx, |w, cx| w.set_sim_speed(0.0, cx)));
+    }
     h.pump(100);
 
     let reader: Box<dyn BufRead> = match script.as_deref() {
