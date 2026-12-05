@@ -143,7 +143,9 @@ fn check_file(path: &Path, tmp: &Path) -> Result<Option<Report>, String> {
         Err(_) => return Ok(None),
     };
     let doc = ScanDocument::open(path).map_err(|e| e.to_string())?;
-    let (ours, _) = doc.render_with(&uncorrected, &doc.current(), true);
+    let classic = flexdrum_imaging::develop::flexcolor_setting(&doc.current());
+    let ours =
+        flexdrum_imaging::develop::develop(&uncorrected, &classic, doc.dark_std_dev(), false).image;
     let stats = compare(&ours, &theirs);
 
     let resaved = tmp.join("resave.3f");
