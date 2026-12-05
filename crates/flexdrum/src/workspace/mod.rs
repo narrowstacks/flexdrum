@@ -15,7 +15,7 @@ mod sharpening;
 pub mod testid;
 mod viewer;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -67,6 +67,21 @@ struct Doc {
     before: Option<Arc<RenderImage>>,
     rendering_before: bool,
     save: SaveState,
+    /// Pictures of a preview's crops for the filmstrip, cut from `rendered`: per crop, what
+    /// it was cut from and how, and the picture.
+    crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
+}
+
+/// A crop thumbnail and what it was cut from.
+type CropThumb = (ThumbKey, Arc<RenderImage>);
+
+/// What a crop thumbnail was cut from: the render, the crop as shown, its turn.
+#[derive(Clone, Copy, PartialEq)]
+struct ThumbKey {
+    rendered: u64,
+    crop: Crop,
+    turn: Orient,
+    side: u32,
 }
 
 impl Doc {
@@ -86,7 +101,35 @@ impl Doc {
             before: None,
             rendering_before: false,
             save: SaveState::None,
+            crop_thumbs: RefCell::new(Vec::new()),
         }
+    }
+
+    /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut
+    /// from the current render and kept until the render or the crop changes.
+    fn crop_thumb(&self, n: usize, side: u32) -> Option<Arc<RenderImage>> {
+        let rendered = self.rendered.as_ref()?;
+        let display = self.orientation();
+        let c = self.crops().get(n)?;
+        let key = ThumbKey {
+            rendered: self.rendered_key ^ (Arc::as_ptr(rendered) as u64),
+            crop: c.to_view(display),
+            turn: c.relative_to(display),
+            side,
+        };
+        let mut cache = self.crop_thumbs.borrow_mut();
+        if cache.len() <= n {
+            cache.resize(n + 1, None);
+        }
+        if let Some((k, img)) = &cache[n]
+            && *k == key
+        {
+            return Some(img.clone());
+        }
+        let v = key.crop;
+        let img = render::crop_thumbnail(rendered, (v.x, v.y, v.w, v.h), key.turn, side)?;
+        cache[n] = Some((key, img.clone()));
+        Some(img)
     }
 }
 
@@ -1242,6 +1285,13 @@ impl Workspace {
             cx.notify();
             return;
         }
+        self.orient_doc(turns, mirror, cx);
+    }
+
+    /// Rotates or flips the selected document itself, whatever crop is selected: a scan in
+    /// FlexColor's keys, a preview on screen only.
+    fn orient_doc(&mut self, turns: i64, mirror: bool, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
         self.docs[i].rotate(turns, mirror);
         self.gesture = None;
         self.view_zoom = 1.0;
@@ -1409,6 +1459,22 @@ impl Workspace {
         } else {
             self.select(Some(i), cx);
         }
+        cx.notify();
+    }
+
+    /// A click on the filmstrip cell of crop `n` of preview `i`: shows that preview zoomed onto
+    /// the crop, with the crop selected for editing.
+    fn click_crop(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
+        if self.selected != Some(i) {
+            self.select(Some(i), cx);
+        }
+        if n >= self.docs[i].crops().len() {
+            return;
+        }
+        self.gesture = None;
+        self.crop_sel = Some(n);
+        self.zoom_to_crop(n, cx);
+        self.refresh_menus(cx);
         cx.notify();
     }
 

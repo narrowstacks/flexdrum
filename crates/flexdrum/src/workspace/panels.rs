@@ -817,63 +817,120 @@ impl Workspace {
                             .selected(self.portrait)
                             .on_click(cx.listener(|this, _, _, cx| this.set_portrait(true, cx))),
                     ));
-                panel = panel.child(aspects);
                 let i = self.selected.unwrap_or(0);
                 let crops = self.docs[i].crops().to_vec();
+                if !crops.is_empty() {
+                    aspects = aspects
+                        .child(div().w(px(1.)).h(px(14.)).mx_0p5().bg(p.border))
+                        .child(tid(
+                            "crops-rotate-left",
+                            tool_button(
+                                "crops-rotate-left",
+                                IconName::RotateCcwSquare,
+                                "Rotate all crops left (Alt Cmd/Ctrl [)",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
+                        ))
+                        .child(tid(
+                            "crops-rotate-right",
+                            tool_button(
+                                "crops-rotate-right",
+                                IconName::RotateCwSquare,
+                                "Rotate all crops right (Alt Cmd/Ctrl ])",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
+                        ));
+                }
+                panel = panel.child(aspects);
                 if crops.is_empty() {
                     panel = panel.child(div().text_xs().text_color(p.muted).pt_1p5().child("Drag on the preview to add crops. Without crops the whole frame is scanned."));
                 } else {
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {
                         let sel = self.crop_sel == Some(n);
-                        panel = panel.child(tid(
-                            format_args!("crop-row-{n}"),
-                            div()
-                                .id(("crop-row", n))
-                                .h_flex()
-                                .justify_between()
-                                .mt_1()
-                                .px_2()
-                                .py_0p5()
-                                .rounded(px(5.))
-                                .text_xs()
-                                .cursor_pointer()
-                                .when(sel, |d| d.bg(p.accent_soft))
-                                .hover(|d| d.bg(p.hover))
-                                .child({
-                                    // Size as the scan comes out, place on the film.
-                                    let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
-                                    let turn = c.orient.label();
-                                    format!(
-                                        "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}",
-                                        n + 1,
-                                        c.x * wcm,
-                                        c.y * hcm,
-                                        if turn.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!("   {turn}")
-                                        }
+                        panel =
+                            panel.child(tid(
+                                format_args!("crop-row-{n}"),
+                                div()
+                                    .id(("crop-row", n))
+                                    .h_flex()
+                                    .justify_between()
+                                    .mt_1()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(5.))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .when(sel, |d| d.bg(p.accent_soft))
+                                    .hover(|d| d.bg(p.hover))
+                                    .child({
+                                        // Size as the scan comes out, place on the film.
+                                        let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
+                                        let turn = c.orient.label();
+                                        format!(
+                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}",
+                                            n + 1,
+                                            c.x * wcm,
+                                            c.y * hcm,
+                                            if turn.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!("   {turn}")
+                                            }
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .flex_shrink_0()
+                                            .child(tid(
+                                                format_args!("crop-rotl-{n}"),
+                                                tool_button(
+                                                    ("crop-rotl", n),
+                                                    IconName::RotateCcw,
+                                                    "Rotate this crop's scan left (Cmd/Ctrl [)",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.crop_sel = Some(n);
+                                                    this.orient(-1, false, cx)
+                                                })),
+                                            ))
+                                            .child(tid(
+                                                format_args!("crop-rotr-{n}"),
+                                                tool_button(
+                                                    ("crop-rotr", n),
+                                                    IconName::RotateCw,
+                                                    "Rotate this crop's scan right (Cmd/Ctrl ])",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.crop_sel = Some(n);
+                                                    this.orient(1, false, cx)
+                                                })),
+                                            ))
+                                            .child(tid(
+                                                format_args!("crop-del-{n}"),
+                                                tool_button(
+                                                    ("crop-del", n),
+                                                    IconName::Trash,
+                                                    "Remove crop",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.remove_crop(n, cx)
+                                                })),
+                                            )),
                                     )
-                                })
-                                .child(tid(
-                                    format_args!("crop-del-{n}"),
-                                    tool_button(("crop-del", n), IconName::Trash, "Remove crop")
-                                        .xsmall()
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.remove_crop(n, cx)
-                                        })),
-                                ))
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.crop_sel = Some(n);
-                                    this.refresh_menus(cx);
-                                    cx.notify();
-                                })),
-                        ));
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.crop_sel = Some(n);
+                                        this.refresh_menus(cx);
+                                        cx.notify();
+                                    })),
+                            ));
                     }
-                    panel = panel.child(div().text_xs().text_color(p.muted).pt_1().child(
-                        "Arrows move the selected crop (Shift: faster), Delete removes it.",
-                    ));
                 }
             }
         }
@@ -1114,7 +1171,7 @@ impl Workspace {
         d
     }
 
-    fn is_preview_selected(&self) -> bool {
+    pub(super) fn is_preview_selected(&self) -> bool {
         self.selected.is_some_and(|i| self.docs[i].is_preview())
     }
 
@@ -1139,17 +1196,23 @@ impl Workspace {
             let selected = self.selected == Some(i);
             let marked = self.marked.contains(&d.id);
             let id = d.id;
-            let (tag, color): (&str, Hsla) = match (d.kind(), &d.save) {
-                (Kind::Preview { .. }, _) => ("preview", p.muted),
-                (_, SaveState::Saving) => ("saving...", p.muted),
-                (_, SaveState::Failed(_)) => ("NOT SAVED", p.danger),
-                (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved", p.ok),
-                _ => ("3F", p.muted),
+            let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
+                (Kind::Preview { .. }, _) => match d.crops().len() {
+                    0 => ("no crops yet".into(), p.muted),
+                    1 => ("1 crop".into(), p.accent),
+                    n => (format!("{n} crops"), p.accent),
+                },
+                (_, SaveState::Saving) => ("saving...".into(), p.muted),
+                (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
+                (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved".into(), p.ok),
+                _ => ("3F".into(), p.muted),
             };
+            // Inside a tray (a preview with crops) the picture gives up the tray's padding.
+            let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
             let thumb = match &d.rendered {
                 Some(r) => div()
                     .w_full()
-                    .h(px(78.))
+                    .h(px(thumb_h))
                     .rounded(px(4.))
                     .overflow_hidden()
                     .bg(p.viewer)
@@ -1159,8 +1222,86 @@ impl Workspace {
                             .h_full()
                             .object_fit(ObjectFit::Contain),
                     ),
-                None => div().w_full().h(px(78.)).rounded(px(4.)).bg(p.raised),
+                None => div().w_full().h(px(thumb_h)).rounded(px(4.)).bg(p.raised),
             };
+            let is_preview = d.is_preview();
+            // Each picture says what it is: a preview (screen only), or an output file, with
+            // its type and whether it is safely written.
+            let (badge_icon, badge_text, badge_bg, badge_fg) = match (d.kind(), &d.save) {
+                (Kind::Preview { .. }, _) => (
+                    IconName::Eye,
+                    "PREVIEW".to_string(),
+                    gpui_kit::black().opacity(0.7),
+                    gpui_kit::white(),
+                ),
+                (Kind::Scan { path }, save) => {
+                    let ext = path
+                        .as_ref()
+                        .and_then(|p| p.extension())
+                        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let kind = match ext.as_str() {
+                        "fff" | "3f" | "" => "3F".to_string(),
+                        "tif" | "tiff" => "TIFF".to_string(),
+                        e => e.to_ascii_uppercase(),
+                    };
+                    match save {
+                        SaveState::Failed(_) => {
+                            (IconName::TriangleAlert, kind, p.danger, gpui_kit::white())
+                        }
+                        SaveState::Saving => (
+                            IconName::LoaderCircle,
+                            kind,
+                            gpui_kit::black().opacity(0.7),
+                            gpui_kit::white(),
+                        ),
+                        _ if d.is_dirty() => (IconName::Save, kind, p.warn, gpui_kit::black()),
+                        _ => (IconName::Check, kind, p.ok, gpui_kit::black()),
+                    }
+                }
+            };
+            let thumb = thumb.relative().child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .bottom(px(4.))
+                    .h_flex()
+                    .gap_1()
+                    .px_1p5()
+                    .rounded(px(4.))
+                    .bg(badge_bg)
+                    .text_color(badge_fg)
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(icon(badge_icon).xsmall())
+                    .child(badge_text),
+            );
+            // Where the previews end and the output files begin.
+            if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
+                strip = strip.child(
+                    div()
+                        .flex_shrink_0()
+                        .v_flex()
+                        .items_center()
+                        .gap_1()
+                        .h(px(104.))
+                        .px_1()
+                        .child(div().w(px(1.)).flex_1().bg(p.border))
+                        .child(
+                            icon(IconName::HardDriveDownload)
+                                .small()
+                                .text_color(p.muted),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.muted)
+                                .child("FILES"),
+                        )
+                        .child(div().w(px(1.)).flex_1().bg(p.border)),
+                );
+            }
             let cell = div()
                 .id(("doc", i))
                 .relative()
@@ -1171,13 +1312,14 @@ impl Workspace {
                 .rounded(px(7.))
                 .cursor_pointer()
                 .border_2()
-                .border_color(if selected {
+                .border_color(if selected && self.crop_sel.is_none() {
                     p.accent
-                } else if marked {
+                } else if selected || marked {
                     p.accent.opacity(0.45)
                 } else {
                     gpui_kit::transparent_black()
                 })
+                .when(is_preview, |d| d.bg(p.raised))
                 .when(marked && !selected, |d| d.bg(p.accent_soft))
                 .hover(|d| d.bg(p.hover))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1216,9 +1358,157 @@ impl Workspace {
                             this.close_docs(vec![id], cx);
                         })),
                 ));
-            strip = strip.child(tid(format_args!("doc-{i}"), cell));
+            let cell = tid(format_args!("doc-{i}"), cell);
+            if d.crops().is_empty() {
+                strip = strip.child(cell);
+                continue;
+            }
+            // A preview and the crops drawn on it share a tray: the preview first, then an
+            // arrow, then its crops.
+            let mut tray = div()
+                .h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_1p5()
+                .p(px(3.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(p.accent.opacity(0.3))
+                .bg(p.accent.opacity(0.05))
+                .child(cell)
+                .child(
+                    icon(IconName::ChevronRight)
+                        .small()
+                        .text_color(p.accent.opacity(0.7)),
+                );
+            for n in 0..d.crops().len() {
+                tray = tray.child(self.crop_cell(i, n, cx));
+            }
+            strip = strip.child(tid(format_args!("doc-group-{i}"), tray));
         }
         strip
+    }
+
+    /// A filmstrip cell for crop `n` of preview `i`: the crop as it will scan, before it is
+    /// scanned. Clicking shows the preview zoomed onto it.
+    fn crop_cell(&self, i: usize, n: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        let d = &self.docs[i];
+        let c = d.crops()[n];
+        let selected = self.selected == Some(i) && self.crop_sel == Some(n);
+        let scanning = self
+            .live
+            .as_ref()
+            .and_then(|l| l.on_preview)
+            .is_some_and(|(doc, lc)| doc == d.id && lc == c);
+        let (wcm, hcm) = d.size_cm();
+        let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
+        let turn = c.relative_to(d.orientation()).label();
+        let thumb = match d.crop_thumb(n, 220) {
+            Some(r) => div()
+                .w_full()
+                .h(px(64.))
+                .rounded(px(4.))
+                .overflow_hidden()
+                .bg(p.viewer)
+                .child(
+                    img(ImageSource::Render(r))
+                        .w_full()
+                        .h_full()
+                        .object_fit(ObjectFit::Contain),
+                ),
+            None => div().w_full().h(px(64.)).rounded(px(4.)).bg(p.raised),
+        };
+        let thumb = thumb.relative().child(
+            div()
+                .absolute()
+                .left(px(4.))
+                .top(px(4.))
+                .size(px(16.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(p.accent)
+                .text_color(p.accent_fg)
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child(format!("{}", n + 1)),
+        );
+        let cell = div()
+            .id(("crop-cell", i * 1000 + n))
+            .relative()
+            .v_flex()
+            .gap_0p5()
+            .w(px(108.))
+            .p(px(4.))
+            .rounded(px(7.))
+            .cursor_pointer()
+            .border_2()
+            .map(|d| {
+                if selected {
+                    d.border_color(p.accent).bg(p.accent_soft)
+                } else {
+                    d.border_dashed().border_color(p.accent.opacity(0.5))
+                }
+            })
+            .hover(|d| d.bg(p.hover))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                this.click_crop(i, n, cx);
+                this.sync_sliders(window, cx);
+            }))
+            .child(thumb)
+            .child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .text_xs()
+                    .child(icon(IconName::Crop).xsmall().text_color(p.accent))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(format!("Crop {}", n + 1)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .truncate()
+                    .text_color(if scanning { p.accent } else { p.muted })
+                    .child(if scanning {
+                        "scanning...".to_string()
+                    } else if turn.is_empty() {
+                        format!("{ow:.1} x {oh:.1} cm")
+                    } else {
+                        format!("{ow:.1} x {oh:.1} cm, {turn}")
+                    }),
+            )
+            .child(tid(
+                format_args!("crop-cell-close-{i}-{n}"),
+                div()
+                    .id(("crop-cell-close", i * 1000 + n))
+                    .absolute()
+                    .top(px(6.))
+                    .right(px(6.))
+                    .size(px(18.))
+                    .rounded_full()
+                    .bg(gpui_kit::black().opacity(0.6))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(|d| d.bg(p.danger))
+                    .child(icon(IconName::X).xsmall().text_color(gpui_kit::white()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if this.selected != Some(i) {
+                            this.select(Some(i), cx);
+                        }
+                        this.remove_crop(n, cx);
+                    })),
+            ));
+        tid(format_args!("crop-cell-{i}-{n}"), cell)
     }
 
     fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -1,0 +1,51 @@
+# Crops in the filmstrip: every crop on a preview gets its own filmstrip cell before it is
+# scanned; clicking one zooms the viewer onto it with the crop selected. The crop's on-image
+# toolbar turns and flips its scan. While a batch scans, the viewer shows only the crop being
+# scanned.
+# env: FLEXDRUM_SIM_SPEED=16
+sim
+wait-for sim: simulated=true speed=16x
+idle 60
+drag 500 300 545 390
+drag 700 300 760 380
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+expect-visible crop-cell-0-0
+expect-visible crop-cell-0-1
+shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-1-crops-in-strip.png
+# Clicking a crop cell selects it and zooms onto it.
+click-id crop-cell-0-1
+expect crop_sel: Some(1)
+expect-not view_zoom: 1.00
+expect-visible crop-tools
+shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-2-zoomed-crop.png
+# The on-image tools turn and flip that crop only.
+click-id crop-rotate-right
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r1)]
+click-id crop-flip
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r3m)]
+shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-3-turned-crop.png
+# Panel buttons turn every crop.
+click-id crops-rotate-left
+expect crops=[(0.010,0.367 0.119x0.132 r3) (0.537,0.367 0.158x0.117 r2m)]
+keys secondary-z
+keys secondary-z
+keys secondary-z
+expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+# The viewer bar turns the preview itself on screen, not the crops.
+click-id view-rotate-right
+expect orient=r1
+click-id view-rotate-left
+expect orient=r0
+# Back to fit, then the first crop.
+click-id zoom-fit
+expect view_zoom: 1.00
+click-id crop-cell-0-0
+expect crop_sel: Some(0)
+# Batch: only the crop being scanned fills the viewer.
+keys secondary-r
+wait-for live: Job(1) partial rendered
+shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-4-scanning-crop.png
+idle 120
+expect live: none
+expect save=Saved
+shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-5-done.png
