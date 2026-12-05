@@ -8,6 +8,7 @@ idle 60
 expect info Calibration: Reused
 keys secondary-,
 expect sheet: Some(Preferences)
+click-id pref-pane-scanning
 shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/prefs-scanner.png
 click-id pref-cal-every
 expect calibrate_every_scan=true

@@ -55,6 +55,76 @@ pub(super) fn load_input_profile() -> InputProfile {
 /// Range of the idle recalibration setting, in minutes.
 const IDLE_MINUTES: (u32, u32) = (1, 120);
 
+/// Width of the label column and height of one control line in a Settings row.
+const LABEL_W: f32 = 160.;
+const ROW_H: f32 = 28.;
+
+actions!(settings_sheet, [PreviousPane, NextPane]);
+
+/// Up and Down step through the Settings sidebar while it has focus. The actions live outside the
+/// `flexdrum` namespace, so the shortcut editor neither lists nor replaces them.
+pub(super) fn bind_pane_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("up", PreviousPane, Some("SettingsPanes")),
+        KeyBinding::new("down", NextPane, Some("SettingsPanes")),
+    ]);
+}
+
+/// The panes of the Settings sheet, in sidebar order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SettingsPane {
+    #[default]
+    Appearance,
+    Scanning,
+    Output,
+    Viewer,
+    Shortcuts,
+}
+
+impl SettingsPane {
+    pub const ALL: [SettingsPane; 5] = [
+        SettingsPane::Appearance,
+        SettingsPane::Scanning,
+        SettingsPane::Output,
+        SettingsPane::Viewer,
+        SettingsPane::Shortcuts,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsPane::Appearance => "Appearance",
+            SettingsPane::Scanning => "Scanning",
+            SettingsPane::Output => "Output",
+            SettingsPane::Viewer => "Viewer",
+            SettingsPane::Shortcuts => "Shortcuts",
+        }
+    }
+
+    /// The heading over the pane's settings.
+    fn title(self) -> &'static str {
+        match self {
+            SettingsPane::Shortcuts => "Keyboard Shortcuts",
+            p => p.label(),
+        }
+    }
+
+    fn icon(self) -> IconName {
+        match self {
+            SettingsPane::Appearance => IconName::Palette,
+            SettingsPane::Scanning => IconName::ScanLine,
+            SettingsPane::Output => IconName::HardDriveDownload,
+            SettingsPane::Viewer => IconName::Eye,
+            SettingsPane::Shortcuts => IconName::Keyboard,
+        }
+    }
+
+    /// The pane before or after this one; the ends stay put.
+    pub fn step(self, by: isize) -> SettingsPane {
+        let i = Self::ALL.iter().position(|p| *p == self).unwrap_or(0) as isize;
+        Self::ALL[(i + by).clamp(0, Self::ALL.len() as isize - 1) as usize]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FilmPref {
     Positive,
@@ -144,6 +214,8 @@ pub struct AppSettings {
     pub sharpening_section_seen: bool,
     /// The user's changes to the keyboard shortcuts.
     pub shortcuts: super::shortcuts::Overrides,
+    /// The Settings pane shown last, shown again when Settings opens.
+    pub settings_pane: SettingsPane,
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -203,6 +275,7 @@ impl Default for AppSettings {
             effects_quality: EffectsQuality::default(),
             sharpening_section_seen: true,
             shortcuts: Default::default(),
+            settings_pane: SettingsPane::default(),
         }
     }
 }
@@ -318,15 +391,29 @@ impl Workspace {
         }
         if sheet == Sheet::Preferences {
             self.open_key_editor(window, cx);
+            // The sidebar takes the keys, so Up and Down move between panes at once.
+            window.focus(&self.pane_focus, cx);
         }
         self.sheet = Some(sheet);
         cx.notify();
     }
 
-    fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Shows another Settings pane and remembers it for the next time Settings opens.
+    fn show_pane(&mut self, pane: SettingsPane, cx: &mut Context<Self>) {
+        if self.settings.settings_pane == pane {
+            return;
+        }
+        self.settings.settings_pane = pane;
+        // Keys being recorded belong to a row that is no longer shown.
+        self.stop_recording(cx);
+        self.settings.save();
         cx.notify();
     }
 
@@ -346,28 +433,48 @@ impl Workspace {
     ) -> Option<AnyElement> {
         let sheet = self.sheet?;
         let p = palette(cx);
-        let (title, body) = match sheet {
-            Sheet::Preferences => ("Settings", self.preferences(window, cx).into_any_element()),
-            Sheet::About => ("About", self.about(cx).into_any_element()),
+        let scrolled = |body: Div| {
+            div()
+                .id("sheet-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px_4()
+                .pb_4()
+                .child(body)
+                .into_any_element()
+        };
+        let (title, body, width) = match sheet {
+            Sheet::Preferences => (
+                "Settings",
+                self.preferences(window, cx).into_any_element(),
+                780.,
+            ),
+            Sheet::About => ("About", scrolled(self.about(cx)), 420.),
             Sheet::Shortcuts => (
                 "Keyboard Shortcuts",
-                self.shortcuts_sheet(cx).into_any_element(),
+                scrolled(self.shortcuts_sheet(cx)),
+                600.,
             ),
         };
         let card = div()
             .id("sheet-card")
             .v_flex()
-            .w(px(if sheet == Sheet::About { 420. } else { 600. }))
+            .w(px(width))
+            // Settings keeps one size, so switching panes does not make it jump.
+            .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .max_h(relative(0.88))
             .rounded(px(10.))
             .bg(p.panel)
             .border_1()
             .border_color(p.border)
             .shadow_lg()
+            .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
                     .h_flex()
+                    .flex_shrink_0()
                     .justify_between()
                     .px_4()
                     .py_2()
@@ -381,16 +488,7 @@ impl Workspace {
                         ),
                     )),
             )
-            .child(
-                div()
-                    .id("sheet-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .px_4()
-                    .pb_4()
-                    .child(body),
-            );
+            .child(body);
         Some(
             div()
                 .id("sheet-scrim")
@@ -404,9 +502,10 @@ impl Workspace {
                     MouseButton::Left,
                     cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                 )
-                // Esc closes the sheet even while one of its text fields has focus.
+                // Esc closes the sheet even while one of its text fields has focus, but not when
+                // it only stopped a shortcut recording (GPUI still calls this listener then).
                 .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                    if ev.keystroke.key == "escape" {
+                    if ev.keystroke.key == "escape" && !this.recorder_took_last_key() {
                         cx.stop_propagation();
                         this.close_sheet(window, cx);
                     }
@@ -416,27 +515,192 @@ impl Workspace {
         )
     }
 
-    fn pref_row(label: &str, control: impl IntoElement, cx: &App) -> Div {
+    /// One setting: a right-aligned label, the control beside it, an optional note below the
+    /// control. The label lines up with the control's first line whatever the control's height.
+    fn pref_row(label: &str, control: impl IntoElement, note: Option<AnyElement>, cx: &App) -> Div {
         let p = palette(cx);
         div()
             .h_flex()
-            .items_center()
+            .items_start()
             .gap_3()
-            .py_1p5()
+            .py_1()
             .child(
                 div()
-                    .w(px(150.))
+                    .w(px(LABEL_W))
+                    .h(px(ROW_H))
                     .flex_shrink_0()
+                    .h_flex()
+                    .justify_end()
                     .text_sm()
                     .text_color(p.muted)
                     .child(label.to_string()),
             )
-            .child(div().flex_1().min_w_0().child(control))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .min_h(px(ROW_H))
+                            .v_flex()
+                            .justify_center()
+                            .child(control),
+                    )
+                    .children(note),
+            )
     }
 
+    /// Muted help text under a control.
+    fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+        div()
+            .text_xs()
+            .text_color(palette(cx).muted)
+            .child(text.into())
+            .into_any_element()
+    }
+
+    /// Controls stacked under one label, one per line.
+    fn stack(items: impl IntoIterator<Item = AnyElement>) -> Div {
+        div().v_flex().children(
+            items
+                .into_iter()
+                .map(|i| div().h(px(ROW_H)).h_flex().child(i)),
+        )
+    }
+
+    /// A small heading over a group of rows in a pane.
+    fn pref_group(title: &str, cx: &App) -> Div {
+        div()
+            .pt_4()
+            .pb_1()
+            .text_xs()
+            .font_semibold()
+            .text_color(palette(cx).muted)
+            .child(title.to_uppercase())
+    }
+
+    /// A checkbox that flips one setting and saves.
+    fn pref_check(
+        id: &'static str,
+        label: &'static str,
+        on: bool,
+        f: fn(&mut AppSettings),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        tid(
+            id,
+            Checkbox::new(id)
+                .label(label)
+                .checked(on)
+                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                    f(&mut this.settings);
+                    this.save_settings(cx);
+                })),
+        )
+        .into_any_element()
+    }
+
+    /// Settings: the pane list on the left, the chosen pane on the right.
     fn preferences(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let s = self.settings.clone();
+        let current = self.settings.settings_pane;
+
+        let mut sidebar = div()
+            .id("pref-panes")
+            .track_focus(&self.pane_focus)
+            .key_context("SettingsPanes")
+            .on_action(cx.listener(|this, _: &PreviousPane, _, cx| {
+                this.show_pane(this.settings.settings_pane.step(-1), cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextPane, _, cx| {
+                this.show_pane(this.settings.settings_pane.step(1), cx)
+            }))
+            .w(px(176.))
+            .h_full()
+            .flex_shrink_0()
+            .v_flex()
+            .gap_0p5()
+            .p_2()
+            .bg(p.app)
+            .border_r_1()
+            .border_color(p.border);
+        for pane in SettingsPane::ALL {
+            let selected = pane == current;
+            let id = SharedString::from(format!("pref-pane-{}", pane.label().to_lowercase()));
+            sidebar = sidebar.child(tid(
+                &id,
+                div()
+                    .id(id.clone())
+                    .h_flex()
+                    .gap_2()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .text_sm()
+                    .map(|d| {
+                        if selected {
+                            d.bg(p.accent).text_color(p.accent_fg)
+                        } else {
+                            d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
+                        }
+                    })
+                    .child(theme::icon(pane.icon()).small())
+                    .child(pane.label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        window.focus(&this.pane_focus, cx);
+                        this.show_pane(pane, cx);
+                    })),
+            ));
+        }
+
+        let (fixed, body) = match current {
+            SettingsPane::Appearance => (None, self.appearance_pane(cx)),
+            SettingsPane::Scanning => (None, self.scanning_pane(cx)),
+            SettingsPane::Output => (None, self.output_pane(cx)),
+            SettingsPane::Viewer => (None, self.viewer_pane(cx)),
+            SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
+        };
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .v_flex()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px_5()
+                    .pt_4()
+                    .child(div().text_base().font_semibold().child(current.title()))
+                    .children(fixed.map(|f| div().pt_2().child(f))),
+            )
+            .child(
+                // Each pane keeps its own scroll position.
+                div()
+                    .id(SharedString::from(format!(
+                        "pref-body-{}",
+                        current.label().to_lowercase()
+                    )))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_5()
+                    .pb_5()
+                    .child(body),
+            );
+        div()
+            .flex_1()
+            .min_h_0()
+            .h_flex()
+            .items_start()
+            .child(sidebar)
+            .child(content)
+    }
+
+    fn appearance_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let s = &self.settings;
 
         let mut bright = segmented(cx);
         for b in Brightness::ALL {
@@ -476,7 +740,13 @@ impl Workspace {
                     })),
             ));
         }
-        accents = accents.child(div().text_xs().text_color(p.muted).child(s.accent.label()));
+        accents = accents.child(
+            div()
+                .pl_1()
+                .text_xs()
+                .text_color(p.muted)
+                .child(s.accent.label()),
+        );
         let mut text = segmented(cx);
         for t in TextSize::ALL {
             text = text.child(
@@ -495,6 +765,17 @@ impl Workspace {
                 })),
             );
         }
+
+        div()
+            .v_flex()
+            .pt_2()
+            .child(Self::pref_row("Interface", bright, None, cx))
+            .child(Self::pref_row("Accent color", accents, None, cx))
+            .child(Self::pref_row("Text size", text, None, cx))
+    }
+
+    fn scanning_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let s = self.settings.clone();
 
         let mut film = segmented(cx);
         for (label, f) in [
@@ -539,7 +820,6 @@ impl Workspace {
                 })),
             );
         }
-
         let mut sim_speed = segmented(cx);
         let current = self.sim_speed();
         for v in SIM_SPEEDS {
@@ -556,6 +836,274 @@ impl Workspace {
                 .on_click(cx.listener(move |this, _, _, cx| this.set_sim_speed(v, cx))),
             );
         }
+
+        div()
+            .v_flex()
+            .child(Self::pref_group("New documents", cx))
+            .child(Self::pref_row(
+                "Holder",
+                Self::pref_check(
+                    "pref-detect",
+                    "Detect the holder automatically",
+                    s.auto_detect_holder,
+                    |s| s.auto_detect_holder = !s.auto_detect_holder,
+                    cx,
+                ),
+                None,
+                cx,
+            ))
+            .child(Self::pref_row("Film type", film, None, cx))
+            .child(Self::pref_row(
+                "Negative conversion",
+                engine,
+                Some(Self::note(
+                    "Positives always use FlexColor's conversion.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_group("Calibration", cx))
+            .child(Self::pref_row(
+                "Every scan",
+                Self::pref_check(
+                    "pref-cal-every",
+                    "Calibrate before every scan",
+                    s.calibrate_every_scan,
+                    |s| s.calibrate_every_scan = !s.calibrate_every_scan,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Off: reuse the last calibration, like FlexColor.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Recalibrate after idle",
+                self.idle_stepper(cx),
+                None,
+                cx,
+            ))
+            .child(Self::pref_group("Saved files", cx))
+            .child(Self::pref_row(
+                "3F files",
+                Self::pref_check(
+                    "pref-serial",
+                    "Include the scanner's serial number",
+                    s.include_serial,
+                    |s| s.include_serial = !s.include_serial,
+                    cx,
+                ),
+                Some(Self::note("Exported TIFFs never carry it.", cx)),
+                cx,
+            ))
+            .when(self.simulated, |d| {
+                d.child(Self::pref_group("Simulator", cx))
+                    .child(Self::pref_row("Speed", sim_speed, None, cx))
+            })
+    }
+
+    fn output_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let s = self.settings.clone();
+
+        let mut space = segmented(cx);
+        for o in OutputSpace::ALL {
+            space = space.child(
+                segment(
+                    SharedString::from(format!("pref-space-{}", space_id(o))),
+                    o.label(),
+                    None,
+                    s.output_space == o,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.output_space = o;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut gray_space = segmented(cx);
+        for g in GrayOutput::ALL {
+            gray_space = gray_space.child(
+                segment(
+                    SharedString::from(format!("pref-gray-{}", gray_id(g))),
+                    g.label(),
+                    None,
+                    s.gray_output == g,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.gray_output = g;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+
+        let profile = self.input_profile.clone();
+        let user_copy = profile.origin() == &ProfileOrigin::File(user_profile_path());
+        let profile_note = match profile.origin() {
+            ProfileOrigin::Approximate => {
+                "FlexColor's Flextight X1 848 & 646 profile was not found, so the FlexColor engine's \
+                 exports use Flexdrum's approximate profile. Choose the profile from your FlexColor \
+                 install for the scanner's real colors."
+                    .to_string()
+            }
+            ProfileOrigin::File(p) if user_copy => format!("Your copy, in {}", p.display()),
+            ProfileOrigin::File(p) => format!("From {}", p.display()),
+        };
+        let profile_row = div()
+            .h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .child(profile.name().to_string()),
+            )
+            .child(tid(
+                "pref-choose-profile",
+                tool_button(
+                    "pref-choose-profile",
+                    IconName::FolderOpen,
+                    "Choose scanner profile...",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.choose_input_profile(cx))),
+            ))
+            .when(user_copy, |d| {
+                d.child(tid(
+                    "pref-forget-profile",
+                    tool_button(
+                        "pref-forget-profile",
+                        IconName::RotateCcw,
+                        "Stop using this profile",
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.forget_input_profile(cx))),
+                ))
+            });
+        let profile_note = div()
+            .text_xs()
+            .text_color(if profile.is_approximate() {
+                p.warn
+            } else {
+                p.muted
+            })
+            .child(profile_note)
+            .into_any_element();
+
+        let example = expand_template(
+            &s.name_template,
+            &NameFields {
+                frame: self.frame.name,
+                n: 1,
+                film: self.film,
+                dpi: 3200.0,
+                orient: crate::batch::Orient::IDENTITY,
+                now: chrono::Local::now(),
+            },
+        );
+        let out = self.output_dir();
+        let env_dir = std::env::var_os("FLEXDRUM_OUTPUT_DIR").is_some();
+        let folder = div()
+            .h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .child(out.display().to_string()),
+            )
+            .child(tid(
+                "pref-choose-dir",
+                tool_button("pref-choose-dir", IconName::FolderCog, "Choose folder...")
+                    .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
+            ))
+            .child(tid(
+                "pref-reveal-dir",
+                tool_button(
+                    "pref-reveal-dir",
+                    IconName::FolderOpen,
+                    "Show in file browser",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
+            ));
+        let folder_note = env_dir.then(|| {
+            div()
+                .text_xs()
+                .text_color(p.warn)
+                .child("FLEXDRUM_OUTPUT_DIR is set and overrides this folder.")
+                .into_any_element()
+        });
+        let names_note = div()
+            .v_flex()
+            .gap_0p5()
+            .text_xs()
+            .text_color(p.muted)
+            .child(format!("Fields: {TOKENS}."))
+            .child(
+                "{rotation} is the crop's turn: r90, r180, r270, m for flipped, r90m for both, \
+                 empty when upright.",
+            )
+            .child(
+                div()
+                    .text_color(p.fg)
+                    .child(format!("Example: {example}.fff")),
+            )
+            .into_any_element();
+
+        div()
+            .v_flex()
+            .child(Self::pref_group("Files", cx))
+            .child(Self::pref_row("Folder", folder, folder_note, cx))
+            .child(Self::pref_row(
+                "File names",
+                div().when_some(self.template_input.clone(), |d, i| {
+                    d.child(tid("pref-file-names", Input::new(&i).small()))
+                }),
+                Some(names_note),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "TIFF compression",
+                Self::pref_check(
+                    "pref-compress",
+                    "Compress exports (lossless Deflate)",
+                    s.compress_exports,
+                    |s| s.compress_exports = !s.compress_exports,
+                    cx,
+                ),
+                None,
+                cx,
+            ))
+            .child(Self::pref_group("Color", cx))
+            .child(Self::pref_row(
+                "Color space",
+                space,
+                Some(Self::note(
+                    "Exports are converted and carry the profile. The FlexColor engine starts \
+                     from the scanner profile; Print and Flat start from sRGB.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row("Gray images", gray_space, None, cx))
+            .child(Self::pref_row(
+                "Scanner profile",
+                profile_row,
+                Some(profile_note),
+                cx,
+            ))
+    }
+
+    fn viewer_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let s = self.settings.clone();
+
         let mut live_effect = segmented(cx);
         for e in LiveEffect::ALL {
             live_effect = live_effect.child(
@@ -596,362 +1144,98 @@ impl Workspace {
             );
         }
 
-        let mut space = segmented(cx);
-        for o in OutputSpace::ALL {
-            space = space.child(
-                segment(
-                    SharedString::from(format!("pref-space-{}", space_id(o))),
-                    o.label(),
-                    None,
-                    s.output_space == o,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.output_space = o;
-                    this.save_settings(cx)
-                })),
-            );
-        }
-        let mut gray_space = segmented(cx);
-        for g in GrayOutput::ALL {
-            gray_space = gray_space.child(
-                segment(
-                    SharedString::from(format!("pref-gray-{}", gray_id(g))),
-                    g.label(),
-                    None,
-                    s.gray_output == g,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.gray_output = g;
-                    this.save_settings(cx)
-                })),
-            );
-        }
-        let profile = self.input_profile.clone();
-        let user_copy = profile.origin() == &ProfileOrigin::File(user_profile_path());
-        let profile_note = match profile.origin() {
-            ProfileOrigin::Approximate => {
-                "FlexColor's Flextight X1 848 & 646 profile was not found, so the FlexColor engine's \
-                 exports use Flexdrum's approximate profile. Choose the profile from your FlexColor \
-                 install for the scanner's real colors."
-                    .to_string()
-            }
-            ProfileOrigin::File(p) if user_copy => format!("Your copy, in {}", p.display()),
-            ProfileOrigin::File(p) => format!("From {}", p.display()),
-        };
-        let profile_row = div()
-            .v_flex()
-            .gap_1()
-            .child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .child(profile.name().to_string()),
-                    )
-                    .child(tid(
-                        "pref-choose-profile",
-                        tool_button(
-                            "pref-choose-profile",
-                            IconName::FolderOpen,
-                            "Choose scanner profile...",
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_input_profile(cx))),
-                    ))
-                    .when(user_copy, |d| {
-                        d.child(tid(
-                            "pref-forget-profile",
-                            tool_button(
-                                "pref-forget-profile",
-                                IconName::RotateCcw,
-                                "Stop using this profile",
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.forget_input_profile(cx))),
-                        ))
-                    }),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(if profile.is_approximate() {
-                        p.warn
-                    } else {
-                        p.muted
-                    })
-                    .child(profile_note),
-            );
-
-        let check = |id: &'static str,
-                     label: &'static str,
-                     on: bool,
-                     f: fn(&mut AppSettings),
-                     cx: &mut Context<Self>| {
-            tid(
-                id,
-                Checkbox::new(id)
-                    .label(label)
-                    .checked(on)
-                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                        f(&mut this.settings);
-                        this.save_settings(cx);
-                    })),
-            )
-        };
-
-        let example = expand_template(
-            &s.name_template,
-            &NameFields {
-                frame: self.frame.name,
-                n: 1,
-                film: self.film,
-                dpi: 3200.0,
-                orient: crate::batch::Orient::IDENTITY,
-                now: chrono::Local::now(),
-            },
-        );
-        let out = self.output_dir();
-        let env_dir = std::env::var_os("FLEXDRUM_OUTPUT_DIR").is_some();
-
-        let heading = |t: &str| {
-            div()
-                .pt_4()
-                .pb_1()
-                .text_xs()
-                .font_semibold()
-                .text_color(p.muted)
-                .child(t.to_uppercase())
-        };
         div()
             .v_flex()
-            .child(heading("Appearance"))
-            .child(Self::pref_row("Interface", bright, cx))
-            .child(Self::pref_row("Accent", accents, cx))
-            .child(Self::pref_row("Text size", text, cx))
-            .child(heading("Scanning"))
+            .child(Self::pref_group("Image", cx))
             .child(Self::pref_row(
-                "Holder",
-                check(
-                    "pref-detect",
-                    "Detect holder automatically",
-                    s.auto_detect_holder,
-                    |s| s.auto_detect_holder = !s.auto_detect_holder,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row("New documents", film, cx))
-            .child(Self::pref_row("Negative conversion", engine, cx))
-            .child(heading("Scanner"))
-            .child(Self::pref_row(
-                "Calibration",
-                check(
-                    "pref-cal-every",
-                    "Calibrate before every scan",
-                    s.calibrate_every_scan,
-                    |s| s.calibrate_every_scan = !s.calibrate_every_scan,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "Recalibrate after idle",
-                self.idle_stepper(cx),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "Saved files",
-                check(
-                    "pref-serial",
-                    "Include scanner serial in saved 3F files",
-                    s.include_serial,
-                    |s| s.include_serial = !s.include_serial,
-                    cx,
-                ),
-                cx,
-            ))
-            .when(self.simulated, |d| {
-                d.child(Self::pref_row("Simulator speed", sim_speed, cx))
-            })
-            .child(heading("Output"))
-            .child(Self::pref_row(
-                "Folder",
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_sm()
-                            .child(out.display().to_string()),
-                    )
-                    .child(tid(
-                        "pref-choose-dir",
-                        tool_button("pref-choose-dir", IconName::FolderCog, "Choose folder...")
-                            .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
-                    ))
-                    .child(tid(
-                        "pref-reveal-dir",
-                        tool_button(
-                            "pref-reveal-dir",
-                            IconName::FolderOpen,
-                            "Show in file browser",
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
-                    )),
-                cx,
-            ))
-            .when(env_dir, |d| {
-                d.child(
-                    div()
-                        .text_xs()
-                        .text_color(p.warn)
-                        .child("FLEXDRUM_OUTPUT_DIR is set and overrides the folder."),
-                )
-            })
-            .child(Self::pref_row(
-                "File names",
-                div()
-                    .v_flex()
-                    .gap_1()
-                    .when_some(self.template_input.clone(), |d, i| {
-                        d.child(tid("pref-file-names", Input::new(&i).small()))
-                    })
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .child(format!(
-                                "Fields: {TOKENS}. {{rotation}} is the crop's turn: r90, r180, r270, m for flipped, r90m for both, empty when upright."
-                            )),
-                    )
-                    .child(div().text_xs().child(format!("Example: {example}.fff"))),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "TIFF export",
-                check(
-                    "pref-compress",
-                    "Compress (lossless Deflate)",
-                    s.compress_exports,
-                    |s| s.compress_exports = !s.compress_exports,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "Color space",
-                div().v_flex().gap_1().child(space).child(
-                    div().text_xs().text_color(p.muted).child(
-                        "Exports are converted and carry the profile. The FlexColor engine starts \
-                         from the scanner profile; Print and Flat start from sRGB.",
-                    ),
-                ),
-                cx,
-            ))
-            .child(Self::pref_row("Gray", gray_space, cx))
-            .child(Self::pref_row("Scanner profile", profile_row, cx))
-            .child(heading("Interface"))
-            .child(Self::pref_row(
-                "Viewer",
-                check(
+                "Histogram",
+                Self::pref_check(
                     "pref-hist",
-                    "Show histogram",
+                    "Show the histogram",
                     s.show_histogram,
                     |s| s.show_histogram = !s.show_histogram,
                     cx,
                 ),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
-                "",
-                check(
-                    "pref-clip-lo",
-                    "Show clipped shadows in blue",
-                    s.clip_shadows,
-                    |s| s.clip_shadows = !s.clip_shadows,
-                    cx,
-                ),
+                "Clipping",
+                Self::stack([
+                    Self::pref_check(
+                        "pref-clip-lo",
+                        "Show clipped shadows in blue",
+                        s.clip_shadows,
+                        |s| s.clip_shadows = !s.clip_shadows,
+                        cx,
+                    ),
+                    Self::pref_check(
+                        "pref-clip-hi",
+                        "Show clipped highlights in red",
+                        s.clip_highlights,
+                        |s| s.clip_highlights = !s.clip_highlights,
+                        cx,
+                    ),
+                ]),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
-                "",
-                check(
-                    "pref-clip-hi",
-                    "Show clipped highlights in red",
-                    s.clip_highlights,
-                    |s| s.clip_highlights = !s.clip_highlights,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "",
-                check(
+                "Crop",
+                Self::pref_check(
                     "pref-labels",
-                    "Show crop size and resolution",
+                    "Show size and resolution",
                     s.show_crop_labels,
                     |s| s.show_crop_labels = !s.show_crop_labels,
                     cx,
                 ),
+                None,
                 cx,
             ))
+            .child(Self::pref_group("Panels", cx))
             .child(Self::pref_row(
-                "Panels",
-                check(
-                    "pref-left",
-                    "Frames panel",
-                    s.show_left,
-                    |s| s.show_left = !s.show_left,
-                    cx,
-                ),
+                "Show",
+                Self::stack([
+                    Self::pref_check(
+                        "pref-left",
+                        "Frames",
+                        s.show_left,
+                        |s| s.show_left = !s.show_left,
+                        cx,
+                    ),
+                    Self::pref_check(
+                        "pref-right",
+                        "Adjustments",
+                        s.show_right,
+                        |s| s.show_right = !s.show_right,
+                        cx,
+                    ),
+                    Self::pref_check(
+                        "pref-strip",
+                        "Filmstrip",
+                        s.show_filmstrip,
+                        |s| s.show_filmstrip = !s.show_filmstrip,
+                        cx,
+                    ),
+                ]),
+                None,
                 cx,
             ))
+            .child(Self::pref_group("Live scan", cx))
+            .child(Self::pref_row("Unscanned area", live_effect, None, cx))
+            .child(Self::pref_row("Effects quality", quality, None, cx))
             .child(Self::pref_row(
-                "",
-                check(
-                    "pref-right",
-                    "Adjustments panel",
-                    s.show_right,
-                    |s| s.show_right = !s.show_right,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row(
-                "",
-                check(
-                    "pref-strip",
-                    "Filmstrip",
-                    s.show_filmstrip,
-                    |s| s.show_filmstrip = !s.show_filmstrip,
-                    cx,
-                ),
-                cx,
-            ))
-            .child(Self::pref_row("Live scan", live_effect, cx))
-            .child(Self::pref_row("Effects", quality, cx))
-            .child(Self::pref_row(
-                "",
-                check(
+                "Scan line",
+                Self::pref_check(
                     "pref-glow",
-                    "Glowing scan line",
+                    "Glow around the scan line",
                     s.glow_line,
                     |s| s.glow_line = !s.glow_line,
                     cx,
                 ),
+                None,
                 cx,
             ))
-            .child(self.shortcut_section(cx))
     }
 
     /// Minus and plus around the idle limit in minutes.
@@ -1033,6 +1317,22 @@ mod tests {
         assert!(!old.calibrate_every_scan && old.include_serial);
         assert_eq!(old.idle_minutes, 10);
         assert!(!old.info_section_seen && !old.sharpening_section_seen);
+    }
+
+    #[test]
+    fn settings_pane_persists_old_files_open_on_appearance_and_steps_stop_at_the_ends() {
+        use super::SettingsPane;
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert_eq!(old.settings_pane, SettingsPane::Appearance);
+        let s = AppSettings {
+            settings_pane: SettingsPane::Output,
+            ..Default::default()
+        };
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.settings_pane, SettingsPane::Output);
+        assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
+        assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
+        assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Shortcuts);
     }
 
     #[test]

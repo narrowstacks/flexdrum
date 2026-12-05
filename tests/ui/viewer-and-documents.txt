@@ -22,6 +22,7 @@ expect Closed 2 document(s)
 # Settings: J typed into a text field stays in the field.
 keys secondary-,
 expect sheet: Some(Preferences)
+click-id pref-pane-output
 click-id pref-file-names
 keys end
 type _j

@@ -1,0 +1,65 @@
+# Settings panes: the sidebar shows one pane at a time, a setting in each pane still works,
+# Settings reopens on the last pane, and Up and Down step through the sidebar.
+sim
+idle 60
+keys secondary-,
+expect sheet: Some(Preferences)
+expect settings pane: Appearance
+# Appearance
+click-id pref-text-large
+expect look: Dark Amber Large
+click-id pref-text-normal
+expect look: Dark Amber Normal
+# Scanning (the simulator speed shows only with the simulator connected)
+click-id pref-pane-scanning
+expect settings pane: Scanning
+expect-visible pref-sim-instant
+click-id pref-detect
+expect auto_detect: false
+click-id pref-detect
+expect auto_detect: true
+# Output
+click-id pref-pane-output
+expect settings pane: Output
+expect-visible pref-choose-dir
+click-id pref-gray-18
+expect gray=Gamma18
+click-id pref-gray-22
+expect gray=Gamma22
+# Viewer
+click-id pref-pane-viewer
+expect settings pane: Viewer
+click-id pref-strip
+expect panels: left=true right=true filmstrip=false
+click-id pref-strip
+expect filmstrip=true
+# Shortcuts: the editor is open in its pane. Esc while recording stops only the recording, and
+# switching panes stops one too.
+click-id pref-pane-shortcuts
+expect settings pane: Shortcuts
+expect-visible key-search
+click-id key-add-open
+expect shortcut recording: Some(("Open", None))
+keys escape
+expect shortcut recording: None
+expect sheet: Some(Preferences)
+click-id key-add-open
+expect shortcut recording: Some(("Open", None))
+click-id pref-pane-viewer
+expect shortcut recording: None
+expect settings pane: Viewer
+# Esc closes Settings; it reopens on the pane shown last.
+keys escape
+expect sheet: None
+keys secondary-,
+expect settings pane: Viewer
+# The sidebar has the keys: Up and Down move between panes (ahead of the viewer's crop nudges)
+# and stop at the ends.
+keys up
+expect settings pane: Output
+keys up up up
+expect settings pane: Appearance
+keys down down down down down
+expect settings pane: Shortcuts
+keys escape
+expect sheet: None

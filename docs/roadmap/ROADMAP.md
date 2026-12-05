@@ -81,7 +81,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Panels and empty states](panels-and-empty-states.md) | Collapsible panels and sections, empty states | done | S | theme |
 | [Theme and icons](theme-and-icons.md) | Lucide icons, neutral theme with brightness/accent/text size; follow-up: contrast checks | done | S | none |
 | [Native menu bar](native-menu-bar.md) | App/File/Edit/Scanner/Image/View/Window/Help, shortcuts sheet | done | S | none |
-| [Preferences](preferences.md) | Settings sheet; follow-ups: scanner section, versioned file | done | S | theme, naming |
+| [Preferences](preferences.md) | Settings sheet with sidebar panes (Appearance, Scanning, Output, Viewer, Shortcuts); follow-ups: scanner section, versioned file | done | S | theme, naming |
 | [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
 | [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
 | [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |

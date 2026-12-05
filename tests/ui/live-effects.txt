@@ -3,6 +3,7 @@
 # env: FLEXDRUM_SIM_SPEED=4
 expect quality=Auto
 keys secondary-,
+click-id pref-pane-viewer
 click-id pref-live-aurora
 click-id sheet-close
 expect shown=Aurora full=true
