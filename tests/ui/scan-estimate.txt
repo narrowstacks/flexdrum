@@ -1,0 +1,10 @@
+# The scan estimate follows the crops: one whole-frame job without crops, two jobs with two.
+sim
+idle 60
+expect preview 60x60
+expect estimate: 1 jobs
+drag 400 120 650 370
+drag 700 418 980 708
+expect estimate: 2 jobs
+keys backspace
+expect estimate: 1 jobs

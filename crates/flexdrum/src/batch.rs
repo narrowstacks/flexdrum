@@ -4,6 +4,7 @@
 //! on the preview always agree. No UI types here.
 
 use flextight::frames::Frame;
+use flextight::model::f848;
 use flextight::optics::Calibration;
 use flextight::scanner::{ScanPlan, ScanRequest, plan_scan};
 
@@ -158,6 +159,235 @@ pub fn plan_batch(
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------------
+// Size and time estimates
+// ---------------------------------------------------------------------------------------------
+
+/// FlexColor refuses 3F files whose pixel data exceeds this many bytes (`ScanDocument::save`).
+pub const FLEXCOLOR_3F_MAX_BYTES: u64 = i32::MAX as u64;
+/// FlexColor's line limit for a 3F file (`docs/roadmap/flexcolor-3f-compatibility.md`).
+pub const FLEXCOLOR_3F_MAX_LINES: u32 = 65500;
+/// A 3F stores 16-bit RGB: 3 samples of 2 bytes.
+const BYTES_3F_PER_PIXEL: u64 = 6;
+/// Settings XML reservation (FlexColor reserves a multiple of 400000 bytes), the thumbnail and the
+/// two preview IFDs. A few hundred KB on top of the pixels; the size shown is "about".
+const BYTES_3F_OVERHEAD: u64 = 600_000;
+
+/// Time model constants. Everything here is INFERRED, calibrate on hardware: no scan has been
+/// timed on a real Flextight 848 yet.
+pub mod timing {
+    /// The line period follows the CCD integration time. Calibrated film scans settle at some
+    /// multiple of the take's minimum integration time (`f848::INTEGRATION`). inferred, calibrate
+    /// on hardware.
+    pub const INTEGRATION_OVER_MIN: f32 = 4.0;
+    /// Fixed cost per job: carriage and drum move to the frame, focus, window setup.
+    /// inferred, calibrate on hardware.
+    pub const JOB_OVERHEAD_S: f32 = 6.0;
+    /// Once per batch: lamp warm-up and the first drum homing. inferred, calibrate on hardware.
+    pub const BATCH_SETUP_S: f32 = 10.0;
+}
+
+/// What the files from a job will contain, for size estimates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutputFormat {
+    /// One channel (B&W film) instead of three.
+    pub gray: bool,
+    /// TIFF sample depth, 8 or 16.
+    pub bits: u16,
+}
+
+impl OutputFormat {
+    pub const RGB16: OutputFormat = OutputFormat {
+        gray: false,
+        bits: 16,
+    };
+
+    pub fn samples(self) -> u64 {
+        if self.gray { 1 } else { 3 }
+    }
+
+    /// "16-bit RGB" or "8-bit gray".
+    pub fn label(self) -> String {
+        format!(
+            "{}-bit {}",
+            self.bits,
+            if self.gray { "gray" } else { "RGB" }
+        )
+    }
+
+    /// Uncompressed TIFF pixel bytes for a `width` x `lines` image. Deflate (the default for
+    /// Flexdrum exports) makes the file smaller by an amount that depends on the film.
+    pub fn tiff_bytes(self, width: u32, lines: u32) -> u64 {
+        u64::from(width) * u64::from(lines) * self.samples() * u64::from(self.bits / 8)
+    }
+}
+
+/// Typical line period of a take, in seconds. inferred, calibrate on hardware.
+fn line_period_s(take: u8) -> f32 {
+    let take = take.clamp(1, 4);
+    let (min, max) = f848::INTEGRATION[usize::from(take - 1)];
+    let us = (min as f32 * timing::INTEGRATION_OVER_MIN).min(max as f32);
+    us / 1.0e6
+}
+
+/// Seconds spent on dark and white calibration lines for a take, at that take's line period.
+fn calibration_s(take: u8) -> f32 {
+    f32::from(f848::DARK_LINES + f848::WHITE_LINES) * line_period_s(take)
+}
+
+/// Why a job cannot be saved as a strict FlexColor 3F.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitWarning {
+    /// Pixel data over 2 GiB.
+    TooBig,
+    /// More lines than FlexColor reads.
+    TooManyLines,
+}
+
+impl LimitWarning {
+    pub fn text(self) -> &'static str {
+        match self {
+            LimitWarning::TooBig => "Over 2 GiB: FlexColor cannot open this as a 3F",
+            LimitWarning::TooManyLines => "Over 65500 lines: FlexColor cannot open this as a 3F",
+        }
+    }
+}
+
+/// What one planned job will cost.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Estimate {
+    pub width: u32,
+    pub lines: u32,
+    pub take: u8,
+    pub pixels: u64,
+    /// Size of the 3F Flexdrum writes (16-bit RGB), about.
+    pub bytes_3f: u64,
+    /// Uncompressed TIFF size for the chosen format.
+    pub bytes_tiff: u64,
+    /// Drum scan time for the lines, without calibration or fixed overhead.
+    pub scan_s: f32,
+    /// Scan plus this job's fixed overhead; calibration is added once per batch.
+    pub job_s: f32,
+    pub warnings: Vec<LimitWarning>,
+}
+
+impl PlannedJob {
+    /// Size and time of this job, `None` when planning failed.
+    pub fn estimate(&self, out: OutputFormat) -> Option<Estimate> {
+        let p = self.plan.as_ref().ok()?;
+        let pixels = u64::from(p.width) * u64::from(p.lines);
+        let pixel_bytes = pixels * BYTES_3F_PER_PIXEL;
+        let mut warnings = Vec::new();
+        if pixel_bytes > FLEXCOLOR_3F_MAX_BYTES {
+            warnings.push(LimitWarning::TooBig);
+        }
+        if p.lines > FLEXCOLOR_3F_MAX_LINES {
+            warnings.push(LimitWarning::TooManyLines);
+        }
+        let scan_s = p.lines as f32 * line_period_s(p.take);
+        Some(Estimate {
+            width: p.width,
+            lines: p.lines,
+            take: p.take,
+            pixels,
+            bytes_3f: pixel_bytes + BYTES_3F_OVERHEAD,
+            bytes_tiff: out.tiff_bytes(p.width, p.lines),
+            scan_s,
+            job_s: scan_s + timing::JOB_OVERHEAD_S,
+            warnings,
+        })
+    }
+}
+
+/// Totals for a whole batch.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BatchEstimate {
+    pub jobs: usize,
+    pub bytes_3f: u64,
+    pub bytes_tiff: u64,
+    /// Setup once, calibration once per distinct take (the dark and white reference is reused
+    /// between jobs of the same take), then every job.
+    pub seconds: f32,
+    pub warnings: Vec<LimitWarning>,
+}
+
+/// Adds up the jobs that planned; jobs that failed to plan are left out.
+pub fn estimate_batch(jobs: &[PlannedJob], out: OutputFormat) -> BatchEstimate {
+    let mut total = BatchEstimate {
+        jobs: 0,
+        bytes_3f: 0,
+        bytes_tiff: 0,
+        seconds: 0.0,
+        warnings: Vec::new(),
+    };
+    let mut takes = Vec::new();
+    for e in jobs.iter().filter_map(|j| j.estimate(out)) {
+        total.jobs += 1;
+        total.bytes_3f += e.bytes_3f;
+        total.bytes_tiff += e.bytes_tiff;
+        total.seconds += e.job_s;
+        if !takes.contains(&e.take) {
+            takes.push(e.take);
+            total.seconds += calibration_s(e.take);
+        }
+        for w in e.warnings {
+            if !total.warnings.contains(&w) {
+                total.warnings.push(w);
+            }
+        }
+    }
+    if total.jobs > 0 {
+        total.seconds += timing::BATCH_SETUP_S;
+    }
+    total
+}
+
+/// "340 MB", "1.2 GB" (decimal units, as file managers show them).
+pub fn format_bytes(b: u64) -> String {
+    let b = b as f64;
+    if b >= 1.0e9 {
+        format!("{:.1} GB", b / 1.0e9)
+    } else if b >= 1.0e6 {
+        format!("{:.0} MB", b / 1.0e6)
+    } else {
+        format!("{:.0} KB", (b / 1.0e3).max(1.0))
+    }
+}
+
+/// "45 s", "4 min 20 s", "1 h 12 min": rounded, since the model is rough.
+pub fn format_duration(s: f32) -> String {
+    let s = s.max(0.0).round() as u64;
+    match s {
+        0..=59 => format!("{s} s"),
+        60..=3599 => {
+            let (m, r) = (s / 60, s % 60);
+            if r == 0 {
+                format!("{m} min")
+            } else {
+                format!("{m} min {r} s")
+            }
+        }
+        _ => format!("{} h {} min", s / 3600, (s % 3600) / 60),
+    }
+}
+
+impl Estimate {
+    /// "3F 343 MB, TIFF 16-bit RGB 343 MB (before compression)".
+    pub fn size_line(&self, out: OutputFormat) -> String {
+        format!(
+            "3F {}, TIFF {} {}",
+            format_bytes(self.bytes_3f),
+            out.label(),
+            format_bytes(self.bytes_tiff)
+        )
+    }
+
+    /// "about 4 min 20 s" for this job alone.
+    pub fn time_line(&self) -> String {
+        format!("about {}", format_duration(self.job_s))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,5 +518,146 @@ mod tests {
         assert_eq!(jobs[0].name, format!("{dpi:.0}"));
         assert!(one.label().contains(&format!("{dpi:.0} dpi")));
         assert!(jobs[0].detail().starts_with(&format!("{dpi:.0} dpi")));
+    }
+}
+
+#[cfg(test)]
+mod estimate_tests {
+    use super::*;
+    use flextight::frames::FRAMES_848;
+
+    fn whole(film_dpi: Resolution) -> PlannedJob {
+        let o = ScanOptions {
+            resolution: film_dpi,
+            zoom: false,
+        };
+        plan_crop(
+            FRAMES_848[0],
+            (FRAMES_848[0].width_mode1, FRAMES_848[0].height),
+            Crop::WHOLE,
+            &o,
+            &Calibration::DEFAULT,
+        )
+    }
+
+    #[test]
+    fn sizes_follow_the_plan_bit_depth_and_channels() {
+        let job = whole(Resolution::Native);
+        let p = job.plan.clone().unwrap();
+        let e = job.estimate(OutputFormat::RGB16).unwrap();
+        assert_eq!((e.width, e.lines), (p.width, p.lines));
+        assert_eq!(e.pixels, u64::from(p.width) * u64::from(p.lines));
+        assert_eq!(e.bytes_3f, e.pixels * 6 + BYTES_3F_OVERHEAD);
+        assert_eq!(e.bytes_tiff, e.pixels * 6);
+        let gray8 = job
+            .estimate(OutputFormat {
+                gray: true,
+                bits: 8,
+            })
+            .unwrap();
+        assert_eq!(gray8.bytes_tiff, e.pixels);
+        let rgb8 = job
+            .estimate(OutputFormat {
+                gray: false,
+                bits: 8,
+            })
+            .unwrap();
+        assert_eq!(rgb8.bytes_tiff, e.pixels * 3);
+        // A 3F is 16-bit RGB whatever the film.
+        assert_eq!(gray8.bytes_3f, e.bytes_3f);
+    }
+
+    #[test]
+    fn time_grows_with_lines_and_falls_with_take() {
+        let fast = whole(Resolution::Dpi(800.0))
+            .estimate(OutputFormat::RGB16)
+            .unwrap();
+        let slow = whole(Resolution::Native)
+            .estimate(OutputFormat::RGB16)
+            .unwrap();
+        assert!(slow.lines > fast.lines);
+        assert!(slow.scan_s > fast.scan_s);
+        assert!(fast.take > slow.take);
+        // Same take, double the lines, double the scan time.
+        assert!(line_period_s(1) > line_period_s(4));
+        let per_line = |e: &Estimate| e.scan_s / e.lines as f32;
+        assert!((per_line(&slow) - line_period_s(slow.take)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn line_period_comes_from_the_integration_table_and_is_capped_by_it() {
+        for take in 1..=4u8 {
+            let (min, max) = f848::INTEGRATION[usize::from(take - 1)];
+            let us = line_period_s(take) * 1.0e6;
+            assert!(
+                us >= min as f32 - 1.0 && us <= max as f32 + 1.0,
+                "take {take}"
+            );
+        }
+    }
+
+    #[test]
+    fn batch_calibrates_once_per_take_and_sets_up_once() {
+        let a = whole(Resolution::Native);
+        let b = whole(Resolution::Native);
+        let c = whole(Resolution::Dpi(800.0));
+        let ea = a.estimate(OutputFormat::RGB16).unwrap();
+        let ec = c.estimate(OutputFormat::RGB16).unwrap();
+        let one = estimate_batch(std::slice::from_ref(&a), OutputFormat::RGB16);
+        assert_eq!(one.jobs, 1);
+        let want = ea.job_s + calibration_s(ea.take) + timing::BATCH_SETUP_S;
+        assert!((one.seconds - want).abs() < 1e-3);
+        let two = estimate_batch(&[a.clone(), b], OutputFormat::RGB16);
+        assert!(
+            (two.seconds - (want + ea.job_s)).abs() < 1e-3,
+            "same take shares calibration"
+        );
+        let mixed = estimate_batch(&[a, c], OutputFormat::RGB16);
+        let want = ea.job_s
+            + ec.job_s
+            + calibration_s(ea.take)
+            + calibration_s(ec.take)
+            + timing::BATCH_SETUP_S;
+        assert!((mixed.seconds - want).abs() < 1e-3);
+        assert_eq!(mixed.bytes_3f, ea.bytes_3f + ec.bytes_3f);
+    }
+
+    #[test]
+    fn failed_plans_are_skipped_and_an_empty_batch_costs_nothing() {
+        let mut bad = whole(Resolution::Native);
+        bad.plan = Err("no".into());
+        assert!(bad.estimate(OutputFormat::RGB16).is_none());
+        let e = estimate_batch(&[bad], OutputFormat::RGB16);
+        assert_eq!((e.jobs, e.seconds, e.bytes_3f), (0, 0.0, 0));
+    }
+
+    #[test]
+    fn strict_3f_limits_are_flagged() {
+        let mut job = whole(Resolution::Native);
+        let ok = job.estimate(OutputFormat::RGB16).unwrap();
+        assert!(ok.warnings.is_empty());
+        let mut p = job.plan.clone().unwrap();
+        p.lines = FLEXCOLOR_3F_MAX_LINES + 1;
+        job.plan = Ok(p.clone());
+        let e = job.estimate(OutputFormat::RGB16).unwrap();
+        assert!(e.warnings.contains(&LimitWarning::TooManyLines));
+        p.lines = 60_000;
+        p.width = 7_000; // 420 Mpx * 6 > 2 GiB
+        job.plan = Ok(p);
+        let e = job.estimate(OutputFormat::RGB16).unwrap();
+        assert_eq!(e.warnings, vec![LimitWarning::TooBig]);
+        let b = estimate_batch(&[job], OutputFormat::RGB16);
+        assert_eq!(b.warnings, vec![LimitWarning::TooBig]);
+    }
+
+    #[test]
+    fn formatting() {
+        assert_eq!(format_bytes(340_000_000), "340 MB");
+        assert_eq!(format_bytes(1_234_000_000), "1.2 GB");
+        assert_eq!(format_bytes(10), "1 KB");
+        assert_eq!(format_duration(45.2), "45 s");
+        assert_eq!(format_duration(260.0), "4 min 20 s");
+        assert_eq!(format_duration(120.0), "2 min");
+        assert_eq!(format_duration(4320.0), "1 h 12 min");
     }
 }

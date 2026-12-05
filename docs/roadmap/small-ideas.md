@@ -54,7 +54,10 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
     (`docs/re/scanner-lifecycle.md` §5, I by exhaustive search) and writes a flag into the
     scanner; the flash-defaults fallback (§2.5) destroys factory focus data. Keep both out of the
     Flexdrum entirely; see `scanner-state-backup.md`.
-14. **Scan time and size estimate before scanning.** Show output pixels, file size, estimated
+14. **Scan time and size estimate before scanning.** (Done: `batch.rs` `PlannedJob::estimate`,
+    `estimate_batch`, `OutputFormat`; shown in the Scan section (batch total) and per job in
+    Batch, with a warning past the 3F limits. The time model (`batch::timing`, integration time
+    from `f848::INTEGRATION`) is inferred and needs calibrating on hardware.) Show output pixels, file size, estimated
     time (from take, lines and measured line rate) and whether the strict 3F limits (2 GiB,
     65500 lines) are exceeded. Size: S.
 15. **Detect holder on insertion.** FlexColor reads the code only at preview time

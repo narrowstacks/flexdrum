@@ -296,6 +296,19 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
+        let jobs = self.jobs();
+        let total = batch::estimate_batch(&jobs, self.output_format());
+        out += &format!(
+            "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",
+            total.jobs,
+            total.bytes_3f,
+            total.seconds,
+            if total.warnings.is_empty() {
+                ""
+            } else {
+                ", over 3F limits"
+            }
+        );
         for (i, d) in self.docs.iter().enumerate() {
             let kind = match d.kind() {
                 Kind::Preview { frame, crops } => {

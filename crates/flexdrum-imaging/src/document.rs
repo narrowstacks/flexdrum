@@ -682,16 +682,14 @@ impl ScanDocument {
     /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented.
     pub fn export_linear_tiff(&self, path: &Path) -> Result<()> {
         let img = develop::orient_image((*self.image).clone(), &self.current());
-        write_plain_with(
-            path,
-            &img,
-            false,
-            16,
-            self.dpi,
-            to16,
-            self.provenance_json().as_deref(),
-            &ExportOptions::default(),
-        )
+        let json = self.provenance_json();
+        let plain = PlainTiff {
+            dpi: self.dpi,
+            enc16: to16,
+            description: json.as_deref(),
+            opts: ExportOptions::default(),
+        };
+        write_plain_with(path, &img, false, 16, &plain)
     }
 
     /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel) with
@@ -703,16 +701,14 @@ impl ScanDocument {
     /// [`ScanDocument::export_tiff`] with explicit options.
     pub fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
         let (img, gray) = self.render();
-        write_plain_with(
-            path,
-            &img,
-            gray,
-            bits,
-            self.dpi,
-            flexcolor16,
-            self.provenance_json().as_deref(),
-            opts,
-        )
+        let json = self.provenance_json();
+        let plain = PlainTiff {
+            dpi: self.dpi,
+            enc16: flexcolor16,
+            description: json.as_deref(),
+            opts: *opts,
+        };
+        write_plain_with(path, &img, gray, bits, &plain)
     }
 
     /// The scan's provenance block, when it has one (Flexdrum flavor scans do).
@@ -816,29 +812,38 @@ pub fn flexcolor16(v: u16) -> u16 {
 /// Plain little-endian TIFF from a 14-bit image, 16-bit samples encoded like FlexColor's output.
 /// 8-bit samples truncate like FlexColor's, so this stays valid for parity comparisons.
 pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) -> Result<()> {
-    write_plain_with(
-        path,
-        img,
-        gray,
-        bits,
+    let plain = PlainTiff {
         dpi,
-        flexcolor16,
-        None,
-        &ExportOptions::flexcolor(),
-    )
+        enc16: flexcolor16,
+        description: None,
+        opts: ExportOptions::flexcolor(),
+    };
+    write_plain_with(path, img, gray, bits, &plain)
 }
 
-/// `write_plain` with a chosen 14-bit to 16-bit mapping.
+/// How a plain TIFF is written, beyond its pixels.
+struct PlainTiff<'a> {
+    dpi: f64,
+    /// 14-bit to 16-bit mapping.
+    enc16: fn(u16) -> u16,
+    description: Option<&'a str>,
+    opts: ExportOptions,
+}
+
 fn write_plain_with(
     path: &Path,
     img: &Image,
     gray: bool,
     bits: u16,
-    dpi: f64,
-    enc16: fn(u16) -> u16,
-    description: Option<&str>,
-    opts: &ExportOptions,
+    plain: &PlainTiff<'_>,
 ) -> Result<()> {
+    let PlainTiff {
+        dpi,
+        enc16,
+        description,
+        opts,
+    } = plain;
+    let (dpi, enc16, description) = (*dpi, *enc16, *description);
     if bits != 8 && bits != 16 {
         return Err(Error::Format("bit depth must be 8 or 16".into()));
     }
@@ -1037,7 +1042,7 @@ mod tests {
     fn eight_bit_ramp_exports_have_no_missing_codes() {
         // A full-range 14-bit ramp, 16384 wide, so every pixel is a distinct input level.
         let mut img = Image::new(16384, 8);
-        for (i, px) in img.data.chunks_exact_mut(3).enumerate() {
+        for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             px.fill((i % 16384) as u16);
         }
         let dir = std::env::temp_dir().join(format!("fc-ramp-{}", std::process::id()));
@@ -1052,7 +1057,13 @@ mod tests {
                 rounding,
                 compress: false,
             };
-            write_plain_with(&p, &img, false, 8, 0.0, flexcolor16, None, &opts).unwrap();
+            let plain = PlainTiff {
+                dpi: 0.0,
+                enc16: flexcolor16,
+                description: None,
+                opts,
+            };
+            write_plain_with(&p, &img, false, 8, &plain).unwrap();
             let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
             let mut seen = [false; 256];
             let mut err = 0.0f64;
@@ -1067,9 +1078,10 @@ mod tests {
             if rounding != Rounding8::Dither {
                 let row = &px.data[..16384 * 3];
                 assert!(
-                    row.chunks_exact(3)
-                        .zip(row.chunks_exact(3).skip(1))
-                        .all(|(a, b)| a[0] <= b[0])
+                    row.as_chunks::<3>()
+                        .0
+                        .windows(2)
+                        .all(|w| w[0][0] <= w[1][0])
                 );
             }
         }

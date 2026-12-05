@@ -19,7 +19,7 @@ fn temp(name: &str) -> PathBuf {
 fn doc(w: usize, h: usize) -> ScanDocument {
     let mut img = Image::new(w, h);
     let mut seed = 12345u32;
-    for (i, px) in img.data.chunks_exact_mut(3).enumerate() {
+    for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
         let (x, y) = (i % w, i / w);
         for (c, v) in px.iter_mut().enumerate() {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -121,7 +121,9 @@ fn gray_and_eight_bit_deflate_decode() {
         let (_, _, v16, v8) = decode_with_tiff_crate(&p);
         let want: Vec<u16> = img
             .data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|c| {
                 if bits == 8 {
                     ((c[0].min(16383) + 32) >> 6).min(255)
