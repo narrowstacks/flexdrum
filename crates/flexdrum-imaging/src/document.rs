@@ -458,6 +458,9 @@ impl ScanDocument {
         };
         let mut ifd1_entries = preview_res();
         ifd1_entries.push(Entry::longs(o, tag::NEW_SUBFILE_TYPE, &[1]));
+        // FlexColor writes NewSubfileType 0 explicitly on the uncorrected preview too (§5.3, §14).
+        let mut ifd2_entries = preview_res();
+        ifd2_entries.push(Entry::longs(o, tag::NEW_SUBFILE_TYPE, &[0]));
 
         tiff::write(
             path,
@@ -472,6 +475,7 @@ impl ScanDocument {
                     entries: ifd0,
                     pixels: ifd0_pixels,
                     rows_per_strip: None,
+                    planar_config: !classic,
                 },
                 IfdSpec {
                     width: pw,
@@ -482,6 +486,7 @@ impl ScanDocument {
                     entries: ifd1_entries,
                     pixels: Box::new(move |wr: &mut dyn Write| wr.write_all(&preview8)),
                     rows_per_strip: None,
+                    planar_config: !classic,
                 },
                 IfdSpec {
                     width: pw,
@@ -489,9 +494,10 @@ impl ScanDocument {
                     bits: 16,
                     samples: 3,
                     photometric: 2,
-                    entries: preview_res(),
+                    entries: ifd2_entries,
                     pixels: Box::new(move |wr: &mut dyn Write| wr.write_all(&preview16)),
                     rows_per_strip: None,
+                    planar_config: !classic,
                 },
             ],
         )
@@ -528,10 +534,16 @@ impl ScanDocument {
                     .ok_or_else(|| Error::Format("settings length past tag".into()))?;
                 SettingsList::from_xml(xml)?
             }
-            _ => {
-                log::warn!("no XML settings (tag 0xC519); binary 0xB4C5 settings are not read yet");
-                SettingsList::default()
-            }
+            _ => match ifd0.get(tag::SETTINGS_BINARY) {
+                Some(e) => SettingsList::from_binary(o, &e.bytes).unwrap_or_else(|err| {
+                    log::warn!("binary settings (tag 0xB4C5) not usable: {err}");
+                    SettingsList::default()
+                }),
+                None => {
+                    log::warn!("no settings tag (0xC519 or 0xB4C5)");
+                    SettingsList::default()
+                }
+            },
         };
         if settings.settings.is_empty() {
             settings
@@ -664,7 +676,7 @@ impl ScanDocument {
     /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented.
     pub fn export_linear_tiff(&self, path: &Path) -> Result<()> {
         let img = develop::orient_image((*self.image).clone(), &self.current());
-        write_plain(path, &img, false, 16, self.dpi)
+        write_plain_with(path, &img, false, 16, self.dpi, to16)
     }
 
     /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel).
@@ -683,8 +695,27 @@ fn resolution(o: ByteOrder, dpi: f64) -> Vec<Entry> {
     ]
 }
 
-/// Plain little-endian TIFF from a 14-bit image.
+/// FlexColor's 16-bit output samples: 14-bit `v << 2` for both RGB 16 and Gray 16
+/// (`CRGB16LineHandler`, `CGray16LineHandler`, docs/re/image-pipeline.md §I.6). The top code is
+/// 65532, not 65535.
+pub fn flexcolor16(v: u16) -> u16 {
+    v.min(16383) << 2
+}
+
+/// Plain little-endian TIFF from a 14-bit image, 16-bit samples encoded like FlexColor's output.
 pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) -> Result<()> {
+    write_plain_with(path, img, gray, bits, dpi, flexcolor16)
+}
+
+/// `write_plain` with a chosen 14-bit to 16-bit mapping.
+fn write_plain_with(
+    path: &Path,
+    img: &Image,
+    gray: bool,
+    bits: u16,
+    dpi: f64,
+    enc16: fn(u16) -> u16,
+) -> Result<()> {
     if bits != 8 && bits != 16 {
         return Err(Error::Format("bit depth must be 8 or 16".into()));
     }
@@ -703,7 +734,7 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
             buf.clear();
             for v in chunk.iter().step_by(step) {
                 if bits == 16 {
-                    buf.extend(o.u16(to16(*v)));
+                    buf.extend(o.u16(enc16(*v)));
                 } else {
                     buf.push((v.min(&16383) >> 6) as u8);
                 }
@@ -727,6 +758,7 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
                 (1 << 20)
                     / (img.width as u32 * if gray { 1 } else { 3 } * u32::from(bits / 8)).max(1),
             ),
+            planar_config: true,
         }],
     )
 }
@@ -826,13 +858,19 @@ mod tests {
             let px = t.read_pixels(0).unwrap();
             assert_eq!((px.samples, px.bits), (1, bits));
             assert_eq!((px.width, px.height), (img.width, img.height));
-            // Gray 8 truncates like FlexColor's CGrayLineHandler; 16-bit widens like RGB 16.
+            // Gray 8 truncates like FlexColor's CGrayLineHandler; Gray 16 is `v << 2` like RGB 16.
             let want: Vec<u16> = img
                 .data
                 .as_chunks::<3>()
                 .0
                 .iter()
-                .map(|c| if bits == 8 { c[0] >> 6 } else { to16(c[0]) })
+                .map(|c| {
+                    if bits == 8 {
+                        c[0] >> 6
+                    } else {
+                        flexcolor16(c[0])
+                    }
+                })
                 .collect();
             assert_eq!(px.data, want);
         }
@@ -904,6 +942,130 @@ mod tests {
             let tol = (f64::from(*b).sqrt() * 0.03).max(1.5) as i32 + 2;
             assert!((*a as i32 - *b as i32).abs() <= tol, "{a} vs {b}");
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn rgb16_exports_match_flexcolor_and_linear_keeps_full_range() {
+        let dir = std::env::temp_dir().join(format!("fc-rgb16-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = doc();
+        let (img, gray) = d.render();
+        assert!(!gray);
+        let p = dir.join("c.tif");
+        d.export_tiff(&p, 16).unwrap();
+        let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
+        let want: Vec<u16> = img.data.iter().map(|&v| flexcolor16(v)).collect();
+        assert_eq!(px.data, want);
+        assert!(px.data.iter().all(|v| v & 3 == 0));
+        assert!(
+            img.data.iter().any(|v| *v >= 4096),
+            "fixture must reach the top bits"
+        );
+
+        // Linear scanner data is not FlexColor output and keeps the full 16-bit range.
+        let q = dir.join("l.tif");
+        d.export_linear_tiff(&q).unwrap();
+        let lin = tiff::TiffFile::open(&q).unwrap().read_pixels(0).unwrap();
+        assert!(lin.data.iter().any(|v| v & 3 != 0));
+        assert_eq!(flexcolor16(16383), 65532);
+        assert_eq!(flexcolor16(u16::MAX), 65532);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn strict_tag_sets_follow_flexcolor() {
+        let dir = std::env::temp_dir().join(format!("fc-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = doc();
+        for (flavor, name, planar) in [
+            (Flavor::FlexColor, "s.fff", false),
+            (Flavor::Flexdrum, "f.fff", true),
+        ] {
+            let p = dir.join(name);
+            d.save(&p, flavor).unwrap();
+            let t = tiff::TiffFile::open(&p).unwrap();
+            assert_eq!(t.ifds.len(), 3);
+            for (i, ifd) in t.ifds.iter().enumerate() {
+                assert_eq!(
+                    ifd.get(tag::PLANAR_CONFIG).is_some(),
+                    planar,
+                    "{name} IFD{i}"
+                );
+                let want = u32::from(i == 1);
+                assert_eq!(
+                    ifd.uint(t.order, tag::NEW_SUBFILE_TYPE),
+                    Some(want),
+                    "{name} IFD{i}"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn opens_files_with_only_binary_settings() {
+        let dir = std::env::temp_dir().join(format!("fc-binset-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("old.fff");
+        let o = ByteOrder::Big;
+        let data: Vec<u8> = (0..4 * 3 * 3u16).flat_map(|v| o.u16(v << 2)).collect();
+        let entries = vec![
+            Entry::bytes(tag::THUMBNAIL, ty::BYTE, vec![0, 3, 0, 0, 0, 0]),
+            Entry::bytes(
+                tag::SETTINGS_BINARY,
+                ty::BYTE,
+                crate::settings::tests::binary_fixture(),
+            ),
+        ];
+        tiff::write(
+            &p,
+            o,
+            vec![IfdSpec {
+                width: 4,
+                height: 3,
+                bits: 16,
+                samples: 3,
+                photometric: 2,
+                entries,
+                pixels: Box::new(move |w| w.write_all(&data)),
+                rows_per_strip: None,
+                planar_config: false,
+            }],
+        )
+        .unwrap();
+        let doc = ScanDocument::open(&p).unwrap();
+        assert_eq!(doc.settings.settings.len(), 2);
+        let cur = doc.current();
+        assert_eq!(cur.name.as_deref(), Some("Second"));
+        assert_eq!(cur.correction.film_type, Some(1));
+        assert_eq!(doc.dpi, 3200.0);
+
+        // A damaged binary block falls back to a default setting instead of failing the open.
+        let q = dir.join("bad.fff");
+        let mut bad = crate::settings::tests::binary_fixture();
+        bad.truncate(30);
+        let data: Vec<u8> = (0..4 * 3 * 3u16).flat_map(|v| o.u16(v << 2)).collect();
+        tiff::write(
+            &q,
+            o,
+            vec![IfdSpec {
+                width: 4,
+                height: 3,
+                bits: 16,
+                samples: 3,
+                photometric: 2,
+                entries: vec![
+                    Entry::bytes(tag::THUMBNAIL, ty::BYTE, vec![0, 3, 0, 0, 0, 0]),
+                    Entry::bytes(tag::SETTINGS_BINARY, ty::BYTE, bad),
+                ],
+                pixels: Box::new(move |w| w.write_all(&data)),
+                rows_per_strip: None,
+                planar_config: false,
+            }],
+        )
+        .unwrap();
+        assert_eq!(ScanDocument::open(&q).unwrap().settings.settings.len(), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

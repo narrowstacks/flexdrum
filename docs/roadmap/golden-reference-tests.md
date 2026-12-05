@@ -48,8 +48,8 @@ preview): mean 0.87/0.87/0.85, p99 9, max 40.
 Follow-ups:
 
 - Diff heatmap PNG for the worst files.
-- Strict re-save still loses 0xB4C5 and IFD2's NewSubfileType and adds PlanarConfiguration (0x011c);
-  these are listed in `KNOWN_GAPS` in the test and should be fixed under flexcolor-3f-compatibility.
+- Strict re-save still loses 0xB4C5 (the only entry left in `KNOWN_GAPS`; see
+  flexcolor-3f-compatibility). NewSubfileType and PlanarConfiguration now match FlexColor.
 - Move the comparison stats into a library module so `flexctl inspect --compare` shares them.
 - Tighten to mean < 0.5, p99 < 3 after unsharp-mask and icc-color-management.
 - Photoshop-resaved 3F files have no preview IFDs and are skipped; they need a structure-only check.
