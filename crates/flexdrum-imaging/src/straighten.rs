@@ -1,0 +1,177 @@
+//! Fine rotation (deskew): turning a scan by a small angle and cutting the upright picture out.
+//!
+//! A skewed picture is scanned through its axis-aligned bounding box, so the raw scan stays
+//! untouched (FlexColor's 3F keys have quarter turns only, `docs/re/3f-format.md` §7.2). The skew
+//! is Flexdrum state; development turns the box back by it and keeps the largest upright
+//! rectangle the box holds at that angle, which is the picture (plus any kept film base).
+//!
+//! Angles are degrees, positive when the picture is turned clockwise as shown (y down).
+
+use crate::image::Image;
+
+/// Below this the skew is not worth a resample.
+pub const MIN_SKEW_DEG: f32 = 0.05;
+/// Larger skews are refused: past 45 degrees the box no longer pins the picture down.
+pub const MAX_SKEW_DEG: f32 = 20.0;
+
+/// Size of the upright picture that, turned by `deg`, has a bounding box `w` x `h`. At least 1 on
+/// each side (a box too thin for the angle gives a sliver).
+pub fn inner_size(w: f32, h: f32, deg: f32) -> (f32, f32) {
+    let t = deg.abs().min(MAX_SKEW_DEG).to_radians();
+    let (s, c) = t.sin_cos();
+    let det = c * c - s * s;
+    (
+        ((w * c - h * s) / det).max(1.0),
+        ((h * c - w * s) / det).max(1.0),
+    )
+}
+
+/// Size of the bounding box of a `w` x `h` picture turned by `deg`.
+pub fn outer_size(w: f32, h: f32, deg: f32) -> (f32, f32) {
+    let (s, c) = deg.abs().to_radians().sin_cos();
+    (w * c + h * s, w * s + h * c)
+}
+
+/// Whether a skew is large enough to resample for.
+pub fn is_skewed(deg: f32) -> bool {
+    deg.is_finite() && deg.abs() >= MIN_SKEW_DEG
+}
+
+/// Pixel size of [`straighten`]'s output for a `width` x `height` image.
+pub fn straightened_size(width: usize, height: usize, deg: f32) -> (usize, usize) {
+    if !is_skewed(deg) {
+        return (width, height);
+    }
+    let (w, h) = inner_size(width as f32, height as f32, deg);
+    (
+        (w.round() as usize).clamp(1, width),
+        (h.round() as usize).clamp(1, height),
+    )
+}
+
+/// Turns `img` back by `deg` about its center and cuts out the upright picture (Catmull-Rom
+/// bicubic). An unskewed image comes back as is.
+pub fn straighten(img: &Image, deg: f32) -> Image {
+    if !is_skewed(deg) || img.width < 2 || img.height < 2 {
+        return img.clone();
+    }
+    let deg = deg.clamp(-MAX_SKEW_DEG, MAX_SKEW_DEG);
+    let (ow, oh) = straightened_size(img.width, img.height, deg);
+    let (s, c) = deg.to_radians().sin_cos();
+    let (cx, cy) = (img.width as f32 / 2.0, img.height as f32 / 2.0);
+    let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
+    let mut out = Image::new(ow, oh);
+    let line = ow * 3;
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(16);
+    let rows_per = oh.div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        for (n, chunk) in out.data.chunks_mut(rows_per * line).enumerate() {
+            scope.spawn(move || {
+                for (r, row) in chunk.chunks_mut(line).enumerate() {
+                    let v = (n * rows_per + r) as f32 + 0.5 - ocy;
+                    for (x, px) in row.chunks_mut(3).enumerate() {
+                        let u = x as f32 + 0.5 - ocx;
+                        // The upright point (u, v) sits turned by deg in the source.
+                        let sx = cx + u * c - v * s - 0.5;
+                        let sy = cy + u * s + v * c - 0.5;
+                        let v3 = bicubic(img, sx, sy);
+                        px.copy_from_slice(&v3);
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
+/// Catmull-Rom weights for the four taps around a fractional position `t` (0..1).
+fn weights(t: f32) -> [f32; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [
+        0.5 * (-t3 + 2.0 * t2 - t),
+        0.5 * (3.0 * t3 - 5.0 * t2 + 2.0),
+        0.5 * (-3.0 * t3 + 4.0 * t2 + t),
+        0.5 * (t3 - t2),
+    ]
+}
+
+/// The image at a fractional pixel position (pixel centers at integers), edges repeated.
+fn bicubic(img: &Image, x: f32, y: f32) -> [u16; 3] {
+    let (xf, yf) = (x.floor(), y.floor());
+    let (wx, wy) = (weights(x - xf), weights(y - yf));
+    let (x0, y0) = (xf as i64 - 1, yf as i64 - 1);
+    let (w, h) = (img.width as i64, img.height as i64);
+    let mut acc = [0f32; 3];
+    for (j, wyj) in wy.iter().enumerate() {
+        let yy = (y0 + j as i64).clamp(0, h - 1) as usize;
+        let row = img.row(yy);
+        for (i, wxi) in wx.iter().enumerate() {
+            let xx = (x0 + i as i64).clamp(0, w - 1) as usize;
+            let k = wyj * wxi;
+            for c in 0..3 {
+                acc[c] += k * f32::from(row[xx * 3 + c]);
+            }
+        }
+    }
+    acc.map(|v| v.round().clamp(0.0, 16383.0) as u16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inner_and_outer_sizes_invert() {
+        for deg in [-7.0f32, -1.3, 0.0, 0.4, 3.0, 12.0] {
+            let (w, h) = (360.0, 240.0);
+            let (bw, bh) = outer_size(w, h, deg);
+            let (iw, ih) = inner_size(bw, bh, deg);
+            assert!(
+                (iw - w).abs() < 1e-2 && (ih - h).abs() < 1e-2,
+                "{deg}: {iw} {ih}"
+            );
+        }
+        assert_eq!(straightened_size(100, 50, 0.01), (100, 50));
+    }
+
+    /// A bright upright rectangle turned by a known angle comes back upright and filling the
+    /// output, with dark corners gone.
+    #[test]
+    fn straightens_a_turned_rectangle() {
+        let deg = 4.0f32;
+        let (pw, ph) = (300.0f32, 200.0f32);
+        let (bw, bh) = outer_size(pw, ph, deg);
+        let (w, h) = (bw.ceil() as usize, bh.ceil() as usize);
+        let mut img = Image::new(w, h);
+        let (s, c) = deg.to_radians().sin_cos();
+        let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+                // Back to the picture's own axes.
+                let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
+                if u.abs() < pw / 2.0 && v.abs() < ph / 2.0 {
+                    let i = (y * w + x) * 3;
+                    // Left half brighter than the right, to check the direction.
+                    let val = if u < 0.0 { 12000 } else { 8000 };
+                    img.data[i..i + 3].fill(val);
+                }
+            }
+        }
+        let out = straighten(&img, deg);
+        assert!((out.width as f32 - pw).abs() <= 2.0, "{}", out.width);
+        assert!((out.height as f32 - ph).abs() <= 2.0, "{}", out.height);
+        // Inside a 2-pixel border every pixel is picture; the halves are where they belong.
+        for y in 2..out.height - 2 {
+            for x in 2..out.width - 2 {
+                let v = out.pixel(x, y)[0];
+                assert!(v > 7000, "({x},{y}) = {v}");
+            }
+        }
+        assert!(out.pixel(10, out.height / 2)[0] > 11000);
+        assert!(out.pixel(out.width - 10, out.height / 2)[0] < 9000);
+    }
+}

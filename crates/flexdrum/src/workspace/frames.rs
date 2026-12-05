@@ -1,0 +1,298 @@
+//! Frame detection in the window: Detect Frames finds the pictures on the selected preview and
+//! puts a crop on each (one undo step), keeping the film base margin from Settings and
+//! straightening skewed pictures (`flexdrum_imaging::detect`).
+
+use flexdrum_imaging::detect::{self, DetectOptions, FoundFrame};
+use flexdrum_imaging::develop;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::*;
+
+use super::Workspace;
+use super::testid::tid;
+use crate::batch::{Crop, Orient};
+use crate::doc::Kind;
+use crate::icons::IconName;
+use crate::theme::{icon, palette, tool_button};
+
+/// Range of the film base margin, mm (negative trims into the picture), and its step.
+pub(super) const MARGIN_MM: (f32, f32) = (-2.0, 5.0);
+const MARGIN_STEP: f32 = 0.5;
+/// Skews smaller than this are left alone, degrees: not worth resampling the scan for.
+pub(super) const MIN_SKEW_DEG: f32 = 0.1;
+/// Frames found with less confidence than this are named in the status line.
+const LOW_CONFIDENCE: f32 = 0.5;
+
+/// Crops (film coordinates, 0..1 of a preview `size_cm` across) for the exposed `frames`: each
+/// picture grown by `margin_mm` of film base, carrying its skew when `straighten` (and the skew
+/// is worth it), turned for output as `orient`. Parts outside the preview are cut off.
+pub(crate) fn crops_for(
+    frames: &[FoundFrame],
+    size_cm: (f32, f32),
+    margin_mm: f32,
+    straighten: bool,
+    orient: Orient,
+) -> Vec<Crop> {
+    frames
+        .iter()
+        .filter(|f| !f.blank)
+        .filter_map(|f| {
+            let skew = if straighten && f.skew_deg.abs() >= MIN_SKEW_DEG {
+                f.skew_deg
+            } else {
+                0.0
+            };
+            // The box holds the turned picture either way.
+            let [l, t, w, h] = f.bounds(margin_mm / 10.0);
+            let (x0, y0) = ((l / size_cm.0).max(0.0), (t / size_cm.1).max(0.0));
+            let (x1, y1) = (
+                ((l + w) / size_cm.0).min(1.0),
+                ((t + h) / size_cm.1).min(1.0),
+            );
+            let min = crate::doc::min_crop(size_cm);
+            (x1 - x0 >= min.0 && y1 - y0 >= min.1).then_some(Crop {
+                x: x0,
+                y: y0,
+                w: x1 - x0,
+                h: y1 - y0,
+                orient,
+                skew,
+            })
+        })
+        .collect()
+}
+
+/// Share of the smaller of two crops that they have in common.
+fn overlap(a: &Crop, b: &Crop) -> f32 {
+    let w = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x);
+    let h = (a.y + a.h).min(b.y + b.h) - a.y.max(b.y);
+    if w <= 0.0 || h <= 0.0 {
+        return 0.0;
+    }
+    w * h / (a.w * a.h).min(b.w * b.h).max(1e-9)
+}
+
+/// `found` added to `existing`, leaving out any that mostly cover a crop already there.
+pub(crate) fn add_new(existing: &[Crop], found: Vec<Crop>) -> Vec<Crop> {
+    let mut out = existing.to_vec();
+    for c in found {
+        if out.iter().all(|e| overlap(e, &c) < 0.5) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+impl Workspace {
+    /// Finds the frames on the selected preview and puts crops on them: in place of its crops,
+    /// or with `add` next to those already there. One undo step.
+    pub(super) fn detect_frames(&mut self, add: bool, cx: &mut Context<Self>) {
+        let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) else {
+            return;
+        };
+        let d = &self.docs[i];
+        let Kind::Preview { frame, .. } = d.kind() else {
+            return;
+        };
+        let size_cm = d.size_cm();
+        let opts = DetectOptions {
+            size_cm,
+            positive: Some(develop::film(&d.setting()).is_positive()),
+            nominal_cm: detect::nominal_from_name(frame.name),
+        };
+        let found = detect::detect(&d.doc().image, &opts);
+        let crops = crops_for(
+            &found.frames,
+            size_cm,
+            self.settings.frame_margin_mm,
+            self.settings.straighten_frames,
+            d.orientation(),
+        );
+        let blank = found.frames.iter().filter(|f| f.blank).count();
+        let unsure: Vec<String> = found
+            .pictures()
+            .enumerate()
+            .filter(|(_, f)| f.confidence < LOW_CONFIDENCE)
+            .map(|(n, _)| (n + 1).to_string())
+            .collect();
+        let skewed: Vec<f32> = crops.iter().map(|c| c.skew).filter(|s| *s != 0.0).collect();
+        let all = if add {
+            add_new(self.docs[i].crops(), crops.clone())
+        } else {
+            crops.clone()
+        };
+        let added = all.len() - if add { self.docs[i].crops().len() } else { 0 };
+        let changed = self.docs[i].replace_crops(all);
+        self.crop_sel = None;
+        let mut msg = match (crops.len(), changed) {
+            (0, _) => "No frames found on the preview".to_string(),
+            (n, false) => format!("Found {n} frame{}, crops unchanged", plural(n)),
+            (n, true) if add => format!("Found {n} frame{}, added {added}", plural(n)),
+            (n, true) => format!("Found {n} frame{}", plural(n)),
+        };
+        if let Some(s) = skewed.first() {
+            msg += &format!(", straightened {s:+.2}°");
+        }
+        if blank > 0 {
+            msg += &format!(
+                ", {blank} blank frame{} left out",
+                if blank == 1 { "" } else { "s" }
+            );
+        }
+        if !unsure.is_empty() {
+            msg += &format!("; check frame {} (unsure)", unsure.join(", "));
+        }
+        self.status = msg;
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    /// The Crops section's Detect Frames row: replace the crops with detected frames, or add
+    /// the ones not cropped yet; shows the film base kept.
+    pub(super) fn detect_row(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let mm = self.settings.frame_margin_mm;
+        div()
+            .h_flex()
+            .gap_1()
+            .pt_1()
+            .child(tid(
+                "detect-frames",
+                Button::new("detect-frames")
+                    .xsmall()
+                    .icon(icon(IconName::ScanSearch))
+                    .label("Detect frames")
+                    .tooltip("Find the frames on the preview and crop each (Shift Cmd/Ctrl D)")
+                    .on_click(cx.listener(|this, _, _, cx| this.detect_frames(false, cx))),
+            ))
+            .child(tid(
+                "detect-frames-add",
+                Button::new("detect-frames-add")
+                    .xsmall()
+                    .ghost()
+                    .icon(icon(IconName::Plus))
+                    .tooltip("Add crops for detected frames that have none yet")
+                    .on_click(cx.listener(|this, _, _, cx| this.detect_frames(true, cx))),
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(format!("film base {mm:+.1} mm")),
+            )
+    }
+
+    /// Minus and plus around the film base margin in mm.
+    pub(super) fn margin_stepper(&self, cx: &mut Context<Self>) -> Div {
+        let mm = self.settings.frame_margin_mm;
+        div()
+            .h_flex()
+            .gap_2()
+            .child(tid(
+                "pref-margin-less",
+                tool_button("pref-margin-less", IconName::Minus, "Less film base")
+                    .disabled(mm <= MARGIN_MM.0)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_margin(-MARGIN_STEP, cx))),
+            ))
+            .child(
+                div()
+                    .w(px(64.))
+                    .text_sm()
+                    .text_center()
+                    .child(format!("{mm:+.1} mm")),
+            )
+            .child(tid(
+                "pref-margin-more",
+                tool_button("pref-margin-more", IconName::Plus, "More film base")
+                    .disabled(mm >= MARGIN_MM.1)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_margin(MARGIN_STEP, cx))),
+            ))
+    }
+
+    fn step_margin(&mut self, by: f32, cx: &mut Context<Self>) {
+        let m = ((self.settings.frame_margin_mm + by) * 2.0).round() / 2.0;
+        self.settings.frame_margin_mm = m.clamp(MARGIN_MM.0, MARGIN_MM.1);
+        self.save_settings(cx);
+    }
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Crop, FoundFrame, Orient, add_new, crops_for};
+
+    fn frame(cx: f32, cy: f32, skew: f32) -> FoundFrame {
+        FoundFrame {
+            center: (cx, cy),
+            size: (2.4, 3.6),
+            skew_deg: skew,
+            confidence: 1.0,
+            blank: false,
+        }
+    }
+
+    #[test]
+    fn crops_keep_the_margin_and_skew() {
+        let size = (3.2, 23.2);
+        let c = crops_for(&[frame(1.6, 2.0, 0.0)], size, 1.0, true, Orient::IDENTITY);
+        assert_eq!(c.len(), 1);
+        // 2.4 cm wide plus 1 mm on each side.
+        assert!((c[0].w * size.0 - 2.6).abs() < 1e-4, "{:?}", c[0]);
+        assert!((c[0].h * size.1 - 3.8).abs() < 1e-4);
+        assert_eq!(c[0].skew, 0.0);
+        // Negative margins trim; skews below the threshold are dropped, others kept.
+        let c = crops_for(
+            &[frame(1.6, 2.0, 0.05), frame(1.6, 6.0, 1.5)],
+            size,
+            -1.0,
+            true,
+            Orient::IDENTITY,
+        );
+        // (The box of a 0.05 degree tilt is a hair wider than the picture.)
+        assert!((c[0].w * size.0 - 2.2).abs() < 0.01);
+        assert_eq!((c[0].skew, c[1].skew), (0.0, 1.5));
+        // The box holds the turned picture.
+        assert!(c[1].w * size.0 > 2.2 && c[1].h * size.1 > 3.4);
+        // Without straightening the skew is not kept, but the box still holds the picture.
+        let c = crops_for(&[frame(1.6, 6.0, 1.5)], size, 0.0, false, Orient::IDENTITY);
+        assert_eq!(c[0].skew, 0.0);
+        assert!(c[0].w * size.0 > 2.4);
+    }
+
+    #[test]
+    fn crops_are_cut_to_the_preview_and_blank_frames_left_out() {
+        let size = (3.2, 23.2);
+        let blank = FoundFrame {
+            blank: true,
+            ..frame(1.6, 10.0, 0.0)
+        };
+        let c = crops_for(
+            &[frame(1.0, 1.0, 0.0), blank],
+            size,
+            0.0,
+            true,
+            Orient::IDENTITY.rotated(1),
+        );
+        assert_eq!(c.len(), 1);
+        assert_eq!((c[0].x, c[0].y), (0.0, 0.0));
+        assert_eq!(c[0].orient, Orient::IDENTITY.rotated(1));
+    }
+
+    #[test]
+    fn adding_skips_frames_that_already_have_a_crop() {
+        let a = Crop {
+            x: 0.1,
+            y: 0.1,
+            w: 0.3,
+            h: 0.2,
+            orient: Orient::IDENTITY,
+            skew: 0.0,
+        };
+        let near = Crop { x: 0.12, ..a };
+        let far = Crop { y: 0.6, ..a };
+        assert_eq!(add_new(&[a], vec![near, far]), vec![a, far]);
+    }
+}

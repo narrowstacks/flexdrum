@@ -1,8 +1,86 @@
 # Automatic frame detection, cropping and deskew
 
-Status: planned | Size: L | Group: Holders and frames
+Status: done-partly (follow-ups listed) | Size: L | Group: Holders and frames
 Depends on: crop-editing (to show and adjust results), preview-cache; rotate-and-mirror for the
 quarter-turn part
+
+Implemented (2026-12-05):
+
+- Detection (`crates/flexdrum-imaging/src/detect.rs`, pure, on the linear preview shrunk to about
+  1400 px on the long side with exact area averaging). A picture score per pixel: slides by mean
+  density below the rebate's 97th percentile, negatives by the largest channel distance from the
+  film base; open light (no film) scores zero. A 3x3 opening removes specks. The column profile
+  gives the film's span across, the row profile the runs of picture along the strip; runs are
+  merged and split with the holder's nominal picture size as a prior (cut at the emptiest row,
+  or at the expected position when frames touch). Each frame's four edges are located to a
+  fraction of a pixel (transmittance centroid across the step) and fitted with a robust line
+  (iterative least squares with MAD rejection). Skew is the confidence-weighted consensus of the
+  edge angles that agree within 0.35 degrees, shared across a strip. Frames cut short by a dark
+  band at an edge are grown to the nominal (or, with three or more frames, the median) length on
+  the side with room. Gaps the pitch predicts but that hold nothing become frames flagged
+  `blank`. Each frame has a confidence (gap clarity, edge support, size against the prior).
+  About 50 to 150 ms per preview.
+- Holder prior: `detect::nominal_from_name` maps frame names to real picture sizes (24x36, 60x60
+  is 56 x 56 mm, 60x45 is 56 x 41.5 mm, inch sheets less a margin). Mixed holders ("60x60 /
+  60x45") get no prior.
+- Deskew (`crates/flexdrum-imaging/src/straighten.rs`): Catmull-Rom resampling, multithreaded,
+  keeps the largest upright rectangle of the box at that angle. A skewed crop scans its
+  axis-aligned bounding box (so the scan request and the raw data are unchanged); development
+  (`develop::orient_image`, `orient_bands`, so the viewer, TIFF, JPEG/PNG/WebP/AVIF and DNG
+  exports) straightens before the quarter turns. Skews under 0.1 degree are ignored, over 20
+  refused.
+- Storage: the fine angle is Flexdrum state in the setting key `FlexdrumSkew` (next to
+  `FlexdrumEngine` and `FlexdrumGrayMix`), not the planned `Flexdrum.Geometry`. FlexColor's
+  ImageDescription has no angle (verified in `re/decomp/CImageDescription.c`: `EncodeTo` writes
+  Frame, Mirror, Resolution, Descreen, AdaptiveLight, Zoom, CropLeft/Top/Right/Bottom, Rotation
+  (a short, quarter turns), CaptureType, Exposure, Aperture, ResizeLevel, ISO, AutoFocus,
+  FeederPosition; the binary description v11 in `settings.rs` has no angle either).
+  `develop::flexcolor_setting` drops the key, so the FlexColor flavor keeps the raw scan of the
+  bounding box with the quarter turns only.
+- App: Edit > Detect Frames (Shift Cmd/Ctrl D) and Add Detected Frames, and a "Detect frames" row
+  in the Crops section. Detect replaces the preview's crops, Add keeps them and adds frames that
+  have no crop; either is one undo step. Blank frames are left out and named in the status line,
+  low-confidence ones too. `Crop` carries `skew`; the viewer draws the turned picture inside a
+  skewed crop's box, crop rows show the angle, and output sizes, estimates and crop thumbnails
+  are of the straightened picture.
+- Settings > Scanning > Frame detection: "Keep film base" (-2 to +5 mm in 0.5 mm steps, default
+  0; below zero trims into the picture) and "Straighten skewed frames" (on by default; off, the
+  crop is the box holding the turned picture, unstraightened).
+- `flexctl detect FILE` (3F or TIFF) or `flexctl detect --sim-strip 35mm,skew=1.5`: prints each
+  crop in cm, picture size, skew and confidence; `--margin`, `--nominal WxH`, `--no-nominal`,
+  `--positive`, `--dpi`, and `--overlay out.tif` to draw the result.
+- Simulator: `SimStrip` (`crates/flextight/src/sim.rs`) renders 35 mm x6, 120 x3 or single
+  frames, negative or slide, color or B&W, with skew, blank frames and pitch; the app picks it up
+  from `FLEXDRUM_SIM_STRIP`.
+- Tests: synthetic strips with soft edges and noise (six 35 mm, three 120, single frame, skewed
+  slides and negatives, B&W, dark picture edges, tight and uneven spacing, blank frame, no film),
+  within 0.1 mm and 0.005 degree on the synthetic set; straighten round trip; skew kept by the
+  Flexdrum flavor and dropped by the FlexColor flavor; one-step undo; crop margin and clipping;
+  `tests/ui/detect-frames.txt` (detect, undo, add, margin, straighten off, scan a skewed crop).
+  `crates/flexdrum-imaging/tests/detect_real.rs` runs on a real scan named by `FLEXDRUM_REAL_3F`.
+- Real scan check (one color negative, 5.7 x 7.0 cm at 3200 dpi, single frame with thin rebate):
+  one frame, skew -0.59 degree, confidence 0.78; the right and bottom edges sit on the
+  picture/base boundary, the left and top run off the scan (the crop is clipped to the scan).
+  One file is not a quality measure; the 90 % acceptance target is unmeasured.
+
+## Follow-ups
+
+- Tune and measure on the owner's real 3F set (strips, slides, B&W); the acceptance target is
+  still open.
+- A dark band at the same edge of every frame (night sky on a negative, deep shadow on a slide)
+  truncates frames when the holder gives no size (test `dark_picture_edges_without_a_size...`
+  documents it). With a holder prior they are grown back.
+- Mixed holders, half frames and panoramics on a mismatched prior may be merged or grown; an
+  aspect-free pass (gaps only) or per-frame size votes would help.
+- A frame truncated across the strip (not along it) is not completed.
+- Aspect presets apply to a skewed crop's box, not its picture; dragging a skewed crop keeps the
+  angle with no handle to change it. A rotate handle and manual angle belong in crop-editing.
+- The densitometer and the live scan backdrop ignore skew.
+- The auto-detect preference (off / suggest / apply after every preview) and per-frame confidence
+  drawn in the viewer are not done.
+- Document `CFilmDetector`/`AutoCrop` in docs/re and compare with FlexColor's results;
+  `3fBleed` could seed the film base margin.
+- Check a FlexColor-flavor 3F of a skewed crop in FlexColor 4.8 (expected: the unturned box).
 
 ## Goal
 
@@ -87,7 +165,7 @@ confidence, rotate handle shows the measured angle, one click to accept all.
   outside the repo; a `flexctl detect FILE` command prints the crops for manual review.
 - Simulator: add a film function with multiple frames, gaps and a configurable skew to `sim.rs`;
   preview, detect, scan the crops.
-- Offscreen UI: script `tests/ui/auto-crop.txt` previews the simulated strip and `expect`s the
+- Offscreen UI: script `tests/ui/detect-frames.txt` (was planned as `auto-crop.txt`) previews the simulated strip and `expect`s the
   crop count and angle in `state`.
 
 ## Acceptance criteria

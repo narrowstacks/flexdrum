@@ -3,6 +3,8 @@
 //! Every hardware command accepts `--sim` to run against the built-in simulated 848, which scans
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
+mod detect;
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -238,6 +240,8 @@ enum Cmd {
         #[arg(long)]
         compare: Option<PathBuf>,
     },
+    /// Find the frames on a preview or scan and print their crops (and skew).
+    Detect(detect::DetectArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -619,6 +623,7 @@ fn run(cli: Cli) -> Result<()> {
             );
             write_outputs(&doc, &out, Some(&output))?;
         }
+        Cmd::Detect(args) => detect::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {

@@ -14,11 +14,16 @@ use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams};
 use crate::pipeline::{self, EngineChoice};
 use crate::settings::{FilmType, ImageSetting};
+use crate::straighten;
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
 pub(crate) const ENGINE_KEY: &str = "FlexdrumEngine";
 /// Settings key holding the gray mix of the modern engines. Dropped like `ENGINE_KEY`.
 pub(crate) const GRAY_MIX_KEY: &str = "FlexdrumGrayMix";
+/// Settings key holding the scan's fine rotation (deskew), degrees, clockwise as the stored
+/// pixels show the picture (`straighten.rs`). FlexColor's keys have quarter turns only, so the
+/// FlexColor save flavor drops it and keeps the unturned bounding box.
+pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -251,12 +256,15 @@ pub fn neutral_balance(s: &ImageSetting, patch: [f32; 3]) -> Option<[f32; 3]> {
     }
 }
 
-/// `onto` with the orientation (the image description) of `from`, when `from` has one.
+/// `onto` with the orientation (the image description and the skew) of `from`, when `from` has
+/// one.
 pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting {
-    ImageSetting {
+    let mut s = ImageSetting {
         description: from.description.clone().or(onto.description),
         ..onto
-    }
+    };
+    set_skew(&mut s, skew(from));
+    s
 }
 
 /// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
@@ -264,7 +272,27 @@ pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
     let mut s = s.clone();
     s.extra.remove(ENGINE_KEY);
     s.extra.remove(GRAY_MIX_KEY);
+    s.extra.remove(SKEW_KEY);
     s
+}
+
+/// The scan's fine rotation in degrees (0 when none), see `SKEW_KEY`.
+pub fn skew(s: &ImageSetting) -> f32 {
+    s.extra
+        .get(SKEW_KEY)
+        .and_then(|v| v.as_real())
+        .map_or(0.0, |v| v as f32)
+}
+
+/// Sets the scan's fine rotation; one too small to resample for is removed.
+pub fn set_skew(s: &mut ImageSetting, deg: f32) {
+    if straighten::is_skewed(deg) {
+        let deg = deg.clamp(-straighten::MAX_SKEW_DEG, straighten::MAX_SKEW_DEG);
+        s.extra
+            .insert(SKEW_KEY.into(), plist::Value::Real(f64::from(deg)));
+    } else {
+        s.extra.remove(SKEW_KEY);
+    }
 }
 
 /// Whether a setting develops to gray (its Mode is a gray one).
@@ -324,15 +352,22 @@ pub fn develop_scaled(
     }
 }
 
-/// Mirror then rotate as the setting's ImageDescription asks.
+/// Straighten by the skew (when there is one), then mirror and rotate as the setting's
+/// ImageDescription asks.
 pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
     let (mirror, quarter) = orientation(s);
+    let img = match skew(s) {
+        d if straighten::is_skewed(d) => straighten::straighten(&img, d),
+        _ => img,
+    };
     let img = if mirror { img.mirror() } else { img };
     img.rotate(quarter)
 }
 
-/// Size in pixels of a `width` x `height` scan once the setting's orientation is applied.
+/// Size in pixels of a `width` x `height` scan once the setting's orientation (skew included)
+/// is applied.
 pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
+    let (width, height) = straighten::straightened_size(width, height, skew(s));
     let (_, quarter) = orientation(s);
     if quarter % 2 == 1 {
         (height, width)
@@ -398,6 +433,20 @@ fn bands(
     render: &dyn Fn(&Image) -> Image,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    if straighten::is_skewed(skew(s)) {
+        // Turning by a fine angle needs the whole render: build it, then hand it out in bands.
+        let out = orient_image(render(linear), s);
+        let line = out.width * 3;
+        for y0 in (0..out.height).step_by(rows.max(1)) {
+            let y1 = (y0 + rows.max(1)).min(out.height);
+            sink(&Image {
+                width: out.width,
+                height: y1 - y0,
+                data: out.data[y0 * line..y1 * line].to_vec(),
+            })?;
+        }
+        return Ok(());
+    }
     let (mirror, quarter) = orientation(s);
     let (w, h) = (linear.width, linear.height);
     let rows = rows.max(1);
@@ -907,5 +956,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A skew straightens every oriented output (whole, banded, size), is Flexdrum's own key,
+    /// and stays with the document when adjustments are pasted onto it.
+    #[test]
+    fn skew_straightens_and_stays_flexdrum_state() {
+        let scan = grainy();
+        let mut s = default_setting(Film::Positive);
+        s.description = Some(ImageDescription {
+            rotation: Some(1),
+            ..Default::default()
+        });
+        set_skew(&mut s, 1.5);
+        assert_eq!(skew(&s), 1.5);
+        let whole = develop(&scan, &s, 2.0, true).image;
+        assert_eq!(
+            (whole.width, whole.height),
+            oriented_size(scan.width, scan.height, &s)
+        );
+        assert!(whole.width < scan.height && whole.height < scan.width);
+        assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, k)), whole);
+        assert_eq!(
+            collect(|k| orient_bands(&scan, &s, k)),
+            orient_image(scan.clone(), &s)
+        );
+        assert_eq!(skew(&flexcolor_setting(&s)), 0.0);
+        let pasted = keep_orientation(&s, default_setting(Film::Positive));
+        assert_eq!(skew(&pasted), 1.5);
+        let mut other = default_setting(Film::Positive);
+        set_skew(&mut other, -0.3);
+        assert_eq!(skew(&keep_orientation(&other, s.clone())), -0.3);
+        set_skew(&mut s, 0.01);
+        assert!(!s.extra.contains_key(SKEW_KEY));
     }
 }

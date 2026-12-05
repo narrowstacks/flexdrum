@@ -843,7 +843,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
                         ));
                 }
-                panel = panel.child(aspects);
+                panel = panel.child(aspects).child(self.detect_row(cx));
                 if crops.is_empty() {
                     panel = panel.child(div().text_xs().text_color(p.muted).pt_1p5().child("Drag on the preview to add crops. Without crops the whole frame is scanned."));
                 } else {
@@ -867,10 +867,10 @@ impl Workspace {
                                     .hover(|d| d.bg(p.hover))
                                     .child({
                                         // Size as the scan comes out, place on the film.
-                                        let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
+                                        let (ow, oh) = c.output_cm((wcm, hcm));
                                         let turn = c.orient.label();
                                         format!(
-                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}",
+                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}{}",
                                             n + 1,
                                             c.x * wcm,
                                             c.y * hcm,
@@ -878,6 +878,11 @@ impl Workspace {
                                                 String::new()
                                             } else {
                                                 format!("   {turn}")
+                                            },
+                                            if c.skew == 0.0 {
+                                                String::new()
+                                            } else {
+                                                format!("   {:+.1}°", c.skew)
                                             }
                                         )
                                     })
@@ -1406,7 +1411,7 @@ impl Workspace {
             .and_then(|l| l.on_preview)
             .is_some_and(|(doc, lc)| doc == d.id && lc == c);
         let (wcm, hcm) = d.size_cm();
-        let (ow, oh) = c.orient.size((c.w * wcm, c.h * hcm));
+        let (ow, oh) = c.output_cm((wcm, hcm));
         let turn = c.relative_to(d.orientation()).label();
         let thumb = match d.crop_thumb(n, 220) {
             Some(r) => div()

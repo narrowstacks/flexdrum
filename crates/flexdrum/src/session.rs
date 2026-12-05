@@ -279,6 +279,14 @@ fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
             if let Some(image) = sim_image() {
                 sim = sim.with_image(image);
             }
+            // FLEXDRUM_SIM_STRIP=35mm,skew=1.5 scans a synthetic strip in its own holder.
+            if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
+                .ok()
+                .and_then(|v| flextight::sim::SimStrip::parse(&v))
+            {
+                sim = sim.with_strip(strip);
+                sim.holder = Some(holder);
+            }
             sim.speed = speed.clone();
             // FLEXDRUM_SIM_HOLDER=7707 (hex code) or "none" picks the simulated holder.
             if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {

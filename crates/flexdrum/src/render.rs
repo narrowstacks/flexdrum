@@ -131,6 +131,7 @@ pub fn render_view(
 pub fn crop_thumbnail(
     src: &RenderImage,
     rect: (f32, f32, f32, f32),
+    skew: f32,
     o: crate::batch::Orient,
     max_side: u32,
 ) -> Option<Arc<RenderImage>> {
@@ -141,8 +142,16 @@ pub fn crop_thumbnail(
     if sw < 1.0 || sh < 1.0 || w <= 0.0 || h <= 0.0 {
         return None;
     }
-    // Output size: the crop's pixel size, turned, scaled to fit.
-    let (cw, ch) = o.size((w * sw, h * sh));
+    // The picture: the whole box, or the straightened picture inside a skewed one.
+    let (iw, ih) = if skew == 0.0 {
+        (w * sw, h * sh)
+    } else {
+        flexdrum_imaging::straighten::inner_size(w * sw, h * sh, skew)
+    };
+    let (s, c) = skew.to_radians().sin_cos();
+    let (cx0, cy0) = ((x + w / 2.0) * sw, (y + h / 2.0) * sh);
+    // Output size: the picture's pixel size, turned, scaled to fit.
+    let (cw, ch) = o.size((iw, ih));
     let k = (max_side as f32 / cw.max(ch)).min(1.0);
     let (ow, oh) = (
         ((cw * k).round() as u32).max(1),
@@ -153,8 +162,9 @@ pub fn crop_thumbnail(
     let mut buf = image::RgbaImage::new(ow, oh);
     for (ox, oy, px) in buf.enumerate_pixels_mut() {
         let (u, v) = back.point(((ox as f32 + 0.5) / ow as f32, (oy as f32 + 0.5) / oh as f32));
-        let sx = ((x + u * w) * sw).clamp(0.0, sw - 1.0) as usize;
-        let sy = ((y + v * h) * sh).clamp(0.0, sh - 1.0) as usize;
+        let (du, dv) = ((u - 0.5) * iw, (v - 0.5) * ih);
+        let sx = (cx0 + du * c - dv * s).clamp(0.0, sw - 1.0) as usize;
+        let sy = (cy0 + du * s + dv * c).clamp(0.0, sh - 1.0) as usize;
         let at = sy * stride + sx * 4;
         px.0.copy_from_slice(&bytes[at..at + 4]);
     }
@@ -201,7 +211,7 @@ mod tests {
             px.0 = [if x < 2 { 10 } else { 200 }; 4];
         }
         let src = RenderImage::new(vec![image::Frame::new(buf)]);
-        let right = crop_thumbnail(&src, (0.5, 0.0, 0.5, 1.0), Orient::IDENTITY, 64).unwrap();
+        let right = crop_thumbnail(&src, (0.5, 0.0, 0.5, 1.0), 0.0, Orient::IDENTITY, 64).unwrap();
         assert_eq!(i32::from(right.size(0).width), 2);
         assert!(right.as_bytes(0).unwrap().iter().all(|&b| b == 200));
         // The whole image turned a quarter: 2 wide, 4 tall, the left half now on top.
@@ -209,13 +219,13 @@ mod tests {
             turns: 1,
             mirror: false,
         };
-        let t = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), o, 64).unwrap();
+        let t = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), 0.0, o, 64).unwrap();
         let s = t.size(0);
         assert_eq!((i32::from(s.width), i32::from(s.height)), (2, 4));
         let b = t.as_bytes(0).unwrap();
         assert_eq!((b[0], b[b.len() - 1]), (10, 200));
         // Scaled down to fit.
-        let small = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), Orient::IDENTITY, 2).unwrap();
+        let small = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), 0.0, Orient::IDENTITY, 2).unwrap();
         assert_eq!(i32::from(small.size(0).width), 2);
     }
 

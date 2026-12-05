@@ -34,6 +34,8 @@ actions!(
         SelectAllDocs,
         DeleteCrop,
         ClearCrops,
+        DetectFrames,
+        AddDetectedFrames,
         NudgeLeft,
         NudgeRight,
         NudgeUp,
@@ -188,6 +190,8 @@ impl Workspace {
                 item("Select All Documents", SelectAllDocs).disabled(self.docs.is_empty()),
                 item("Delete Crop", DeleteCrop).disabled(self.crop_sel.is_none()),
                 item("Remove All Crops", ClearCrops).disabled(!preview),
+                item("Detect Frames", DetectFrames).disabled(!preview),
+                item("Add Detected Frames", AddDetectedFrames).disabled(!preview),
             ],
             disabled: false,
         };
@@ -330,6 +334,10 @@ impl Workspace {
             .select_all_docs(cx));
         let d = on!(d, DeleteCrop, |this, window, cx| this.delete_crop(cx));
         let d = on!(d, ClearCrops, |this, window, cx| this.clear_crops(cx));
+        let d = on!(d, DetectFrames, |this, window, cx| this
+            .detect_frames(false, cx));
+        let d = on!(d, AddDetectedFrames, |this, window, cx| this
+            .detect_frames(true, cx));
         let d = on!(d, NudgeLeft, |this, window, cx| this.nudge(-1.0, 0.0, cx));
         let d = on!(d, NudgeRight, |this, window, cx| this.nudge(1.0, 0.0, cx));
         let d = on!(d, NudgeUp, |this, window, cx| this.nudge(0.0, -1.0, cx));

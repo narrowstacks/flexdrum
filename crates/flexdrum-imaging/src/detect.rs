@@ -1,0 +1,1274 @@
+//! Frame detection on a preview: finds the pictures on the film (one on a sheet or a single
+//! frame, several along a strip), measures their skew, and proposes crops.
+//!
+//! Works on the linear preview (`density.rs` scale). Steps:
+//!
+//! 1. A work copy at most [`WORK_SIDE`] pixels long, box filtered with exact pixel coverage, as
+//!    transmittance per channel and density.
+//! 2. Background: open light (no film), the film's rebate (a negative's base, or the dense
+//!    unexposed base of slide film) and the holder mask. Everything else is picture.
+//! 3. The pictures' extent across the film from the column profile of picture pixels, then the
+//!    frames along it from the row profile: gaps are rows of background across the whole
+//!    width. The holder's nominal frame size, when known, splits frames whose gap does not show
+//!    and joins halves of a frame split by a dark band.
+//! 4. Each frame's four edges at sub-pixel precision (the step in transmittance, located by
+//!    its centroid), a robust line through each; skew from the edges' angles. Frames on one strip
+//!    share the strip's skew.
+//!
+//! Film and frames run along the image's y axis, as the scanner reads them (the drum direction).
+//! Skew is degrees, positive when the picture is turned clockwise as shown (y down).
+
+use crate::density::Densitometer;
+use crate::image::Image;
+
+/// Long side of the work copy, pixels.
+pub const WORK_SIDE: usize = 1400;
+
+/// What detection knows besides the pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetectOptions {
+    /// Size of the image on the film, cm (across, along).
+    pub size_cm: (f32, f32),
+    /// Slide film (dense rebate); None decides from the image.
+    pub positive: Option<bool>,
+    /// The holder's nominal picture size (across, along), cm, when known.
+    pub nominal_cm: Option<(f32, f32)>,
+}
+
+/// One picture found on the film.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoundFrame {
+    /// Center, cm from the image's top-left.
+    pub center: (f32, f32),
+    /// Size of the picture itself (across, along), cm, before its skew.
+    pub size: (f32, f32),
+    /// Tilt, degrees, clockwise as shown.
+    pub skew_deg: f32,
+    /// 0..1: how clearly its edges and gaps showed.
+    pub confidence: f32,
+    /// A frame-sized stretch of plain film between pictures (an unexposed frame).
+    pub blank: bool,
+}
+
+impl FoundFrame {
+    /// The axis-aligned box around the picture grown by `margin_cm` on every side (negative
+    /// trims inside the picture), as (left, top, width, height) cm.
+    pub fn bounds(&self, margin_cm: f32) -> [f32; 4] {
+        let (w, h) = (
+            (self.size.0 + 2.0 * margin_cm).max(0.01),
+            (self.size.1 + 2.0 * margin_cm).max(0.01),
+        );
+        let (bw, bh) = crate::straighten::outer_size(w, h, self.skew_deg);
+        [self.center.0 - bw / 2.0, self.center.1 - bh / 2.0, bw, bh]
+    }
+}
+
+/// What detection found.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Detection {
+    /// Pictures top to bottom along the film.
+    pub frames: Vec<FoundFrame>,
+    /// Whether the film was taken for slide film.
+    pub positive: bool,
+}
+
+impl Detection {
+    /// The exposed frames (blank ones left out).
+    pub fn pictures(&self) -> impl Iterator<Item = &FoundFrame> {
+        self.frames.iter().filter(|f| !f.blank)
+    }
+}
+
+/// Edge step thresholds, density units.
+const OPEN_D: f32 = 0.06;
+const BASE_TOL: f32 = 0.10;
+/// Skews of separate edges that agree within this make one measurement, degrees.
+const AGREE_DEG: f32 = 0.35;
+
+/// The work copy and its classification.
+struct Map {
+    w: usize,
+    h: usize,
+    /// cm per work pixel across (x) and along (y).
+    sx: f32,
+    sy: f32,
+    /// Transmittance per channel.
+    t: Vec<[f32; 3]>,
+    /// How far each pixel is from the background, density units (0 for background).
+    e: Vec<f32>,
+    pic: Vec<bool>,
+}
+
+impl Map {
+    fn build(image: &Image, opts: &DetectOptions) -> (Map, bool) {
+        let long = image.width.max(image.height).max(1);
+        let k = (WORK_SIDE as f32 / long as f32).min(1.0);
+        let w = ((image.width as f32 * k).round() as usize).max(1);
+        let h = ((image.height as f32 * k).round() as usize).max(1);
+        let lin = area_resample(image, w, h);
+        let dens = Densitometer::default();
+        let t: Vec<[f32; 3]> = lin
+            .iter()
+            .map(|v| v.map(|x| dens.transmittance(x).min(1.2)))
+            .collect();
+        let d: Vec<[f32; 3]> = t
+            .iter()
+            .map(|v| v.map(|x| (-x.log10()).clamp(0.0, 4.0)))
+            .collect();
+        let mean = |p: &[f32; 3]| (p[0] + p[1] + p[2]) / 3.0;
+        let open = |p: &[f32; 3]| p.iter().all(|&x| x < OPEN_D);
+        let positive = opts.positive.unwrap_or_else(|| {
+            let dense = d.iter().filter(|p| mean(p) > 2.2).count();
+            dense * 6 > d.len()
+        });
+        let e: Vec<f32> = if positive {
+            // Slide rebate and the holder mask are the densest things on the film.
+            let mut m: Vec<f32> = d.iter().filter(|p| !open(p)).map(mean).collect();
+            let rebate = percentile(&mut m, 0.97).unwrap_or(3.0);
+            let floor = (rebate - 0.45).max(1.4);
+            d.iter()
+                .map(|p| {
+                    if open(p) {
+                        0.0
+                    } else {
+                        (floor - mean(p)).max(0.0)
+                    }
+                })
+                .collect()
+        } else {
+            let base = negative_base(&d);
+            d.iter()
+                .map(|p| {
+                    if open(p) || mean(p) > 2.5 {
+                        0.0
+                    } else {
+                        let dist = (0..3).map(|c| (p[c] - base[c]).abs()).fold(0.0, f32::max);
+                        (dist - BASE_TOL).max(0.0)
+                    }
+                })
+                .collect()
+        };
+        // Mixed pixels where dense film meets open light look like picture; an opening (3x3
+        // erosion, then dilation) drops such lines, two pixels thin at most.
+        let pic = open3(&e.iter().map(|&v| v > 0.0).collect::<Vec<_>>(), w, h);
+        (
+            Map {
+                w,
+                h,
+                sx: opts.size_cm.0 / w as f32,
+                sy: opts.size_cm.1 / h as f32,
+                t,
+                e,
+                pic,
+            },
+            positive,
+        )
+    }
+
+    fn pic(&self, x: usize, y: usize) -> bool {
+        self.pic[y * self.w + x]
+    }
+
+    /// Share of picture pixels in each column over rows `y0..y1`.
+    fn col_profile(&self, y0: usize, y1: usize) -> Vec<f32> {
+        let n = (y1 - y0).max(1) as f32;
+        (0..self.w)
+            .map(|x| (y0..y1).filter(|&y| self.pic(x, y)).count() as f32 / n)
+            .collect()
+    }
+
+    /// Share of picture pixels in each row over columns `x0..x1`.
+    fn row_profile(&self, x0: usize, x1: usize) -> Vec<f32> {
+        let n = (x1 - x0).max(1) as f32;
+        (0..self.h)
+            .map(|y| (x0..x1).filter(|&x| self.pic(x, y)).count() as f32 / n)
+            .collect()
+    }
+}
+
+/// Morphological opening of a mask with a 3x3 square.
+fn open3(m: &[bool], w: usize, h: usize) -> Vec<bool> {
+    let pass = |src: &[bool], keep_if_all: bool| -> Vec<bool> {
+        let mut out = vec![false; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let mut all = true;
+                let mut any = false;
+                for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                    for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                        let v = src[yy * w + xx];
+                        all &= v;
+                        any |= v;
+                    }
+                }
+                out[y * w + x] = if keep_if_all { all } else { any };
+            }
+        }
+        out
+    };
+    pass(&pass(m, true), false)
+}
+
+/// The density of a negative's base: the clearest film that is not open light.
+fn negative_base(d: &[[f32; 3]]) -> [f32; 3] {
+    let mut film: Vec<&[f32; 3]> = d
+        .iter()
+        .filter(|p| p.iter().any(|&x| x >= OPEN_D) && p.iter().all(|&x| x < 2.5))
+        .collect();
+    if film.is_empty() {
+        return [0.0; 3];
+    }
+    film.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+    // The clearest few percent, then the median of what lies close to them.
+    let lo = film[(film.len() as f32 * 0.03) as usize];
+    let lo_sum = lo[0] + lo[1] + lo[2];
+    let near: Vec<&[f32; 3]> = film
+        .iter()
+        .take_while(|p| p[0] + p[1] + p[2] < lo_sum + 0.15)
+        .copied()
+        .collect();
+    let mut base = [0.0; 3];
+    for (c, b) in base.iter_mut().enumerate() {
+        let mut v: Vec<f32> = near.iter().map(|p| p[c]).collect();
+        *b = percentile(&mut v, 0.5).unwrap_or(lo[c]);
+    }
+    base
+}
+
+fn percentile(v: &mut [f32], q: f32) -> Option<f32> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f32::total_cmp);
+    Some(v[((v.len() - 1) as f32 * q).round() as usize])
+}
+
+/// Box filter to `w` x `h` with exact fractional pixel coverage, so a sharp edge keeps its
+/// sub-pixel position in the mixed pixel's value.
+fn area_resample(img: &Image, w: usize, h: usize) -> Vec<[f32; 3]> {
+    let taps = |n_in: usize, n_out: usize| -> Vec<Vec<(usize, f32)>> {
+        let k = n_in as f32 / n_out as f32;
+        (0..n_out)
+            .map(|o| {
+                let (a, b) = (o as f32 * k, (o + 1) as f32 * k);
+                let mut t = Vec::new();
+                let mut i = a.floor() as usize;
+                while (i as f32) < b && i < n_in {
+                    let cover = (b.min(i as f32 + 1.0) - a.max(i as f32)).max(0.0);
+                    if cover > 0.0 {
+                        t.push((i, cover / k));
+                    }
+                    i += 1;
+                }
+                t
+            })
+            .collect()
+    };
+    let (tx, ty) = (taps(img.width, w), taps(img.height, h));
+    // Columns first, per input row.
+    let mut rows: Vec<[f32; 3]> = Vec::with_capacity(w * img.height);
+    for y in 0..img.height {
+        let r = img.row(y);
+        for t in &tx {
+            let mut acc = [0f32; 3];
+            for &(i, k) in t {
+                for c in 0..3 {
+                    acc[c] += k * f32::from(r[i * 3 + c]);
+                }
+            }
+            rows.push(acc);
+        }
+    }
+    let mut out = vec![[0f32; 3]; w * h];
+    for (oy, t) in ty.iter().enumerate() {
+        for &(iy, k) in t {
+            for x in 0..w {
+                let s = rows[iy * w + x];
+                let o = &mut out[oy * w + x];
+                for c in 0..3 {
+                    o[c] += k * s[c];
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A run of indices `a..b`.
+type Run = (usize, usize);
+
+/// Runs where `p` stays above `lo`, each holding at least one value above `hi`.
+fn runs(p: &[f32], hi: f32, lo: f32) -> Vec<Run> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < p.len() {
+        if p[i] > lo {
+            let a = i;
+            let mut peak = false;
+            while i < p.len() && p[i] > lo {
+                peak |= p[i] > hi;
+                i += 1;
+            }
+            if peak {
+                out.push((a, i));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// The span of `p` above half its peak, bridging dips shorter than `bridge`: the longest such
+/// span.
+fn main_span(p: &[f32], bridge: usize) -> Option<Run> {
+    let peak = p.iter().copied().fold(0.0, f32::max);
+    if peak <= 0.02 {
+        return None;
+    }
+    let mut r = runs(p, peak * 0.5, peak * 0.5);
+    let mut merged: Vec<Run> = Vec::new();
+    for s in r.drain(..) {
+        match merged.last_mut() {
+            Some(last) if s.0 - last.1 <= bridge => last.1 = s.1,
+            _ => merged.push(s),
+        }
+    }
+    merged.into_iter().max_by_key(|s| s.1 - s.0)
+}
+
+fn smooth(p: &[f32], r: usize) -> Vec<f32> {
+    (0..p.len())
+        .map(|i| {
+            let (a, b) = (i.saturating_sub(r), (i + r + 1).min(p.len()));
+            p[a..b].iter().sum::<f32>() / (b - a) as f32
+        })
+        .collect()
+}
+
+/// Finds the frames on a preview.
+pub fn detect(image: &Image, opts: &DetectOptions) -> Detection {
+    if image.width < 8 || image.height < 8 {
+        return Detection::default();
+    }
+    let (map, positive) = Map::build(image, opts);
+    let nominal = opts
+        .nominal_cm
+        .filter(|n| n.0 > 0.0 && n.1 > 0.0)
+        .map(|(a, b)| (a / map.sx, b / map.sy));
+    // Across: where pictures are, over the whole length.
+    let cols = smooth(&map.col_profile(0, map.h), 1);
+    let bridge_x = (map.w / 30).max(2);
+    let Some((x0, x1)) = main_span(&cols, bridge_x) else {
+        return Detection {
+            frames: Vec::new(),
+            positive,
+        };
+    };
+    // Along: frames between gaps.
+    // Unsmoothed: a gap may be only a few pixels long.
+    let rows = map.row_profile(x0, x1);
+    let mut segs = runs(&rows, 0.35, 0.12);
+    segs = merge_and_split(segs, &rows, nominal.map(|n| n.1), map.sy);
+    let mut frames: Vec<FoundFrame> = Vec::new();
+    let mut edges: Vec<Option<f32>> = Vec::new();
+    let mut support: Vec<[f32; 4]> = Vec::new();
+    for &(y0, y1) in &segs {
+        let Some((fx0, fx1)) = main_span(&smooth(&map.col_profile(y0, y1), 1), bridge_x) else {
+            continue;
+        };
+        let gap_clear = gap_clarity(&rows, y0, y1);
+        let (f, skew, sides) = fit_frame(&map, (fx0, y0, fx1, y1), gap_clear, nominal);
+        frames.push(f);
+        edges.push(skew);
+        support.push(sides);
+    }
+    share_strip_skew(&mut frames, &edges);
+    align_strip_sides(&mut frames);
+    let typical = opts.nominal_cm.map(|n| n.1).or_else(|| {
+        let mut l: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
+        (l.len() >= 3).then(|| percentile(&mut l, 0.5)).flatten()
+    });
+    if let Some(len) = typical {
+        complete_along(&mut frames, &support, len, opts.size_cm.1);
+    }
+    add_blank_frames(&mut frames);
+    Detection { frames, positive }
+}
+
+/// The pictures on one strip share the camera gate's width: with three or more frames, a frame
+/// whose side lies inside the others' (a dark picture edge) gets the strip's.
+fn align_strip_sides(frames: &mut [FoundFrame]) {
+    if frames.len() < 3 {
+        return;
+    }
+    // Side positions across, in each frame's own axes, relative to a common origin.
+    let theta = frames[0].skew_deg;
+    let (s, c) = theta.to_radians().sin_cos();
+    let across = |f: &FoundFrame| f.center.0 * c + f.center.1 * s;
+    let mut lefts: Vec<f32> = frames.iter().map(|f| across(f) - f.size.0 / 2.0).collect();
+    let mut rights: Vec<f32> = frames.iter().map(|f| across(f) + f.size.0 / 2.0).collect();
+    let (Some(l), Some(r)) = (percentile(&mut lefts, 0.5), percentile(&mut rights, 0.5)) else {
+        return;
+    };
+    let tol = (r - l) * 0.03;
+    for f in frames.iter_mut() {
+        if (f.skew_deg - theta).abs() > 1e-4 {
+            continue;
+        }
+        let (mut fl, mut fr) = (across(f) - f.size.0 / 2.0, across(f) + f.size.0 / 2.0);
+        let mut changed = false;
+        if fl > l + tol {
+            fl = l;
+            changed = true;
+        }
+        if fr < r - tol {
+            fr = r;
+            changed = true;
+        }
+        if changed {
+            let shift = (fl + fr) / 2.0 - across(f);
+            f.center = (f.center.0 + shift * c, f.center.1 + shift * s);
+            f.size.0 = fr - fl;
+            f.confidence *= 0.8;
+        }
+    }
+}
+
+/// A frame shorter along the film than the strip's usual picture lost an edge to a dark part of
+/// the picture (night sky on a negative, shadow on a slide): it grows to the usual length on
+/// the side with room for it before the next picture, or, with room on both sides, on its
+/// weaker edge.
+fn complete_along(frames: &mut [FoundFrame], support: &[[f32; 4]], len: f32, image_len: f32) {
+    let n = frames.len();
+    const MIN_GAP: f32 = 0.05;
+    for i in 0..n {
+        let f = frames[i];
+        let short = len - f.size.1;
+        if short < len * 0.06 || short > len * 0.4 {
+            continue;
+        }
+        let (top, bottom) = (f.center.1 - f.size.1 / 2.0, f.center.1 + f.size.1 / 2.0);
+        let above = match i {
+            0 => top,
+            _ => top - (frames[i - 1].center.1 + frames[i - 1].size.1 / 2.0),
+        };
+        let below = match frames.get(i + 1) {
+            Some(next) => (next.center.1 - next.size.1 / 2.0) - bottom,
+            None => image_len - bottom,
+        };
+        let (up, down) = (above - MIN_GAP >= short, below - MIN_GAP >= short);
+        let grow_up = match (up, down) {
+            (true, true) => support[i][0] <= support[i][1],
+            (true, false) => true,
+            (false, true) => false,
+            (false, false) => continue,
+        };
+        let (s, c) = f.skew_deg.to_radians().sin_cos();
+        let shift = if grow_up { -short / 2.0 } else { short / 2.0 };
+        let g = &mut frames[i];
+        g.center = (g.center.0 - shift * s, g.center.1 + shift * c);
+        g.size.1 = len;
+        g.confidence *= 0.7;
+    }
+}
+
+/// Joins pieces of one picture split by a band of base-like rows and splits runs holding several
+/// pictures whose gaps do not show, using the nominal length along (work pixels) when known.
+fn merge_and_split(segs: Vec<Run>, rows: &[f32], nominal: Option<f32>, sy: f32) -> Vec<Run> {
+    // Edge print or specks: much shorter than any picture.
+    let min_len = nominal.map_or(0.25 / sy, |n| n * 0.25).max(3.0);
+    let typical = nominal.unwrap_or_else(|| {
+        let mut l: Vec<f32> = segs.iter().map(|s| (s.1 - s.0) as f32).collect();
+        percentile(&mut l, 0.75).unwrap_or(0.0)
+    });
+    let mut merged: Vec<Run> = Vec::new();
+    for s in segs.into_iter().filter(|s| (s.1 - s.0) as f32 >= min_len) {
+        if let Some(last) = merged.last_mut() {
+            let (la, lb) = ((last.1 - last.0) as f32, (s.1 - s.0) as f32);
+            let joined = (s.1 - last.0) as f32;
+            let gap = (s.0 - last.1) as f32;
+            // Two short pieces that together make about one picture, close together.
+            let fits = joined <= typical * 1.15 && la < typical * 0.8 && lb < typical * 0.8;
+            if typical > 0.0 && fits && gap < typical * 0.25 {
+                last.1 = s.1;
+                continue;
+            }
+        }
+        merged.push(s);
+    }
+    let Some(n) = nominal else {
+        return merged;
+    };
+    let mut out = Vec::new();
+    for s in merged {
+        let len = (s.1 - s.0) as f32;
+        // How many pictures (with small gaps) fit the run.
+        let k = ((len + n * 0.04) / (n * 1.04)).round().max(1.0) as usize;
+        if k < 2 || len < n * 1.6 {
+            out.push(s);
+            continue;
+        }
+        let step = len / k as f32;
+        let mut a = s.0;
+        for i in 1..k {
+            // Cut at the emptiest row near the expected boundary.
+            let want = s.0 as f32 + step * i as f32;
+            let r = (step * 0.2).max(2.0);
+            let lo = ((want - r).max(a as f32 + 1.0)) as usize;
+            let hi = ((want + r) as usize).min(s.1 - 1);
+            // Cut at the emptiest row near the expected boundary, or right at it when the
+            // pictures touch.
+            let cut = (lo..=hi.max(lo))
+                .min_by(|&p, &q| rows[p].total_cmp(&rows[q]))
+                .filter(|&p| rows[p] < 0.12)
+                .unwrap_or(want.round() as usize);
+            out.push((a, cut));
+            a = cut + 1;
+        }
+        out.push((a, s.1));
+    }
+    out
+}
+
+/// 0..1: how empty the rows just outside a run are (1 for a clean gap or the image end).
+fn gap_clarity(rows: &[f32], y0: usize, y1: usize) -> f32 {
+    let side = |r: std::ops::Range<usize>| -> f32 {
+        if r.is_empty() {
+            return 1.0;
+        }
+        let m = r.map(|i| rows[i]).fold(1.0, f32::min);
+        (1.0 - m * 4.0).clamp(0.0, 1.0)
+    };
+    let above = side(y0.saturating_sub(4)..y0);
+    let below = side(y1..(y1 + 4).min(rows.len()));
+    above.min(below)
+}
+
+/// A line fitted to edge points: `b = a0 + slope * a` along the edge.
+#[derive(Clone, Copy, Debug)]
+struct Line {
+    a0: f32,
+    slope: f32,
+    /// Points that fit, and the share of sampled positions they are.
+    inliers: usize,
+    ratio: f32,
+}
+
+/// Least squares through `pts` (a, b), refitted without outliers.
+fn robust_line(pts: &[(f32, f32)], samples: usize) -> Option<Line> {
+    let mut use_: Vec<(f32, f32)> = pts.to_vec();
+    let mut line = None;
+    for _ in 0..4 {
+        if use_.len() < 6 {
+            return None;
+        }
+        let n = use_.len() as f32;
+        let (ma, mb) = (
+            use_.iter().map(|p| p.0).sum::<f32>() / n,
+            use_.iter().map(|p| p.1).sum::<f32>() / n,
+        );
+        let sab: f32 = use_.iter().map(|p| (p.0 - ma) * (p.1 - mb)).sum();
+        let saa: f32 = use_.iter().map(|p| (p.0 - ma).powi(2)).sum();
+        if saa <= 0.0 {
+            return None;
+        }
+        let slope = sab / saa;
+        let a0 = mb - slope * ma;
+        let mut res: Vec<f32> = pts.iter().map(|p| (p.1 - a0 - slope * p.0).abs()).collect();
+        let mad = percentile(&mut res.clone(), 0.5).unwrap_or(0.0);
+        let tol = (mad * 3.0).clamp(0.35, 1.5);
+        res.clear();
+        use_ = pts
+            .iter()
+            .copied()
+            .filter(|p| (p.1 - a0 - slope * p.0).abs() <= tol)
+            .collect();
+        line = Some(Line {
+            a0,
+            slope,
+            inliers: use_.len(),
+            ratio: use_.len() as f32 / samples.max(1) as f32,
+        });
+    }
+    line.filter(|l| l.inliers >= 6 && l.ratio >= 0.3)
+}
+
+/// Which side of a frame an edge is.
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// Edge points along one side of the coarse box: per column (top, bottom) or row (left,
+/// right), the sub-pixel position of the step from background into picture near the box edge.
+fn edge_points(
+    map: &Map,
+    bx: (usize, usize, usize, usize),
+    side: Side,
+) -> (Vec<(f32, f32)>, usize) {
+    let (x0, y0, x1, y1) = bx;
+    let horizontal = matches!(side, Side::Top | Side::Bottom);
+    // Positions along the edge (skip the corners) and the search window across it.
+    let (along0, along1) = if horizontal { (x0, x1) } else { (y0, y1) };
+    let len = along1.saturating_sub(along0);
+    let inset = len / 8;
+    let (a0, a1) = (along0 + inset, along1.saturating_sub(inset));
+    let edge = match side {
+        Side::Top => y0,
+        Side::Bottom => y1,
+        Side::Left => x0,
+        Side::Right => x1,
+    };
+    let size = if horizontal { y1 - y0 } else { x1 - x0 };
+    let r = ((size as f32 * 0.06) as usize).max(4);
+    let limit = if horizontal { map.h } else { map.w };
+    let (c0, c1) = (edge.saturating_sub(r), (edge + r).min(limit - 1));
+    if c1 <= c0 + 3 || a1 <= a0 {
+        return (Vec::new(), 0);
+    }
+    // Into the picture is +1 for top/left, -1 for bottom/right.
+    let inward = matches!(side, Side::Top | Side::Left);
+    let at = |a: usize, c: usize| -> usize {
+        if horizontal {
+            c * map.w + a
+        } else {
+            a * map.w + c
+        }
+    };
+    let step = ((a1 - a0) / 160).max(1);
+    let mut pts = Vec::new();
+    let mut samples = 0;
+    for a in (a0..a1).step_by(step) {
+        samples += 1;
+        // Distance from background, averaged over three positions along the edge.
+        let e = |c: usize| -> f32 {
+            let lo = a.saturating_sub(1).max(along0);
+            let hi = (a + 1).min(along1.saturating_sub(1));
+            (lo..=hi).map(|k| map.e[at(k, c)]).sum::<f32>() / (hi - lo + 1) as f32
+        };
+        // Strongest rise into the picture: boundary k lies between cells k - 1 and k.
+        let mut best = (0.0f32, 0usize);
+        for k in c0 + 1..=c1 {
+            let g = if inward {
+                e(k) - e(k - 1)
+            } else {
+                e(k - 1) - e(k)
+            };
+            if g > best.0 {
+                best = (g, k);
+            }
+        }
+        if best.0 < 0.05 {
+            continue;
+        }
+        // The picture side must stay picture for a while.
+        let k = best.1;
+        let deep = if inward {
+            (k..(k + 3).min(c1 + 1)).all(|c| e(c) > 0.0)
+        } else {
+            (k.saturating_sub(3)..k).all(|c| e(c) > 0.0)
+        };
+        if !deep {
+            continue;
+        }
+        // Sub-pixel: centroid of the transmittance steps around it (linear, so a mixed pixel
+        // splits the step in proportion to its coverage).
+        let tsum = |c: usize| -> f32 { map.t[at(a, c)].iter().sum() };
+        let (lo, hi) = (k.saturating_sub(2).max(c0 + 1), (k + 2).min(c1));
+        let (mut wsum, mut psum) = (0.0f32, 0.0f32);
+        for b in lo..=hi {
+            let g = (tsum(b) - tsum(b - 1)).abs();
+            wsum += g;
+            psum += g * b as f32;
+        }
+        if wsum <= 0.0 {
+            continue;
+        }
+        pts.push((a as f32 + 0.5, psum / wsum));
+    }
+    (pts, samples)
+}
+
+/// A side of a frame, the edge points found on it and the line fitted through them.
+type SideFit = (Side, Vec<(f32, f32)>, Line);
+
+/// Fits one frame inside the coarse box: its edges, size, center and skew. Returns the frame
+/// and its own skew when its edges agreed on one.
+fn fit_frame(
+    map: &Map,
+    bx: (usize, usize, usize, usize),
+    gap_clear: f32,
+    nominal: Option<(f32, f32)>,
+) -> (FoundFrame, Option<f32>, [f32; 4]) {
+    let (x0, y0, x1, y1) = bx;
+    let sides = [Side::Top, Side::Bottom, Side::Left, Side::Right];
+    let mut fits: Vec<SideFit> = Vec::new();
+    for side in sides {
+        let (pts, n) = edge_points(map, bx, side);
+        if let Some(l) = robust_line(&pts, n) {
+            fits.push((side, pts, l));
+        }
+    }
+    // Each edge's angle (clockwise), weighted by its support. Physical units: work pixels may
+    // not be square.
+    let angle = |side: Side, l: &Line| -> f32 {
+        match side {
+            Side::Top | Side::Bottom => (l.slope * map.sy / map.sx).atan().to_degrees(),
+            Side::Left | Side::Right => -(l.slope * map.sx / map.sy).atan().to_degrees(),
+        }
+    };
+    let mut angles: Vec<(f32, f32)> = fits
+        .iter()
+        .map(|(s, _, l)| (angle(*s, l), l.inliers as f32 * l.ratio))
+        .collect();
+    angles.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let skew = weighted_consensus(&angles);
+    let theta = skew.unwrap_or(0.0);
+    // Edge positions in the frame's own axes: turn the points back by the skew about the box
+    // center (in cm), then take each side's median.
+    let (ccx, ccy) = (
+        (x0 + x1) as f32 / 2.0 * map.sx,
+        (y0 + y1) as f32 / 2.0 * map.sy,
+    );
+    let (s, c) = theta.to_radians().sin_cos();
+    let unturn = |x: f32, y: f32| -> (f32, f32) {
+        let (dx, dy) = (x - ccx, y - ccy);
+        (dx * c + dy * s, -dx * s + dy * c)
+    };
+    let coarse = [
+        (y0 as f32) * map.sy - ccy,
+        (y1 as f32) * map.sy - ccy,
+        (x0 as f32) * map.sx - ccx,
+        (x1 as f32) * map.sx - ccx,
+    ];
+    let mut pos = coarse;
+    let mut found = [false; 4];
+    let mut sup = [0.0f32; 4];
+    for (side, pts, l) in &fits {
+        let i = sides.iter().position(|s| s == side).unwrap_or(0);
+        sup[i] = l.ratio.min(1.0);
+        let mut v: Vec<f32> = pts
+            .iter()
+            .filter(|p| (p.1 - l.a0 - l.slope * p.0).abs() <= 1.5)
+            .map(|&(a, b)| {
+                let (x, y) = match side {
+                    Side::Top | Side::Bottom => (a * map.sx, b * map.sy),
+                    Side::Left | Side::Right => (b * map.sx, a * map.sy),
+                };
+                let (u, w) = unturn(x, y);
+                if matches!(side, Side::Top | Side::Bottom) {
+                    w
+                } else {
+                    u
+                }
+            })
+            .collect();
+        if let Some(m) = percentile(&mut v, 0.5) {
+            pos[i] = m;
+            found[i] = true;
+        }
+    }
+    let (top, bottom, left, right) = (pos[0], pos[1], pos[2], pos[3]);
+    let (uc, vc) = ((left + right) / 2.0, (top + bottom) / 2.0);
+    // Back to image axes.
+    let center = (ccx + uc * c - vc * s, ccy + uc * s + vc * c);
+    let size = ((right - left).max(0.0), (bottom - top).max(0.0));
+    let edges_found = found.iter().filter(|f| **f).count() as f32 / 4.0;
+    let support = fits.iter().map(|f| f.2.ratio.min(1.0)).sum::<f32>() / 4.0;
+    let size_fit = nominal.map_or(1.0, |(nw, nh)| {
+        let along = size.1 / (nh * map.sy);
+        let across = size.0 / (nw * map.sx);
+        let off = (along - 1.0).abs().max((across - 1.0).abs() * 0.5);
+        (1.0 - off * 2.0).clamp(0.2, 1.0)
+    });
+    let confidence = (0.35 * edges_found + 0.35 * support + 0.3 * gap_clear) * size_fit;
+    (
+        FoundFrame {
+            center,
+            size,
+            skew_deg: theta,
+            confidence: confidence.clamp(0.0, 1.0),
+            blank: false,
+        },
+        skew,
+        sup,
+    )
+}
+
+/// The weighted consensus of sorted (angle, weight) measurements: the weighted median, then the
+/// weighted mean of those within [`AGREE_DEG`] of it. None without any.
+fn weighted_consensus(sorted: &[(f32, f32)]) -> Option<f32> {
+    let total: f32 = sorted.iter().map(|a| a.1).sum();
+    if sorted.is_empty() || total <= 0.0 {
+        return None;
+    }
+    let mut acc = 0.0;
+    let median = sorted
+        .iter()
+        .find(|a| {
+            acc += a.1;
+            acc >= total / 2.0
+        })
+        .map_or(sorted[0].0, |a| a.0);
+    let near: Vec<&(f32, f32)> = sorted
+        .iter()
+        .filter(|a| (a.0 - median).abs() <= AGREE_DEG)
+        .collect();
+    let w: f32 = near.iter().map(|a| a.1).sum();
+    Some(near.iter().map(|a| a.0 * a.1).sum::<f32>() / w)
+}
+
+/// Frames on one strip turn together: when several frames measured a skew and most agree, every
+/// frame gets their consensus. The picture boxes are refitted around their centers.
+fn share_strip_skew(frames: &mut [FoundFrame], own: &[Option<f32>]) {
+    if frames.len() < 2 {
+        return;
+    }
+    let mut m: Vec<(f32, f32)> = frames
+        .iter()
+        .zip(own)
+        .filter_map(|(f, s)| s.map(|s| (s, f.confidence.max(0.05))))
+        .collect();
+    if m.len() < 2 {
+        return;
+    }
+    m.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let Some(shared) = weighted_consensus(&m) else {
+        return;
+    };
+    let agreeing = m
+        .iter()
+        .filter(|a| (a.0 - shared).abs() <= AGREE_DEG)
+        .count();
+    if agreeing * 2 < m.len() + 1 {
+        return;
+    }
+    for f in frames.iter_mut() {
+        f.skew_deg = shared;
+    }
+}
+
+/// Adds unexposed frames where the gap between two pictures holds one or more frames of the
+/// strip's usual size and spacing.
+fn add_blank_frames(frames: &mut Vec<FoundFrame>) {
+    if frames.len() < 2 {
+        return;
+    }
+    let mut lens: Vec<f32> = frames.iter().map(|f| f.size.1).collect();
+    let len = percentile(&mut lens, 0.5).unwrap_or(0.0);
+    let mut gaps: Vec<f32> = frames
+        .windows(2)
+        .map(|w| (w[1].center.1 - w[1].size.1 / 2.0) - (w[0].center.1 + w[0].size.1 / 2.0))
+        .filter(|g| *g < len * 0.5)
+        .collect();
+    let Some(gap) = percentile(&mut gaps, 0.5) else {
+        return;
+    };
+    let gap = gap.max(0.0);
+    let mut out = Vec::new();
+    for (i, f) in frames.iter().enumerate() {
+        out.push(*f);
+        let Some(next) = frames.get(i + 1) else {
+            continue;
+        };
+        let space = (next.center.1 - next.size.1 / 2.0) - (f.center.1 + f.size.1 / 2.0);
+        let n = ((space - gap) / (len + gap) + 0.15).floor();
+        if n < 1.0 {
+            continue;
+        }
+        let n = n as usize;
+        let pitch = (next.center.1 - f.center.1) / (n + 1) as f32;
+        for k in 1..=n {
+            let t = k as f32 / (n + 1) as f32;
+            out.push(FoundFrame {
+                center: (
+                    f.center.0 + (next.center.0 - f.center.0) * t,
+                    f.center.1 + pitch * k as f32,
+                ),
+                size: (f.size.0.max(next.size.0), len),
+                skew_deg: f.skew_deg,
+                confidence: 0.3,
+                blank: true,
+            });
+        }
+    }
+    *frames = out;
+}
+
+/// The picture size (across, along) in cm a frame or holder name such as "24x36x6", "60x45" or
+/// "36x24x5" stands for. Format names round up: a 6x6 picture is 56 mm square, a 6x4.5 one 56 x
+/// 41.5 mm, a 4x5" sheet holds about 95 x 120 mm. None for names without a size, and for mixed
+/// holders such as "60x60 / 60x45" (either size may be loaded).
+pub fn nominal_from_name(name: &str) -> Option<(f32, f32)> {
+    if name.contains('/') {
+        return None;
+    }
+    let mut nums = name
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<f32>().ok());
+    let (a, b) = (nums.next()??, nums.next()??);
+    if name.contains('"') {
+        // Sheet film in inches: the picture leaves a few mm of the sheet's edge.
+        return Some((a * 2.54 - 0.6, b * 2.54 - 0.7));
+    }
+    // Medium format names count in cm of the camera's nominal frame.
+    let mm = |n: f32| match n as u32 {
+        45 => 41.5,
+        60 => 56.0,
+        70 => 69.5,
+        80 => 77.0,
+        90 => 84.0,
+        120 => 112.0,
+        170 => 168.0,
+        _ => n,
+    };
+    (a >= 10.0 && b >= 10.0).then_some((mm(a) / 10.0, mm(b) / 10.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::density::{PEDESTAL, WHITE_TARGET};
+
+    /// Renders a synthetic film: `film(x_cm, y_cm, c)` is the transmission.
+    fn render(size_cm: (f32, f32), dpi: f32, film: impl Fn(f32, f32, usize) -> f32) -> Image {
+        let (w, h) = (
+            (size_cm.0 / 2.54 * dpi) as usize,
+            (size_cm.1 / 2.54 * dpi) as usize,
+        );
+        let mut img = Image::new(w, h);
+        // Supersample 3x3 so edges are mixed pixels, as a scanner sees them.
+        for y in 0..h {
+            for x in 0..w {
+                for c in 0..3 {
+                    let mut t = 0.0;
+                    for j in 0..3 {
+                        for i in 0..3 {
+                            let px = (x as f32 + (i as f32 + 0.5) / 3.0) * size_cm.0 / w as f32;
+                            let py = (y as f32 + (j as f32 + 0.5) / 3.0) * size_cm.1 / h as f32;
+                            t += film(px, py, c);
+                        }
+                    }
+                    // About 1 % noise (grain and the CCD).
+                    let n = ((x * 7919 + y * 104_729 + c * 31) % 1000) as f32 / 1000.0 - 0.5;
+                    let v = PEDESTAL + WHITE_TARGET * t / 9.0 * (1.0 + 0.02 * n);
+                    img.data[(y * w + x) * 3 + c] = v.round().clamp(0.0, 16383.0) as u16;
+                }
+            }
+        }
+        img
+    }
+
+    fn strip(spec: &str) -> (flextight_like::Strip, (f32, f32)) {
+        flextight_like::Strip::parse(spec)
+    }
+
+    /// A small copy of the simulator's strip model, so this crate's tests stand alone.
+    mod flextight_like {
+        pub struct Strip {
+            pub frames: Vec<[f32; 4]>,
+            pub film: [f32; 4],
+            pub skew: f32,
+            pub positive: bool,
+            pub gray: bool,
+            pub dark_top: bool,
+            pub blank: Vec<usize>,
+        }
+
+        impl Strip {
+            /// `35mm`, `120` or `single`, options `positive`, `bw`, `skew=D`, `darktop`,
+            /// `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
+            pub fn parse(spec: &str) -> (Strip, (f32, f32)) {
+                let mut p = spec.split(',');
+                let (size, film_w, pic, n, mut pitch) = match p.next().unwrap() {
+                    "35mm" => ((3.222, 23.2), 3.5, (2.4, 3.6), 6, 3.8),
+                    "120" => ((6.344, 18.85), 6.15, (5.6, 5.6), 3, 6.0),
+                    _ => ((6.344, 7.8), 6.15, (5.6, 6.8), 1, 7.0),
+                };
+                let opts: Vec<&str> = p.collect();
+                for o in &opts {
+                    if let Some(v) = o.strip_prefix("pitch=") {
+                        pitch = v.parse().unwrap();
+                    }
+                }
+                let jitter = opts.contains(&"jitter");
+                let run = pitch * (n - 1) as f32 + pic.1;
+                let y0 = (size.1 - run) / 2.0;
+                let mut s = Strip {
+                    frames: (0..n)
+                        .map(|i| {
+                            let j = if jitter {
+                                [0.0, 0.1, -0.02, 0.12, 0.0, 0.05][i]
+                            } else {
+                                0.0
+                            };
+                            [
+                                (size.0 - pic.0) / 2.0,
+                                y0 + pitch * i as f32 + j,
+                                pic.0,
+                                pic.1,
+                            ]
+                        })
+                        .collect(),
+                    film: [(size.0 - film_w) / 2.0, 0.05, film_w, size.1 - 0.1],
+                    skew: 0.0,
+                    positive: false,
+                    gray: false,
+                    dark_top: false,
+                    blank: Vec::new(),
+                };
+                for o in opts {
+                    match o.split_once('=') {
+                        Some(("skew", v)) => s.skew = v.parse().unwrap(),
+                        Some(("blank", v)) => s.blank.push(v.parse().unwrap()),
+                        Some(("pitch", _)) => {}
+                        _ if o == "jitter" => {}
+                        _ if o == "positive" => s.positive = true,
+                        _ if o == "bw" => s.gray = true,
+                        _ if o == "darktop" => s.dark_top = true,
+                        _ => panic!("{o}"),
+                    }
+                }
+                (s, size)
+            }
+
+            /// The picture rectangles turned by the skew: (center, size).
+            pub fn truth(&self) -> Vec<((f32, f32), (f32, f32))> {
+                let (cx, cy) = (
+                    self.film[0] + self.film[2] / 2.0,
+                    self.film[1] + self.film[3] / 2.0,
+                );
+                let (s, c) = self.skew.to_radians().sin_cos();
+                self.frames
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| !self.blank.contains(i))
+                    .map(|(_, f)| {
+                        let (dx, dy) = (f[0] + f[2] / 2.0 - cx, f[1] + f[3] / 2.0 - cy);
+                        ((cx + dx * c - dy * s, cy + dx * s + dy * c), (f[2], f[3]))
+                    })
+                    .collect()
+            }
+
+            pub fn at(&self, x: f32, y: f32, ch: usize) -> f32 {
+                let (cx, cy) = (
+                    self.film[0] + self.film[2] / 2.0,
+                    self.film[1] + self.film[3] / 2.0,
+                );
+                let (s, c) = (-self.skew).to_radians().sin_cos();
+                let (dx, dy) = (x - cx, y - cy);
+                let (u, v) = (cx + dx * c - dy * s, cy + dx * s + dy * c);
+                let inside =
+                    |r: &[f32; 4]| u >= r[0] && u < r[0] + r[2] && v >= r[1] && v < r[1] + r[3];
+                if !inside(&self.film) {
+                    return 1.0;
+                }
+                let ch = if self.gray { 1 } else { ch };
+                let base = match (self.positive, self.gray) {
+                    (true, _) => [0.0016; 3],
+                    (false, true) => [0.72; 3],
+                    _ => [0.70, 0.40, 0.22],
+                };
+                // Pictures fade into the base over about 0.1 mm at their edges, as an exposure
+                // does at the camera's gate.
+                const SOFT: f32 = 0.01;
+                let grown = |r: &[f32; 4]| {
+                    [
+                        r[0] - SOFT,
+                        r[1] - SOFT,
+                        r[2] + 2.0 * SOFT,
+                        r[3] + 2.0 * SOFT,
+                    ]
+                };
+                let Some((i, r)) = self
+                    .frames
+                    .iter()
+                    .enumerate()
+                    .find(|(i, r)| !self.blank.contains(i) && inside(&grown(r)))
+                else {
+                    return base[ch];
+                };
+                let edge = [u - r[0], r[0] + r[2] - u, v - r[1], r[1] + r[3] - v]
+                    .into_iter()
+                    .fold(f32::MAX, f32::min);
+                let fade = ((edge + SOFT) / (2.0 * SOFT)).clamp(0.0, 1.0);
+                let (fu, fv) = (
+                    ((u - r[0]) / r[2]).clamp(0.0, 1.0),
+                    ((v - r[1]) / r[3]).clamp(0.0, 1.0),
+                );
+                let k = i as f32 * 1.7 + 0.3;
+                let b = 0.6 - 0.3 * fv
+                    + 0.15 * (std::f32::consts::TAU * (fu * 1.3 + k)).sin()
+                    + 0.05 * (k + ch as f32).sin();
+                let b = b.clamp(0.0, 1.0);
+                let mut t = if self.positive {
+                    0.015 + 0.9 * b.powf(2.2)
+                } else {
+                    base[ch] * 10f32.powf(-(0.15 + 1.75 * b))
+                };
+                // A dark band along the top of the picture: night sky, close to the base on a
+                // negative and to the rebate on a slide.
+                if self.dark_top && fv < 0.25 {
+                    t = if self.positive {
+                        0.0025
+                    } else {
+                        base[ch] * 0.9
+                    };
+                }
+                t * fade + base[ch] * (1.0 - fade)
+            }
+        }
+    }
+
+    /// Found frames, the true (center, size) of each picture, and the true skew.
+    type Run = (Detection, Vec<((f32, f32), (f32, f32))>, f32);
+
+    fn run(spec: &str, dpi: f32, nominal: bool) -> Run {
+        let (s, size) = strip(spec);
+        let img = render(size, dpi, |x, y, c| s.at(x, y, c));
+        let opts = DetectOptions {
+            size_cm: size,
+            positive: Some(s.positive),
+            nominal_cm: nominal.then(|| (s.frames[0][2], s.frames[0][3])),
+        };
+        (detect(&img, &opts), s.truth(), s.skew)
+    }
+
+    /// Every true picture has a found frame within `tol` (share of its size) and skew within
+    /// `deg`.
+    fn check(spec: &str, dpi: f32, nominal: bool, tol: f32, deg: f32) {
+        let (d, truth, skew) = run(spec, dpi, nominal);
+        let found: Vec<&FoundFrame> = d.pictures().collect();
+        assert_eq!(found.len(), truth.len(), "{spec}: {:#?}", d.frames);
+        for (f, (c, s)) in found.iter().zip(&truth) {
+            let tx = tol * s.0;
+            let ty = tol * s.1;
+            assert!(
+                (f.center.0 - c.0).abs() < tx && (f.center.1 - c.1).abs() < ty,
+                "{spec}: center {:?} want {c:?}",
+                f.center
+            );
+            assert!(
+                (f.size.0 - s.0).abs() < tx * 2.0 && (f.size.1 - s.1).abs() < ty * 2.0,
+                "{spec}: size {:?} want {s:?}",
+                f.size
+            );
+            assert!(
+                (f.skew_deg - skew).abs() < deg,
+                "{spec}: skew {} want {skew}",
+                f.skew_deg
+            );
+        }
+    }
+
+    #[test]
+    fn finds_six_35mm_negatives() {
+        check("35mm", 300.0, true, 0.005, 0.1);
+        check("35mm", 300.0, false, 0.005, 0.1);
+    }
+
+    #[test]
+    fn finds_skewed_35mm_strips_positive_and_negative() {
+        check("35mm,skew=1.2", 300.0, true, 0.005, 0.1);
+        check("35mm,skew=-0.7,positive", 300.0, true, 0.005, 0.1);
+        check("35mm,skew=2,bw", 300.0, false, 0.005, 0.1);
+    }
+
+    #[test]
+    fn finds_three_120_frames() {
+        check("120", 150.0, true, 0.005, 0.1);
+        check("120,skew=-1.5,positive", 150.0, true, 0.005, 0.1);
+    }
+
+    #[test]
+    fn finds_a_single_frame() {
+        check("single", 150.0, false, 0.005, 0.1);
+        check("single,skew=3", 150.0, false, 0.005, 0.1);
+    }
+
+    /// A dark band along each picture's top edge hides that edge; the holder's frame size puts
+    /// it back (at a lower confidence).
+    #[test]
+    fn dark_picture_edges_with_the_holder_size() {
+        check("35mm,darktop", 300.0, true, 0.005, 0.1);
+        check("35mm,darktop,positive,skew=0.8", 300.0, true, 0.005, 0.1);
+        let (d, _, _) = run("35mm,darktop", 300.0, true);
+        assert!(d.frames.iter().all(|f| f.confidence < 0.6));
+    }
+
+    /// Without the holder's size every picture comes out short by the dark band: a known
+    /// limit, kept here so a change in behavior shows.
+    #[test]
+    fn dark_picture_edges_without_a_size_are_cut_short() {
+        let (d, truth, _) = run("35mm,darktop", 300.0, false);
+        let f = d.pictures().next().unwrap();
+        assert!(f.size.1 < truth[0].1.1 * 0.8);
+    }
+
+    /// Uneven spacing and frames almost touching (0.5 mm apart) still split.
+    #[test]
+    fn uneven_and_tight_spacing() {
+        check("35mm,jitter", 300.0, true, 0.005, 0.1);
+        check("35mm,pitch=3.65,skew=0.4", 300.0, true, 0.006, 0.1);
+        check("35mm,pitch=3.65", 300.0, false, 0.006, 0.1);
+    }
+
+    /// An unexposed frame between pictures is reported as blank, not dropped.
+    #[test]
+    fn blank_frame_is_flagged() {
+        let (d, truth, _) = run("35mm,blank=2", 300.0, true);
+        assert_eq!(d.pictures().count(), truth.len());
+        let blank: Vec<&FoundFrame> = d.frames.iter().filter(|f| f.blank).collect();
+        assert_eq!(blank.len(), 1, "{:#?}", d.frames);
+        let (s, _) = strip("35mm");
+        let want = s.truth()[2].0;
+        assert!((blank[0].center.1 - want.1).abs() < 0.05, "{:?}", blank[0]);
+    }
+
+    #[test]
+    fn no_film_finds_nothing() {
+        let img = render((3.0, 3.0), 100.0, |_, _, _| 1.0);
+        let d = detect(
+            &img,
+            &DetectOptions {
+                size_cm: (3.0, 3.0),
+                positive: None,
+                nominal_cm: None,
+            },
+        );
+        assert!(d.frames.is_empty());
+    }
+
+    #[test]
+    fn margin_grows_the_bounds() {
+        let f = FoundFrame {
+            center: (2.0, 3.0),
+            size: (2.4, 3.6),
+            skew_deg: 0.0,
+            confidence: 1.0,
+            blank: false,
+        };
+        let b = f.bounds(0.1);
+        assert!((b[0] - 0.7).abs() < 1e-5 && (b[2] - 2.6).abs() < 1e-5);
+        let t = FoundFrame { skew_deg: 2.0, ..f };
+        assert!(t.bounds(0.0)[2] > 2.4 && t.bounds(0.0)[3] > 3.6);
+    }
+
+    #[test]
+    fn nominal_sizes_from_names() {
+        assert_eq!(nominal_from_name("24x36x6"), Some((2.4, 3.6)));
+        assert_eq!(nominal_from_name("36x24x5"), Some((3.6, 2.4)));
+        assert_eq!(nominal_from_name("60x45"), Some((5.6, 4.15)));
+        assert_eq!(nominal_from_name("60x60x3"), Some((5.6, 5.6)));
+        assert_eq!(nominal_from_name("Transmission"), None);
+        assert_eq!(nominal_from_name("60x60 / 60x45"), None);
+        assert_eq!(nominal_from_name("24x36 / 36x24"), None);
+        let (a, b) = nominal_from_name("4\"x5\"").unwrap();
+        assert!((a - 9.56).abs() < 1e-3 && (b - 12.0).abs() < 1e-3);
+    }
+}

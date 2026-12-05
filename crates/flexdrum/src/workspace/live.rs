@@ -508,7 +508,13 @@ impl Workspace {
                     let display = d.orientation();
                     let v = crop.to_view(display);
                     let r = d.rendered.as_ref()?;
-                    render::crop_thumbnail(r, (v.x, v.y, v.w, v.h), crop.relative_to(display), 40)
+                    render::crop_thumbnail(
+                        r,
+                        (v.x, v.y, v.w, v.h),
+                        0.0,
+                        crop.relative_to(display),
+                        40,
+                    )
                 });
                 if let Some(l) = self.live.as_mut() {
                     l.backdrop = tiny;
