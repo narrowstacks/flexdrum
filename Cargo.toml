@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+flextight-transport = { path = "crates/flextight-transport" }
+flextight = { path = "crates/flextight" }
+flexcolor-imaging = { path = "crates/flexcolor-imaging" }
+thiserror = "2"
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+plist = "1"
+
+[profile.release]
+lto = "thin"

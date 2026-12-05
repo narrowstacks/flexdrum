@@ -1,0 +1,11 @@
+[package]
+name = "flextight"
+description = "Hasselblad/Imacon Flextight scanner driver (protocol 2: 848, 646, 949, X1, X5), reimplemented from FlexColor 4.8.13"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flextight-transport.workspace = true
+thiserror.workspace = true
+log.workspace = true

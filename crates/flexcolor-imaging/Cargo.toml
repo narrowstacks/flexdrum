@@ -1,0 +1,12 @@
+[package]
+name = "flexcolor-imaging"
+description = "Scan documents, FlexColor-compatible settings, the image correction pipeline and TIFF I/O"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+log.workspace = true
+serde.workspace = true
+plist.workspace = true

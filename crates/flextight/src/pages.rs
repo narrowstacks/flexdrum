@@ -1,0 +1,216 @@
+//! Mode pages (docs/re/scsi-commands.md §3). Buffer layout: 11-byte header, fields from 0x0B.
+//! All multi-byte fields little-endian.
+
+pub const HEADER: usize = 0x0B;
+
+pub const MAINBOARD: u8 = 0x20;
+pub const CCD: u8 = 0x21;
+pub const DRUM: u8 = 0x22;
+pub const FOCUS: u8 = 0x23;
+pub const MOTOR_CONV: u8 = 0x24;
+pub const EXT_CONF: u8 = 0x25;
+pub const CONF: u8 = 0x26;
+pub const SCANNER_STATUS: u8 = 0x27;
+pub const TIMING: u8 = 0x28;
+pub const REGISTRY: u8 = 0x29;
+
+/// Page selector for MODE SENSE byte 3 (FlexColor's `eFlashPageSelect`, meaning inferred).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Select {
+    Live = 0,
+    User = 1,
+    Factory = 2,
+}
+
+/// Fixed page sizes (whole buffer incl. header) and whether the page is variable length.
+pub fn fixed_len(page: u8) -> Option<u16> {
+    Some(match page {
+        MAINBOARD => 0x21,
+        DRUM => 0x63,
+        MOTOR_CONV => 0x1F,
+        EXT_CONF => 0x17,
+        CONF => 0x37,
+        SCANNER_STATUS => 0x14,
+        TIMING => 0x1D,
+        REGISTRY => 0x0E,
+        _ => return None,
+    })
+}
+
+fn u16le(b: &[u8], off: usize) -> u16 {
+    u16::from_le_bytes([b[off], b[off + 1]])
+}
+fn i16le(b: &[u8], off: usize) -> i16 {
+    i16::from_le_bytes([b[off], b[off + 1]])
+}
+fn u32le(b: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
+}
+fn text(b: &[u8], off: usize, n: usize) -> String {
+    String::from_utf8_lossy(&b[off..off + n]).trim_end_matches(['\0', ' ']).to_string()
+}
+
+fn need(b: &[u8], n: usize, what: &str) -> crate::Result<()> {
+    if b.len() < n {
+        return Err(crate::Error::Protocol(format!("{what} page too short ({} < {n})", b.len())));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mainboard {
+    pub black_pixels: i16,
+    pub shutter: [i16; 3],
+    pub black_offset: [i16; 3],
+    pub common_gain: i16,
+    pub integration_time: u32,
+    pub buffer_lines: u16,
+}
+
+impl Mainboard {
+    pub fn parse(b: &[u8]) -> crate::Result<Self> {
+        need(b, 0x21, "Mainboard")?;
+        Ok(Mainboard {
+            black_pixels: i16le(b, 0x0B),
+            shutter: [i16le(b, 0x0D), i16le(b, 0x0F), i16le(b, 0x11)],
+            black_offset: [i16le(b, 0x13), i16le(b, 0x15), i16le(b, 0x17)],
+            common_gain: i16le(b, 0x19),
+            integration_time: u32le(b, 0x1B),
+            buffer_lines: u16le(b, 0x1F),
+        })
+    }
+    /// 0x800 on all channels means the ADC offset was never calibrated.
+    pub fn offsets_uncalibrated(&self) -> bool {
+        self.black_offset.iter().all(|&o| o == 0x800)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtConf {
+    pub sdram_size: u16,
+    pub mainboard_id: u8,
+    pub ccd_board_id: u8,
+    pub main_fpga_id: u8,
+    pub ccd_fpga_id: u8,
+    pub main_fpga_hw_id: u8,
+    pub sensor_id: u8,
+    pub line_gap: u8,
+    pub ccd_temperature: u8,
+    pub outside_temperature: u8,
+}
+
+impl ExtConf {
+    pub fn parse(b: &[u8]) -> crate::Result<Self> {
+        need(b, 0x17, "ExtConf")?;
+        Ok(ExtConf {
+            sdram_size: u16le(b, 0x0B),
+            mainboard_id: b[0x0D],
+            ccd_board_id: b[0x0E],
+            main_fpga_id: b[0x0F],
+            ccd_fpga_id: b[0x10],
+            main_fpga_hw_id: b[0x11],
+            sensor_id: b[0x12],
+            line_gap: b[0x13],
+            ccd_temperature: b[0x14],
+            outside_temperature: b[0x15],
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Conf {
+    pub imacon_id: String,
+    /// The scanner serial number.
+    pub scanner_id: String,
+    pub mainboard_id: String,
+    pub ccd_board_id: String,
+}
+
+impl Conf {
+    pub fn parse(b: &[u8]) -> crate::Result<Self> {
+        need(b, 0x37, "Conf")?;
+        Ok(Conf {
+            imacon_id: text(b, 0x0B, 11),
+            scanner_id: text(b, 0x16, 10),
+            mainboard_id: text(b, 0x21, 11),
+            ccd_board_id: text(b, 0x2C, 11),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct ScannerStatus {
+    pub table_down: bool,
+    pub slide_mode: bool,
+    pub feeder_type: u8,
+    pub drawer_state: u8,
+    pub zoom_box_state: u8,
+    pub foil_mounted: bool,
+    pub bottom_drawer_out: bool,
+}
+
+impl ScannerStatus {
+    pub fn parse(b: &[u8]) -> crate::Result<Self> {
+        need(b, 0x14, "ScannerStatus")?;
+        Ok(ScannerStatus {
+            table_down: b[0x0B] == 1,
+            slide_mode: b[0x0C] == 1,
+            feeder_type: b[0x0D],
+            drawer_state: b[0x0E],
+            zoom_box_state: b[0x0F],
+            foil_mounted: b[0x10] == 1,
+            bottom_drawer_out: b[0x11] == 1,
+        })
+    }
+}
+
+/// One factory focus calibration point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FocusPoint {
+    pub ccd_pos: u32,
+    pub optic_pos: u32,
+    /// dpi x 100.
+    pub dpi_x100: u32,
+}
+
+pub fn parse_focus(b: &[u8]) -> crate::Result<Vec<FocusPoint>> {
+    need(b, 0x0C, "Focus")?;
+    let n = b[0x0B] as usize;
+    need(b, 0x0C + 12 * n, "Focus")?;
+    Ok((0..n)
+        .map(|i| {
+            let o = 0x0C + 12 * i;
+            FocusPoint { ccd_pos: u32le(b, o), optic_pos: u32le(b, o + 4), dpi_x100: u32le(b, o + 8) }
+        })
+        .collect())
+}
+
+/// CCD page: optical centre and the per-channel bad-pixel ("imprint") spans.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct CcdPage {
+    pub x_center: u16,
+    pub y_center: u16,
+    /// Per channel: (a, b) header then (start, end) spans. Span meaning inferred.
+    pub bad: [Vec<(i16, i16)>; 3],
+}
+
+pub fn parse_ccd(b: &[u8]) -> crate::Result<CcdPage> {
+    need(b, 0x15, "CCD")?;
+    let counts = [i16le(b, 0x0F), i16le(b, 0x11), i16le(b, 0x13)];
+    let mut page = CcdPage { x_center: u16le(b, 0x0B), y_center: u16le(b, 0x0D), ..Default::default() };
+    let mut o = 0x15;
+    for c in 0..3 {
+        need(b, o + 4, "CCD")?;
+        o += 4; // a_c, b_c (meaning unknown)
+        for _ in 0..counts[c].max(0) {
+            need(b, o + 4, "CCD")?;
+            page.bad[c].push((i16le(b, o), i16le(b, o + 2)));
+            o += 4;
+        }
+    }
+    Ok(page)
+}
+
+pub fn drum_home(b: &[u8]) -> Option<u32> {
+    (b.len() >= 0x0F).then(|| u32le(b, 0x0B)).filter(|&v| v != u32::MAX)
+}

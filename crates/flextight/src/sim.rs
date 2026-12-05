@@ -1,0 +1,228 @@
+//! A simulated Flextight 848 speaking the protocol-2 command set. It exists to exercise the
+//! driver and the app without hardware; its behaviour mirrors what the driver expects, so it
+//! cannot prove the driver matches a real scanner.
+
+use std::time::Duration;
+
+use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
+
+use crate::cdb::Window;
+use crate::model::f848;
+use crate::pages;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Idle,
+    White,
+    Dark,
+    Image,
+}
+
+/// Transmission of the simulated film at a point (cm) for channel c, 0..1.
+pub type Film = fn(x_cm: f32, y_cm: f32, c: usize) -> f32;
+
+/// A colour test chart: gradients plus a grid, so misregistered channels show up as fringes.
+pub fn test_chart(x: f32, y: f32, c: usize) -> f32 {
+    let grid = if (x * 4.0).fract() < 0.05 || (y * 4.0).fract() < 0.05 { 0.1 } else { 1.0 };
+    let base = match c {
+        0 => 0.15 + 0.7 * (x / 6.5).clamp(0.0, 1.0),
+        1 => 0.15 + 0.7 * (y / 6.5).clamp(0.0, 1.0),
+        _ => 0.15 + 0.7 * (0.5 + 0.5 * ((x + y) * 1.3).sin()),
+    };
+    base * grid
+}
+
+pub struct Sim848 {
+    film: Film,
+    window: Window,
+    mode: Mode,
+    line: u32,
+    pub dark_level: u16,
+    pub white_level: u16,
+    /// Log of opcodes received, for tests.
+    pub log: Vec<u8>,
+}
+
+impl Sim848 {
+    pub fn new(film: Film) -> Sim848 {
+        Sim848 { film, window: Window::default(), mode: Mode::Idle, line: 0, dark_level: 120, white_level: 15200, log: Vec::new() }
+    }
+
+    fn page(&self, page: u8) -> Vec<u8> {
+        let len = pages::fixed_len(page).map(usize::from).unwrap_or(match page {
+            pages::FOCUS => 12 * 4 + 12,
+            pages::CCD => 0x23,
+            _ => 0x10,
+        });
+        let mut b = vec![0u8; len + (len & 1)];
+        b[0..2].copy_from_slice(&((len - 8) as u16).to_le_bytes());
+        b[8] = page;
+        b[9..11].copy_from_slice(&((len - 0x0B) as u16).to_le_bytes());
+        let put32 = |b: &mut Vec<u8>, o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        match page {
+            pages::MAINBOARD => {
+                for o in [0x13, 0x15, 0x17] {
+                    b[o..o + 2].copy_from_slice(&0x400u16.to_le_bytes());
+                }
+                put32(&mut b, 0x1B, 12000);
+            }
+            pages::EXT_CONF => {
+                b[0x0F] = 10;
+                b[0x10] = 3;
+                b[0x13] = 12;
+            }
+            pages::CONF => {
+                b[0x0B..0x15].copy_from_slice(b"IMACON    ");
+                b[0x16..0x20].copy_from_slice(b"SIM0000848");
+            }
+            pages::FOCUS => {
+                b[0x0B] = 4;
+                let pts = crate::optics::Calibration::DEFAULT.points;
+                let dpis = [576000u32, 280000, 144000, 96000];
+                for (i, ((c, o), d)) in pts.iter().zip(dpis).enumerate() {
+                    put32(&mut b, 0x0C + 12 * i, *c);
+                    put32(&mut b, 0x10 + 12 * i, *o);
+                    put32(&mut b, 0x14 + 12 * i, d);
+                }
+            }
+            pages::CCD => {
+                b[0x0B..0x0D].copy_from_slice(&4000u16.to_le_bytes());
+            }
+            _ => {}
+        }
+        b
+    }
+
+    fn raw_line(&self, out: &mut Vec<u8>) {
+        let w = &self.window;
+        let take = u32::from(w.take.max(1));
+        let special = f848::special_pixels(w.take.max(1));
+        let gap = f848::line_gap(w.take.max(1));
+        let dpi = w.resolution as f32 / 10000.0;
+        for px in 0..(w.width + special) {
+            for c in 0..3 {
+                let v = if px < special || self.mode == Mode::Dark {
+                    f32::from(self.dark_level)
+                } else {
+                    let trans = match self.mode {
+                        Mode::Image => {
+                            // B row sees film line i, G line i - g, R line i - 2g.
+                            let film_line = self.line as f32 - (2 - c as u32) as f32 * gap as f32;
+                            let x_cm = (w.x + px - special) as f32 * 2.54 / dpi;
+                            let y_cm = film_line.max(0.0) * 2.54 / dpi;
+                            (self.film)(x_cm, y_cm, c)
+                        }
+                        _ => 1.0,
+                    };
+                    // Mild vignetting so flat-field correction matters.
+                    let pos = (w.x + px - special) as f32 * take as f32 / f848::CCD_PIXELS as f32 - 0.5;
+                    let white = f32::from(self.white_level) * (1.0 - 0.3 * pos * pos);
+                    f32::from(self.dark_level) + (white - f32::from(self.dark_level)) * trans
+                };
+                let sample = ((v.clamp(0.0, 16383.0) as u16) << 2).to_le_bytes();
+                out.extend_from_slice(&sample);
+            }
+        }
+    }
+}
+
+impl ScsiDevice for Sim848 {
+    fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, _timeout: Duration) -> Result<usize> {
+        self.log.push(cdb[0]);
+        match (cdb[0], data) {
+            (0x12, DataPhase::In(buf)) => {
+                let mut inq = vec![0u8; 96];
+                inq[0] = 6;
+                inq[8..16].copy_from_slice(b"Imacon  ");
+                inq[16..32].copy_from_slice(b"Flextight 848   ");
+                inq[32..36].copy_from_slice(b"R185");
+                let n = buf.len().min(96);
+                buf[..n].copy_from_slice(&inq[..n]);
+                Ok(n)
+            }
+            (0xDF, DataPhase::In(buf)) => {
+                buf.fill(0);
+                Ok(buf.len())
+            }
+            (0x5A, DataPhase::In(buf)) => {
+                let p = self.page(cdb[2]);
+                let n = buf.len().min(p.len());
+                buf[..n].copy_from_slice(&p[..n]);
+                Ok(n)
+            }
+            (0x24, DataPhase::Out(d)) => {
+                self.window = Window::decode(d).ok_or(TransportError::Status(2))?;
+                Ok(d.len())
+            }
+            (0xF0, _) => {
+                self.mode = match (cdb[3], cdb[2], cdb[4]) {
+                    (1, 1, 0) => Mode::White, // sub 2
+                    (0, 1, 0) | (0, 1, 1) => Mode::Dark,
+                    _ => Mode::Idle,
+                };
+                Ok(0)
+            }
+            (0x1B, DataPhase::In(buf)) => {
+                self.mode = Mode::Image;
+                self.line = 0;
+                buf.fill(0);
+                Ok(buf.len())
+            }
+            (0x28, DataPhase::In(buf)) => {
+                let lines = u16::from_be_bytes([cdb[3], cdb[4]]);
+                let mut out = Vec::with_capacity(buf.len());
+                for _ in 0..lines {
+                    self.raw_line(&mut out);
+                    if self.mode == Mode::Image {
+                        self.line += 1;
+                    }
+                }
+                let n = buf.len().min(out.len());
+                buf[..n].copy_from_slice(&out[..n]);
+                Ok(n)
+            }
+            (0xDB, _) => {
+                self.mode = Mode::Idle;
+                Ok(0)
+            }
+            (0xE4 | 0x2A | 0xD0 | 0xE0, DataPhase::Out(d)) => Ok(d.len()),
+            (0xD0 | 0x00, _) => Ok(0),
+            (op, _) => Err(TransportError::CheckCondition(Sense {
+                raw: vec![0x70, 0, 0x05, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x20, 0, 0, 0, 0, 0],
+            }))
+            .inspect_err(|_| log::warn!("sim: unsupported opcode {op:#04x}")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frames::FRAMES_848;
+    use crate::scanner::{ScanRequest, Scanner};
+
+    #[test]
+    fn end_to_end_scan_reconstructs_the_film() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut scanner = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0); // take 4 at 3200 native, quick
+        req.crop_height = 2.0;
+        let mut lines: Vec<Vec<u16>> = Vec::new();
+        let info = scanner.scan(&req, &mut (), |l| {
+            lines.push(l.to_vec());
+            Ok(())
+        }).unwrap();
+        assert_eq!(info.plan.take, 4);
+        assert_eq!(lines.len() as u32, info.plan.lines);
+        // Check a few pixels against the chart: out = 17406 * trans + 35.
+        let dpi = info.plan.dpi;
+        for &(x, y) in &[(100usize, 50usize), (1000, 300), (1700, 500)] {
+            for c in 0..3 {
+                let want = (17406.0 * test_chart(x as f32 * 2.54 / dpi, y as f32 * 2.54 / dpi, c) + 35.0).min(16383.0);
+                let got = f32::from(lines[y][x * 3 + c]);
+                assert!((got - want).abs() < 120.0, "pixel ({x},{y}) c{c}: got {got}, want {want}");
+            }
+        }
+    }
+}

@@ -1,0 +1,170 @@
+//! Resolution and motor-position math for the 848 (docs/re/scan-flow.md §5,
+//! docs/re/scanner-lifecycle.md §3.5).
+
+use crate::model::f848;
+use crate::pages::FocusPoint;
+
+/// dpi at which the whole 7992-pixel line spans `width_cm` (`TakeOneDpi` 0x3995d6).
+pub fn take_one_dpi(width_cm: f32) -> f32 {
+    (f848::CCD_PIXELS as f32 * 2.54 / width_cm).round()
+}
+
+/// Narrowest field the optics can zoom to (8000 dpi): `MinimalWidth` = 2.537 cm.
+pub fn min_field_width_cm() -> f32 {
+    f848::CCD_PIXELS as f32 * 2.54 / (f848::MAX_DPI + 0.4)
+}
+
+/// Widest field (950 dpi): 21.38 cm.
+pub fn max_field_width_cm() -> f32 {
+    f848::CCD_PIXELS as f32 * 2.54 / (f848::MIN_DPI - 0.4)
+}
+
+/// Field width clamped to what the zoom lens can do.
+pub fn clamp_field_width(width_cm: f32) -> f32 {
+    width_cm.clamp(min_field_width_cm(), max_field_width_cm())
+}
+
+/// Coarsest take whose resolution still reaches `target_dpi / limit` (`FindTakeValue` 0x3940bc).
+/// `limit` is the allowed upsampling (1.0 = never upsample).
+pub fn choose_take(take_one_dpi: f32, target_dpi: f32, limit: f32) -> u8 {
+    f848::TAKES
+        .iter()
+        .rev()
+        .copied()
+        .find(|&t| take_one_dpi / f32::from(t) >= target_dpi / limit - 0.5)
+        .unwrap_or(1)
+}
+
+/// The four fitted constants of the zoom/focus model (`CalcOpticalConstants` 0x395802).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpticalConstants(pub [f32; 4]);
+
+/// Factory calibration points, in FlexColor's slot order {3, 16, 7, 18}.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Calibration {
+    /// (ccd, optic) for slots 3, 16, 7, 18.
+    pub points: [(u32, u32); 4],
+    /// Optical centre pixel at take 1 (CCD page X center, slot 15).
+    pub x_center: u32,
+    /// Drum position of the first scan line for film (slot 1 value).
+    pub drum_start: u32,
+}
+
+impl Calibration {
+    /// FlexColor's fallback table (`gDefaultMotorPos` rows for the 848). Real units differ.
+    pub const DEFAULT: Calibration = Calibration {
+        points: [(289000, 980000), (458000, 816000), (309000, 514000), (51000, 203000)],
+        x_center: 4000,
+        drum_start: 15500,
+    };
+
+    /// Builds from the Focus page (4 entries, written in slot order 3, 16, 7, 18).
+    pub fn from_focus_page(points: &[FocusPoint], x_center: u16) -> Option<Calibration> {
+        if points.len() != 4 {
+            return None;
+        }
+        let mut c = Calibration::DEFAULT;
+        for (i, p) in points.iter().enumerate() {
+            c.points[i] = (p.ccd_pos, p.optic_pos);
+        }
+        if x_center != 0 {
+            c.x_center = u32::from(x_center);
+        }
+        Some(c)
+    }
+
+    /// Reproduces `ValidatePositions` (0x391290): every point within 10 % of the default.
+    pub fn plausible(&self) -> bool {
+        self.points.iter().zip(Calibration::DEFAULT.points.iter()).all(|(&(c, o), &(dc, dop))| {
+            let ok = |v: u32, d: u32| (i64::from(v) - i64::from(d)).abs() * 10 <= i64::from(d);
+            ok(c, dc) && ok(o, dop)
+        })
+    }
+
+    /// Port of `CalcOpticalConstants`, kept in f32 to match the original's rounding.
+    pub fn constants(&self) -> OpticalConstants {
+        let [(c0, o0), (c1, o1), (c2, o2), (c3, o3)] = self.points.map(|(c, o)| (c as f32, o as f32));
+        // Names follow the decompile: p1 = slot 16 (index 1), p0 = slot 3, p2 = slot 7, p3 = slot 18.
+        let (f5, f16) = (o1, c1);
+        let (f6a, f9a) = (o0, c0);
+        let mut f12 = f16 - f9a;
+        let f2 = (f5 - f6a) / f12;
+        let f3 = f5 * f5;
+        let f4 = f5 * f16;
+        let mut f14 = (f3 - f6a * f6a) / f12;
+        f12 = (f4 - f6a * f9a) / f12;
+        let (f6, f9) = (o3, c3);
+        let f7 = f16 - f9;
+        let f10 = (f5 - f6) / f7;
+        let (f8, f11a) = (o2, c2);
+        let f13 = f16 - f11a;
+        let mut f15 = (f5 - f8) - f2 * f13;
+        let f11 = ((f4 - f8 * f11a) - f13 * f12) / f15;
+        f15 = ((f3 - f8 * f8) - f14 * f13) / f15;
+        f14 -= f2 * f15;
+        let f12b = f12 - f2 * f11;
+        let f3b = (((f4 - f6 * f9) / f7 - f10 * f11) - f12b) / (((f3 - f6 * f6) / f7 - f10 * f15) - f14);
+        let f6b = f14 * f3b - f12b;
+        let k = 1.0
+            / ((((f5 * (f15 - f11 / f3b) - f5 * f5) + f16 * (f14 - f12b / f3b) + f4 / f3b + f6b * f6b
+                + f15 * f3b * f14)
+                - f14 * f11)
+                - f15 * f12b
+                + (f11 * f12b) / f3b)
+                .sqrt();
+        OpticalConstants([2.0 - k * ((f6b + f6b + f15) - f11 / f3b), 1.0 - f6b * k, k / f3b, k])
+    }
+}
+
+fn to_steps(v: f32) -> u32 {
+    if v.is_nan() || v <= 0.0 { 0 } else if v >= u32::MAX as f32 { u32::MAX } else { v as u32 }
+}
+
+impl OpticalConstants {
+    /// Lens carriage position for an optical setting (`CalcOpticPosP4` 0x395bd4).
+    pub fn optic_pos(&self, dpi: f32) -> u32 {
+        let c = self.0;
+        to_steps(((c[1] - 2.54 / (f848::PIXEL_PITCH_CM * dpi)) - 1.0) / c[3])
+    }
+
+    /// CCD carriage position (`CalcCCDPosP4` 0x395c9e).
+    pub fn ccd_pos(&self, dpi: f32) -> u32 {
+        let c = self.0;
+        let p = f848::PIXEL_PITCH_CM;
+        to_steps(((-2.54 / (p * dpi) + c[0] + (p * dpi) / -2.54) - 2.0) / c[2])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn standard_frame_dpi() {
+        assert_eq!(take_one_dpi(3.222), 6300.0);
+        assert_eq!(take_one_dpi(6.344), 3200.0);
+        assert!((take_one_dpi(2.5374) - 8000.0).abs() <= 1.0);
+        assert!((min_field_width_cm() - 2.537).abs() < 0.001);
+    }
+
+    #[test]
+    fn take_selection_never_upsamples_at_limit_one() {
+        assert_eq!(choose_take(6300.0, 6300.0, 1.0), 1);
+        assert_eq!(choose_take(6300.0, 3150.0, 1.0), 2);
+        assert_eq!(choose_take(6300.0, 1500.0, 1.0), 4);
+        assert_eq!(choose_take(6300.0, 2000.0, 1.0), 3);
+    }
+
+    #[test]
+    fn optics_model_reproduces_default_points() {
+        // The fitted model must send the carriages back near the calibration points they came from.
+        let cal = Calibration::DEFAULT;
+        let k = cal.constants();
+        for (&(ccd, optic), &dpi) in cal.points.iter().zip([5760.0f32, 2800.0, 1440.0, 960.0].iter()) {
+            let (pc, po) = (k.ccd_pos(dpi), k.optic_pos(dpi));
+            let err = |a: u32, b: u32| (a as f64 - b as f64).abs() / b as f64;
+            assert!(err(po, optic) < 0.05, "optic {po} vs {optic} at {dpi}");
+            assert!(err(pc, ccd) < 0.10 || (pc as i64 - ccd as i64).abs() < 15000, "ccd {pc} vs {ccd} at {dpi}");
+        }
+    }
+}

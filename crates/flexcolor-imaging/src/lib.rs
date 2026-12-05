@@ -1,0 +1,23 @@
+//! Image side of the FlexColor rebuild: settings, the correction pipeline (FlexColor's classic
+//! engine and a modern negative engine), scan documents in 3F format, and TIFF export.
+
+pub mod color;
+pub mod curves;
+pub mod document;
+pub mod image;
+pub mod negative;
+pub mod pipeline;
+pub mod settings;
+pub mod tiff;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("I/O: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("settings plist: {0}")]
+    Plist(#[from] plist::Error),
+    #[error("{0}")]
+    Format(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

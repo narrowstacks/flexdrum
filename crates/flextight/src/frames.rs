@@ -1,0 +1,56 @@
+//! Standard Flextight holders/frames usable on the 848, extracted from FlexColor 4.8.13
+//! `_kStdFrameTable` (i386 0x908620, 60-byte rows whose model mask has bit 0x10).
+//! Lengths are cm. The 848 (CCD type 1, scanner mode 1) uses `width_mode1` as the frame width
+//! (`CFrameManager::GetFrameWidth` 0x2deef4).
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub id: i32,
+    pub name: &'static str,
+    /// FlexColor frame model / holder ids (CFrame +0x0c, +0x40).
+    pub model: i32,
+    pub holder: i32,
+    pub reflective: bool,
+    /// Frame category (CFrame +0x38): 0 film, 2/3 slide variants, 4 reflective.
+    pub category: i32,
+    /// CFrame +0x10..+0x1c, partly decoded: aux[1] is the Y offset of the first aperture.
+    pub aux: [f32; 4],
+    pub width_mode0: f32,
+    pub width_mode1: f32,
+    pub height: f32,
+}
+
+pub const FRAMES_848: &[Frame] = &[
+    Frame { id: 41, name: "24x36 / 36x24", model: 1, holder: 41, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 3.7998], width_mode0: 6.344, width_mode1: 4.06, height: 8.5 },
+    Frame { id: 8, name: "36x24", model: 1, holder: 41, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 3.7998], width_mode0: 6.344, width_mode1: 4.06, height: 2.9 },
+    Frame { id: 0, name: "24x36", model: 0, holder: 41, reflective: false, category: 0, aux: [0.0, 4.5, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 3.222, height: 4.0 },
+    Frame { id: 32, name: "24x36 HiRes", model: 13, holder: 41, reflective: false, category: 0, aux: [0.0, 4.5, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 2.5374, height: 4.0 },
+    Frame { id: 35, name: "24x65", model: 0, holder: 35, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 3.222, height: 7.1 },
+    Frame { id: 9, name: "24x36x2", model: 0, holder: -1, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 3.222, height: 8.0 },
+    Frame { id: 10, name: "24x36x4", model: 0, holder: 10, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 3.222, height: 15.5 },
+    Frame { id: 36, name: "24x36x6", model: 0, holder: 36, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 3.222, height: 23.2 },
+    Frame { id: 57, name: "24x65 HiRes", model: 0, holder: 35, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 2.5374, height: 7.1 },
+    Frame { id: 58, name: "24x36x2 HiRes", model: 0, holder: -1, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 2.5374, height: 8.0 },
+    Frame { id: 59, name: "24x36x4 HiRes", model: 0, holder: 10, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 2.5374, height: 15.5 },
+    Frame { id: 60, name: "24x36x6 HiRes", model: 0, holder: 36, reflective: false, category: 0, aux: [0.0, 0.0, 3.1665, 3.1665], width_mode0: 3.524, width_mode1: 2.5374, height: 23.2 },
+    Frame { id: 33, name: "36x24x5", model: 1, holder: 33, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 3.7998], width_mode0: 6.344, width_mode1: 4.06, height: 17.6 },
+    Frame { id: 31, name: "35 mm Slide", model: 31, holder: 31, reflective: false, category: 2, aux: [0.0, 1.65, 6.333, 6.333], width_mode0: 6.344, width_mode1: 4.06, height: 4.1 },
+    Frame { id: 61, name: "60 mm Slide", model: 61, holder: 61, reflective: false, category: 2, aux: [0.0, 0.15, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 6.1 },
+    Frame { id: 30, name: "45x60", model: 1, holder: 30, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 5.075, height: 6.45 },
+    Frame { id: 55, name: "60x60 / 60x45", model: 1, holder: 55, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 11.4 },
+    Frame { id: 1, name: "60x60", model: 1, holder: 55, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 6.45 },
+    Frame { id: 26, name: "60x45", model: 1, holder: 55, reflective: false, category: 0, aux: [0.0, 6.5, 0.0, 1.0], width_mode0: 6.344, width_mode1: 6.344, height: 5.0 },
+    Frame { id: 40, name: "60x60x2", model: 1, holder: 40, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 12.6 },
+    Frame { id: 3, name: "60x70", model: 1, holder: 3, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 7.8 },
+    Frame { id: 37, name: "60x80", model: 1, holder: 37, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 8.4 },
+    Frame { id: 6, name: "60x90", model: 1, holder: 6, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 9.8 },
+    Frame { id: 7, name: "60x120", model: 1, holder: 7, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 12.45 },
+    Frame { id: 34, name: "60x170", model: 1, holder: 34, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 17.7 },
+    Frame { id: 11, name: "60x60x3", model: 1, holder: 11, reflective: false, category: 0, aux: [0.0, 0.0, 6.333, 6.333], width_mode0: 6.344, width_mode1: 6.344, height: 18.85 },
+    Frame { id: 38, name: "90x120", model: 2, holder: 38, reflective: false, category: 0, aux: [0.0, 0.0, 9.499, 9.499], width_mode0: 9.95, width_mode1: 8.458, height: 12.0 },
+    Frame { id: 2, name: "4\"x5\"", model: 2, holder: 2, reflective: false, category: 0, aux: [0.0, 0.0, 9.499, 9.499], width_mode0: 11.278, width_mode1: 9.95, height: 12.6 },
+    Frame { id: 12, name: "120x170", model: 12, holder: 12, reflective: false, category: 0, aux: [0.0, 0.0, 12.666, 12.666], width_mode0: 14.097, width_mode1: 12.687, height: 17.9 },
+    Frame { id: 5, name: "4\"x6\" Reflective", model: 5, holder: 5, reflective: true, category: 0, aux: [0.0, 0.0, 9.499, 9.499], width_mode0: 11.278, width_mode1: 9.95, height: 15.5 },
+    Frame { id: 4, name: "A4", model: 4, holder: 4, reflective: true, category: 4, aux: [0.0, 0.0, 21.59, 21.59], width_mode0: 21.145, width_mode1: 21.145, height: 30.0 },
+    Frame { id: 13, name: "Transmission", model: 13, holder: -1, reflective: false, category: 0, aux: [0.0, 0.0, 0.0, 12.666], width_mode0: 0.0, width_mode1: 21.145, height: 25.0 },
+];

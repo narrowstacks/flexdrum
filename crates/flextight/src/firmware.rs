@@ -1,0 +1,136 @@
+//! Firmware and FPGA images for protocol-2 scanners (docs/re/scanner-lifecycle.md §1).
+//!
+//! The files belong to Hasselblad and are not distributed with this project. Users point the
+//! app at their own FlexColor installation (`FlexColor.app/Contents/Resources/Firmware`, or the
+//! Windows install folder) and the files are copied into the app's support folder.
+
+use std::path::Path;
+
+use crate::{Error, Result};
+
+#[derive(Clone, Debug)]
+pub struct FirmwareSet {
+    /// `OSCode.BIN`, 128 KiB of scanner OS code.
+    pub os_code: Vec<u8>,
+    /// `P3Main.bit`, main FPGA (first byte = version).
+    pub main_fpga: Vec<u8>,
+    /// `P3CCD.bit`, CCD FPGA (first byte = version).
+    pub ccd_fpga: Vec<u8>,
+}
+
+/// File names FlexColor looks up for the 848 (`GetCodeName` 0x39b1cc), matched case-insensitively.
+pub const OS_CODE: &str = "OSCode.BIN";
+pub const MAIN_FPGA: &str = "P3Main.bit";
+pub const CCD_FPGA: &str = "P3CCD.bit";
+
+fn find_case_insensitive(dir: &Path, name: &str) -> Result<Vec<u8>> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().eq_ignore_ascii_case(name) {
+            return Ok(std::fs::read(entry.path())?);
+        }
+    }
+    Err(Error::Firmware(format!("{name} not found in {}", dir.display())))
+}
+
+impl FirmwareSet {
+    pub fn load(dir: &Path) -> Result<FirmwareSet> {
+        let set = FirmwareSet {
+            os_code: find_case_insensitive(dir, OS_CODE)?,
+            main_fpga: find_case_insensitive(dir, MAIN_FPGA)?,
+            ccd_fpga: find_case_insensitive(dir, CCD_FPGA)?,
+        };
+        set.os_version().ok_or_else(|| Error::Firmware("OSCode.BIN has no Flextight 848 version string".into()))?;
+        Ok(set)
+    }
+
+    /// Version compiled into the OS code, e.g. 185 for `R185` (`CodeLoaded` 0x38fede: the digits at
+    /// `"Flextight 848" + 0x12`).
+    pub fn os_version(&self) -> Option<u16> {
+        let needle = b"Flextight 848";
+        let at = self.os_code.windows(needle.len()).position(|w| w == needle)?;
+        let digits = self.os_code.get(at + 0x12..at + 0x15)?;
+        let d = |c: u8| c.checked_sub(b'0').filter(|v| *v < 10).map(u16::from);
+        Some(100 * d(digits[0])? + 10 * d(digits[1])? + d(digits[2])?)
+    }
+
+    pub fn main_fpga_version(&self) -> u8 {
+        self.main_fpga.first().copied().unwrap_or(0)
+    }
+
+    pub fn ccd_fpga_version(&self) -> u8 {
+        self.ccd_fpga.first().copied().unwrap_or(0)
+    }
+}
+
+/// The Xilinx bitstream starting at the first `FF FF FF FF` (`DownloadFPGA` 0x3a8130).
+pub fn fpga_payload(bit: &[u8]) -> Result<&[u8]> {
+    bit.windows(4)
+        .position(|w| w == [0xFF; 4])
+        .map(|i| &bit[i..])
+        .ok_or_else(|| Error::Firmware("FPGA file has no sync word".into()))
+}
+
+/// Download buffer ids: (header, data).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    MainFpga,
+    CcdFpga,
+    OsCode,
+}
+
+impl Target {
+    pub fn ids(self) -> (u8, u8) {
+        match self {
+            Target::MainFpga => (1, 2),
+            Target::CcdFpga => (3, 4),
+            Target::OsCode => (5, 6),
+        }
+    }
+}
+
+/// The 8-byte transfer header: LE32 length, LE32 byte sum (`DownloadP8000Firmware` 0x3a7ff2).
+pub fn transfer_header(data: &[u8]) -> [u8; 8] {
+    let sum = data.iter().fold(0u32, |s, &b| s.wrapping_add(u32::from(b)));
+    let mut h = [0u8; 8];
+    h[..4].copy_from_slice(&(data.len() as u32).to_le_bytes());
+    h[4..].copy_from_slice(&sum.to_le_bytes());
+    h
+}
+
+/// Data is sent in WRITE(10) chunks of at most 4 KiB, in order.
+pub const CHUNK: usize = 0x1000;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_layout() {
+        assert_eq!(transfer_header(&[1, 2, 3]), [3, 0, 0, 0, 6, 0, 0, 0]);
+    }
+
+    #[test]
+    fn os_version_parse() {
+        let mut code = vec![0u8; 64];
+        code[10..23].copy_from_slice(b"Flextight 848");
+        code[10 + 0x12..10 + 0x15].copy_from_slice(b"185");
+        let set = FirmwareSet { os_code: code, main_fpga: vec![10], ccd_fpga: vec![3] };
+        assert_eq!(set.os_version(), Some(185));
+    }
+
+    /// Checks the real files when the vendor bundle has been extracted locally (tools/extract.sh).
+    #[test]
+    fn shipped_firmware_matches_spec() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../vendor/flexcolor48/FlexColor.app/Contents/Resources/Firmware");
+        let Ok(set) = FirmwareSet::load(&dir) else { return };
+        assert_eq!(set.os_version(), Some(185));
+        assert_eq!(set.main_fpga_version(), 10);
+        assert_eq!(set.ccd_fpga_version(), 3);
+        let main = fpga_payload(&set.main_fpga).unwrap();
+        assert_eq!(main.len(), 97652);
+        assert_eq!(&transfer_header(main)[4..], &0x00609DADu32.to_le_bytes());
+        assert_eq!(fpga_payload(&set.ccd_fpga).unwrap().len(), 69900);
+    }
+}
