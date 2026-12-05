@@ -47,7 +47,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false }
 
 # Only for the ui-test feature; versions match what gpui-kit 0.10 pins.
-gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
+gpui-pre = { version = "=0.3.15", optional = true, features = ["test-support"] }
 gpui-pre-platform = { version = "=0.3.12", optional = true, features = ["test-support"] }
 gpui-base = { version = "0.10.0", optional = true, features = ["test-support"] }
 gpui-component = { version = "0.10.0", optional = true, features = ["test-support"] }
