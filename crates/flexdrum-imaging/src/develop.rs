@@ -6,6 +6,7 @@
 //! document's exports and the app's viewer all develop through this module, so they agree.
 
 use crate::Result;
+pub use crate::color::GrayMix;
 use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams};
 use crate::pipeline::{self, EngineChoice};
@@ -13,12 +14,29 @@ use crate::settings::{FilmType, ImageSetting};
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
 pub(crate) const ENGINE_KEY: &str = "FlexdrumEngine";
+/// Settings key holding the gray mix of the modern engines. Dropped like `ENGINE_KEY`.
+pub(crate) const GRAY_MIX_KEY: &str = "FlexdrumGrayMix";
 
+/// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
+/// FlexColor would, a positive (FilmType 0) with a gray Mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Film {
     Positive,
     ColorNegative,
     BwNegative,
+    BwPositive,
+}
+
+impl Film {
+    /// Positives develop with the classic engine only.
+    pub fn is_positive(self) -> bool {
+        matches!(self, Film::Positive | Film::BwPositive)
+    }
+
+    /// B&W films develop to a single gray channel.
+    pub fn is_gray(self) -> bool {
+        matches!(self, Film::BwNegative | Film::BwPositive)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +51,7 @@ pub enum EngineKind {
 
 pub fn film(s: &ImageSetting) -> Film {
     match s.correction.film() {
+        FilmType::Positive if s.correction.is_gray() => Film::BwPositive,
         FilmType::Positive => Film::Positive,
         FilmType::ColorNegative => Film::ColorNegative,
         FilmType::BwNegative => Film::BwNegative,
@@ -58,7 +77,7 @@ pub fn fit(
     image: &Image,
     auto_levels: bool,
 ) -> Result<ImageSetting> {
-    let engine = if film(&base) == Film::Positive {
+    let engine = if film(&base).is_positive() {
         EngineKind::Classic
     } else {
         engine
@@ -165,14 +184,37 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
     }
 }
 
-/// The setting as FlexColor understands it: Flexdrum's engine removed, so it develops classic.
+/// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
 pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
     let mut s = s.clone();
     s.extra.remove(ENGINE_KEY);
+    s.extra.remove(GRAY_MIX_KEY);
     s
 }
 
-/// A developed image: 14-bit gamma-encoded RGB, and whether the setting is a gray mode.
+/// Whether a setting develops to gray (its Mode is a gray one).
+pub fn is_gray(s: &ImageSetting) -> bool {
+    s.correction.is_gray()
+}
+
+/// How the modern engines derive gray for this setting (luminance unless chosen otherwise).
+pub fn gray_mix(s: &ImageSetting) -> GrayMix {
+    s.extra
+        .get(GRAY_MIX_KEY)
+        .and_then(|v| plist::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+pub fn set_gray_mix(s: &mut ImageSetting, mix: GrayMix) {
+    if mix == GrayMix::default() {
+        s.extra.remove(GRAY_MIX_KEY);
+    } else if let Ok(v) = plist::to_value(&mix) {
+        s.extra.insert(GRAY_MIX_KEY.into(), v);
+    }
+}
+
+/// A developed image: 14-bit gamma-encoded RGB, and whether the setting is a gray mode. Gray
+/// images have three equal channels; exports write one of them.
 pub struct Developed {
     pub image: Image,
     pub gray: bool,
@@ -181,7 +223,7 @@ pub struct Developed {
 /// Develops linear 14-bit RGB (any size) with a setting. `dark_std_dev` is the scan's dark noise
 /// level (`ScanDocument::dark_std_dev`). `orient` mirrors and rotates as the setting asks.
 pub fn develop(linear: &Image, s: &ImageSetting, dark_std_dev: f32, orient: bool) -> Developed {
-    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev);
+    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s));
     let image = engine.render(linear);
     Developed {
         image: if orient {
@@ -342,6 +384,84 @@ mod tests {
             let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
             assert_eq!(adjustments(&back), a, "{e:?}");
         }
+    }
+
+    #[test]
+    fn bw_positive_is_a_gray_positive_and_round_trips() {
+        let s = default_setting(Film::BwPositive);
+        assert_eq!(s.correction.film_type, Some(0));
+        assert_eq!(s.correction.mode, Some(2));
+        assert!(is_gray(&s));
+        let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
+        assert_eq!(film(&back), Film::BwPositive);
+        assert_eq!(film(&flexcolor_setting(&back)), Film::BwPositive);
+        // Positives, color or B&W, only develop with the classic engine.
+        let fitted = fit(s, EngineKind::Print, &negative_scan(), true).unwrap();
+        assert_eq!(engine(&fitted), EngineKind::Classic);
+        assert_eq!(film(&fitted), Film::BwPositive);
+        assert!(develop(&negative_scan(), &fitted, 2.0, false).gray);
+        assert_eq!(film(&default_setting(Film::Positive)), Film::Positive);
+        assert_eq!(film(&default_setting(Film::BwNegative)), Film::BwNegative);
+        assert!(!is_gray(&default_setting(Film::ColorNegative)));
+    }
+
+    #[test]
+    fn gray_mix_picks_the_channel_the_modern_engines_use() {
+        let scan = negative_scan();
+        let s = fit(
+            default_setting(Film::BwNegative),
+            EngineKind::Flat,
+            &scan,
+            false,
+        )
+        .unwrap();
+        assert_eq!(gray_mix(&s), GrayMix::Luminance);
+        // The same fit with a color Mode shows each channel before the mix.
+        let mut color = s.clone();
+        color.correction.mode = Some(0);
+        let rgb = develop(&scan, &color, 2.0, false);
+        assert!(!rgb.gray);
+        for mix in GrayMix::ALL {
+            let mut g = s.clone();
+            set_gray_mix(&mut g, mix);
+            let back = ImageSetting::from_plist(&g.to_plist()).unwrap();
+            assert_eq!(gray_mix(&back), mix);
+            assert!(!flexcolor_setting(&back).extra.contains_key(GRAY_MIX_KEY));
+            let d = develop(&scan, &back, 2.0, false);
+            assert!(d.gray);
+            let (out, before) = (
+                d.image.data.as_chunks::<3>().0,
+                rgb.image.data.as_chunks::<3>().0,
+            );
+            for (o, c) in out.iter().zip(before) {
+                assert_eq!(*o, [mix.apply(c); 3], "{mix:?}");
+            }
+        }
+        let mut red = s.clone();
+        set_gray_mix(&mut red, GrayMix::Red);
+        let mut green = s;
+        set_gray_mix(&mut green, GrayMix::Green);
+        assert_ne!(
+            develop(&scan, &red, 2.0, false).image.data,
+            develop(&scan, &green, 2.0, false).image.data
+        );
+    }
+
+    #[test]
+    fn classic_gray_ignores_the_gray_mix() {
+        let scan = negative_scan();
+        let s = fit(
+            default_setting(Film::BwPositive),
+            EngineKind::Classic,
+            &scan,
+            true,
+        )
+        .unwrap();
+        let mut red = s.clone();
+        set_gray_mix(&mut red, GrayMix::Red);
+        let a = develop(&scan, &s, 2.0, false);
+        assert!(a.gray);
+        assert_eq!(a.image.data, develop(&scan, &red, 2.0, false).image.data);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::color::{self, ColorMap, Lightness};
+use crate::color::{self, ColorMap, GrayMix, Lightness};
 use crate::curves;
 use crate::image::{Image, gamma2_lut};
 use crate::negative::{self, NegativeParams};
@@ -29,13 +29,19 @@ pub trait Engine: Send + Sync {
     }
 }
 
-pub fn engine(choice: &EngineChoice, c: &ImageCorrection, dark_std_dev: f32) -> Box<dyn Engine> {
+/// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
+/// it (the classic engine always uses FlexColor's `RGBToGray`).
+pub fn engine(
+    choice: &EngineChoice,
+    c: &ImageCorrection,
+    dark_std_dev: f32,
+    mix: GrayMix,
+) -> Box<dyn Engine> {
     match choice {
         EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev)),
-        EngineChoice::Modern(p) => Box::new(negative::Modern::new(
-            p.clone(),
-            c.film() == FilmType::BwNegative,
-        )),
+        EngineChoice::Modern(p) => {
+            Box::new(negative::Modern::new(p.clone(), c.is_gray().then_some(mix)))
+        }
     }
 }
 
@@ -57,7 +63,7 @@ impl Classic {
             color_map: ColorMap::new(c),
             lightness: Lightness::new(c),
             dark: DarkColorFilter::new(c, dark_std_dev),
-            gray: matches!(c.mode(), 2 | 3 | 5),
+            gray: c.is_gray(),
         }
     }
 

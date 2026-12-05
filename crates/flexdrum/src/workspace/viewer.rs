@@ -961,7 +961,7 @@ impl Workspace {
                 )
         };
         let (lo, hi) = hist.clipped();
-        let warn = |v: [f32; 3]| v.iter().any(|x| *x > 0.005);
+        let warn = |v: Vec<f32>| v.iter().any(|x| *x > 0.005);
         let (clip_lo, clip_hi) = (warn(lo), warn(hi));
         div()
             .id("histogram")
@@ -977,10 +977,15 @@ impl Workspace {
                 canvas(
                     |_, _, _| {},
                     move |bounds, _, window, _| {
-                        let colors = [rgba(0xff5a5a8c), rgba(0x5adc6e8c), rgba(0x5a8cff8c)];
+                        // Gray documents have one luminance channel, drawn neutral.
+                        let colors: &[_] = if hist.gray {
+                            &[rgba(0xd2d2d2a6)]
+                        } else {
+                            &[rgba(0xff5a5a8c), rgba(0x5adc6e8c), rgba(0x5a8cff8c)]
+                        };
                         // Scale by the interior so a spike at either end doesn't flatten the rest.
                         let peak = hist
-                            .rgb
+                            .channels
                             .iter()
                             .flat_map(|c| c[1..BINS - 1].iter())
                             .copied()
@@ -989,8 +994,8 @@ impl Workspace {
                             .max(1) as f32;
                         let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                         let bw = w / BINS as f32;
-                        for (c, color) in colors.iter().enumerate() {
-                            for (b, &n) in hist.rgb[c].iter().enumerate() {
+                        for (bins, color) in hist.channels.iter().zip(colors) {
+                            for (b, &n) in bins.iter().enumerate() {
                                 let bh = (n as f32 / peak).min(1.0).sqrt() * h;
                                 if bh < 0.5 {
                                     continue;

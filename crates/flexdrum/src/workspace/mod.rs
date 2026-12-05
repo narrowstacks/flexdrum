@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film};
+use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
@@ -296,11 +296,17 @@ impl Workspace {
                 ),
             };
             out += &format!(
-                "doc {i}: {} [{kind}] {}x{} engine={:?} save={:?} dirty={} undo={} redo={}\n",
+                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={}\n",
                 d.name,
                 d.doc().image.width,
                 d.doc().image.height,
+                develop::film(&d.setting()),
                 develop::engine(&d.setting()),
+                develop::is_gray(&d.setting()),
+                develop::gray_mix(&d.setting()),
+                d.histogram
+                    .as_ref()
+                    .map_or("none", |h| if h.gray { "gray" } else { "rgb" }),
                 d.save,
                 d.is_dirty(),
                 d.history_len().0,
@@ -441,12 +447,12 @@ impl Workspace {
             editor: None,
             collapsed,
             film,
-            engine: if film == Film::Positive {
+            engine: if film.is_positive() {
                 EngineKind::Classic
             } else {
                 engine
             },
-            negative_engine: if engine == EngineKind::Classic && film == Film::Positive {
+            negative_engine: if engine == EngineKind::Classic && film.is_positive() {
                 EngineKind::Print
             } else {
                 engine
@@ -754,7 +760,7 @@ impl Workspace {
             let s = self.docs[i].setting();
             self.engine = develop::engine(&s);
             self.film = develop::film(&s);
-            if self.film != Film::Positive {
+            if !self.film.is_positive() {
                 self.negative_engine = self.engine;
             }
             if let Kind::Preview { frame, .. } = self.docs[i].kind() {
@@ -921,18 +927,31 @@ impl Workspace {
         if self.film == f {
             return;
         }
-        if self.film != Film::Positive {
+        if !self.film.is_positive() {
             self.negative_engine = self.engine;
         }
         self.film = f;
-        if f != Film::Positive {
+        if !f.is_positive() {
             self.engine = self.negative_engine;
         }
         self.refit(cx);
     }
 
+    /// How the modern engines make gray for the selected document.
+    fn set_gray_mix(&mut self, mix: GrayMix, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let mut s = self.docs[i].setting();
+        if develop::gray_mix(&s) == mix {
+            return;
+        }
+        develop::set_gray_mix(&mut s, mix);
+        self.docs[i].set_setting(s, Step::New);
+        self.ensure_render(i, cx);
+        cx.notify();
+    }
+
     fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
-        if self.engine == e || (self.film == Film::Positive && e != EngineKind::Classic) {
+        if self.engine == e || (self.film.is_positive() && e != EngineKind::Classic) {
             return;
         }
         self.engine = e;
@@ -948,11 +967,13 @@ impl Workspace {
             return;
         };
         let view = self.docs[i].view().clone();
-        // Keep the orientation the user chose.
-        let s = develop::keep_orientation(
-            &self.docs[i].setting(),
+        // Keep the orientation and gray mix the user chose.
+        let old = self.docs[i].setting();
+        let mut s = develop::keep_orientation(
+            &old,
             fit_for(self.engine, workflow::default_setting(self.film), &view),
         );
+        develop::set_gray_mix(&mut s, develop::gray_mix(&old));
         // Positives always use the classic engine; keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
         self.docs[i].set_setting(s, Step::New);

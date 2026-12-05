@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use flexdrum_imaging::develop::{self, EngineKind};
+use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
@@ -59,7 +59,20 @@ struct Geometry {
 enum Film {
     Positive,
     Negative,
+    /// B&W negative.
+    #[value(alias = "bw-negative")]
     Bw,
+    /// B&W positive (slide): a positive developed to gray, as FlexColor stores it.
+    BwPositive,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum GrayMixArg {
+    /// FlexColor's luminance weights.
+    Luminance,
+    Red,
+    Green,
+    Blue,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -86,6 +99,9 @@ struct Output {
     /// Rendering engine for the setting stored in the file and for TIFF exports.
     #[arg(long, value_enum, default_value = "classic")]
     engine: EngineArg,
+    /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
+    #[arg(long, value_enum, default_value = "luminance")]
+    gray_mix: GrayMixArg,
     /// FlexColor preset (.xml) to start from instead of the defaults.
     #[arg(long)]
     preset: Option<PathBuf>,
@@ -246,6 +262,7 @@ fn base_setting(out: &Output) -> Result<ImageSetting> {
         Film::Positive => develop::Film::Positive,
         Film::Negative => develop::Film::ColorNegative,
         Film::Bw => develop::Film::BwNegative,
+        Film::BwPositive => develop::Film::BwPositive,
     }))
 }
 
@@ -256,14 +273,24 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
         EngineArg::Flat => EngineKind::Flat,
         EngineArg::Print => EngineKind::Print,
     };
-    if engine != EngineKind::Classic && develop::film(&s) == develop::Film::Positive {
+    if engine != EngineKind::Classic && develop::film(&s).is_positive() {
         eprintln!("note: positives always use the classic engine");
     } else if out.flexcolor && engine != EngineKind::Classic {
         eprintln!(
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"
         );
     }
-    Ok(develop::fit(s, engine, image, out.preset.is_none())?)
+    let mut s = develop::fit(s, engine, image, out.preset.is_none())?;
+    develop::set_gray_mix(
+        &mut s,
+        match out.gray_mix {
+            GrayMixArg::Luminance => GrayMix::Luminance,
+            GrayMixArg::Red => GrayMix::Red,
+            GrayMixArg::Green => GrayMix::Green,
+            GrayMixArg::Blue => GrayMix::Blue,
+        },
+    );
+    Ok(s)
 }
 
 fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Result<()> {
@@ -434,15 +461,16 @@ fn run(cli: Cli) -> Result<()> {
             for (i, s) in doc.settings.settings.iter().enumerate() {
                 let c = &s.correction;
                 println!(
-                    "{} setting {:?}: film {:?}, mode {}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?} {:?}",
+                    "{} setting {:?}: film {:?}, mode {}, gray mix {:?}, gamma {}, highlight {:?}, shadow {:?}, sat {}, engine {:?} {:?}",
                     if i as i64 == doc.settings.current_ix {
                         "*"
                     } else {
                         " "
                     },
                     s.name.clone().unwrap_or_default(),
-                    c.film(),
+                    develop::film(s),
                     c.mode(),
+                    develop::gray_mix(s),
                     c.gamma(),
                     c.highlight4(),
                     c.shadow4(),

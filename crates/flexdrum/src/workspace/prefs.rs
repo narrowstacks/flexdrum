@@ -35,6 +35,7 @@ pub enum FilmPref {
     Positive,
     ColorNegative,
     BwNegative,
+    BwPositive,
 }
 
 impl FilmPref {
@@ -43,6 +44,7 @@ impl FilmPref {
             FilmPref::Positive => Film::Positive,
             FilmPref::ColorNegative => Film::ColorNegative,
             FilmPref::BwNegative => Film::BwNegative,
+            FilmPref::BwPositive => Film::BwPositive,
         }
     }
 }
@@ -334,6 +336,7 @@ impl Workspace {
             ("Positive", FilmPref::Positive),
             ("Color neg", FilmPref::ColorNegative),
             ("B&W neg", FilmPref::BwNegative),
+            ("B&W pos", FilmPref::BwPositive),
         ] {
             film = film.child(
                 segment(

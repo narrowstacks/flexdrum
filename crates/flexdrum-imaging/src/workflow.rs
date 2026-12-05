@@ -12,6 +12,7 @@ pub fn default_setting(film: Film) -> ImageSetting {
         Film::Positive => ("Positive", ImageCorrection::positive()),
         Film::ColorNegative => ("Color negative", ImageCorrection::color_negative()),
         Film::BwNegative => ("B&W negative", ImageCorrection::bw_negative()),
+        Film::BwPositive => ("B&W positive", ImageCorrection::bw_positive()),
     };
     if film == Film::ColorNegative {
         c.remove_cast_highlight = Some(true);

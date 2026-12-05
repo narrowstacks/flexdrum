@@ -9,6 +9,13 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Scan plan**: the take, window and motor positions worked out for a scan request.
 - **Batch plan**: the planned jobs (name, request, plan, note) built from one preview's crops.
 - **Setting**: FlexColor's Image Setting, the stored correction plus orientation for a document.
+- **Film**: what a setting is for: positive, color negative, B&W negative or B&W positive. A B&W
+  positive is stored as FlexColor would: a positive (FilmType 0) with a gray Mode.
+- **Gray document**: one whose setting has a gray Mode (2 Gray 8, 5 Gray 16, 3 line art); it
+  develops to one gray channel and exports one sample per pixel.
+- **Gray mix**: how the Print and Flat engines make gray from their three developed channels:
+  luminance (FlexColor's `RGBToGray` weights, the default) or a single red, green or blue channel.
+  Stored in Flexdrum's `FlexdrumGrayMix` key. The classic engine always uses luminance.
 - **Engine**: what renders a setting: Classic (FlexColor 4.8), Flat or Print (density-based negative).
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.

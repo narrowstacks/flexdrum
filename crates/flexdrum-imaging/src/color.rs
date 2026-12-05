@@ -1,5 +1,7 @@
 //! FlexColor's color stages after the tone LUT (docs/re/image-pipeline.md §I.5).
 
+use serde::{Deserialize, Serialize};
+
 use crate::curves::{self, MAX, Table};
 use crate::settings::ImageCorrection;
 
@@ -79,10 +81,40 @@ impl Lightness {
     }
 }
 
-/// `RGBToGray` 0x2a2a34.
+/// `RGBToGray` 0x2a2a34: `trunc(0.2125 R + 0.7154 G + 0.0721 B)`, clamped to 16383.
 pub fn gray(px: &[u16]) -> u16 {
     (0.2125 * f64::from(px[0]) + 0.7154 * f64::from(px[1]) + 0.0721 * f64::from(px[2])).min(16383.0)
         as u16
+}
+
+/// How the modern engines derive gray from their three developed channels. Flexdrum's own
+/// choice; the classic engine always uses FlexColor's `RGBToGray`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GrayMix {
+    /// FlexColor's luminance weights (`gray`).
+    #[default]
+    Luminance,
+    Red,
+    Green,
+    Blue,
+}
+
+impl GrayMix {
+    pub const ALL: [GrayMix; 4] = [
+        GrayMix::Luminance,
+        GrayMix::Red,
+        GrayMix::Green,
+        GrayMix::Blue,
+    ];
+
+    pub fn apply(self, px: &[u16]) -> u16 {
+        match self {
+            GrayMix::Luminance => gray(px),
+            GrayMix::Red => px[0],
+            GrayMix::Green => px[1],
+            GrayMix::Blue => px[2],
+        }
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +135,23 @@ mod tests {
         let mut gray = [5000, 5000, 5000];
         m.apply(&mut gray);
         assert_eq!(gray, [5000, 5000, 5000]);
+    }
+
+    #[test]
+    fn gray_is_flexcolor_rgb_to_gray() {
+        // 2125 + 3577 + 144.2, truncated.
+        assert_eq!(gray(&[10000, 5000, 2000]), 5846);
+        assert_eq!(gray(&[0, 1, 0]), 0);
+        assert_eq!(gray(&[3, 3, 3]), 3);
+        assert_eq!(gray(&[16383; 3]), 16383);
+        assert_eq!(gray(&[20000, 20000, 20000]), 16383);
+    }
+
+    #[test]
+    fn gray_mix_picks_a_channel_or_luminance() {
+        let px = [10000, 5000, 2000];
+        let got = GrayMix::ALL.map(|m| m.apply(&px));
+        assert_eq!(got, [5846, 10000, 5000, 2000]);
     }
 
     #[test]

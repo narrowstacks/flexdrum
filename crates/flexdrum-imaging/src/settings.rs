@@ -197,7 +197,8 @@ impl Gradation {
     }
 }
 
-/// Film type: 0 positive, 1 color negative, 2 B&W negative.
+/// Film type: 0 positive, 1 color negative, 2 B&W negative. FlexColor has no B&W positive film
+/// type: a B&W slide is a positive (0) with a gray Mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FilmType {
     Positive,
@@ -293,6 +294,14 @@ impl ImageCorrection {
         }
     }
 
+    /// A B&W positive: FlexColor's positive with Mode 2 (Gray 8), as it would store one.
+    pub fn bw_positive() -> ImageCorrection {
+        ImageCorrection {
+            mode: Some(2),
+            ..ImageCorrection::positive()
+        }
+    }
+
     pub fn film(&self) -> FilmType {
         match self.film_type.unwrap_or(0) {
             1 => FilmType::ColorNegative,
@@ -331,6 +340,10 @@ impl ImageCorrection {
     }
     pub fn mode(&self) -> i64 {
         self.mode.unwrap_or(0)
+    }
+    /// Whether the output Mode is single-channel: 2 Gray 8, 3 line art, 5 Gray 16.
+    pub fn is_gray(&self) -> bool {
+        matches!(self.mode(), 2 | 3 | 5)
     }
 
     pub fn dot_color(&self) -> [i64; 14] {
@@ -598,6 +611,28 @@ mod tests {
         let s = ImageSetting::load_preset(neg).unwrap();
         assert_eq!(s.correction.film(), FilmType::ColorNegative);
         assert_eq!(s.correction.highlight4(), [15232, 11072, 14336, 15232]);
+    }
+
+    #[test]
+    fn film_type_values_keep_their_meaning() {
+        let parse = |film: i64, mode: i64| {
+            let xml = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+                 <key>FilmType</key><integer>{film}</integer>\
+                 <key>Mode</key><integer>{mode}</integer></dict></plist>"
+            );
+            let v = plist::Value::from_reader(std::io::Cursor::new(xml)).unwrap();
+            let c = ImageCorrection::from_plist(&v).unwrap();
+            assert_eq!(c.to_plist(), v);
+            c
+        };
+        assert_eq!(parse(0, 0).film(), FilmType::Positive);
+        assert_eq!(parse(1, 0).film(), FilmType::ColorNegative);
+        assert_eq!(parse(2, 2).film(), FilmType::BwNegative);
+        assert_eq!(parse(7, 0).film(), FilmType::Positive);
+        assert!(!parse(0, 0).is_gray() && !parse(0, 1).is_gray() && !parse(0, 4).is_gray());
+        assert!(parse(0, 2).is_gray() && parse(0, 5).is_gray() && parse(2, 2).is_gray());
+        assert_eq!(ImageCorrection::bw_positive().film_type, Some(0));
     }
 
     #[test]
