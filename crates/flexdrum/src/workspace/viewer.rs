@@ -2,13 +2,13 @@
 //! before/after, the histogram, and the empty state.
 
 use flextight::optics::Calibration;
-use flextight::scanner::{ScanRequest, plan_scan};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Aspect, Crop, Doc, Gesture, Resolution, Workspace};
+use super::{Aspect, Doc, Gesture, Workspace};
+use crate::batch::{self, Crop, ScanOptions};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
 use crate::session::{Command, Source};
@@ -484,29 +484,18 @@ impl Workspace {
             super::Kind::Preview { frame, .. } => *frame,
             super::Kind::Scan { .. } => return String::new(),
         };
-        let (wcm, hcm) = d.size_cm();
-        let mut req = ScanRequest::whole_frame(frame);
-        req.crop_left = c.x * wcm;
-        req.crop_top = c.y * hcm;
-        req.crop_width = (c.w * wcm).max(0.1);
-        req.crop_height = (c.h * hcm).max(0.1);
-        req.dpi = match self.resolution {
-            Resolution::Native => None,
-            Resolution::Dpi(dv) => Some(dv),
-        };
-        req.zoom_to_crop = self.zoom;
-        let plan = plan_scan(&req, &Calibration::DEFAULT).or_else(|_| {
-            req.zoom_to_crop = false;
-            plan_scan(&req, &Calibration::DEFAULT)
-        });
+        let job = batch::plan_crop(
+            frame,
+            d.size_cm(),
+            c,
+            &ScanOptions {
+                resolution: self.resolution,
+                zoom: self.zoom,
+            },
+            &Calibration::DEFAULT,
+        );
         let num = n.map(|n| format!("#{}  ", n + 1)).unwrap_or_default();
-        match plan {
-            Ok(p) => format!(
-                "{num}{:.1} x {:.1} cm  {:.0} dpi  {} x {}",
-                req.crop_width, req.crop_height, p.dpi, p.width, p.lines
-            ),
-            Err(e) => format!("{num}{e}"),
-        }
+        format!("{num}{}", job.label())
     }
 
     // ---- drawing -------------------------------------------------------------------------

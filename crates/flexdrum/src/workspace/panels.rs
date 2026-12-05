@@ -4,8 +4,7 @@
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
-use flextight::optics::{self, Calibration};
-use flextight::scanner::plan_scan;
+use flextight::optics;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::{Slider, SliderState};
@@ -13,7 +12,8 @@ use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::{Aspect, JobState, Kind, Resolution, SaveState, Sheet, Workspace};
+use super::{Aspect, JobState, Kind, SaveState, Sheet, Workspace};
+use crate::batch::Resolution;
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{badge, icon, palette, section_header, segment, segmented, tool_button};
@@ -862,17 +862,9 @@ impl Workspace {
             );
             panel = panel.child(head);
             if open {
-                for (name, req, note) in jobs {
-                    let line = match plan_scan(&req, &Calibration::DEFAULT) {
-                        Ok(pl) => format!(
-                            "{:.0} dpi, {} x {} px{}",
-                            pl.dpi,
-                            pl.width,
-                            pl.lines,
-                            note.map(|n| format!(" ({n})")).unwrap_or_default()
-                        ),
-                        Err(e) => e.to_string(),
-                    };
+                for job in jobs {
+                    let line = job.detail();
+                    let name = job.name;
                     panel = panel.child(
                         div()
                             .v_flex()

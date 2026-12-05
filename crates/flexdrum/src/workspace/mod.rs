@@ -26,11 +26,11 @@ use flexdrum_imaging::workflow::{self, EngineKind, Film, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
 use flextight::optics::Calibration;
-use flextight::scanner::{ScanRequest, plan_scan};
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
+use crate::batch::{self, Crop, Resolution, ScanOptions};
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, ScanJob, Session, Source};
@@ -38,37 +38,6 @@ use crate::session::{Command, Event, ScanJob, Session, Source};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
 use prefs::config_dir;
-
-/// A crop on a preview, in 0..1 of the preview image.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Crop {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-impl Crop {
-    fn from_points(a: (f32, f32), b: (f32, f32)) -> Crop {
-        let (x0, x1) = (a.0.min(b.0).clamp(0.0, 1.0), a.0.max(b.0).clamp(0.0, 1.0));
-        let (y0, y1) = (a.1.min(b.1).clamp(0.0, 1.0), a.1.max(b.1).clamp(0.0, 1.0));
-        Crop {
-            x: x0,
-            y: y0,
-            w: x1 - x0,
-            h: y1 - y0,
-        }
-    }
-
-    /// Keeps the crop inside the image, at least `min` across.
-    fn clamped(mut self, min: (f32, f32)) -> Crop {
-        self.w = self.w.clamp(min.0.min(1.0), 1.0);
-        self.h = self.h.clamp(min.1.min(1.0), 1.0);
-        self.x = self.x.clamp(0.0, 1.0 - self.w);
-        self.y = self.y.clamp(0.0, 1.0 - self.h);
-        self
-    }
-}
 
 /// Crop aspect ratios offered for drawing and for fitting the selected crop (long : short side).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,12 +217,6 @@ struct SliderSet {
     green: Entity<SliderState>,
     blue: Entity<SliderState>,
     print_contrast: Entity<SliderState>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Resolution {
-    Native,
-    Dpi(f32),
 }
 
 /// Where a batch job is.
@@ -1358,60 +1321,36 @@ impl Workspace {
         self.connected.is_some() && !self.busy
     }
 
-    /// Scan requests for the target preview's crops (or the whole frame without crops).
-    fn jobs(&self) -> Vec<(String, ScanRequest, Option<String>)> {
-        let preview = self
-            .target_preview()
-            .map(|i| (self.docs[i].crops().to_vec(), self.docs[i].size_cm()));
-        let frame = self.frame;
-        let (crops, (wcm, hcm)) =
-            preview.unwrap_or_else(|| (Vec::new(), (frame.width_mode1, frame.height)));
-        let crops = if crops.is_empty() {
-            vec![Crop {
-                x: 0.0,
-                y: 0.0,
-                w: 1.0,
-                h: 1.0,
-            }]
-        } else {
-            crops
+    /// Planned scans for the target preview's crops (or the whole frame without crops).
+    fn jobs(&self) -> Vec<batch::PlannedJob> {
+        let (crops, size) = match self.target_preview() {
+            Some(i) => (self.docs[i].crops().to_vec(), Some(self.docs[i].size_cm())),
+            None => (Vec::new(), None),
+        };
+        let opts = ScanOptions {
+            resolution: self.resolution,
+            zoom: self.zoom,
         };
         let now = chrono::Local::now();
-        crops
-            .iter()
-            .enumerate()
-            .map(|(n, c)| {
-                let mut req = ScanRequest::whole_frame(frame);
-                req.crop_left = c.x * wcm;
-                req.crop_top = c.y * hcm;
-                req.crop_width = (c.w * wcm).max(0.1);
-                req.crop_height = (c.h * hcm).max(0.1);
-                req.dpi = match self.resolution {
-                    Resolution::Native => None,
-                    Resolution::Dpi(d) => Some(d),
-                };
-                req.zoom_to_crop = self.zoom;
-                let mut note = None;
-                if req.zoom_to_crop && plan_scan(&req, &Calibration::DEFAULT).is_err() {
-                    req.zoom_to_crop = false;
-                    note = Some("not centered, scanned without zoom".to_string());
-                }
-                let dpi = plan_scan(&req, &Calibration::DEFAULT)
-                    .map(|p| p.dpi)
-                    .unwrap_or(0.0);
-                let name = crate::naming::expand_template(
+        batch::plan_batch(
+            self.frame,
+            size,
+            &crops,
+            &opts,
+            &Calibration::DEFAULT,
+            |n, dpi| {
+                crate::naming::expand_template(
                     &self.settings.name_template,
                     &crate::naming::NameFields {
-                        frame: frame.name,
-                        n: n + 1,
+                        frame: self.frame.name,
+                        n,
                         film: self.film,
                         dpi,
                         now,
                     },
-                );
-                (name, req, note)
-            })
-            .collect()
+                )
+            },
+        )
     }
 
     fn start_preview(&mut self, cx: &mut Context<Self>) {
@@ -1451,19 +1390,11 @@ impl Workspace {
         let jobs: Vec<ScanJob> = self
             .jobs()
             .into_iter()
-            .map(|(name, request, note)| {
+            .map(|job| {
                 let id = self.next_job;
                 self.next_job += 1;
-                let detail = match plan_scan(&request, &Calibration::DEFAULT) {
-                    Ok(p) => format!(
-                        "{:.0} dpi, {} x {} px{}",
-                        p.dpi,
-                        p.width,
-                        p.lines,
-                        note.map(|n| format!(", {n}")).unwrap_or_default()
-                    ),
-                    Err(e) => e.to_string(),
-                };
+                let detail = job.detail();
+                let (name, request) = (job.name, job.request);
                 self.queue.push(QueueItem {
                     id,
                     name: name.clone(),
