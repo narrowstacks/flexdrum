@@ -226,6 +226,10 @@ pub struct AppSettings {
     pub shortcuts: super::shortcuts::Overrides,
     /// The Settings pane shown last, shown again when Settings opens.
     pub settings_pane: SettingsPane,
+    /// Film base kept around each detected frame, mm (negative trims into the picture).
+    pub frame_margin_mm: f32,
+    /// Detected frames carry their skew, so their scans come out straightened.
+    pub straighten_frames: bool,
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -289,6 +293,8 @@ impl Default for AppSettings {
             sharpening_section_seen: true,
             shortcuts: Default::default(),
             settings_pane: SettingsPane::default(),
+            frame_margin_mm: 0.0,
+            straighten_frames: true,
         }
     }
 }
@@ -960,6 +966,31 @@ impl Workspace {
                 d.child(Self::pref_group("Simulator", cx))
                     .child(Self::pref_row("Speed", sim_speed, None, cx))
             })
+            .child(Self::pref_group("Frame detection", cx))
+            .child(Self::pref_row(
+                "Keep film base",
+                self.margin_stepper(cx),
+                Some(Self::note(
+                    "Around each detected frame; below zero trims into the picture.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Skew",
+                Self::pref_check(
+                    "pref-straighten",
+                    "Straighten skewed frames",
+                    s.straighten_frames,
+                    |s| s.straighten_frames = !s.straighten_frames,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Flexdrum 3F and TIFF files come out straight; Save for FlexColor keeps the unturned box.",
+                    cx,
+                )),
+                cx,
+            ))
     }
 
     fn output_pane(&mut self, cx: &mut Context<Self>) -> Div {

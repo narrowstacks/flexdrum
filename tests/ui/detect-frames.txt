@@ -1,0 +1,61 @@
+# Detect Frames on a simulated 35 mm strip turned 1.2 degrees: six crops carrying the skew, one
+# undo step; Add keeps existing crops; the film base margin and the straighten setting apply;
+# a scan of a skewed crop comes out straightened, smaller than its box.
+# env: FLEXDRUM_SIM_STRIP=35mm,skew=1.2
+sim
+idle 60
+expect preview 24x36x6
+expect frame detection: margin=+0.0mm straighten=true
+expect crops=[]
+click-id detect-frames
+expect Found 6 frames, straightened +1.20°
+expect crops=[(0.178,0.012 0.768x0.157 skew=+1.20) (0.153,0.176 0.768x0.157 skew=+1.20) (0.129,0.339 0.768x0.157 skew=+1.20) (0.104,0.503 0.768x0.157 skew=+1.20) (0.079,0.667 0.768x0.157 skew=+1.20) (0.055,0.831 0.768x0.157 skew=+1.20)]
+expect undo=1 redo=0
+# One undo step back to no crops, and forward again.
+keys secondary-z
+expect crops=[]
+keys secondary-shift-z
+expect (0.055,0.831 0.768x0.157 skew=+1.20)]
+# Add: remove crop 2, add detected frames: only the missing one comes back (at the end).
+click-id crop-del-1
+expect-not (0.153,0.176
+click-id detect-frames-add
+expect added 1
+expect (0.055,0.831 0.768x0.157 skew=+1.20) (0.153,0.176 0.768x0.157 skew=+1.20)]
+# Keep 1 mm of film base: every box grows by 2 mm each way.
+keys secondary-,
+click-id pref-pane-scanning
+click-id pref-margin-more
+click-id pref-margin-more
+expect frame detection: margin=+1.0mm
+keys escape
+keys shift-secondary-d
+expect Found 6 frames
+expect crops=[(0.146,0.008 0.831x0.166 skew=+1.20)
+# Without straightening the boxes still hold the turned pictures but carry no skew.
+keys secondary-,
+click-id pref-straighten
+expect straighten=false
+keys escape
+click-id detect-frames
+expect-not skew=
+expect Found 6 frames
+keys secondary-,
+click-id pref-straighten
+expect straighten=true
+keys escape
+# Scan the last frame at 1600 dpi: the file is the straightened picture, smaller than its box.
+click-id detect-frames
+click-id crop-del-0
+click-id crop-del-0
+click-id crop-del-0
+click-id crop-del-0
+click-id crop-del-0
+expect crops=[(0.023,0.826 0.831x0.166 skew=+1.20)]
+click-id res-1600
+keys secondary-r
+idle 300
+expect save=Saved
+# 2.4 x 3.6 cm plus 1 mm of base each side at about 827 px/cm; the scanned box is larger.
+expect 2215x3186
+expect shown=2150x3142

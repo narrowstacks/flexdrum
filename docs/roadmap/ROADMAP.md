@@ -37,7 +37,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Automatic frame detection](auto-frame-detection.md) | Find one or many frames on previews, deskew, "keep film base" margin; fine angle in Flexdrum metadata only | planned | L | crop editing, preview cache, rotate/mirror |
+| [Automatic frame detection](auto-frame-detection.md) | Find one or many frames on previews, deskew, "keep film base" margin; fine angle in Flexdrum metadata only (Detect Frames, `flexctl detect`, `FlexdrumSkew`; real-file tuning open) | done-partly | L | crop editing, preview cache, rotate/mirror |
 | [Aperture probing](aperture-probing.md) | Find which opening of holders 55/41/40/33 has film, like FlexColor | planned | M | holder verification |
 | [Scan holder measurement](scan-holder-measurement.md) | Create custom holder profiles by scanning the empty holder | planned | M | bring-up, holder verification |
 | [Holder detection verification](holder-detection-verification.md) | Confirm code reading and drum-move retries on hardware, record fixtures | planned | S | bring-up |

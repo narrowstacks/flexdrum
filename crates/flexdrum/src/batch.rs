@@ -151,6 +151,11 @@ pub struct Crop {
     pub h: f32,
     /// How the finished scan is turned, relative to the film.
     pub orient: Orient,
+    /// Fine rotation of the picture inside the rectangle, degrees, clockwise on the film as
+    /// the preview shows it (0 for none). The rectangle is the box around the turned picture:
+    /// that is what is scanned, and the scan is straightened back by this (Flexdrum's own state,
+    /// `develop::skew`).
+    pub skew: f32,
 }
 
 impl Crop {
@@ -160,6 +165,7 @@ impl Crop {
         w: 1.0,
         h: 1.0,
         orient: Orient::IDENTITY,
+        skew: 0.0,
     };
 
     pub fn from_points(a: (f32, f32), b: (f32, f32)) -> Crop {
@@ -171,6 +177,7 @@ impl Crop {
             w: x1 - x0,
             h: y1 - y0,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         }
     }
 
@@ -194,12 +201,25 @@ impl Crop {
             w: (ax - bx).abs(),
             h: (ay - by).abs(),
             orient: self.orient,
+            // A flip turns the tilt the other way; quarter turns keep it.
+            skew: if o.mirror { -self.skew } else { self.skew },
         }
     }
 
     /// A rectangle on a preview shown in orientation `o`, back in film space.
     pub fn from_view(self, o: Orient) -> Crop {
         self.to_view(o.inverse())
+    }
+
+    /// Size in cm of what the crop's scan holds on a preview `size_cm` across: the picture
+    /// inside the box once straightened, turned for output.
+    pub fn output_cm(&self, size_cm: (f32, f32)) -> (f32, f32) {
+        let (w, h) = (self.w * size_cm.0, self.h * size_cm.1);
+        self.orient.size(if self.skew == 0.0 {
+            (w, h)
+        } else {
+            flexdrum_imaging::straighten::inner_size(w, h, self.skew)
+        })
     }
 
     /// The crop's orientation relative to a preview shown in orientation `display`: how the
@@ -231,13 +251,22 @@ pub struct PlannedJob {
     pub note: Option<&'static str>,
     /// How the finished scan is turned; the request is in film orientation either way.
     pub orient: Orient,
+    /// Fine rotation the finished scan is straightened by (the crop's skew).
+    pub skew: f32,
 }
 
 impl PlannedJob {
-    /// Width and height in pixels of the finished file, after rotation.
+    /// Width and height in pixels of the finished file, after straightening and rotation.
     pub fn output_px(&self) -> Option<(u32, u32)> {
         let p = self.plan.as_ref().ok()?;
-        Some(self.orient.size((p.width, p.lines)))
+        Some(self.orient.size(self.straightened((p.width, p.lines))))
+    }
+
+    /// A size of the scanned box once the skew is taken out (the picture inside).
+    fn straightened(&self, (w, h): (u32, u32)) -> (u32, u32) {
+        let (w, h) =
+            flexdrum_imaging::straighten::straightened_size(w as usize, h as usize, self.skew);
+        (w as u32, h as u32)
     }
 
     /// "300 dpi, 4000 x 6000 px, 90° right (note)", or the planning error.
@@ -271,10 +300,13 @@ impl PlannedJob {
     pub fn label_parts(&self) -> Vec<String> {
         match &self.plan {
             Ok(p) => {
-                let (wcm, hcm) = self
-                    .orient
-                    .size((self.request.crop_width, self.request.crop_height));
-                let (w, h) = self.orient.size((p.width, p.lines));
+                let (cw, ch) = (self.request.crop_width, self.request.crop_height);
+                let (wcm, hcm) = self.orient.size(if self.skew == 0.0 {
+                    (cw, ch)
+                } else {
+                    flexdrum_imaging::straighten::inner_size(cw, ch, self.skew)
+                });
+                let (w, h) = self.orient.size(self.straightened((p.width, p.lines)));
                 let mut parts = vec![
                     format!("{wcm:.1} x {hcm:.1} cm"),
                     format!("{:.0} dpi", p.dpi),
@@ -324,6 +356,7 @@ pub fn plan_crop(
         plan,
         note,
         orient: crop.orient,
+        skew: crop.skew,
     }
 }
 
@@ -516,7 +549,7 @@ impl PlannedJob {
         Some(Estimate {
             width: p.width,
             lines: p.lines,
-            output: self.orient.size((p.width, p.lines)),
+            output: self.orient.size(self.straightened((p.width, p.lines))),
             take: p.take,
             pixels,
             bytes_3f: pixel_bytes + BYTES_3F_OVERHEAD,
@@ -703,6 +736,7 @@ mod tests {
             w: 0.2,
             h: 0.2,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         assert!(!job.request.zoom_to_crop);
@@ -719,6 +753,7 @@ mod tests {
             w: 0.3,
             h: 0.3,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         if job.request.zoom_to_crop {
@@ -736,6 +771,7 @@ mod tests {
             w: 0.2,
             h: 0.2,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert!(job.note.is_none());
@@ -749,6 +785,7 @@ mod tests {
             w: 0.0,
             h: 0.0,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert_eq!(job.request.crop_width, MIN_CROP_CM);
@@ -763,6 +800,7 @@ mod tests {
             w: 0.4,
             h: 0.4,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
@@ -799,6 +837,7 @@ mod tests {
             w: 0.3,
             h: 0.5,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         }
     }
 
@@ -939,6 +978,7 @@ mod tests {
             w: 0.5,
             h: 0.375,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         for o in all_orients() {
             assert_eq!(exact.to_view(o).from_view(o), exact, "{o:?}");
@@ -963,6 +1003,52 @@ mod estimate_tests {
             &o,
             &Calibration::DEFAULT,
         )
+    }
+
+    /// A skewed crop scans its whole box (same request) and comes out the size of the
+    /// straightened picture inside it.
+    #[test]
+    fn skewed_crop_scans_the_box_and_outputs_the_picture() {
+        let o = ScanOptions {
+            resolution: Resolution::Dpi(1000.0),
+            zoom: false,
+        };
+        let size = (FRAMES_848[0].width_mode1, FRAMES_848[0].height);
+        let crop = Crop {
+            x: 0.1,
+            y: 0.2,
+            w: 0.5,
+            h: 0.4,
+            ..Crop::WHOLE
+        };
+        let straight = plan_crop(FRAMES_848[0], size, crop, &o, &Calibration::DEFAULT);
+        let skewed = plan_crop(
+            FRAMES_848[0],
+            size,
+            Crop { skew: 2.0, ..crop },
+            &o,
+            &Calibration::DEFAULT,
+        );
+        let r = |j: &PlannedJob| {
+            let q = &j.request;
+            (q.crop_left, q.crop_top, q.crop_width, q.crop_height, q.dpi)
+        };
+        assert_eq!(r(&skewed), r(&straight));
+        assert_eq!(skewed.plan, straight.plan);
+        assert_eq!(skewed.skew, 2.0);
+        let (sw, sh) = straight.output_px().unwrap();
+        let (kw, kh) = skewed.output_px().unwrap();
+        assert!(kw < sw && kh < sh);
+        let e = skewed.estimate(OutputFormat::RGB16).unwrap();
+        assert_eq!(e.output, (kw, kh));
+        // A mirrored view flips the tilt; quarter turns keep it.
+        let c = Crop { skew: 2.0, ..crop };
+        assert_eq!(c.to_view(Orient::IDENTITY.rotated(1)).skew, 2.0);
+        assert_eq!(c.to_view(Orient::IDENTITY.flipped()).skew, -2.0);
+        let o = Orient::IDENTITY.rotated(1).flipped();
+        let back = c.to_view(o).from_view(o);
+        assert!((back.x - c.x).abs() < 1e-6 && (back.y - c.y).abs() < 1e-6);
+        assert_eq!((back.skew, back.orient), (c.skew, c.orient));
     }
 
     #[test]

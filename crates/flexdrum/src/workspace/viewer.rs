@@ -24,8 +24,14 @@ const MAX_ZOOM: f32 = 16.0;
 
 /// Width and height of the document as shown (quarter turns swap them).
 fn display_size(d: &Doc) -> (f32, f32) {
-    d.orientation()
-        .size((d.view().width as f32, d.view().height as f32))
+    let (w, h) = (d.view().width, d.view().height);
+    if d.is_preview() {
+        d.orientation().size((w as f32, h as f32))
+    } else {
+        // A scan shows as developed: straightened by its skew, then turned.
+        let (w, h) = flexdrum_imaging::develop::oriented_size(w, h, &d.setting());
+        (w as f32, h as f32)
+    }
 }
 
 impl Workspace {
@@ -741,6 +747,9 @@ impl Workspace {
                         .rounded(px(2.))
                         .bg(accent),
                 );
+                if c.skew != 0.0 {
+                    b = b.child(skew_outline(c.skew, accent, selected));
+                }
                 if !label.is_empty() {
                     b = b.child(
                         div()
@@ -1358,6 +1367,40 @@ fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// The picture inside a skewed crop's box: the upright rectangle turned by `skew` degrees
+/// (clockwise as shown), drawn over the whole box.
+fn skew_outline(skew: f32, color: Hsla, selected: bool) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            let (w, h) = flexdrum_imaging::straighten::inner_size(bw, bh, skew);
+            let (s, c) = skew.to_radians().sin_cos();
+            let (cx0, cy0) = (
+                f32::from(bounds.origin.x) + bw / 2.0,
+                f32::from(bounds.origin.y) + bh / 2.0,
+            );
+            let corner = |u: f32, v: f32| {
+                let (du, dv) = (u * w / 2.0, v * h / 2.0);
+                point(px(cx0 + du * c - dv * s), px(cy0 + du * s + dv * c))
+            };
+            let mut path = PathBuilder::stroke(px(if selected { 2.0 } else { 1.5 }));
+            path.move_to(corner(-1.0, -1.0));
+            path.line_to(corner(1.0, -1.0));
+            path.line_to(corner(1.0, 1.0));
+            path.line_to(corner(-1.0, 1.0));
+            path.close();
+            if let Ok(p) = path.build() {
+                window.paint_path(p, color);
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 #[cfg(test)]

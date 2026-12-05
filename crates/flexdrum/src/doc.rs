@@ -350,6 +350,19 @@ impl OpenDoc {
         }
     }
 
+    /// Puts `crops` in place of a preview's crops as one undo step. False for a scan, or when
+    /// that changes nothing.
+    pub fn replace_crops(&mut self, crops: Vec<Crop>) -> bool {
+        if !self.is_preview() || self.crops() == crops.as_slice() {
+            return false;
+        }
+        self.record(Step::New);
+        if let Some(c) = self.crops_mut() {
+            *c = crops;
+        }
+        true
+    }
+
     /// Ends the gesture in progress: the next `Step::Continue` edit opens a new step.
     pub fn end_step(&mut self) {
         self.step_open = false;
@@ -475,6 +488,7 @@ pub fn fit_to_aspect(c: Crop, ratio: f32, size_cm: (f32, f32)) -> Crop {
         w: w / wcm,
         h: h / hcm,
         orient: c.orient,
+        skew: c.skew,
     }
     .clamped((0.0, 0.0))
 }
@@ -525,11 +539,33 @@ mod tests {
             w: 0.2,
             h: 0.2,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         }
     }
 
     fn rotation(d: &OpenDoc) -> Option<i64> {
         d.setting().description.and_then(|x| x.rotation)
+    }
+
+    #[test]
+    fn replacing_crops_is_one_undo_step() {
+        let mut d = preview();
+        d.add_crop(crop(0.1));
+        let found = vec![
+            crop(0.3),
+            Crop {
+                skew: 1.2,
+                ..crop(0.6)
+            },
+        ];
+        assert!(d.replace_crops(found.clone()));
+        assert_eq!(d.crops(), found.as_slice());
+        assert!(!d.replace_crops(found.clone()));
+        assert!(d.undo());
+        assert_eq!(d.crops(), &[crop(0.1)]);
+        assert!(d.redo());
+        assert_eq!(d.crops()[1].skew, 1.2);
+        assert!(!scan().replace_crops(found));
     }
 
     #[test]
@@ -706,6 +742,7 @@ mod tests {
             w: 0.5,
             h: 0.25,
             orient: Orient::IDENTITY,
+            skew: 0.0,
         };
         for k in 0..8u8 {
             let o = Orient {

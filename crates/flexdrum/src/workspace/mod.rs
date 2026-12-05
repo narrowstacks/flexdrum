@@ -7,6 +7,7 @@
 //! shortcuts, the menu bar).
 
 mod densitometer;
+mod frames;
 mod fx;
 mod info;
 mod live;
@@ -131,7 +132,7 @@ impl Doc {
             return Some(img.clone());
         }
         let v = key.crop;
-        let img = render::crop_thumbnail(rendered, (v.x, v.y, v.w, v.h), key.turn, side)?;
+        let img = render::crop_thumbnail(rendered, (v.x, v.y, v.w, v.h), v.skew, key.turn, side)?;
         cache[n] = Some((key, img.clone()));
         Some(img)
     }
@@ -235,6 +236,8 @@ pub struct Workspace {
     job_crops: HashMap<u64, (u64, Crop)>,
     /// How each batch job's scan is turned: job -> the crop's orientation.
     job_orients: HashMap<u64, Orient>,
+    /// Fine rotation each batch job's scan is straightened by: job -> the crop's skew.
+    job_skews: HashMap<u64, f32>,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -398,11 +401,14 @@ impl Workspace {
                     let c: Vec<String> = crops
                         .iter()
                         .map(|c| {
-                            let o = if c.orient == Orient::IDENTITY {
+                            let mut o = if c.orient == Orient::IDENTITY {
                                 String::new()
                             } else {
                                 format!(" {}", c.orient.code())
                             };
+                            if c.skew != 0.0 {
+                                o += &format!(" skew={:+.2}", c.skew);
+                            }
                             format!("({:.3},{:.3} {:.3}x{:.3}{o})", c.x, c.y, c.w, c.h)
                         })
                         .collect();
@@ -420,9 +426,12 @@ impl Workspace {
                         .unwrap_or_default()
                 ),
             };
-            let (sw, sh) = d
-                .orientation()
-                .size((d.doc().image.width, d.doc().image.height));
+            let (iw, ih) = (d.doc().image.width, d.doc().image.height);
+            let (sw, sh) = if d.is_preview() {
+                d.orientation().size((iw, ih))
+            } else {
+                develop::oriented_size(iw, ih, &d.setting())
+            };
             out += &format!(
                 "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh}\n",
                 d.name,
@@ -502,6 +511,10 @@ impl Workspace {
             self.detected,
             self.settings.auto_detect_holder,
             self.editor.is_some()
+        );
+        out += &format!(
+            "frame detection: margin={:+.1}mm straighten={}\n",
+            self.settings.frame_margin_mm, self.settings.straighten_frames
         );
         out += &format!(
             "color: rgb={:?} gray={:?} input={:?} approximate={}\n",
@@ -678,6 +691,7 @@ impl Workspace {
             fx_throttled: false,
             job_crops: HashMap::new(),
             job_orients: HashMap::new(),
+            job_skews: HashMap::new(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),
@@ -882,6 +896,8 @@ impl Workspace {
                 let (film, engine) = (self.batch_film, self.batch_engine);
                 // The crop's rotation goes into FlexColor's keys, so the file opens upright.
                 let orient = self.job_orients.remove(&job).unwrap_or_default();
+                // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.
+                let skew = self.job_skews.remove(&job).unwrap_or(0.0);
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
                 let path = match reserve_path(&dir, &name, "fff") {
@@ -907,7 +923,8 @@ impl Workspace {
                                 Some(b) => b,
                                 None => fit_for(engine, workflow::default_setting(film), &image),
                             };
-                            let setting = orient.apply_to(setting);
+                            let mut setting = orient.apply_to(setting);
+                            develop::set_skew(&mut setting, skew);
                             let doc = workflow::document_from_scan(image, &details, setting);
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                             (doc, view)
@@ -1710,6 +1727,7 @@ impl Workspace {
                     self.job_crops.insert(id, (*doc, *c));
                 }
                 self.job_orients.insert(id, job.orient);
+                self.job_skews.insert(id, job.skew);
                 self.next_job += 1;
                 let detail = job.detail();
                 let (name, request) = (job.name, job.request);

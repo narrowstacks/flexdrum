@@ -151,6 +151,177 @@ impl PlacedImage {
     }
 }
 
+/// Synthetic film in a holder, for frame detection: pictures on a strip of film base, the film
+/// inside the holder's aperture (open light around it), the holder mask outside the aperture,
+/// and the whole strip turned by a small skew.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SimStrip {
+    /// Picture areas on the film before the skew, cm.
+    pub frames: Vec<FilmRect>,
+    /// The film before the skew; the rest of the aperture is open light.
+    pub film: FilmRect,
+    /// The holder's opening; outside it the mask is opaque.
+    pub aperture: FilmRect,
+    /// Rotation of the film about its center, degrees, clockwise as the preview shows it.
+    pub skew_deg: f32,
+    /// Slide film: its unexposed base is dense. Otherwise a negative with a clear base.
+    pub positive: bool,
+    /// B&W film: equal channels and a neutral base.
+    pub gray: bool,
+    /// Frames (by index) left unexposed.
+    pub blank: Vec<usize>,
+}
+
+impl SimStrip {
+    /// A strip by name, with the code of the holder it goes in: `35mm` (six 24x36 on the
+    /// 24x36x6 holder), `120` (three 6x6 on the 60x60x3 holder) or `single` (one 6x7 on the
+    /// 60x70 holder). Options follow after commas: `positive`, `bw`, `bwpos`, `skew=DEGREES`,
+    /// `blank=INDEX`, `pitch=CM` (frame spacing), e.g. `35mm,positive,skew=1.5`.
+    pub fn parse(spec: &str) -> Option<(SimStrip, u16)> {
+        let mut parts = spec.split(',').map(str::trim);
+        let (frame, holder, film_w, size, count, pitch) = match parts.next()? {
+            "35mm" => ("24x36x6", 0x770c, 3.5, (2.4, 3.6), 6, 3.8),
+            "120" => ("60x60x3", 0x770b, 6.15, (5.6, 5.6), 3, 6.0),
+            "single" => ("60x70", 0x7603, 6.15, (5.6, 6.8), 1, 7.0),
+            _ => return None,
+        };
+        let mut s = SimStrip::strip(frame, film_w, size, count, pitch)?;
+        for p in parts {
+            match p.split_once('=') {
+                None if p == "positive" => s.positive = true,
+                None if p == "bw" => s.gray = true,
+                None if p == "bwpos" => (s.positive, s.gray) = (true, true),
+                None if p == "negative" => {}
+                Some(("skew", v)) => s.skew_deg = v.parse().ok()?,
+                Some(("blank", v)) => s.blank.push(v.parse().ok()?),
+                Some(("pitch", v)) => {
+                    let new = SimStrip::strip(frame, film_w, size, count, v.parse().ok()?)?;
+                    s.frames = new.frames;
+                }
+                _ => return None,
+            }
+        }
+        Some((s, holder))
+    }
+
+    /// `count` pictures of `size` (across, along; cm) every `pitch` cm, centered on a film
+    /// `film_w` wide in the frame named `frame`.
+    fn strip(
+        frame: &str,
+        film_w: f32,
+        size: (f32, f32),
+        count: usize,
+        pitch: f32,
+    ) -> Option<SimStrip> {
+        let f = crate::frames::FRAMES_848.iter().find(|f| f.name == frame)?;
+        let (fw, fh) = (f.width_mode1, f.height);
+        let run = pitch * (count - 1) as f32 + size.1;
+        let y0 = (fh - run) / 2.0;
+        Some(SimStrip {
+            frames: (0..count)
+                .map(|i| FilmRect {
+                    left: (fw - size.0) / 2.0,
+                    top: y0 + pitch * i as f32,
+                    width: size.0,
+                    height: size.1,
+                })
+                .collect(),
+            film: FilmRect {
+                left: (fw - film_w) / 2.0,
+                top: 0.05,
+                width: film_w,
+                height: fh - 0.1,
+            },
+            aperture: FilmRect {
+                left: 0.06,
+                top: 0.02,
+                width: fw - 0.12,
+                height: fh - 0.04,
+            },
+            skew_deg: 0.0,
+            positive: false,
+            gray: false,
+            blank: Vec::new(),
+        })
+    }
+
+    /// Transmission 0..1 of channel `c` at a film point, cm.
+    pub fn transmission(&self, x: f32, y: f32, c: usize) -> f32 {
+        let inside = |r: &FilmRect, x: f32, y: f32| {
+            x >= r.left && x < r.left + r.width && y >= r.top && y < r.top + r.height
+        };
+        if !inside(&self.aperture, x, y) {
+            return 0.002;
+        }
+        // Undo the skew: the point on the unturned film.
+        let (cx, cy) = (
+            self.film.left + self.film.width / 2.0,
+            self.film.top + self.film.height / 2.0,
+        );
+        let (s, co) = (-self.skew_deg).to_radians().sin_cos();
+        let (dx, dy) = (x - cx, y - cy);
+        let (u, v) = (cx + dx * co - dy * s, cy + dx * s + dy * co);
+        if !inside(&self.film, u, v) {
+            return 1.0;
+        }
+        let c = if self.gray { 1 } else { c };
+        let grain = (hash2(u * 400.0, v * 400.0) - 0.5) * 0.04;
+        let base: [f32; 3] = match (self.positive, self.gray) {
+            (true, _) => [0.0016; 3],
+            (false, true) => [0.72; 3],
+            (false, false) => [0.70, 0.40, 0.22],
+        };
+        let picture = self
+            .frames
+            .iter()
+            .enumerate()
+            .find(|(i, r)| !self.blank.contains(i) && inside(r, u, v));
+        let Some((i, r)) = picture else {
+            return (base[c] * (1.0 + grain)).clamp(0.0, 1.0);
+        };
+        let b = scene(i, (u - r.left) / r.width, (v - r.top) / r.height, c) + grain;
+        let b = b.clamp(0.0, 1.0);
+        if self.positive {
+            0.015 + 0.9 * b.powf(2.2)
+        } else {
+            // Brighter scene, denser negative: net density 0.15..1.9 over the base.
+            base[c] * 10f32.powf(-(0.15 + 1.75 * b))
+        }
+    }
+}
+
+/// Deterministic noise 0..1 from a point.
+fn hash2(x: f32, y: f32) -> f32 {
+    let (xi, yi) = (x.floor() as i64 as u64, y.floor() as i64 as u64);
+    let mut h = xi
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(yi.wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 32;
+    (h & 0xFFFF) as f32 / 65535.0
+}
+
+/// Scene brightness 0..1 of picture `i` at (u, v) in 0..1 of the picture: a sky-to-ground
+/// gradient, a few soft discs and some stripes, different for every picture and channel.
+fn scene(i: usize, u: f32, v: f32, c: usize) -> f32 {
+    let k = i as f32 * 1.7 + 0.3;
+    let tau = std::f32::consts::TAU;
+    let mut b = 0.65 - 0.35 * v + 0.08 * (tau * (u * 1.3 + k)).sin();
+    for j in 0..3 {
+        let (px, py) = (
+            0.5 + 0.35 * (k * 2.1 + j as f32 * 2.3).sin(),
+            0.5 + 0.35 * (k * 1.3 + j as f32 * 1.9).cos(),
+        );
+        let d2 = (u - px).powi(2) + (v - py).powi(2);
+        b += if j == 1 { -0.3 } else { 0.25 } * (-d2 / 0.02).exp();
+    }
+    if v > 0.7 {
+        b += 0.06 * (tau * u * 12.0 + k).sin();
+    }
+    b + 0.05 * (k + c as f32 * 1.1).sin()
+}
+
 /// Timing model of the simulated scanner. Every number here is **inferred, calibrate on hardware**:
 /// the RE notes give the integration-time limits per take (`_kIntegrTime`), 20 lines per READ and
 /// the raw line sizes, but no wall-clock figures. The sim reads the window's integration time as
@@ -276,6 +447,8 @@ pub struct Sim848 {
     film: Film,
     /// Real image on the film in place of the film model inside its area.
     image: Option<PlacedImage>,
+    /// Synthetic strip in place of the film model everywhere.
+    strip: Option<SimStrip>,
     window: Window,
     mode: Mode,
     line: u32,
@@ -298,6 +471,7 @@ impl Sim848 {
         Sim848 {
             film,
             image: None,
+            strip: None,
             window: Window::default(),
             mode: Mode::Idle,
             line: 0,
@@ -330,6 +504,13 @@ impl Sim848 {
     /// Like [`Sim848::with_image`] with an explicit frame area.
     pub fn with_image_in(mut self, image: SimImage, area: FilmRect) -> Sim848 {
         self.image = Some(PlacedImage::fit(image, area));
+        self
+    }
+
+    /// Scans `strip` in place of the film model (see [`SimStrip::parse`] for the holder it
+    /// needs).
+    pub fn with_strip(mut self, strip: SimStrip) -> Sim848 {
+        self.strip = Some(strip);
         self
     }
 
@@ -463,10 +644,13 @@ impl Sim848 {
                                 (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
                             let x_cm = (w.x + px - special) as f32 * 2.54 / dpi;
                             let y_cm = film_line.max(0.0) * 2.54 / dpi;
-                            match &self.image {
+                            match (&self.strip, &self.image) {
+                                (Some(s), _) => s.transmission(x_cm, y_cm, c),
                                 // Around a real image the film is plain base, like a rebate.
-                                Some(i) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
-                                None => (self.film)(x_cm, y_cm, c),
+                                (None, Some(i)) => {
+                                    i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c])
+                                }
+                                (None, None) => (self.film)(x_cm, y_cm, c),
                             }
                         }
                         _ => 1.0,
