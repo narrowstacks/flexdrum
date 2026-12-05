@@ -125,6 +125,42 @@ pub fn render_view(
     }
 }
 
+/// A small picture of part of a rendered image: `rect` (x, y, w, h in 0..1 of `src`) turned by
+/// `o` (as a crop's scan comes out against the screen), at most `max_side` pixels on the long
+/// side. Nearest-neighbor sampling: it is a thumbnail.
+pub fn crop_thumbnail(
+    src: &RenderImage,
+    rect: (f32, f32, f32, f32),
+    o: crate::batch::Orient,
+    max_side: u32,
+) -> Option<Arc<RenderImage>> {
+    let bytes = src.as_bytes(0)?;
+    let size = src.size(0);
+    let (sw, sh) = (i32::from(size.width) as f32, i32::from(size.height) as f32);
+    let (x, y, w, h) = rect;
+    if sw < 1.0 || sh < 1.0 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    // Output size: the crop's pixel size, turned, scaled to fit.
+    let (cw, ch) = o.size((w * sw, h * sh));
+    let k = (max_side as f32 / cw.max(ch)).min(1.0);
+    let (ow, oh) = (
+        ((cw * k).round() as u32).max(1),
+        ((ch * k).round() as u32).max(1),
+    );
+    let back = o.inverse();
+    let stride = sw as usize * 4;
+    let mut buf = image::RgbaImage::new(ow, oh);
+    for (ox, oy, px) in buf.enumerate_pixels_mut() {
+        let (u, v) = back.point(((ox as f32 + 0.5) / ow as f32, (oy as f32 + 0.5) / oh as f32));
+        let sx = ((x + u * w) * sw).clamp(0.0, sw - 1.0) as usize;
+        let sy = ((y + v * h) * sh).clamp(0.0, sh - 1.0) as usize;
+        let at = sy * stride + sx * 4;
+        px.0.copy_from_slice(&bytes[at..at + 4]);
+    }
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+}
+
 /// Cache key for a rendered setting: the setting's serialized form.
 pub fn setting_key(setting: &ImageSetting) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -154,6 +190,33 @@ mod tests {
         assert_eq!(&hi[0..4], &RED);
         assert_eq!(&lo[4..8], &BLUE);
         assert_eq!((lo[3], hi[7], lo[11], hi[11]), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn crop_thumbnails_take_the_crop_and_turn_it() {
+        use crate::batch::Orient;
+        // 4 x 2: the left half is pixel value 10, the right half 200 (in every byte).
+        let mut buf = image::RgbaImage::new(4, 2);
+        for (x, _, px) in buf.enumerate_pixels_mut() {
+            px.0 = [if x < 2 { 10 } else { 200 }; 4];
+        }
+        let src = RenderImage::new(vec![image::Frame::new(buf)]);
+        let right = crop_thumbnail(&src, (0.5, 0.0, 0.5, 1.0), Orient::IDENTITY, 64).unwrap();
+        assert_eq!(i32::from(right.size(0).width), 2);
+        assert!(right.as_bytes(0).unwrap().iter().all(|&b| b == 200));
+        // The whole image turned a quarter: 2 wide, 4 tall, the left half now on top.
+        let o = Orient {
+            turns: 1,
+            mirror: false,
+        };
+        let t = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), o, 64).unwrap();
+        let s = t.size(0);
+        assert_eq!((i32::from(s.width), i32::from(s.height)), (2, 4));
+        let b = t.as_bytes(0).unwrap();
+        assert_eq!((b[0], b[b.len() - 1]), (10, 200));
+        // Scaled down to fit.
+        let small = crop_thumbnail(&src, (0.0, 0.0, 1.0, 1.0), Orient::IDENTITY, 2).unwrap();
+        assert_eq!(i32::from(small.size(0).width), 2);
     }
 
     #[test]

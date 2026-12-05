@@ -105,16 +105,6 @@ impl LiveEffect {
     }
 }
 
-/// The box a live job fills inside `crop` (x, y, w, h): the output's aspect (sides swapped for a
-/// quarter turn), scaled to fit within the crop and centered. Turns of 0 and 2 fill it.
-pub fn fit_live_box(crop: (f32, f32, f32, f32), o: Orientation) -> (f32, f32, f32, f32) {
-    let (x, y, w, h) = crop;
-    let (sw, sh) = o.size((w, h));
-    let k = (w / sw.max(f32::EPSILON)).min(h / sh.max(f32::EPSILON));
-    let (bw, bh) = (sw * k, sh * k);
-    (x + (w - bw) / 2.0, y + (h - bh) / 2.0, bw, bh)
-}
-
 /// A rectangle in normalized coordinates (0..1) of an area.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NRect {
@@ -324,7 +314,8 @@ pub struct LiveScan {
     rendering: bool,
     look: LiveLook,
     pub orientation: Orientation,
-    /// Tiny render of the frame's previous preview, for the Blur effect on previews.
+    /// Tiny render of the frame's previous preview (of the crop, for a batch job), for the Blur
+    /// effect.
     pub backdrop: Option<Arc<RenderImage>>,
     pub started: Instant,
     /// When the last band arrived: the shimmer sparkles more just after.
@@ -428,8 +419,21 @@ impl Workspace {
             last_band: Instant::now(),
             on_preview,
         });
-        if band.target == LiveTarget::Preview {
-            self.live_backdrop(cx);
+        match (band.target, on_preview) {
+            (LiveTarget::Preview, _) => self.live_backdrop(cx),
+            (LiveTarget::Job(_), Some((doc, crop))) => {
+                // The crop as the preview shows it, turned as the scan comes out.
+                let tiny = self.docs.iter().find(|d| d.id == doc).and_then(|d| {
+                    let display = d.orientation();
+                    let v = crop.to_view(display);
+                    let r = d.rendered.as_ref()?;
+                    render::crop_thumbnail(r, (v.x, v.y, v.w, v.h), crop.relative_to(display), 40)
+                });
+                if let Some(l) = self.live.as_mut() {
+                    l.backdrop = tiny;
+                }
+            }
+            _ => {}
         }
     }
 
@@ -565,28 +569,20 @@ impl Workspace {
         let mut out: Vec<AnyElement> = Vec::new();
         let rest = o.unscanned(f);
         let effect = self.settings.live_effect;
-        // Previews have nothing under them and get an opaque placeholder; a batch crop dims
-        // its preview so the new rows stand out.
-        let preview = l.target == LiveTarget::Preview;
+        // Nothing lies under the live scan (a batch crop is shown on its own too), so the rows
+        // to come get an opaque placeholder.
         let placeholder = Hsla {
             l: p.viewer.l * 0.45,
             ..p.viewer
         };
-        out.push(
-            place(rest)
-                .bg(if preview {
-                    placeholder
-                } else {
-                    gpui_kit::black().opacity(0.4)
-                })
-                .into_any_element(),
-        );
+        out.push(place(rest).bg(placeholder).into_any_element());
         match effect {
             LiveEffect::None => {}
             LiveEffect::Blur => {
                 let angle = o.advance_angle();
-                if let (true, Some(b)) = (preview, l.backdrop.clone()) {
-                    // The previous preview, blurred by stretching, under the rows to come.
+                if let Some(b) = l.backdrop.clone() {
+                    // The previous preview (or the crop cut from it), blurred by stretching,
+                    // under the rows to come.
                     let full = place(o.rect(NRect {
                         x: 0.0,
                         y: 0.0,
@@ -617,7 +613,7 @@ impl Workspace {
                     });
                     out.push(
                         place(band)
-                            .opacity(if preview { 0.8 } else { 0.5 })
+                            .opacity(0.8)
                             .overflow_hidden()
                             .child(
                                 // Sized in points: a percentage size lets the image's own
@@ -629,17 +625,15 @@ impl Workspace {
                             )
                             .into_any_element(),
                     );
-                    if preview {
-                        out.push(
-                            place(band)
-                                .bg(linear_gradient(
-                                    angle,
-                                    linear_color_stop(placeholder.opacity(0.0), 0.0),
-                                    linear_color_stop(placeholder, 1.0),
-                                ))
-                                .into_any_element(),
-                        );
-                    }
+                    out.push(
+                        place(band)
+                            .bg(linear_gradient(
+                                angle,
+                                linear_color_stop(placeholder.opacity(0.0), 0.0),
+                                linear_color_stop(placeholder, 1.0),
+                            ))
+                            .into_any_element(),
+                    );
                 }
             }
             LiveEffect::Shimmer => {
@@ -773,7 +767,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveBuffer, LiveLook, NRect, Orientation, develop_live, fit_live_box};
+    use super::{LiveBuffer, LiveLook, NRect, Orientation, develop_live};
     use crate::session::{LiveTarget, RowBand};
     use flexdrum_imaging::develop::{EngineKind, Film};
 
@@ -844,39 +838,6 @@ mod tests {
             }
         );
         assert_eq!(q.advance_angle(), 270.0);
-    }
-
-    #[test]
-    fn live_box_stays_inside_the_crop_for_every_orientation() {
-        // A narrow crop at the image edge, and a wide one.
-        for crop in [
-            (0.0, 40.0, 30.0, 90.0),
-            (50.0, 10.0, 200.0, 40.0),
-            (5.0, 5.0, 60.0, 60.0),
-        ] {
-            for k in 0..8u8 {
-                let o = Orientation {
-                    turns: k % 4,
-                    mirror: k >= 4,
-                };
-                let (x, y, w, h) = fit_live_box(crop, o);
-                let eps = 1e-3;
-                assert!(x >= crop.0 - eps && y >= crop.1 - eps, "{o:?} {crop:?}");
-                assert!(x + w <= crop.0 + crop.2 + eps, "{o:?} {crop:?}");
-                assert!(y + h <= crop.1 + crop.3 + eps, "{o:?} {crop:?}");
-                // The output's aspect, centered, touching the crop on at least one axis.
-                let (sw, sh) = o.size((crop.2, crop.3));
-                assert!((w / h - sw / sh).abs() < 1e-3, "{o:?}");
-                assert!(
-                    (w - crop.2).abs() < eps || (h - crop.3).abs() < eps,
-                    "{o:?}"
-                );
-                assert!(((x + w / 2.0) - (crop.0 + crop.2 / 2.0)).abs() < eps);
-                if !o.swaps() {
-                    assert_eq!((x, y, w, h), crop, "{o:?}");
-                }
-            }
-        }
     }
 
     #[test]

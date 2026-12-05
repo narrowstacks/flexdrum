@@ -3,11 +3,10 @@
 
 use flextight::optics::Calibration;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::live::fit_live_box;
 use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
@@ -132,6 +131,26 @@ impl Workspace {
     pub(super) fn zoom_fit(&mut self, cx: &mut Context<Self>) {
         self.view_zoom = 1.0;
         self.pan = (0.0, 0.0);
+        cx.notify();
+    }
+
+    /// Zooms and pans so crop `index` of the selected preview fills most of the viewer.
+    pub(super) fn zoom_to_crop(&mut self, index: usize, cx: &mut Context<Self>) {
+        let (Some(i), Some(c)) = (self.selected, self.view_crop(index)) else {
+            return;
+        };
+        let (iw, ih) = display_size(&self.docs[i]);
+        let s = self.fit_scale(iw, ih);
+        let (bw, bh) = self.viewer_size();
+        if s <= 0.0 || c.w <= 0.0 || c.h <= 0.0 {
+            return;
+        }
+        // Room around the crop to grab its edges.
+        let z = (bw / (c.w * iw * s)).min(bh / (c.h * ih * s)) * 0.8;
+        self.view_zoom = z.clamp(1.0, MAX_ZOOM);
+        let (w, h) = (iw * s * self.view_zoom, ih * s * self.view_zoom);
+        self.pan = (w * (0.5 - (c.x + c.w / 2.0)), h * (0.5 - (c.y + c.h / 2.0)));
+        self.clamp_pan();
         cx.notify();
     }
 
@@ -353,6 +372,11 @@ impl Workspace {
             && let Some(orig) = self.view_crop(index)
         {
             self.crop_sel = Some(index);
+            if ev.click_count >= 2 {
+                // Double-click: zoom onto the crop.
+                self.refresh_menus(cx);
+                return self.zoom_to_crop(index, cx);
+            }
             self.gesture = Some(Gesture::Move {
                 index,
                 grab: p,
@@ -504,18 +528,42 @@ impl Workspace {
                 .absolute()
                 .size_full(),
             );
-        // A running preview replaces the viewer's content until it is done.
-        if let Some(l) = self
-            .live
-            .as_ref()
-            .filter(|l| l.target == LiveTarget::Preview)
-        {
+        // A running preview replaces the viewer's content until it is done, and so does a
+        // batch job while its preview is shown: only the crop being scanned, fitted to the
+        // viewer and turned as it comes out.
+        let selected_id = self.selected.map(|i| self.docs[i].id);
+        if let Some(l) = self.live.as_ref().filter(|l| {
+            l.target == LiveTarget::Preview
+                || l.on_preview.is_none_or(|(doc, _)| Some(doc) == selected_id)
+        }) {
             let (lw, lh) = l.view_size();
             let s = self.fit_scale(lw, lh);
             let (bw, bh) = self.viewer_size();
             let (w, h) = (lw * s, lh * s);
             let area = (MARGIN + (bw - w) / 2.0, MARGIN + (bh - h) / 2.0, w, h);
-            return v.children(self.live_layers(l, area, cx));
+            v = v.children(self.live_layers(l, area, cx));
+            if let LiveTarget::Job(job) = l.target {
+                let name = self
+                    .queue
+                    .iter()
+                    .find(|q| q.id == job)
+                    .map(|q| q.name.clone())
+                    .unwrap_or_else(|| format!("Scan {job}"));
+                v = v.child(
+                    div()
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(10.))
+                        .px_2()
+                        .py_0p5()
+                        .rounded(px(5.))
+                        .bg(gpui_kit::black().opacity(0.6))
+                        .text_xs()
+                        .text_color(gpui_kit::white())
+                        .child(format!("Scanning {name}")),
+                );
+            }
+            return v;
         }
         let Some(i) = self.selected else {
             return v.child(self.empty_state(cx));
@@ -551,32 +599,6 @@ impl Workspace {
                     );
                 }
             }
-        }
-        // A batch job fills in over its crop on the preview, in the orientation it will come out
-        // in. A crop turned a quarter against the screen fits the turned output inside the
-        // crop's own rectangle, centered, and everything is clipped to the crop.
-        if let Some(l) = self.live.as_ref()
-            && let Some((_, c)) = l.on_preview.filter(|(doc, _)| *doc == d.id)
-        {
-            let c = c.to_view(d.orientation());
-            let (cx0, cy0) = ((x + c.x * w).max(x), (y + c.y * h).max(y));
-            let (cx1, cy1) = (
-                (x + (c.x + c.w) * w).min(x + w),
-                (y + (c.y + c.h) * h).min(y + h),
-            );
-            let crop = (cx0, cy0, (cx1 - cx0).max(0.0), (cy1 - cy0).max(0.0));
-            let (bx, by, bw, bh) = fit_live_box(crop, c.relative_to(d.orientation()));
-            let area = (bx - crop.0, by - crop.1, bw, bh);
-            v = v.child(
-                div()
-                    .absolute()
-                    .left(px(crop.0))
-                    .top(px(crop.1))
-                    .w(px(crop.2))
-                    .h(px(crop.3))
-                    .overflow_hidden()
-                    .children(self.live_layers(l, area, cx)),
-            );
         }
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {
@@ -746,7 +768,82 @@ impl Workspace {
                             ),
                     );
                 }
-                if selected {
+                if let (true, Some(n)) = (selected, idx) {
+                    // Turn and flip right on the crop: under it, or inside its bottom edge when
+                    // there is no room below.
+                    let below = cyp + ch + 40.0 < f32::from(self.viewer_bounds.get().size.height);
+                    let turn = c.relative_to(display).label();
+                    b = b.child(
+                        div()
+                            .absolute()
+                            .left(px(0.))
+                            .w(px(cw))
+                            .top(px(if below { ch + 8.0 } else { ch - 36.0 }))
+                            .h_flex()
+                            .justify_center()
+                            .child(tid(
+                                "crop-tools",
+                                div()
+                                    .id(("crop-tools", n))
+                                    .h_flex()
+                                    .gap_0p5()
+                                    .p(px(3.))
+                                    .rounded(px(8.))
+                                    .bg(p.panel.opacity(0.94))
+                                    .border_1()
+                                    .border_color(p.border)
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .child(tid(
+                                        "crop-rotate-left",
+                                        tool_button(
+                                            ("crop-rotate-left", n),
+                                            IconName::RotateCcw,
+                                            "Rotate this crop's scan left (Cmd/Ctrl [)",
+                                        )
+                                        .xsmall()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.orient(-1, false, cx)
+                                        })),
+                                    ))
+                                    .child(tid(
+                                        "crop-rotate-right",
+                                        tool_button(
+                                            ("crop-rotate-right", n),
+                                            IconName::RotateCw,
+                                            "Rotate this crop's scan right (Cmd/Ctrl ])",
+                                        )
+                                        .xsmall()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.orient(1, false, cx)
+                                        })),
+                                    ))
+                                    .child(tid(
+                                        "crop-flip",
+                                        tool_button(
+                                            ("crop-flip", n),
+                                            IconName::FlipHorizontal2,
+                                            "Flip this crop's scan left to right (Shift Cmd/Ctrl H)",
+                                        )
+                                        .xsmall()
+                                        .selected(c.relative_to(display).mirror)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.orient(0, true, cx)
+                                        })),
+                                    ))
+                                    .when(!turn.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .px_1p5()
+                                                .text_xs()
+                                                .text_color(p.muted)
+                                                .whitespace_nowrap()
+                                                .child(turn),
+                                        )
+                                    }),
+                            )),
+                    );
                     for (hx, hy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
                         b = b.child(
                             div()
@@ -837,6 +934,21 @@ impl Workspace {
             .zoom_percent()
             .map(|z| format!("{z:.0}%"))
             .unwrap_or_default();
+        // A preview turns on screen only (its crops keep their own turn); a scan stores it.
+        let has_doc = self.selected.is_some();
+        let rotate_tip = if self.is_preview_selected() {
+            [
+                "Rotate the preview left on screen (crops keep their place on the film)",
+                "Rotate the preview right on screen (crops keep their place on the film)",
+                "Flip the preview left to right on screen",
+            ]
+        } else {
+            [
+                "Rotate the image left",
+                "Rotate the image right",
+                "Flip the image left to right",
+            ]
+        };
         div()
             .id("view-controls")
             .absolute()
@@ -882,6 +994,28 @@ impl Workspace {
                     .xsmall()
                     .selected(self.view_zoom == 1.0)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
+            ))
+            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
+            .child(tid(
+                "view-rotate-left",
+                tool_button("view-rotate-left", IconName::RotateCcw, rotate_tip[0])
+                    .xsmall()
+                    .disabled(!has_doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(-1, false, cx))),
+            ))
+            .child(tid(
+                "view-rotate-right",
+                tool_button("view-rotate-right", IconName::RotateCw, rotate_tip[1])
+                    .xsmall()
+                    .disabled(!has_doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(1, false, cx))),
+            ))
+            .child(tid(
+                "view-flip",
+                tool_button("view-flip", IconName::FlipHorizontal2, rotate_tip[2])
+                    .xsmall()
+                    .disabled(!has_doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(0, true, cx))),
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(tid(

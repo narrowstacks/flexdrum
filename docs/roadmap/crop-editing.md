@@ -5,6 +5,12 @@ Depends on: nothing; feeds crop-aware-optical-zoom and auto-frame-detection
 
 Implemented (2026-12-05): select, move and resize crops, aspect presets (Free, 1:1, 5:4, 4:3, 7:6, 3:2, 16:9, 65:24), arrow-key nudge (small and large steps), delete and clear, crop labels, undo/redo.
 
+Also done (2026-12-05): every crop gets a filmstrip cell (a picture of its scan, turned as it comes
+out) before it is scanned; clicking one, or double-clicking a crop on the image, zooms the viewer
+onto it. The selected crop carries rotate left/right and flip buttons on the image; the Crops
+panel turns one or every crop, and the viewer bar turns the image itself. While a batch scans,
+the viewer shows only the crop being scanned.
+
 ## Goal
 
 Precise, fast crop editing on previews: draw, move, resize from any edge or corner, aspect
