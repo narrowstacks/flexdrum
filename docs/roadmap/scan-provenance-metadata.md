@@ -15,8 +15,10 @@ packet needed, readable by exiftool). The serial is left out of exports.
 
 ### Follow-ups
 
-- Info panel in the app (none exists yet; no UI was added).
-- Preference to omit the serial from 3F files too, not only exports.
+- Done: Info section in the adjustments panel (collapsed by default, `workspace/info.rs`) and the
+  Settings toggle "Include scanner serial in saved 3F files" (default on; off leaves the serial out
+  of the 3F metadata and provenance of new scans).
+- Info section could offer copy to clipboard and show times in local time (UTC today).
 - Firmware versions of the main and CCD FPGAs, dark std dev, gains mean, aperture, passes and
   exposures, focus offset (need hardware or driver work); crop source Manual or Auto.
 - XMP packet and DNG tags when DNG output lands.

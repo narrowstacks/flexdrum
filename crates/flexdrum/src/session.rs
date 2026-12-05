@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use flexdrum_imaging::image::Image;
+use flextight::calib_cache::CalPolicy;
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
@@ -35,6 +36,8 @@ pub enum Command {
         detect: Option<Vec<(u16, Frame)>>,
     },
     Scan(Vec<ScanJob>),
+    /// How the scanner reuses its dark and white calibration; kept across connections.
+    SetCalPolicy(CalPolicy),
 }
 
 pub enum Event {
@@ -167,10 +170,12 @@ fn worker(
         let _ = events.send_blocking(e);
     };
     let mut scanner: Option<Scanner> = None;
+    let mut policy = CalPolicy::default();
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Command::Connect(source) => match open(&source) {
-                Ok(s) => {
+                Ok(mut s) => {
+                    s.cal_policy = policy;
                     let (name, serial) = s.identity();
                     send(Event::Connected {
                         name: name.to_owned(),
@@ -180,6 +185,12 @@ fn worker(
                 }
                 Err(e) => send(Event::Error(format!("Could not connect: {e}"))),
             },
+            Command::SetCalPolicy(p) => {
+                policy = p;
+                if let Some(s) = scanner.as_mut() {
+                    s.cal_policy = p;
+                }
+            }
             Command::Disconnect => {
                 scanner = None;
                 send(Event::Disconnected);
@@ -340,5 +351,42 @@ mod tests {
         }
         assert_eq!(scanned, [1, 3]);
         assert_eq!(removed, [2]);
+    }
+
+    #[test]
+    fn cal_policy_set_before_connecting_applies_to_scans() {
+        let (session, events) = Session::start();
+        session.send(Command::SetCalPolicy(CalPolicy {
+            calibrate_every_scan: true,
+            ..CalPolicy::default()
+        }));
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(vec![job(1), job(2)]));
+        let mut reused = Vec::new();
+        loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Scanned { info, .. } => reused.push(info.calibration.reused),
+                Event::Error(e) => panic!("{e}"),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        assert_eq!(reused, [false, false]);
+    }
+
+    #[test]
+    fn default_policy_reuses_calibration_on_the_second_scan() {
+        let (session, events) = Session::start();
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(vec![job(1), job(2)]));
+        let mut reused = Vec::new();
+        loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Scanned { info, .. } => reused.push(info.calibration.reused),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        assert_eq!(reused, [false, true]);
     }
 }

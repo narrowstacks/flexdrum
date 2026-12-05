@@ -109,11 +109,7 @@ impl Provenance {
         fn opt<T: std::fmt::Display>(v: &Option<T>) -> String {
             v.as_ref().map_or("-".into(), |v| v.to_string())
         }
-        let age = |s: i64| match s {
-            0..60 => format!("{s} s"),
-            60..3600 => format!("{} min", s / 60),
-            _ => format!("{:.1} h", s as f64 / 3600.0),
-        };
+        let age = age_text;
         let mut out = vec![
             format!("{} (provenance v{})", self.software, self.version),
             format!(
@@ -165,8 +161,17 @@ impl Provenance {
     }
 }
 
+/// "40 s", "3 min" or "1.5 h".
+pub fn age_text(s: i64) -> String {
+    match s {
+        0..60 => format!("{s} s"),
+        60..3600 => format!("{} min", s / 60),
+        _ => format!("{:.1} h", s as f64 / 3600.0),
+    }
+}
+
 /// `2026-12-05 14:03 UTC` from Unix seconds.
-fn utc(t: i64) -> String {
+pub fn utc(t: i64) -> String {
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);
     // Civil date from days since 1970-01-01 (Hinnant).

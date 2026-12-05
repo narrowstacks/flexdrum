@@ -67,5 +67,6 @@ Follow-ups:
 - Hardware: measure time saved, dark stability over a 30-minute batch, and whether the 10 minute
   idle limit is right for a cold lamp.
 - Batch runner does not yet order jobs by calibration key; not changed here.
-- No preferences UI for "Calibrate every scan": the app has no scanner section in
-  `workspace/prefs.rs` yet. Add the toggle when one exists.
+- Done: Settings has a Scanner section with "Calibrate before every scan" and "Recalibrate after
+  idle" (minutes, 1 to 120, default 10). Both are sent to the scanner thread as
+  `Command::SetCalPolicy` at startup and on every change, and apply to the next scan.

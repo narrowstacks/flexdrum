@@ -20,7 +20,8 @@ names, UI appearance, panels, auto-detection, and scanner behavior.
 
 ## Follow-ups
 
-- Scanner section: auto holder detection (one place only), autofocus default, calibration reuse,
+- Scanner section (calibrate every scan, idle limit and serial in 3F files are done; the rest
+  remains): auto holder detection (one place only), autofocus default, calibration reuse,
   headroom calibration mode, "keep film base" margin for auto crop, default dpi policy (native vs
   requested).
 - Versioned settings file with defaults for unknown keys so old files keep working.

@@ -1,11 +1,13 @@
 //! Settings kept between runs, the Preferences / About / Shortcuts sheets, and scan file names.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use flexdrum_imaging::workflow::{EngineKind, Film};
+use flextight::calib_cache::CalPolicy;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -29,6 +31,9 @@ pub(super) fn config_dir() -> PathBuf {
             dir
         })
 }
+
+/// Range of the idle recalibration setting, in minutes.
+const IDLE_MINUTES: (u32, u32) = (1, 120);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FilmPref {
@@ -92,6 +97,24 @@ pub struct AppSettings {
     pub clip_highlights: bool,
     /// Collapsed frame groups and panel sections.
     pub collapsed: Vec<String>,
+    /// Measure dark and white before every scan instead of reusing them like FlexColor.
+    pub calibrate_every_scan: bool,
+    /// Minutes without a scan after which the calibration is measured again.
+    pub idle_minutes: u32,
+    /// Write the scanner's serial number into saved 3F files (exports never carry it).
+    pub include_serial: bool,
+    /// The Info section starts collapsed once; after that the user's choice is kept.
+    #[serde(default)]
+    pub info_section_seen: bool,
+}
+
+impl AppSettings {
+    pub fn cal_policy(&self) -> CalPolicy {
+        CalPolicy {
+            calibrate_every_scan: self.calibrate_every_scan,
+            idle_limit: Duration::from_secs(u64::from(self.idle_minutes) * 60),
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -112,7 +135,11 @@ impl Default for AppSettings {
             show_crop_labels: true,
             clip_shadows: false,
             clip_highlights: false,
-            collapsed: vec!["Reflective".into(), "Other".into()],
+            collapsed: vec!["Reflective".into(), "Other".into(), "Info".into()],
+            calibrate_every_scan: false,
+            idle_minutes: 10,
+            include_serial: true,
+            info_section_seen: true,
         }
     }
 }
@@ -431,6 +458,34 @@ impl Workspace {
             ))
             .child(Self::pref_row("New documents", film, cx))
             .child(Self::pref_row("Negative conversion", engine, cx))
+            .child(heading("Scanner"))
+            .child(Self::pref_row(
+                "Calibration",
+                check(
+                    "pref-cal-every",
+                    "Calibrate before every scan",
+                    s.calibrate_every_scan,
+                    |s| s.calibrate_every_scan = !s.calibrate_every_scan,
+                    cx,
+                ),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Recalibrate after idle",
+                self.idle_stepper(cx),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Saved files",
+                check(
+                    "pref-serial",
+                    "Include scanner serial in saved 3F files",
+                    s.include_serial,
+                    |s| s.include_serial = !s.include_serial,
+                    cx,
+                ),
+                cx,
+            ))
             .child(heading("Output"))
             .child(Self::pref_row(
                 "Folder",
@@ -564,6 +619,37 @@ impl Workspace {
             ))
     }
 
+    /// Minus and plus around the idle limit in minutes.
+    fn idle_stepper(&self, cx: &mut Context<Self>) -> Div {
+        let minutes = self.settings.idle_minutes;
+        div()
+            .h_flex()
+            .gap_2()
+            .child(
+                tool_button("pref-idle-less", IconName::Minus, "Shorter")
+                    .disabled(minutes <= IDLE_MINUTES.0)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_idle(-1, cx))),
+            )
+            .child(
+                div()
+                    .w(px(64.))
+                    .text_sm()
+                    .text_center()
+                    .child(format!("{minutes} min")),
+            )
+            .child(
+                tool_button("pref-idle-more", IconName::Plus, "Longer")
+                    .disabled(minutes >= IDLE_MINUTES.1)
+                    .on_click(cx.listener(|this, _, _, cx| this.step_idle(1, cx))),
+            )
+    }
+
+    fn step_idle(&mut self, by: i32, cx: &mut Context<Self>) {
+        let m = self.settings.idle_minutes as i32 + by;
+        self.settings.idle_minutes = m.clamp(IDLE_MINUTES.0 as i32, IDLE_MINUTES.1 as i32) as u32;
+        self.save_settings(cx);
+    }
+
     fn about(&self, cx: &App) -> Div {
         let p = palette(cx);
         div()
@@ -622,4 +708,33 @@ fn humanize(action: &str) -> String {
     }
     out.replace("Nudge left", "Move selected crop")
         .replace("tiff", "TIFF")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+    use flextight::calib_cache::CalPolicy;
+    use std::time::Duration;
+
+    #[test]
+    fn scanner_prefs_default_to_flexcolor_behavior_and_round_trip() {
+        let d = AppSettings::default();
+        assert!(!d.calibrate_every_scan && d.include_serial);
+        assert_eq!(d.cal_policy(), CalPolicy::default());
+        let mut s = d;
+        s.calibrate_every_scan = true;
+        s.idle_minutes = 25;
+        s.include_serial = false;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(back.calibrate_every_scan && !back.include_serial);
+        assert_eq!(back.cal_policy().idle_limit, Duration::from_secs(25 * 60));
+    }
+
+    #[test]
+    fn old_settings_files_get_scanner_defaults_and_a_collapsed_info_section_once() {
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert!(!old.calibrate_every_scan && old.include_serial);
+        assert_eq!(old.idle_minutes, 10);
+        assert!(!old.info_section_seen);
+    }
 }

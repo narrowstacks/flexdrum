@@ -20,6 +20,7 @@
 //!   sim                    connect the simulator and take a preview
 //!   open PATH              open a file as if picked in the Open dialog
 //!   expect TEXT            fail unless `state` output contains TEXT
+//!   expect-not TEXT        fail when `state` output contains TEXT
 //!   echo TEXT              print TEXT
 //!
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset.
@@ -197,6 +198,15 @@ impl Harness {
                 let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
                 if !state.contains(rest.trim()) {
                     return Err(format!("expected {:?} in state:\n{state}", rest.trim()));
+                }
+            }
+            "expect-not" => {
+                let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
+                if state.contains(rest.trim()) {
+                    return Err(format!(
+                        "did not expect {:?} in state:\n{state}",
+                        rest.trim()
+                    ));
                 }
             }
             "echo" => println!("{rest}"),
