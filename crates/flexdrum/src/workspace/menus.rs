@@ -54,6 +54,7 @@ actions!(
         FilmPositive,
         FilmColorNeg,
         FilmBw,
+        FilmBwPositive,
         EngineClassic,
         EnginePrint,
         EngineFlat,
@@ -118,6 +119,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("cmd-1", "FilmPositive"),
     ("cmd-2", "FilmColorNeg"),
     ("cmd-3", "FilmBw"),
+    ("cmd-4", "FilmBwPositive"),
     ("alt-cmd-1", "EngineClassic"),
     ("alt-cmd-2", "EnginePrint"),
     ("alt-cmd-3", "EngineFlat"),
@@ -183,6 +185,7 @@ fn binding(keys: &'static str, name: &str) -> KeyBinding {
         FilmPositive,
         FilmColorNeg,
         FilmBw,
+        FilmBwPositive,
         EngineClassic,
         EnginePrint,
         EngineFlat,
@@ -302,7 +305,7 @@ impl Workspace {
         let scan_doc = self.selected.is_some_and(|i| !self.docs[i].is_preview());
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
-        let pos = self.film == Film::Positive;
+        let pos = self.film.is_positive();
         let app = Menu {
             name: "Flexdrum".into(),
             items: vec![
@@ -384,6 +387,9 @@ impl Workspace {
                     .disabled(!doc),
                 item("B&W Negative", FilmBw)
                     .checked(self.film == Film::BwNegative)
+                    .disabled(!doc),
+                item("B&W Positive", FilmBwPositive)
+                    .checked(self.film == Film::BwPositive)
                     .disabled(!doc),
                 MenuItem::separator(),
                 item("FlexColor Conversion", EngineClassic)
@@ -524,6 +530,8 @@ impl Workspace {
             .set_film(Film::ColorNegative, cx));
         let d = on!(d, FilmBw, |this, window, cx| this
             .set_film(Film::BwNegative, cx));
+        let d = on!(d, FilmBwPositive, |this, window, cx| this
+            .set_film(Film::BwPositive, cx));
         let d = on!(d, EngineClassic, |this, window, cx| this
             .set_engine(EngineKind::Classic, cx));
         let d = on!(d, EnginePrint, |this, window, cx| this

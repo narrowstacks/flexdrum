@@ -1,6 +1,7 @@
 //! The toolbar, the frames panel, the adjustments panel, the filmstrip, the status bar, and
 //! the window layout that holds them.
 
+use flexdrum_imaging::develop::{self, GrayMix};
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
@@ -582,7 +583,7 @@ impl Workspace {
             );
         }
 
-        let pos = self.film == Film::Positive;
+        let pos = self.film.is_positive();
         let (head, open) = self.header("Film", IconName::Film, None, cx);
         panel = panel.child(head);
         if open {
@@ -591,6 +592,7 @@ impl Workspace {
                 ("film-pos", "Positive", Film::Positive),
                 ("film-neg", "Color neg", Film::ColorNegative),
                 ("film-bw", "B&W neg", Film::BwNegative),
+                ("film-bwpos", "B&W pos", Film::BwPositive),
             ] {
                 seg = seg.child(
                     segment(id, label, None, self.film == f, false, cx)
@@ -640,16 +642,21 @@ impl Workspace {
             if open {
                 let s = &self.sliders;
                 let val = |e: &Entity<SliderState>, cx: &App| e.read(cx).value().start();
+                // Gray documents have no color to adjust: saturation and balance are hidden.
+                let setting = self.selected.map(|i| self.docs[i].setting());
+                let gray = setting.as_ref().is_some_and(develop::is_gray);
                 if self.engine == EngineKind::Classic {
-                    panel = panel
-                        .child(self.slider_row(
+                    if !gray {
+                        panel = panel.child(self.slider_row(
                             "sat",
                             "Saturation",
                             format!("{:.0}", val(&s.saturation, cx)),
                             &s.saturation,
                             0.0,
                             cx,
-                        ))
+                        ));
+                    }
+                    panel = panel
                         .child(self.slider_row(
                             "con",
                             "Contrast",
@@ -685,31 +692,56 @@ impl Workspace {
                             cx,
                         ));
                     }
-                    panel = panel
-                        .child(self.slider_row(
-                            "red",
-                            "Cyan / Red",
-                            format!("{:+.3}", val(&s.red, cx)),
-                            &s.red,
-                            0.0,
-                            cx,
-                        ))
-                        .child(self.slider_row(
-                            "green",
-                            "Magenta / Green",
-                            format!("{:+.3}", val(&s.green, cx)),
-                            &s.green,
-                            0.0,
-                            cx,
-                        ))
-                        .child(self.slider_row(
-                            "blue",
-                            "Yellow / Blue",
-                            format!("{:+.3}", val(&s.blue, cx)),
-                            &s.blue,
-                            0.0,
-                            cx,
-                        ));
+                    if gray {
+                        let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
+                        let mut seg = segmented(cx);
+                        for (id, label, m) in [
+                            ("mix-lum", "Luminance", GrayMix::Luminance),
+                            ("mix-red", "Red", GrayMix::Red),
+                            ("mix-green", "Green", GrayMix::Green),
+                            ("mix-blue", "Blue", GrayMix::Blue),
+                        ] {
+                            seg =
+                                seg.child(segment(id, label, None, mix == m, false, cx).on_click(
+                                    cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
+                                ));
+                        }
+                        panel = panel
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(p.muted)
+                                    .pt_1()
+                                    .child("Gray from"),
+                            )
+                            .child(seg);
+                    } else {
+                        panel = panel
+                            .child(self.slider_row(
+                                "red",
+                                "Cyan / Red",
+                                format!("{:+.3}", val(&s.red, cx)),
+                                &s.red,
+                                0.0,
+                                cx,
+                            ))
+                            .child(self.slider_row(
+                                "green",
+                                "Magenta / Green",
+                                format!("{:+.3}", val(&s.green, cx)),
+                                &s.green,
+                                0.0,
+                                cx,
+                            ))
+                            .child(self.slider_row(
+                                "blue",
+                                "Yellow / Blue",
+                                format!("{:+.3}", val(&s.blue, cx)),
+                                &s.blue,
+                                0.0,
+                                cx,
+                            ));
+                    }
                 }
                 let copy = self.selected.is_some();
                 panel = panel.child(

@@ -1,0 +1,30 @@
+# B&W film: positive and negative develop to gray with a one-channel histogram; the modern
+# engines take a gray mix, which survives Auto and undo.
+sim
+idle 60
+expect histogram=rgb
+# Cmd 4: B&W positive (classic only).
+keys secondary-4
+idle 60
+expect film=BwPositive engine=Classic gray=true mix=Luminance histogram=gray
+# Cmd 3: B&W negative, then the Print conversion.
+keys secondary-3
+idle 60
+keys alt-secondary-2
+idle 60
+expect film=BwNegative engine=Print gray=true mix=Luminance histogram=gray
+# Gray from Green in the Adjust panel.
+click 1325 563
+idle 60
+expect mix=Green
+# Auto keeps the mix; undo goes back to luminance.
+keys secondary-l
+idle 60
+expect mix=Green
+keys secondary-z secondary-z
+expect mix=Luminance
+# Back to a color positive: RGB again.
+keys secondary-1
+idle 60
+expect film=Positive engine=Classic gray=false
+expect histogram=rgb

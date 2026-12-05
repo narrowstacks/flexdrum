@@ -24,35 +24,37 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
 }
 
-/// Per-channel counts of the rendered (display-encoded) image, in [`BINS`] bins.
+/// Counts of the rendered (display-encoded) image, in [`BINS`] bins: one channel for a gray
+/// image (whose three channels are equal), R, G and B otherwise.
 #[derive(Clone, Debug)]
 pub struct Histogram {
-    pub rgb: [[u32; BINS]; 3],
+    pub channels: Vec<[u32; BINS]>,
+    pub gray: bool,
 }
 
 pub const BINS: usize = 128;
 
 impl Histogram {
-    pub fn of(img: &Image) -> Histogram {
-        let mut rgb = [[0u32; BINS]; 3];
+    pub fn of(img: &Image, gray: bool) -> Histogram {
+        let n = if gray { 1 } else { 3 };
+        let mut channels = vec![[0u32; BINS]; n];
         for px in img.data.chunks_exact(3) {
-            for c in 0..3 {
-                rgb[c][(usize::from(px[c].min(16383)) * BINS) >> 14] += 1;
+            for (c, bins) in channels.iter_mut().enumerate() {
+                bins[(usize::from(px[c].min(16383)) * BINS) >> 14] += 1;
             }
         }
-        Histogram { rgb }
+        Histogram { channels, gray }
     }
 
     /// Share of pixels at the very ends, per channel: (shadows, highlights).
-    pub fn clipped(&self) -> ([f32; 3], [f32; 3]) {
-        let mut lo = [0.0; 3];
-        let mut hi = [0.0; 3];
-        for c in 0..3 {
-            let total = self.rgb[c].iter().sum::<u32>().max(1) as f32;
-            lo[c] = self.rgb[c][0] as f32 / total;
-            hi[c] = self.rgb[c][BINS - 1] as f32 / total;
-        }
-        (lo, hi)
+    pub fn clipped(&self) -> (Vec<f32>, Vec<f32>) {
+        self.channels
+            .iter()
+            .map(|c| {
+                let total = c.iter().sum::<u32>().max(1) as f32;
+                (c[0] as f32 / total, c[BINS - 1] as f32 / total)
+            })
+            .unzip()
     }
 }
 
@@ -107,10 +109,11 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 /// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
 /// document's (`ScanDocument::dark_std_dev`), so the screen matches the export.
 pub fn render_view(view: &Image, setting: &ImageSetting, dark_std_dev: f32) -> Rendered {
-    let out = develop::develop(view, setting, dark_std_dev, true).image;
+    let d = develop::develop(view, setting, dark_std_dev, true);
+    let out = d.image;
     Rendered {
         image: to_render_image(&out),
-        histogram: Arc::new(Histogram::of(&out)),
+        histogram: Arc::new(Histogram::of(&out, d.gray)),
         clipping: clipping_masks(&out),
     }
 }
@@ -144,5 +147,36 @@ mod tests {
         assert_eq!(&hi[0..4], &RED);
         assert_eq!(&lo[4..8], &BLUE);
         assert_eq!((lo[3], hi[7], lo[11], hi[11]), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn gray_renders_have_one_histogram_channel_and_clip_on_gray() {
+        use flexdrum_imaging::develop::Film;
+        use flexdrum_imaging::workflow::default_setting;
+        let mut view = Image::new(64, 4);
+        for (i, v) in view.data.iter_mut().enumerate() {
+            *v = ((i / 3 % 64) * 260) as u16;
+        }
+        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0);
+        assert!(gray.histogram.gray);
+        assert_eq!(gray.histogram.channels.len(), 1);
+        let (lo, hi) = gray.histogram.clipped();
+        assert_eq!((lo.len(), hi.len()), (1, 1));
+        assert!(lo[0] > 0.0 && hi[0] > 0.0, "the ramp clips at both ends");
+        let masks = |c: &Clipping| {
+            let n = |img: &RenderImage| {
+                img.as_bytes(0)
+                    .unwrap()
+                    .chunks(4)
+                    .filter(|p| p[3] != 0)
+                    .count()
+            };
+            (n(&c.shadows), n(&c.highlights))
+        };
+        let (shadows, highlights) = masks(&gray.clipping);
+        assert!(shadows > 0 && highlights > 0);
+        let color = render_view(&view, &default_setting(Film::Positive), 2.0);
+        assert!(!color.histogram.gray);
+        assert_eq!(color.histogram.channels.len(), 3);
     }
 }
