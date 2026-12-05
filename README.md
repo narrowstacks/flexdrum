@@ -16,11 +16,12 @@ Linux versions can follow.
 - **Scanning:** preview, then batch-scan one or many crops per holder, with a job queue. The app
   detects the holder automatically and supports custom holder profiles. Resolution is chosen from
   the scanner's real optical steps, with optional lens zoom to crop.
-- **Film conversion:** positive, color negative and B&W negative. Choose the classic
-  FlexColor-compatible engine or the newer Print and Flat engines.
+- **Film conversion:** positive, color negative, B&W negative and B&W positive. Choose the
+  classic FlexColor-compatible engine or the newer Print and Flat engines. B&W film exports as
+  true single-channel gray TIFF (8 or 16 bit).
 - **Editing:** crops with aspect presets, rotate and mirror, undo and redo, and copy or paste
   settings across a filmstrip with multi-select.
-- **Viewing:** zoom and pan, a before/after split, an RGB histogram, and separate shadow and
+- **Viewing:** zoom and pan, a before/after split, an RGB histogram (luminance for B&W), and separate shadow and
   highlight clipping overlays.
 - **Files:** 3F raw files in two variants:
   - **FlexColor-compatible:** strict, so FlexColor 4.8 on older hardware can still open them.
