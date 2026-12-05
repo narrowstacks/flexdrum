@@ -20,7 +20,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
-use super::Workspace;
+use super::{Workspace, fx};
 use crate::batch::Crop;
 use crate::render;
 use crate::session::{LiveTarget, RowBand};
@@ -28,8 +28,16 @@ use crate::theme::palette;
 
 /// Long side of the live buffer. The viewer stretches it; the final render replaces it.
 pub const LIVE_SIDE: usize = 1024;
-/// Shimmer frame interval (about 30 fps), only while a scan runs.
+/// Frame interval of the light effects (about 30 fps), only while a scan runs.
 const TICK: Duration = Duration::from_millis(33);
+/// Frame interval of the full effects (about 60 fps).
+const TICK_FULL: Duration = Duration::from_millis(16);
+/// Under Auto, full effects step down to light when frames come this late on average...
+const LAG_LIMIT: Duration = Duration::from_millis(45);
+/// ...for this many frames in a row.
+const LAG_FRAMES: u32 = 90;
+/// Segments of the reactive scan line.
+const LINE_SEGMENTS: usize = 24;
 /// Dark noise level used for live development (the documents' default).
 const LIVE_DARK: f32 = 2.0;
 /// Shimmer grid: at most this many boxes along the scan line and rows ahead of it (960 quads).
@@ -39,7 +47,7 @@ const SHIMMER_ROWS: usize = 12;
 const SHIMMER_CELL: f32 = 8.0;
 
 /// A cheap integer hash (a few multiplies and shifts), for per-box randomness.
-fn hash(a: u32, b: u32, c: u32) -> u32 {
+pub(super) fn hash(a: u32, b: u32, c: u32) -> u32 {
     let mut h =
         a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77) ^ c.wrapping_mul(0xC2B2_AE3D);
     h ^= h >> 15;
@@ -91,18 +99,88 @@ pub enum LiveEffect {
     Blur,
     /// A band of small boxes pulsing in a wave just ahead of the scan line.
     Shimmer,
+    /// Curtains of soft light in the arriving rows' colors, rising from the scan line and
+    /// flaring as rows land. Full effects only (Blur otherwise).
+    Aurora,
+    /// Sparks thrown off the scan line as rows land, cooling from white to the rows' colors.
+    /// Full effects only (Shimmer otherwise).
+    Embers,
 }
 
 impl LiveEffect {
-    pub const ALL: [LiveEffect; 3] = [LiveEffect::None, LiveEffect::Blur, LiveEffect::Shimmer];
+    pub const ALL: [LiveEffect; 5] = [
+        LiveEffect::None,
+        LiveEffect::Blur,
+        LiveEffect::Shimmer,
+        LiveEffect::Aurora,
+        LiveEffect::Embers,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             LiveEffect::None => "None",
             LiveEffect::Blur => "Blur",
             LiveEffect::Shimmer => "Shimmer",
+            LiveEffect::Aurora => "Aurora",
+            LiveEffect::Embers => "Embers",
         }
     }
+
+    /// Needs full effects (many blurred glows redrawn 60 times a second).
+    pub fn is_full(self) -> bool {
+        matches!(self, LiveEffect::Aurora | LiveEffect::Embers)
+    }
+
+    /// The light effect shown in its place on a machine without full effects.
+    pub fn light(self) -> LiveEffect {
+        match self {
+            LiveEffect::Aurora => LiveEffect::Blur,
+            LiveEffect::Embers => LiveEffect::Shimmer,
+            e => e,
+        }
+    }
+
+    /// Redrawn every frame while a scan runs.
+    pub fn animates(self) -> bool {
+        matches!(
+            self,
+            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers
+        )
+    }
+}
+
+/// How much animation the live scan may spend.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EffectsQuality {
+    /// Full on Apple silicon, light elsewhere; steps down to light when frames run late.
+    #[default]
+    Auto,
+    /// Cheap effects only: no blurred glows, 30 fps.
+    Light,
+    /// Every effect at 60 fps.
+    Full,
+}
+
+impl EffectsQuality {
+    pub const ALL: [EffectsQuality; 3] = [
+        EffectsQuality::Auto,
+        EffectsQuality::Light,
+        EffectsQuality::Full,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EffectsQuality::Auto => "Auto",
+            EffectsQuality::Light => "Light",
+            EffectsQuality::Full => "Full",
+        }
+    }
+}
+
+/// Whether this machine runs full effects under Auto: Apple silicon's GPUs handle the blurred
+/// glows with room to spare; Intel Macs' integrated GPUs may not.
+pub fn capable_machine() -> bool {
+    cfg!(target_arch = "aarch64")
 }
 
 /// A rectangle in normalized coordinates (0..1) of an area.
@@ -320,6 +398,8 @@ pub struct LiveScan {
     pub started: Instant,
     /// When the last band arrived: the shimmer sparkles more just after.
     pub last_band: Instant,
+    /// Recent jumps of the scan line, for the Embers effect.
+    pub bursts: Vec<fx::Burst>,
     /// Where a batch job sits on its preview: (document id, crop).
     pub on_preview: Option<(u64, Crop)>,
 }
@@ -417,6 +497,7 @@ impl Workspace {
             backdrop: None,
             started: Instant::now(),
             last_band: Instant::now(),
+            bursts: Vec::new(),
             on_preview,
         });
         match (band.target, on_preview) {
@@ -503,7 +584,14 @@ impl Workspace {
                 if let Some(l) = w.live.as_mut().filter(|l| l.target == target) {
                     l.rendering = false;
                     l.frame = Some(LiveFrame { image, smear, tint });
+                    let (at, t) = (l.fraction(), l.started.elapsed().as_secs_f32());
                     l.shown = rows;
+                    l.bursts.retain(|b| t - b.t < fx::BURST_LIFE);
+                    l.bursts.push(fx::Burst {
+                        t,
+                        at,
+                        jump: l.fraction() - at,
+                    });
                     w.ensure_live_render(cx);
                 }
                 cx.notify();
@@ -512,24 +600,71 @@ impl Workspace {
         .detach();
     }
 
-    /// Redraws about 30 times a second while a shimmering scan runs (not with reduced motion).
+    /// Full effects are on: allowed by the setting, the machine and reduced motion.
+    pub(super) fn full_effects(&self, cx: &App) -> bool {
+        !cx.reduce_motion()
+            && match self.settings.effects_quality {
+                EffectsQuality::Light => false,
+                EffectsQuality::Full => true,
+                EffectsQuality::Auto => capable_machine() && !self.fx_throttled,
+            }
+    }
+
+    /// The effect the live scan shows: the chosen one, or its light stand-in.
+    pub(super) fn shown_effect(&self, cx: &App) -> LiveEffect {
+        let e = self.settings.live_effect;
+        if self.full_effects(cx) { e } else { e.light() }
+    }
+
+    /// The live scan needs redrawing every frame, and how often.
+    fn live_frame_interval(&self, cx: &App) -> Option<Duration> {
+        if self.live.is_none() || cx.reduce_motion() {
+            return None;
+        }
+        let full = self.full_effects(cx);
+        let e = self.shown_effect(cx);
+        match (full, e.animates() || self.settings.glow_line) {
+            (true, true) => Some(TICK_FULL),
+            (false, _) if e.animates() => Some(TICK),
+            _ => None,
+        }
+    }
+
+    /// Redraws while an animated scan runs (not with reduced motion): about 60 times a second
+    /// with full effects, 30 with light ones. Under Auto, frames that keep arriving late step
+    /// the effects down to light for the rest of the session.
     pub(super) fn ensure_live_ticker(&mut self, cx: &mut Context<Self>) {
-        if self.live_ticking
-            || self.live.is_none()
-            || self.settings.live_effect != LiveEffect::Shimmer
-            || cx.reduce_motion()
-        {
+        if self.live_ticking || self.live_frame_interval(cx).is_none() {
             return;
         }
         self.live_ticking = true;
         cx.spawn(async move |this, cx| {
+            let mut late = 0u32;
+            let mut last = Instant::now();
             loop {
-                cx.background_executor().timer(TICK).await;
+                let interval = this
+                    .update(cx, |w, cx| w.live_frame_interval(cx))
+                    .ok()
+                    .flatten()
+                    .unwrap_or(TICK);
+                cx.background_executor().timer(interval).await;
+                let gap = last.elapsed();
+                last = Instant::now();
                 let go = this
                     .update(cx, |w, cx| {
-                        let on = w.live.is_some()
-                            && w.settings.live_effect == LiveEffect::Shimmer
-                            && !cx.reduce_motion();
+                        let auto_full = w.settings.effects_quality == EffectsQuality::Auto
+                            && w.full_effects(cx);
+                        late = if auto_full && gap > interval + LAG_LIMIT {
+                            late + 1
+                        } else {
+                            late.saturating_sub(2)
+                        };
+                        if late >= LAG_FRAMES {
+                            log::info!("live effects: frames running late, stepping down to light");
+                            w.fx_throttled = true;
+                            late = 0;
+                        }
+                        let on = w.live_frame_interval(cx).is_some();
                         if on {
                             cx.notify();
                         } else {
@@ -568,7 +703,31 @@ impl Workspace {
         };
         let mut out: Vec<AnyElement> = Vec::new();
         let rest = o.unscanned(f);
-        let effect = self.settings.live_effect;
+        let effect = self.shown_effect(cx);
+        let full = self.full_effects(cx);
+        let (t, boost) = if cx.reduce_motion() {
+            (0.0, 0.0)
+        } else {
+            (
+                l.started.elapsed().as_secs_f32(),
+                (-l.last_band.elapsed().as_secs_f32() / 0.3).exp(),
+            )
+        };
+        let accent = {
+            let a = Rgba::from(p.accent);
+            [a.r, a.g, a.b]
+        };
+        let tint = l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]);
+        let (along, down) = {
+            let r = o.rect(NRect {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            });
+            let (w, h) = (r.w * aw, r.h * ah);
+            if o.swaps() { (h, w) } else { (w, h) }
+        };
         // Nothing lies under the live scan (a batch crop is shown on its own too), so the rows
         // to come get an opaque placeholder.
         let placeholder = Hsla {
@@ -640,29 +799,9 @@ impl Workspace {
                 // Up to 80 x 12 boxes ahead of the line, each twinkling on its own; only the
                 // lit ones are drawn (at most 960 quads). Near the line they take the colors
                 // of the newest rows, further out the accent, and they fade with distance.
-                let (t, boost) = if cx.reduce_motion() {
-                    (0.0, 0.0)
-                } else {
-                    (
-                        l.started.elapsed().as_secs_f32(),
-                        (-l.last_band.elapsed().as_secs_f32() / 0.3).exp(),
-                    )
-                };
-                let (span_w, span_h) = {
-                    let r = o.rect(NRect {
-                        x: 0.0,
-                        y: 0.0,
-                        w: 1.0,
-                        h: 1.0,
-                    });
-                    (r.w * aw, r.h * ah)
-                };
-                let along = if o.swaps() { span_h } else { span_w };
-                let down = if o.swaps() { span_w } else { span_h };
                 let cols = ((along / SHIMMER_CELL).floor() as usize).clamp(1, SHIMMER_COLS);
                 let cell = along / cols as f32;
                 let accent = Rgba::from(p.accent);
-                let tint = l.frame.as_ref().map(|fr| fr.tint.as_slice()).unwrap_or(&[]);
                 for r in 0..SHIMMER_ROWS {
                     let y0 = f + r as f32 * cell / down.max(1.0);
                     let hgt = (cell / down.max(1.0)).min(1.0 - y0);
@@ -713,6 +852,11 @@ impl Workspace {
                     }
                 }
             }
+            LiveEffect::Aurora => {
+                let glows = fx::aurora(t, boost, &l.bursts, f, along, down, tint, accent);
+                out.push(glow_canvas(glows, o, area, Some(rest)));
+            }
+            LiveEffect::Embers => {}
         }
         if let Some(fr) = &l.frame {
             out.push(
@@ -724,6 +868,42 @@ impl Workspace {
                     )
                     .into_any_element(),
             );
+        }
+        if effect == LiveEffect::Embers && l.received < l.total {
+            let sparks = fx::embers(t, &l.bursts, f, along, down, tint, accent);
+            out.push(glow_canvas(sparks, o, area, None));
+        }
+        if l.received < l.total && full && self.settings.glow_line {
+            // The reactive line: segments glowing in the colors of the rows beneath them, a
+            // read head sweeping along, and the rows just developed lit up behind it.
+            let depth = f.min(0.02 + 0.015 * boost);
+            let flash = fx::glow_color(fx::average(tint).unwrap_or(accent), accent);
+            let mut glows = vec![fx::Glow {
+                u: 0.0,
+                y: f - depth,
+                w: 1.0,
+                h: depth,
+                blur: 0.0,
+                spread: 0.0,
+                color: flash,
+                alpha: fx::develop_flash(boost),
+                fill: fx::Fill::FadeBack,
+            }];
+            let thick = 3.0 / down;
+            for (u0, u1, color, alpha) in fx::line_segments(t, boost, LINE_SEGMENTS, tint, accent) {
+                glows.push(fx::Glow {
+                    u: u0,
+                    y: f - thick / 2.0,
+                    w: u1 - u0,
+                    h: thick,
+                    blur: 10.0 + 10.0 * alpha,
+                    spread: 0.0,
+                    color,
+                    alpha,
+                    fill: fx::Fill::Flat,
+                });
+            }
+            out.push(glow_canvas(glows, o, area, None));
         }
         if l.received < l.total {
             // The scan line, with a soft glow when asked for.
@@ -743,7 +923,9 @@ impl Workspace {
                 }
             };
             let mut layers = vec![(2.0, 0.95)];
-            if self.settings.glow_line {
+            if full && self.settings.glow_line {
+                layers = vec![(1.5, 0.9)];
+            } else if self.settings.glow_line {
                 layers = vec![(22.0, 0.06), (12.0, 0.12), (6.0, 0.25), (2.0, 1.0)];
             }
             for (t, a) in layers {
@@ -763,6 +945,96 @@ impl Workspace {
         }
         out
     }
+}
+
+/// Soft glows painted straight onto the GPU (no layout): each a quad filled as its
+/// [`fx::Fill`] says, with a blurred halo of its own color. `clip` (normalized to `area`) keeps
+/// them inside part of it.
+fn glow_canvas(
+    glows: Vec<fx::Glow>,
+    o: Orientation,
+    area: (f32, f32, f32, f32),
+    clip: Option<NRect>,
+) -> AnyElement {
+    let (ax, ay, aw, ah) = area;
+    let ahead = o.advance_angle();
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let at = |r: NRect| {
+                Bounds::new(
+                    bounds.origin + point(px(r.x * aw), px(r.y * ah)),
+                    size(px(r.w * aw), px(r.h * ah)),
+                )
+            };
+            let mask = clip.map_or(bounds, at);
+            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                for g in &glows {
+                    let b = at(o.rect(NRect {
+                        x: g.u,
+                        y: g.y,
+                        w: g.w,
+                        h: g.h,
+                    }));
+                    let [r, gr, bl] = g.color;
+                    let color = Hsla::from(Rgba {
+                        r,
+                        g: gr,
+                        b: bl,
+                        a: g.alpha,
+                    });
+                    let short = b.size.width.min(b.size.height) / px(1.0);
+                    let radius = px(match g.fill {
+                        fx::Fill::Halo => g.spread,
+                        fx::Fill::FadeAhead | fx::Fill::FadeBack => short * 0.3,
+                        fx::Fill::Flat => short / 2.0,
+                    });
+                    if g.blur > 0.0 || g.spread > 0.0 {
+                        let a = match g.fill {
+                            fx::Fill::Halo => 1.0,
+                            fx::Fill::Flat => 0.75,
+                            _ => 0.4,
+                        };
+                        window.paint_drop_shadows(
+                            b,
+                            radius.into(),
+                            &[BoxShadow::new(px(0.), px(0.), color.opacity(g.alpha * a))
+                                .blur_radius(px(g.blur))
+                                .spread_radius(px(g.spread))],
+                        );
+                    }
+                    let fill: Background = match g.fill {
+                        fx::Fill::Halo => continue,
+                        fx::Fill::Flat => color.into(),
+                        fx::Fill::FadeAhead => linear_gradient(
+                            ahead,
+                            linear_color_stop(color, 0.0),
+                            linear_color_stop(color.opacity(0.0), 1.0),
+                        ),
+                        fx::Fill::FadeBack => linear_gradient(
+                            ahead,
+                            linear_color_stop(color.opacity(0.0), 0.0),
+                            linear_color_stop(color, 1.0),
+                        ),
+                    };
+                    window.paint_quad(quad(
+                        b,
+                        radius,
+                        fill,
+                        px(0.),
+                        transparent_black(),
+                        BorderStyle::default(),
+                    ));
+                }
+            });
+        },
+    )
+    .absolute()
+    .left(px(ax))
+    .top(px(ay))
+    .w(px(aw))
+    .h(px(ah))
+    .into_any_element()
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod fx;
 mod info;
 mod live;
 mod menus;
@@ -41,7 +42,7 @@ use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 
-pub use live::LiveEffect;
+pub use live::{EffectsQuality, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
 use prefs::config_dir;
@@ -221,8 +222,10 @@ pub struct Workspace {
     simulated: bool,
     /// The running scan as it fills in.
     live: Option<live::LiveScan>,
-    /// A shimmer redraw timer is running.
+    /// A live effects redraw timer is running.
     live_ticking: bool,
+    /// Auto stepped the live effects down to light after frames kept running late.
+    fx_throttled: bool,
     /// Batch jobs' places on their preview: job -> (document id, crop).
     job_crops: HashMap<u64, (u64, Crop)>,
     /// How each batch job's scan is turned: job -> the crop's orientation.
@@ -468,12 +471,15 @@ impl Workspace {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
         out += &format!(
-            "{}\nlive_effect: {:?} glow={}\nsim: simulated={} speed={}\n",
+            "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={}\nsim: simulated={} speed={}\n",
             self.live
                 .as_ref()
                 .map_or_else(|| "live: none".to_string(), |l| l.summary()),
             self.settings.live_effect,
             self.settings.glow_line,
+            self.settings.effects_quality,
+            self.shown_effect(cx),
+            self.full_effects(cx),
             self.simulated,
             prefs::speed_label(self.sim_speed()),
         );
@@ -623,6 +629,7 @@ impl Workspace {
             simulated: false,
             live: None,
             live_ticking: false,
+            fx_throttled: false,
             job_crops: HashMap::new(),
             job_orients: HashMap::new(),
             busy: false,
@@ -1677,7 +1684,8 @@ impl Workspace {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.gesture.take().is_some() {
+        // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
+        if self.gesture.take().is_some() || self.sheet.take().is_some() {
         } else if self.busy {
             self.session.cancel();
             self.status = "Canceling...".into();

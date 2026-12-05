@@ -1,0 +1,26 @@
+# Live scan effects: the full ones (Aurora, Embers) run under Auto here (Apple silicon) and step
+# down to their light stand-ins when Light is chosen. Esc closes Settings without canceling.
+# env: FLEXDRUM_SIM_SPEED=4
+expect quality=Auto
+keys secondary-,
+click-id pref-live-aurora
+click-id sheet-close
+expect shown=Aurora full=true
+sim
+wait-for live: Preview partial rendered
+wait 500
+keys secondary-,
+click-id pref-live-embers
+keys escape
+expect busy: true
+expect shown=Embers full=true
+keys secondary-,
+click-id pref-fx-light
+click-id sheet-close
+expect quality=Light shown=Shimmer full=false
+keys secondary-,
+click-id pref-live-aurora
+click-id sheet-close
+expect shown=Blur full=false
+idle 120
+expect live: none
