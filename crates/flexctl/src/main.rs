@@ -10,8 +10,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow::{self, ScanDetails};
+use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -425,7 +426,23 @@ fn run(cli: Cli) -> Result<()> {
                 f64::from(info.white_target),
                 &info.scanner,
                 &info.serial,
-            );
+            )
+            .with_driver(DriverFacts {
+                shutter: Some(i64::from(info.shutter)),
+                take_one_dpi: Some(f64::from(info.plan.take_one_dpi)),
+                firmware: Some(info.firmware.clone()).filter(|f| !f.is_empty()),
+                calibration_reused: Some(info.calibration.reused),
+                calibration_age_secs: Some(info.calibration.age.as_secs() as i64),
+                calibration_taken: Some(info.calibration.taken),
+                crop_cm: Some(CropCm {
+                    left: f64::from(info.crop_cm.left),
+                    top: f64::from(info.crop_cm.top),
+                    width: f64::from(info.crop_cm.width),
+                    height: f64::from(info.crop_cm.height),
+                }),
+                scan_time: Some(info.scan_time),
+                focus_offset: None,
+            });
             let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
             let doc = workflow::document_from_scan(image, &details, setting);
@@ -480,7 +497,17 @@ fn run(cli: Cli) -> Result<()> {
                 );
             }
             if let Some(m) = &doc.settings.metadata {
+                let mut m = m.clone();
+                m.extra.remove(flexdrum_imaging::provenance::PROVENANCE_KEY);
                 println!("flexdrum  {m:?}");
+            }
+            match doc.provenance() {
+                Some(p) => {
+                    for (i, l) in p.lines().iter().enumerate() {
+                        println!("{} {l}", if i == 0 { "provenance" } else { "         " });
+                    }
+                }
+                None => println!("provenance none"),
             }
             if let Some(dir) = compare {
                 std::fs::create_dir_all(&dir)?;

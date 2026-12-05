@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::develop;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
+use crate::provenance::Provenance;
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
@@ -676,13 +677,39 @@ impl ScanDocument {
     /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented.
     pub fn export_linear_tiff(&self, path: &Path) -> Result<()> {
         let img = develop::orient_image((*self.image).clone(), &self.current());
-        write_plain_with(path, &img, false, 16, self.dpi, to16)
+        write_plain_with(
+            path,
+            &img,
+            false,
+            16,
+            self.dpi,
+            to16,
+            self.provenance_json().as_deref(),
+        )
     }
 
     /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel).
     pub fn export_tiff(&self, path: &Path, bits: u16) -> Result<()> {
         let (img, gray) = self.render();
-        write_plain(path, &img, gray, bits, self.dpi)
+        write_plain_with(
+            path,
+            &img,
+            gray,
+            bits,
+            self.dpi,
+            flexcolor16,
+            self.provenance_json().as_deref(),
+        )
+    }
+
+    /// The scan's provenance block, when it has one (Flexdrum flavor scans do).
+    pub fn provenance(&self) -> Option<Provenance> {
+        Provenance::of(self.settings.metadata.as_ref()?)
+    }
+
+    /// Provenance as JSON for export descriptions (without the serial).
+    fn provenance_json(&self) -> Option<String> {
+        self.provenance().map(|p| p.export_json())
     }
 }
 
@@ -704,7 +731,7 @@ pub fn flexcolor16(v: u16) -> u16 {
 
 /// Plain little-endian TIFF from a 14-bit image, 16-bit samples encoded like FlexColor's output.
 pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) -> Result<()> {
-    write_plain_with(path, img, gray, bits, dpi, flexcolor16)
+    write_plain_with(path, img, gray, bits, dpi, flexcolor16, None)
 }
 
 /// `write_plain` with a chosen 14-bit to 16-bit mapping.
@@ -715,6 +742,7 @@ fn write_plain_with(
     bits: u16,
     dpi: f64,
     enc16: fn(u16) -> u16,
+    description: Option<&str>,
 ) -> Result<()> {
     if bits != 8 && bits != 16 {
         return Err(Error::Format("bit depth must be 8 or 16".into()));
@@ -726,6 +754,9 @@ fn write_plain_with(
         Vec::new()
     };
     entries.push(Entry::ascii(tag::SOFTWARE, SOFTWARE));
+    if let Some(d) = description {
+        entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
+    }
     let data = &img.data;
     let pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
         let step = if gray { 3 } else { 1 };
@@ -970,6 +1001,96 @@ mod tests {
         assert!(lin.data.iter().any(|v| v & 3 != 0));
         assert_eq!(flexcolor16(16383), 65532);
         assert_eq!(flexcolor16(u16::MAX), 65532);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn doc_with_provenance() -> ScanDocument {
+        let mut d = doc();
+        let mut p = Provenance::new(SOFTWARE, 3200.0);
+        p.scan_time = Some(1_780_000_000);
+        p.take = Some(1);
+        p.integration_time = Some(1234);
+        p.shutter = Some(3);
+        p.serial = Some("SIM0000848".into());
+        p.firmware = Some("R185".into());
+        p.calibration_reused = Some(true);
+        p.calibration_age_secs = Some(95);
+        p.calibration_taken = Some(1_779_999_905);
+        p.crop_cm = Some(crate::provenance::CropCm {
+            left: 0.5,
+            top: 1.0,
+            width: 2.0,
+            height: 3.5,
+        });
+        p.store(d.settings.metadata.as_mut().unwrap());
+        d
+    }
+
+    #[test]
+    fn provenance_round_trips_in_the_flexdrum_flavor() {
+        let dir = std::env::temp_dir().join(format!("fc-prov-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = doc_with_provenance();
+        let want = d.provenance().unwrap();
+        let p = dir.join("a.fff");
+        d.save(&p, Flavor::Flexdrum).unwrap();
+        let back = ScanDocument::open(&p).unwrap();
+        assert_eq!(back.provenance(), Some(want));
+        // A file without the block (older Flexdrum files) opens with none.
+        let plain = dir.join("plain.fff");
+        doc().save(&plain, Flavor::Flexdrum).unwrap();
+        assert_eq!(ScanDocument::open(&plain).unwrap().provenance(), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn strict_save_omits_provenance_and_changes_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("fc-prov-strict-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let with = dir.join("with.fff");
+        let without = dir.join("without.fff");
+        doc_with_provenance()
+            .save(&with, Flavor::FlexColor)
+            .unwrap();
+        doc().save(&without, Flavor::FlexColor).unwrap();
+        let (a, b) = (
+            std::fs::read(&with).unwrap(),
+            std::fs::read(&without).unwrap(),
+        );
+        assert!(!String::from_utf8_lossy(&a).contains("Provenance"));
+        assert!(ScanDocument::open(&with).unwrap().provenance().is_none());
+        assert_eq!(a, b, "strict files must not depend on provenance");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn tiff_exports_carry_software_and_provenance_without_the_serial() {
+        let dir = std::env::temp_dir().join(format!("fc-prov-tif-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, with) in [("a.tif", true), ("b.tif", false)] {
+            let d = if with { doc_with_provenance() } else { doc() };
+            let p = dir.join(name);
+            d.export_tiff(&p, 16).unwrap();
+            let t = tiff::TiffFile::open(&p).unwrap();
+            let text = |tag| {
+                t.ifds[0].get(tag).map(|e| {
+                    String::from_utf8_lossy(&e.bytes)
+                        .trim_end_matches('\0')
+                        .to_owned()
+                })
+            };
+            assert_eq!(text(tag::SOFTWARE).as_deref(), Some(SOFTWARE));
+            match text(tag::IMAGE_DESCRIPTION) {
+                Some(j) => {
+                    assert!(with);
+                    let v: serde_json::Value = serde_json::from_str(&j).unwrap();
+                    assert_eq!(v["flexdrum"]["integration_time"], 1234);
+                    assert_eq!(v["flexdrum"]["calibration_reused"], true);
+                    assert!(!j.contains("SIM0000848"), "serial must not be exported");
+                }
+                None => assert!(!with),
+            }
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

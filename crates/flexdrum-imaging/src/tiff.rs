@@ -49,6 +49,7 @@ pub mod tag {
     pub const BITS_PER_SAMPLE: u16 = 0x102;
     pub const COMPRESSION: u16 = 0x103;
     pub const PHOTOMETRIC: u16 = 0x106;
+    pub const IMAGE_DESCRIPTION: u16 = 0x10E;
     pub const STRIP_OFFSETS: u16 = 0x111;
     pub const SAMPLES_PER_PIXEL: u16 = 0x115;
     pub const ROWS_PER_STRIP: u16 = 0x116;

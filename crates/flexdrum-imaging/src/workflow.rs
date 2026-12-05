@@ -3,6 +3,7 @@
 
 use crate::document::{ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
 use crate::image::Image;
+use crate::provenance::{CropCm, Provenance};
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 
 pub use crate::develop::{EngineKind, Film};
@@ -33,6 +34,22 @@ pub struct ScanDetails {
     pub white_target: f64,
     pub scanner: String,
     pub serial: String,
+    /// Further driver facts for the provenance block; empty when unknown.
+    pub driver: DriverFacts,
+}
+
+/// Provenance values beyond `ScanDetails`' core fields.
+#[derive(Clone, Debug, Default)]
+pub struct DriverFacts {
+    pub shutter: Option<i64>,
+    pub take_one_dpi: Option<f64>,
+    pub firmware: Option<String>,
+    pub calibration_reused: Option<bool>,
+    pub calibration_age_secs: Option<i64>,
+    pub calibration_taken: Option<i64>,
+    pub crop_cm: Option<CropCm>,
+    pub scan_time: Option<i64>,
+    pub focus_offset: Option<f64>,
 }
 
 impl ScanDetails {
@@ -58,13 +75,19 @@ impl ScanDetails {
             white_target,
             scanner: scanner.into(),
             serial: serial.into(),
+            driver: DriverFacts::default(),
         }
+    }
+
+    pub fn with_driver(mut self, driver: DriverFacts) -> ScanDetails {
+        self.driver = driver;
+        self
     }
 }
 
 pub fn document_from_scan(image: Image, d: &ScanDetails, setting: ImageSetting) -> ScanDocument {
     let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
-    let meta = ScanMetadata {
+    let mut meta = ScanMetadata {
         format_version: 1,
         encoding: ENCODING_SQRT16.into(),
         dpi: d.dpi,
@@ -79,6 +102,28 @@ pub fn document_from_scan(image: Image, d: &ScanDetails, setting: ImageSetting) 
         white_target: Some(d.white_target),
         extra: Default::default(),
     };
+    let g = &d.driver;
+    Provenance {
+        scan_time: g.scan_time,
+        take: Some(d.take),
+        take_one_dpi: g.take_one_dpi,
+        field_width_cm: Some(d.field_width_cm),
+        integration_time: Some(d.integration_time),
+        shutter: g.shutter,
+        white_target: Some(d.white_target),
+        frame_name: some(&d.frame_name),
+        frame_id: Some(i64::from(d.frame_id)),
+        scanner: some(&d.scanner),
+        serial: some(&d.serial),
+        firmware: g.firmware.clone(),
+        calibration_reused: g.calibration_reused,
+        calibration_age_secs: g.calibration_age_secs,
+        calibration_taken: g.calibration_taken,
+        crop_cm: g.crop_cm,
+        focus_offset: g.focus_offset,
+        ..Provenance::new(SOFTWARE, d.dpi)
+    }
+    .store(&mut meta);
     let source = SourceInfo::scanner_848(d.dpi, d.frame_id, 2.0, &d.serial);
     ScanDocument::new(image, d.dpi, setting, meta, source)
 }

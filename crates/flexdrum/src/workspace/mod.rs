@@ -20,8 +20,9 @@ use std::sync::Arc;
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, ScanDocument};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow::{self, ScanDetails};
+use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
 use flextight::optics::Calibration;
@@ -249,6 +250,22 @@ fn scan_details(info: &flextight::scanner::ScanInfo) -> ScanDetails {
         &info.scanner,
         &info.serial,
     )
+    .with_driver(DriverFacts {
+        shutter: Some(i64::from(info.shutter)),
+        take_one_dpi: Some(f64::from(info.plan.take_one_dpi)),
+        firmware: Some(info.firmware.clone()).filter(|f| !f.is_empty()),
+        calibration_reused: Some(info.calibration.reused),
+        calibration_age_secs: Some(info.calibration.age.as_secs() as i64),
+        calibration_taken: Some(info.calibration.taken),
+        crop_cm: Some(CropCm {
+            left: f64::from(info.crop_cm.left),
+            top: f64::from(info.crop_cm.top),
+            width: f64::from(info.crop_cm.width),
+            height: f64::from(info.crop_cm.height),
+        }),
+        scan_time: Some(info.scan_time),
+        focus_offset: None,
+    })
 }
 
 impl Workspace {
