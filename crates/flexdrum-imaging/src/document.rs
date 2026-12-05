@@ -20,20 +20,43 @@ use crate::develop;
 use crate::icc::ColorOptions;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
 use crate::provenance::Provenance;
-use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
+use crate::settings::{self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
 
 pub const SOFTWARE: &str = concat!("Flexdrum ", env!("CARGO_PKG_VERSION"));
 pub const ENCODING_SQRT16: &str = "sqrt16";
 const THUMB_SIDE: usize = 300;
-/// Preview IFD size. FlexColor's own preview size is not traced yet (3f-format.md §13).
+/// Preview IFD long side of the Flexdrum flavor. The strict flavor uses FlexColor's own size
+/// (`flexcolor_preview_size`).
 const PREVIEW_SIDE: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Flavor {
     FlexColor,
     Flexdrum,
+}
+
+/// Choices for `ScanDocument::save_with` beyond the flavor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SaveOptions {
+    /// Maximum compatibility: the strict flavor also writes the binary settings tag 0xB4C5 that
+    /// FlexColor writes next to the XML tag, for FlexColor versions older than 4.x that only read
+    /// the binary form (docs/re/3f-format.md §7.3). FlexColor 4.8 reads the XML tag first, so this
+    /// is off by default. Ignored for the Flexdrum flavor.
+    pub binary_settings: bool,
+}
+
+/// FlexColor's preview IFD size for a scan of `width` x `height` (`CCaptureFlow::CalcPreviewResize`
+/// 0x28cb74 and `PreviewWidth`/`PreviewHeight`): a divisor `max(w, h) / 800 + 1`, rounded
+/// up to even, applied to both sides with integer division. 7153 x 8873 gives 596 x 739, as in the
+/// real file (docs/re/3f-format.md §14).
+pub fn flexcolor_preview_size(width: usize, height: usize) -> (usize, usize) {
+    let mut d = width.max(height) / 800 + 1;
+    if d % 2 == 1 {
+        d += 1;
+    }
+    ((width / d).max(1), (height / d).max(1))
 }
 
 /// FlexColor refuses a scan with this many raw lines or more (docs/re/3f-format.md §5.1).
@@ -92,7 +115,12 @@ pub struct DateTime {
 impl DateTime {
     /// Current UTC time.
     pub fn now() -> DateTime {
-        let secs = SystemTime::now()
+        DateTime::from_system(SystemTime::now())
+    }
+
+    /// A system time as UTC.
+    pub fn from_system(t: SystemTime) -> DateTime {
+        let secs = t
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
@@ -351,6 +379,10 @@ impl ScanDocument {
     }
 
     pub fn save(&self, path: &Path, flavor: Flavor) -> Result<()> {
+        self.save_with(path, flavor, SaveOptions::default())
+    }
+
+    pub fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<()> {
         let o = ByteOrder::Big;
         let classic = flavor == Flavor::FlexColor;
         let (w, h) = (self.image.width as u32, self.image.height as u32);
@@ -399,6 +431,15 @@ impl ScanDocument {
         settings_tag.extend(&xml);
         // FlexColor reserves the next multiple of 400000 bytes so it can rewrite in place.
         settings_tag.resize((settings_tag.len() / 400_000 + 1) * 400_000, 0);
+        // FlexColor writes the same list in binary too (`WriteSettings` 0x38435a), padded the
+        // same way to a 200000-byte multiple.
+        let binary_tag = if classic && opts.binary_settings {
+            let mut b = list.to_binary(o)?;
+            b.resize(settings::binary_tag_size(b.len()), 0);
+            Some(b)
+        } else {
+            None
+        };
 
         // Previews: corrected (current setting, classic engine for FlexColor) and uncorrected.
         let current = if classic {
@@ -406,7 +447,12 @@ impl ScanDocument {
         } else {
             self.current()
         };
-        let small = self.image.downscale(PREVIEW_SIDE);
+        let small = if classic {
+            let (pw, ph) = flexcolor_preview_size(self.image.width, self.image.height);
+            self.image.downscale_to(pw, ph)
+        } else {
+            self.image.downscale(PREVIEW_SIDE)
+        };
         let corrected = develop::develop(&small, &current, self.dark_std_dev(), false).image;
         let thumb = corrected.downscale(THUMB_SIDE);
         let mut thumb_tag = Vec::with_capacity(6 + thumb.data.len());
@@ -437,7 +483,11 @@ impl ScanDocument {
             Entry::bytes(tag::SETTINGS_XML, ty::BYTE, settings_tag),
             Entry::bytes(tag::THUMBNAIL, ty::BYTE, thumb_tag),
         ];
+        if let Some(b) = binary_tag {
+            ifd0.push(Entry::bytes(tag::SETTINGS_BINARY, ty::BYTE, b));
+        }
         if classic {
+            ifd0.extend(flexcolor_dimensions(o, w, h));
             ifd0.push(Entry::rational(o, tag::X_RESOLUTION, 1_179_648, 16_384));
             ifd0.push(Entry::rational(o, tag::Y_RESOLUTION, 1_179_648, 16_384));
             ifd0.push(Entry::shorts(o, tag::RESOLUTION_UNIT, &[1]));
@@ -484,6 +534,10 @@ impl ScanDocument {
         // FlexColor writes NewSubfileType 0 explicitly on the uncorrected preview too (§5.3, §14).
         let mut ifd2_entries = preview_res();
         ifd2_entries.push(Entry::longs(o, tag::NEW_SUBFILE_TYPE, &[0]));
+        if classic {
+            ifd1_entries.extend(flexcolor_dimensions(o, pw, ph));
+            ifd2_entries.extend(flexcolor_dimensions(o, pw, ph));
+        }
 
         tiff::write(
             path,
@@ -563,13 +617,31 @@ impl ScanDocument {
                     .ok_or_else(|| Error::Format("settings length past tag".into()))?;
                 SettingsList::from_xml(xml)?
             }
-            _ => match ifd0.get(tag::SETTINGS_BINARY) {
-                Some(e) => SettingsList::from_binary(o, &e.bytes).unwrap_or_else(|err| {
+            // FlexColor's own fallbacks (`ReadSettings` 0x3874c0): binary list, then legacy.
+            _ => match (
+                ifd0.get(tag::SETTINGS_BINARY),
+                ifd0.get(tag::SETTINGS_LEGACY),
+            ) {
+                (Some(e), _) => SettingsList::from_binary(o, &e.bytes).unwrap_or_else(|err| {
                     log::warn!("binary settings (tag 0xB4C5) not usable: {err}");
                     SettingsList::default()
                 }),
-                None => {
-                    log::warn!("no settings tag (0xC519 or 0xB4C5)");
+                (None, Some(e)) => {
+                    let name = path
+                        .file_stem()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let created = std::fs::metadata(path)
+                        .and_then(|m| m.created())
+                        .ok()
+                        .map(|t| DateTime::from_system(t).to_plist());
+                    SettingsList::from_legacy(o, &e.bytes, &name, created).unwrap_or_else(|err| {
+                        log::warn!("legacy settings (tag 0xB4C0) not usable: {err}");
+                        SettingsList::default()
+                    })
+                }
+                (None, None) => {
+                    log::warn!("no settings tag (0xC519, 0xB4C5 or 0xB4C0)");
                     SettingsList::default()
                 }
             },
@@ -782,6 +854,18 @@ impl ScanDocument {
     fn provenance_json(&self) -> Option<String> {
         self.provenance().map(|p| p.export_json())
     }
+}
+
+/// ImageWidth and ImageLength typed as FlexColor's `Verify4Writing` types them: SHORT below 16384,
+/// else LONG (docs/re/3f-format.md §4.1). `tiff::write` keeps caller entries over its own LONGs.
+fn flexcolor_dimensions(o: ByteOrder, w: u32, h: u32) -> Vec<Entry> {
+    [(tag::IMAGE_WIDTH, w), (tag::IMAGE_LENGTH, h)]
+        .into_iter()
+        .map(|(t, v)| match u16::try_from(v) {
+            Ok(s) if s < 16384 => Entry::shorts(o, t, &[s]),
+            _ => Entry::longs(o, t, &[v]),
+        })
+        .collect()
 }
 
 fn resolution(o: ByteOrder, dpi: f64) -> Vec<Entry> {

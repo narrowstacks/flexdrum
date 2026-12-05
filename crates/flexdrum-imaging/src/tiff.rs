@@ -106,6 +106,7 @@ pub mod tag {
     pub const ICC_PROFILE: u16 = 0x8773;
     pub const SOURCE_INFO: u16 = 0xB4C7;
     pub const SETTINGS_BINARY: u16 = 0xB4C5;
+    pub const SETTINGS_LEGACY: u16 = 0xB4C0;
     pub const SETTINGS_XML: u16 = 0xC519;
     pub const THUMBNAIL: u16 = 0xC51A;
     pub const THUMBNAIL_LEGACY: u16 = 0xB4C1;

@@ -10,7 +10,9 @@ use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
-use flexdrum_imaging::document::{ExportOptions, Flavor, PixelEncoding, Rounding8, ScanDocument};
+use flexdrum_imaging::document::{
+    ExportOptions, Flavor, PixelEncoding, Rounding8, SaveOptions, ScanDocument,
+};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
@@ -140,6 +142,10 @@ struct Output {
     /// the lossless format.
     #[arg(long)]
     flexcolor: bool,
+    /// Maximum compatibility, with --flexcolor: also write the binary settings tag (0xB4C5) that
+    /// FlexColor versions before 4.x read. FlexColor 4.8 does not need it.
+    #[arg(long, requires = "flexcolor")]
+    max_compat: bool,
     /// Also export the corrected image as a TIFF.
     #[arg(long)]
     tiff: Option<PathBuf>,
@@ -367,12 +373,15 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
 
 fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Result<()> {
     if let Some(p) = path {
-        doc.save(
+        doc.save_with(
             p,
             if out.flexcolor {
                 Flavor::FlexColor
             } else {
                 Flavor::Flexdrum
+            },
+            SaveOptions {
+                binary_settings: out.max_compat,
             },
         )?;
         eprintln!("wrote {}", p.display());
