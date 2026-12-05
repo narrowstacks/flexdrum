@@ -2,8 +2,9 @@
 //!
 //! Two engines share one interface. `Classic` reproduces FlexColor 4.8.13 (docs/re/image-pipeline.md);
 //! `negative::Modern` is a density-domain negative conversion in the style of current tools.
-//! Not yet ported from FlexColor: dust/grain repair, ICC conversion (output is FlexColor's
-//! gamma-2.0 working encoding, untagged).
+//! Dust and grain repair runs before either engine (`repair`, `dust`, `develop`).
+//! Not yet ported from FlexColor: ICC conversion (output is FlexColor's gamma-2.0 working
+//! encoding, untagged).
 
 use serde::{Deserialize, Serialize};
 

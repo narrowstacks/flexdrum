@@ -374,7 +374,13 @@ impl ScanDocument {
 
     /// Full-resolution render of the current setting, oriented.
     pub fn render(&self) -> (Image, bool) {
-        let d = develop::develop(&self.image, &self.current(), self.dark_std_dev(), true);
+        let d = develop::develop(
+            &self.image,
+            &self.current(),
+            self.dark_std_dev(),
+            self.dpi,
+            true,
+        );
         (d.image, d.gray)
     }
 
@@ -453,7 +459,10 @@ impl ScanDocument {
         } else {
             self.image.downscale(PREVIEW_SIDE)
         };
-        let corrected = develop::develop(&small, &current, self.dark_std_dev(), false).image;
+        // The dust repair runs at the preview's own resolution, as FlexColor's preview scan does.
+        let small_dpi = self.dpi * small.width as f64 / self.image.width.max(1) as f64;
+        let corrected =
+            develop::develop(&small, &current, self.dark_std_dev(), small_dpi, false).image;
         let thumb = corrected.downscale(THUMB_SIDE);
         let mut thumb_tag = Vec::with_capacity(6 + thumb.data.len());
         thumb_tag.extend(o.u16(3));
@@ -839,17 +848,17 @@ impl ScanDocument {
             opts: opts.clone(),
         };
         let size = develop::oriented_size(self.image.width, self.image.height, &setting);
-        let (image, dark) = (&self.image, self.dark_std_dev());
+        let (image, dark, dpi) = (&self.image, self.dark_std_dev(), self.dpi);
         let convert = conversion.clone();
         let bands = Box::new(move |sink: &mut develop::BandSink<'_>| match &convert {
             Some(c) if !c.is_identity() => {
-                develop::develop_bands(image, &setting, dark, &mut |b| {
+                develop::develop_bands(image, &setting, dark, dpi, &mut |b| {
                     let mut b = b.clone();
                     c.apply(&mut b);
                     sink(&b)
                 })
             }
-            _ => develop::develop_bands(image, &setting, dark, sink),
+            _ => develop::develop_bands(image, &setting, dark, dpi, sink),
         });
         write_plain_with(path, size, gray, bits, &plain, bands)
     }

@@ -631,6 +631,7 @@ impl Workspace {
                 }
             }
         }
+        v = self.dust_layer(v, d, (x, y, w, h));
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {
                 v = v.child(

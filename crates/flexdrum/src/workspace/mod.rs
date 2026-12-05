@@ -7,6 +7,7 @@
 //! shortcuts, the menu bar).
 
 mod densitometer;
+mod dust;
 mod frames;
 mod fx;
 mod info;
@@ -67,6 +68,7 @@ struct Doc {
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
     clipping: Option<render::Clipping>,
+    dust: Option<render::DustOverlay>,
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
@@ -101,6 +103,7 @@ impl Doc {
             rendered: None,
             histogram: None,
             clipping: None,
+            dust: None,
             rendered_key: 0,
             rendering: false,
             before: None,
@@ -287,6 +290,7 @@ pub struct Workspace {
     compare: Option<f32>,
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     dens: densitometer::Densi,
+    dust_ui: dust::DustUi,
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
@@ -451,6 +455,7 @@ impl Workspace {
                 d.orientation().code()
             );
         }
+        out += &self.dust_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
             .selected
             .map(|i| develop::adjustments(&self.docs[i].setting()))
@@ -653,6 +658,7 @@ impl Workspace {
             ));
         }
         subs.push(profiles_watch);
+        let dust_ui = dust::DustUi::new(window, cx, &mut subs);
         // While the shortcut editor records, keys go to it instead of running their actions.
         let weak = cx.weak_entity();
         subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
@@ -737,6 +743,7 @@ impl Workspace {
             compare: None,
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             dens: Default::default(),
+            dust_ui,
             sheet: None,
             pane_focus: cx.focus_handle(),
             template_input: None,
@@ -1085,13 +1092,13 @@ impl Workspace {
         }
         d.rendering = true;
         let view = d.view().clone();
-        let dark = d.doc().dark_std_dev();
+        let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let doc_id = d.id;
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark, scale) })
+                .spawn(async move { render::render_view(&view, &setting, dark, dpi, scale) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -1100,6 +1107,7 @@ impl Workspace {
                     d.rendered = Some(r.image);
                     d.histogram = Some(r.histogram);
                     d.clipping = Some(r.clipping);
+                    d.dust = r.dust;
                     d.rendered_key = key;
                     // Settings may have moved on while this rendered.
                     w.ensure_render(i, cx);
@@ -1118,12 +1126,12 @@ impl Workspace {
         }
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view().clone(), d.render_original(), d.id);
-        let dark = d.doc().dark_std_dev();
+        let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark, scale) })
+                .spawn(async move { render::render_view(&view, &setting, dark, dpi, scale) })
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
@@ -1189,6 +1197,7 @@ impl Workspace {
                 }
             }
         }
+        self.sync_dust(window, cx);
         self.syncing_sliders = false;
     }
 
@@ -1238,6 +1247,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         which.update(cx, |st, cx| st.set_value(value, window, cx));
+        if *which == self.dust_ui.level {
+            return self.apply_dust_level(Step::New, cx);
+        }
         self.apply_sliders(Step::New, window, cx);
     }
 

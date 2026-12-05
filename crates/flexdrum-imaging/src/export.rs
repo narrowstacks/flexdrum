@@ -354,20 +354,26 @@ impl ScanDocument {
         let (w, h) = develop::oriented_size(self.image.width, self.image.height, setting);
         let mut out = Image::new(w, h);
         let mut at = 0;
-        develop::develop_bands(&self.image, setting, self.dark_std_dev(), &mut |band| {
-            let n = band.data.len();
-            let dst = &mut out.data[at..at + n];
-            match conv {
-                Some(c) if !c.is_identity() => {
-                    let mut b = band.clone();
-                    c.apply(&mut b);
-                    dst.copy_from_slice(&b.data);
+        develop::develop_bands(
+            &self.image,
+            setting,
+            self.dark_std_dev(),
+            self.dpi,
+            &mut |band| {
+                let n = band.data.len();
+                let dst = &mut out.data[at..at + n];
+                match conv {
+                    Some(c) if !c.is_identity() => {
+                        let mut b = band.clone();
+                        c.apply(&mut b);
+                        dst.copy_from_slice(&b.data);
+                    }
+                    _ => dst.copy_from_slice(&band.data),
                 }
-                _ => dst.copy_from_slice(&band.data),
-            }
-            at += n;
-            Ok(())
-        })?;
+                at += n;
+                Ok(())
+            },
+        )?;
         Ok(out)
     }
 }

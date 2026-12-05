@@ -785,8 +785,9 @@ fn run(cli: Cli) -> Result<()> {
                 std::fs::create_dir_all(&dir)?;
                 let (theirs, uncorrected) = ScanDocument::read_previews(&input)?;
                 let classic = develop::flexcolor_setting(&doc.current());
+                let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
                 let ours =
-                    develop::develop(&uncorrected, &classic, doc.dark_std_dev(), false).image;
+                    develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
                 let mut sum = [0f64; 3];
                 let mut hist = [0usize; 5];
                 for (a, b) in ours.data.chunks_exact(3).zip(theirs.data.chunks_exact(3)) {

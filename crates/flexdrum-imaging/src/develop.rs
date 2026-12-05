@@ -13,6 +13,7 @@ use crate::icc;
 use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams};
 use crate::pipeline::{self, EngineChoice};
+use crate::repair::{self, Mask};
 use crate::settings::{FilmType, ImageSetting};
 use crate::straighten;
 
@@ -24,6 +25,11 @@ pub(crate) const GRAY_MIX_KEY: &str = "FlexdrumGrayMix";
 /// pixels show the picture (`straighten.rs`). FlexColor's keys have quarter turns only, so the
 /// FlexColor save flavor drops it and keeps the unturned bounding box.
 pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
+/// Settings key for FlexColor's GrainReduction, which FlexColor keeps out of its settings plist.
+/// Dropped like `ENGINE_KEY`.
+pub(crate) const GRAIN_KEY: &str = "FlexdrumGrainFilter";
+/// Settings key choosing Flexdrum's dust detector over FlexColor's. Dropped like `ENGINE_KEY`.
+pub(crate) const DUST_DETECTOR_KEY: &str = "FlexdrumDustDetector";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -270,9 +276,15 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
 /// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
 pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
     let mut s = s.clone();
-    s.extra.remove(ENGINE_KEY);
-    s.extra.remove(GRAY_MIX_KEY);
-    s.extra.remove(SKEW_KEY);
+    for key in [
+        ENGINE_KEY,
+        GRAY_MIX_KEY,
+        GRAIN_KEY,
+        DUST_DETECTOR_KEY,
+        SKEW_KEY,
+    ] {
+        s.extra.remove(key);
+    }
     s
 }
 
@@ -293,6 +305,102 @@ pub fn set_skew(s: &mut ImageSetting, deg: f32) {
     } else {
         s.extra.remove(SKEW_KEY);
     }
+}
+
+/// Which detector marks dust for the repair.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DustDetector {
+    /// FlexColor's local-statistics test (`repair::find_dust`).
+    #[default]
+    Classic,
+    /// Flexdrum's multi-scale detector in density space (`dust::detect`).
+    Auto,
+}
+
+/// Dust and grain repair of a setting: FlexColor's `ApplyDust` and `DustLevel` keys, plus the
+/// grain filter and detector choice in Flexdrum keys. Runs on the linear scan before any engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dust {
+    pub on: bool,
+    /// 0 to 100; 50 marks pixels two standard deviations darker than their surroundings.
+    pub level: i64,
+    pub grain: bool,
+    pub detector: DustDetector,
+}
+
+pub fn dust(s: &ImageSetting) -> Dust {
+    let c = &s.correction;
+    let flag = |k: &str| s.extra.get(k).and_then(plist::Value::as_boolean);
+    Dust {
+        on: c.apply_dust.unwrap_or(false),
+        level: c.dust_level.unwrap_or(50).clamp(0, 100),
+        grain: flag(GRAIN_KEY).unwrap_or(false),
+        detector: match s
+            .extra
+            .get(DUST_DETECTOR_KEY)
+            .and_then(plist::Value::as_string)
+        {
+            Some("Auto") => DustDetector::Auto,
+            _ => DustDetector::Classic,
+        },
+    }
+}
+
+pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
+    s.correction.apply_dust = Some(d.on);
+    s.correction.dust_level = Some(d.level.clamp(0, 100));
+    if d.grain {
+        s.extra
+            .insert(GRAIN_KEY.into(), plist::Value::Boolean(true));
+    } else {
+        s.extra.remove(GRAIN_KEY);
+    }
+    match d.detector {
+        DustDetector::Classic => s.extra.remove(DUST_DETECTOR_KEY),
+        DustDetector::Auto => s.extra.insert(
+            DUST_DETECTOR_KEY.into(),
+            plist::Value::String("Auto".into()),
+        ),
+    };
+}
+
+/// The repair a setting asks for on an image of `dpi`, None when it changes nothing.
+fn repair_params(s: &ImageSetting, dpi: f64) -> Option<(repair::Params, DustDetector)> {
+    let d = dust(s);
+    let p = repair::Params {
+        level: d.level as f64 / 100.0,
+        dpi,
+        grain: d.grain,
+    };
+    (d.on && p.active()).then_some((p, d.detector))
+}
+
+/// Finds and repairs dust (and filters grain) as the setting asks, on linear data at `dpi`.
+fn run_repair(linear: &Image, p: &repair::Params, detector: DustDetector) -> (Image, Mask) {
+    let mask = match detector {
+        DustDetector::Classic => None,
+        DustDetector::Auto => Some(crate::dust::detect(linear, p.dpi, p.level)),
+    };
+    repair::apply(linear, p, mask)
+}
+
+/// The dust mask a setting finds on linear data at `dpi` (unrepaired, not oriented); None when
+/// the setting's dust removal is off.
+pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
+    let (p, detector) = repair_params(s, dpi)?;
+    Some(match detector {
+        DustDetector::Auto => crate::dust::detect(linear, p.dpi, p.level),
+        DustDetector::Classic => {
+            let buf: Vec<u16> = linear.data.iter().map(|&v| repair::to_work(v)).collect();
+            repair::find_dust(
+                &buf,
+                linear.width,
+                linear.height,
+                repair::radius(p.dpi),
+                p.level,
+            )
+        }
+    })
 }
 
 /// Whether a setting develops to gray (its Mode is a gray one).
@@ -317,38 +425,81 @@ pub fn set_gray_mix(s: &mut ImageSetting, mix: GrayMix) {
 }
 
 /// A developed image: 14-bit gamma-encoded RGB, and whether the setting is a gray mode. Gray
-/// images have three equal channels; exports write one of them.
+/// images have three equal channels; exports write one of them. `dust` is the mask the dust
+/// repair used, oriented like the image, when the setting removes dust.
 pub struct Developed {
     pub image: Image,
     pub gray: bool,
+    pub dust: Option<Mask>,
 }
 
 /// Develops linear 14-bit RGB (any size) with a setting. `dark_std_dev` is the scan's dark noise
-/// level (`ScanDocument::dark_std_dev`). `orient` mirrors and rotates as the setting asks.
-/// Sharpening uses the full-resolution radius, as FlexColor does for exports and for the
-/// corrected preview it stores in a 3F.
-pub fn develop(linear: &Image, s: &ImageSetting, dark_std_dev: f32, orient: bool) -> Developed {
-    develop_scaled(linear, s, dark_std_dev, orient, 1.0)
+/// level (`ScanDocument::dark_std_dev`) and `dpi` its resolution, which sizes the dust repair (0
+/// skips it). `orient` mirrors and rotates as the setting asks. Sharpening uses the
+/// full-resolution radius, as FlexColor does for exports and for the corrected preview it stores
+/// in a 3F.
+pub fn develop(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    dpi: f64,
+    orient: bool,
+) -> Developed {
+    develop_scaled(linear, s, dark_std_dev, dpi, orient, 1.0)
 }
 
 /// [`develop`] for a downscaled view of a scan: `scale` is the view's size over the full scan,
-/// and shrinks the classic sharpening radius the way FlexColor's on-screen preview does.
+/// and shrinks the classic sharpening radius the way FlexColor's on-screen preview does. `dpi`
+/// is the full scan's; the dust repair runs at `dpi * scale`, as FlexColor's repair runs at the
+/// resolution of the data it gets.
 pub fn develop_scaled(
     linear: &Image,
     s: &ImageSetting,
     dark_std_dev: f32,
+    dpi: f64,
     orient: bool,
     scale: f32,
 ) -> Developed {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
-    let image = engine.render(linear);
-    Developed {
-        image: if orient {
-            orient_image(image, s)
-        } else {
-            image
-        },
-        gray: engine.grayscale(),
+    let (image, dust) = match repair_params(s, dpi * f64::from(scale)) {
+        Some((p, detector)) => {
+            let (repaired, mask) = run_repair(linear, &p, detector);
+            (engine.render(&repaired), Some(mask))
+        }
+        None => (engine.render(linear), None),
+    };
+    if orient {
+        Developed {
+            image: orient_image(image, s),
+            gray: engine.grayscale(),
+            dust: dust.map(|m| orient_mask(m, s)),
+        }
+    } else {
+        Developed {
+            image,
+            gray: engine.grayscale(),
+            dust,
+        }
+    }
+}
+
+/// A mask oriented like [`orient_image`].
+fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
+    let img = Image::from_interleaved(
+        m.width.max(1),
+        m.data.iter().flat_map(|&v| [u16::from(v), 0, 0]).collect(),
+    );
+    let img = orient_image(img, s);
+    Mask {
+        width: img.width,
+        height: img.height,
+        data: img
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|p| p[0] as u8)
+            .collect(),
     }
 }
 
@@ -395,23 +546,49 @@ pub fn develop_bands(
     linear: &Image,
     s: &ImageSetting,
     dark_std_dev: f32,
+    dpi: f64,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), 1.0);
     let rows = band_rows(linear.width);
-    bands(
-        linear,
-        s,
-        engine.margin(),
-        rows,
-        &|b| engine.render(b),
-        sink,
-    )
+    match repair_params(s, dpi) {
+        Some((p, detector)) => {
+            // Flexdrum's detector looks at the whole scan; FlexColor's test is local.
+            let mask = (detector == DustDetector::Auto)
+                .then(|| crate::dust::detect(linear, p.dpi, p.level));
+            bands(
+                linear,
+                s,
+                engine.margin() + p.margin(),
+                rows,
+                &|b, y0| {
+                    let m = mask.as_ref().map(|m| m.rows(y0, y0 + b.height));
+                    engine.render(&repair::apply(b, &p, m).0)
+                },
+                sink,
+            )
+        }
+        None => bands(
+            linear,
+            s,
+            engine.margin(),
+            rows,
+            &|b, _| engine.render(b),
+            sink,
+        ),
+    }
 }
 
 /// The linear scan oriented as the setting asks, in bands like [`develop_bands`].
 pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -> io::Result<()> {
-    bands(linear, s, 0, band_rows(linear.width), &|b| b.clone(), sink)
+    bands(
+        linear,
+        s,
+        0,
+        band_rows(linear.width),
+        &|b, _| b.clone(),
+        sink,
+    )
 }
 
 /// Mirror flag and clockwise quarter turns of a setting.
@@ -424,18 +601,19 @@ fn orientation(s: &ImageSetting) -> (bool, u32) {
 }
 
 /// Renders `linear` in bands of `rows` rows (each with `margin` rows of context), orients them like
-/// [`orient_image`] and hands the output to `sink` from the top.
+/// [`orient_image`] and hands the output to `sink` from the top. `render` gets each band with its
+/// context and the row of the scan the context starts at.
 fn bands(
     linear: &Image,
     s: &ImageSetting,
     margin: usize,
     rows: usize,
-    render: &dyn Fn(&Image) -> Image,
+    render: &dyn Fn(&Image, usize) -> Image,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
     if straighten::is_skewed(skew(s)) {
         // Turning by a fine angle needs the whole render: build it, then hand it out in bands.
-        let out = orient_image(render(linear), s);
+        let out = orient_image(render(linear, 0), s);
         let line = out.width * 3;
         for y0 in (0..out.height).step_by(rows.max(1)) {
             let y1 = (y0 + rows.max(1)).min(out.height);
@@ -460,7 +638,7 @@ fn bands(
             height: c1 - c0,
             data: linear.data[c0 * line..c1 * line].to_vec(),
         };
-        let out = render(&ctx);
+        let out = render(&ctx, c0);
         let out = Image {
             width: w,
             height: y1 - y0,
@@ -684,7 +862,7 @@ mod tests {
             panic!("classic");
         };
         assert_ne!(before, sharp);
-        let plain = develop(&scan, &s, 2.0, false).image;
+        let plain = develop(&scan, &s, 2.0, 0.0, false).image;
         let Adjustments::Classic {
             saturation,
             contrast,
@@ -720,13 +898,13 @@ mod tests {
             };
             assert_eq!(sharpen, sharp);
         }
-        let sharpened = develop(&scan, &s, 2.0, false).image;
+        let sharpened = develop(&scan, &s, 2.0, 0.0, false).image;
         assert_ne!(sharpened.data, plain.data);
         s.correction.apply_usm = Some(false);
         s.correction.color_noise_radius = Some(0);
-        assert_eq!(develop(&scan, &s, 2.0, false).image.data, {
+        assert_eq!(develop(&scan, &s, 2.0, 0.0, false).image.data, {
             s.correction.usm_amount = Some(0);
-            develop(&scan, &s, 2.0, false).image.data
+            develop(&scan, &s, 2.0, 0.0, false).image.data
         });
     }
 
@@ -743,7 +921,7 @@ mod tests {
         let fitted = fit(s, EngineKind::Print, &negative_scan(), true).unwrap();
         assert_eq!(engine(&fitted), EngineKind::Classic);
         assert_eq!(film(&fitted), Film::BwPositive);
-        assert!(develop(&negative_scan(), &fitted, 2.0, false).gray);
+        assert!(develop(&negative_scan(), &fitted, 2.0, 0.0, false).gray);
         assert_eq!(film(&default_setting(Film::Positive)), Film::Positive);
         assert_eq!(film(&default_setting(Film::BwNegative)), Film::BwNegative);
         assert!(!is_gray(&default_setting(Film::ColorNegative)));
@@ -763,7 +941,7 @@ mod tests {
         // The same fit with a color Mode shows each channel before the mix.
         let mut color = s.clone();
         color.correction.mode = Some(0);
-        let rgb = develop(&scan, &color, 2.0, false);
+        let rgb = develop(&scan, &color, 2.0, 0.0, false);
         assert!(!rgb.gray);
         for mix in GrayMix::ALL {
             let mut g = s.clone();
@@ -771,7 +949,7 @@ mod tests {
             let back = ImageSetting::from_plist(&g.to_plist()).unwrap();
             assert_eq!(gray_mix(&back), mix);
             assert!(!flexcolor_setting(&back).extra.contains_key(GRAY_MIX_KEY));
-            let d = develop(&scan, &back, 2.0, false);
+            let d = develop(&scan, &back, 2.0, 0.0, false);
             assert!(d.gray);
             let (out, before) = (
                 d.image.data.as_chunks::<3>().0,
@@ -786,8 +964,8 @@ mod tests {
         let mut green = s;
         set_gray_mix(&mut green, GrayMix::Green);
         assert_ne!(
-            develop(&scan, &red, 2.0, false).image.data,
-            develop(&scan, &green, 2.0, false).image.data
+            develop(&scan, &red, 2.0, 0.0, false).image.data,
+            develop(&scan, &green, 2.0, 0.0, false).image.data
         );
     }
 
@@ -803,9 +981,12 @@ mod tests {
         .unwrap();
         let mut red = s.clone();
         set_gray_mix(&mut red, GrayMix::Red);
-        let a = develop(&scan, &s, 2.0, false);
+        let a = develop(&scan, &s, 2.0, 0.0, false);
         assert!(a.gray);
-        assert_eq!(a.image.data, develop(&scan, &red, 2.0, false).image.data);
+        assert_eq!(
+            a.image.data,
+            develop(&scan, &red, 2.0, 0.0, false).image.data
+        );
     }
 
     #[test]
@@ -831,7 +1012,7 @@ mod tests {
         });
         let doc = doc_with_dark(2.0, s.clone());
         let (rendered, gray) = doc.render();
-        let d = develop(&doc.image, &s, doc.dark_std_dev(), true);
+        let d = develop(&doc.image, &s, doc.dark_std_dev(), doc.dpi, true);
         assert_eq!((d.image.width, d.image.height), (30, 40));
         assert_eq!(d.image.data, rendered.data);
         assert_eq!(d.gray, gray);
@@ -848,9 +1029,9 @@ mod tests {
         let doc = doc_with_dark(6.0, s.clone());
         assert_eq!(doc.dark_std_dev(), 6.0);
         let (export, _) = doc.render();
-        let on_screen = develop(&doc.image, &s, doc.dark_std_dev(), true).image;
+        let on_screen = develop(&doc.image, &s, doc.dark_std_dev(), doc.dpi, true).image;
         assert_eq!(on_screen.data, export.data);
-        let old_viewer = develop(&doc.image, &s, 2.0, true).image;
+        let old_viewer = develop(&doc.image, &s, 2.0, doc.dpi, true).image;
         assert_ne!(old_viewer.data, export.data);
     }
 
@@ -880,6 +1061,117 @@ mod tests {
         })
         .unwrap();
         out.unwrap()
+    }
+
+    /// The dust repair needs context rows too: bands of a dusty scan match the whole render,
+    /// with either detector, with grain filter and sharpening.
+    #[test]
+    fn banded_dust_repair_equals_the_whole_render() {
+        use crate::repair::tests::{add_specks, grainy as film};
+        let mut scan = film(70, 260, 5);
+        let specks: Vec<_> = (0..12)
+            .map(|i| (10 + (i * 17) % 50, 12 + i * 20, 1 + i % 3))
+            .collect();
+        add_specks(&mut scan, &specks);
+        // A big blot, so the run interpolation and its grain take part.
+        for y in 120..135 {
+            for x in 20..40 {
+                let i = (y * 70 + x) * 3;
+                scan.data[i..i + 3].iter_mut().for_each(|v| *v /= 5);
+            }
+        }
+        let dpi = 2400.0;
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            let mut s = default_setting(Film::Positive);
+            s.correction.apply_usm = Some(true);
+            s.correction.usm_amount = Some(150);
+            set_dust(
+                &mut s,
+                &Dust {
+                    on: true,
+                    level: 60,
+                    grain: true,
+                    detector,
+                },
+            );
+            assert_eq!(dust(&s).detector, detector);
+            let marked = develop(&scan, &s, 2.0, dpi, false).dust.unwrap().marked();
+            assert!(marked > 50, "{detector:?}: {marked} marked");
+            let (p, _) = repair_params(&s, dpi).unwrap();
+            let engine = pipeline::engine(&choice(&s), &s.correction, 2.0, gray_mix(&s), 1.0);
+            for (rotation, mirror) in [(0, false), (1, true), (2, false)] {
+                s.description = Some(ImageDescription {
+                    rotation: Some(rotation),
+                    mirror: Some(mirror),
+                    ..Default::default()
+                });
+                let whole = develop(&scan, &s, 2.0, dpi, true).image;
+                for rows in [1, 7, 40, 100] {
+                    let banded = collect(|sink| {
+                        bands(
+                            &scan,
+                            &s,
+                            engine.margin() + p.margin(),
+                            rows,
+                            &|b, y0| {
+                                let m = (detector == DustDetector::Auto).then(|| {
+                                    crate::dust::detect(&scan, dpi, p.level).rows(y0, y0 + b.height)
+                                });
+                                engine.render(&repair::apply(b, &p, m).0)
+                            },
+                            sink,
+                        )
+                    });
+                    assert_eq!(
+                        banded, whole,
+                        "{detector:?} rotation {rotation} rows {rows}"
+                    );
+                }
+                assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, dpi, k)), whole);
+            }
+        }
+    }
+
+    #[test]
+    fn dust_settings_round_trip_and_stay_out_of_flexcolor_settings() {
+        let mut s = default_setting(Film::ColorNegative);
+        assert_eq!(
+            dust(&s),
+            Dust {
+                on: false,
+                level: 50,
+                grain: false,
+                detector: DustDetector::Classic
+            }
+        );
+        let d = Dust {
+            on: true,
+            level: 70,
+            grain: true,
+            detector: DustDetector::Auto,
+        };
+        set_dust(&mut s, &d);
+        assert_eq!(dust(&s), d);
+        let fc = flexcolor_setting(&s);
+        assert_eq!(
+            (fc.correction.apply_dust, fc.correction.dust_level),
+            (Some(true), Some(70))
+        );
+        assert!(!fc.extra.contains_key(GRAIN_KEY) && !fc.extra.contains_key(DUST_DETECTOR_KEY));
+        set_dust(
+            &mut s,
+            &Dust {
+                grain: false,
+                detector: DustDetector::Classic,
+                ..d
+            },
+        );
+        assert!(!s.extra.contains_key(GRAIN_KEY) && !s.extra.contains_key(DUST_DETECTOR_KEY));
+        // Off, or no resolution: the stage is skipped and no mask is reported.
+        let scan = crate::repair::tests::grainy(40, 40, 1);
+        assert!(develop(&scan, &s, 2.0, 0.0, false).dust.is_none());
+        set_dust(&mut s, &Dust { on: false, ..d });
+        assert!(develop(&scan, &s, 2.0, 3200.0, false).dust.is_none());
     }
 
     #[test]
@@ -925,7 +1217,7 @@ mod tests {
                         mirror: Some(mirror),
                         ..Default::default()
                     });
-                    let whole = develop(&scan, &s, 2.0, true).image;
+                    let whole = develop(&scan, &s, 2.0, 0.0, true).image;
                     let engine =
                         pipeline::engine(&choice(&s), &s.correction, 2.0, gray_mix(&s), 1.0);
                     for rows in [1, 5, 16, 100] {
@@ -935,7 +1227,7 @@ mod tests {
                                 &s,
                                 engine.margin(),
                                 rows,
-                                &|b| engine.render(b),
+                                &|b, _| engine.render(b),
                                 sink,
                             )
                         });
@@ -948,7 +1240,7 @@ mod tests {
                             "rotation {rotation} mirror {mirror} rows {rows}"
                         );
                     }
-                    assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, k)), whole);
+                    assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
                     assert_eq!(
                         collect(|k| orient_bands(&scan, &s, k)),
                         orient_image(scan.clone(), &s)
@@ -970,13 +1262,13 @@ mod tests {
         });
         set_skew(&mut s, 1.5);
         assert_eq!(skew(&s), 1.5);
-        let whole = develop(&scan, &s, 2.0, true).image;
+        let whole = develop(&scan, &s, 2.0, 0.0, true).image;
         assert_eq!(
             (whole.width, whole.height),
             oriented_size(scan.width, scan.height, &s)
         );
         assert!(whole.width < scan.height && whole.height < scan.width);
-        assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, k)), whole);
+        assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, 0.0, k)), whole);
         assert_eq!(
             collect(|k| orient_bands(&scan, &s, k)),
             orient_image(scan.clone(), &s)

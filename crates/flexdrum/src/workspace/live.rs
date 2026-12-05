@@ -354,10 +354,11 @@ pub fn develop_live(
         .unwrap_or_else(|_| workflow::default_setting(look.film)),
     };
     let mut s = base;
-    // Sharpening and the color noise filter are the slow stages; the live view skips them.
+    // Sharpening and the color noise filter are the slow stages; the live view skips them, and
+    // the dust repair (no resolution given).
     s.correction.apply_usm = Some(false);
     s.correction.apply_color_noise = Some(false);
-    let out = develop::develop_scaled(filled, &s, LIVE_DARK, false, 1.0).image;
+    let out = develop::develop_scaled(filled, &s, LIVE_DARK, 0.0, false, 1.0).image;
     let last = out.height.saturating_sub(1);
     let smear = Image {
         width: out.width,
@@ -541,7 +542,7 @@ impl Workspace {
                 .spawn(async move {
                     let small = view.downscale(40);
                     render::to_render_image(
-                        &develop::develop(&small, &setting, LIVE_DARK, true).image,
+                        &develop::develop(&small, &setting, LIVE_DARK, 0.0, true).image,
                     )
                 })
                 .await;
