@@ -514,6 +514,16 @@ impl Workspace {
             "output prefs: compress={} max_flexcolor_compat={}\n",
             self.settings.compress_exports, self.settings.max_flexcolor_compat,
         );
+        let e = &self.settings.export;
+        out += &format!(
+            "export: format={:?} bits={} quality={} long_edge={} sharpening={:?} rounding={:?}\n",
+            e.format,
+            e.bits(),
+            e.quality(),
+            e.long_edge.map_or("full".into(), |v| v.to_string()),
+            e.sharpening,
+            self.settings.export_rounding,
+        );
         out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
             self.settings.calibrate_every_scan,
@@ -1813,30 +1823,44 @@ impl Workspace {
         .detach();
     }
 
+    /// Asks where to export the selected document in the format chosen in Settings.
     fn export_selected(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let doc = self.docs[i].doc().clone();
-        let name = format!("{}.tif", self.docs[i].name);
+        let ext = self.settings.export.format.extension();
+        let name = format!("{}.{ext}", self.docs[i].name);
         let dir = self.output_dir();
-        let opts = flexdrum_imaging::document::ExportOptions {
-            compress: self.settings.compress_exports,
-            color: Some(flexdrum_imaging::icc::ColorOptions {
-                rgb: self.settings.output_space,
-                gray: self.settings.gray_output,
-                input: Some(self.input_profile.clone()),
-            }),
-            ..Default::default()
-        };
         let _ = std::fs::create_dir_all(&dir);
         let target = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = target.await else {
                 return;
             };
+            let _ = this.update(cx, |w, cx| w.export_to(path, cx));
+        })
+        .detach();
+    }
+
+    /// Exports the selected document to `path` with the export settings, in the background.
+    pub fn export_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let doc = self.docs[i].doc().clone();
+        let spec = self.settings.export.clone();
+        let opts = flexdrum_imaging::document::ExportOptions {
+            rounding: self.settings.export_rounding,
+            compress: self.settings.compress_exports,
+            color: Some(flexdrum_imaging::icc::ColorOptions {
+                rgb: self.settings.output_space,
+                gray: self.settings.gray_output,
+                input: Some(self.input_profile.clone()),
+            }),
+        };
+        self.status = format!("Exporting {}...", spec.format.label());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
             let p = path.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { doc.export_tiff_with(&p, 16, &opts) })
+                .spawn(async move { doc.export(&p, &spec, &opts) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 w.status = match result {

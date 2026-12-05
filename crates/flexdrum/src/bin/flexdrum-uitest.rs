@@ -24,6 +24,12 @@
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
 //!   open PATH              open a file as if picked in the Open dialog
+//!   export PATH            export the selected document to PATH as if picked in the Export
+//!                          dialog (format and options from Settings); `wait-for Exported`.
+//!                          A relative PATH is in the output folder ($FLEXDRUM_OUTPUT_DIR)
+//!   expect-file PATH [MAGIC]
+//!                          fail unless PATH exists and is not empty, and (when given) its
+//!                          first bytes contain the ASCII text MAGIC (e.g. `PNG`, `WEBP`)
 //!   expect TEXT            fail unless `state` output contains TEXT
 //!   expect-not TEXT        fail when `state` output contains TEXT
 //!   wait-for TEXT          let the app run until `state` contains TEXT (fails after 30 s)
@@ -420,6 +426,29 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.open_paths(vec![path], cx)));
                 self.pump(50);
             }
+            "export" => {
+                let path = output_path(rest.trim());
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.export_to(path, cx)));
+                self.pump(50);
+            }
+            "expect-file" => {
+                let mut parts = rest.split_whitespace();
+                let path = output_path(parts.next().ok_or("expect-file: no path")?);
+                let path = path.display();
+                let bytes = std::fs::read(path.to_string())
+                    .map_err(|e| format!("expect-file {path}: {e}"))?;
+                if bytes.is_empty() {
+                    return Err(format!("expect-file {path}: empty"));
+                }
+                if let Some(magic) = parts.next() {
+                    let head = &bytes[..bytes.len().min(16)];
+                    if !head.windows(magic.len()).any(|w| w == magic.as_bytes()) {
+                        return Err(format!("expect-file {path}: no {magic:?} in {head:?}"));
+                    }
+                }
+                println!("file {path} {} bytes", bytes.len());
+            }
             "wait-for" => {
                 let end = Instant::now() + Duration::from_secs(30);
                 loop {
@@ -456,6 +485,15 @@ impl Harness {
             other => return Err(format!("unknown command {other:?}")),
         }
         Ok(())
+    }
+}
+
+/// `p`, or for a relative path, `p` in the output folder.
+fn output_path(p: &str) -> std::path::PathBuf {
+    let p = std::path::PathBuf::from(p);
+    match std::env::var_os("FLEXDRUM_OUTPUT_DIR") {
+        Some(dir) if p.is_relative() => std::path::PathBuf::from(dir).join(p),
+        _ => p,
     }
 }
 

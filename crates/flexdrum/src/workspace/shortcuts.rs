@@ -69,7 +69,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("File", "Save", "Save"),
     ("File", "SaveAs", "Save As 3F"),
     ("File", "SaveForFlexColor", "Save for FlexColor 4.8"),
-    ("File", "ExportTiff", "Export TIFF"),
+    ("File", "ExportTiff", "Export"),
     ("File", "ChooseOutput", "Choose Output Folder"),
     ("File", "RevealOutput", "Show Output Folder"),
     ("File", "CloseDocument", "Close"),

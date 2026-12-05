@@ -248,6 +248,15 @@ impl OutputSpace {
         OutputSpace::Unconverted,
     ];
 
+    /// The output profile's tone curve; `Unconverted` has its source's instead.
+    fn tone(self) -> Tone {
+        match self {
+            OutputSpace::Srgb | OutputSpace::DisplayP3 | OutputSpace::Unconverted => Tone::Srgb,
+            OutputSpace::AdobeRgb => Tone::Gamma(563.0 / 256.0),
+            OutputSpace::ProPhoto => Tone::Gamma(1.8),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             OutputSpace::Unconverted => "No conversion",
@@ -268,6 +277,9 @@ pub enum GrayOutput {
     Gamma18,
     #[default]
     Gamma22,
+    /// Gray with sRGB's tone curve. Not offered as a gray space: formats that can only say
+    /// "sRGB" (AVIF) use it for gray documents.
+    Srgb,
 }
 
 impl GrayOutput {
@@ -282,14 +294,49 @@ impl GrayOutput {
             GrayOutput::Unconverted => "No conversion",
             GrayOutput::Gamma18 => "Gray gamma 1.8",
             GrayOutput::Gamma22 => "Gray gamma 2.2",
+            GrayOutput::Srgb => "Gray sRGB curve",
         }
     }
 
-    fn gamma(self) -> Option<f64> {
+    fn tone(self) -> Option<Tone> {
         match self {
             GrayOutput::Unconverted => None,
-            GrayOutput::Gamma18 => Some(1.8),
-            GrayOutput::Gamma22 => Some(2.2),
+            GrayOutput::Gamma18 => Some(Tone::Gamma(1.8)),
+            GrayOutput::Gamma22 => Some(Tone::Gamma(2.2)),
+            GrayOutput::Srgb => Some(Tone::Srgb),
+        }
+    }
+}
+
+/// The tone curve of an encoded image: how its samples map to linear light. Resizing works in
+/// linear light through it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    /// sRGB's piecewise curve (sRGB, Display P3).
+    Srgb,
+    /// A pure power law (Adobe RGB 563/256, ProPhoto 1.8, gray gammas, the scanner profile's
+    /// fitted gamma).
+    Gamma(f64),
+}
+
+impl Tone {
+    /// Linear light (0..1) of an encoded value (0..1).
+    pub fn to_linear(self, v: f64) -> f64 {
+        let v = v.clamp(0.0, 1.0);
+        match self {
+            Tone::Srgb if v <= 0.04045 => v / 12.92,
+            Tone::Srgb => ((v + 0.055) / 1.055).powf(2.4),
+            Tone::Gamma(g) => v.powf(g),
+        }
+    }
+
+    /// The encoded value (0..1) of linear light (0..1).
+    pub fn from_linear(self, l: f64) -> f64 {
+        let l = l.clamp(0.0, 1.0);
+        match self {
+            Tone::Srgb if l <= 0.0031308 => l * 12.92,
+            Tone::Srgb => 1.055 * l.powf(1.0 / 2.4) - 0.055,
+            Tone::Gamma(g) => l.powf(1.0 / g),
         }
     }
 }
@@ -381,6 +428,7 @@ pub struct Conversion {
     op: Op,
     icc: Arc<[u8]>,
     description: String,
+    tone: Tone,
 }
 
 impl std::fmt::Debug for Conversion {
@@ -415,6 +463,7 @@ impl Conversion {
                         op: Op::None,
                         description: describe(&src).unwrap_or_default(),
                         icc: src_icc,
+                        tone: source_tone(input, source)?,
                     });
                 }
                 let icc = rgb_icc(space)?;
@@ -437,19 +486,31 @@ impl Conversion {
                     },
                     description: describe(&dst).unwrap_or_default(),
                     icc,
+                    tone: space.tone(),
                 })
             }
             Out::Gray(g) => {
                 let src_icc = gray_source_icc(input, source)?;
                 let src = Profile::new_icc_context(&ctx, &src_icc).map_err(cms)?;
-                let Some(gamma) = g.gamma() else {
-                    return Ok(Conversion {
-                        op: Op::None,
-                        description: describe(&src).unwrap_or_default(),
-                        icc: src_icc,
-                    });
+                let source_tone = source_tone(input, source)?;
+                let tone = match g.tone() {
+                    Some(t) if !(source == Source::Srgb && t == Tone::Srgb) => t,
+                    // Nothing to convert: the source profile is embedded.
+                    _ => {
+                        return Ok(Conversion {
+                            op: Op::None,
+                            description: describe(&src).unwrap_or_default(),
+                            icc: src_icc,
+                            tone: source_tone,
+                        });
+                    }
                 };
-                let icc = gray_icc(gamma, g.label())?;
+                let icc = match tone {
+                    Tone::Gamma(gamma) => gray_icc(gamma, g.label())?,
+                    Tone::Srgb => {
+                        gray_profile_icc(&srgb_curve(), &format!("Flexdrum {}", g.label()), false)?
+                    }
+                };
                 let dst = Profile::new_icc_context(&ctx, &icc).map_err(cms)?;
                 let t: Transform<u16, u16, ThreadContext, DisallowCache> =
                     Transform::new_flags_context(
@@ -470,6 +531,7 @@ impl Conversion {
                     op: Op::Gray(out16.iter().map(|&v| to14(v)).collect()),
                     description: describe(&dst).unwrap_or_default(),
                     icc,
+                    tone,
                 })
             }
         }
@@ -521,6 +583,20 @@ impl Conversion {
     pub fn description(&self) -> &str {
         &self.description
     }
+
+    /// The tone curve of the converted pixels (the embedded profile's).
+    pub fn tone(&self) -> Tone {
+        self.tone
+    }
+}
+
+/// The tone curve of developed pixels from `source`: sRGB's, or for the scanner profile the
+/// gamma FlexColor fits to it for gray (a close stand-in for its per-channel curves).
+fn source_tone(input: &InputProfile, source: Source) -> Result<Tone> {
+    Ok(match source {
+        Source::Srgb => Tone::Srgb,
+        Source::Scanner => Tone::Gamma(fit_gray_gamma(input)?),
+    })
 }
 
 /// 16-bit CMM output to 14 bits, rounded.
@@ -586,6 +662,11 @@ fn xy(x: f64, y: f64) -> CIExyY {
 fn srgb_curve() -> ToneCurve {
     ToneCurve::new_parametric(4, &[2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045])
         .expect("sRGB curve")
+}
+
+/// The profile Flexdrum embeds for an RGB output space (`Unconverted` gives sRGB).
+pub fn output_profile(space: OutputSpace) -> Result<Arc<[u8]>> {
+    rgb_icc(space)
 }
 
 /// The profile embedded for an RGB output space, built once.

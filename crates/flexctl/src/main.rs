@@ -13,6 +13,7 @@ use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::document::{
     ExportOptions, Flavor, PixelEncoding, Rounding8, SaveOptions, ScanDocument,
 };
+use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
@@ -109,6 +110,23 @@ enum GrayArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum FormatArg {
+    Tiff,
+    Jpeg,
+    Png,
+    Webp,
+    Avif,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SharpenArg {
+    Off,
+    Low,
+    Standard,
+    High,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum EngineArg {
     /// FlexColor 4.8's own correction pipeline.
     Classic,
@@ -152,6 +170,26 @@ struct Output {
     /// TIFF bit depth.
     #[arg(long, default_value_t = 16)]
     bits: u16,
+    /// Also export the corrected image as JPEG, PNG, WebP, AVIF or TIFF, chosen by
+    /// --export-format or the file's extension. Uses --rounding, --output-space, --gray-output and
+    /// --input-profile.
+    #[arg(long)]
+    export: Option<PathBuf>,
+    /// Format of --export (default: from its extension).
+    #[arg(long, value_enum, requires = "export")]
+    export_format: Option<FormatArg>,
+    /// Bit depth of --export for formats with 16-bit samples (TIFF, PNG); others write 8.
+    #[arg(long, default_value_t = 16, requires = "export")]
+    export_bits: u16,
+    /// Quality of lossy --export formats (JPEG, WebP, AVIF), 1 to 100.
+    #[arg(long, default_value_t = 90, requires = "export")]
+    quality: u8,
+    /// Longest side of --export in pixels (never enlarges).
+    #[arg(long, requires = "export")]
+    long_edge: Option<u32>,
+    /// Output sharpening of --export, after resizing.
+    #[arg(long, value_enum, default_value = "off", requires = "export")]
+    output_sharpening: SharpenArg,
     /// How 8-bit TIFF samples are made from 14-bit ones. Default: round, or truncate (as
     /// FlexColor does) with --flexcolor.
     #[arg(long, value_enum)]
@@ -386,54 +424,98 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
         )?;
         eprintln!("wrote {}", p.display());
     }
-    if let Some(p) = &out.tiff {
-        let mut opts = if out.flexcolor {
-            ExportOptions::flexcolor()
-        } else {
-            ExportOptions::default()
-        };
-        if out.no_compress {
-            opts.compress = false;
+    if out.tiff.is_some() || out.export.is_some() {
+        let opts = export_options(out)?;
+        if let Some(p) = &out.tiff {
+            doc.export_tiff_with(p, out.bits, &opts)?;
+            eprintln!("wrote {}", p.display());
         }
-        if let Some(r) = out.rounding {
-            opts.rounding = match r {
-                RoundingArg::Truncate => Rounding8::Truncate,
-                RoundingArg::Round => Rounding8::Round,
-                RoundingArg::Dither => Rounding8::Dither,
-            };
+        if let Some(p) = &out.export {
+            doc.export(p, &export_spec(out, p)?, &opts)?;
+            eprintln!("wrote {}", p.display());
         }
-        let color = opts.color.get_or_insert_with(ColorOptions::default);
-        if let Some(s) = out.output_space {
-            color.rgb = match s {
-                SpaceArg::Srgb => OutputSpace::Srgb,
-                SpaceArg::AdobeRgb => OutputSpace::AdobeRgb,
-                SpaceArg::Prophoto => OutputSpace::ProPhoto,
-                SpaceArg::DisplayP3 => OutputSpace::DisplayP3,
-                SpaceArg::None => OutputSpace::Unconverted,
-            };
-        }
-        if let Some(g) = out.gray_output {
-            color.gray = match g {
-                GrayArg::Gamma22 => GrayOutput::Gamma22,
-                GrayArg::Gamma18 => GrayOutput::Gamma18,
-                GrayArg::None => GrayOutput::Unconverted,
-            };
-        }
-        if let Some(path) = &out.input_profile {
-            color.input = Some(Arc::new(InputProfile::from_file(path)?));
-        }
-        let input = color.input();
-        if input.is_approximate() {
-            eprintln!("note: no scanner profile found; using {}", input.name());
-        }
-        doc.export_tiff_with(p, out.bits, &opts)?;
-        eprintln!("wrote {}", p.display());
     }
     if let Some(p) = &out.linear {
         doc.export_linear_tiff(p)?;
         eprintln!("wrote {}", p.display());
     }
     Ok(())
+}
+
+/// Color, rounding and compression for TIFF and other exports, from the options.
+fn export_options(out: &Output) -> Result<ExportOptions> {
+    let mut opts = if out.flexcolor {
+        ExportOptions::flexcolor()
+    } else {
+        ExportOptions::default()
+    };
+    if out.no_compress {
+        opts.compress = false;
+    }
+    if let Some(r) = out.rounding {
+        opts.rounding = match r {
+            RoundingArg::Truncate => Rounding8::Truncate,
+            RoundingArg::Round => Rounding8::Round,
+            RoundingArg::Dither => Rounding8::Dither,
+        };
+    }
+    let color = opts.color.get_or_insert_with(ColorOptions::default);
+    if let Some(s) = out.output_space {
+        color.rgb = match s {
+            SpaceArg::Srgb => OutputSpace::Srgb,
+            SpaceArg::AdobeRgb => OutputSpace::AdobeRgb,
+            SpaceArg::Prophoto => OutputSpace::ProPhoto,
+            SpaceArg::DisplayP3 => OutputSpace::DisplayP3,
+            SpaceArg::None => OutputSpace::Unconverted,
+        };
+    }
+    if let Some(g) = out.gray_output {
+        color.gray = match g {
+            GrayArg::Gamma22 => GrayOutput::Gamma22,
+            GrayArg::Gamma18 => GrayOutput::Gamma18,
+            GrayArg::None => GrayOutput::Unconverted,
+        };
+    }
+    if let Some(path) = &out.input_profile {
+        color.input = Some(Arc::new(InputProfile::from_file(path)?));
+    }
+    let input = color.input();
+    if input.is_approximate() {
+        eprintln!("note: no scanner profile found; using {}", input.name());
+    }
+    Ok(opts)
+}
+
+/// The --export format and choices; the format comes from --export-format or the extension.
+fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
+    let format = match out.export_format {
+        Some(FormatArg::Tiff) => Format::Tiff,
+        Some(FormatArg::Jpeg) => Format::Jpeg,
+        Some(FormatArg::Png) => Format::Png,
+        Some(FormatArg::Webp) => Format::WebP,
+        Some(FormatArg::Avif) => Format::Avif,
+        None => path
+            .extension()
+            .and_then(|e| Format::from_extension(&e.to_string_lossy()))
+            .ok_or_else(|| {
+                format!(
+                    "{}: unknown export format; use .jpg, .png, .webp, .avif, .tif or --export-format",
+                    path.display()
+                )
+            })?,
+    };
+    Ok(ExportSpec {
+        format,
+        bits: out.export_bits,
+        quality: out.quality,
+        long_edge: out.long_edge,
+        sharpening: match out.output_sharpening {
+            SharpenArg::Off => OutputSharpening::Off,
+            SharpenArg::Low => OutputSharpening::Low,
+            SharpenArg::Standard => OutputSharpening::Standard,
+            SharpenArg::High => OutputSharpening::High,
+        },
+    })
 }
 
 fn run(cli: Cli) -> Result<()> {

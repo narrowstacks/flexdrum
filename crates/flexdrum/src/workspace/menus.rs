@@ -165,7 +165,7 @@ impl Workspace {
                 item("Save", Save).disabled(!doc),
                 item("Save As 3F...", SaveAs).disabled(!doc),
                 item("Save for FlexColor 4.8...", SaveForFlexColor).disabled(!doc),
-                item("Export TIFF...", ExportTiff).disabled(!doc),
+                item("Export...", ExportTiff).disabled(!doc),
                 MenuItem::separator(),
                 item("Choose Output Folder...", ChooseOutput),
                 item("Show Output Folder", RevealOutput),

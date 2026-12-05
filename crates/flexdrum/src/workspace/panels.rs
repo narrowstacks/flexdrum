@@ -200,7 +200,7 @@ impl Workspace {
             ))
             .child(tid(
                 "export",
-                tool_button("export", IconName::ImageDown, "Export TIFF... (Cmd/Ctrl E)")
+                tool_button("export", IconName::ImageDown, "Export... (Cmd/Ctrl E)")
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
