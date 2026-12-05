@@ -1,6 +1,9 @@
 //! Minimal baseline TIFF reader and writer: chunky strips, either byte order, any private tags,
 //! uncompressed or Deflate with the horizontal predictor. Enough for 3F files (always
 //! uncompressed) and plain exports.
+//!
+//! Files that would pass 4 GiB are written as BigTIFF (64-bit offsets); everything else stays
+//! classic TIFF, which every reader opens. The reader takes both.
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -27,6 +30,12 @@ impl ByteOrder {
             ByteOrder::Little => v.to_le_bytes(),
         }
     }
+    pub fn u64(self, v: u64) -> [u8; 8] {
+        match self {
+            ByteOrder::Big => v.to_be_bytes(),
+            ByteOrder::Little => v.to_le_bytes(),
+        }
+    }
     pub fn read_u16(self, b: &[u8]) -> u16 {
         let a = [b[0], b[1]];
         match self {
@@ -41,7 +50,36 @@ impl ByteOrder {
             ByteOrder::Little => u32::from_le_bytes(a),
         }
     }
+    pub fn read_u64(self, b: &[u8]) -> u64 {
+        let mut a = [0u8; 8];
+        a.copy_from_slice(&b[..8]);
+        match self {
+            ByteOrder::Big => u64::from_be_bytes(a),
+            ByteOrder::Little => u64::from_le_bytes(a),
+        }
+    }
 }
+
+/// Classic TIFF (32-bit offsets, magic 42) or BigTIFF (64-bit offsets, magic 43).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TiffKind {
+    Classic,
+    Big,
+}
+
+impl TiffKind {
+    /// Size of an offset, and of the value field of an IFD entry.
+    fn field(self) -> usize {
+        match self {
+            TiffKind::Classic => 4,
+            TiffKind::Big => 8,
+        }
+    }
+}
+
+/// Estimated files above this are written as BigTIFF. The margin leaves room for what the estimate
+/// does not count exactly (alignment, Deflate overhead on incompressible strips).
+const CLASSIC_LIMIT: u64 = u32::MAX as u64 - (16 << 20);
 
 pub mod tag {
     pub const NEW_SUBFILE_TYPE: u16 = 0xFE;
@@ -80,13 +118,23 @@ pub mod ty {
     pub const LONG: u16 = 4;
     pub const RATIONAL: u16 = 5;
     pub const UNDEFINED: u16 = 7;
+    pub const SSHORT: u16 = 8;
+    pub const SLONG: u16 = 9;
+    pub const SRATIONAL: u16 = 10;
+    pub const FLOAT: u16 = 11;
+    pub const DOUBLE: u16 = 12;
+    pub const IFD: u16 = 13;
+    /// BigTIFF only.
+    pub const LONG8: u16 = 16;
+    pub const SLONG8: u16 = 17;
+    pub const IFD8: u16 = 18;
 }
 
 fn type_size(t: u16) -> usize {
     match t {
-        ty::SHORT => 2,
-        ty::LONG => 4,
-        ty::RATIONAL => 8,
+        ty::SHORT | ty::SSHORT => 2,
+        ty::LONG | ty::SLONG | ty::FLOAT | ty::IFD => 4,
+        ty::RATIONAL | ty::SRATIONAL | ty::DOUBLE | ty::LONG8 | ty::SLONG8 | ty::IFD8 => 8,
         _ => 1,
     }
 }
@@ -115,6 +163,15 @@ impl Entry {
             ty: ty::LONG,
             count: v.len() as u32,
             bytes: v.iter().flat_map(|x| o.u32(*x)).collect(),
+        }
+    }
+    /// LONG8 values (BigTIFF only).
+    pub fn long8s(o: ByteOrder, tag: u16, v: &[u64]) -> Entry {
+        Entry {
+            tag,
+            ty: ty::LONG8,
+            count: v.len() as u32,
+            bytes: v.iter().flat_map(|x| o.u64(*x)).collect(),
         }
     }
     pub fn rational(o: ByteOrder, tag: u16, num: u32, den: u32) -> Entry {
@@ -160,7 +217,8 @@ pub struct IfdSpec<'a> {
     /// Extra tags (resolution, private tags, ...). Image structure tags are added here.
     pub entries: Vec<Entry>,
     pub pixels: PixelWriter<'a>,
-    /// Rows per strip; `None` = one strip, which FlexColor writes and expects.
+    /// Rows per strip; `None` = one strip, which FlexColor writes and expects. Everything else
+    /// should use [`strip_rows`].
     pub rows_per_strip: Option<u32>,
     /// Write PlanarConfiguration (chunky, 1). It is the TIFF default, and FlexColor omits it.
     pub planar_config: bool,
@@ -168,6 +226,15 @@ pub struct IfdSpec<'a> {
     /// (predictor 2, per row and per sample, 16-bit aware). Never for 3F IFD0: FlexColor's reader
     /// expects uncompressed data.
     pub deflate: bool,
+}
+
+/// Target size of one uncompressed strip, so readers can stream instead of loading one huge strip.
+pub const STRIP_BYTES: u64 = 1 << 20;
+
+/// Rows per strip for strips of about [`STRIP_BYTES`] (at least one row).
+pub fn strip_rows(width: u32, samples: u16, bits: u16) -> u32 {
+    let row = u64::from(width) * u64::from(samples) * u64::from(bits / 8).max(1);
+    (STRIP_BYTES / row.max(1)).clamp(1, u64::from(u32::MAX)) as u32
 }
 
 /// COMPRESSION value for Adobe-style Deflate.
@@ -220,8 +287,8 @@ struct StripEncoder<'a, W: Write + Seek> {
     row_bytes: usize,
     strip_bytes: usize,
     buf: Vec<u8>,
-    offsets: Vec<u32>,
-    counts: Vec<u32>,
+    offsets: Vec<u64>,
+    counts: Vec<u64>,
 }
 
 impl<W: Write + Seek> StripEncoder<'_, W> {
@@ -232,12 +299,12 @@ impl<W: Write + Seek> StripEncoder<'_, W> {
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(&strip)?;
         let packed = z.finish()?;
-        self.offsets.push(self.w.stream_position()? as u32);
-        self.counts.push(packed.len() as u32);
+        self.offsets.push(self.w.stream_position()?);
+        self.counts.push(packed.len() as u64);
         self.w.write_all(&packed)
     }
 
-    fn finish(mut self) -> io::Result<(Vec<u32>, Vec<u32>)> {
+    fn finish(mut self) -> io::Result<(Vec<u64>, Vec<u64>)> {
         if !self.buf.is_empty() {
             let rest = std::mem::take(&mut self.buf);
             self.emit(rest)?;
@@ -276,8 +343,82 @@ fn align2<W: Write + Seek>(w: &mut W) -> io::Result<u64> {
     Ok(p)
 }
 
-/// Writes a TIFF with one IFD per spec, chained in order.
-pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()> {
+/// Estimated file size of `ifds` written uncompressed: pixels, tag payloads and IFDs.
+pub fn estimated_size(ifds: &[IfdSpec<'_>]) -> u64 {
+    16 + ifds
+        .iter()
+        .map(|s| {
+            let pixels = s.row_bytes() * u64::from(s.height);
+            let rps = u64::from(s.rows_per_strip.unwrap_or(s.height).max(1));
+            let strips = u64::from(s.height).div_ceil(rps).max(1);
+            let tags: u64 = s.entries.iter().map(|e| e.bytes.len() as u64 + 2).sum();
+            // Strip tables (two of them, 8 bytes per strip in a BigTIFF) and a 40-entry IFD.
+            pixels + tags + strips * 16 + 40 * 20 + 16
+        })
+        .sum::<u64>()
+}
+
+/// The kind [`write`] picks: classic TIFF unless the file could pass 4 GiB.
+pub fn kind_for(ifds: &[IfdSpec<'_>]) -> TiffKind {
+    if estimated_size(ifds) > CLASSIC_LIMIT {
+        TiffKind::Big
+    } else {
+        TiffKind::Classic
+    }
+}
+
+/// Writes a TIFF with one IFD per spec, chained in order: BigTIFF when the file could pass
+/// 4 GiB, classic otherwise. Returns the kind written.
+pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<TiffKind> {
+    let kind = kind_for(&ifds);
+    write_as(path, order, kind, ifds)?;
+    Ok(kind)
+}
+
+/// [`write`] with an explicit kind. A classic file whose offsets would not fit fails.
+pub fn write_as(
+    path: &Path,
+    order: ByteOrder,
+    kind: TiffKind,
+    ifds: Vec<IfdSpec<'_>>,
+) -> Result<()> {
+    if kind == TiffKind::Classic && estimated_size(&ifds) > u64::from(u32::MAX) {
+        return Err(Error::Format(
+            "image too large for classic TIFF (over 4 GiB)".into(),
+        ));
+    }
+    let o = order;
+    let field = kind.field();
+    // An offset or count in the file's offset size.
+    let offset = |v: u64| -> Result<Vec<u8>> {
+        Ok(match kind {
+            TiffKind::Classic => o
+                .u32(
+                    u32::try_from(v)
+                        .map_err(|_| Error::Format("file passed 4 GiB; it needs BigTIFF".into()))?,
+                )
+                .to_vec(),
+            TiffKind::Big => o.u64(v).to_vec(),
+        })
+    };
+    let strip_table = |tag: u16, v: &[u64]| -> Result<Entry> {
+        Ok(match kind {
+            TiffKind::Classic => {
+                let mut bytes = Vec::with_capacity(v.len() * 4);
+                for x in v {
+                    bytes.extend(offset(*x)?);
+                }
+                Entry {
+                    tag,
+                    ty: ty::LONG,
+                    count: v.len() as u32,
+                    bytes,
+                }
+            }
+            TiffKind::Big => Entry::long8s(o, tag, v),
+        })
+    };
+
     let mut w = BufWriter::new(File::create(path)?);
     let magic: &[u8] = if order == ByteOrder::Big {
         b"MM"
@@ -285,17 +426,22 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
         b"II"
     };
     w.write_all(magic)?;
-    w.write_all(&order.u16(42))?;
-    w.write_all(&[0; 4])?;
-    let mut next_ptr_at = 4u64;
+    let mut next_ptr_at = match kind {
+        TiffKind::Classic => {
+            w.write_all(&o.u16(42))?;
+            4u64
+        }
+        TiffKind::Big => {
+            w.write_all(&o.u16(43))?;
+            w.write_all(&o.u16(8))?;
+            w.write_all(&o.u16(0))?;
+            8u64
+        }
+    };
+    w.write_all(&vec![0; field])?;
 
     for mut spec in ifds {
         let total = spec.row_bytes() * u64::from(spec.height);
-        if total > u64::from(u32::MAX) - 0x0100_0000 {
-            return Err(Error::Format(format!(
-                "image of {total} bytes needs BigTIFF, not supported yet"
-            )));
-        }
         let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
         let data_at = align2(&mut w)?;
         let (offsets, counts) = if spec.deflate {
@@ -325,13 +471,12 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
             let mut counts = Vec::new();
             for s in 0..strips {
                 let rows = rps.min(spec.height - s * rps);
-                offsets.push((data_at + u64::from(s * rps) * spec.row_bytes()) as u32);
-                counts.push((u64::from(rows) * spec.row_bytes()) as u32);
+                offsets.push(data_at + u64::from(s * rps) * spec.row_bytes());
+                counts.push(u64::from(rows) * spec.row_bytes());
             }
             (offsets, counts)
         };
 
-        let o = order;
         let mut entries = spec.entries;
         entries.push(Entry::longs(o, tag::IMAGE_WIDTH, &[spec.width]));
         entries.push(Entry::longs(o, tag::IMAGE_LENGTH, &[spec.height]));
@@ -346,10 +491,10 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
             entries.push(Entry::shorts(o, tag::PREDICTOR, &[2]));
         }
         entries.push(Entry::shorts(o, tag::PHOTOMETRIC, &[spec.photometric]));
-        entries.push(Entry::longs(o, tag::STRIP_OFFSETS, &offsets));
+        entries.push(strip_table(tag::STRIP_OFFSETS, &offsets)?);
         entries.push(Entry::shorts(o, tag::SAMPLES_PER_PIXEL, &[spec.samples]));
         entries.push(Entry::longs(o, tag::ROWS_PER_STRIP, &[rps]));
-        entries.push(Entry::longs(o, tag::STRIP_BYTE_COUNTS, &counts));
+        entries.push(strip_table(tag::STRIP_BYTE_COUNTS, &counts)?);
         if spec.planar_config {
             entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
         }
@@ -359,29 +504,36 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
         // Out-of-line payloads, word aligned.
         let mut value_fields = Vec::with_capacity(entries.len());
         for e in &entries {
-            if e.bytes.len() <= 4 {
+            if e.bytes.len() <= field {
                 let mut v = e.bytes.clone();
-                v.resize(4, 0);
+                v.resize(field, 0);
                 value_fields.push(v);
             } else {
                 let at = align2(&mut w)?;
                 w.write_all(&e.bytes)?;
-                value_fields.push(o.u32(at as u32).to_vec());
+                value_fields.push(offset(at)?);
             }
         }
         let ifd_at = align2(&mut w)?;
-        w.write_all(&o.u16(entries.len() as u16))?;
+        match kind {
+            TiffKind::Classic => w.write_all(&o.u16(entries.len() as u16))?,
+            TiffKind::Big => w.write_all(&o.u64(entries.len() as u64))?,
+        }
         for (e, v) in entries.iter().zip(&value_fields) {
             w.write_all(&o.u16(e.tag))?;
             w.write_all(&o.u16(e.ty))?;
-            w.write_all(&o.u32(e.count))?;
+            match kind {
+                TiffKind::Classic => w.write_all(&o.u32(e.count))?,
+                TiffKind::Big => w.write_all(&o.u64(u64::from(e.count)))?,
+            }
             w.write_all(v)?;
         }
         let this_next = w.stream_position()?;
-        w.write_all(&[0; 4])?;
+        w.write_all(&vec![0; field])?;
         let end = w.stream_position()?;
+        let ifd_ptr = offset(ifd_at)?;
         w.seek(SeekFrom::Start(next_ptr_at))?;
-        w.write_all(&o.u32(ifd_at as u32))?;
+        w.write_all(&ifd_ptr)?;
         w.seek(SeekFrom::Start(end))?;
         next_ptr_at = this_next;
     }
@@ -400,19 +552,42 @@ impl Ifd {
         self.entries.iter().find(|e| e.tag == tag)
     }
 
-    /// Integer values of a SHORT or LONG tag.
-    pub fn uints(&self, o: ByteOrder, tag: u16) -> Option<Vec<u32>> {
+    /// Integer values of a SHORT, LONG or LONG8 tag.
+    pub fn u64s(&self, o: ByteOrder, tag: u16) -> Option<Vec<u64>> {
         let e = self.get(tag)?;
         Some(match e.ty {
             ty::SHORT => e
                 .bytes
-                .chunks_exact(2)
-                .map(|b| u32::from(o.read_u16(b)))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| u64::from(o.read_u16(b)))
                 .collect(),
-            ty::LONG => e.bytes.chunks_exact(4).map(|b| o.read_u32(b)).collect(),
-            ty::BYTE | ty::UNDEFINED => e.bytes.iter().map(|b| u32::from(*b)).collect(),
+            ty::LONG | ty::IFD => e
+                .bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u64::from(o.read_u32(b)))
+                .collect(),
+            ty::LONG8 | ty::IFD8 => e
+                .bytes
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| o.read_u64(b))
+                .collect(),
+            ty::BYTE | ty::UNDEFINED => e.bytes.iter().map(|b| u64::from(*b)).collect(),
             _ => return None,
         })
+    }
+
+    /// [`Ifd::u64s`] when every value fits 32 bits.
+    pub fn uints(&self, o: ByteOrder, tag: u16) -> Option<Vec<u32>> {
+        self.u64s(o, tag)?
+            .into_iter()
+            .map(|v| u32::try_from(v).ok())
+            .collect()
     }
 
     pub fn uint(&self, o: ByteOrder, tag: u16) -> Option<u32> {
@@ -431,6 +606,7 @@ impl Ifd {
 pub struct TiffFile {
     file: BufReader<File>,
     pub order: ByteOrder,
+    pub kind: TiffKind,
     pub ifds: Vec<Ifd>,
 }
 
@@ -447,42 +623,67 @@ pub struct Pixels {
 impl TiffFile {
     pub fn open(path: &Path) -> Result<TiffFile> {
         let mut file = BufReader::new(File::open(path)?);
-        let mut h = [0u8; 8];
-        file.read_exact(&mut h)?;
+        let mut h = [0u8; 16];
+        file.read_exact(&mut h[..8])?;
         let order = match &h[0..2] {
             b"MM" => ByteOrder::Big,
             b"II" => ByteOrder::Little,
             _ => return Err(Error::Format("not a TIFF file".into())),
         };
-        if order.read_u16(&h[2..4]) != 42 {
-            return Err(Error::Format(
-                "not a classic TIFF (BigTIFF is not supported)".into(),
-            ));
-        }
+        let (kind, first) = match order.read_u16(&h[2..4]) {
+            42 => (TiffKind::Classic, u64::from(order.read_u32(&h[4..8]))),
+            43 => {
+                if order.read_u16(&h[4..6]) != 8 || order.read_u16(&h[6..8]) != 0 {
+                    return Err(Error::Format("unsupported BigTIFF offset size".into()));
+                }
+                file.read_exact(&mut h[8..16])?;
+                (TiffKind::Big, order.read_u64(&h[8..16]))
+            }
+            _ => return Err(Error::Format("not a TIFF file (bad magic)".into())),
+        };
+        let field = kind.field();
+        // Entry size, and the size of the entry count before the entries.
+        let (entry_len, count_len) = match kind {
+            TiffKind::Classic => (12, 2),
+            TiffKind::Big => (20, 8),
+        };
         let len = file.get_ref().metadata()?.len();
-        let mut next = u64::from(order.read_u32(&h[4..8]));
+        let mut next = first;
         let mut ifds = Vec::new();
         while next != 0 && ifds.len() < 16 {
-            if next + 2 > len {
+            if next + count_len as u64 > len {
                 return Err(Error::Format("IFD offset past end of file".into()));
             }
             file.seek(SeekFrom::Start(next))?;
-            let mut nb = [0u8; 2];
-            file.read_exact(&mut nb)?;
-            let n = order.read_u16(&nb) as usize;
-            let mut raw = vec![0u8; n * 12 + 4];
+            let mut nb = [0u8; 8];
+            file.read_exact(&mut nb[..count_len])?;
+            let n = match kind {
+                TiffKind::Classic => u64::from(order.read_u16(&nb)),
+                TiffKind::Big => order.read_u64(&nb),
+            };
+            if n * entry_len as u64 > len {
+                return Err(Error::Format("IFD entry count past end of file".into()));
+            }
+            let n = n as usize;
+            let mut raw = vec![0u8; n * entry_len + field];
             file.read_exact(&mut raw)?;
             let mut ifd = Ifd::default();
-            for e in raw[..n * 12].chunks_exact(12) {
+            for e in raw[..n * entry_len].chunks_exact(entry_len) {
                 let tag = order.read_u16(&e[0..2]);
                 let t = order.read_u16(&e[2..4]);
-                let count = order.read_u32(&e[4..8]);
-                let size = type_size(t) as u64 * u64::from(count);
-                let bytes = if size <= 4 {
-                    e[8..8 + size as usize].to_vec()
+                let (count, value) = match kind {
+                    TiffKind::Classic => (u64::from(order.read_u32(&e[4..8])), &e[8..12]),
+                    TiffKind::Big => (order.read_u64(&e[4..12]), &e[12..20]),
+                };
+                let size = (type_size(t) as u64).saturating_mul(count);
+                let bytes = if size <= field as u64 {
+                    value[..size as usize].to_vec()
                 } else {
-                    let at = u64::from(order.read_u32(&e[8..12]));
-                    if at + size > len {
+                    let at = match kind {
+                        TiffKind::Classic => u64::from(order.read_u32(value)),
+                        TiffKind::Big => order.read_u64(value),
+                    };
+                    if at.saturating_add(size) > len {
                         log::warn!("tag {tag:#06x} payload past end of file, skipped");
                         continue;
                     }
@@ -493,6 +694,10 @@ impl TiffFile {
                     file.seek(SeekFrom::Start(pos))?;
                     b
                 };
+                let Ok(count) = u32::try_from(count) else {
+                    log::warn!("tag {tag:#06x} count too large, skipped");
+                    continue;
+                };
                 ifd.entries.push(Entry {
                     tag,
                     ty: t,
@@ -500,13 +705,21 @@ impl TiffFile {
                     bytes,
                 });
             }
-            next = u64::from(order.read_u32(&raw[n * 12..]));
+            next = match kind {
+                TiffKind::Classic => u64::from(order.read_u32(&raw[n * entry_len..])),
+                TiffKind::Big => order.read_u64(&raw[n * entry_len..]),
+            };
             ifds.push(ifd);
         }
         if ifds.is_empty() {
             return Err(Error::Format("TIFF has no image directory".into()));
         }
-        Ok(TiffFile { file, order, ifds })
+        Ok(TiffFile {
+            file,
+            order,
+            kind,
+            ifds,
+        })
     }
 
     pub fn read_pixels(&mut self, index: usize) -> Result<Pixels> {
@@ -545,28 +758,34 @@ impl TiffFile {
             )));
         }
         let offsets = ifd
-            .uints(o, tag::STRIP_OFFSETS)
+            .u64s(o, tag::STRIP_OFFSETS)
             .ok_or_else(|| Error::Format("no strips".into()))?;
         let counts = ifd
-            .uints(o, tag::STRIP_BYTE_COUNTS)
+            .u64s(o, tag::STRIP_BYTE_COUNTS)
             .ok_or_else(|| Error::Format("no strip sizes".into()))?;
         let rps = ifd
             .uint(o, tag::ROWS_PER_STRIP)
             .map_or(height, |r| (r as usize).clamp(1, height.max(1)));
-        let row_bytes = width * samples * usize::from(bits / 8);
+        let bytes_per = usize::from(bits / 8);
+        let row_bytes = width * samples * bytes_per;
         let total = row_bytes * height;
-        let mut raw = Vec::with_capacity(total);
+        // Decoded strip by strip straight into samples: one strip of bytes at a time, never a
+        // second full-size copy.
+        let mut data: Vec<u16> = Vec::with_capacity(total / bytes_per);
+        let mut strip = Vec::new();
+        let mut packed = Vec::new();
         for (s, (&off, &cnt)) in offsets.iter().zip(&counts).enumerate() {
-            if raw.len() >= total {
+            let done = data.len() * bytes_per;
+            if done >= total {
                 break;
             }
-            self.file.seek(SeekFrom::Start(u64::from(off)))?;
+            self.file.seek(SeekFrom::Start(off))?;
+            strip.clear();
             if deflate {
                 let rows = rps.min(height.saturating_sub(s * rps));
                 let want = rows * row_bytes;
-                let mut packed = vec![0u8; cnt as usize];
+                packed.resize(cnt as usize, 0);
                 self.file.read_exact(&mut packed)?;
-                let mut strip = Vec::with_capacity(want);
                 flate2::read::ZlibDecoder::new(&packed[..])
                     .take(want as u64)
                     .read_to_end(&mut strip)
@@ -579,22 +798,20 @@ impl TiffFile {
                         unpredict_row(o, bits, samples, row);
                     }
                 }
-                raw.extend(strip);
             } else {
-                let take = (cnt as usize).min(total - raw.len());
-                let start = raw.len();
-                raw.resize(start + take, 0);
-                self.file.read_exact(&mut raw[start..])?;
+                let take = (cnt as usize).min(total - done);
+                strip.resize(take, 0);
+                self.file.read_exact(&mut strip)?;
+            }
+            if bits == 16 {
+                data.extend(strip.as_chunks::<2>().0.iter().map(|b| o.read_u16(b)));
+            } else {
+                data.extend(strip.iter().map(|&b| u16::from(b)));
             }
         }
-        if raw.len() < total {
+        if data.len() * bytes_per < total {
             return Err(Error::Format("image data is truncated".into()));
         }
-        let data = if bits == 16 {
-            raw.chunks_exact(2).map(|b| o.read_u16(b)).collect()
-        } else {
-            raw.into_iter().map(u16::from).collect()
-        };
         Ok(Pixels {
             width,
             height,
@@ -646,5 +863,102 @@ mod tests {
             assert_eq!(p.data, px);
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn spec<'a>(
+        order: ByteOrder,
+        data: &'a [u8],
+        rows_per_strip: Option<u32>,
+        deflate: bool,
+    ) -> IfdSpec<'a> {
+        IfdSpec {
+            width: 5,
+            height: 7,
+            bits: 16,
+            samples: 3,
+            photometric: 2,
+            entries: vec![
+                Entry::bytes(
+                    tag::SETTINGS_XML,
+                    ty::BYTE,
+                    b"a longer private payload".to_vec(),
+                ),
+                Entry::longs(order, tag::NEW_SUBFILE_TYPE, &[0]),
+            ],
+            pixels: Box::new(move |w| w.write_all(data)),
+            rows_per_strip,
+            planar_config: true,
+            deflate,
+        }
+    }
+
+    #[test]
+    fn bigtiff_round_trip() {
+        let dir = std::env::temp_dir().join(format!("fd-bigtiff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for order in [ByteOrder::Big, ByteOrder::Little] {
+            for (rps, deflate) in [(None, false), (Some(2), false), (Some(3), true)] {
+                let path = dir.join(format!("{order:?}-{deflate}.tif"));
+                let px: Vec<u16> = (0..5 * 7 * 3).map(|v| v * 611).collect();
+                let data: Vec<u8> = px.iter().flat_map(|v| order.u16(*v)).collect();
+                // A second, 8-bit IFD checks the chain of 64-bit next-IFD pointers.
+                let small = vec![9u8; 2 * 2 * 3];
+                let mut second = spec(order, &small, None, false);
+                (second.width, second.height, second.bits) = (2, 2, 8);
+                write_as(
+                    &path,
+                    order,
+                    TiffKind::Big,
+                    vec![spec(order, &data, rps, deflate), second],
+                )
+                .unwrap();
+                let head = std::fs::read(&path).unwrap();
+                assert_eq!(order.read_u16(&head[2..4]), 43);
+                assert_eq!(order.read_u16(&head[4..6]), 8);
+
+                let mut t = TiffFile::open(&path).unwrap();
+                assert_eq!((t.order, t.kind, t.ifds.len()), (order, TiffKind::Big, 2));
+                let ifd = &t.ifds[0];
+                assert_eq!(ifd.get(tag::STRIP_OFFSETS).unwrap().ty, ty::LONG8);
+                let strips = ifd.u64s(order, tag::STRIP_OFFSETS).unwrap().len();
+                assert_eq!(strips, 7usize.div_ceil(rps.unwrap_or(7) as usize));
+                assert_eq!(
+                    ifd.get(tag::SETTINGS_XML).unwrap().bytes,
+                    b"a longer private payload"
+                );
+                assert_eq!(ifd.uint(order, tag::NEW_SUBFILE_TYPE), Some(0));
+                assert_eq!(t.read_pixels(0).unwrap().data, px);
+                let p1 = t.read_pixels(1).unwrap();
+                assert_eq!((p1.width, p1.bits, p1.data), (2, 8, vec![9; 12]));
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn kind_follows_the_estimated_size() {
+        let data = Vec::new();
+        let small = spec(ByteOrder::Little, &data, None, false);
+        assert_eq!(kind_for(std::slice::from_ref(&small)), TiffKind::Classic);
+        // 30000 x 30000 RGB16 is 5.4 GB: never written here, only estimated.
+        let mut big = spec(ByteOrder::Little, &data, Some(8), true);
+        (big.width, big.height) = (30_000, 30_000);
+        assert_eq!(kind_for(std::slice::from_ref(&big)), TiffKind::Big);
+        // 3F-sized files stay classic: 7992 x 53500 RGB16 is 2.6 GB.
+        (big.width, big.height) = (7992, 53_500);
+        assert_eq!(kind_for(std::slice::from_ref(&big)), TiffKind::Classic);
+
+        // Forcing classic on a file that cannot fit fails before anything is written.
+        (big.width, big.height) = (30_000, 30_000);
+        let path = std::env::temp_dir().join(format!("fd-classic-{}.tif", std::process::id()));
+        assert!(write_as(&path, ByteOrder::Little, TiffKind::Classic, vec![big]).is_err());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn strips_are_about_a_megabyte() {
+        assert_eq!(strip_rows(7992, 3, 16), 21);
+        assert_eq!(strip_rows(1, 1, 8), 1 << 20);
+        assert_eq!(strip_rows(1_000_000, 3, 16), 1);
     }
 }

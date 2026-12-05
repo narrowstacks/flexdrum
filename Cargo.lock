@@ -1875,6 +1875,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "image",
+ "libc",
  "log",
  "serde",
  "serde_json",
@@ -1885,6 +1886,7 @@ name = "flexdrum-imaging"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "log",
  "plist",
  "serde",

@@ -61,7 +61,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 |---|---|---|---|---|
 | [Strict FlexColor 3F compatibility](flexcolor-3f-compatibility.md) | Strict tag set matches FlexColor; binary 0xB4C5 read; open: 0xB4C5 write, 0xB4C0 read, contract tests, preview size | done-partly | M | golden tests |
 | [DNG output](dng-output.md) | Linear DNG for raw editors, raw-negative or positive | planned | M | ICC, headroom |
-| [BigTIFF and large scans](bigtiff-and-large-scans.md) | 64-bit offsets above 4 GiB, banded streaming export, memory budget | planned | M | none |
+| [BigTIFF and large scans](bigtiff-and-large-scans.md) | 64-bit offsets above 4 GiB, banded streaming export, memory budget | done | M | none |
 | [Preview cache](preview-cache.md) | Disk-backed previews and render cache, restore session without rescanning | done-partly | M | none |
 | [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done-partly | M | batch queue, auto detection |
 | [Non-TIFF export](non-tiff-export.md) | JPEG, JPEG XL, PNG 8/16, AVIF/HEIF, WebP; resize, output sharpening, export presets, batch | planned | M | ICC, name presets, roll metadata |

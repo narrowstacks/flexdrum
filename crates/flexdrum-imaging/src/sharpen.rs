@@ -371,6 +371,11 @@ impl ClassicSharpen {
         &self.params
     }
 
+    /// Lines of context the filter reads above and below each line.
+    pub fn margin(&self) -> usize {
+        self.kernels.half()
+    }
+
     /// `Factor` 0x3c19d6 and the delta of `Sharpen` 0x3c1a2c for one pixel.
     fn delta(&self, y: u16, blur: u16) -> i32 {
         let yc = y.min(0x3fff);

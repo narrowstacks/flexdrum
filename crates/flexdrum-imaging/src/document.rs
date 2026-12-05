@@ -7,6 +7,8 @@
 //!   For opening in FlexColor on older machines.
 //! * `Flavor::Flexdrum` uses the same layout (FlexColor still opens it) but stores IFD0 as
 //!   `sqrt` encoded 16-bit, which inverts exactly to the linear 14-bit scan, and adds our metadata.
+//!   Past FlexColor's limits (2 GiB, 65501 lines) it switches to strips of about 1 MB, and past
+//!   4 GiB to BigTIFF; FlexColor could not open those files anyway.
 
 use std::io::Write;
 use std::path::Path;
@@ -31,6 +33,15 @@ const PREVIEW_SIDE: usize = 1024;
 pub enum Flavor {
     FlexColor,
     Flexdrum,
+}
+
+/// FlexColor refuses a scan with this many raw lines or more (docs/re/3f-format.md §5.1).
+pub const FLEXCOLOR_MAX_LINES: usize = 65501;
+
+/// Whether FlexColor could not open a 3F of this size: over 2 GiB of IFD0 data or too many lines.
+/// Such scans are saved in the Flexdrum flavor only (BigTIFF above 4 GiB).
+pub fn exceeds_flexcolor_limits(width: usize, height: usize) -> bool {
+    (width as u64) * (height as u64) * 6 > i32::MAX as u64 || height >= FLEXCOLOR_MAX_LINES
 }
 
 /// Linear 14-bit to the lossless 16-bit `sqrt` encoding.
@@ -342,10 +353,18 @@ impl ScanDocument {
         let o = ByteOrder::Big;
         let classic = flavor == Flavor::FlexColor;
         let (w, h) = (self.image.width as u32, self.image.height as u32);
-        if classic && u64::from(w) * u64::from(h) * 6 > i32::MAX as u64 {
-            return Err(Error::Format(
-                "FlexColor cannot open 3F files over 2 GiB".into(),
-            ));
+        let over_flexcolor = exceeds_flexcolor_limits(self.image.width, self.image.height);
+        if classic && over_flexcolor {
+            return Err(Error::Format(format!(
+                "FlexColor cannot open 3F files over 2 GiB or with {FLEXCOLOR_MAX_LINES} lines or \
+                 more; save the Flexdrum flavor instead"
+            )));
+        }
+        if over_flexcolor {
+            log::warn!(
+                "{}: over FlexColor's 3F limits; only Flexdrum (and TIFF readers) can open it",
+                path.display()
+            );
         }
 
         // Settings plist. FlexColor flavor: only FlexColor's keys.
@@ -477,7 +496,9 @@ impl ScanDocument {
                     photometric: 2,
                     entries: ifd0,
                     pixels: ifd0_pixels,
-                    rows_per_strip: None,
+                    // One strip, as FlexColor writes, while FlexColor can open the file at all.
+                    // Past its limits nothing is lost by switching to readable strips.
+                    rows_per_strip: over_flexcolor.then(|| tiff::strip_rows(w, 3, 16)),
                     planar_config: !classic,
                     deflate: false,
                 },
@@ -506,7 +527,8 @@ impl ScanDocument {
                     deflate: false,
                 },
             ],
-        )
+        )?;
+        Ok(())
     }
 
     /// Opens a 3F file written by FlexColor or by us.
@@ -565,7 +587,10 @@ impl ScanDocument {
         } else {
             PixelEncoding::FlexColorGamma2
         };
-        let data: Vec<u16> = px.data.iter().map(|&v| enc.to_linear(v)).collect();
+        let mut data = px.data;
+        for v in &mut data {
+            *v = enc.to_linear(*v);
+        }
         let source = ifd0
             .get(tag::SOURCE_INFO)
             .and_then(|e| SourceInfo::decode(o, &e.bytes))
@@ -658,10 +683,14 @@ impl ScanDocument {
             3 => ifd.rational(o, tag::X_RESOLUTION).unwrap_or(0.0) * 2.54,
             _ => 0.0,
         };
+        let mut data = px.data;
+        for v in &mut data {
+            *v = enc.to_linear(*v);
+        }
         let image = Image {
             width: px.width,
             height: px.height,
-            data: px.data.iter().map(|&v| enc.to_linear(v)).collect(),
+            data,
         };
         let meta = ScanMetadata {
             format_version: 1,
@@ -679,9 +708,10 @@ impl ScanDocument {
         ))
     }
 
-    /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented.
+    /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented. Written in
+    /// bands, like [`ScanDocument::export_tiff_with`].
     pub fn export_linear_tiff(&self, path: &Path) -> Result<()> {
-        let img = develop::orient_image((*self.image).clone(), &self.current());
+        let setting = self.current();
         let json = self.provenance_json();
         let plain = PlainTiff {
             dpi: self.dpi,
@@ -689,7 +719,12 @@ impl ScanDocument {
             description: json.as_deref(),
             opts: ExportOptions::default(),
         };
-        write_plain_with(path, &img, false, 16, &plain)
+        let size = develop::oriented_size(self.image.width, self.image.height, &setting);
+        let image = &self.image;
+        let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
+            develop::orient_bands(image, &setting, sink)
+        });
+        write_plain_with(path, size, false, 16, &plain, bands)
     }
 
     /// The current setting rendered to an 8- or 16-bit TIFF (gray modes write one channel) with
@@ -698,9 +733,12 @@ impl ScanDocument {
         self.export_tiff_with(path, bits, &ExportOptions::default())
     }
 
-    /// [`ScanDocument::export_tiff`] with explicit options.
+    /// [`ScanDocument::export_tiff`] with explicit options. Renders and writes in bands of rows,
+    /// so memory stays near the scan itself plus one band (plus one output-size image when the
+    /// setting turns the image a quarter turn); the pixels equal [`ScanDocument::render`]'s.
     pub fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
-        let (img, gray) = self.render();
+        let setting = self.current();
+        let gray = develop::is_gray(&setting);
         let json = self.provenance_json();
         let plain = PlainTiff {
             dpi: self.dpi,
@@ -708,7 +746,12 @@ impl ScanDocument {
             description: json.as_deref(),
             opts: *opts,
         };
-        write_plain_with(path, &img, gray, bits, &plain)
+        let size = develop::oriented_size(self.image.width, self.image.height, &setting);
+        let (image, dark) = (&self.image, self.dark_std_dev());
+        let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
+            develop::develop_bands(image, &setting, dark, sink)
+        });
+        write_plain_with(path, size, gray, bits, &plain, bands)
     }
 
     /// The scan's provenance block, when it has one (Flexdrum flavor scans do).
@@ -818,8 +861,12 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
         description: None,
         opts: ExportOptions::flexcolor(),
     };
-    write_plain_with(path, img, gray, bits, &plain)
+    let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(img));
+    write_plain_with(path, (img.width, img.height), gray, bits, &plain, bands)
 }
+
+/// Hands an image to a [`develop::BandSink`] in bands of rows from the top.
+type Bands<'a> = Box<dyn FnMut(&mut develop::BandSink<'_>) -> std::io::Result<()> + 'a>;
 
 /// How a plain TIFF is written, beyond its pixels.
 struct PlainTiff<'a> {
@@ -832,10 +879,11 @@ struct PlainTiff<'a> {
 
 fn write_plain_with(
     path: &Path,
-    img: &Image,
+    (width, height): (usize, usize),
     gray: bool,
     bits: u16,
     plain: &PlainTiff<'_>,
+    mut bands: Bands<'_>,
 ) -> Result<()> {
     let PlainTiff {
         dpi,
@@ -857,47 +905,46 @@ fn write_plain_with(
     if let Some(d) = description {
         entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
     }
-    let data = &img.data;
-    let (width, rounding) = (img.width.max(1), opts.rounding);
+    let rounding = opts.rounding;
     let pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
         let step = if gray { 3 } else { 1 };
-        let mut buf = Vec::with_capacity(1 << 16);
-        // Sample index of the chunk start; chunks are whole pixels (3 << 14 is a multiple of 3).
-        let mut at = 0usize;
-        for chunk in data.chunks(3 << 14) {
-            buf.clear();
-            for (i, v) in chunk.iter().enumerate().step_by(step) {
-                if bits == 16 {
-                    buf.extend(o.u16(enc16(*v)));
-                } else {
-                    let p = (at + i) / 3;
-                    buf.push(rounding.to8(*v, p % width, p / width));
+        let mut buf = Vec::with_capacity(width * 6);
+        let mut y = 0usize;
+        bands(&mut |band: &Image| {
+            debug_assert_eq!(band.width, width, "band width");
+            for r in 0..band.height {
+                buf.clear();
+                for (i, v) in band.row(r).iter().enumerate().step_by(step) {
+                    if bits == 16 {
+                        buf.extend(o.u16(enc16(*v)));
+                    } else {
+                        buf.push(rounding.to8(*v, i / 3, y));
+                    }
                 }
+                w.write_all(&buf)?;
+                y += 1;
             }
-            at += chunk.len();
-            w.write_all(&buf)?;
-        }
-        Ok(())
+            Ok(())
+        })
     });
+    let samples = if gray { 1 } else { 3 };
     tiff::write(
         path,
         o,
         vec![IfdSpec {
-            width: img.width as u32,
-            height: img.height as u32,
+            width: width as u32,
+            height: height as u32,
             bits,
-            samples: if gray { 1 } else { 3 },
+            samples,
             photometric: if gray { 1 } else { 2 },
             entries,
             pixels,
-            rows_per_strip: Some(
-                (1 << 20)
-                    / (img.width as u32 * if gray { 1 } else { 3 } * u32::from(bits / 8)).max(1),
-            ),
+            rows_per_strip: Some(tiff::strip_rows(width as u32, samples, bits)),
             planar_config: true,
             deflate: opts.compress,
         }],
-    )
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1063,7 +1110,9 @@ mod tests {
                 description: None,
                 opts,
             };
-            write_plain_with(&p, &img, false, 8, &plain).unwrap();
+            let size = (img.width, img.height);
+            let bands = Box::new(|sink: &mut develop::BandSink<'_>| sink(&img));
+            write_plain_with(&p, size, false, 8, &plain, bands).unwrap();
             let px = tiff::TiffFile::open(&p).unwrap().read_pixels(0).unwrap();
             let mut seen = [false; 256];
             let mut err = 0.0f64;

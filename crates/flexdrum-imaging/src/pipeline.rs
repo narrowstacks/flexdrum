@@ -28,6 +28,11 @@ pub trait Engine: Send + Sync {
     fn grayscale(&self) -> bool {
         false
     }
+    /// Lines of context above and below a row that its result depends on. A band of rows renders
+    /// exactly as in the whole image when it is rendered with this many extra rows on each side.
+    fn margin(&self) -> usize {
+        0
+    }
 }
 
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
@@ -128,6 +133,10 @@ impl Engine for Classic {
 
     fn grayscale(&self) -> bool {
         self.gray
+    }
+
+    fn margin(&self) -> usize {
+        self.sharpen.as_ref().map_or(0, ClassicSharpen::margin)
     }
 }
 
