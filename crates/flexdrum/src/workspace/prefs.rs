@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::{LiveEffect, Sheet, Workspace};
+use super::{EffectsQuality, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::{NameFields, TOKENS, expand_template};
 use crate::theme::{self, Accent, Brightness, TextSize, palette, segment, segmented, tool_button};
@@ -113,6 +113,9 @@ pub struct AppSettings {
     pub live_effect: LiveEffect,
     /// A soft glow around the live scan line.
     pub glow_line: bool,
+    /// How much animation the live scan may spend.
+    #[serde(default)]
+    pub effects_quality: EffectsQuality,
     /// The Sharpening section starts collapsed once, like Info.
     #[serde(default)]
     pub sharpening_section_seen: bool,
@@ -170,6 +173,7 @@ impl Default for AppSettings {
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,
+            effects_quality: EffectsQuality::default(),
             sharpening_section_seen: true,
         }
     }
@@ -469,6 +473,27 @@ impl Workspace {
                 })),
             );
         }
+        let mut quality = segmented(cx);
+        for q in EffectsQuality::ALL {
+            quality = quality.child(
+                segment(
+                    SharedString::from(format!("pref-fx-{}", q.label())),
+                    q.label(),
+                    None,
+                    s.effects_quality == q,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.effects_quality = q;
+                    // A fresh choice gets a fresh chance at full effects.
+                    this.fx_throttled = false;
+                    this.save_settings(cx);
+                    this.ensure_live_ticker(cx);
+                    cx.notify();
+                })),
+            );
+        }
 
         let check = |id: &'static str,
                      label: &'static str,
@@ -708,6 +733,7 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row("Live scan", live_effect, cx))
+            .child(Self::pref_row("Effects", quality, cx))
             .child(Self::pref_row(
                 "",
                 check(
