@@ -1677,7 +1677,8 @@ impl Workspace {
     }
 
     fn cancel(&mut self, cx: &mut Context<Self>) {
-        if self.gesture.take().is_some() {
+        // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
+        if self.gesture.take().is_some() || self.sheet.take().is_some() {
         } else if self.busy {
             self.session.cancel();
             self.status = "Canceling...".into();
