@@ -1233,25 +1233,83 @@ impl Workspace {
                 None => div().w_full().h(px(thumb_h)).rounded(px(4.)).bg(p.raised),
             };
             let is_preview = d.is_preview();
-            // A preview is marked as one on its picture, so it reads apart from its crops.
-            let thumb = thumb.relative().when(is_preview, |t| {
-                t.child(
+            // Each picture says what it is: a preview (screen only), or an output file, with
+            // its type and whether it is safely written.
+            let (badge_icon, badge_text, badge_bg, badge_fg) = match (d.kind(), &d.save) {
+                (Kind::Preview { .. }, _) => (
+                    IconName::Eye,
+                    "PREVIEW".to_string(),
+                    gpui_kit::black().opacity(0.7),
+                    gpui_kit::white(),
+                ),
+                (Kind::Scan { path }, save) => {
+                    let ext = path
+                        .as_ref()
+                        .and_then(|p| p.extension())
+                        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let kind = match ext.as_str() {
+                        "fff" | "3f" | "" => "3F".to_string(),
+                        "tif" | "tiff" => "TIFF".to_string(),
+                        e => e.to_ascii_uppercase(),
+                    };
+                    match save {
+                        SaveState::Failed(_) => {
+                            (IconName::TriangleAlert, kind, p.danger, gpui_kit::white())
+                        }
+                        SaveState::Saving => (
+                            IconName::LoaderCircle,
+                            kind,
+                            gpui_kit::black().opacity(0.7),
+                            gpui_kit::white(),
+                        ),
+                        _ if d.is_dirty() => (IconName::Save, kind, p.warn, gpui_kit::black()),
+                        _ => (IconName::Check, kind, p.ok, gpui_kit::black()),
+                    }
+                }
+            };
+            let thumb = thumb.relative().child(
+                div()
+                    .absolute()
+                    .left(px(4.))
+                    .bottom(px(4.))
+                    .h_flex()
+                    .gap_1()
+                    .px_1p5()
+                    .rounded(px(4.))
+                    .bg(badge_bg)
+                    .text_color(badge_fg)
+                    .text_size(px(10.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(icon(badge_icon).xsmall())
+                    .child(badge_text),
+            );
+            // Where the previews end and the output files begin.
+            if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
+                strip = strip.child(
                     div()
-                        .absolute()
-                        .left(px(4.))
-                        .bottom(px(4.))
-                        .h_flex()
+                        .flex_shrink_0()
+                        .v_flex()
+                        .items_center()
                         .gap_1()
-                        .px_1p5()
-                        .rounded(px(4.))
-                        .bg(gpui_kit::black().opacity(0.7))
-                        .text_color(gpui_kit::white())
-                        .text_size(px(10.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(icon(IconName::Eye).xsmall())
-                        .child("PREVIEW"),
-                )
-            });
+                        .h(px(104.))
+                        .px_1()
+                        .child(div().w(px(1.)).flex_1().bg(p.border))
+                        .child(
+                            icon(IconName::HardDriveDownload)
+                                .small()
+                                .text_color(p.muted),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.muted)
+                                .child("FILES"),
+                        )
+                        .child(div().w(px(1.)).flex_1().bg(p.border)),
+                );
+            }
             let cell = div()
                 .id(("doc", i))
                 .relative()
