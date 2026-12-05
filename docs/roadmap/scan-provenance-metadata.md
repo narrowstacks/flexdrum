@@ -1,7 +1,26 @@
-# Scan provenance metadata (Proposed)
+# Scan provenance metadata
 
-Status: Proposed | Size: S | Group: Files and formats
+Status: done-partly | Size: S | Group: Files and formats
 Depends on: hardware-bring-up-848 for real values
+
+Implemented (2026-12-05): `Provenance` v1 block (`crates/flexdrum-imaging/src/provenance.rs`) stored in
+the Flexdrum metadata under `extra["Provenance"]`, like `FlexdrumGrayMix`. The strict FlexColor save
+drops the whole Flexdrum block, so strict files are byte-identical with or without it. Recorded:
+optical dpi, take, take-1 dpi, field width, integration time, shutter, white target, frame name and
+code, scanner name, serial, firmware revision (inquiry, e.g. R185), calibration reused/age/taken,
+crop in cm, scan time, software name and version. `focus_offset` exists but stays empty until the
+driver can read it. `ScanInfo` carries the driver facts; `flexctl inspect` prints the block.
+TIFF exports write Software and the block as JSON in ImageDescription (standard tag, no XMP
+packet needed, readable by exiftool). The serial is left out of exports.
+
+### Follow-ups
+
+- Info panel in the app (none exists yet; no UI was added).
+- Preference to omit the serial from 3F files too, not only exports.
+- Firmware versions of the main and CCD FPGAs, dark std dev, gains mean, aperture, passes and
+  exposures, focus offset (need hardware or driver work); crop source Manual or Auto.
+- XMP packet and DNG tags when DNG output lands.
+- Imported TIFFs carry no provenance.
 
 ## Goal
 
