@@ -12,13 +12,24 @@ own, and read every 3F variant in the wild, while new features live in Flexdrum-
 
 - Format: `docs/re/3f-format.md` (writer checklist §12, reader checklist §11, real-file
   validation §14).
+- Done (this pass): strict output now matches FlexColor's tag set on the real file: NewSubfileType 0
+  in IFD2, no PlanarConfiguration in strict IFDs (Flexdrum flavor and plain exports keep it).
+  Binary 0xB4C5 settings are read when 0xC519 is absent (`SettingsList::from_binary`, version 11
+  bodies only; synthetic-fixture tested). TIFF export writes 16-bit samples as `v << 2` like
+  FlexColor's RGB16 and Gray16 handlers; linear export keeps the full-range `v<<2 | v>>12`; the 3F
+  raw data path and IFD2 preview encoding (§5.3) are unchanged.
 - Done: `Flavor::FlexColor` and `Flavor::Flexdrum` in `crates/flexdrum-imaging/src/document.rs`;
   reading 0xC519 XML settings; Photoshop-resaved 3F import (`flexctl convert --import flexcolor`).
 - Gaps found in the code:
-  - Binary settings 0xB4C5 and legacy 0xB4C0 are not read (`document.rs` logs a warning). Old
-    files with only binary settings open without their settings.
-  - 0xB4C5 is not written. FlexColor's reader prefers 0xC519 so this is optional (§12 step 2), but
-    older FlexColor versions (before XML settings) would need it (inferred).
+  - Legacy 0xB4C0 is not read, and 0xB4C5 bodies other than version 11 are not read (they fall
+    back to a default setting with a warning). The binary form has no newer switches (ApplyCurves
+    and similar), profile names, or film-curve and dust fields; those stay at defaults.
+  - 0xB4C5 is not written (the one remaining golden gap). FlexColor's reader prefers 0xC519, so it
+    is optional (§12 step 2), but older FlexColor versions would need it. A byte-exact writer is
+    blocked by unconfirmed layout details in §7.3: the DotColor byte mapping, the unknown 0x5D8
+    bool, the six `char` fields at 0x224, profile vRef/parID values, and the ColorCorr order.
+    Writing a guess risks old FlexColor misreading settings. Needs a real FlexColor 0xB4C5 to
+    diff against (the owner's file has one: decode it to settle these).
   - Preview IFD size: Flexdrum uses 1024 px long side; FlexColor's real file had 739 px (about
     1/12 of the scan, §14). FlexColor accepts any size (inferred), but matching it removes doubt.
 - FlexColor's own limits that a strict file must respect: total size <= 2 GiB and raw line count

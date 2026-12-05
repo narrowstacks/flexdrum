@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::tiff::ByteOrder;
 use crate::{Error, Result};
 
 pub type Extra = BTreeMap<String, plist::Value>;
@@ -556,8 +557,228 @@ impl SettingsList {
     }
 }
 
+/// Cursor over a binary settings body in the file's byte order (docs/re/3f-format.md §7.1).
+struct BinReader<'a> {
+    b: &'a [u8],
+    pos: usize,
+    o: ByteOrder,
+}
+
+impl<'a> BinReader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
+        let end = self.pos.checked_add(n).filter(|e| *e <= self.b.len());
+        let end = end.ok_or_else(|| Error::Format("binary settings are truncated".into()))?;
+        let s = &self.b[self.pos..end];
+        self.pos = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+    fn i8(&mut self) -> Result<i64> {
+        Ok(i64::from(self.u8()? as i8))
+    }
+    fn flag(&mut self) -> Result<bool> {
+        Ok(self.u8()? != 0)
+    }
+    fn u16(&mut self) -> Result<u16> {
+        Ok(self.o.read_u16(self.take(2)?))
+    }
+    fn i16(&mut self) -> Result<i64> {
+        Ok(i64::from(self.u16()? as i16))
+    }
+    fn u32(&mut self) -> Result<u32> {
+        Ok(self.o.read_u32(self.take(4)?))
+    }
+    fn f32(&mut self) -> Result<f64> {
+        Ok(f64::from(f32::from_bits(self.u32()?)))
+    }
+    fn cstr(&mut self) -> Result<String> {
+        let rest = &self.b[self.pos..];
+        let n = rest
+            .iter()
+            .position(|c| *c == 0)
+            .ok_or_else(|| Error::Format("unterminated string in binary settings".into()))?;
+        let s = String::from_utf8_lossy(&rest[..n]).into_owned();
+        self.pos += n + 1;
+        Ok(s)
+    }
+    /// `WithOffset`: a u32 body length, then the body.
+    fn with_offset(&mut self) -> Result<BinReader<'a>> {
+        let n = self.u32()? as usize;
+        Ok(BinReader {
+            b: self.take(n)?,
+            pos: 0,
+            o: self.o,
+        })
+    }
+}
+
+fn bin_date(r: &mut BinReader) -> Result<plist::Value> {
+    let mut r = r.with_offset()?;
+    let _version = r.u8()?;
+    let year = i64::from(r.u16()?);
+    let mut d = plist::Dictionary::new();
+    d.insert("Year".into(), year.to_plist());
+    for key in ["Month", "Day", "Hour", "Minute", "Second"] {
+        d.insert(key.into(), i64::from(r.u8()?).to_plist());
+    }
+    Ok(plist::Value::Dictionary(d))
+}
+
+fn bin_curve(r: &mut BinReader) -> Result<Gradation> {
+    if r.u16()? != 3 {
+        return Err(Error::Format(
+            "binary settings: expected a point curve".into(),
+        ));
+    }
+    let _version = r.u8()?;
+    let n = r.i16()?;
+    if !(0..=10).contains(&n) {
+        return Err(Error::Format(format!("binary settings: {n} curve points")));
+    }
+    let mut points = Vec::new();
+    for _ in 0..n {
+        points.push(CurvePoint {
+            x: i64::from(r.u8()?),
+            y: i64::from(r.u8()?),
+            dy: r.f32()?,
+            extra: Extra::new(),
+        });
+    }
+    r.i16()?;
+    Ok(Gradation {
+        points,
+        extra: Extra::new(),
+    })
+}
+
+/// `CImageCorrection::WriteTo` version 11 (§7.3), up to the fields the model has. Shadow and
+/// highlight were stored as `value >> 6`, so they come back on the 14-bit scale with the low 6 bits
+/// lost. Stops after Lightness: later fields (film curve, dust) are not read.
+#[allow(clippy::field_reassign_with_default)]
+fn bin_correction(r: &mut BinReader) -> Result<ImageCorrection> {
+    let version = r.u8()?;
+    if version != 11 {
+        return Err(Error::Format(format!(
+            "binary settings: ImageCorrection version {version} is not supported"
+        )));
+    }
+    let mut c = ImageCorrection::default();
+    c.gradations = Some((0..7).map(|_| bin_curve(r)).collect::<Result<Vec<_>>>()?);
+    c.contrast = Some(r.i8()?);
+    c.brightness = Some(r.i8()?);
+    c.gamma = Some(r.f32()?);
+    let (mut shadow, mut gray, mut highlight) = (vec![], vec![], vec![]);
+    for _ in 0..4 {
+        shadow.push(i64::from(r.u8()?) << 6);
+        gray.push(i64::from(r.u8()?));
+        highlight.push(i64::from(r.u8()?) << 6);
+    }
+    (c.shadow, c.gray, c.highlight) = (Some(shadow), Some(gray), Some(highlight));
+    c.color_corr = Some((0..36).map(|_| r.i16()).collect::<Result<_>>()?);
+    c.apply_cc = Some(r.flag()?);
+    c.usm_amount = Some(r.i16()?);
+    c.usm_dark_limit = Some(r.i16()?);
+    c.usm_radius = Some(r.i16()?);
+    c.auto_shadow = Some(r.i8()?);
+    c.auto_highlight = Some(r.i8()?);
+    c.remove_cast_shadow = Some(r.flag()?);
+    c.remove_cast_highlight = Some(r.flag()?);
+    // Two groups of {0, 3 DotColor bytes, EndPoint}. DotColor's byte mapping is unconfirmed.
+    let mut end_points = Vec::new();
+    for _ in 0..2 {
+        r.take(4)?;
+        end_points.push(i64::from(r.u8()?));
+    }
+    c.end_points = Some(end_points);
+    c.convert = Some(r.flag()?);
+    r.cstr()?;
+    r.cstr()?;
+    c.soft_proof = Some(r.flag()?);
+    c.film_type = Some(i64::from(r.u8()?));
+    c.apply_usm = Some(r.flag()?);
+    c.mode = Some(i64::from(r.u8()?));
+    c.saturation = Some(r.i16()?);
+    c.threshold = Some(r.i16()?);
+    c.usm_noise_limit = Some(i64::from(r.u8()?));
+    c.usm_col_factor = Some((0..3).map(|_| r.i16()).collect::<Result<_>>()?);
+    c.enhanced_shadow = Some(r.flag()?);
+    c.embed_profile = Some(r.flag()?);
+    r.take(3 * 6)?; // vRef (i16) and parID (i32) of the input, RGB and CMYK profiles
+    r.cstr()?;
+    c.lightness = Some(r.i16()?);
+    Ok(c)
+}
+
+/// `CImageDescription::WriteTo` version 11 (§7.3).
+#[allow(clippy::field_reassign_with_default)]
+fn bin_description(r: &mut BinReader) -> Result<ImageDescription> {
+    let version = r.u8()?;
+    if version != 11 {
+        return Err(Error::Format(format!(
+            "binary settings: ImageDescription version {version} is not supported"
+        )));
+    }
+    let mut d = ImageDescription::default();
+    d.frame = Some(i64::from(r.u8()?));
+    d.mirror = Some(r.flag()?);
+    d.resolution = Some(i64::from(r.u16()?));
+    r.take(3)?; // Descreen, metric units flag, unused flag
+    r.take(1)?; // AdaptiveLight
+    d.zoom = Some(r.f32()?);
+    d.crop_left = Some(r.f32()?);
+    d.crop_top = Some(r.f32()?);
+    d.crop_right = Some(r.f32()?);
+    d.crop_bottom = Some(r.f32()?);
+    r.take(1)?;
+    d.rotation = Some(r.i16()?);
+    r.take(1 + 2 + 2 + 1 + 4)?; // CaptureType, Exposure, Aperture, ResizeLevel, ISO
+    d.auto_focus = Some(r.flag()?);
+    Ok(d)
+}
+
+fn bin_setting(r: &mut BinReader) -> Result<ImageSetting> {
+    let _version = r.u8()?;
+    let mut s = ImageSetting {
+        name: Some(r.cstr()?),
+        info: Some(r.cstr()?),
+        flags: Some(i64::from(r.u32()?)),
+        ..Default::default()
+    };
+    s.extra.insert("Created".into(), bin_date(r)?);
+    s.extra.insert("Modified".into(), bin_date(r)?);
+    s.correction = bin_correction(&mut r.with_offset()?)?;
+    s.description = Some(bin_description(&mut r.with_offset()?)?);
+    Ok(s)
+}
+
+impl SettingsList {
+    /// Decodes the binary settings of tag 0xB4C5 (§7.3), the fallback for files without the XML
+    /// tag 0xC519. Only FlexColor 4.x layout (version 11 bodies) is understood; the binary form
+    /// lacks the newer curve, histogram and slider switches, which stay at their defaults.
+    pub fn from_binary(o: ByteOrder, bytes: &[u8]) -> Result<SettingsList> {
+        let mut r = BinReader {
+            b: bytes,
+            pos: 0,
+            o,
+        };
+        let current_ix = i64::from(r.u32()?);
+        let count = r.u32()?;
+        let mut settings = Vec::new();
+        for _ in 0..count {
+            settings.push(bin_setting(&mut r.with_offset()?)?);
+        }
+        Ok(SettingsList {
+            current_ix,
+            settings,
+            ..Default::default()
+        })
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn shipped_settings() -> Option<std::path::PathBuf> {
@@ -645,5 +866,163 @@ mod tests {
         c.merge(&p).unwrap();
         assert_eq!(c.usm_amount, Some(100));
         assert_eq!(c.highlight4(), [14400; 4]);
+    }
+
+    fn with_len(body: Vec<u8>) -> Vec<u8> {
+        let mut v = (body.len() as u32).to_be_bytes().to_vec();
+        v.extend(body);
+        v
+    }
+
+    fn cstr(s: &str) -> Vec<u8> {
+        let mut v = s.as_bytes().to_vec();
+        v.push(0);
+        v
+    }
+
+    /// One version 11 `CImageSetting` body, big-endian, following §7.3 field by field.
+    fn binary_setting(name: &str, film: u8, mode: u8) -> Vec<u8> {
+        let date = || with_len(vec![1, 0x07, 0xEA, 12, 5, 10, 30, 15, 0]);
+        let mut c = vec![11u8];
+        for _ in 0..7 {
+            c.extend(3u16.to_be_bytes());
+            c.push(1);
+            c.extend(2i16.to_be_bytes());
+            for (x, y) in [(0u8, 0u8), (255, 255)] {
+                c.extend([x, y]);
+                c.extend(1.0f32.to_bits().to_be_bytes());
+            }
+            c.extend(0xBAi16.to_be_bytes());
+        }
+        c.extend([(-3i8) as u8, 4]);
+        c.extend(2.0f32.to_bits().to_be_bytes());
+        for i in 0..4u8 {
+            c.extend([15 + i, 128, 225]);
+        }
+        for i in 0..36i16 {
+            c.extend((i - 5).to_be_bytes());
+        }
+        c.push(1); // ApplyCC
+        for v in [120i16, 7, 3] {
+            c.extend(v.to_be_bytes());
+        }
+        c.extend([(-2i8) as u8, 9, 1, 0]);
+        c.extend([0, 1, 2, 3, 1, 0, 4, 5, 6, 0]); // two DotColor groups, EndPoints 1 and 0
+        c.push(1); // Convert
+        c.extend(cstr("Flextight Input"));
+        c.extend(cstr("Adobe RGB"));
+        c.extend([0, film, 1, mode]); // SoftProof, FilmType, ApplyUSM, Mode
+        for v in [15i16, 77] {
+            c.extend(v.to_be_bytes());
+        }
+        c.push(40); // USMNoiseLimit
+        for v in [100i16, 90, 80] {
+            c.extend(v.to_be_bytes());
+        }
+        c.extend([1, 0]); // EnhancedShadow, EmbedProfile
+        c.extend([0; 18]); // profile vRef and parID
+        c.extend(cstr("CMYK"));
+        c.extend((-12i16).to_be_bytes()); // Lightness
+        c.extend([0; 40]); // later fields this reader ignores
+
+        let mut d = vec![11u8, 3, 1];
+        d.extend(3200u16.to_be_bytes());
+        d.extend([0, 1, 0, 0]);
+        for v in [100.0f32, 1.5, 2.5, 30.0, 20.0] {
+            d.extend(v.to_bits().to_be_bytes());
+        }
+        d.push(0);
+        d.extend(2i16.to_be_bytes());
+        d.push(5);
+        d.extend([0; 4]);
+        d.push(0);
+        d.extend(0f32.to_bits().to_be_bytes());
+        d.push(1); // AutoFocus
+        d.extend(0i16.to_be_bytes());
+
+        let mut body = vec![11u8];
+        body.extend(cstr(name));
+        body.extend(cstr("note"));
+        body.extend(7u32.to_be_bytes());
+        body.extend(date());
+        body.extend(date());
+        body.extend(with_len(c));
+        body.extend(with_len(d));
+        body
+    }
+
+    /// Tag 0xB4C5 payload with two settings and CurrentIx 1.
+    pub(crate) fn binary_fixture() -> Vec<u8> {
+        let mut out = 1u32.to_be_bytes().to_vec();
+        out.extend(2u32.to_be_bytes());
+        out.extend(with_len(binary_setting("First", 0, 0)));
+        out.extend(with_len(binary_setting("Second", 1, 2)));
+        out
+    }
+
+    #[test]
+    fn binary_settings_decode() {
+        let list = SettingsList::from_binary(ByteOrder::Big, &binary_fixture()).unwrap();
+        assert_eq!((list.current_ix, list.settings.len()), (1, 2));
+        assert_eq!(list.settings[0].name.as_deref(), Some("First"));
+        let s = list.current().unwrap();
+        assert_eq!(s.name.as_deref(), Some("Second"));
+        assert_eq!(s.info.as_deref(), Some("note"));
+        assert_eq!(s.flags, Some(7));
+        let c = &s.correction;
+        assert_eq!(c.film(), FilmType::ColorNegative);
+        assert_eq!(c.mode, Some(2));
+        assert_eq!(
+            (c.contrast, c.brightness, c.gamma),
+            (Some(-3), Some(4), Some(2.0))
+        );
+        assert_eq!(c.shadow4(), [960, 1024, 1088, 1152]);
+        assert_eq!(c.highlight4(), [14400; 4]);
+        assert_eq!(c.gray4(), [128; 4]);
+        assert_eq!(c.color_corr()[0], -5);
+        assert_eq!(c.color_corr()[35], 30);
+        assert_eq!(
+            (c.usm_amount, c.usm_dark_limit, c.usm_radius),
+            (Some(120), Some(7), Some(3))
+        );
+        assert_eq!((c.auto_shadow, c.auto_highlight), (Some(-2), Some(9)));
+        assert_eq!(c.end_points(), [1, 0]);
+        assert_eq!(
+            (c.saturation, c.threshold, c.lightness),
+            (Some(15), Some(77), Some(-12))
+        );
+        assert_eq!(c.usm_col_factor, Some(vec![100, 90, 80]));
+        assert_eq!(c.enhanced_shadow, Some(true));
+        assert_eq!(c.gradation(3).points.len(), 2);
+        let d = s.description.as_ref().unwrap();
+        assert_eq!(
+            (d.frame, d.resolution, d.rotation),
+            (Some(3), Some(3200), Some(2))
+        );
+        assert_eq!(
+            (d.crop_left, d.crop_bottom, d.zoom),
+            (Some(1.5), Some(20.0), Some(100.0))
+        );
+        assert_eq!(d.mirror, Some(true));
+        let year = s.extra["Created"].as_dictionary().unwrap()["Year"].clone();
+        assert_eq!(year, 2026i64.to_plist());
+        // The decoded list survives the XML round trip.
+        let back = SettingsList::from_xml(&list.to_xml().unwrap()).unwrap();
+        assert_eq!(back, list);
+    }
+
+    #[test]
+    fn binary_settings_reject_damage() {
+        let good = binary_fixture();
+        for cut in [0, 7, 40, good.len() - 1] {
+            assert!(SettingsList::from_binary(ByteOrder::Big, &good[..cut]).is_err());
+        }
+        let mut old = good.clone();
+        // Correction version byte: header 8, setting length 4, setting version 1, two names 11,
+        // flags 4, two dates 26, correction length 4.
+        let at = 8 + 4 + 1 + 6 + 5 + 4 + 13 + 13 + 4;
+        assert_eq!(old[at], 11);
+        old[at] = 5;
+        assert!(SettingsList::from_binary(ByteOrder::Big, &old).is_err());
     }
 }

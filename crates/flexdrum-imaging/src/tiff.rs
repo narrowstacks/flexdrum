@@ -159,6 +159,8 @@ pub struct IfdSpec<'a> {
     pub pixels: PixelWriter<'a>,
     /// Rows per strip; `None` = one strip, which FlexColor writes and expects.
     pub rows_per_strip: Option<u32>,
+    /// Write PlanarConfiguration (chunky, 1). It is the TIFF default, and FlexColor omits it.
+    pub planar_config: bool,
 }
 
 impl IfdSpec<'_> {
@@ -229,7 +231,9 @@ pub fn write(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<()
         entries.push(Entry::shorts(o, tag::SAMPLES_PER_PIXEL, &[spec.samples]));
         entries.push(Entry::longs(o, tag::ROWS_PER_STRIP, &[rps]));
         entries.push(Entry::longs(o, tag::STRIP_BYTE_COUNTS, &counts));
-        entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
+        if spec.planar_config {
+            entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
+        }
         entries.sort_by_key(|e| e.tag);
         entries.dedup_by_key(|e| e.tag);
 
@@ -471,6 +475,7 @@ mod tests {
                     entries: vec![private],
                     pixels: Box::new(move |w| w.write_all(&data)),
                     rows_per_strip: Some(2),
+                    planar_config: true,
                 }],
             )
             .unwrap();

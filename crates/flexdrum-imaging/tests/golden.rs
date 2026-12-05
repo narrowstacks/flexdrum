@@ -30,11 +30,9 @@ const MAX_MEAN: f64 = 1.0;
 /// flexcolor-3f-compatibility). They are reported but do not fail the run; anything else does.
 /// Remove entries as they are fixed.
 const KNOWN_GAPS: &[&str] = &[
+    // FlexColor's binary settings: the layout has unconfirmed fields (DotColor bytes, curve
+    // trailers, profile references), so a byte-exact writer is not possible yet.
     "IFD0 lost tags 0xb4c5",
-    "IFD0 added tags 0x011c",
-    "IFD1 added tags 0x011c",
-    "IFD2 added tags 0x011c",
-    "IFD2 lost tags 0x00fe",
 ];
 
 #[derive(Clone, Copy, Debug, Default)]
