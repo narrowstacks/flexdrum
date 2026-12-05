@@ -13,6 +13,7 @@ mod fx;
 mod info;
 mod live;
 mod menus;
+mod negative;
 mod panels;
 mod prefs;
 mod sharpening;
@@ -27,7 +28,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
+use flexdrum_imaging::detect;
+use flexdrum_imaging::develop::{
+    self, Adjustments, EngineKind, Film, FitHints, GrayMix, Sharpening,
+};
 use flexdrum_imaging::document::{Flavor, PixelEncoding, SaveOptions, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::provenance::CropCm;
@@ -291,6 +295,7 @@ pub struct Workspace {
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     dens: densitometer::Densi,
     dust_ui: dust::DustUi,
+    neg_ui: negative::NegUi,
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
@@ -498,6 +503,7 @@ impl Workspace {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
         out += &self.densitometer_state();
+        out += &self.negative_state();
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={}\nsim: simulated={} speed={}\n",
             self.live
@@ -609,6 +615,10 @@ impl Workspace {
             settings.sharpening_section_seen = true;
             settings.collapsed.push("Sharpening".into());
         }
+        if !settings.negative_section_seen {
+            settings.negative_section_seen = true;
+            settings.collapsed.push("Negative".into());
+        }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         let profiles = cx.new(|_| Profiles::load(config_dir().join("holders.json")));
@@ -659,6 +669,7 @@ impl Workspace {
         }
         subs.push(profiles_watch);
         let dust_ui = dust::DustUi::new(window, cx, &mut subs);
+        let neg_ui = negative::NegUi::new(window, cx, &mut subs);
         // While the shortcut editor records, keys go to it instead of running their actions.
         let weak = cx.weak_entity();
         subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
@@ -744,6 +755,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             dens: Default::default(),
             dust_ui,
+            neg_ui,
             sheet: None,
             pane_focus: cx.focus_handle(),
             template_input: None,
@@ -852,7 +864,17 @@ impl Workspace {
             Event::Preview { image, info } => {
                 let frame = info.frame;
                 let details = scan_details(&info, self.settings.include_serial);
-                let setting = fit_for(self.engine, workflow::default_setting(self.film), &image);
+                let hints = FitHints {
+                    size_cm: Some(size_cm(&image, info.plan.dpi)),
+                    nominal_cm: detect::nominal_from_name(frame.name),
+                    sample: None,
+                };
+                let setting = fit_for(
+                    self.engine,
+                    workflow::default_setting(self.film),
+                    &image,
+                    hints,
+                );
                 let doc = workflow::document_from_scan(image, &details, setting);
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self
@@ -905,6 +927,7 @@ impl Workspace {
                 let orient = self.job_orients.remove(&job).unwrap_or_default();
                 // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.
                 let skew = self.job_skews.remove(&job).unwrap_or(0.0);
+                let dpi = info.plan.dpi;
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
                 let path = match reserve_path(&dir, &name, "fff") {
@@ -925,10 +948,18 @@ impl Workspace {
                         .spawn(async move {
                             let setting = match base {
                                 Some(b) if develop::engine(&b) == EngineKind::Classic => {
-                                    fit_for(EngineKind::Classic, b, &image)
+                                    fit_for(EngineKind::Classic, b, &image, FitHints::default())
                                 }
                                 Some(b) => b,
-                                None => fit_for(engine, workflow::default_setting(film), &image),
+                                None => fit_for(
+                                    engine,
+                                    workflow::default_setting(film),
+                                    &image,
+                                    FitHints {
+                                        size_cm: Some(size_cm(&image, dpi)),
+                                        ..FitHints::default()
+                                    },
+                                ),
                             };
                             let mut setting = orient.apply_to(setting);
                             develop::set_skew(&mut setting, skew);
@@ -1198,6 +1229,7 @@ impl Workspace {
             }
         }
         self.sync_dust(window, cx);
+        self.sync_negative(window, cx);
         self.syncing_sliders = false;
     }
 
@@ -1249,6 +1281,9 @@ impl Workspace {
         which.update(cx, |st, cx| st.set_value(value, window, cx));
         if *which == self.dust_ui.level {
             return self.apply_dust_level(Step::New, cx);
+        }
+        if *which == self.neg_ui.crosstalk {
+            return self.apply_crosstalk(Step::New, cx);
         }
         self.apply_sliders(Step::New, window, cx);
     }
@@ -1324,12 +1359,11 @@ impl Workspace {
             cx.notify();
             return;
         };
-        let view = self.docs[i].view().clone();
         // Keep the orientation and gray mix the user chose.
         let old = self.docs[i].setting();
         let mut s = develop::keep_orientation(
             &old,
-            fit_for(self.engine, workflow::default_setting(self.film), &view),
+            self.fit_doc(self.engine, workflow::default_setting(self.film), i),
         );
         develop::set_gray_mix(&mut s, develop::gray_mix(&old));
         // Positives always use the classic engine; keep the panel in step with what was applied.
@@ -2160,6 +2194,12 @@ fn view_scale(view: &Image, doc: &ScanDocument) -> f32 {
     view.width as f32 / doc.image.width.max(1) as f32
 }
 
-fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image) -> ImageSetting {
-    develop::fit(s.clone(), engine, image, true).unwrap_or(s)
+fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image, hints: FitHints) -> ImageSetting {
+    develop::fit_with(s.clone(), engine, image, true, hints).unwrap_or(s)
+}
+
+/// Size on the film of an image scanned at `dpi`, cm.
+fn size_cm(image: &Image, dpi: f32) -> (f32, f32) {
+    let k = 2.54 / dpi.max(1.0);
+    (image.width as f32 * k, image.height as f32 * k)
 }

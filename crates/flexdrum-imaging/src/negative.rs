@@ -5,6 +5,11 @@
 //! This is an independent implementation of that general method, not a port of any of them.
 //! `Flat` output keeps the normalized density as is: a low-contrast, unclipped positive meant as
 //! the starting point for editing elsewhere.
+//!
+//! Optional extras on top of the per-channel conversion: a crosstalk correction (a 3x3 matrix on
+//! the normalized densities that undoes some of the dyes' overlap, neutral-preserving), and a
+//! roll fit (one set of film base and density ranges shared by every frame of a roll, see
+//! [`Roll`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +44,79 @@ pub struct NegativeParams {
     /// White balance as density offsets per channel (positive = less of that channel).
     #[serde(rename = "Balance", default)]
     pub balance: [f32; 3],
+    /// Dye crosstalk correction strength: 0 is off, 1 the default model ([`crosstalk_matrix`]),
+    /// up to [`MAX_CROSSTALK`].
+    #[serde(rename = "Crosstalk", default)]
+    pub crosstalk: f32,
+    /// The film base was sampled from the rebate (clear film between or around the frames),
+    /// not estimated from the clearest pixels.
+    #[serde(rename = "BaseFromRebate", default)]
+    pub rebate_base: bool,
+    /// The roll this frame's fit is shared with, when it came from a roll fit.
+    #[serde(rename = "Roll", default, skip_serializing_if = "Option::is_none")]
+    pub roll: Option<Roll>,
+}
+
+/// A roll fit: film base and density ranges fitted over every frame of a strip or of several
+/// scans, so the frames of one roll develop alike. A frame keeps the roll's values even when it
+/// opts out (`follow` false, fitted on its own), so it can opt back in.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Roll {
+    /// Identifies the roll; frames with the same id share the fit.
+    #[serde(rename = "Id")]
+    pub id: String,
+    /// How many frames the fit was made from.
+    #[serde(rename = "Frames")]
+    pub frames: u32,
+    #[serde(rename = "Base")]
+    pub base: [f32; 3],
+    #[serde(rename = "DensityMin")]
+    pub d_min: [f32; 3],
+    #[serde(rename = "DensityMax")]
+    pub d_max: [f32; 3],
+    #[serde(rename = "RebateBase", default)]
+    pub rebate_base: bool,
+    /// This frame develops with the roll's fit; false when it was fitted on its own.
+    #[serde(rename = "Follow")]
+    pub follow: bool,
+}
+
+/// Strongest crosstalk correction the setting accepts.
+pub const MAX_CROSSTALK: f32 = 2.0;
+
+/// Crosstalk strength new fits start with.
+pub const DEFAULT_CROSSTALK: f32 = 1.0;
+
+/// Density each unit of dye adds to each scanner channel, after the film's own masking: rows are
+/// the red, green and blue channels, columns the cyan, magenta and yellow dyes. Typical of color
+/// negative dyes as read through a scanner's filters; inferred from published dye curves, not
+/// measured per film or on the 848.
+const DYE_MIX: [[f32; 3]; 3] = [[1.00, 0.08, 0.02], [0.14, 1.00, 0.08], [0.05, 0.20, 1.00]];
+
+/// The crosstalk correction for `strength`, applied to normalized densities (each channel's place
+/// in its range). Its rows sum to 1, so equal places (a balanced neutral) stay equal: the
+/// correction only moves colors. At strength 1 it is the inverse of [`DYE_MIX`], each row scaled
+/// to sum to 1; other strengths scale its distance from the identity.
+pub fn crosstalk_matrix(strength: f32) -> [[f32; 3]; 3] {
+    let inv = invert3(DYE_MIX);
+    std::array::from_fn(|r| {
+        let sum: f32 = inv[r].iter().sum();
+        std::array::from_fn(|c| {
+            let id = if r == c { 1.0 } else { 0.0 };
+            id + strength * (inv[r][c] / sum - id)
+        })
+    })
+}
+
+fn invert3(m: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
+    let cof = |r: usize, c: usize| {
+        let (r0, r1) = ((r + 1) % 3, (r + 2) % 3);
+        let (c0, c1) = ((c + 1) % 3, (c + 2) % 3);
+        m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
+    };
+    let det: f32 = (0..3).map(|c| m[0][c] * cof(0, c)).sum();
+    // Transposed cofactors over the determinant.
+    std::array::from_fn(|r| std::array::from_fn(|c| cof(c, r) / det))
 }
 
 const LOG2_10: f32 = std::f32::consts::LOG2_10;
@@ -50,6 +128,11 @@ pub const FILM_GAMMA: f32 = 0.6;
 fn density(v: u16, base: f32) -> f32 {
     let t = (f32::from(v).max(1.0) / 16383.0).min(base);
     (base / t).log10()
+}
+
+/// The pixels of a linear image.
+pub fn pixels(image: &Image) -> Vec<[u16; 3]> {
+    image.data.as_chunks::<3>().0.to_vec()
 }
 
 fn percentile(sorted: &[f32], p: f32) -> f32 {
@@ -70,26 +153,38 @@ impl NegativeParams {
         output: NegOutput,
         clip: f32,
     ) -> NegativeParams {
-        let mut chans: [Vec<u16>; 3] = Default::default();
-        for px in preview.data.chunks_exact(3) {
-            for c in 0..3 {
-                chans[c].push(px[c]);
-            }
-        }
-        // Film base: the clearest part of the negative. The 99.9th percentile ignores dust holes.
-        let base = base.unwrap_or_else(|| {
-            std::array::from_fn(|c| {
-                let mut v = chans[c].clone();
-                v.sort_unstable();
-                let i = ((v.len().max(1) - 1) as f32 * 0.999) as usize;
-                (f32::from(*v.get(i).unwrap_or(&16383)) / 16383.0).max(1e-4)
+        NegativeParams::analyze_regions(&[pixels(preview)], base, output, clip)
+    }
+
+    /// [`NegativeParams::analyze`] over several regions at once (the frames of a strip, or
+    /// several scans of a roll), each weighing about the same however large it is, so one set of
+    /// ranges fits them all. Regions hold linear RGB pixels.
+    pub fn analyze_regions(
+        regions: &[Vec<[u16; 3]>],
+        base: Option<[f32; 3]>,
+        output: NegOutput,
+        clip: f32,
+    ) -> NegativeParams {
+        // Equal weight per region: each is strided down to about the smallest one's size.
+        let per = regions
+            .iter()
+            .map(Vec::len)
+            .filter(|&n| n > 0)
+            .min()
+            .unwrap_or(0)
+            .clamp(20_000, 400_000);
+        let pool: Vec<[u16; 3]> = regions
+            .iter()
+            .flat_map(|r| {
+                let step = r.len().div_ceil(per).max(1);
+                r.iter().step_by(step).copied()
             })
-        });
+            .collect();
+        let base = base.unwrap_or_else(|| NegativeParams::estimate_base(&pool));
         // Range fit on image pixels only: the rebate and other clear film (density near 0 in every
         // channel) would pin all three black points to the base and leave the shadows unbalanced.
-        let dens: Vec<[f32; 3]> = preview
-            .data
-            .chunks_exact(3)
+        let dens: Vec<[f32; 3]> = pool
+            .iter()
             .map(|px| std::array::from_fn(|c| density(px[c], base[c])))
             .collect();
         let image: Vec<&[f32; 3]> = dens
@@ -117,6 +212,57 @@ impl NegativeParams {
             output,
             exposure: 0.0,
             balance: [0.0; 3],
+            crosstalk: 0.0,
+            rebate_base: false,
+            roll: None,
+        }
+    }
+
+    /// Film base estimated from pixels: the clearest part of the negative, per channel. The
+    /// 99.9th percentile ignores dust holes.
+    pub fn estimate_base(pixels: &[[u16; 3]]) -> [f32; 3] {
+        std::array::from_fn(|c| {
+            let mut v: Vec<u16> = pixels.iter().map(|p| p[c]).collect();
+            v.sort_unstable();
+            let i = ((v.len().max(1) - 1) as f32 * 0.999) as usize;
+            (f32::from(*v.get(i).unwrap_or(&16383)) / 16383.0).max(1e-4)
+        })
+    }
+
+    /// Makes this frame part of a roll: takes the roll's base and ranges (when `follow`) and
+    /// remembers them. Adjustments (exposure, balance, contrast, crosstalk) stay the frame's own.
+    pub fn join_roll(&mut self, id: &str, frames: u32, fit: &NegativeParams) {
+        self.base = fit.base;
+        self.d_min = fit.d_min;
+        self.d_max = fit.d_max;
+        self.rebate_base = fit.rebate_base;
+        self.roll = Some(Roll {
+            id: id.to_string(),
+            frames,
+            base: fit.base,
+            d_min: fit.d_min,
+            d_max: fit.d_max,
+            rebate_base: fit.rebate_base,
+            follow: true,
+        });
+    }
+
+    /// Switches a roll frame between the roll's fit (`follow`) and `own`, a fit of this frame
+    /// alone (its base stays the roll's: a single frame rarely shows its rebate). No-op for a
+    /// frame that is not on a roll.
+    pub fn follow_roll(&mut self, follow: bool, own: &NegativeParams) {
+        let Some(roll) = self.roll.as_mut() else {
+            return;
+        };
+        roll.follow = follow;
+        self.base = roll.base;
+        self.rebate_base = roll.rebate_base;
+        if follow {
+            self.d_min = roll.d_min;
+            self.d_max = roll.d_max;
+        } else {
+            self.d_min = own.d_min;
+            self.d_max = own.d_max;
         }
     }
 
@@ -164,9 +310,14 @@ impl NegativeParams {
         (stops * (self.place(v, c) - 1.0)).exp2()
     }
 
-    /// Positive value 0..1 for a linear sample of channel c.
+    /// Positive value 0..1 for a linear sample of channel c, without crosstalk correction.
     fn positive(&self, v: u16, c: usize) -> f32 {
-        let n = self.place(v, c);
+        self.curve(self.place(v, c))
+    }
+
+    /// The output curve: positive value 0..1 for a place in the density range. The same for
+    /// every channel.
+    fn curve(&self, n: f32) -> f32 {
         match self.output {
             NegOutput::Flat => 0.04 + 0.92 * n.clamp(-0.04 / 0.92, 1.0 + 0.04 / 0.92),
             NegOutput::Print { contrast } => {
@@ -180,28 +331,65 @@ impl NegativeParams {
 
 pub struct Modern {
     params: NegativeParams,
-    luts: [Vec<u16>; 3],
+    path: Path,
     /// Gray output, and how it is mixed from the three channels.
     gray: Option<GrayMix>,
 }
 
+/// How [`Modern`] renders: a lookup per channel, or, with crosstalk correction, places per
+/// channel, the matrix, then the output curve.
+enum Path {
+    Lut([Vec<u16>; 3]),
+    Matrix {
+        place: [Vec<f32>; 3],
+        m: [[f32; 3]; 3],
+        curve: Vec<f32>,
+    },
+}
+
+/// Places the matrix path's curve table covers, and its steps per unit.
+const CURVE_LO: f32 = -1.0;
+const CURVE_HI: f32 = 2.0;
+const CURVE_STEPS: f32 = 2048.0;
+
 impl Modern {
     pub fn new(params: NegativeParams, gray: Option<GrayMix>) -> Modern {
-        let luts = std::array::from_fn(|c| {
-            (0..16384u16)
-                .map(|v| {
-                    (params.positive(v, c) * 16383.0)
-                        .round()
-                        .clamp(0.0, 16383.0) as u16
-                })
-                .collect()
-        });
-        Modern { params, luts, gray }
+        let path = if params.crosstalk.abs() < 1e-3 {
+            Path::Lut(std::array::from_fn(|c| {
+                (0..16384u16)
+                    .map(|v| {
+                        (params.positive(v, c) * 16383.0)
+                            .round()
+                            .clamp(0.0, 16383.0) as u16
+                    })
+                    .collect()
+            }))
+        } else {
+            let n = ((CURVE_HI - CURVE_LO) * CURVE_STEPS) as usize + 1;
+            Path::Matrix {
+                place: std::array::from_fn(|c| (0..16384u16).map(|v| params.place(v, c)).collect()),
+                m: crosstalk_matrix(params.crosstalk.clamp(0.0, MAX_CROSSTALK)),
+                curve: (0..n)
+                    .map(|i| params.curve(CURVE_LO + i as f32 / CURVE_STEPS) * 16383.0)
+                    .collect(),
+            }
+        };
+        Modern { params, path, gray }
     }
 
     pub fn params(&self) -> &NegativeParams {
         &self.params
     }
+}
+
+/// The curve table at place `n`, linearly interpolated.
+fn lookup(curve: &[f32], n: f32) -> u16 {
+    let x = ((n - CURVE_LO) * CURVE_STEPS).clamp(0.0, (curve.len() - 1) as f32);
+    let i = (x as usize).min(curve.len() - 2);
+    let f = x - i as f32;
+    (curve[i] + (curve[i + 1] - curve[i]) * f)
+        .round()
+        .clamp(0.0, 16383.0) as u16
 }
 
 impl Engine for Modern {
@@ -212,8 +400,19 @@ impl Engine for Modern {
             .chunks_exact(3)
             .zip(out.data.chunks_exact_mut(3))
         {
-            for c in 0..3 {
-                d[c] = self.luts[c][usize::from(s[c].min(16383))];
+            match &self.path {
+                Path::Lut(luts) => {
+                    for c in 0..3 {
+                        d[c] = luts[c][usize::from(s[c].min(16383))];
+                    }
+                }
+                Path::Matrix { place, m, curve } => {
+                    let n: [f32; 3] =
+                        std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
+                    for c in 0..3 {
+                        d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
+                    }
+                }
             }
             if let Some(mix) = self.gray {
                 let g = mix.apply(d);
@@ -309,5 +508,102 @@ mod tests {
         assert!(spread < 0.15, "{mid:?}");
         let step = (mid[1] / bright[1]).log2() + stops * 49.0 / 99.0;
         assert!(step.abs() < 0.3, "{step} {stops} {mid:?} {bright:?}");
+    }
+
+    #[test]
+    fn crosstalk_matrix_preserves_neutrals() {
+        for strength in [0.0, 0.5, 1.0, MAX_CROSSTALK] {
+            let m = crosstalk_matrix(strength);
+            for row in m {
+                assert!((row.iter().sum::<f32>() - 1.0).abs() < 1e-5, "{m:?}");
+            }
+        }
+        let m = crosstalk_matrix(1.0);
+        // Unmixing: each channel loses some of the others.
+        for (r, row) in m.iter().enumerate() {
+            assert!(row[r] > 1.0, "{m:?}");
+            for (c, v) in row.iter().enumerate() {
+                if c != r {
+                    assert!(*v <= 0.0, "{m:?}");
+                }
+            }
+        }
+        assert_eq!(crosstalk_matrix(0.0)[0], [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn crosstalk_keeps_a_neutral_scene_neutral_and_separates_colors() {
+        let neg = negative();
+        let mut p = NegativeParams::analyze(
+            &neg,
+            Some([0.80, 0.55, 0.30]),
+            NegOutput::Print { contrast: 1.0 },
+            0.0,
+        );
+        let plain = Modern::new(p.clone(), None).render(&neg);
+        p.crosstalk = 1.0;
+        let out = Modern::new(p.clone(), None).render(&neg);
+        for x in 5..95 {
+            let (a, b) = (plain.pixel(x, 0), out.pixel(x, 0));
+            for c in 0..3 {
+                assert!(
+                    (i32::from(a[c]) - i32::from(b[c])).abs() < 60,
+                    "x {x}: {a:?} {b:?}"
+                );
+            }
+        }
+        // A colored patch: more red density than the neutral at the same green.
+        let mut img = Image::new(1, 1);
+        let mid = neg.pixel(50, 0);
+        img.data.copy_from_slice(&[mid[0] / 2, mid[1], mid[2]]);
+        let spread = |px: [u16; 3]| i32::from(px[0]) - i32::from(px[1]);
+        let before = spread(
+            Modern::new(
+                NegativeParams {
+                    crosstalk: 0.0,
+                    ..p.clone()
+                },
+                None,
+            )
+            .render(&img)
+            .pixel(0, 0),
+        );
+        let after = spread(Modern::new(p, None).render(&img).pixel(0, 0));
+        assert!(after > before + 50, "{before} {after}");
+    }
+
+    #[test]
+    fn neutral_balance_solves_a_known_cast_with_crosstalk() {
+        let neg = negative();
+        let mut p = NegativeParams::analyze(
+            &neg,
+            Some([0.80, 0.55, 0.30]),
+            NegOutput::Print { contrast: 1.2 },
+            0.0,
+        );
+        p.crosstalk = 1.0;
+        let cast = [0.05, 0.0, -0.04];
+        p.balance = cast;
+        let patch = neg.pixel(60, 0).map(f32::from);
+        p.balance = p.neutral_balance(patch);
+        // The cast was all in red and blue, so solving it removes it.
+        for c in 0..3 {
+            assert!(p.balance[c].abs() < 0.004, "{:?}", p.balance);
+        }
+        let out = Modern::new(p, None).render(&neg).pixel(60, 0);
+        let (mn, mx) = (*out.iter().min().unwrap(), *out.iter().max().unwrap());
+        assert!(mx - mn <= 40, "still a cast: {out:?}");
+    }
+
+    #[test]
+    fn settings_without_the_new_keys_still_load() {
+        let p = NegativeParams::analyze(&negative(), None, NegOutput::Flat, 0.1);
+        let mut v = plist::to_value(&p).unwrap();
+        let d = v.as_dictionary_mut().unwrap();
+        for k in ["Crosstalk", "BaseFromRebate", "Roll"] {
+            d.remove(k);
+        }
+        let back: NegativeParams = plist::from_value(&v).unwrap();
+        assert_eq!(back, p);
     }
 }

@@ -1,7 +1,71 @@
 # Modern negative engines
 
-Status: done-partly | Size: L | Group: Image processing and color
+Status: done-partly (follow-ups listed) | Size: L | Group: Image processing and color
 Depends on: icc-color-management (working space), highlight-headroom-calibration (unclipped base)
+
+Implemented (2026-12-05), on top of the density engine in `negative.rs`:
+
+- Film base from the rebate (`crates/flexdrum-imaging/src/rebate.rs`): frame detection runs on
+  the linear image (at most 1000 px), and the film outside the turned pictures (grown 0.4 %),
+  unclipped, not open light and under D 2.5, is sampled: the clearest 3 %, then the median of
+  what lies within 0.15 summed D of it. Rejected (falls back to the 99.9th percentile over the
+  whole image) when under 0.2 % of the image, when that band is under a fifth of the outside
+  film, or when over 1 % of the picture is clearer than it. The density ranges are then fitted on
+  the pictures only (inset 3 %), which keeps the holder mask and open light out of them.
+  `develop::fit_with` with `FitHints` (film size, holder picture size, or a cached sample) does
+  this; `develop::fit` without hints behaves as before apart from the crosstalk default. The
+  setting records `BaseFromRebate`.
+- Roll fit (`roll.rs`, `NegativeParams::analyze_regions`): one base and range fit over several
+  regions, each weighing the same (strided to the smallest one's size). The base is the median of
+  the rebate samples found, else estimated over all the film. A preview on which detection finds
+  two or more pictures is fitted this way automatically and gets a roll id; the batch already
+  shares the preview's setting, so every scanned frame carries the roll. "Fit roll" in the
+  Negative section fits over a preview's crops, or over the marked scans. Stored in the
+  `FlexdrumEngine` key only (`Roll`: id, frame count, base, ranges, follow), so the FlexColor
+  flavor drops it with the rest of the engine choice. Each frame keeps its own adjustments; "Use
+  roll fit" off fits the frame alone over the roll's base, on restores the roll's ranges.
+- White balance picker: "Pick neutral" under the balance sliders; the next click in the viewer
+  averages 1 % of the image's shorter side on the full-resolution linear data and solves the
+  red and blue offsets with the densitometer's neutral-gray solver
+  (`NegativeParams::neutral_balance`, shared through `Workspace::neutralize`), one undo step.
+- Crosstalk correction: a 3x3 matrix on the normalized densities (each channel's place in its
+  range, after balance), from an assumed dye overlap table (`DYE_MIX`, inferred from typical dye
+  curves, not measured), inverted and scaled so every row sums to 1: balanced neutrals stay
+  exactly neutral and only colors move. Strength 0 to 200 % in the collapsed Negative section;
+  new color negative fits start at 100 %, B&W at 0, settings saved before default to 0 (unchanged
+  look). Rendering uses per-channel place tables, the matrix and an interpolated curve table
+  (the plain lookup path stays when strength is 0).
+- `flexctl negative FILE... --out-dir DIR [--wb x,y] [--crosstalk S] [--flat]` writes JPEGs of
+  each fit (plain, rebate, crosstalk, roll with several files, picked balance) and prints the
+  fitted values.
+- Tests: rebate sampling on a synthetic strip with open light and holder mask, rejection when
+  only picture surrounds the box, detection plus sampling on a strip; roll fit rendering one scene
+  exposure alike on a dark and a bright frame (and not with per-frame fits), joining and leaving a
+  roll; crosstalk matrix rows sum to 1, neutral scene unchanged by crosstalk while a colored patch
+  gains separation; the picker solving a known cast with crosstalk on; old settings without the
+  new keys load. `tests/negative_real.rs` (gated on `FLEXDRUM_REAL_3F`) and
+  `tests/ui/negative-engines.txt` (picker, crosstalk slider and reset, roll fit over detected
+  crops, scans carrying the roll, opting out and back in).
+- Real scan check (the owner's 6x7 color negative, 3200 dpi, thin rebate on two sides): the
+  rebate base was found (0.451, 0.187, 0.106 against the percentile's 0.461, 0.191, 0.110), so
+  the base changes little on this file; it matters most on previews with open light around the
+  film. Crosstalk at 100 % gives visibly richer browns, blue denim and warmer skin than the plain
+  Print fit; skin leans slightly ruddy, so 100 % may be a touch strong. The picker made the
+  clicked patch exactly neutral (247, 247, 247); on this sunlit scene that cooled the picture,
+  as expected of balancing on a warm-lit white. Roll consistency is only checked synthetically
+  and on the simulator: the owner's set had one frame.
+
+## Follow-ups
+
+- Parametric paper curve (toe, shoulder, gamma per channel) and the film-stock profile table:
+  not started; profiles need a color chart shot on each stock.
+- Measure the crosstalk matrix (a chart on film, or the stock's published dye curves) instead of
+  the assumed `DYE_MIX`; tune the default strength on a roll of the owner's scans.
+- The linear DNG positive (`dng.rs`) does not apply crosstalk yet.
+- Engine switch or Auto on a roll frame refits it alone and drops the roll; keep the roll there.
+- Roll fit over a session by roll id (all open scans with the same id) and a roll report.
+- The densitometer's film base could use `rebate::sample` too (its own follow-up).
+- Acceptance (8 of 10 frames of a roll need no tweaking) is unmeasured: needs a full roll.
 
 ## Goal
 

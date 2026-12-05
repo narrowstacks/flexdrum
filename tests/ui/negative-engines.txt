@@ -1,0 +1,56 @@
+# Print engine extras on a simulated 35 mm color negative strip: the preview's fit takes the film
+# base from the rebate and covers all six frames as one roll; the Negative section (collapsed at
+# first) holds crosstalk and the roll fit; the picker balances on a clicked area; scans share the
+# roll and can opt out of it.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect preview 24x36x6
+expect engine: Print
+expect negative: crosstalk=1.00 base=rebate roll=R
+expect x6 picking=false
+# The picker: the next click in the picture balances on it, as one undo step.
+click-id wb-pick
+expect picking=true
+click 686 140
+idle 30
+wait-for Balanced on the picked area
+expect picking=false
+expect undo=1 redo=0
+expect-not balance=[+0.000, +0.000, +0.000]
+keys secondary-z
+expect balance=[+0.000, +0.000, +0.000]
+# The Negative section: crosstalk off and back as single steps.
+click-id section-negative
+wait 300
+scroll-to roll-fit
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-section.png
+drag-id slider-crosstalk -300 0
+idle 30
+expect negative: crosstalk=0.00
+click-id reset-crosstalk
+idle 30
+expect negative: crosstalk=1.00
+# Roll fit over crops: detect the frames, fit, every crop counts.
+click-id detect-frames
+expect Found 6 frames
+click-id roll-fit
+wait-for share one fit
+expect x6 picking
+# Scan two frames: both carry the preview's roll; one opts out and back in.
+click-id crop-row-0
+keys secondary-r
+idle 600
+click-id doc-1
+idle 30
+expect selected: Some(1)
+expect negative: crosstalk=1.00 base=rebate roll=R
+scroll-to roll-follow
+click-id roll-follow
+idle 30
+expect own picking
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-own-fit.png
+click-id roll-follow
+idle 30
+expect-not own picking
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-roll-fit.png

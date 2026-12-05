@@ -18,7 +18,7 @@ use gpui_kit::*;
 
 use super::testid::tid;
 use super::{Doc, Workspace};
-use crate::doc::{Kind, Step};
+use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::theme::{icon, palette, segment, segmented, tool_button};
 
@@ -72,7 +72,7 @@ impl Densi {
     }
 
     /// Statistics over a film-space rect of `d`, cached per document and pixel rect.
-    fn stats(&self, d: &Doc, rect: (f32, f32, f32, f32)) -> AreaStats {
+    pub(super) fn stats(&self, d: &Doc, rect: (f32, f32, f32, f32)) -> AreaStats {
         let img = &d.doc().image;
         let r = PixelRect::from_fractions(rect, img.width, img.height);
         let mut cache = self.cache.borrow_mut();
@@ -221,39 +221,7 @@ impl Workspace {
         let (Some(i), Some(a)) = (self.selected, self.dens.area) else {
             return;
         };
-        let s = self.dens.stats(&self.docs[i], a);
-        let mut setting = self.docs[i].setting();
-        let Some(balance) = develop::neutral_balance(&setting, s.channels.map(|c| c.mean_linear))
-        else {
-            return;
-        };
-        let Adjustments::Negative {
-            exposure,
-            print_contrast,
-            ..
-        } = develop::adjustments(&setting)
-        else {
-            return;
-        };
-        // The balance sliders reach 0.3 either way.
-        let clamped = balance.map(|b| b.clamp(-0.3, 0.3));
-        develop::set_adjustments(
-            &mut setting,
-            &Adjustments::Negative {
-                exposure,
-                balance: clamped,
-                print_contrast,
-            },
-        );
-        self.docs[i].set_setting(setting, Step::New);
-        self.status = if clamped == balance {
-            "Balanced on the measured area.".into()
-        } else {
-            "Balanced on the measured area as far as the balance sliders reach.".into()
-        };
-        self.pending_slider_sync = true;
-        self.ensure_render(i, cx);
-        cx.notify();
+        self.neutralize(i, a, "the measured area", cx);
     }
 
     /// Lines for the UI test harness's `state`.

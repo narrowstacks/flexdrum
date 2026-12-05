@@ -765,7 +765,8 @@ impl Workspace {
                                 &s.blue,
                                 0.0,
                                 cx,
-                            ));
+                            ))
+                            .child(div().pt_1().child(self.wb_pick_button(cx)));
                     }
                 }
                 let copy = self.selected.is_some();
@@ -1125,6 +1126,7 @@ impl Workspace {
             }
         }
         let panel = self.sharpening_section(panel, cx);
+        let panel = self.negative_section(panel, cx);
         let panel = self.dust_section(panel, cx);
         let panel = self.densitometer_section(panel, cx);
         self.info_section(panel, cx)
