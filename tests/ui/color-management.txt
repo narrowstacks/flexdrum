@@ -1,0 +1,30 @@
+# Color management: the export color space and gray space in Settings, and the scanner profile
+# row. The test config folder has no chosen profile; the input depends on the machine, so only
+# the output choices are checked.
+sim
+idle 60
+expect color: rgb=AdobeRgb gray=Gamma22
+keys secondary-,
+expect sheet: Some(Preferences)
+scroll-to pref-choose-profile
+expect-visible pref-space-srgb
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/prefs-color.png
+click-id pref-space-srgb
+expect color: rgb=Srgb
+click-id pref-space-prophoto
+expect color: rgb=ProPhoto
+click-id pref-space-none
+expect color: rgb=Unconverted
+click-id pref-gray-18
+expect gray=Gamma18
+click-id pref-gray-none
+expect gray=Unconverted
+# Choices persist: close and reopen the sheet.
+keys escape
+keys secondary-,
+expect color: rgb=Unconverted gray=Unconverted
+click-id pref-space-adobe
+click-id pref-gray-22
+expect color: rgb=AdobeRgb gray=Gamma22
+keys escape
+expect sheet: None

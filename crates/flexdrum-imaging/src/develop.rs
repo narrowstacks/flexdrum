@@ -9,6 +9,7 @@ use std::io;
 
 use crate::Result;
 pub use crate::color::GrayMix;
+use crate::icc;
 use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams};
 use crate::pipeline::{self, EngineChoice};
@@ -67,6 +68,15 @@ pub fn engine(s: &ImageSetting) -> EngineKind {
             NegOutput::Flat => EngineKind::Flat,
             NegOutput::Print { .. } => EngineKind::Print,
         },
+    }
+}
+
+/// Which profile describes a setting's developed RGB: the scanner's input profile for the
+/// classic engine (as FlexColor), sRGB for the Print and Flat engines.
+pub fn color_source(s: &ImageSetting) -> icc::Source {
+    match engine(s) {
+        EngineKind::Classic => icc::Source::Scanner,
+        EngineKind::Flat | EngineKind::Print => icc::Source::Srgb,
     }
 }
 

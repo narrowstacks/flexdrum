@@ -1,0 +1,1071 @@
+//! ICC color management for exports: the scanner's input profile, the output spaces, and cached
+//! conversions (docs/re/image-pipeline.md §II.5, docs/roadmap/icc-color-management.md).
+//!
+//! FlexColor treats the classic engine's corrected 14-bit RGB as device RGB of the scanner's
+//! input profile, scales it to 16 bits (`<< 2`), converts it to the output profile with the
+//! profile's default intent (perceptual for every shipped profile, no black point compensation)
+//! and scales it back. Gray modes take `RGBToGray`, then convert from a synthesized gray profile
+//! whose gamma is fitted to the input profile's L*. The file carries the output profile, or the
+//! source profile when nothing is converted. Little CMS stands in for ColorSync here.
+//!
+//! The 848's input profile belongs to Hasselblad and is never shipped: [`InputProfile::locate`]
+//! finds the user's copy from a FlexColor install, and without one the app uses
+//! [`InputProfile::approximate`], a profile of our own that is clearly labeled as such.
+
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use lcms2::{
+    CIExyY, CIExyYTRIPLE, DisallowCache, Flags, InfoType, Intent, Locale, MLU, PixelFormat,
+    Profile, ProfileClassSignature, Tag, TagSignature, ThreadContext, ToneCurve, Transform,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::image::Image;
+use crate::{Error, Result};
+
+/// File names of the 848's input profile in FlexColor's Mac and Windows installs (the 848 is
+/// FlexColor model 5, factory profile "Flextight X1 848 & 646").
+pub const FLEXTIGHT_848_FILES: [&str; 2] =
+    ["Flextight X1 848 & 646.icc", "Flextight_X1_848_646.icc"];
+
+/// Environment variable naming an input profile file, ahead of every search folder.
+pub const INPUT_PROFILE_ENV: &str = "FLEXDRUM_INPUT_PROFILE";
+
+/// Description of [`InputProfile::approximate`], also shown in the app.
+pub const APPROXIMATE_NAME: &str = "Flexdrum approximate scanner RGB (not a measured profile)";
+
+const COPYRIGHT: &str = "No copyright, use freely";
+
+/// Where an input profile came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProfileOrigin {
+    /// Read from this file (a FlexColor install, or a copy the user chose).
+    File(PathBuf),
+    /// Flexdrum's own stand-in, used when no scanner profile is found.
+    Approximate,
+}
+
+/// The profile that describes the classic engine's output: the scanner's device RGB.
+#[derive(Debug)]
+pub struct InputProfile {
+    name: String,
+    origin: ProfileOrigin,
+    icc: Arc<[u8]>,
+    /// Hash of the profile bytes, keying cached conversions.
+    id: u64,
+}
+
+impl PartialEq for InputProfile {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.icc == other.icc
+    }
+}
+
+impl Eq for InputProfile {}
+
+impl InputProfile {
+    /// Reads an RGB profile that can serve as a source (device to PCS).
+    pub fn from_file(path: &Path) -> Result<InputProfile> {
+        let bytes = std::fs::read(path)?;
+        let p = parse(&bytes)?;
+        if p.color_space() != lcms2::ColorSpaceSignature::RgbData {
+            return Err(Error::Format(format!(
+                "{} is not an RGB profile",
+                path.display()
+            )));
+        }
+        // Direction 0 is LCMS_USED_AS_INPUT.
+        if !p.is_intent_supported(p.header_rendering_intent(), 0) {
+            return Err(Error::Format(format!(
+                "{} cannot convert from device colors",
+                path.display()
+            )));
+        }
+        let name = describe(&p).unwrap_or_else(|| {
+            path.file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        });
+        Ok(InputProfile::new(
+            name,
+            ProfileOrigin::File(path.into()),
+            bytes,
+        ))
+    }
+
+    /// Flexdrum's stand-in scanner profile: sRGB primaries, white and tone curve, tagged as a
+    /// scanner (input) profile under its own name. Flexdrum's on-screen preview already shows the
+    /// classic engine's output as sRGB, so exports through this profile match the screen; it says
+    /// nothing true about a particular Flextight's colors.
+    pub fn approximate() -> InputProfile {
+        static ICC: OnceLock<Arc<[u8]>> = OnceLock::new();
+        let icc = ICC.get_or_init(|| {
+            let ctx = ThreadContext::new();
+            let mut p = Profile::new_srgb_context(&ctx);
+            p.set_device_class(ProfileClassSignature::InputClass);
+            finish(&mut p, APPROXIMATE_NAME).expect("approximate scanner profile")
+        });
+        InputProfile::new(
+            APPROXIMATE_NAME.into(),
+            ProfileOrigin::Approximate,
+            icc.to_vec(),
+        )
+    }
+
+    /// The 848's profile from `$FLEXDRUM_INPUT_PROFILE`, else the first of [`FLEXTIGHT_848_FILES`]
+    /// in `extra` folders, then the system profile folders a FlexColor install uses
+    /// ([`system_profile_dirs`]); [`InputProfile::approximate`] when none is found or readable.
+    pub fn locate(extra: &[PathBuf]) -> InputProfile {
+        if let Some(p) = std::env::var_os(INPUT_PROFILE_ENV) {
+            match InputProfile::from_file(Path::new(&p)) {
+                Ok(p) => return p,
+                Err(e) => log::warn!("{INPUT_PROFILE_ENV}: {e}"),
+            }
+        }
+        extra
+            .iter()
+            .cloned()
+            .chain(system_profile_dirs())
+            .find_map(|dir| {
+                let path = find_848(&dir)?;
+                InputProfile::from_file(&path)
+                    .map_err(|e| log::warn!("{e}"))
+                    .ok()
+            })
+            .unwrap_or_else(InputProfile::approximate)
+    }
+
+    /// [`InputProfile::locate`] without extra folders, looked up once per process.
+    pub fn default_848() -> Arc<InputProfile> {
+        static DEFAULT: OnceLock<Arc<InputProfile>> = OnceLock::new();
+        DEFAULT
+            .get_or_init(|| Arc::new(InputProfile::locate(&[])))
+            .clone()
+    }
+
+    fn new(name: String, origin: ProfileOrigin, icc: Vec<u8>) -> InputProfile {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        icc.hash(&mut h);
+        InputProfile {
+            name,
+            origin,
+            icc: icc.into(),
+            id: h.finish(),
+        }
+    }
+
+    /// The profile's description, e.g. "Flextight X1 848 & 646".
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn origin(&self) -> &ProfileOrigin {
+        &self.origin
+    }
+
+    pub fn is_approximate(&self) -> bool {
+        self.origin == ProfileOrigin::Approximate
+    }
+
+    /// The profile's bytes, as embedded in unconverted exports.
+    pub fn icc(&self) -> &[u8] {
+        &self.icc
+    }
+}
+
+/// The folders where a FlexColor install leaves its ColorSync / ICM profiles.
+pub fn system_profile_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if cfg!(target_os = "macos") {
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(Path::new(&home).join("Library/ColorSync/Profiles"));
+        }
+        dirs.push("/Library/ColorSync/Profiles".into());
+    } else if cfg!(windows) {
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        dirs.push(Path::new(&root).join("System32\\spool\\drivers\\color"));
+    } else {
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(Path::new(&home).join(".local/share/icc"));
+            dirs.push(Path::new(&home).join(".color/icc"));
+        }
+        dirs.push("/usr/share/color/icc".into());
+        dirs.push("/usr/local/share/color/icc".into());
+    }
+    dirs
+}
+
+/// The 848 profile in `dir` (one level of subfolders too, as ColorSync allows), any letter case.
+fn find_848(dir: &Path) -> Option<PathBuf> {
+    let entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
+    let hit = entries.iter().find(|e| {
+        let n = e.file_name();
+        let n = n.to_string_lossy();
+        FLEXTIGHT_848_FILES
+            .iter()
+            .any(|f| n.eq_ignore_ascii_case(f))
+    });
+    if let Some(e) = hit {
+        return Some(e.path());
+    }
+    entries
+        .iter()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .find_map(|e| {
+            std::fs::read_dir(e.path()).ok()?.flatten().find_map(|f| {
+                let n = f.file_name();
+                let n = n.to_string_lossy();
+                FLEXTIGHT_848_FILES
+                    .iter()
+                    .any(|x| n.eq_ignore_ascii_case(x))
+                    .then(|| f.path())
+            })
+        })
+}
+
+/// The RGB space of a color export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum OutputSpace {
+    /// Pixels as developed, tagged with the profile they are in (the scanner profile for the
+    /// classic engine, sRGB for Print and Flat). FlexColor with ColorSync off.
+    Unconverted,
+    Srgb,
+    #[default]
+    AdobeRgb,
+    ProPhoto,
+    DisplayP3,
+}
+
+impl OutputSpace {
+    pub const ALL: [OutputSpace; 5] = [
+        OutputSpace::Srgb,
+        OutputSpace::AdobeRgb,
+        OutputSpace::ProPhoto,
+        OutputSpace::DisplayP3,
+        OutputSpace::Unconverted,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            OutputSpace::Unconverted => "No conversion",
+            OutputSpace::Srgb => "sRGB",
+            OutputSpace::AdobeRgb => "Adobe RGB",
+            OutputSpace::ProPhoto => "ProPhoto",
+            OutputSpace::DisplayP3 => "Display P3",
+        }
+    }
+}
+
+/// The gray space of a gray export (B&W film).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GrayOutput {
+    /// Gray as developed, tagged with its synthesized source profile (FlexColor's
+    /// ".dGrayInput:" profile).
+    Unconverted,
+    Gamma18,
+    #[default]
+    Gamma22,
+}
+
+impl GrayOutput {
+    pub const ALL: [GrayOutput; 3] = [
+        GrayOutput::Gamma22,
+        GrayOutput::Gamma18,
+        GrayOutput::Unconverted,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GrayOutput::Unconverted => "No conversion",
+            GrayOutput::Gamma18 => "Gray gamma 1.8",
+            GrayOutput::Gamma22 => "Gray gamma 2.2",
+        }
+    }
+
+    fn gamma(self) -> Option<f64> {
+        match self {
+            GrayOutput::Unconverted => None,
+            GrayOutput::Gamma18 => Some(1.8),
+            GrayOutput::Gamma22 => Some(2.2),
+        }
+    }
+}
+
+/// Which profile describes a developed image's RGB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The scanner's input profile: the classic engine, as in FlexColor.
+    Scanner,
+    /// sRGB: the Print and Flat engines, which were tuned on an sRGB screen and do not use the
+    /// scanner profile (a linear working space for them is a follow-up).
+    Srgb,
+}
+
+/// How exports are color managed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ColorOptions {
+    pub rgb: OutputSpace,
+    pub gray: GrayOutput,
+    /// The scanner profile; `None` uses [`InputProfile::default_848`].
+    pub input: Option<Arc<InputProfile>>,
+}
+
+impl ColorOptions {
+    /// FlexColor with ColorSync off: nothing converted, the source profile embedded.
+    pub fn unconverted() -> ColorOptions {
+        ColorOptions {
+            rgb: OutputSpace::Unconverted,
+            gray: GrayOutput::Unconverted,
+            input: None,
+        }
+    }
+
+    pub fn input(&self) -> Arc<InputProfile> {
+        self.input.clone().unwrap_or_else(InputProfile::default_848)
+    }
+
+    /// The conversion for a developed image from `source` (gray or RGB), cached.
+    pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
+        let input = self.input();
+        let key = Key {
+            input: input.id,
+            source,
+            out: if gray {
+                Out::Gray(self.gray)
+            } else {
+                Out::Rgb(self.rgb)
+            },
+        };
+        static CACHE: OnceLock<Mutex<HashMap<Key, Arc<Conversion>>>> = OnceLock::new();
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some(c) = cache.lock().unwrap().get(&key) {
+            return Ok(c.clone());
+        }
+        let c = Arc::new(Conversion::build(&input, source, key.out)?);
+        cache.lock().unwrap().insert(key, c.clone());
+        Ok(c)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Out {
+    Rgb(OutputSpace),
+    Gray(GrayOutput),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Key {
+    input: u64,
+    source: Source,
+    out: Out,
+}
+
+type RgbTransform = Transform<[u16; 3], [u16; 3], ThreadContext, DisallowCache>;
+
+enum Op {
+    None,
+    Rgb {
+        transform: RgbTransform,
+        /// Kept alive for the transform (Little CMS frees through it); never used directly.
+        _ctx: Mutex<ThreadContext>,
+    },
+    /// 14-bit gray in, 14-bit gray out.
+    Gray(Box<[u16]>),
+}
+
+/// A ready conversion from a developed image to an output space, and the profile to embed.
+pub struct Conversion {
+    op: Op,
+    icc: Arc<[u8]>,
+    description: String,
+}
+
+impl std::fmt::Debug for Conversion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Conversion")
+            .field("description", &self.description)
+            .field("identity", &matches!(self.op, Op::None))
+            .finish()
+    }
+}
+
+impl Conversion {
+    fn build(input: &InputProfile, source: Source, out: Out) -> Result<Conversion> {
+        let ctx = ThreadContext::new();
+        match out {
+            Out::Rgb(space) => {
+                let (src, src_icc) = match source {
+                    Source::Scanner => (
+                        Profile::new_icc_context(&ctx, input.icc()).map_err(cms)?,
+                        input.icc.clone(),
+                    ),
+                    Source::Srgb => {
+                        let icc = rgb_icc(OutputSpace::Srgb)?;
+                        (Profile::new_icc_context(&ctx, &icc).map_err(cms)?, icc)
+                    }
+                };
+                // Nothing to convert: the pixels stay, the source profile is embedded.
+                if space == OutputSpace::Unconverted
+                    || (source == Source::Srgb && space == OutputSpace::Srgb)
+                {
+                    return Ok(Conversion {
+                        op: Op::None,
+                        description: describe(&src).unwrap_or_default(),
+                        icc: src_icc,
+                    });
+                }
+                let icc = rgb_icc(space)?;
+                let dst = Profile::new_icc_context(&ctx, &icc).map_err(cms)?;
+                let intent = src.header_rendering_intent();
+                let transform = Transform::new_flags_context(
+                    &ctx,
+                    &src,
+                    PixelFormat::RGB_16,
+                    &dst,
+                    PixelFormat::RGB_16,
+                    intent,
+                    Flags::NO_CACHE,
+                )
+                .map_err(cms)?;
+                Ok(Conversion {
+                    op: Op::Rgb {
+                        transform,
+                        _ctx: Mutex::new(ctx),
+                    },
+                    description: describe(&dst).unwrap_or_default(),
+                    icc,
+                })
+            }
+            Out::Gray(g) => {
+                let src_icc = gray_source_icc(input, source)?;
+                let src = Profile::new_icc_context(&ctx, &src_icc).map_err(cms)?;
+                let Some(gamma) = g.gamma() else {
+                    return Ok(Conversion {
+                        op: Op::None,
+                        description: describe(&src).unwrap_or_default(),
+                        icc: src_icc,
+                    });
+                };
+                let icc = gray_icc(gamma, g.label())?;
+                let dst = Profile::new_icc_context(&ctx, &icc).map_err(cms)?;
+                let t: Transform<u16, u16, ThreadContext, DisallowCache> =
+                    Transform::new_flags_context(
+                        &ctx,
+                        &src,
+                        PixelFormat::GRAY_16,
+                        &dst,
+                        PixelFormat::GRAY_16,
+                        Intent::Perceptual,
+                        Flags::NO_CACHE,
+                    )
+                    .map_err(cms)?;
+                let src16: Vec<u16> = (0..=16383u16).map(|v| v << 2).collect();
+                let mut out16 = vec![0u16; src16.len()];
+                t.transform_pixels(&src16, &mut out16);
+                drop(t);
+                Ok(Conversion {
+                    op: Op::Gray(out16.iter().map(|&v| to14(v)).collect()),
+                    description: describe(&dst).unwrap_or_default(),
+                    icc,
+                })
+            }
+        }
+    }
+
+    /// Converts a developed 14-bit image in place (gray images: all three channels).
+    pub fn apply(&self, img: &mut Image) {
+        match &self.op {
+            Op::None => {}
+            Op::Gray(lut) => {
+                for v in &mut img.data {
+                    *v = lut[usize::from((*v).min(16383))];
+                }
+            }
+            Op::Rgb { transform, .. } => {
+                // FlexColor's `<< 2` into the CMM and back, a row-sized chunk at a time.
+                let mut buf = Vec::with_capacity(4096);
+                for chunk in img.data.chunks_mut(3 * 4096) {
+                    buf.clear();
+                    buf.extend(chunk.as_chunks::<3>().0.iter().map(|p| {
+                        [
+                            p[0].min(16383) << 2,
+                            p[1].min(16383) << 2,
+                            p[2].min(16383) << 2,
+                        ]
+                    }));
+                    transform.transform_in_place(&mut buf);
+                    for (d, s) in chunk.as_chunks_mut::<3>().0.iter_mut().zip(&buf) {
+                        d[0] = to14(s[0]);
+                        d[1] = to14(s[1]);
+                        d[2] = to14(s[2]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether [`Conversion::apply`] leaves pixels alone.
+    pub fn is_identity(&self) -> bool {
+        matches!(self.op, Op::None)
+    }
+
+    /// The ICC profile to embed in the export.
+    pub fn icc(&self) -> &[u8] {
+        &self.icc
+    }
+
+    /// The embedded profile's description.
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+}
+
+/// 16-bit CMM output to 14 bits, rounded.
+fn to14(v: u16) -> u16 {
+    ((u32::from(v) + 2) >> 2).min(16383) as u16
+}
+
+fn cms(e: lcms2::Error) -> Error {
+    Error::Format(format!("color management: {e}"))
+}
+
+fn parse(bytes: &[u8]) -> Result<Profile<ThreadContext>> {
+    Profile::new_icc_context(ThreadContext::new(), bytes).map_err(cms)
+}
+
+fn describe(p: &Profile<ThreadContext>) -> Option<String> {
+    p.info(InfoType::Description, Locale::none())
+        .filter(|s| !s.is_empty())
+}
+
+/// The description of an ICC profile, e.g. one read back from a TIFF.
+pub fn profile_description(icc: &[u8]) -> Option<String> {
+    describe(&parse(icc).ok()?)
+}
+
+/// Names a built profile, marks it v2.1 (readable by every CMM FlexColor-era files meet), and
+/// serializes it with a fixed creation date, so the same export gives the same bytes.
+fn finish(p: &mut Profile<ThreadContext>, name: &str) -> Result<Arc<[u8]>> {
+    for (sig, text) in [
+        (TagSignature::ProfileDescriptionTag, name),
+        (TagSignature::CopyrightTag, COPYRIGHT),
+    ] {
+        let mut mlu = MLU::new(1);
+        mlu.set_text_ascii(text, Locale::none());
+        p.write_tag(sig, Tag::MLU(&mlu));
+    }
+    p.remove_tag(TagSignature::DeviceMfgDescTag);
+    p.remove_tag(TagSignature::DeviceModelDescTag);
+    p.set_version(2.1);
+    let mut icc = p.icc().map_err(cms)?;
+    // Header dateTimeNumber (ICC.1 7.2.8): 2026-01-01 00:00:00. A v2 profile has no profile ID
+    // checksum over the header to invalidate.
+    icc[24..36].copy_from_slice(&[0x07, 0xea, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    Ok(icc.into())
+}
+
+const D65: CIExyY = CIExyY {
+    x: 0.3127,
+    y: 0.3290,
+    Y: 1.0,
+};
+const D50: CIExyY = CIExyY {
+    x: 0.3457,
+    y: 0.3585,
+    Y: 1.0,
+};
+
+fn xy(x: f64, y: f64) -> CIExyY {
+    CIExyY { x, y, Y: 1.0 }
+}
+
+/// sRGB's piecewise tone curve (IEC 61966-2-1) as an ICC parametric curve of type 4.
+fn srgb_curve() -> ToneCurve {
+    ToneCurve::new_parametric(4, &[2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045])
+        .expect("sRGB curve")
+}
+
+/// The profile embedded for an RGB output space, built once.
+fn rgb_icc(space: OutputSpace) -> Result<Arc<[u8]>> {
+    static CACHE: OnceLock<Mutex<HashMap<OutputSpace, Arc<[u8]>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(b) = cache.lock().unwrap().get(&space) {
+        return Ok(b.clone());
+    }
+    let ctx = ThreadContext::new();
+    let matrix = |white: &CIExyY, prim: [(f64, f64); 3], curve: ToneCurve| {
+        let (r, g, b) = (prim[0], prim[1], prim[2]);
+        let primaries = CIExyYTRIPLE {
+            Red: xy(r.0, r.1),
+            Green: xy(g.0, g.1),
+            Blue: xy(b.0, b.1),
+        };
+        Profile::new_rgb_context(&ctx, white, &primaries, &[&curve, &curve, &curve]).map_err(cms)
+    };
+    let (mut p, name) = match space {
+        OutputSpace::Srgb | OutputSpace::Unconverted => {
+            (Profile::new_srgb_context(&ctx), "Flexdrum sRGB")
+        }
+        OutputSpace::AdobeRgb => (
+            matrix(
+                &D65,
+                [(0.64, 0.33), (0.21, 0.71), (0.15, 0.06)],
+                ToneCurve::new(563.0 / 256.0),
+            )?,
+            "Flexdrum Adobe RGB (1998) compatible",
+        ),
+        OutputSpace::ProPhoto => (
+            matrix(
+                &D50,
+                [(0.7347, 0.2653), (0.1596, 0.8404), (0.0366, 0.0001)],
+                ToneCurve::new(1.8),
+            )?,
+            "Flexdrum ProPhoto RGB",
+        ),
+        OutputSpace::DisplayP3 => (
+            matrix(
+                &D65,
+                [(0.680, 0.320), (0.265, 0.690), (0.150, 0.060)],
+                srgb_curve(),
+            )?,
+            "Flexdrum Display P3",
+        ),
+    };
+    p.set_device_class(ProfileClassSignature::DisplayClass);
+    let icc = finish(&mut p, name)?;
+    cache.lock().unwrap().insert(space, icc.clone());
+    Ok(icc)
+}
+
+/// A D50 gray profile with a single gamma, as display (output) or input class.
+fn gray_profile_icc(curve: &ToneCurve, name: &str, input: bool) -> Result<Arc<[u8]>> {
+    let ctx = ThreadContext::new();
+    let mut p = Profile::new_gray_context(&ctx, &D50, curve).map_err(cms)?;
+    p.set_device_class(if input {
+        ProfileClassSignature::InputClass
+    } else {
+        ProfileClassSignature::DisplayClass
+    });
+    finish(&mut p, name)
+}
+
+fn gray_icc(gamma: f64, label: &str) -> Result<Arc<[u8]>> {
+    gray_profile_icc(&ToneCurve::new(gamma), &format!("Flexdrum {label}"), false)
+}
+
+/// FlexColor's synthesized gray source profile (`BuildGrayProfile` 0x409d2): a scanner-class
+/// gray profile with the gamma [`fit_gray_gamma`] finds for the input profile. The Print and
+/// Flat engines' gray gets sRGB's tone curve instead, matching their RGB source.
+fn gray_source_icc(input: &InputProfile, source: Source) -> Result<Arc<[u8]>> {
+    match source {
+        Source::Scanner => {
+            let g = fit_gray_gamma(input)?;
+            gray_profile_icc(
+                &ToneCurve::new(g),
+                &format!("Flexdrum scanner gray (gamma {g:.2})"),
+                true,
+            )
+        }
+        Source::Srgb => gray_profile_icc(&srgb_curve(), "Flexdrum sRGB gray", true),
+    }
+}
+
+/// CIE L* of relative luminance `y`.
+fn lstar(y: f64) -> f64 {
+    let f = if y > 216.0 / 24389.0 {
+        y.cbrt()
+    } else {
+        (24389.0 / 27.0 * y + 16.0) / 116.0
+    };
+    116.0 * f - 16.0
+}
+
+/// The gamma of FlexColor's synthesized gray profile (`GrayProfile` 0x40c84, `GrayDiff` 0x3c868):
+/// for g = 1.2, 1.25, ... 3.0, the sum over v = 0, 256, ... 65280 of the squared difference
+/// between L* of the input profile at R=G=B=v (profile default intent) and L* of gamma g at v;
+/// the g with the smallest sum wins (2.2 if nothing beats it).
+pub fn fit_gray_gamma(input: &InputProfile) -> Result<f64> {
+    static CACHE: OnceLock<Mutex<HashMap<u64, f64>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(g) = cache.lock().unwrap().get(&input.id) {
+        return Ok(*g);
+    }
+    let ctx = ThreadContext::new();
+    let src = Profile::new_icc_context(&ctx, input.icc()).map_err(cms)?;
+    let lab = Profile::new_lab4_context(&ctx, &D50).map_err(cms)?;
+    let t: Transform<[u16; 3], [f64; 3], ThreadContext, DisallowCache> =
+        Transform::new_flags_context(
+            &ctx,
+            &src,
+            PixelFormat::RGB_16,
+            &lab,
+            PixelFormat::Lab_DBL,
+            src.header_rendering_intent(),
+            Flags::NO_CACHE,
+        )
+        .map_err(cms)?;
+    let grays: Vec<[u16; 3]> = (0..=65280u32).step_by(256).map(|v| [v as u16; 3]).collect();
+    let mut l = vec![[0.0f64; 3]; grays.len()];
+    t.transform_pixels(&grays, &mut l);
+    drop(t);
+    let mut best = (f64::INFINITY, 2.2);
+    for k in 0..37 {
+        let g = 1.2 + 0.05 * f64::from(k);
+        let diff: f64 = grays
+            .iter()
+            .zip(&l)
+            .map(|(v, lab)| {
+                let d = lab[0] - lstar((f64::from(v[0]) / 65535.0).powf(g));
+                d * d
+            })
+            .sum();
+        if diff < best.0 {
+            best = (diff, g);
+        }
+    }
+    let g = (best.1 * 100.0).round() / 100.0;
+    cache.lock().unwrap().insert(input.id, g);
+    Ok(g)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lab_of(icc: &[u8], px: [u16; 3]) -> [f64; 3] {
+        let ctx = ThreadContext::new();
+        let p = Profile::new_icc_context(&ctx, icc).unwrap();
+        let lab = Profile::new_lab4_context(&ctx, &D50).unwrap();
+        let t: Transform<[u16; 3], [f64; 3], ThreadContext, DisallowCache> =
+            Transform::new_flags_context(
+                &ctx,
+                &p,
+                PixelFormat::RGB_16,
+                &lab,
+                PixelFormat::Lab_DBL,
+                Intent::RelativeColorimetric,
+                Flags::NO_CACHE,
+            )
+            .unwrap();
+        let mut out = [[0.0; 3]];
+        t.transform_pixels(&[px], &mut out);
+        out[0]
+    }
+
+    fn ramp() -> Image {
+        let mut img = Image::new(64, 4);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = ((i * 997) % 16384) as u16;
+        }
+        img
+    }
+
+    fn opts(rgb: OutputSpace, gray: GrayOutput) -> ColorOptions {
+        ColorOptions {
+            rgb,
+            gray,
+            input: Some(Arc::new(InputProfile::approximate())),
+        }
+    }
+
+    #[test]
+    fn srgb_to_srgb_is_identity() {
+        let c = opts(OutputSpace::Srgb, GrayOutput::Gamma22)
+            .conversion(Source::Srgb, false)
+            .unwrap();
+        assert!(c.is_identity());
+        assert_eq!(c.description(), "Flexdrum sRGB");
+        // Through the CMM: the approximate scanner profile is sRGB, so the round trip lands within
+        // a level or two of 14 bits.
+        let c = opts(OutputSpace::Srgb, GrayOutput::Gamma22)
+            .conversion(Source::Scanner, false)
+            .unwrap();
+        assert!(!c.is_identity());
+        let before = ramp();
+        let mut after = before.clone();
+        c.apply(&mut after);
+        let worst = before
+            .data
+            .iter()
+            .zip(&after.data)
+            .map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs())
+            .max()
+            .unwrap();
+        assert!(worst <= 8, "worst {worst}");
+    }
+
+    #[test]
+    fn output_profiles_are_tagged_and_keep_white_and_neutrals() {
+        for space in OutputSpace::ALL {
+            let c = opts(space, GrayOutput::Gamma22)
+                .conversion(Source::Scanner, false)
+                .unwrap();
+            assert!(!c.icc().is_empty());
+            assert_eq!(
+                profile_description(c.icc()).as_deref(),
+                Some(c.description())
+            );
+            let mut img =
+                Image::from_interleaved(3, vec![16383, 16383, 16383, 0, 0, 0, 8000, 8000, 8000]);
+            c.apply(&mut img);
+            assert!(
+                img.data[..3].iter().all(|&v| v >= 16380),
+                "{space:?} {img:?}"
+            );
+            assert!(img.data[3..6].iter().all(|&v| v <= 3), "{space:?} {img:?}");
+            let mid = &img.data[6..9];
+            let spread = mid.iter().max().unwrap() - mid.iter().min().unwrap();
+            assert!(spread <= 8, "{space:?} gray not neutral: {mid:?}");
+            // Neutrals stay neutral in L*a*b*.
+            let lab = lab_of(c.icc(), [mid[0] << 2, mid[1] << 2, mid[2] << 2]);
+            assert!(
+                lab[1].abs() < 0.5 && lab[2].abs() < 0.5,
+                "{space:?} {lab:?}"
+            );
+        }
+        assert_eq!(
+            opts(OutputSpace::AdobeRgb, GrayOutput::Gamma22)
+                .conversion(Source::Srgb, false)
+                .unwrap()
+                .description(),
+            "Flexdrum Adobe RGB (1998) compatible"
+        );
+    }
+
+    #[test]
+    fn wider_spaces_pull_saturated_srgb_inward() {
+        let red = |space| {
+            let c = opts(space, GrayOutput::Gamma22)
+                .conversion(Source::Srgb, false)
+                .unwrap();
+            let mut img = Image::from_interleaved(1, vec![16383, 0, 0]);
+            c.apply(&mut img);
+            img.data
+        };
+        let srgb = red(OutputSpace::Srgb);
+        let adobe = red(OutputSpace::AdobeRgb);
+        let pro = red(OutputSpace::ProPhoto);
+        assert_eq!(srgb, vec![16383, 0, 0]);
+        assert!(adobe[0] < 16383 && adobe[1] > 0, "{adobe:?}");
+        assert!(pro[0] < adobe[0], "{pro:?} vs {adobe:?}");
+    }
+
+    #[test]
+    fn unconverted_embeds_the_source_profile() {
+        let input = Arc::new(InputProfile::approximate());
+        let o = ColorOptions {
+            input: Some(input.clone()),
+            ..ColorOptions::unconverted()
+        };
+        let c = o.conversion(Source::Scanner, false).unwrap();
+        assert!(c.is_identity());
+        assert_eq!(c.icc(), input.icc());
+        assert_eq!(c.description(), APPROXIMATE_NAME);
+        let c = o.conversion(Source::Srgb, false).unwrap();
+        assert_eq!(c.description(), "Flexdrum sRGB");
+        let c = o.conversion(Source::Scanner, true).unwrap();
+        assert!(c.is_identity());
+        assert!(c.description().starts_with("Flexdrum scanner gray (gamma"));
+    }
+
+    #[test]
+    fn built_profiles_are_reproducible() {
+        let build = || {
+            let ctx = ThreadContext::new();
+            finish(&mut Profile::new_srgb_context(&ctx), "x").unwrap()
+        };
+        let a = build();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert_eq!(a, build());
+        assert!(a[84..100].iter().all(|&b| b == 0), "no profile ID");
+        assert_eq!(&a[24..26], &[0x07, 0xea]);
+    }
+
+    #[test]
+    fn approximate_profile_is_a_labeled_scanner_profile() {
+        let a = InputProfile::approximate();
+        assert!(a.is_approximate());
+        let p = parse(a.icc()).unwrap();
+        assert_eq!(p.device_class(), ProfileClassSignature::InputClass);
+        assert_eq!(describe(&p).as_deref(), Some(APPROXIMATE_NAME));
+        assert_eq!(a, InputProfile::approximate());
+    }
+
+    #[test]
+    fn gray_fit_recovers_a_pure_gamma() {
+        // An input profile that is exactly gamma 2.0 on its neutral axis fits 2.0; sRGB's curve
+        // is closest to 2.2 in L*.
+        let ctx = ThreadContext::new();
+        let prim = CIExyYTRIPLE {
+            Red: xy(0.64, 0.33),
+            Green: xy(0.30, 0.60),
+            Blue: xy(0.15, 0.06),
+        };
+        let c = ToneCurve::new(2.0);
+        let mut p = Profile::new_rgb_context(&ctx, &D50, &prim, &[&c, &c, &c]).unwrap();
+        let icc = finish(&mut p, "gamma 2").unwrap();
+        let g2 = InputProfile::new("gamma 2".into(), ProfileOrigin::Approximate, icc.to_vec());
+        assert!((fit_gray_gamma(&g2).unwrap() - 2.0).abs() < 1e-9);
+        let srgb = fit_gray_gamma(&InputProfile::approximate()).unwrap();
+        assert!((2.15..=2.3).contains(&srgb), "{srgb}");
+    }
+
+    #[test]
+    fn gray_conversion_maps_ends_and_follows_the_gamma_ratio() {
+        let c = opts(OutputSpace::AdobeRgb, GrayOutput::Gamma18)
+            .conversion(Source::Srgb, true)
+            .unwrap();
+        let mut img =
+            Image::from_interleaved(3, vec![0, 0, 0, 8192, 8192, 8192, 16383, 16383, 16383]);
+        c.apply(&mut img);
+        assert_eq!(&img.data[..3], &[0, 0, 0]);
+        assert!(img.data[6] >= 16380);
+        // sRGB 0.5 is Y 0.214; gamma 1.8 encodes that as 0.425.
+        let mid = f64::from(img.data[3]) / 16383.0;
+        assert!((mid - 0.425).abs() < 0.01, "{mid}");
+    }
+
+    #[test]
+    fn locate_prefers_the_env_file_and_falls_back_to_approximate() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-icc-{}", std::process::id()));
+        let sub = dir.join("Flextight Input");
+        std::fs::create_dir_all(&sub).unwrap();
+        // A stand-in written under the 848's Windows file name, one folder down.
+        let ctx = ThreadContext::new();
+        let mut p = Profile::new_srgb_context(&ctx);
+        let icc = finish(&mut p, "stand-in").unwrap();
+        std::fs::write(sub.join("FLEXTIGHT_X1_848_646.ICC"), &icc).unwrap();
+        let found = InputProfile::locate(std::slice::from_ref(&dir));
+        if std::env::var_os(INPUT_PROFILE_ENV).is_none() {
+            assert_eq!(found.name(), "stand-in");
+            assert!(matches!(found.origin(), ProfileOrigin::File(_)));
+        }
+        let empty = dir.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(find_848(&empty).is_none());
+        std::fs::write(empty.join("x.icc"), b"not a profile").unwrap();
+        assert!(InputProfile::from_file(&empty.join("x.icc")).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The real 848 profile from a local vendor folder (`FLEXDRUM_VENDOR_DIR`, else the repo's
+    /// git-ignored `vendor/`); these checks skip without it.
+    fn vendor_848() -> Option<InputProfile> {
+        let dir = std::env::var_os("FLEXDRUM_VENDOR_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor"));
+        InputProfile::from_file(&dir.join("profiles").join(FLEXTIGHT_848_FILES[0])).ok()
+    }
+
+    /// Patches (14-bit scanner RGB) and what ColorSync made of them through the 848 profile,
+    /// perceptual, as 8-bit sRGB and Adobe RGB (`sips --matchTo` on macOS 27 with our output
+    /// profiles; numbers only, no profile data). R=G=B comes out green-yellow: the profile's
+    /// neutral axis is not the scanner's R=G=B.
+    const PATCHES: [[u16; 3]; 15] = [
+        [0, 0, 0],
+        [1024, 1024, 1024],
+        [2048, 2048, 2048],
+        [4096, 4096, 4096],
+        [6000, 6000, 6000],
+        [8192, 8192, 8192],
+        [10000, 10000, 10000],
+        [12288, 12288, 12288],
+        [14000, 14000, 14000],
+        [16383, 16383, 16383],
+        [12000, 4000, 3000],
+        [3000, 11000, 5000],
+        [2000, 4000, 12000],
+        [9000, 9000, 2000],
+        [14000, 9000, 7000],
+    ];
+    const COLORSYNC_SRGB: [[u8; 3]; 15] = [
+        [0, 0, 0],
+        [19, 27, 17],
+        [35, 47, 35],
+        [68, 81, 66],
+        [96, 110, 96],
+        [130, 141, 128],
+        [156, 166, 154],
+        [190, 198, 189],
+        [217, 221, 216],
+        [255, 255, 255],
+        [184, 57, 47],
+        [3, 185, 34],
+        [0, 77, 202],
+        [160, 146, 0],
+        [222, 143, 106],
+    ];
+    const COLORSYNC_ADOBE: [[u8; 3]; 15] = [
+        [0, 0, 0],
+        [28, 32, 25],
+        [43, 50, 40],
+        [73, 82, 68],
+        [100, 109, 97],
+        [132, 140, 128],
+        [158, 165, 153],
+        [191, 197, 188],
+        [217, 220, 215],
+        [255, 255, 255],
+        [159, 60, 51],
+        [104, 184, 56],
+        [0, 78, 197],
+        [154, 144, 0],
+        [202, 141, 108],
+    ];
+
+    #[test]
+    fn vendor_848_matches_colorsync() {
+        let Some(p) = vendor_848() else {
+            eprintln!("skipped: no vendor 848 profile");
+            return;
+        };
+        let input = Arc::new(p);
+        for (space, want) in [
+            (OutputSpace::Srgb, COLORSYNC_SRGB),
+            (OutputSpace::AdobeRgb, COLORSYNC_ADOBE),
+        ] {
+            let c = ColorOptions {
+                rgb: space,
+                gray: GrayOutput::Gamma22,
+                input: Some(input.clone()),
+            }
+            .conversion(Source::Scanner, false)
+            .unwrap();
+            let mut img = Image::from_interleaved(PATCHES.len(), PATCHES.concat());
+            c.apply(&mut img);
+            for (i, (got, want)) in img.data.chunks(3).zip(want).enumerate() {
+                for k in 0..3 {
+                    let d = (i32::from(got[k] >> 6) - i32::from(want[k])).abs();
+                    assert!(d <= 3, "{space:?} patch {i}: {got:?} vs ColorSync {want:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn vendor_848_profile_converts() {
+        let Some(p) = vendor_848() else {
+            eprintln!("skipped: no vendor 848 profile");
+            return;
+        };
+        assert_eq!(p.name(), "Flextight X1 848 & 646");
+        // FlexColor's fit for the 848 lands near the gamma-2 encoding of its scanner data.
+        let g = fit_gray_gamma(&p).unwrap();
+        assert!((1.8..=2.2).contains(&g), "{g}");
+        let o = ColorOptions {
+            input: Some(Arc::new(p)),
+            ..ColorOptions::default()
+        };
+        let c = o.conversion(Source::Scanner, false).unwrap();
+        assert_eq!(c.description(), "Flexdrum Adobe RGB (1998) compatible");
+        let mut img = Image::from_interleaved(2, vec![16383, 16383, 16383, 0, 0, 0]);
+        c.apply(&mut img);
+        assert!(img.data[..3].iter().all(|&v| v > 16000), "{img:?}");
+        assert!(img.data[3..].iter().all(|&v| v < 200), "{img:?}");
+        let gray = o.conversion(Source::Scanner, true).unwrap();
+        assert!(!gray.is_identity());
+    }
+}

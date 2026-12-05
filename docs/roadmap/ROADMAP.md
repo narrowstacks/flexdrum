@@ -47,7 +47,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Unsharp mask](unsharp-mask.md) | Exact `CSharpenAndBlur` port (done, golden mean 0.87 to 0.03) plus a modern sharpener | done-partly | M | none |
-| [ICC color management](icc-color-management.md) | 848 input profile to output spaces, color-managed viewer, BPC and intents | planned | L | none |
+| [ICC color management](icc-color-management.md) | 848 input profile (or labeled stand-in) to sRGB, Adobe RGB, ProPhoto, P3 and gray with embedded profiles; follow-ups: color-managed viewer, BPC and intents, CMYK | done-partly | L | none |
 | [Dust and scratch removal](dust-and-scratch-removal.md) | Port `CFilmRepair`, then editable automatic masks and inpainting | planned | L | preview cache, zoom |
 | [Modern negative engines](modern-negative-engines.md) | Density engine exists; add rebate base, roll analysis, WB picker, paper model, crosstalk | done-partly | L | ICC, headroom |
 | [Flat positive output](flat-positive-output.md) | Unclipped low-contrast positive as a first-class export | done-partly | S | negative engines |

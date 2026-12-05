@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ProfileOrigin};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::calib_cache::CalPolicy;
 use gpui_kit::component::checkbox::Checkbox;
@@ -31,6 +32,24 @@ pub(super) fn config_dir() -> PathBuf {
             }
             dir
         })
+}
+
+/// The scanner input profile the user chose in Settings, copied into the config folder.
+pub(super) fn user_profile_path() -> PathBuf {
+    config_dir().join("Profiles").join("Scanner input.icc")
+}
+
+/// The scanner profile for exports: `$FLEXDRUM_INPUT_PROFILE`, else the user's chosen copy,
+/// else the 848 profile from a FlexColor install, else Flexdrum's approximate one.
+pub(super) fn load_input_profile() -> InputProfile {
+    let user = user_profile_path();
+    if std::env::var_os(icc::INPUT_PROFILE_ENV).is_none() && user.is_file() {
+        match InputProfile::from_file(&user) {
+            Ok(p) => return p,
+            Err(e) => log::warn!("{}: {e}", user.display()),
+        }
+    }
+    InputProfile::locate(&[])
 }
 
 /// Range of the idle recalibration setting, in minutes.
@@ -86,6 +105,10 @@ pub struct AppSettings {
     pub name_template: String,
     /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
     pub compress_exports: bool,
+    /// Color space of RGB TIFF exports.
+    pub output_space: OutputSpace,
+    /// Gray space of gray (B&W) TIFF exports.
+    pub gray_output: GrayOutput,
     pub default_film: FilmPref,
     /// Conversion for negatives (positives always use FlexColor's).
     pub default_engine: EnginePref,
@@ -154,6 +177,8 @@ impl Default for AppSettings {
             output_dir: None,
             name_template: "{frame} {n}".into(),
             compress_exports: true,
+            output_space: OutputSpace::default(),
+            gray_output: GrayOutput::default(),
             default_film: FilmPref::ColorNegative,
             default_engine: EnginePref::Print,
             show_left: true,
@@ -202,7 +227,73 @@ impl AppSettings {
     }
 }
 
+/// Test id part for an output space.
+fn space_id(o: OutputSpace) -> &'static str {
+    match o {
+        OutputSpace::Unconverted => "none",
+        OutputSpace::Srgb => "srgb",
+        OutputSpace::AdobeRgb => "adobe",
+        OutputSpace::ProPhoto => "prophoto",
+        OutputSpace::DisplayP3 => "p3",
+    }
+}
+
+fn gray_id(g: GrayOutput) -> &'static str {
+    match g {
+        GrayOutput::Unconverted => "none",
+        GrayOutput::Gamma18 => "18",
+        GrayOutput::Gamma22 => "22",
+    }
+}
+
 impl Workspace {
+    /// Asks for an ICC file, checks it, and keeps a copy as the scanner profile.
+    fn choose_input_profile(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Use profile".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |w, cx| {
+                w.status = match w.use_input_profile(&path) {
+                    Ok(name) => format!("Scanner profile: {name}"),
+                    Err(e) => format!("Could not use {}: {e}", path.display()),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Copies a valid input profile into the config folder and uses it.
+    pub(super) fn use_input_profile(&mut self, path: &std::path::Path) -> Result<String, String> {
+        InputProfile::from_file(path).map_err(|e| e.to_string())?;
+        let dest = user_profile_path();
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::copy(path, &dest).map_err(|e| e.to_string())?;
+        let p = InputProfile::from_file(&dest).map_err(|e| e.to_string())?;
+        let name = p.name().to_string();
+        self.input_profile = std::sync::Arc::new(p);
+        Ok(name)
+    }
+
+    fn forget_input_profile(&mut self, cx: &mut Context<Self>) {
+        let _ = std::fs::remove_file(user_profile_path());
+        self.input_profile = std::sync::Arc::new(load_input_profile());
+        self.status = format!("Scanner profile: {}", self.input_profile.name());
+        cx.notify();
+    }
+
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         if sheet == Sheet::Preferences && self.template_input.is_none() {
             let value = self.settings.name_template.clone();
@@ -505,6 +596,99 @@ impl Workspace {
             );
         }
 
+        let mut space = segmented(cx);
+        for o in OutputSpace::ALL {
+            space = space.child(
+                segment(
+                    SharedString::from(format!("pref-space-{}", space_id(o))),
+                    o.label(),
+                    None,
+                    s.output_space == o,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.output_space = o;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let mut gray_space = segmented(cx);
+        for g in GrayOutput::ALL {
+            gray_space = gray_space.child(
+                segment(
+                    SharedString::from(format!("pref-gray-{}", gray_id(g))),
+                    g.label(),
+                    None,
+                    s.gray_output == g,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.gray_output = g;
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let profile = self.input_profile.clone();
+        let user_copy = profile.origin() == &ProfileOrigin::File(user_profile_path());
+        let profile_note = match profile.origin() {
+            ProfileOrigin::Approximate => {
+                "FlexColor's Flextight X1 848 & 646 profile was not found, so the FlexColor engine's \
+                 exports use Flexdrum's approximate profile. Choose the profile from your FlexColor \
+                 install for the scanner's real colors."
+                    .to_string()
+            }
+            ProfileOrigin::File(p) if user_copy => format!("Your copy, in {}", p.display()),
+            ProfileOrigin::File(p) => format!("From {}", p.display()),
+        };
+        let profile_row = div()
+            .v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .child(profile.name().to_string()),
+                    )
+                    .child(tid(
+                        "pref-choose-profile",
+                        tool_button(
+                            "pref-choose-profile",
+                            IconName::FolderOpen,
+                            "Choose scanner profile...",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_input_profile(cx))),
+                    ))
+                    .when(user_copy, |d| {
+                        d.child(tid(
+                            "pref-forget-profile",
+                            tool_button(
+                                "pref-forget-profile",
+                                IconName::RotateCcw,
+                                "Stop using this profile",
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.forget_input_profile(cx))),
+                        ))
+                    }),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(if profile.is_approximate() {
+                        p.warn
+                    } else {
+                        p.muted
+                    })
+                    .child(profile_note),
+            );
+
         let check = |id: &'static str,
                      label: &'static str,
                      on: bool,
@@ -664,6 +848,18 @@ impl Workspace {
                 ),
                 cx,
             ))
+            .child(Self::pref_row(
+                "Color space",
+                div().v_flex().gap_1().child(space).child(
+                    div().text_xs().text_color(p.muted).child(
+                        "Exports are converted and carry the profile. The FlexColor engine starts \
+                         from the scanner profile; Print and Flat start from sRGB.",
+                    ),
+                ),
+                cx,
+            ))
+            .child(Self::pref_row("Gray", gray_space, cx))
+            .child(Self::pref_row("Scanner profile", profile_row, cx))
             .child(heading("Interface"))
             .child(Self::pref_row(
                 "Viewer",
