@@ -53,6 +53,8 @@ pub struct CalData {
     pub white: Vec<f32>,
     pub integration: u32,
     pub shutter: u8,
+    /// Clock reading when dark and white were measured (set by `CalCache::store`).
+    pub taken: Duration,
 }
 
 /// Reuse policy.
@@ -95,7 +97,8 @@ impl CalCache {
         Some(hit)
     }
 
-    pub fn store(&mut self, data: CalData, now: Duration) {
+    pub fn store(&mut self, mut data: CalData, now: Duration) {
+        data.taken = now;
         self.entry = Some(data);
         self.last_used = now;
     }
@@ -159,6 +162,7 @@ mod tests {
             white: vec![2.0],
             integration: 5,
             shutter: 0,
+            taken: Duration::ZERO,
         }
     }
 

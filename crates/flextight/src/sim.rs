@@ -244,7 +244,8 @@ impl ScsiDevice for Sim848 {
 mod tests {
     use super::*;
     use crate::frames::FRAMES_848;
-    use crate::scanner::{ScanRequest, Scanner};
+    use crate::scanner::{CropCm, ScanRequest, Scanner};
+    use std::time::Duration;
 
     /// Scans 60x60 at 800 dpi with a crop and checks pixels against the chart at the film
     /// position the plan says it scanned.
@@ -331,6 +332,40 @@ mod tests {
         assert_eq!(b.info.white_target, req.white_target);
         assert_eq!(b.info.serial, a.info.serial);
         assert_eq!(b.data.len(), b.width as usize * b.height() * 3);
+    }
+
+    #[test]
+    fn acquire_records_provenance_facts() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut scanner = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        req.crop_left = 0.5;
+        req.crop_top = 1.0;
+        req.crop_width = 2.0;
+        req.crop_height = 1.0;
+        let a = scanner.acquire(&req, &mut ()).unwrap();
+        assert_eq!(a.info.serial, "SIM0000848");
+        assert!(a.info.integration_time > 0);
+        assert!(a.info.firmware.starts_with('R'), "{}", a.info.firmware);
+        assert_eq!(
+            a.info.crop_cm,
+            CropCm {
+                left: 0.5,
+                top: 1.0,
+                width: 2.0,
+                height: 1.0
+            }
+        );
+        assert!(a.info.scan_time > 1_600_000_000);
+        // The first scan measures its own calibration.
+        assert!(!a.info.calibration.reused);
+        assert_eq!(a.info.calibration.age, Duration::ZERO);
+        assert_eq!(a.info.calibration.taken, a.info.scan_time);
+        // The same plan again reuses it.
+        let b = scanner.acquire(&req, &mut ()).unwrap();
+        assert!(b.info.calibration.reused);
+        assert!(b.info.calibration.taken <= b.info.scan_time);
     }
 
     /// Forwards to a `Sim848` and records the `ScanMode` commands (mode, sub) for opcode checks.

@@ -122,6 +122,32 @@ pub struct ScanInfo {
     /// Vendor and product, e.g. "Hasselblad Flextight 848".
     pub scanner: String,
     pub serial: String,
+    /// Scanner firmware revision from the inquiry, e.g. "R185".
+    pub firmware: String,
+    /// Crop that was requested, in cm from the frame's top-left corner.
+    pub crop_cm: CropCm,
+    /// Whether dark/white came from the cache, and how old they were.
+    pub calibration: CalibrationUse,
+    /// Wall-clock time the scan started, seconds since the Unix epoch.
+    pub scan_time: i64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CropCm {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Which dark/white calibration a scan used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CalibrationUse {
+    pub reused: bool,
+    /// Time since the calibration was measured (zero when measured for this scan).
+    pub age: Duration,
+    /// When it was measured, seconds since the Unix epoch.
+    pub taken: i64,
 }
 
 /// A finished scan held in memory: `width` pixels per row, interleaved 14-bit linear RGB.
@@ -557,6 +583,8 @@ impl Scanner {
             adaptive: 0,
         };
         let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
+        let scan_time = unix_now();
+        let reused = cached.is_some();
         let cal = match cached {
             Some(c) => {
                 info!("reusing dark/white calibration");
@@ -565,10 +593,17 @@ impl Scanner {
                 c
             }
             None => {
-                let c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                let mut c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                c.taken = now;
                 self.cal_cache.store(c.clone(), now);
                 c
             }
+        };
+        let age = now.saturating_sub(cal.taken);
+        let calibration = CalibrationUse {
+            reused,
+            age,
+            taken: scan_time - age.as_secs() as i64,
         };
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
@@ -617,6 +652,15 @@ impl Scanner {
             white_target: req.white_target,
             scanner: self.scanner_name.clone(),
             serial: self.serial.clone(),
+            firmware: self.inquiry.revision(),
+            crop_cm: CropCm {
+                left: req.crop_left,
+                top: req.crop_top,
+                width: req.crop_width,
+                height: req.crop_height,
+            },
+            calibration,
+            scan_time,
         })
     }
 
@@ -693,6 +737,7 @@ impl Scanner {
             white,
             integration,
             shutter,
+            taken: Duration::ZERO,
         })
     }
 
@@ -823,6 +868,12 @@ impl Scanner {
 }
 
 /// Scan geometry, separated from I/O for testing.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let frame = &req.frame;
     let frame_w = frame.width_mode1;
