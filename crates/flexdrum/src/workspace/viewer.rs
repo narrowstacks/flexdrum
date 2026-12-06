@@ -3,11 +3,12 @@
 
 use flextight::optics::Calibration;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::toolbar::ToggleOn;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
@@ -867,7 +868,7 @@ impl Workspace {
                                             "Flip this crop's scan left to right (Shift Cmd/Ctrl H)",
                                         )
                                         .xsmall()
-                                        .selected(c.relative_to(display).mirror)
+                                        .toggle_on(c.relative_to(display).mirror, IconName::FlipHorizontal2, cx)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.orient(0, true, cx)
                                         })),
@@ -1031,7 +1032,7 @@ impl Workspace {
                 "zoom-fit",
                 tool_button("zoom-fit", IconName::Maximize2, "Fit (Cmd/Ctrl 0)")
                     .xsmall()
-                    .selected(self.view_zoom == 1.0)
+                    .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
@@ -1061,7 +1062,7 @@ impl Workspace {
                 "compare",
                 tool_button("compare", IconName::Columns2, "Before / after (\\)")
                     .xsmall()
-                    .selected(self.compare.is_some())
+                    .toggle_on(self.compare.is_some(), IconName::Columns2, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_compare(cx))),
             ))
             .child(tid(
@@ -1072,7 +1073,7 @@ impl Workspace {
                     "Show clipped shadows in blue (J: both)",
                 )
                 .xsmall()
-                .selected(self.settings.clip_shadows)
+                .toggle_on(self.settings.clip_shadows, IconName::ArrowDownToLine, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(false), cx))),
             ))
             .child(tid(
@@ -1083,14 +1084,14 @@ impl Workspace {
                     "Show clipped highlights in red (J: both)",
                 )
                 .xsmall()
-                .selected(self.settings.clip_highlights)
+                .toggle_on(self.settings.clip_highlights, IconName::ArrowUpToLine, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(true), cx))),
             ))
             .child(tid(
                 "histogram",
                 tool_button("histogram", IconName::ChartColumn, "Histogram")
                     .xsmall()
-                    .selected(self.settings.show_histogram)
+                    .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_histogram = !this.settings.show_histogram;
                         this.save_settings(cx);
@@ -1105,7 +1106,7 @@ impl Workspace {
                 )
                 .xsmall()
                 .disabled(!has_doc)
-                .selected(self.dens.on)
+                .toggle_on(self.dens.on, IconName::Pipette, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
             ))
     }

@@ -1,0 +1,24 @@
+# The toolbar: Export is its only labelled action (Preview and Scan live in the inspector
+# footer); Save is a split button whose menu holds Open, Save 3F and Save for FlexColor; view
+# toggles show their on state with an accent icon.
+sim
+idle 60
+expect-visible library
+expect-visible holder-pill
+expect-visible save
+expect-visible save-menu
+expect-visible export
+expect-visible preview
+expect-visible scan
+# The menu opens from the caret and Esc closes it without acting.
+click-id save-menu
+idle 10
+shot toolbar-save-menu.png
+keys escape
+idle 10
+expect save=None
+# Toggles still toggle.
+click-id compare
+expect compare: Some(
+click-id compare
+expect compare: None

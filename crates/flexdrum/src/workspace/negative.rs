@@ -19,10 +19,11 @@ use flexdrum_imaging::workflow::EngineKind;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::toolbar::ToggleOn;
 use super::{Workspace, slider};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
@@ -323,7 +324,7 @@ impl Workspace {
                 .icon(icon(IconName::Pipette))
                 .label("Pick neutral")
                 .tooltip("Click a gray or white in the picture to balance on it")
-                .selected(self.neg_ui.picking)
+                .toggle_on(self.neg_ui.picking, IconName::Pipette, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_wb_pick(cx))),
         )
     }

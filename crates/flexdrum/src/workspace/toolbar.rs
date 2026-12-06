@@ -1,18 +1,63 @@
 //! The toolbar above the workspace and the status bar below it.
 
-use flexdrum_imaging::document::Flavor;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::menus::{Open, Save, SaveForFlexColor};
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{icon, palette, tool_button};
 
+/// The on state of a view toggle: the selected background and an accent icon.
+pub(in crate::workspace) trait ToggleOn {
+    fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self;
+}
+
+impl ToggleOn for Button {
+    fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self {
+        let accent = palette(cx).accent;
+        self.selected(on)
+            .when(on, |b| b.icon(icon(name).text_color(accent)))
+    }
+}
+
 impl Workspace {
+    /// Save 3F, with Open and Save for FlexColor in the menu next to it.
+    fn save_split(&self, doc: bool, cx: &mut Context<Self>) -> Div {
+        let focus = self.focus.clone();
+        div()
+            .h_flex()
+            .child(tid(
+                "save",
+                tool_button("save", IconName::Save, "Save 3F (Cmd/Ctrl S)")
+                    .disabled(!doc)
+                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+            ))
+            .child(tid(
+                "save-menu",
+                Button::new("save-menu")
+                    .ghost()
+                    .xsmall()
+                    .icon(icon(IconName::ChevronDown))
+                    .tooltip("Open and save")
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                        menu.action_context(focus.clone())
+                            .menu("Open 3F or TIFF...", Box::new(Open))
+                            .menu_with_disabled("Save 3F", Box::new(Save), !doc)
+                            .menu_with_disabled(
+                                "Save for FlexColor 4.8...",
+                                Box::new(SaveForFlexColor),
+                                !doc,
+                            )
+                    }),
+            ))
+    }
+
     pub(in crate::workspace) fn divider(cx: &App) -> Div {
         div().w(px(1.)).h(px(20.)).mx_1().bg(palette(cx).border)
     }
@@ -30,12 +75,11 @@ impl Workspace {
                     .when(in_library, |b| b.primary())
                     .when(!in_library, |b| b.ghost())
                     .icon(icon(IconName::LibraryBig))
-                    .label(if in_library {
+                    .tooltip(if in_library {
                         "Back to scanning"
                     } else {
-                        "Library"
+                        "Library: every scan you made or opened"
                     })
-                    .tooltip("Browse every scan you made or opened")
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
             ))
             .child(Self::divider(cx));
@@ -105,34 +149,14 @@ impl Workspace {
         bar = bar.child(self.holder_pill(cx));
         bar = bar
             .child(div().flex_1())
-            .child(tid(
-                "open",
-                tool_button(
-                    "open",
-                    IconName::FolderOpen,
-                    "Open 3F or TIFF... (Cmd/Ctrl O)",
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
-            ))
-            .child(tid(
-                "save",
-                tool_button("save", IconName::Save, "Save 3F (Cmd/Ctrl S)")
-                    .disabled(!doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-            ))
-            .child(tid(
-                "save-fc",
-                tool_button(
-                    "save-fc",
-                    IconName::HardDriveDownload,
-                    "Save for FlexColor 4.8...",
-                )
-                .disabled(!doc)
-                .on_click(cx.listener(|this, _, _, cx| this.save_selected(Flavor::FlexColor, cx))),
-            ))
+            .child(self.save_split(doc, cx))
             .child(tid(
                 "export",
-                tool_button("export", IconName::ImageDown, "Export... (Cmd/Ctrl E)")
+                Button::new("export")
+                    .small()
+                    .icon(icon(IconName::ImageDown))
+                    .label("Export")
+                    .tooltip("Export... (Cmd/Ctrl E)")
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
@@ -140,7 +164,7 @@ impl Workspace {
             .child(tid(
                 "toggle-strip",
                 tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
-                    .selected(self.settings.show_filmstrip)
+                    .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_filmstrip = !this.settings.show_filmstrip;
                         this.save_settings(cx);
@@ -149,7 +173,7 @@ impl Workspace {
             .child(tid(
                 "toggle-right",
                 tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
-                    .selected(self.settings.show_right)
+                    .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.show_right = !this.settings.show_right;
                         this.save_settings(cx);
