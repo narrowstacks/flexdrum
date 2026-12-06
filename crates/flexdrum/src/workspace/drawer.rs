@@ -8,6 +8,7 @@ use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::panels::GAP;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, OutputFormat, PlannedJob};
@@ -16,6 +17,11 @@ use crate::theme::{icon, palette, tool_button};
 
 /// Width of the queue popover.
 const POPOVER_W: Pixels = px(420.);
+/// Height of the status bar and of the filmstrip card (see `regions`), and the gutter.
+const STATUS_H: Pixels = px(24.);
+const STRIP_H: Pixels = px(128.);
+/// Width of the right column (inspector and scan footer).
+const RIGHT_W: Pixels = px(300.);
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
 
@@ -252,12 +258,27 @@ impl Workspace {
             }
         }
         let empty = self.queue.is_empty() && ready.is_empty();
+        let bottom = STATUS_H
+            + GAP * 2.
+            + if self.settings.show_filmstrip {
+                STRIP_H + GAP
+            } else {
+                px(0.)
+            };
+        let right = if self.editor.is_none() {
+            GAP + RIGHT_W + GAP * 2.
+        } else {
+            GAP * 2.
+        };
+        // Half the window, and never above the viewer's top (under the 34 px toolbar).
+        let max_h = (window.viewport_size().height * 0.5)
+            .min(window.viewport_size().height - bottom - px(34.) - GAP * 2.);
         let card = tid(
             "drawer",
             div()
                 .v_flex()
                 .w(POPOVER_W)
-                .max_h(window.viewport_size().height * 0.5)
+                .max_h(max_h)
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .bg(p.panel)
@@ -275,8 +296,8 @@ impl Workspace {
                     }
                 }),
         );
-        // Over the status bar's right end, where the chip is.
-        deferred(div().absolute().bottom(px(30.)).right(px(6.)).child(card))
+        // In the viewer's bottom right corner: clear of the scan footer and the filmstrip.
+        deferred(div().absolute().bottom(bottom).right(right).child(card))
             .with_priority(1)
             .into_any_element()
     }
@@ -307,7 +328,7 @@ impl Workspace {
         .detach();
     }
 
-    /// "Batch 2 · Queue 1 to go · 25%" in the status bar; opens and closes the popover.
+    /// "Batch 2 · Queue 1 to go" in the status bar; opens and closes the popover.
     pub(in crate::workspace) fn drawer_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
         let jobs = if self.is_preview_selected() {
@@ -316,14 +337,11 @@ impl Workspace {
             0
         };
         let active = self.active_jobs();
-        let mut label = if active > 0 {
+        let label = if active > 0 {
             format!("Batch {jobs} \u{b7} Queue {active} to go")
         } else {
             format!("Batch {jobs} \u{b7} Queue {}", self.queue.len())
         };
-        if let Some(f) = self.overall_progress() {
-            label += &format!(" \u{b7} {:.0}%", f * 100.0);
-        }
         tid(
             "drawer-toggle",
             div()
