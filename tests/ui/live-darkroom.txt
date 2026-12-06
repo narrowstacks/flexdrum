@@ -1,0 +1,30 @@
+# Darkroom live effects (Tray, Grain, Strip): they run in both qualities, with a smaller effect
+# image or no blurred halos when light, so none steps down to another effect.
+# env: FLEXDRUM_SIM_SPEED=4
+keys secondary-,
+click-id pref-pane-viewer
+click-id pref-live-tray
+click-id sheet-close
+expect shown=Tray full=true
+sim-hold
+sim
+wait-for live: Preview partial rendered
+wait 300
+keys secondary-,
+click-id pref-live-grain
+keys escape
+expect busy: true
+expect shown=Grain full=true
+keys secondary-,
+click-id pref-live-strip
+click-id pref-fx-light
+click-id sheet-close
+expect quality=Light shown=Strip full=false
+keys secondary-,
+click-id pref-live-tray
+click-id sheet-close
+wait 300
+expect shown=Tray full=false
+sim-release
+idle 120
+expect live: none
