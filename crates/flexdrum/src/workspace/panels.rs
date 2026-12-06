@@ -8,7 +8,7 @@ use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
 use flextight::optics;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -520,7 +520,10 @@ impl Workspace {
                             )),
                     ),
             )
-            .child(tid(format_args!("slider-{id}"), Slider::new(s)))
+            .child(tid(
+                format_args!("slider-{id}"),
+                super::sliders::slider(s, None, cx),
+            ))
     }
 
     pub(super) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {

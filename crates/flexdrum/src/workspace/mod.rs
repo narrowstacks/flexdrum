@@ -7,7 +7,6 @@
 //! shortcuts, the menu bar).
 
 mod appearance;
-mod bipolar_slider;
 mod densitometer;
 mod dust;
 mod firmware;
@@ -26,6 +25,7 @@ mod roll;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod sliders;
 pub mod testid;
 mod viewer;
 
