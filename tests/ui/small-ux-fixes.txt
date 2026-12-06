@@ -6,17 +6,18 @@ expect-visible rescan
 # The empty Library: a centered Import button, no details column, no panel toggles.
 click-id library
 expect-visible lib-empty-import
-expect-hidden toggle-left
 expect-hidden toggle-strip
 expect-hidden toggle-right
 shot small-fixes-library-empty.png
 click-id library
-expect-visible toggle-left
+expect-visible toggle-strip
+expect-visible toggle-right
 # With a document open the toolbar keeps its own "Use simulator".
 sim
 idle 60
 expect-hidden empty-sim
-# Names: the preset is a link to the Output pane of Settings.
+# Names: the preset is a link to the Output pane of Settings. Output starts collapsed.
+click-id section-output
 click-id names-link
 expect sheet: Some(Preferences)
 expect settings pane: Output
