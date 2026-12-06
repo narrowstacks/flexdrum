@@ -582,13 +582,14 @@ impl Workspace {
             format!("#{:02x}{:02x}{:02x}", ch(c.r), ch(c.g), ch(c.b))
         };
         out += &format!(
-            "style: setting={:?} drawn={:?}\ncolors: accent={} on_accent={} accent_text={} crop={}\n",
+            "style: setting={:?} drawn={:?}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
             self.settings.style,
             p.style,
             hex(p.accent),
             hex(p.accent_fg),
             hex(p.accent_text),
-            hex(viewer::crop_ink(&p).0),
+            hex(viewer::crop_ink().0),
+            hex(viewer::crop_ink().1),
         );
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);

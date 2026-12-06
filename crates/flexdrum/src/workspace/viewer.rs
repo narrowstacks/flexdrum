@@ -704,7 +704,7 @@ impl Workspace {
         }
 
         if d.is_preview() {
-            let (ink, ink_on) = crop_ink(&p);
+            let (light, dark) = crop_ink();
             let display = d.orientation();
             // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
@@ -716,14 +716,24 @@ impl Workspace {
                     .top(px(cyp))
                     .w(px(cw))
                     .h(px(ch))
-                    .border_color(ink)
-                    .map(|b| {
-                        if selected {
-                            b.border_2().bg(ink.opacity(0.08))
-                        } else {
-                            b.border_1()
-                        }
-                    });
+                    // Two-tone line: light on the crop's edge, dark just outside it.
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(-1.))
+                            .top(px(-1.))
+                            .w(px(cw + 2.0))
+                            .h(px(ch + 2.0))
+                            .border_1()
+                            .border_color(dark),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .size_full()
+                            .border_color(light)
+                            .map(|b| if selected { b.border_2() } else { b.border_1() }),
+                    );
                 let label_w = (cw - 30.0).max(18.0);
                 let label = if self.settings.show_crop_labels || selected || idx.is_none() {
                     self.crop_label(d, c.from_view(display), idx, label_w)
@@ -753,24 +763,26 @@ impl Workspace {
                         .w(px(tw))
                         .h(px(th))
                         .rounded(px(2.))
-                        .bg(ink),
+                        .bg(light)
+                        .border_1()
+                        .border_color(dark),
                 );
                 if c.skew != 0.0 {
-                    b = b.child(skew_outline(c.skew, ink, selected));
+                    b = b.child(skew_outline(c.skew, selected));
                 }
                 if !label.is_empty() {
                     b = b.child(
                         div()
                             .absolute()
-                            .top(px(2.))
-                            .left(px(2.))
+                            .top(px(3.))
+                            .left(px(3.))
                             .max_w(px(label_w))
                             .overflow_hidden()
                             .px_1()
                             .rounded(px(3.))
-                            .bg(if selected { ink } else { ink_on.opacity(0.75) })
+                            .bg(if selected { light } else { dark })
                             .text_xs()
-                            .text_color(if selected { ink_on } else { ink })
+                            .text_color(if selected { dark } else { light })
                             .whitespace_nowrap()
                             .child(label),
                     );
@@ -791,11 +803,13 @@ impl Workspace {
                                 div()
                                     .size(px(16.))
                                     .rounded(px(3.))
-                                    .bg(ink)
+                                    .bg(dark)
+                                    .border_1()
+                                    .border_color(light)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(icon(IconName::X).xsmall().text_color(ink_on)),
+                                    .child(icon(IconName::X).xsmall().text_color(light)),
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -878,9 +892,9 @@ impl Workspace {
                                 .left(px(hx * cw - 5.0))
                                 .top(px(hy * ch - 5.0))
                                 .size(px(9.))
-                                .bg(ink)
+                                .bg(light)
                                 .border_1()
-                                .border_color(ink_on),
+                                .border_color(dark),
                         );
                     }
                 }
@@ -1354,15 +1368,16 @@ fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
     lines.join("\n")
 }
 
-/// The crops' color and the color drawn on it: the neutral focus color (text.fg) that focus and
-/// selection use, never the accent.
-pub(super) fn crop_ink(p: &crate::theme::Palette) -> (Hsla, Hsla) {
-    (p.fg, p.app)
+/// The crops' two tones, light and dark: a near-white line on the crop's edge with a near-black
+/// one just outside it, so a crop reads on bright and dark parts of any picture. The same in
+/// every theme and accent, with no tint.
+pub(super) fn crop_ink() -> (Hsla, Hsla) {
+    (white().opacity(0.9), black().opacity(0.75))
 }
 
 /// The picture inside a skewed crop's box: the upright rectangle turned by `skew` degrees
 /// (clockwise as shown), drawn over the whole box.
-fn skew_outline(skew: f32, color: Hsla, selected: bool) -> impl IntoElement {
+fn skew_outline(skew: f32, selected: bool) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
@@ -1377,14 +1392,19 @@ fn skew_outline(skew: f32, color: Hsla, selected: bool) -> impl IntoElement {
                 let (du, dv) = (u * w / 2.0, v * h / 2.0);
                 point(px(cx0 + du * c - dv * s), px(cy0 + du * s + dv * c))
             };
-            let mut path = PathBuilder::stroke(px(if selected { 2.0 } else { 1.5 }));
-            path.move_to(corner(-1.0, -1.0));
-            path.line_to(corner(1.0, -1.0));
-            path.line_to(corner(1.0, 1.0));
-            path.line_to(corner(-1.0, 1.0));
-            path.close();
-            if let Ok(p) = path.build() {
-                window.paint_path(p, color);
+            // Two-tone, like the crop's box: a light line over a dark one 2 px wider.
+            let (light, dark) = crop_ink();
+            let width = if selected { 2.0 } else { 1.5 };
+            for (w, color) in [(width + 2.0, dark), (width, light)] {
+                let mut path = PathBuilder::stroke(px(w));
+                path.move_to(corner(-1.0, -1.0));
+                path.line_to(corner(1.0, -1.0));
+                path.line_to(corner(1.0, 1.0));
+                path.line_to(corner(-1.0, 1.0));
+                path.close();
+                if let Ok(p) = path.build() {
+                    window.paint_path(p, color);
+                }
             }
         },
     )

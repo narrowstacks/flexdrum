@@ -95,8 +95,9 @@ and the accent as text on the panel both reach 4.5:1.
 | Graphite | `#a3a3aa` | `#5f5f66` |
 
 The accent marks selected options, primary buttons and toggled icon buttons (a solid accent tile
-with the icon in `on_accent`). Crop rectangles on the image use the neutral `text.fg`, like focus
-and selection. Slider tracks and checkboxes use the neutral `surfaces.control`.
+with the icon in `on_accent`). Crop rectangles on the image are a two-tone line, near-white on the
+crop's edge with near-black just outside it, so they read on any picture in every theme; their
+labels are light text on a dark chip. Focus and selection use the neutral `text.fg`. Slider tracks and checkboxes use the neutral `surfaces.control`.
 
 ## Style
 
