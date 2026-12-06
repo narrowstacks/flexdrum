@@ -18,8 +18,8 @@ batch scans and the live scan display work as if the scanner were local.
   runs scanning on a worker and exchanges `Command` (in) and `Event` (out, including `RowBand`
   batches for the live display) over channels. That is the natural place to split the app from
   the machine the scanner is on.
-- FlexColor has no network scanning (inferred from the decompile: no socket code in the scan
-  path).
+- FlexColor has no network scanning: a search of the decompile (`re/`) finds no socket,
+  CFSocket or Open Transport endpoint calls (confirmed by search, 2026-12-05).
 
 ## Implementation ideas
 
