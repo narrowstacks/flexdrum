@@ -28,11 +28,12 @@
 //!                          (a debug build captures about 8 fps, release over 150)
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
-//!   sim-hold               hold the next scan (preview or batch job) right after it sends a
+//!   sim-hold [FRACTION]    hold the next scan (preview or batch job) right after it sends a
 //!                          live band, until `sim-release`: mid-scan states such as
 //!                          `live: Preview partial rendered` and `busy: true` then stay put for
 //!                          `wait-for` and `expect` instead of racing the scanner. Arm it before
-//!                          the command that starts the scan
+//!                          the command that starts the scan. With FRACTION (0..1) it holds at
+//!                          the first band that takes the run (a batch as a whole) that far
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
@@ -709,7 +710,14 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.demo(cx)));
                 self.pump(50);
             }
-            "sim-hold" => self.cx.read(|cx| self.entity.read(cx).scan_hold().arm()),
+            "sim-hold" => {
+                let at = match rest.trim() {
+                    "" => 0.0,
+                    f => f.parse().map_err(|e| format!("sim-hold: {e}"))?,
+                };
+                self.cx
+                    .read(|cx| self.entity.read(cx).scan_hold().arm_at(at));
+            }
             "sim-release" => {
                 self.cx
                     .read(|cx| self.entity.read(cx).scan_hold().release());

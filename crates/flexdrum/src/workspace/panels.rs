@@ -183,9 +183,10 @@ impl Workspace {
                     .small()
                     .primary()
                     .icon(icon(IconName::ScanLine))
-                    .label(self.scan_label())
+                    .child(self.scan_button_content())
                     .tooltip("Scan (Cmd/Ctrl R)")
-                    .disabled(!can_scan)
+                    .loading(self.scan_running())
+                    .disabled(!can_scan && !self.scan_running())
                     .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
             ))
             .when(self.busy, |b| {
@@ -1432,6 +1433,11 @@ impl Workspace {
                     .child(icon(badge_icon).xsmall())
                     .child(badge_text),
             );
+            let thumb = thumb.children(if d.crops().is_empty() && is_preview {
+                self.job_ring(id, None, cx)
+            } else {
+                None
+            });
             // Where the previews end and the output files begin.
             if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
                 strip = strip.child(
@@ -1591,6 +1597,7 @@ impl Workspace {
                 .font_weight(FontWeight::BOLD)
                 .child(format!("{}", n + 1)),
         );
+        let thumb = thumb.children(self.job_ring(d.id, Some(c), cx));
         let cell = div()
             .id(("crop-cell", i * 1000 + n))
             .relative()

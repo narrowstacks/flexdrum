@@ -22,6 +22,7 @@ mod panels;
 mod prefs;
 mod regions;
 mod roll;
+mod scan_progress;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
@@ -302,6 +303,8 @@ pub struct Workspace {
     batch_film: Film,
     batch_engine: EngineKind,
     queue: Vec<QueueItem>,
+    /// The batch last started, for its progress.
+    scan_run: Option<scan_progress::ScanRun>,
     next_job: u64,
     next_doc: u64,
     focus: FocusHandle,
@@ -544,6 +547,7 @@ impl Workspace {
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
+        out += &self.scan_progress_state();
         out += &self.densitometer_state();
         out += &self.negative_state();
         out += &self.fw.debug_line();
@@ -818,6 +822,7 @@ impl Workspace {
             batch_film: film,
             batch_engine: engine,
             queue: Vec::new(),
+            scan_run: None,
             next_job: 1,
             next_doc: 1,
             focus,
@@ -2012,6 +2017,7 @@ impl Workspace {
             .enumerate()
             .filter(|(_, job)| !self.skip_existing(job))
             .collect();
+        let first_job = self.next_job;
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {
@@ -2040,6 +2046,7 @@ impl Workspace {
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
         self.batch_engine = self.engine;
+        self.scan_run = Some(scan_progress::ScanRun::new(first_job..self.next_job));
         self.busy = true;
         self.collapsed.remove("Queue");
         self.status = format!("Scanning {} frame(s)...", jobs.len());
