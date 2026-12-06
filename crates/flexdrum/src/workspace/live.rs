@@ -23,7 +23,7 @@ use gpui_kit::*;
 use super::{Workspace, fx};
 use crate::batch::Crop;
 use crate::render;
-use crate::session::{LiveTarget, RowBand};
+use crate::session::{LiveTarget, RowBand, ScanHold};
 use crate::theme::palette;
 
 /// Long side of the live buffer. The viewer stretches it; the final render replaces it.
@@ -445,6 +445,12 @@ impl LiveScan {
 }
 
 impl Workspace {
+    /// Test hook to hold a running scan after a live band, so a test can check the window
+    /// mid-scan without racing the scanner; see [`ScanHold`].
+    pub fn scan_hold(&self) -> &ScanHold {
+        self.session.hold()
+    }
+
     /// Queues a band of a running scan for display, starting the live view on the first one.
     pub(super) fn on_rows(&mut self, band: RowBand, cx: &mut Context<Self>) {
         if self.live.as_ref().is_none_or(|l| l.target != band.target) {

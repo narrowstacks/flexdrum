@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -127,6 +127,60 @@ impl RowBatcher {
     }
 }
 
+/// Test hook: holds the scanner thread right after it sends a live band, so a test can look at
+/// the window mid-scan for as long as it needs and then let the scan finish. Does nothing until
+/// armed; canceling the scan also lets it go.
+#[derive(Clone, Default)]
+pub struct ScanHold(Arc<(Mutex<HoldState>, Condvar)>);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HoldState {
+    #[default]
+    Off,
+    /// Holds after the next band.
+    Armed,
+    /// The scanner thread is waiting for [`ScanHold::release`].
+    Holding,
+}
+
+impl ScanHold {
+    /// Holds the scan after its next live band (the first band of a scan started later).
+    pub fn arm(&self) {
+        let mut s = self.0.0.lock().unwrap();
+        if *s == HoldState::Off {
+            *s = HoldState::Armed;
+        }
+    }
+
+    /// Lets a held scan continue and disarms the hold.
+    pub fn release(&self) {
+        *self.0.0.lock().unwrap() = HoldState::Off;
+        self.0.1.notify_all();
+    }
+
+    pub fn state(&self) -> HoldState {
+        *self.0.0.lock().unwrap()
+    }
+
+    /// Called by the scanner thread after it sends a band: waits while armed, until released or
+    /// canceled.
+    fn after_band(&self, cancel: &AtomicBool) {
+        let (lock, wake) = &*self.0;
+        let mut s = lock.lock().unwrap();
+        if *s != HoldState::Armed {
+            return;
+        }
+        *s = HoldState::Holding;
+        while *s == HoldState::Holding {
+            if cancel.load(Ordering::Relaxed) {
+                *s = HoldState::Off;
+                break;
+            }
+            s = wake.wait_timeout(s, Duration::from_millis(50)).unwrap().0;
+        }
+    }
+}
+
 pub enum Event {
     Connected {
         name: String,
@@ -175,6 +229,7 @@ pub struct Session {
     skipped: Arc<Mutex<HashSet<u64>>>,
     /// Pace of the simulator when it is the source.
     sim_speed: SimSpeed,
+    hold: ScanHold,
 }
 
 struct Progress {
@@ -211,9 +266,20 @@ impl Session {
         let skipped: Arc<Mutex<HashSet<u64>>> = Default::default();
         let (worker_cancel, worker_skipped) = (cancel.clone(), skipped.clone());
         let worker_speed = sim_speed.clone();
+        let hold = ScanHold::default();
+        let worker_hold = hold.clone();
         thread::Builder::new()
             .name("scanner".into())
-            .spawn(move || worker(rx, ev_tx, worker_cancel, worker_skipped, worker_speed))
+            .spawn(move || {
+                worker(
+                    rx,
+                    ev_tx,
+                    worker_cancel,
+                    worker_skipped,
+                    worker_speed,
+                    worker_hold,
+                )
+            })
             .expect("spawn scanner thread");
         (
             Session {
@@ -221,6 +287,7 @@ impl Session {
                 cancel,
                 skipped,
                 sim_speed,
+                hold,
             },
             ev_rx,
         )
@@ -238,6 +305,11 @@ impl Session {
     /// The simulator's speed; changes apply mid-scan.
     pub fn sim_speed(&self) -> &SimSpeed {
         &self.sim_speed
+    }
+
+    /// Test hook to hold a running scan mid-way; see [`ScanHold`].
+    pub fn hold(&self) -> &ScanHold {
+        &self.hold
     }
 
     /// Drops a queued job that has not started yet.
@@ -308,6 +380,7 @@ fn worker(
     cancel: Arc<AtomicBool>,
     skipped: Arc<Mutex<HashSet<u64>>>,
     sim_speed: SimSpeed,
+    hold: ScanHold,
 ) {
     let send = |e: Event| {
         let _ = events.send_blocking(e);
@@ -384,7 +457,7 @@ fn worker(
                     base: 0.0,
                     span: 1.0,
                 };
-                match acquire_live(s, &req, &mut obs, LiveTarget::Preview, &events) {
+                match acquire_live(s, &req, &mut obs, LiveTarget::Preview, &events, &hold) {
                     Ok(a) => {
                         let image = Image::from_interleaved(a.width as usize, a.data);
                         send(Event::Preview {
@@ -424,8 +497,14 @@ fn worker(
                         base: i as f32 / n,
                         span: 1.0 / n,
                     };
-                    match acquire_live(s, &job.request, &mut obs, LiveTarget::Job(job.id), &events)
-                    {
+                    match acquire_live(
+                        s,
+                        &job.request,
+                        &mut obs,
+                        LiveTarget::Job(job.id),
+                        &events,
+                        &hold,
+                    ) {
                         Ok(a) => {
                             let image = Image::from_interleaved(a.width as usize, a.data);
                             send(Event::Scanned {
@@ -454,9 +533,11 @@ fn acquire_live(
     obs: &mut Progress,
     target: LiveTarget,
     events: &async_channel::Sender<Event>,
+    hold: &ScanHold,
 ) -> flextight::Result<flextight::scanner::Acquired> {
     let mut batch: Option<RowBatcher> = None;
     let (base, span) = (obs.base, obs.span);
+    let cancel = obs.cancel.clone();
     s.acquire_streaming(req, obs, |i, total, row| {
         let b = batch.get_or_insert_with(|| RowBatcher::new(target, (row.len() / 3) as u32, total));
         if let Some(band) = b.push(i, row, Instant::now()) {
@@ -466,6 +547,7 @@ fn acquire_live(
                 message: "Scanning".into(),
             });
             let _ = events.send_blocking(Event::Rows(band));
+            hold.after_band(&cancel);
         }
     })
 }
@@ -552,6 +634,41 @@ mod tests {
             bands.len()
         );
         assert!(bands.len() >= 2, "a paced scan streams more than one band");
+    }
+
+    #[test]
+    fn hold_stops_the_scan_after_a_band_until_released() {
+        let (session, events) = Session::start_with(SimSpeed::default());
+        session.hold().arm();
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(vec![job(1)]));
+        let (mut rows, total) = loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Rows(b) => break (b.rows(), b.total),
+                Event::Error(e) => panic!("{e}"),
+                _ => {}
+            }
+        };
+        assert!(rows < total, "the first band is not the whole scan");
+        let start = Instant::now();
+        while session.hold().state() != HoldState::Holding {
+            assert!(start.elapsed() < Duration::from_secs(10), "never held");
+            thread::sleep(Duration::from_millis(5));
+        }
+        // An instant sim would finish within this time if it were not held.
+        thread::sleep(Duration::from_millis(300));
+        assert!(events.is_empty(), "nothing arrives while held");
+        session.hold().release();
+        loop {
+            match events.recv_blocking().expect("worker alive") {
+                Event::Rows(b) => rows += b.rows(),
+                Event::Error(e) => panic!("{e}"),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        assert_eq!(rows, total, "the scan finishes once released");
+        assert_eq!(session.hold().state(), HoldState::Off);
     }
 
     #[test]

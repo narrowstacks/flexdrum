@@ -16,10 +16,14 @@ keys secondary-z
 expect crops=[(0.010,0.367 0.119x0.132)]
 keys secondary-shift-z
 expect crops=[(0.010,0.367 0.119x0.132 r1)]
-# The batch scans it in film orientation and shows it filling in turned.
+# The batch scans it in film orientation and shows it filling in turned (held mid-scan so the
+# live state can be checked without racing the simulator).
+sim-hold
 keys secondary-r
 wait-for live: Job(1) partial rendered
 expect job 1:
+expect busy: true
+sim-release
 idle 60
 expect live: none
 expect [scan
@@ -35,7 +39,10 @@ drag 600 200 700 260
 expect (0.010,0.367 0.119x0.132 r1) (0.769,0.402 0.123x0.114 r3)] view=r3]
 # A new preview of the frame keeps the display turn, live and finished.
 keys escape
+sim-hold
 keys secondary-p
 wait-for live: Preview partial rendered
+expect busy: true
+sim-release
 idle 60
 expect (2) [preview 60x60 / 60x45 crops=[] view=r3]

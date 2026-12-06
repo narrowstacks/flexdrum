@@ -10,7 +10,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 cargo build -q -p flexdrum --features ui-test --bin flexdrum-uitest
-bin=target/debug/flexdrum-uitest
+bin=${CARGO_TARGET_DIR:-target}/debug/flexdrum-uitest
 
 run() {
     vars=$(sed -n 's/^# env: *//p' "$1")
@@ -27,6 +27,8 @@ for t in tests/ui/*.txt; do
         echo "ok    $t"
     else
         echo "FAIL  $t"
+        # The failing line first: the state dump after it can push it out of the tail.
+        echo "$out" | grep '^line [0-9]*:' | sed 's/^/      /'
         echo "$out" | tail -20 | sed 's/^/      /'
         failed=1
     fi

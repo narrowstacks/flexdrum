@@ -7,6 +7,8 @@ click-id pref-pane-viewer
 click-id pref-live-aurora
 click-id sheet-close
 expect shown=Aurora full=true
+# The preview is held after its first band so the effects can be switched mid-scan.
+sim-hold
 sim
 wait-for live: Preview partial rendered
 wait 500
@@ -23,5 +25,6 @@ keys secondary-,
 click-id pref-live-aurora
 click-id sheet-close
 expect shown=Blur full=false
+sim-release
 idle 120
 expect live: none
