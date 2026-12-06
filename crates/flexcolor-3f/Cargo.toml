@@ -1,0 +1,17 @@
+[package]
+name = "flexcolor-3f"
+description = "Read and write Hasselblad/Imacon FlexColor 3F (FFF) scan files: TIFF/BigTIFF container, previews, FlexColor image settings (XML and binary)"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[dependencies]
+thiserror.workspace = true
+log.workspace = true
+plist.workspace = true
+# Deflate strips in TIFF writing and reading.
+flate2 = "1"
+
+[dev-dependencies]
+# Independent TIFF decoder for the BigTIFF round trips.
+tiff = "0.11"

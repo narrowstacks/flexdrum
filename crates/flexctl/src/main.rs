@@ -16,6 +16,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::dng::{DngContent, DngOptions};
 use flexdrum_imaging::document::{

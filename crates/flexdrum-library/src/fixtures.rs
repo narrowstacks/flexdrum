@@ -10,6 +10,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::workflow;
 
 use crate::Result;
+use flexdrum_imaging::ScanDocumentExt;
 
 /// A small scan: a soft gradient with a bright patch whose place depends on `seed`.
 pub fn scan(seed: u32, film: Film) -> ScanDocument {

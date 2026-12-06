@@ -403,7 +403,7 @@ Details settled with the decompile and the real file (FlexColor 4.8.13 Mac, §14
 
 Validation: encoding the real file's XML settings (tag 0xC519) with FlexColor's defaults for the
 binary-only fields reproduces its 0xB4C5 tag byte for byte, 200000 bytes including padding
-(`crates/flexdrum-imaging/tests/flexcolor_compat.rs`). A second FlexColor file with non-default
+(`crates/flexcolor-3f/tests/flexcolor_compat.rs`). A second FlexColor file with non-default
 DotColor, ColorCorr, curves or several settings would confirm the orders by data, not only by code.
 
 `CImageCorrection::ReadFrom` 0x2e9842 version gates (fields a version lacks keep the constructor
@@ -519,7 +519,7 @@ accepts it only if it contains `.FFF`. It does not look at any private tag.
 8. Payloads longer than 4 bytes go out of line; word-align is not enforced by FlexColor
    (`SelectTagOffset` 0x2fbcf6 picks free space), but aligning to 2 bytes keeps libtiff happy.
 
-`crates/flexdrum-imaging/tests/flexcolor_compat.rs` checks each rule on strict files Flexdrum
+`crates/flexcolor-3f/tests/flexcolor_compat.rs` checks each rule on strict files Flexdrum
 writes (with and without 0xB4C5), with its own TIFF parser, and the tag and type lists against
 the real file's (the type list per tag is the real file's, so a writer change that alters a type
 fails the test).

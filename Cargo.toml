@@ -11,6 +11,7 @@ license = "GPL-3.0-or-later"
 flextight-transport = { path = "crates/flextight-transport" }
 flextight = { path = "crates/flextight" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }
+flexcolor-3f = { path = "crates/flexcolor-3f" }
 flexdrum-library = { path = "crates/flexdrum-library" }
 thiserror = "2"
 log = "0.4"
@@ -22,6 +23,9 @@ lto = "thin"
 
 # Image processing is unusably slow unoptimised; keep debug builds responsive.
 [profile.dev.package.flexdrum-imaging]
+opt-level = 3
+
+[profile.dev.package.flexcolor-3f]
 opt-level = 3
 
 [profile.dev.package.flextight]

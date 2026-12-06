@@ -108,7 +108,7 @@ controls how much rebate stays around each crop.
   - `CScannerSCSI::AdjustCropToCalibratedWidth(sAutoCropInfo)` trims crops to the illuminated
     width found during white calibration (`docs/re/scanner-lifecycle.md` §4.3).
 - 3F settings hold only quarter-turn rotation and mirror: ImageDescription `Rotation` is 0..3 and
-  `Mirror` a bool (`docs/re/3f-format.md` §7.2; `crates/flexdrum-imaging/src/settings.rs`
+  `Mirror` a bool (`docs/re/3f-format.md` §7.2; `crates/flexcolor-3f/src/settings.rs`
   `ImageDescription`). Crops are axis-aligned, in millimeters.
 - Flexdrum already writes its own metadata under the `Flexdrum` key of the 0xC519 plist
   (`ScanMetadata` in `settings.rs`), which FlexColor ignores and the strict flavor omits.

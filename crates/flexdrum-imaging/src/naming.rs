@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
+use crate::ScanDocumentExt;
 use crate::catalog::{Resolved, When};
 
 /// Longest folder or file name written, in bytes (most file systems allow 255).

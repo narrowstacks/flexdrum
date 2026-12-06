@@ -1880,6 +1880,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "flexcolor-3f"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "log",
+ "plist",
+ "thiserror 2.0.21",
+ "tiff",
+]
+
+[[package]]
 name = "flexctl"
 version = "0.1.0"
 dependencies = [
@@ -1927,6 +1938,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "flate2",
+ "flexcolor-3f",
  "image",
  "jpeg-encoder",
  "kamadak-exif",

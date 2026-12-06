@@ -325,6 +325,7 @@ pub fn setting_key(setting: &ImageSetting) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use flexdrum_imaging::ScanDocumentExt;
 
     #[test]
     fn dust_overlay_grows_marks_and_colors_scratches() {

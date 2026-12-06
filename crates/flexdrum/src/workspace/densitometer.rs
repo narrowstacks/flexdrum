@@ -21,6 +21,7 @@ use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::theme::{icon, palette, segment, segmented, tool_button};
+use flexdrum_imaging::ScanDocumentExt;
 
 /// Pinned points at most.
 pub(super) const MAX_PINS: usize = 8;

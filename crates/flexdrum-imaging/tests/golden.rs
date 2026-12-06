@@ -17,6 +17,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{Flavor, ScanDocument, SourceInfo};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};

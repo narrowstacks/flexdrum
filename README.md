@@ -88,7 +88,8 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | Path | What |
 |---|---|
 | `crates/flexdrum` | The GPUI desktop app |
-| `crates/flexdrum-imaging` | 3F documents, FlexColor-compatible settings, correction engines, TIFF I/O |
+| `crates/flexdrum-imaging` | Correction engines, developing and saving scan documents, exports |
+| `crates/flexcolor-3f` | 3F files (MIT): TIFF/BigTIFF I/O, the 3F container, FlexColor settings |
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
 | `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
 | `crates/flexctl` | Command line tool |
@@ -104,9 +105,10 @@ folders (`vendor/`, `re/`). They are never committed.
 The Flexdrum app and its image, library and command-line crates are licensed under the GNU
 General Public License, version 3 or later: see [LICENSE](LICENSE).
 
-The scanner crates, `flextight` (Flextight protocol, calibration, firmware import) and
-`flextight-transport` (SCSI and FireWire transports), are MIT licensed so other tools can reuse
-them: see [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
+The scanner and file format crates are MIT licensed so other tools can reuse them: `flextight`
+(Flextight protocol, calibration, firmware import), `flextight-transport` (SCSI and FireWire
+transports) and `flexcolor-3f` (reading and writing FlexColor 3F files: TIFF/BigTIFF, previews,
+FlexColor settings). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
 
 ## Trademarks
 

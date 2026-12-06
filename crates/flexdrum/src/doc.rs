@@ -18,6 +18,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::Frame;
 
 use crate::batch::{Crop, Orient};
+use flexdrum_imaging::ScanDocumentExt;
 
 /// Smallest crop drawn on a preview, in cm: anything smaller is a slip of the mouse.
 pub const MIN_CROP_CM: f32 = 0.4;

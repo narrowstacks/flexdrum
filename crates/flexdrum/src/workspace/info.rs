@@ -8,6 +8,7 @@ use gpui_kit::*;
 use super::Workspace;
 use crate::icons::IconName;
 use crate::theme::palette;
+use flexdrum_imaging::ScanDocumentExt;
 
 impl Workspace {
     /// The selected document's scan provenance, collapsed by default.

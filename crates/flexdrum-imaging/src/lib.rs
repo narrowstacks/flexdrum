@@ -1,6 +1,9 @@
-//! Image side of the FlexColor rebuild: settings, the correction pipeline (FlexColor's classic
-//! engine and a modern negative engine), scan documents in 3F format, and exports (TIFF, JPEG,
-//! PNG, WebP, AVIF).
+//! Image side of the FlexColor rebuild: the correction pipeline (FlexColor's classic engine and
+//! modern negative engines), developing and saving scan documents, and exports (TIFF, JPEG, PNG,
+//! WebP, AVIF, DNG).
+//!
+//! The 3F format itself (TIFF I/O, settings, the container) is the MIT `flexcolor_3f` crate; its
+//! modules are re-exported here under their old paths.
 
 pub mod catalog;
 pub mod color;
@@ -13,7 +16,6 @@ pub mod document;
 pub mod dust;
 pub mod export;
 pub mod icc;
-pub mod image;
 pub mod metadata;
 pub mod naming;
 pub mod negative;
@@ -22,21 +24,10 @@ pub mod provenance;
 pub mod rebate;
 pub mod repair;
 pub mod roll;
-pub mod settings;
 pub mod sharpen;
 pub mod stocks;
 pub mod straighten;
-pub mod tiff;
 pub mod workflow;
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("I/O: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("settings plist: {0}")]
-    Plist(#[from] plist::Error),
-    #[error("{0}")]
-    Format(String),
-}
-
-pub type Result<T> = std::result::Result<T, Error>;
+pub use document::ScanDocumentExt;
+pub use flexcolor_3f::{Error, Result, image, settings, tiff};

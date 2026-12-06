@@ -11,6 +11,7 @@ use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::stocks::{self, StockDb};
 
 use crate::Result;
+use flexdrum_imaging::ScanDocumentExt;
 
 #[derive(Args)]
 pub struct RollArgs {

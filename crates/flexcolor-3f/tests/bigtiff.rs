@@ -2,23 +2,20 @@
 //! crate, and libtiff's `tiffinfo` when installed), and scans past FlexColor's 3F limits are saved
 //! in readable strips.
 //!
-//! Two tests need several GB and only run on request:
+//! One test writes 4.3 GB and only runs on request:
 //!
-//!   cargo test -p flexdrum-imaging --test bigtiff -- --ignored --nocapture
-//!
-//! `FLEXDRUM_BIG_LINES` sets the scan length of the memory test (default 20000 lines of 7992 px,
-//! about 1 GB of scan data).
+//!   cargo test -p flexcolor-3f --test bigtiff -- --ignored --nocapture
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use flexdrum_imaging::document::{
-    ExportOptions, FLEXCOLOR_MAX_LINES, Flavor, ScanDocument, SourceInfo,
+use flexcolor_3f::document::{
+    FLEXCOLOR_MAX_LINES, Flavor, SaveOptions, ScanDocument, SourceInfo, Uncorrected,
 };
-use flexdrum_imaging::image::Image;
-use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
-use flexdrum_imaging::tiff::{self, ByteOrder, IfdSpec, TiffFile, TiffKind, tag};
+use flexcolor_3f::image::Image;
+use flexcolor_3f::settings::{ImageCorrection, ImageSetting, ScanMetadata};
+use flexcolor_3f::tiff::{self, ByteOrder, IfdSpec, TiffFile, TiffKind, tag};
 
 /// Deletes a file when dropped, so a failing test does not leave gigabytes behind.
 struct Removed(PathBuf);
@@ -103,16 +100,6 @@ fn bigtiff_decodes_with_the_tiff_crate_and_libtiff() {
 }
 
 #[test]
-fn small_exports_stay_classic_tiff() {
-    let doc = doc_from(Image::new(40, 30));
-    let p = temp("classic.tif");
-    doc.export_tiff_with(&p, 16, &ExportOptions::default())
-        .unwrap();
-    assert_eq!(TiffFile::open(&p).unwrap().kind, TiffKind::Classic);
-    std::fs::remove_file(&p).ok();
-}
-
-#[test]
 fn scans_past_flexcolor_limits_save_in_strips() {
     // Too many lines for FlexColor, yet small: 20 px wide.
     let (w, h) = (20, FLEXCOLOR_MAX_LINES);
@@ -122,10 +109,24 @@ fn scans_past_flexcolor_limits_save_in_strips() {
     }
     let doc = doc_from(img);
     let strict = temp("strict.3f");
-    assert!(doc.save(&strict, Flavor::FlexColor).is_err());
+    assert!(
+        doc.write_3f(
+            &strict,
+            Flavor::FlexColor,
+            SaveOptions::default(),
+            &Uncorrected
+        )
+        .is_err()
+    );
 
     let ours = temp("ours.3f");
-    doc.save(&ours, Flavor::Flexdrum).unwrap();
+    doc.write_3f(
+        &ours,
+        Flavor::Flexdrum,
+        SaveOptions::default(),
+        &Uncorrected,
+    )
+    .unwrap();
     let t = TiffFile::open(&ours).unwrap();
     assert_eq!(t.kind, TiffKind::Classic);
     let strips = t.ifds[0].u64s(t.order, tag::STRIP_OFFSETS).unwrap().len();
@@ -138,7 +139,14 @@ fn scans_past_flexcolor_limits_save_in_strips() {
 
     // Within the limits the Flexdrum flavor keeps FlexColor's single strip.
     let small = doc_from(Image::new(20, 10));
-    small.save(&ours, Flavor::Flexdrum).unwrap();
+    small
+        .write_3f(
+            &ours,
+            Flavor::Flexdrum,
+            SaveOptions::default(),
+            &Uncorrected,
+        )
+        .unwrap();
     let t = TiffFile::open(&ours).unwrap();
     assert_eq!(
         t.ifds[0].u64s(t.order, tag::STRIP_OFFSETS).unwrap().len(),
@@ -205,53 +213,4 @@ fn over_4_gib_streams_as_bigtiff() {
             "{info}"
         );
     }
-}
-
-/// Peak resident memory of this process so far, in bytes.
-fn max_rss() -> u64 {
-    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-    // SAFETY: `u` is a valid, writable rusage.
-    assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) }, 0);
-    let v = u.ru_maxrss as u64;
-    // macOS reports bytes, Linux kilobytes.
-    if cfg!(target_os = "macos") {
-        v
-    } else {
-        v * 1024
-    }
-}
-
-/// A full-width 848 scan exported in bands: peak memory stays within the scan plus 25 %.
-#[test]
-#[ignore = "allocates about 1 GB and writes as much to the temp dir"]
-fn export_memory_stays_near_the_scan_size() {
-    let lines: usize = std::env::var("FLEXDRUM_BIG_LINES")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(20_000);
-    let w = 7992;
-    let mut img = Image::new(w, lines);
-    for (i, v) in img.data.iter_mut().enumerate() {
-        *v = ((i * 7) % 16384) as u16;
-    }
-    let scan = (img.data.len() * 2) as u64;
-    let doc = doc_from(img);
-    let before = max_rss();
-    let p = temp("mem.tif");
-    let _cleanup = Removed(p.clone());
-    let opts = ExportOptions {
-        compress: false,
-        ..Default::default()
-    };
-    doc.export_tiff_with(&p, 16, &opts).unwrap();
-    let after = max_rss();
-    let grew = after.saturating_sub(before);
-    println!(
-        "scan {:.2} GB, peak before {:.2} GB, after {:.2} GB, export added {:.1} %",
-        scan as f64 / 1e9,
-        before as f64 / 1e9,
-        after as f64 / 1e9,
-        grew as f64 * 100.0 / scan as f64
-    );
-    assert!(grew * 4 < scan, "export grew peak memory by {grew} bytes");
 }

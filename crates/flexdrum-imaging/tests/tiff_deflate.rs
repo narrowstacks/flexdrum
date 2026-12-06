@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{ExportOptions, Flavor, ScanDocument, SourceInfo, flexcolor16};
 use flexdrum_imaging::icc::ColorOptions;
 use flexdrum_imaging::image::Image;
