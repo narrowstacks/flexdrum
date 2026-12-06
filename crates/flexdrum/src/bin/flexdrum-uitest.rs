@@ -8,6 +8,7 @@
 //!
 //! With FLEXDRUM_UITEST_CHECK_STALE set, every command is followed by a check that the frame
 //! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
+//! With FLEXDRUM_UITEST_TIMES set, each line's run time goes to stderr.
 //!
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
@@ -286,6 +287,7 @@ impl Harness {
             .map_err(|e| format!("record: starting ffmpeg: {e}"))?;
         let mut pipe = ff.stdin.take().ok_or("record: no ffmpeg stdin")?;
         let start = Instant::now();
+        let mut clock = start;
         let total = (secs * fps).round() as u64;
         let (mut written, mut captured) = (0u64, 0u64);
         let mut last = first.into_raw();
@@ -296,6 +298,12 @@ impl Harness {
                 pipe.write_all(&last).map_err(|e| format!("record: {e}"))?;
                 written += 1;
             }
+            // The test executor's timers follow a simulated clock that only moves when told to.
+            // Keep it with real time here, so the live effects' ticker runs as in the app; the
+            // scripts leave it still, so timer-driven animations never catch a check mid-way.
+            let now = Instant::now();
+            self.cx.advance_clock(now - clock);
+            clock = now;
             self.pump(1);
             last = self
                 .cx
@@ -935,9 +943,11 @@ fn main() {
         }
     };
     let check_stale = std::env::var_os("FLEXDRUM_UITEST_CHECK_STALE").is_some();
+    let times = std::env::var_os("FLEXDRUM_UITEST_TIMES").is_some();
     let mut failed = false;
     for (n, line) in reader.lines().enumerate() {
         let line = line.expect("read line");
+        let started = Instant::now();
         let checked = h.run(&line).and_then(|()| {
             if check_stale {
                 h.check_fresh(n + 1, &line)
@@ -945,6 +955,9 @@ fn main() {
                 Ok(())
             }
         });
+        if times {
+            eprintln!("{:7.0} ms  line {}: {line}", started.elapsed().as_secs_f64() * 1e3, n + 1);
+        }
         if let Err(e) = checked {
             eprintln!("line {}: {line}: {e}", n + 1);
             failed = true;
