@@ -24,6 +24,12 @@
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
 //!   open PATH              open a file as if picked in the Open dialog
+//!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
+//!                          if picked in the firmware sheet;
+//!                          `wait-for firmware: Checked` (or `Verified`) for the result
+//!   firmware-fixture DIR   write made-up 848 firmware files to DIR (relative: in the output
+//!                          folder) that pass the structural
+//!                          checks (not real firmware), for import-firmware
 //!   export PATH            export the selected document to PATH as if picked in the Export
 //!                          dialog (format and options from Settings); `wait-for Exported`.
 //!                          A relative PATH is in the output folder ($FLEXDRUM_OUTPUT_DIR)
@@ -49,6 +55,8 @@
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset; temp
 //! folders the harness makes (output and config) are deleted at exit unless
 //! $FLEXDRUM_UITEST_KEEP is set.
+//! The first-run firmware sheet stays closed unless the script sets
+//! `# env: FLEXDRUM_SKIP_ONBOARDING=0`.
 //! The simulator runs instantly unless $FLEXDRUM_SIM_SPEED is set (e.g. `# env:
 //! FLEXDRUM_SIM_SPEED=8`).
 
@@ -426,6 +434,16 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.open_paths(vec![path], cx)));
                 self.pump(50);
             }
+            "import-firmware" => {
+                let path = output_path(rest.trim());
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.import_firmware(path, cx)));
+                self.pump(50);
+            }
+            "firmware-fixture" => {
+                flextight::firmware::import::write_synthetic_848(&output_path(rest.trim()), 185)
+                    .map_err(|e| format!("firmware-fixture: {e}"))?;
+            }
             "export" => {
                 let path = output_path(rest.trim());
                 if let Some(dir) = path.parent() {
@@ -520,6 +538,11 @@ fn main() {
         throwaway.push(dir.clone());
         // SAFETY: as above.
         unsafe { std::env::set_var("FLEXDRUM_CONFIG_DIR", &dir) };
+    }
+    // Scripts start on the bare window, not the first-run firmware sheet, unless they ask.
+    if std::env::var_os("FLEXDRUM_SKIP_ONBOARDING").is_none() {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("FLEXDRUM_SKIP_ONBOARDING", "1") };
     }
     let mut size_arg = (1440.0f32, 900.0f32);
     let mut script: Option<String> = None;

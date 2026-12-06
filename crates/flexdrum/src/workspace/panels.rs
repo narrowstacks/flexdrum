@@ -108,10 +108,8 @@ impl Workspace {
                             .primary()
                             .icon(icon(IconName::Cable))
                             .label(format!("Connect {} {}", d.vendor, d.product))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.session
-                                    .send(Command::Connect(Source::Device(info.clone())));
-                                cx.notify();
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.connect_device(info.clone(), window, cx)
                             })),
                     ));
                 }
