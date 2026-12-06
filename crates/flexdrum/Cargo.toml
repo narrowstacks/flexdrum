@@ -21,15 +21,11 @@ path = "src/bin/flexdrum-uitest.rs"
 required-features = ["ui-test"]
 
 [features]
-# Turns on GPUI's test support on the crates gpui-kit re-exports (gpui-kit's own test-support
-# feature also pulls its optional fast backend, whose wgpu pin conflicts).
-ui-test = [
-    "dep:gpui-pre",
-    "dep:gpui-pre-platform",
-    "dep:gpui-base",
-    "dep:gpui-component",
-    "image/png",
-]
+# Turns on GPUI's test support (on whichever backend gpui-kit selects).
+ui-test = ["gpui-kit/test-support", "image/png"]
+
+# Runs on GPUI Fast (retained-mode fork of GPUI) instead of upstream gpui-pre.
+gpui-fast = ["gpui-kit/gpui-fast"]
 
 [dependencies]
 flextight-transport.workspace = true
@@ -49,11 +45,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Only to build GPUI's in-memory image frames; matches the version GPUI uses.
 image = { version = "0.25", default-features = false }
 
-# Only for the ui-test feature; versions match what gpui-kit 0.10 pins.
-gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
-gpui-pre-platform = { version = "=0.3.12", optional = true, features = ["test-support"] }
-gpui-base = { version = "0.10.0", optional = true, features = ["test-support"] }
-gpui-component = { version = "0.10.0", optional = true, features = ["test-support"] }
 
 # The window's display profile (NSWindow colorSpace ICC data); versions match what GPUI uses, so
 # nothing new is built.

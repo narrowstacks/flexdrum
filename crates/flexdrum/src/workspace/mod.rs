@@ -19,6 +19,7 @@ mod names;
 mod negative;
 mod panels;
 mod prefs;
+mod regions;
 mod roll;
 mod sharpening;
 mod shortcut_editor;
@@ -268,6 +269,10 @@ pub struct Workspace {
     /// What the last holder read found, for the left panel.
     detected: Option<String>,
     editor: Option<(Entity<HolderEditor>, Subscription)>,
+    /// The regions drawn as views of their own; made on the first render.
+    regions: Option<regions::Regions>,
+    /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
+    making_clip_overlays: bool,
     /// Collapsed frame groups and panel sections (by title).
     collapsed: BTreeSet<String>,
     film: Film,
@@ -759,6 +764,8 @@ impl Workspace {
             view_color_key: 0,
             detected: None,
             editor: None,
+            regions: None,
+            making_clip_overlays: false,
             collapsed,
             film,
             engine: if film.is_positive() {
@@ -1231,11 +1238,16 @@ impl Workspace {
     }
 
     fn ensure_render(&mut self, i: usize, cx: &mut Context<Self>) {
+        // A render in flight calls this again when it lands, so the key (a serialization of the
+        // whole setting) is only worked out once per render, not for every slider event.
+        if self.docs[i].rendering {
+            return;
+        }
         let color = self.view_color();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
         let key = render::setting_key(&setting) ^ color.key();
-        if d.rendering || (d.rendered.is_some() && d.rendered_key == key) {
+        if d.rendered.is_some() && d.rendered_key == key {
             return;
         }
         d.rendering = true;
@@ -1243,12 +1255,13 @@ impl Workspace {
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let doc_id = d.id;
+        let clip = self.clip_overlays();
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(
-                    async move { render::render_view(&view, &setting, dark, dpi, scale, &color) },
-                )
+                .spawn(async move {
+                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip)
+                })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -1261,6 +1274,47 @@ impl Workspace {
                     d.rendered_key = key;
                     // Settings may have moved on while this rendered.
                     w.ensure_render(i, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Which clipping overlays are switched on: (shadows, highlights).
+    fn clip_overlays(&self) -> (bool, bool) {
+        (self.settings.clip_shadows, self.settings.clip_highlights)
+    }
+
+    /// Makes, in the background, a clipping overlay that was switched on after the shown
+    /// document rendered (renders make only the overlays that are on).
+    pub(super) fn ensure_clip_overlays(&mut self, cx: &mut Context<Self>) {
+        let want = self.clip_overlays();
+        let Some(i) = self.selected else { return };
+        let d = &self.docs[i];
+        let Some(c) = &d.clipping else { return };
+        if self.making_clip_overlays || !c.missing(want) {
+            return;
+        }
+        self.making_clip_overlays = true;
+        let (map, doc_id) = (c.map.clone(), d.id);
+        cx.spawn(async move |this, cx| {
+            let made = cx
+                .background_executor()
+                .spawn({
+                    let map = map.clone();
+                    async move { render::Clipping::new(map, want) }
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.making_clip_overlays = false;
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == doc_id)
+                    && let Some(c) = &mut d.clipping
+                    // A newer render may have replaced the map meanwhile.
+                    && Arc::ptr_eq(&c.map, &map)
+                {
+                    c.shadows = c.shadows.take().or(made.shadows);
+                    c.highlights = c.highlights.take().or(made.highlights);
                 }
                 cx.notify();
             });
@@ -1283,9 +1337,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(
-                    async move { render::render_view(&view, &setting, dark, dpi, scale, &color) },
-                )
+                .spawn(async move {
+                    render::render_view(&view, &setting, dark, dpi, scale, &color, (false, false))
+                })
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
@@ -1982,31 +2036,35 @@ impl Workspace {
                 let loaded = cx
                     .background_executor()
                     .spawn(async move {
-                        ScanDocument::open(&p).or_else(|_| {
+                        let doc = ScanDocument::open(&p).or_else(|_| {
                             // A 3F that another program re-saved: FlexColor's data, no tags.
                             ScanDocument::import_tiff(
                                 &p,
                                 PixelEncoding::FlexColorGamma2,
                                 workflow::default_setting(Film::ColorNegative),
                             )
-                        })
+                        })?;
+                        // Downscaling a full scan takes a while; keep it off the main thread.
+                        let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                        Ok::<_, flexdrum_imaging::Error>((doc, view))
                     })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     match loaded {
-                        Ok(doc) => {
+                        Ok((doc, view)) => {
                             let name = path
                                 .file_stem()
                                 .map(|s| s.to_string_lossy().into_owned())
                                 .unwrap_or_default();
                             let id = w.alloc_doc();
-                            w.docs.push(Doc::new(
+                            w.docs.push(Doc::with_view(
                                 id,
                                 name,
                                 Kind::Scan {
                                     path: Some(path.clone()),
                                 },
                                 doc,
+                                view,
                             ));
                             let i = w.docs.len() - 1;
                             w.select(Some(i), cx);

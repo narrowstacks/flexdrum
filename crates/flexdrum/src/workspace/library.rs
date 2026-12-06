@@ -152,7 +152,7 @@ fn thumb_image(t: &Thumb) -> Arc<RenderImage> {
     for (d, s) in dst.iter_mut().zip(src) {
         *d = [s[2], s[1], s[0], 255];
     }
-    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+    crate::render::new_image(buf)
 }
 
 fn film_label(film: &str) -> &'static str {
@@ -830,8 +830,7 @@ impl Workspace {
         for (k, step) in link.steps.iter().enumerate().rev().take(STEPS_SHOWN) {
             let current = k == link.current;
             let undone = k > link.current;
-            let s = step.setting.clone();
-            let label = step.label.clone();
+            let doc_id = self.docs[i].id;
             list = list.child(tid(
                 format_args!("hist-step-{k}"),
                 div()
@@ -853,10 +852,22 @@ impl Workspace {
                             .child(step.label.clone()),
                     )
                     .child(div().text_color(p.muted).child(when(step.created)))
+                    // Looks the step up on click: cloning every shown step's setting into its
+                    // handler on each render cost more than the click ever does.
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !current {
-                            this.restore_setting(s.clone(), format!("Restore: {label}"), cx);
+                        if current {
+                            return;
                         }
+                        let Some(step) = this
+                            .library
+                            .linked
+                            .get(&doc_id)
+                            .and_then(|l| l.steps.get(k))
+                        else {
+                            return;
+                        };
+                        let (s, label) = (step.setting.clone(), step.label.clone());
+                        this.restore_setting(s, format!("Restore: {label}"), cx);
                     })),
             ));
         }
@@ -870,12 +881,12 @@ impl Workspace {
             );
         }
         panel = panel.child(list);
+        let scan = link.scan;
         let snaps = self
             .library
             .snapshots
-            .get(&link.scan)
-            .cloned()
-            .unwrap_or_default();
+            .get(&scan)
+            .map_or(&[][..], Vec::as_slice);
         let mut row = div().h_flex().gap_1().mt_2().items_center();
         if let Some(input) = &self.library.snap_name {
             row = row.child(
@@ -896,8 +907,6 @@ impl Workspace {
         ));
         panel = panel.child(row);
         for (k, sn) in snaps.iter().enumerate() {
-            let s = sn.setting.clone();
-            let name = sn.name.clone();
             panel = panel.child(tid(
                 format_args!("snap-{k}"),
                 div()
@@ -914,7 +923,12 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().truncate().child(sn.name.clone()))
                     .child(div().text_color(p.muted).child(when(sn.created)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.restore_setting(s.clone(), format!("Restore: {name}"), cx);
+                        let Some(sn) = this.library.snapshots.get(&scan).and_then(|v| v.get(k))
+                        else {
+                            return;
+                        };
+                        let (s, name) = (sn.setting.clone(), sn.name.clone());
+                        this.restore_setting(s, format!("Restore: {name}"), cx);
                     })),
             ));
         }

@@ -395,28 +395,35 @@ fn lookup(curve: &[f32], n: f32) -> u16 {
 impl Engine for Modern {
     fn render(&self, linear: &Image) -> Image {
         let mut out = Image::new(linear.width, linear.height);
-        for (s, d) in linear
+        let pixels = linear
             .data
             .chunks_exact(3)
-            .zip(out.data.chunks_exact_mut(3))
-        {
-            match &self.path {
-                Path::Lut(luts) => {
+            .zip(out.data.chunks_exact_mut(3));
+        let gray = |d: &mut [u16]| {
+            if let Some(mix) = self.gray {
+                let g = mix.apply(d);
+                d.fill(g);
+            }
+        };
+        // One loop per path, so the path is chosen once rather than for every pixel.
+        match &self.path {
+            Path::Lut(luts) => {
+                for (s, d) in pixels {
                     for c in 0..3 {
                         d[c] = luts[c][usize::from(s[c].min(16383))];
                     }
+                    gray(d);
                 }
-                Path::Matrix { place, m, curve } => {
+            }
+            Path::Matrix { place, m, curve } => {
+                for (s, d) in pixels {
                     let n: [f32; 3] =
                         std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
                     for c in 0..3 {
                         d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
                     }
+                    gray(d);
                 }
-            }
-            if let Some(mix) = self.gray {
-                let g = mix.apply(d);
-                d.fill(g);
             }
         }
         out

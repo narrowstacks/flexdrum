@@ -6,6 +6,9 @@
 //! The window size is fixed at launch: macOS applies resizes on its run loop, which this
 //! harness does not spin, so test small layouts with `--size`.
 //!
+//! With FLEXDRUM_UITEST_CHECK_STALE set, every command is followed by a check that the frame
+//! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
+//!
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   drag X1 Y1 X2 Y2       left-button drag in 12 steps
@@ -55,6 +58,15 @@
 //!                          folder) for library-import
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
+//!   bench NAME FRAMES KIND [ARGS]
+//!                          frame-cost benchmark: FRAMES frames paced at 60 Hz, each one
+//!                          feeding KIND's input and then drawing the window (without the
+//!                          forced full refresh the other commands use); prints the median and
+//!                          p95 main-thread CPU per frame and the process CPU. KIND:
+//!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
+//!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
+//!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
+//!                          `scan` (connects the simulator and draws while its preview runs)
 //!   restart                close the window and open a new one on the same config and output
 //!                          folders, as quitting and relaunching would
 //!
@@ -119,15 +131,125 @@ impl Harness {
         let end = Instant::now() + Duration::from_millis(for_ms);
         loop {
             self.cx.run_until_parked();
+            // Draw as the platform's frame callback would, without forcing a full refresh: GPUI
+            // Fast then reuses views nothing notified, so stale-view bugs show up in the tests.
             let _ = self
                 .cx
-                .update_window(self.window, |_, window, _| window.refresh());
+                .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx));
             self.cx.run_until_parked();
             if Instant::now() >= end {
                 break;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Runs `frames` frames at 60 Hz: `input(self, i)` feeds frame i's events, then the window
+    /// is drawn the way the platform's frame callback would. Prints per-frame main-thread CPU
+    /// for the input+draw step (median, p95) and the process CPU over the whole run.
+    fn bench(
+        &mut self,
+        name: &str,
+        frames: usize,
+        mut input: impl FnMut(&mut Self, usize),
+    ) -> Result<(), String> {
+        fn thread_cpu() -> Duration {
+            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+            Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+        }
+        fn process_cpu() -> Duration {
+            let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+            unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
+            let tv = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
+            tv(ru.ru_utime) + tv(ru.ru_stime)
+        }
+        let period = Duration::from_micros(16_667);
+        // Leave drawing to the platform's frame callback (draws only when the window is dirty).
+        let natural = std::env::var_os("FLEXDRUM_BENCH_NATURAL").is_some();
+        let mut per_frame = Vec::with_capacity(frames);
+        let (wall0, cpu0) = (Instant::now(), process_cpu());
+        let mut next = Instant::now();
+        for i in 0..frames {
+            let t0 = thread_cpu();
+            input(self, i);
+            self.cx.run_until_parked();
+            if !natural {
+                self.cx
+                    .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
+                    .map_err(|e| format!("bench: {e}"))?;
+            }
+            per_frame.push(thread_cpu() - t0);
+            next += period;
+            if let Some(d) = next.checked_duration_since(Instant::now()) {
+                std::thread::sleep(d);
+            }
+        }
+        let wall = wall0.elapsed();
+        let proc_pct = (process_cpu() - cpu0).as_secs_f64() / wall.as_secs_f64() * 100.0;
+        per_frame.sort();
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        let pick = |q: f64| per_frame[((per_frame.len() - 1) as f64 * q).round() as usize];
+        println!(
+            "bench {name} frames={frames} median_ms={:.3} p95_ms={:.3} mean_ms={:.3} process_cpu_pct={proc_pct:.1} wall_s={:.2}",
+            ms(pick(0.5)),
+            ms(pick(0.95)),
+            ms(per_frame.iter().sum::<Duration>()) / frames as f64,
+            wall.as_secs_f64(),
+        );
+        Ok(())
+    }
+
+    /// Fails when the frame drawn from the last one (views reused) differs from the frame drawn
+    /// from scratch: some view did not notice a change. Saves both under the shots folder.
+    fn check_fresh(&mut self, line: usize, text: &str) -> Result<(), String> {
+        // GPUI Fast holds hover still for 100 ms after a wheel event, then draws again.
+        if text.trim_start().starts_with("scroll") {
+            self.pump(150);
+        }
+        // Nothing runs between the two draws, so a scan streaming in cannot change the picture.
+        self.cx.run_until_parked();
+        // A running scan's effects are drawn from the clock, so any two frames differ.
+        if !self.cx.read(|cx| self.entity.read(cx).is_idle()) {
+            return Ok(());
+        }
+        let grab = |h: &mut Self, refresh: bool| {
+            h.cx
+                .update_window(h.window, |_, window, cx| {
+                    if refresh {
+                        window.refresh();
+                    }
+                    window.draw(cx).clear(cx);
+                })
+                .map_err(|e| format!("check-stale: {e}"))?;
+            h.cx
+                .capture_screenshot(h.window)
+                .map_err(|e| format!("check-stale: {e}"))
+        };
+        let kept = grab(self, false)?;
+        let fresh = grab(self, true)?;
+        if kept == fresh {
+            return Ok(());
+        }
+        let differ = kept
+            .pixels()
+            .zip(fresh.pixels())
+            .filter(|(a, b)| a != b)
+            .count();
+        let (a, b) = (
+            shot_path(&format!("stale-line{line}-kept.png")),
+            shot_path(&format!("stale-line{line}-fresh.png")),
+        );
+        if let Some(dir) = a.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = kept.save(&a);
+        let _ = fresh.save(&b);
+        Err(format!(
+            "stale frame: {differ} pixels differ from a full redraw ({} vs {})",
+            a.display(),
+            b.display()
+        ))
     }
 
     /// Captures the window into an H.264 video through ffmpeg, paced in real time.
@@ -234,11 +356,20 @@ impl Harness {
         self.pump(50);
     }
 
+    /// Clears the tagged ids and redraws every view, so each drawn element records its bounds
+    /// again (GPUI Fast otherwise reuses views nothing notified, and they record nothing).
+    fn redraw_all_ids(&mut self) {
+        self.cx.update(TestIds::clear);
+        let _ = self
+            .cx
+            .update_window(self.window, |_, window, _| window.refresh());
+        self.pump(30);
+    }
+
     /// Where the tagged element was drawn in the latest frame.
     fn placed(&mut self, id: &str) -> Result<Placed, String> {
         // Forget old frames so an element that is no longer drawn is not found.
-        self.cx.update(TestIds::clear);
-        self.pump(30);
+        self.redraw_all_ids();
         self.cx.read(|cx| TestIds::get(cx, id)).ok_or_else(|| {
             let mut known: Vec<String> = self
                 .cx
@@ -386,8 +517,7 @@ impl Harness {
                 self.drag_between(from, to);
             }
             "ids" => {
-                self.cx.update(TestIds::clear);
-                self.pump(30);
+                self.redraw_all_ids();
                 let mut all = self.cx.read(TestIds::all);
                 all.sort_by(|a, b| a.0.cmp(&b.0));
                 for (id, p) in all {
@@ -453,6 +583,87 @@ impl Harness {
                     self.pump(50);
                 }
                 self.pump(100);
+            }
+            "bench" => {
+                let mut a = rest.split_whitespace();
+                let usage = "bench NAME FRAMES KIND [ARGS]";
+                let name = a.next().ok_or(usage)?.to_string();
+                let frames: usize = a
+                    .next()
+                    .ok_or(usage)?
+                    .parse()
+                    .map_err(|e| format!("bench: {e}"))?;
+                let kind = a.next().ok_or(usage)?;
+                let args: Vec<&str> = a.collect();
+                let num = |i: usize| -> Result<f32, String> {
+                    args.get(i)
+                        .ok_or(usage)?
+                        .parse()
+                        .map_err(|e| format!("bench: {e}"))
+                };
+                // Back and forth: 0..1..0 over each 120 frames.
+                let tri = |i: usize| {
+                    let t = (i % 120) as f32 / 60.0;
+                    if t <= 1.0 { t } else { 2.0 - t }
+                };
+                match kind {
+                    "still" => self.bench(&name, frames, |_, _| {})?,
+                    "scroll" => {
+                        let (pos, dy) = (Self::point(num(0)?, num(1)?), num(2)?);
+                        self.cx.simulate_mouse_move(w, pos, None, Modifiers::default());
+                        self.bench(&name, frames, |h, i| {
+                            let dir = if (i / 60) % 2 == 0 { -1.0 } else { 1.0 };
+                            h.cx.simulate_event(
+                                h.window,
+                                ScrollEvent {
+                                    position: pos,
+                                    delta: ScrollDelta::Pixels(point(px(0.0), px(dir * dy))),
+                                    ..Default::default()
+                                },
+                            );
+                        })?
+                    }
+                    "hover" => {
+                        let (x, y1, y2) = (num(0)?, num(1)?, num(2)?);
+                        self.bench(&name, frames, |h, i| {
+                            let y = y1 + (y2 - y1) * tri(i);
+                            h.cx.simulate_mouse_move(
+                                h.window,
+                                Self::point(x, y),
+                                None,
+                                Modifiers::default(),
+                            );
+                        })?
+                    }
+                    "drag-id" => {
+                        let id = args.first().ok_or(usage)?;
+                        let dx = num(1)?;
+                        let c = self.reveal(id)?.bounds.center();
+                        self.cx.simulate_mouse_move(w, c, None, Modifiers::default());
+                        self.cx
+                            .simulate_mouse_down(w, c, MouseButton::Left, Modifiers::default());
+                        self.bench(&name, frames, |h, i| {
+                            // Center, out to +DX, back through center to -DX, and back.
+                            let t = ((i % 120) as f32 / 120.0 * std::f32::consts::TAU).sin();
+                            let p = point(c.x + px(dx * t), c.y);
+                            h.cx.simulate_mouse_move(
+                                h.window,
+                                p,
+                                MouseButton::Left,
+                                Modifiers::default(),
+                            );
+                        })?;
+                        self.cx
+                            .simulate_mouse_up(w, c, MouseButton::Left, Modifiers::default());
+                        self.pump(50);
+                    }
+                    "scan" => {
+                        self.cx
+                            .update(|cx| self.entity.update(cx, |ws, cx| ws.demo(cx)));
+                        self.bench(&name, frames, |_, _| {})?
+                    }
+                    other => return Err(format!("bench: unknown kind {other}")),
+                }
             }
             "record" => {
                 let mut args = rest.split_whitespace();
@@ -714,10 +925,18 @@ fn main() {
             Box::new(std::io::Cursor::new(s))
         }
     };
+    let check_stale = std::env::var_os("FLEXDRUM_UITEST_CHECK_STALE").is_some();
     let mut failed = false;
     for (n, line) in reader.lines().enumerate() {
         let line = line.expect("read line");
-        if let Err(e) = h.run(&line) {
+        let checked = h.run(&line).and_then(|()| {
+            if check_stale {
+                h.check_fresh(n + 1, &line)
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = checked {
             eprintln!("line {}: {line}: {e}", n + 1);
             failed = true;
             break;

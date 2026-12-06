@@ -624,7 +624,7 @@ impl Workspace {
                 (self.settings.clip_shadows, c.shadows),
                 (self.settings.clip_highlights, c.highlights),
             ] {
-                if on {
+                if let (true, Some(mask)) = (on, mask) {
                     v = v.child(
                         div()
                             .absolute()
