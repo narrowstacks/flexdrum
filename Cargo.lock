@@ -1872,6 +1872,7 @@ name = "flexctl"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "dirs 6.0.0",
  "env_logger",
  "flexdrum-imaging",
  "flextight",
@@ -1906,6 +1907,7 @@ dependencies = [
 name = "flexdrum-imaging"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "flate2",
  "image",
  "jpeg-encoder",

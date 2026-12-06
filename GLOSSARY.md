@@ -59,6 +59,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   caption and overrides (`Frame` in the Flexdrum metadata). Not the holder **Frame** above.
 - **Film stock**: an entry of the stock list (`data/stocks.toml` plus the user's `stocks.toml`):
   name, aliases, type, box ISO, process and suggested engine.
+- **Name preset**: a named file name template (variables like `{roll}`, `{frame_no:2}`,
+  `{seq:4}`) with a conflict policy; built-in or the user's. One names batch scans, one exports.
+- **Conflict policy**: what a preset does when its file exists: add a number, skip, or replace.
 - **Roll sheet**: a roll and its frames as CSV or JSON, for logging shots in other apps
   (`flexctl roll sheet` and `apply`).
 - **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that

@@ -14,6 +14,7 @@ mod fx;
 mod info;
 mod live;
 mod menus;
+mod names;
 mod negative;
 mod panels;
 mod prefs;
@@ -42,7 +43,6 @@ use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
 use flextight::optics::Calibration;
-use gpui_kit::component::input::InputState;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
@@ -306,7 +306,8 @@ pub struct Workspace {
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
-    template_input: Option<Entity<InputState>>,
+    /// The file name preset editor and each queued scan's naming facts.
+    names: names::NameEditor,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
     sliders: SliderSet,
@@ -583,6 +584,7 @@ impl Workspace {
             };
         }
         out += &self.roll_state();
+        out += &self.names_state();
         out += &self.shortcuts_state(cx);
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
@@ -770,7 +772,7 @@ impl Workspace {
             fw: firmware::FirmwareUi::load(),
             sheet: None,
             pane_focus: cx.focus_handle(),
-            template_input: None,
+            names: Default::default(),
             key_edit: Default::default(),
             sliders,
             syncing_sliders: false,
@@ -948,7 +950,7 @@ impl Workspace {
                 let dpi = info.plan.dpi;
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
-                let path = match reserve_path(&dir, &name, "fff") {
+                let path = match self.scan_target(job, &name, catalog.as_ref()) {
                     Ok(p) => p,
                     Err(e) => {
                         let msg = format!("cannot write to {}: {e}", dir.display());
@@ -1722,27 +1724,16 @@ impl Workspace {
             resolution: self.resolution,
             zoom: self.zoom,
         };
-        let now = chrono::Local::now();
-        batch::plan_batch(
+        let mut jobs = batch::plan_batch(
             self.frame,
             size,
             &crops,
             &opts,
             &Calibration::DEFAULT,
-            |n, dpi, orient| {
-                crate::naming::expand_template(
-                    &self.settings.name_template,
-                    &crate::naming::NameFields {
-                        frame: self.frame.name,
-                        n,
-                        film: self.film,
-                        dpi,
-                        orient,
-                        now,
-                    },
-                )
-            },
-        )
+            |_, _, _| String::new(),
+        );
+        self.name_jobs(&mut jobs, None);
+        jobs
     }
 
     fn start_preview(&mut self, cx: &mut Context<Self>) {
@@ -1780,10 +1771,15 @@ impl Workspace {
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
         let target = self.batch_crops();
-        let jobs: Vec<ScanJob> = self
-            .jobs()
+        let planned = self.jobs();
+        let total = planned.len();
+        let planned: Vec<_> = planned
             .into_iter()
             .enumerate()
+            .filter(|(_, job)| !self.skip_existing(job))
+            .collect();
+        let jobs: Vec<ScanJob> = planned
+            .into_iter()
             .map(|(n, job)| {
                 let id = self.next_job;
                 if let Some((doc, crops)) = &target
@@ -1794,6 +1790,7 @@ impl Workspace {
                 self.job_orients.insert(id, job.orient);
                 self.job_skews.insert(id, job.skew);
                 self.roll_for_job(id);
+                self.remember_job_name(id, n + 1, &job);
                 self.next_job += 1;
                 let detail = job.detail();
                 let (name, request) = (job.name, job.request);
@@ -1812,6 +1809,9 @@ impl Workspace {
         self.busy = true;
         self.collapsed.remove("Queue");
         self.status = format!("Scanning {} frame(s)...", jobs.len());
+        if jobs.len() < total {
+            self.status += &format!(" ({} skipped: their files exist)", total - jobs.len());
+        }
         self.session.send(Command::Scan(jobs));
         self.refresh_menus(cx);
         cx.notify();
@@ -1913,9 +1913,7 @@ impl Workspace {
     fn export_selected(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let ext = self.settings.export.format.extension();
-        let name = format!("{}.{ext}", self.docs[i].name);
-        let dir = self.output_dir();
-        let _ = std::fs::create_dir_all(&dir);
+        let (dir, name) = self.suggested(i, "", ext);
         let target = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = target.await else {
@@ -2006,12 +2004,10 @@ impl Workspace {
         } else {
             ""
         };
-        let name = format!("{}{suffix}.fff", self.docs[i].name);
+        let (dir, name) = self.suggested(i, suffix, "fff");
         let opts = SaveOptions {
             binary_settings: self.settings.max_flexcolor_compat,
         };
-        let dir = self.output_dir();
-        let _ = std::fs::create_dir_all(&dir);
         let target = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = target.await else {
@@ -2183,28 +2179,6 @@ impl Workspace {
         }
         self.save_settings(cx);
     }
-}
-
-/// Picks `stem.ext`, `stem 2.ext`, ... and creates it empty so concurrent saves can't collide.
-fn reserve_path(dir: &std::path::Path, stem: &str, ext: &str) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    for n in 1.. {
-        let p = if n == 1 {
-            dir.join(format!("{stem}.{ext}"))
-        } else {
-            dir.join(format!("{stem} {n}.{ext}"))
-        };
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&p)
-        {
-            Ok(_) => return Ok(p),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    unreachable!()
 }
 
 /// Fits a setting with auto levels (positives get the classic engine), keeping it as is if the

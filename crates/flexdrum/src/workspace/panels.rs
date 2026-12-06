@@ -974,7 +974,7 @@ impl Workspace {
                 )
                 .child(div().text_xs().text_color(p.muted).child(format!(
                     "Names: {}  (Settings to change)",
-                    self.settings.name_template
+                    self.settings.name_presets.scan_preset().name
                 )));
         }
 

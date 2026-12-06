@@ -5,6 +5,7 @@
 
 mod detect;
 mod firmware;
+mod names;
 mod negative;
 mod roll;
 
@@ -227,6 +228,8 @@ struct Output {
     /// Write the roll's GPS coordinates to exports (off by default; place names always go).
     #[arg(long)]
     gps: bool,
+    #[command(flatten)]
+    naming: names::NameArgs,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -296,6 +299,8 @@ enum Cmd {
     Negative(negative::NegativeArgs),
     /// Show and set a scan's roll and frame (camera, stock, dates, ...), roll sheets, stocks.
     Roll(roll::RollArgs),
+    /// File name presets: list them and the variables, show the names files would get.
+    Names(names::NamesArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -445,8 +450,15 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
     Ok(s)
 }
 
-fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Result<()> {
-    if let Some(p) = path {
+/// Writes the 3F and the exports asked for. With --name-preset or --name-template, every path
+/// is a folder and the file in it is named from `name` and the document.
+fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>, name: &str) -> Result<()> {
+    let namer = names::Namer::new(&out.naming)?;
+    let place = |p: &Path, ext: &str| names::place(namer.as_ref(), doc, name, p, ext);
+    if let Some(p) = path
+        && let Some(p) = place(p, "fff")?
+    {
+        let p = p.as_path();
         doc.save_with(
             p,
             if out.flexcolor {
@@ -462,20 +474,30 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
     }
     if out.tiff.is_some() || out.export.is_some() {
         let opts = export_options(out)?;
-        if let Some(p) = &out.tiff {
-            doc.export_tiff_with(p, out.bits, &opts)?;
+        if let Some(p) = &out.tiff
+            && let Some(p) = place(p, "tif")?
+        {
+            doc.export_tiff_with(&p, out.bits, &opts)?;
             eprintln!("wrote {}", p.display());
         }
         if let Some(p) = &out.export {
-            doc.export(p, &export_spec(out, p)?, &opts)?;
-            eprintln!("wrote {}", p.display());
+            let spec = export_spec(out, p)?;
+            if let Some(p) = place(p, spec.format.extension())? {
+                doc.export(&p, &spec, &opts)?;
+                eprintln!("wrote {}", p.display());
+            }
         }
     }
-    if let Some(p) = &out.linear {
-        doc.export_linear_tiff(p)?;
+    if let Some(p) = &out.linear
+        && let Some(p) = place(p, "tif")?
+    {
+        doc.export_linear_tiff(&p)?;
         eprintln!("wrote {}", p.display());
     }
-    if let Some(p) = &out.dng {
+    if let Some(p) = &out.dng
+        && let Some(p) = place(p, "dng")?
+    {
+        let p = p.as_path();
         let opts = DngOptions {
             gps: out.gps,
             content: match out.dng_content {
@@ -726,12 +748,13 @@ fn run(cli: Cli) -> Result<()> {
                 "{} x {} px at {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
             );
-            write_outputs(&doc, &out, Some(&output))?;
+            write_outputs(&doc, &out, Some(&output), info.frame.name)?;
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
+        Cmd::Names(args) => names::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
@@ -892,7 +915,8 @@ fn run(cli: Cli) -> Result<()> {
                 doc.settings.settings.push(s);
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }
-            write_outputs(&doc, &out, output.as_deref())?;
+            let name = input.file_stem().map(|s| s.to_string_lossy().into_owned());
+            write_outputs(&doc, &out, output.as_deref(), &name.unwrap_or_default())?;
         }
     }
     Ok(())
