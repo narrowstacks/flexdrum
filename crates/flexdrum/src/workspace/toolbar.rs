@@ -83,18 +83,21 @@ impl Workspace {
                             })),
                     ));
                 }
+                // The start card has its own, bigger "Use simulator".
                 bar = bar
-                    .child(tid(
-                        "sim",
-                        Button::new("sim")
-                            .small()
-                            .icon(icon(IconName::Cpu))
-                            .label("Use simulator")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.session.send(Command::Connect(Source::Simulator));
-                                cx.notify();
-                            })),
-                    ))
+                    .when(!self.shows_start_card(), |b| {
+                        b.child(tid(
+                            "sim",
+                            Button::new("sim")
+                                .small()
+                                .icon(icon(IconName::Cpu))
+                                .label("Use simulator")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.session.send(Command::Connect(Source::Simulator));
+                                    cx.notify();
+                                })),
+                        ))
+                    })
                     .child(tid(
                         "rescan",
                         tool_button("rescan", IconName::ScanSearch, "Find scanners")
@@ -136,25 +139,28 @@ impl Workspace {
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
-            .child(Self::divider(cx))
-            .child(tid(
-                "toggle-strip",
-                tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
-                    .selected(self.settings.show_filmstrip)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.show_filmstrip = !this.settings.show_filmstrip;
-                        this.save_settings(cx);
-                    })),
-            ))
-            .child(tid(
-                "toggle-right",
-                tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
-                    .selected(self.settings.show_right)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.show_right = !this.settings.show_right;
-                        this.save_settings(cx);
-                    })),
-            ))
+            // The panels these toggle are not in the Library.
+            .when(!in_library, |b| {
+                b.child(Self::divider(cx))
+                    .child(tid(
+                        "toggle-strip",
+                        tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
+                            .selected(self.settings.show_filmstrip)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings.show_filmstrip = !this.settings.show_filmstrip;
+                                this.save_settings(cx);
+                            })),
+                    ))
+                    .child(tid(
+                        "toggle-right",
+                        tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
+                            .selected(self.settings.show_right)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.settings.show_right = !this.settings.show_right;
+                                this.save_settings(cx);
+                            })),
+                    ))
+            })
             .child(tid(
                 "settings",
                 tool_button("settings", IconName::Settings, "Settings (Cmd/Ctrl ,)").on_click(

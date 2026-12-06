@@ -45,16 +45,15 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx)))),
             )
         };
-        // After #31: `.child(self.scan_button_content(cx)).loading(..)` replaces the
-        // icon and label lines here.
         let scan = tid(
             "scan",
             big(Button::new("scan")
                 .primary()
                 .icon(icon(IconName::ScanLine))
-                .label(self.footer_scan_label())
+                .child(self.scan_button_content(self.footer_scan_label()))
                 .tooltip("Scan (Cmd/Ctrl R)")
-                .disabled(!can_scan)
+                .loading(self.scan_running())
+                .disabled(!can_scan && !self.scan_running())
                 .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))),
         );
         div()

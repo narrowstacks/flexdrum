@@ -6,9 +6,11 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod appearance;
 mod densitometer;
 mod drawer;
 mod dust;
+mod empty_states;
 mod filmstrip;
 mod firmware;
 mod frames;
@@ -20,14 +22,19 @@ mod library;
 mod live;
 mod menus;
 mod names;
+mod nav_shortcuts;
 mod negative;
 mod panels;
 mod prefs;
 mod regions;
 mod roll;
+mod scan_progress;
+mod settings_links;
 mod sharpening;
+mod sheet_header;
 mod shortcut_editor;
 mod shortcuts;
+mod sliders;
 pub mod testid;
 mod toolbar;
 mod viewer;
@@ -61,6 +68,7 @@ use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 use flexdrum_imaging::ScanDocumentExt;
 
+pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
@@ -311,6 +319,8 @@ pub struct Workspace {
     batch_film: Film,
     batch_engine: EngineKind,
     queue: Vec<QueueItem>,
+    /// The batch last started, for its progress.
+    scan_run: Option<scan_progress::ScanRun>,
     next_job: u64,
     next_doc: u64,
     focus: FocusHandle,
@@ -530,7 +540,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.inspector_tab,
             if self.holder_open { "open" } else { "closed" },
             if self.drawer_open { "open" } else { "closed" },
@@ -548,12 +558,16 @@ impl Workspace {
             self.settings.brightness,
             self.settings.accent,
             self.settings.text_size,
+            self.settings.user_theme,
+            self.settings.viewer_surround,
             self.settings.name_template,
             self.output_dir().display(),
         );
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
+        out += &self.resolution_state();
+        out += &self.scan_progress_state();
         out += &self.densitometer_state();
         out += &self.negative_state();
         out += &self.fw.debug_line();
@@ -675,7 +689,7 @@ impl Workspace {
         let mut settings = AppSettings::load();
         let (display, display_origin) =
             crate::display::resolve(window, settings.display_profile.as_deref());
-        crate::theme::apply(settings.brightness, settings.accent, settings.text_size, cx);
+        apply_look(&settings, cx);
         if !settings.info_section_seen {
             settings.info_section_seen = true;
             settings.collapsed.push("Info".into());
@@ -753,7 +767,8 @@ impl Workspace {
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_display(window, cx)),
         );
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
-            this.refresh_display(window, cx)
+            this.refresh_display(window, cx);
+            this.follow_system_accent(cx);
         }));
         let dust_ui = dust::DustUi::new(window, cx, &mut subs);
         let neg_ui = negative::NegUi::new(window, cx, &mut subs);
@@ -841,6 +856,7 @@ impl Workspace {
             batch_film: film,
             batch_engine: engine,
             queue: Vec::new(),
+            scan_run: None,
             next_job: 1,
             next_doc: 1,
             focus,
@@ -2035,6 +2051,7 @@ impl Workspace {
             .enumerate()
             .filter(|(_, job)| !self.skip_existing(job))
             .collect();
+        let first_job = self.next_job;
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {
@@ -2063,6 +2080,7 @@ impl Workspace {
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
         self.batch_engine = self.engine;
+        self.scan_run = Some(scan_progress::ScanRun::new(first_job..self.next_job));
         self.busy = true;
         self.collapsed.remove("Queue");
         self.peek_drawer(cx);

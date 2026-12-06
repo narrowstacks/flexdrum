@@ -1,0 +1,66 @@
+# Small UX fixes: one "Use simulator" on the start card, the Library's empty state and
+# toolbar, the Names link into Settings, and the resolution, aspect and document shortcuts.
+expect-visible empty-sim
+expect-hidden sim
+expect-visible rescan
+# The empty Library: a centered Import button, no details column, no panel toggles.
+click-id library
+expect-visible lib-empty-import
+expect-hidden toggle-left
+expect-hidden toggle-strip
+expect-hidden toggle-right
+shot small-fixes-library-empty.png
+click-id library
+expect-visible toggle-left
+# With a document open the toolbar keeps its own "Use simulator".
+sim
+idle 60
+expect-hidden empty-sim
+# Names: the preset is a link to the Output pane of Settings.
+click-id names-link
+expect sheet: Some(Preferences)
+expect settings pane: Output
+shot small-fixes-names-link-output.png
+keys escape
+expect sheet: None
+# Resolution steps through the Scan section's choices (60x60: 1600, 2400, native 3200).
+expect resolution: Native
+keys alt-secondary-down
+expect resolution: Dpi(2400.0)
+keys alt-secondary-down
+expect resolution: Dpi(1600.0)
+keys alt-secondary-down
+expect resolution: Dpi(1600.0)
+keys alt-secondary-up alt-secondary-up
+expect resolution: Native
+# Above native needs zoom on.
+keys alt-secondary-up
+expect resolution: Native
+click-id zoom
+keys alt-secondary-up
+expect resolution: Dpi(4000.0)
+click-id zoom
+# Aspect cycles through the presets and back to Free.
+expect aspect: Free
+keys a
+expect aspect: Ratio(1.0, 1.0)
+keys a a a a a a a
+expect aspect: Free
+# Next and previous document.
+keys secondary-p
+idle 60
+expect selected: Some(0)
+keys secondary-right
+expect selected: Some(1)
+keys secondary-right
+expect selected: Some(1)
+keys secondary-left
+expect selected: Some(0)
+# All five are customizable shortcuts and show in the sheet.
+expect keymap ResolutionUp: alt-secondary-up
+expect keymap CycleAspect: a
+expect keymap NextDocument: secondary-right
+expect keymap PreviousDocument: secondary-left
+keys secondary-/
+expect sheet: Some(Shortcuts)
+shot small-fixes-shortcuts-sheet.png

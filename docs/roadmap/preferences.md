@@ -10,7 +10,8 @@ at a time: Appearance, Scanning, Output, Viewer, Shortcuts.
 
 ## Settings panes
 
-- Appearance: interface brightness, accent color, text size.
+- Appearance: interface theme (built-in or a user theme file, see docs/theming.md), accent color
+  (including System on macOS), text size, viewer surround.
 - Scanning: new documents (holder auto-detect, film type, negative conversion), calibration
   (before every scan, recalibrate after idle), saved 3F files (scanner serial), simulator speed
   (only with the simulator connected).

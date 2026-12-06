@@ -1,0 +1,16 @@
+{
+  "name": "Graphite Blue",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#121316",
+    "panel": "#1e2024",
+    "raised": "#292c31",
+    "border": "#363a40"
+  },
+  "text": {
+    "muted": "#a3a7ae"
+  },
+  "accent": "#5b9bf0",
+  "radius": { "control": 4, "card": 8 },
+  "type": { "body": 13 }
+}
