@@ -25,7 +25,7 @@ pub(in crate::workspace) struct Readout {
 }
 
 impl Workspace {
-    /// Resolution and zoom.
+    /// The holder, resolution and zoom.
     pub(in crate::workspace) fn scan_section(
         &self,
         mut panel: Stateful<Div>,
@@ -35,6 +35,7 @@ impl Workspace {
         let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
         panel = panel.child(head);
         if open {
+            panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
             let native = self.native_dpi();
             let mut res = segmented(cx);
             for c in batch::resolution_choices(native, self.zoom) {

@@ -10,7 +10,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, tab, tabs, tool_button};
 
 impl Workspace {
@@ -43,6 +43,20 @@ impl Workspace {
             ))
     }
 
+    /// The app's name at the left of the toolbar, after the window controls. Plain text for now;
+    /// kept apart so a style can draw it differently.
+    fn wordmark(cx: &App) -> impl IntoElement {
+        tid(
+            "wordmark",
+            div()
+                .px_2()
+                .text_role(TextRole::Title, cx)
+                .font_semibold()
+                .text_color(palette(cx).fg)
+                .child("Flexdrum"),
+        )
+    }
+
     pub(in crate::workspace) fn divider(cx: &App) -> Div {
         div().w(px(1.)).h(px(20.)).mx_1().bg(palette(cx).border)
     }
@@ -53,6 +67,7 @@ impl Workspace {
         let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
         let in_library = self.library.open;
         bar = bar
+            .child(Self::wordmark(cx))
             .child(
                 tabs(cx)
                     .child(
@@ -142,7 +157,6 @@ impl Workspace {
                     ));
             }
         }
-        bar = bar.child(self.holder_pill(cx));
         bar = bar
             .child(div().flex_1())
             .child(self.save_split(doc, cx))
