@@ -1,6 +1,6 @@
-//! How far a batch scan has got: the Scan button's "Scanning 1/2 · 42% · 3 min left", the
-//! progress rings on the filmstrip cards the batch is scanning, and per-job progress for a
-//! queue view.
+//! How far a batch scan has got: the Scan button's "Scanning 42%" and the caption under it
+//! ("1/2 · 3 min left"), the progress rings on the filmstrip cards the batch is scanning, and
+//! per-job progress for the queue popover.
 //!
 //! The scanner thread reports one fraction for the whole run (each job an equal share), so a
 //! job's own fraction and the time left both come from it.
@@ -57,18 +57,23 @@ pub(super) struct BatchProgress {
 }
 
 impl BatchProgress {
-    /// "Scanning 1/2 · 42% · 3 min left"; a single job leaves out "1/1".
-    pub(super) fn label(&self) -> String {
-        let mut s = if self.total > 1 {
-            format!("Scanning {}/{}", self.index, self.total)
-        } else {
-            "Scanning".to_string()
-        };
-        s += &format!(" \u{b7} {:.0}%", self.fraction * 100.0);
-        if let Some(left) = self.left {
-            s += &format!(" \u{b7} {}", time_left(left));
+    /// The Scan button while the batch runs: "Scanning 42%", short enough for the footer.
+    pub(super) fn button_label(&self) -> String {
+        format!("Scanning {:.0}%", self.fraction * 100.0)
+    }
+
+    /// The caption under the button: "1/2 · 3 min left". A single job leaves out "1/1", and
+    /// before there is an estimate the time is left out.
+    pub(super) fn caption(&self) -> String {
+        let mut parts = Vec::new();
+        if self.total > 1 {
+            parts.push(format!("{}/{}", self.index, self.total));
         }
-        s
+        match self.left {
+            Some(left) => parts.push(time_left(left)),
+            None => parts.push("estimating time left".into()),
+        }
+        parts.join(" \u{b7} ")
     }
 }
 
@@ -158,14 +163,16 @@ impl Workspace {
         self.batch_progress().is_some()
     }
 
-    /// What the Scan button says: `idle` (the scan it would start), or how far the running
-    /// batch is.
-    pub(super) fn scan_button_content(&self, idle: String) -> AnyElement {
-        let text = match self.batch_progress() {
-            Some(b) => b.label(),
-            None => idle,
-        };
-        div().child(text).into_any_element()
+    /// What the Scan button says: the scan it would start, or how far the running batch is.
+    pub(super) fn scan_button_text(&self) -> String {
+        match self.batch_progress() {
+            Some(b) => b.button_label(),
+            None => self.footer_scan_label(),
+        }
+    }
+
+    pub(super) fn scan_button_content(&self) -> AnyElement {
+        div().child(self.scan_button_text()).into_any_element()
     }
 
     /// One job's own progress (0..1) while it scans, from the run's.
@@ -285,12 +292,12 @@ impl Workspace {
         )
     }
 
-    /// Test state: the Scan button text and each queued job's phase.
+    /// Test state: the Scan button text, the caption under it and each queued job's phase.
     pub(super) fn scan_progress_state(&self) -> String {
         let mut out = format!(
-            "scan button: {}\n",
-            self.batch_progress()
-                .map_or_else(|| self.scan_label(), |b| b.label())
+            "scan button: {}\nscan caption: {}\n",
+            self.scan_button_text(),
+            self.scan_footer_caption()
         );
         for q in &self.queue {
             if let Some(phase) = self.job_phase(q.id) {
@@ -329,19 +336,21 @@ mod tests {
     }
 
     #[test]
-    fn label_leaves_out_one_of_one() {
+    fn button_shows_percent_and_caption_the_rest() {
         let b = BatchProgress {
             index: 1,
             total: 2,
             fraction: 0.42,
             left: Some(Duration::from_secs(170)),
         };
-        assert_eq!(b.label(), "Scanning 1/2 \u{b7} 42% \u{b7} 3 min left");
+        assert_eq!(b.button_label(), "Scanning 42%");
+        assert_eq!(b.caption(), "1/2 \u{b7} 3 min left");
         let one = BatchProgress {
             total: 1,
             left: None,
             ..b
         };
-        assert_eq!(one.label(), "Scanning \u{b7} 42%");
+        assert_eq!(one.button_label(), "Scanning 42%");
+        assert_eq!(one.caption(), "estimating time left");
     }
 }

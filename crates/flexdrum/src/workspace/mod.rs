@@ -566,7 +566,6 @@ impl Workspace {
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
-        out += &self.resolution_state();
         out += &self.scan_progress_state();
         out += &self.densitometer_state();
         out += &self.negative_state();

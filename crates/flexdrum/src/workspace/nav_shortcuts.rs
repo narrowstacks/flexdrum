@@ -4,22 +4,18 @@
 use gpui_kit::*;
 
 use super::{Aspect, Workspace};
-use crate::batch::Resolution;
-
-/// Above native the lens has to zoom in on a crop, so those resolutions need zoom on.
-const DPI_STEPS: [f32; 6] = [1600.0, 2400.0, 3200.0, 4000.0, 6300.0, 8000.0];
+use crate::batch::{self, Resolution};
 
 impl Workspace {
-    /// The resolutions the Scan section offers, lowest first, with their dpi. The same list
-    /// as its buttons: Native, values below native, and values above it with zoom on.
+    /// The resolutions the Scan section's control has enabled, lowest first, with their dpi:
+    /// the same `batch::resolution_choices` list it is built from.
     fn resolution_steps(&self) -> Vec<(f32, Resolution)> {
-        let native = self.native_dpi();
-        let mut steps = vec![(native, Resolution::Native)];
-        for d in DPI_STEPS {
-            if d < native - 1.0 || (self.zoom && d > native + 1.0) {
-                steps.push((d, Resolution::Dpi(d)));
-            }
-        }
+        let mut steps: Vec<(f32, Resolution)> =
+            batch::resolution_choices(self.native_dpi(), self.zoom)
+                .into_iter()
+                .filter(|c| c.enabled)
+                .map(|c| (c.dpi, c.resolution))
+                .collect();
         steps.sort_by(|a, b| a.0.total_cmp(&b.0));
         steps
     }
@@ -37,12 +33,12 @@ impl Workspace {
             steps.iter().rev().find(|(d, _)| *d < current - 1.0)
         };
         if let Some(&(d, r)) = next {
-            self.resolution = r;
+            // As if picked in the control: this also clears its snap-back note.
+            self.set_resolution(r, cx);
             self.status = match r {
                 Resolution::Native => format!("Resolution: native ({d:.0} dpi)"),
                 Resolution::Dpi(_) => format!("Resolution: {d:.0} dpi"),
             };
-            cx.notify();
         }
     }
 
@@ -82,10 +78,5 @@ impl Workspace {
             self.sync_sliders(window, cx);
         }
         cx.notify();
-    }
-
-    /// Test state: the scan resolution chosen.
-    pub(super) fn resolution_state(&self) -> String {
-        format!("resolution: {:?}\n", self.resolution)
     }
 }
