@@ -8,29 +8,29 @@ sim
 idle 60
 expect engine: Classic
 expect view color: managed=true display="Flexdrum sRGB" origin=from FLEXDRUM_DISPLAY_PROFILE
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/viewer-managed.png
+shot viewer-managed.png
 keys secondary-,
 click-id pref-pane-viewer
 expect settings pane: Viewer
 expect-visible pref-manage-display
 expect-visible pref-choose-display
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/prefs-viewer-color.png
+shot prefs-viewer-color.png
 click-id pref-manage-display
 expect view color: managed=false
 keys escape
 idle 30
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/viewer-unmanaged.png
+shot viewer-unmanaged.png
 # The before/after split renders its "before" the same way.
 click-id compare
 idle 30
 expect compare: Some
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/viewer-compare-unmanaged.png
+shot viewer-compare-unmanaged.png
 keys secondary-,
 click-id pref-manage-display
 expect view color: managed=true
 keys escape
 idle 30
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/viewer-compare-managed.png
+shot viewer-compare-managed.png
 # The choice persists.
 restart
 expect view color: managed=true

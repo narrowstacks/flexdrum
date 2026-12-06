@@ -9,7 +9,7 @@ wait 300
 expect sharpening_section: open
 scroll 1290 400 3000
 expect usm: on=true amount=0 radius=10 threshold=0 color_noise=true color_noise_radius=0
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/sharpen-open.png
+shot sharpen-open.png
 # The toggle is one undo step each way.
 click-id usm-on
 wait 200
@@ -31,7 +31,7 @@ drag-id slider-usm-amount 60 0
 idle 30
 expect-not amount=0 radius
 expect undo=3 redo=0
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/sharpen-amount.png
+shot sharpen-amount.png
 keys secondary-z
 wait 200
 expect amount=0 radius=10
@@ -54,11 +54,11 @@ expect-not color_noise_radius=0
 click-id cnf-on
 wait 200
 expect color_noise=true
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/sharpen-color-noise.png
+shot sharpen-color-noise.png
 # Print has no sharpener yet: the section says so and the classic values are untouched.
 click-id eng-print
 idle 30
 expect engine: Print
 expect-not usm:
 scroll 1290 400 3000
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/sharpen-modern.png
+shot sharpen-modern.png

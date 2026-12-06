@@ -29,7 +29,7 @@ expect gray=Gamma22
 expect max_flexcolor_compat=false
 click-id pref-max-compat
 expect max_flexcolor_compat=true
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/output-pane-max-compat.png
+shot output-pane-max-compat.png
 click-id pref-max-compat
 expect max_flexcolor_compat=false
 # Viewer

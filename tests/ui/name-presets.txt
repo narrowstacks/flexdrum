@@ -40,11 +40,11 @@ click-id name-use-exports
 expect names: scans=Roll stock exports=Roll stock
 expect template: {roll}_{frame_no:2}_{stock_short|nostock}
 scroll-to name-seq
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-editor.png
+shot name-presets-editor.png
 click-id name-vars
 expect vars=true
 scroll-to name-vars
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-variables.png
+shot name-presets-variables.png
 click-id name-vars
 # Duplicate and delete: the copy goes, the scans' preset stays.
 click-id name-dup
@@ -83,7 +83,7 @@ click-id name-conflict-overwrite
 expect confirm=true
 expect conflict=skip
 scroll-to name-overwrite-confirm
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-confirm-replace.png
+shot name-presets-confirm-replace.png
 click-id name-overwrite-cancel
 expect conflict=skip confirm=false
 click-id name-conflict-overwrite

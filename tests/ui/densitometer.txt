@@ -21,7 +21,7 @@ drag 600 450 700 550
 expect area=true
 expect dens area: mean=
 move 760 330
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/densitometer-viewer.png
+shot densitometer-viewer.png
 click-id dens-size-31x31
 expect size=31x31
 click-id dens-relative
@@ -32,7 +32,7 @@ click-id dens-neutralize
 wait-for Balanced on the measured area
 idle 30
 scroll-to dens-pin-2
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/densitometer-panel.png
+shot densitometer-panel.png
 # Scan the crop: the points stay on the film and read the new document.
 keys secondary-r
 idle 300

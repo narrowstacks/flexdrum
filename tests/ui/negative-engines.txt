@@ -24,7 +24,7 @@ expect balance=[+0.000, +0.000, +0.000]
 click-id section-negative
 wait 300
 scroll-to roll-fit
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-section.png
+shot negative-section.png
 drag-id slider-crosstalk -300 0
 idle 30
 expect negative: crosstalk=0.00
@@ -49,8 +49,8 @@ scroll-to roll-follow
 click-id roll-follow
 idle 30
 expect own picking
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-own-fit.png
+shot negative-own-fit.png
 click-id roll-follow
 idle 30
 expect-not own picking
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/negative-roll-fit.png
+shot negative-roll-fit.png

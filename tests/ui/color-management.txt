@@ -10,7 +10,7 @@ click-id pref-pane-output
 expect settings pane: Output
 scroll-to pref-choose-profile
 expect-visible pref-space-srgb
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/prefs-color.png
+shot prefs-color.png
 click-id pref-space-srgb
 expect color: rgb=Srgb
 click-id pref-space-prophoto

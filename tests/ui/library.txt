@@ -4,7 +4,7 @@
 library-fixture scans
 click-id library
 expect library: ok open=true scans=0
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-empty.png
+shot library-empty.png
 library-import scans
 wait-for Library: 6 added
 expect scans=6 rolls=2 missing=0 shown=6
@@ -12,7 +12,7 @@ expect lib 0: 2026-042 #1 | stock=HP5 Plus film=BwNegative
 expect lib 3: 2026-041 #2 | stock=Portra 400 film=ColorNegative rating=4
 expect lib 5: loose | stock= film=Positive
 wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-grid.png
+shot library-grid.png
 # Search: words match the start of words anywhere (caption, camera, roll, stock, file name).
 click-id lib-search
 type tram
@@ -20,7 +20,7 @@ expect shown=2
 type  leica
 expect shown=1
 expect lib 0: 2026-042 #2
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-search.png
+shot library-search.png
 keys backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace
 expect shown=6
 # Filters: roll, stock, film, rating.
@@ -44,7 +44,7 @@ click-id lib-scan-2
 expect selected=Some(
 click-id lib-rate-5
 expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=5
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-detail.png
+shot library-detail.png
 click-id lib-open
 wait-for linked doc
 idle 30
@@ -65,7 +65,7 @@ click-id snap-add
 expect snapshots=[Print version]
 idle 30
 scroll-to virtual-copy
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-history.png
+shot library-history.png
 # Relaunch: the edits, the snapshot and the undo history come back with the scan.
 restart
 expect-not linked doc
@@ -102,4 +102,4 @@ click-id library
 expect scans=7
 expect (Copy 1) | stock=Portra 400 film=Positive
 expect lib 2: 2026-041 #1 | stock=Portra 400 film=BwNegative
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-copy.png
+shot library-copy.png

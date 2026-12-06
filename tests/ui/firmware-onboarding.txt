@@ -7,7 +7,7 @@ expect firmware: none
 expect real scanner: needs firmware
 expect-visible fw-download
 expect-visible fw-choose
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-sheet-first-run.png
+shot firmware-sheet-first-run.png
 # The simulator needs no firmware: choosing it closes the sheet and scans.
 click-id fw-sim
 expect sheet: None
@@ -20,7 +20,7 @@ keys secondary-,
 click-id pref-pane-scanning
 scroll-to pref-fw-import
 expect-visible pref-fw-import
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-settings-none.png
+shot firmware-settings-none.png
 # Import from Settings opens the sheet; a bad source fails with a reason and stores nothing.
 click-id pref-fw-import
 expect sheet: Some(Firmware)
@@ -32,12 +32,12 @@ import-firmware fw-fixture
 wait-for firmware: Checked (not a known release) R185 v10 v3
 expect firmware error: None
 expect real scanner: enabled
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-sheet-imported.png
+shot firmware-sheet-imported.png
 click-id fw-done
 expect sheet: None
 keys secondary-,
 scroll-to pref-fw-reveal
 expect-visible pref-fw-reveal
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-settings-imported.png
+shot firmware-settings-imported.png
 keys escape
 expect sheet: None

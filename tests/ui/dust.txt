@@ -7,7 +7,7 @@ idle 30
 expect engine: Classic
 expect dust: on=false level=50 grain=false detector=Classic show=false marked=0
 scroll 1290 400 3000
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/dust-off.png
+shot dust-off.png
 # Turning it on repairs on screen and is one undo step.
 click-id dust-on
 idle 30
@@ -20,12 +20,12 @@ expect dust: on=false
 keys secondary-shift-z
 idle 30
 expect dust: on=true
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/dust-on.png
+shot dust-on.png
 # The mask overlay.
 click-id dust-show
 idle 30
 expect show=true
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/dust-mask-classic.png
+shot dust-mask-classic.png
 # Level is a single step however long the drag.
 drag-id slider-dust-level 60 0
 idle 30
@@ -39,11 +39,11 @@ click-id dust-auto
 idle 30
 expect detector=Auto
 expect-not marked=0
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/dust-mask-auto.png
+shot dust-mask-auto.png
 click-id dust-grain
 idle 30
 expect grain=true
 click-id dust-show
 idle 30
 expect show=false
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/dust-auto-repaired.png
+shot dust-auto-repaired.png

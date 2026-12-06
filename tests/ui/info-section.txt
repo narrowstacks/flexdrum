@@ -14,11 +14,11 @@ expect info Software: Flexdrum
 click-id section-info
 expect info_section: open
 scroll 1290 400 3000
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-open.png
+shot info-open.png
 # An imported TIFF has no provenance.
 open tests/ui/fixtures/imported.tif
 idle 20
 expect info: none
-shot /private/tmp/claude-501/s/782667090736/scratchpad/shots/info-empty.png
+shot info-empty.png
 click-id section-info
 expect info_section: collapsed

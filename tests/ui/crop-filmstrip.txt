@@ -11,19 +11,19 @@ drag 700 300 760 380
 expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
 expect-visible crop-cell-0-0
 expect-visible crop-cell-0-1
-shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-1-crops-in-strip.png
+shot cf-1-crops-in-strip.png
 # Clicking a crop cell selects it and zooms onto it.
 click-id crop-cell-0-1
 expect crop_sel: Some(1)
 expect-not view_zoom: 1.00
 expect-visible crop-tools
-shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-2-zoomed-crop.png
+shot cf-2-zoomed-crop.png
 # The on-image tools turn and flip that crop only.
 click-id crop-rotate-right
 expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r1)]
 click-id crop-flip
 expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r3m)]
-shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-3-turned-crop.png
+shot cf-3-turned-crop.png
 # Panel buttons turn every crop.
 click-id crops-rotate-left
 expect crops=[(0.010,0.367 0.119x0.132 r3) (0.537,0.367 0.158x0.117 r2m)]
@@ -46,9 +46,9 @@ sim-hold
 keys secondary-r
 wait-for live: Job(1) partial rendered
 expect busy: true
-shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-4-scanning-crop.png
+shot cf-4-scanning-crop.png
 sim-release
 idle 120
 expect live: none
 expect save=Saved
-shot /private/tmp/claude-501/s/155659964518/scratchpad/shots/cf-5-done.png
+shot cf-5-done.png

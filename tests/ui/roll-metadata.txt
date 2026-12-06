@@ -19,12 +19,12 @@ type 800
 expect roll: 2026-041
 expect camera=Nikon F3 stock=portra 400 ei=800 next_frame=1
 scroll-to roll-more
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-section.png
+shot roll-section.png
 click-id roll-more
 click-id roll-shot
 type 2026-04-12
 scroll-to roll-notes
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-more-details.png
+shot roll-more-details.png
 # Scan both crops: frames 1 and 2, and the roll counts on to 3.
 click-id scan
 idle 300
@@ -40,12 +40,12 @@ click-id frame-caption
 type Tram 28
 expect frame=1 caption=Tram 28
 scroll-to frame-no
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-frame.png
+shot roll-frame.png
 keys secondary-,
 click-id pref-pane-output
 click-id pref-format-jpeg
 scroll-to pref-gps
-shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-prefs-gps.png
+shot roll-prefs-gps.png
 keys escape
 export frame1.jpg
 wait-for frame1.jpg

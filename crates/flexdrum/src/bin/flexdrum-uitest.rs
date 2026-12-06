@@ -15,7 +15,8 @@
 //!   type TEXT              typed characters
 //!   wait MS                let the app run for MS milliseconds
 //!   idle [SECONDS]         wait until nothing is scanning, rendering or saving (default 120 s)
-//!   shot PATH.png          screenshot of the window
+//!   shot PATH.png          screenshot of the window; a relative PATH goes under
+//!                          $FLEXDRUM_UITEST_SHOTS or out/ui-shots, folders are created
 //!   record PATH.mp4 SECONDS [FPS]
 //!                          video of the window for SECONDS (default 30 fps) through ffmpeg;
 //!                          real-time pacing: a frame that comes late repeats the last one.
@@ -471,9 +472,14 @@ impl Harness {
                     .cx
                     .capture_screenshot(w)
                     .map_err(|e| format!("screenshot: {e}"))?;
-                img.save(rest.trim())
-                    .map_err(|e| format!("saving {rest}: {e}"))?;
-                println!("shot {} {}x{}", rest.trim(), img.width(), img.height());
+                let path = shot_path(rest.trim());
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)
+                        .map_err(|e| format!("making {}: {e}", dir.display()))?;
+                }
+                img.save(&path)
+                    .map_err(|e| format!("saving {}: {e}", path.display()))?;
+                println!("shot {} {}x{}", path.display(), img.width(), img.height());
             }
             "state" => print!(
                 "{}",
@@ -616,6 +622,22 @@ impl Harness {
 }
 
 /// `p`, or for a relative path, `p` in the output folder.
+/// Where `shot` saves: absolute paths as given; relative ones under `FLEXDRUM_UITEST_SHOTS`, or
+/// `out/ui-shots` (git-ignored) in the current folder, so screenshots survive the run's throwaway
+/// output folder and scripts carry no machine-specific paths.
+fn shot_path(p: &str) -> std::path::PathBuf {
+    let p = std::path::PathBuf::from(p);
+    if p.is_absolute() {
+        return p;
+    }
+    std::env::var_os("FLEXDRUM_UITEST_SHOTS")
+        .map_or_else(
+            || std::path::PathBuf::from("out/ui-shots"),
+            std::path::PathBuf::from,
+        )
+        .join(p)
+}
+
 fn output_path(p: &str) -> std::path::PathBuf {
     let p = std::path::PathBuf::from(p);
     match std::env::var_os("FLEXDRUM_OUTPUT_DIR") {
