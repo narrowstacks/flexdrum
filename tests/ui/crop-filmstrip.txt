@@ -6,9 +6,9 @@
 sim
 wait-for sim: simulated=true speed=16x
 idle 60
-drag 382.3 298.4 427 387.8
-drag 580.9 298.4 640.5 377.9
-expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+drag 384.2 294.8 428.2 382.7
+drag 579.5 294.8 638.1 373
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117)]
 expect-visible crop-cell-0-0
 expect-visible crop-cell-0-1
 shot cf-1-crops-in-strip.png
@@ -20,17 +20,17 @@ expect-visible crop-tools
 shot cf-2-zoomed-crop.png
 # The on-image tools turn and flip that crop only.
 click-id crop-rotate-right
-expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r1)]
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117 r1)]
 click-id crop-flip
-expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117 r3m)]
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117 r3m)]
 shot cf-3-turned-crop.png
 # Panel buttons turn every crop.
 click-id crops-rotate-left
-expect crops=[(0.010,0.367 0.119x0.132 r3) (0.537,0.367 0.158x0.117 r2m)]
+expect crops=[(0.010,0.367 0.119x0.132 r3) (0.536,0.367 0.158x0.117 r2m)]
 keys secondary-z
 keys secondary-z
 keys secondary-z
-expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
+expect crops=[(0.010,0.367 0.119x0.132) (0.536,0.367 0.158x0.117)]
 # The viewer bar turns the preview itself on screen, not the crops.
 click-id view-rotate-right
 expect orient=r1

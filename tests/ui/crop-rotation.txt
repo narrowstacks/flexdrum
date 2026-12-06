@@ -6,7 +6,7 @@ sim
 wait-for sim: simulated=true speed=16x
 idle 60
 # A small crop, turned right: one undo step.
-drag 382.3 298.4 427 387.8
+drag 384.2 294.8 428.2 382.7
 expect crops=[(0.010,0.367 0.119x0.132)]
 keys secondary-]
 expect crops=[(0.010,0.367 0.119x0.132 r1)]
@@ -27,16 +27,16 @@ sim-release
 idle 60
 expect live: none
 expect [scan
-expect 949x1897 film=
-expect save=Saved dirty=false undo=0 redo=0 orient=r1 shown=1897x949
+expect 948x1893 film=
+expect save=Saved dirty=false undo=0 redo=0 orient=r1 shown=1893x948
 # With no crop selected, rotate turns the preview's display only.
 keys escape
 keys secondary-[
 expect view=r3]
 expect orient=r3 shown=3591x1998
 # A crop drawn on the turned preview lands on the film and inherits the turn.
-drag 481.6 199.1 580.9 258.7
-expect (0.010,0.367 0.119x0.132 r1) (0.714,0.422 0.098x0.091 r3)] view=r3]
+drag 481.9 197.1 579.5 255.8
+expect (0.010,0.367 0.119x0.132 r1) (0.712,0.422 0.097x0.090 r3)] view=r3]
 # A new preview of the frame keeps the display turn, live and finished.
 keys escape
 sim-hold
