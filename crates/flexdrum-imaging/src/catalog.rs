@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::document::ScanDocument;
 use crate::settings::ScanMetadata;
 use crate::stocks::{Stock, StockDb};
 use crate::{Error, Result};
@@ -482,26 +481,6 @@ pub fn next_frame_no(prev: Option<&str>) -> String {
     }
 }
 
-impl ScanDocument {
-    /// The scan's roll and frame, when it has them.
-    pub fn catalog(&self) -> Option<Catalog> {
-        Catalog::of(self.settings.metadata.as_ref()?)
-    }
-
-    /// Stores (or with `None` removes) the scan's roll and frame in its Flexdrum metadata.
-    pub fn set_catalog(&mut self, c: Option<&Catalog>) {
-        let dpi = self.dpi;
-        let m = self
-            .settings
-            .metadata
-            .get_or_insert_with(|| crate::document::flexdrum_metadata(dpi));
-        match c {
-            Some(c) => c.store(m),
-            None => Catalog::remove(m),
-        }
-    }
-}
-
 /// A roll as saved in the config folder, with the next frame number to hand out.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -912,6 +891,8 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ScanDocumentExt;
+    use crate::document::ScanDocument;
 
     fn roll() -> Roll {
         Roll {

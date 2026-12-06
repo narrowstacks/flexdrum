@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::Film;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;

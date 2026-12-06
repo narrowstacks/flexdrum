@@ -31,7 +31,7 @@ own, and read every 3F variant in the wild, while new features live in Flexdrum-
   - Strict preview IFDs use FlexColor's size rule (`CalcPreviewResize`: divisor
     `max(w, h) / 800 + 1` rounded up to even), 596 x 739 for the real file as FlexColor wrote.
     Strict ImageWidth/ImageLength are SHORT below 16384, as FlexColor writes them.
-  - §12 contract test (`crates/flexdrum-imaging/tests/flexcolor_compat.rs`): re-parses strict
+  - §12 contract test (`crates/flexcolor-3f/tests/flexcolor_compat.rs`): re-parses strict
     files with its own TIFF parser and checks every rule, the IFD0 and preview tag/type lists
     against the real file's, and (with `FLEXDRUM_REAL_3F` set) the byte-exact re-encode, binary vs
     XML agreement and the preview rule on the real file.
@@ -87,7 +87,7 @@ own, and read every 3F variant in the wild, while new features live in Flexdrum-
 
 - Unit: binary settings fixtures (current and version 1 bodies, legacy 0xB4C0), binary round
   trip, model settings through the binary form.
-- Contract: `cargo test -p flexdrum-imaging --test flexcolor_compat`, with
+- Contract: `cargo test -p flexcolor-3f --test flexcolor_compat`, with
   `FLEXDRUM_REAL_3F=/path/to/scan.fff` for the real-file checks.
 - Golden: write strict files from the owner's real scans, diff the tag structure against
   FlexColor's originals with `flexctl inspect`.

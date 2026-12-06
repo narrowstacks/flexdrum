@@ -16,6 +16,7 @@ use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::workflow::{self, Film};
 
 use crate::Result;
+use flexdrum_imaging::ScanDocumentExt;
 
 #[derive(Args)]
 pub struct NegativeArgs {

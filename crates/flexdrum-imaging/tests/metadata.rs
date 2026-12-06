@@ -6,6 +6,7 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use exif::{In, Reader, Tag, Value};
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::catalog::{Catalog, Development, FrameMeta, Place, Roll};
 use flexdrum_imaging::document::{ExportOptions, Flavor, ScanDocument, SourceInfo};
 use flexdrum_imaging::export::{ExportSpec, Format};

@@ -1,8 +1,8 @@
 //! Strict FlexColor 3F output: the writer checklist of docs/re/3f-format.md §12, checked rule by
-//! rule on files we write, with a TIFF parser independent of `flexdrum_imaging::tiff`. Plus checks
+//! rule on files we write, with a TIFF parser independent of `flexcolor_3f::tiff`. Plus checks
 //! against a real FlexColor 3F when one is available:
 //!
-//!   FLEXDRUM_REAL_3F=/path/to/scan.fff cargo test -p flexdrum-imaging --test flexcolor_compat
+//!   FLEXDRUM_REAL_3F=/path/to/scan.fff cargo test -p flexcolor-3f --test flexcolor_compat
 //!
 //! The real file must be an untouched FlexColor 4.x scanner 3F (with tags 0xC519 and 0xB4C5).
 //! Without the variable those tests return early.
@@ -11,14 +11,14 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use flexdrum_imaging::document::{
-    Flavor, SaveOptions, ScanDocument, SourceInfo, flexcolor_preview_size,
+use flexcolor_3f::document::{
+    Flavor, SaveOptions, ScanDocument, SourceInfo, Uncorrected, flexcolor_preview_size,
 };
-use flexdrum_imaging::image::Image;
-use flexdrum_imaging::settings::{
+use flexcolor_3f::image::Image;
+use flexcolor_3f::settings::{
     self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList, ToPlist,
 };
-use flexdrum_imaging::tiff::ByteOrder;
+use flexcolor_3f::tiff::ByteOrder;
 
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
@@ -402,12 +402,13 @@ fn strict_files_follow_the_writer_checklist() {
         let d = doc(w, h, c);
         for binary in [false, true] {
             let p = dir.join(format!("{name}-{binary}.fff"));
-            d.save_with(
+            d.write_3f(
                 &p,
                 Flavor::FlexColor,
                 SaveOptions {
                     binary_settings: binary,
                 },
+                &Uncorrected,
             )
             .unwrap();
             check_contract(&p, &d, binary);
@@ -420,12 +421,13 @@ fn strict_files_follow_the_writer_checklist() {
     // The Flexdrum flavor never writes 0xB4C5.
     let p = dir.join("ours.fff");
     let d = doc(200, 100, ImageCorrection::positive());
-    d.save_with(
+    d.write_3f(
         &p,
         Flavor::Flexdrum,
         SaveOptions {
             binary_settings: true,
         },
+        &Uncorrected,
     )
     .unwrap();
     let f = Raw::open(&p);
@@ -441,17 +443,18 @@ fn strict_binary_settings_decode() {
     c.usm_amount = Some(-60);
     let d = doc(400, 300, c);
     let p = dir.join("b.fff");
-    d.save_with(
+    d.write_3f(
         &p,
         Flavor::FlexColor,
         SaveOptions {
             binary_settings: true,
         },
+        &Uncorrected,
     )
     .unwrap();
-    let t = flexdrum_imaging::tiff::TiffFile::open(&p).unwrap();
+    let t = flexcolor_3f::tiff::TiffFile::open(&p).unwrap();
     let bin = &t.ifds[0]
-        .get(flexdrum_imaging::tiff::tag::SETTINGS_BINARY)
+        .get(flexcolor_3f::tiff::tag::SETTINGS_BINARY)
         .unwrap()
         .bytes;
     let list = SettingsList::from_binary(ByteOrder::Big, bin).unwrap();

@@ -29,6 +29,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::ScanDocumentExt;
 use crate::density::{PEDESTAL, WHITE_TARGET};
 use crate::develop::{self, Film, GrayMix};
 use crate::document::{SOFTWARE, ScanDocument};

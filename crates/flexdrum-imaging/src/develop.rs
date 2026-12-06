@@ -402,17 +402,7 @@ pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting
 
 /// The setting as FlexColor understands it: Flexdrum's keys removed, so it develops classic.
 pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
-    let mut s = s.clone();
-    for key in [
-        ENGINE_KEY,
-        GRAY_MIX_KEY,
-        GRAIN_KEY,
-        DUST_DETECTOR_KEY,
-        SKEW_KEY,
-    ] {
-        s.extra.remove(key);
-    }
-    s
+    crate::settings::flexcolor_setting(s)
 }
 
 /// The scan's fine rotation in degrees (0 when none), see `SKEW_KEY`.
@@ -829,6 +819,7 @@ fn set_choice(s: &mut ImageSetting, choice: &EngineChoice) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ScanDocumentExt;
     use crate::document::{ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
     use crate::settings::{FromPlist, ImageCorrection, ImageDescription, ScanMetadata, ToPlist};
     use crate::workflow::default_setting;

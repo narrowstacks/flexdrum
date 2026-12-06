@@ -18,6 +18,7 @@
 //! defaults by those tags; the film camera, lens and speed go to XMP only there (Flexdrum's
 //! namespace), so an editor never mistakes a scan for a camera raw of a Nikon F3 at ISO 800.
 
+use crate::ScanDocumentExt;
 use crate::catalog::{Catalog, Resolved};
 use crate::document::{SOFTWARE, ScanDocument};
 use crate::stocks::{self, StockDb};

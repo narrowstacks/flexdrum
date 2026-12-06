@@ -437,6 +437,17 @@ plist_struct! {
     }
 }
 
+/// Prefix of the setting keys Flexdrum adds next to FlexColor's (engine, gray mix, skew, ...).
+/// FlexColor ignores them; the strict 3F flavor drops them.
+pub const FLEXDRUM_KEY_PREFIX: &str = "Flexdrum";
+
+/// The setting with only FlexColor's own keys: every `Flexdrum*` key is removed from `extra`.
+pub fn flexcolor_setting(s: &ImageSetting) -> ImageSetting {
+    let mut s = s.clone();
+    s.extra.retain(|k, _| !k.starts_with(FLEXDRUM_KEY_PREFIX));
+    s
+}
+
 impl ImageSetting {
     pub fn new(name: &str, correction: ImageCorrection) -> ImageSetting {
         ImageSetting {

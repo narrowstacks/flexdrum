@@ -1,11 +1,12 @@
 [package]
 name = "flexdrum-imaging"
-description = "Scan documents, FlexColor-compatible settings, the image correction pipeline and TIFF I/O"
+description = "The image correction pipeline, developing and saving scan documents, and exports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
+flexcolor-3f.workspace = true
 thiserror.workspace = true
 log.workspace = true
 serde.workspace = true

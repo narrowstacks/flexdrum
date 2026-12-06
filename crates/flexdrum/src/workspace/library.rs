@@ -33,6 +33,7 @@ use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
 use crate::theme::{badge, icon, palette, section_header, segment, segmented};
+use flexdrum_imaging::ScanDocumentExt;
 
 /// Scans the grid shows at most; the count above it says how many matched.
 const SHOWN: usize = 500;

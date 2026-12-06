@@ -22,6 +22,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ScanDocumentExt;
 use crate::develop;
 use crate::dng::{DngContent, DngOptions};
 use crate::document::{
@@ -275,132 +276,145 @@ struct Meta<'a> {
     export: Option<&'a ExportMeta>,
 }
 
-impl ScanDocument {
-    /// The current setting exported as `spec` says. A TIFF at full size without output sharpening
-    /// is [`ScanDocument::export_tiff_with`] (written in bands); everything else renders the
-    /// whole image once.
-    pub fn export(&self, path: &Path, spec: &ExportSpec, opts: &ExportOptions) -> Result<()> {
-        let setting = self.current();
-        let (width, height) = develop::oriented_size(self.image.width, self.image.height, &setting);
-        let format = spec.format;
-        if format == Format::Dng {
-            let dng = DngOptions {
-                content: spec.dng_content,
-                input: opts.color.as_ref().and_then(|c| c.input.clone()),
-                gps: spec.gps,
+/// The current setting exported as `spec` says. A TIFF at full size without output sharpening
+/// is [`ScanDocumentExt::export_tiff_with`] (written in bands); everything else renders the
+/// whole image once.
+pub(crate) fn export(
+    doc: &ScanDocument,
+    path: &Path,
+    spec: &ExportSpec,
+    opts: &ExportOptions,
+) -> Result<()> {
+    let setting = doc.current();
+    let (width, height) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
+    let format = spec.format;
+    if format == Format::Dng {
+        let dng = DngOptions {
+            content: spec.dng_content,
+            input: opts.color.as_ref().and_then(|c| c.input.clone()),
+            gps: spec.gps,
+        };
+        for note in doc.export_dng(path, &dng)?.notes {
+            log::info!("{}: {note}", path.display());
+        }
+        return Ok(());
+    }
+    let export_meta = ExportMeta::of(doc, spec.gps);
+    if format == Format::Tiff && !spec.processes(width, height) {
+        return crate::document::export_tiff_meta(
+            doc,
+            path,
+            spec.bits(),
+            opts,
+            export_meta.as_ref(),
+        );
+    }
+    let (out_w, out_h) = spec.output_size(width, height);
+    if out_w.max(out_h) > format.max_side() {
+        return Err(Error::Format(format!(
+            "{} stores at most {} pixels a side; this export is {out_w} x {out_h} (set a \
+             long edge)",
+            format.label(),
+            format.max_side()
+        )));
+    }
+    let gray_doc = develop::is_gray(&setting);
+    let gray = gray_doc && format.has_gray();
+    let color = format.color_options(opts.color.clone(), gray_doc);
+    let conversion = color
+        .as_ref()
+        .map(|c| c.conversion(develop::color_source(&setting), gray_doc))
+        .transpose()?;
+    let mut img = render_converted(doc, &setting, conversion.as_deref())?;
+    let tone = conversion.as_ref().map_or(Tone::Srgb, |c| c.tone());
+    if (out_w, out_h) != (width, height) {
+        img = resize(&img, out_w, out_h, tone);
+    }
+    sharpen(&mut img, spec.sharpening);
+
+    // Gray pixels written as RGB carry the sRGB profile, not the gray one.
+    let rgb_icc;
+    let icc = match &conversion {
+        Some(_) if gray_doc && !gray => {
+            rgb_icc = icc::output_profile(OutputSpace::Srgb)?;
+            Some(&rgb_icc[..])
+        }
+        Some(c) => Some(c.icc()),
+        None => None,
+    };
+    let description = match &export_meta {
+        Some(m) => m.description(),
+        None => crate::document::provenance_json(doc),
+    };
+    let meta = Meta {
+        dpi: doc.dpi * out_w as f64 / width as f64,
+        icc,
+        description: description.as_deref(),
+        export: export_meta.as_ref(),
+    };
+    let rounding = opts.rounding;
+    match format {
+        Format::Tiff => {
+            let plain = PlainTiff {
+                dpi: meta.dpi,
+                enc16: flexcolor16,
+                description: meta.description,
+                icc: meta.icc,
+                opts: opts.clone(),
+                meta: meta.export,
             };
-            for note in self.export_dng(path, &dng)?.notes {
-                log::info!("{}: {note}", path.display());
-            }
-            return Ok(());
+            let image = &img;
+            let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(image));
+            write_plain_with(path, (out_w, out_h), gray, spec.bits(), &plain, bands)
         }
-        let export_meta = ExportMeta::of(self, spec.gps);
-        if format == Format::Tiff && !spec.processes(width, height) {
-            return self.export_tiff_meta(path, spec.bits(), opts, export_meta.as_ref());
+        Format::Png => write_png(path, &img, gray, spec.bits(), &meta, rounding),
+        Format::Jpeg => {
+            std::fs::write(path, jpeg(&img, gray, &meta, spec.quality(), rounding)?)?;
+            Ok(())
         }
-        let (out_w, out_h) = spec.output_size(width, height);
-        if out_w.max(out_h) > format.max_side() {
-            return Err(Error::Format(format!(
-                "{} stores at most {} pixels a side; this export is {out_w} x {out_h} (set a \
-                 long edge)",
-                format.label(),
-                format.max_side()
-            )));
+        Format::WebP => {
+            std::fs::write(path, webp(&img, &meta, spec.quality(), rounding)?)?;
+            Ok(())
         }
-        let gray_doc = develop::is_gray(&setting);
-        let gray = gray_doc && format.has_gray();
-        let color = format.color_options(opts.color.clone(), gray_doc);
-        let conversion = color
-            .as_ref()
-            .map(|c| c.conversion(develop::color_source(&setting), gray_doc))
-            .transpose()?;
-        let mut img = self.render_converted(&setting, conversion.as_deref())?;
-        let tone = conversion.as_ref().map_or(Tone::Srgb, |c| c.tone());
-        if (out_w, out_h) != (width, height) {
-            img = resize(&img, out_w, out_h, tone);
+        Format::Avif => {
+            std::fs::write(path, avif(&img, &meta, spec.quality(), rounding)?)?;
+            Ok(())
         }
-        sharpen(&mut img, spec.sharpening);
-
-        // Gray pixels written as RGB carry the sRGB profile, not the gray one.
-        let rgb_icc;
-        let icc = match &conversion {
-            Some(_) if gray_doc && !gray => {
-                rgb_icc = icc::output_profile(OutputSpace::Srgb)?;
-                Some(&rgb_icc[..])
-            }
-            Some(c) => Some(c.icc()),
-            None => None,
-        };
-        let description = match &export_meta {
-            Some(m) => m.description(),
-            None => self.provenance_json(),
-        };
-        let meta = Meta {
-            dpi: self.dpi * out_w as f64 / width as f64,
-            icc,
-            description: description.as_deref(),
-            export: export_meta.as_ref(),
-        };
-        let rounding = opts.rounding;
-        match format {
-            Format::Tiff => {
-                let plain = PlainTiff {
-                    dpi: meta.dpi,
-                    enc16: flexcolor16,
-                    description: meta.description,
-                    icc: meta.icc,
-                    opts: opts.clone(),
-                    meta: meta.export,
-                };
-                let image = &img;
-                let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(image));
-                write_plain_with(path, (out_w, out_h), gray, spec.bits(), &plain, bands)
-            }
-            Format::Png => write_png(path, &img, gray, spec.bits(), &meta, rounding),
-            Format::Jpeg => {
-                std::fs::write(path, jpeg(&img, gray, &meta, spec.quality(), rounding)?)?;
-                Ok(())
-            }
-            Format::WebP => {
-                std::fs::write(path, webp(&img, &meta, spec.quality(), rounding)?)?;
-                Ok(())
-            }
-            Format::Avif => {
-                std::fs::write(path, avif(&img, &meta, spec.quality(), rounding)?)?;
-                Ok(())
-            }
-            Format::Dng => unreachable!("written above"),
-        }
+        Format::Dng => unreachable!("written above"),
     }
+}
 
-    /// The whole render, oriented and converted, built from the banded render so it is never
-    /// held twice.
-    fn render_converted(&self, setting: &ImageSetting, conv: Option<&Conversion>) -> Result<Image> {
-        let (w, h) = develop::oriented_size(self.image.width, self.image.height, setting);
-        let mut out = Image::new(w, h);
-        let mut at = 0;
-        develop::develop_bands(
-            &self.image,
-            setting,
-            self.dark_std_dev(),
-            self.dpi,
-            &mut |band| {
-                let n = band.data.len();
-                let dst = &mut out.data[at..at + n];
-                match conv {
-                    Some(c) if !c.is_identity() => {
-                        let mut b = band.clone();
-                        c.apply(&mut b);
-                        dst.copy_from_slice(&b.data);
-                    }
-                    _ => dst.copy_from_slice(&band.data),
+/// The whole render, oriented and converted, built from the banded render so it is never
+/// held twice.
+fn render_converted(
+    doc: &ScanDocument,
+    setting: &ImageSetting,
+    conv: Option<&Conversion>,
+) -> Result<Image> {
+    let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
+    let mut out = Image::new(w, h);
+    let mut at = 0;
+    develop::develop_bands(
+        &doc.image,
+        setting,
+        doc.dark_std_dev(),
+        doc.dpi,
+        &mut |band| {
+            let n = band.data.len();
+            let dst = &mut out.data[at..at + n];
+            match conv {
+                Some(c) if !c.is_identity() => {
+                    let mut b = band.clone();
+                    c.apply(&mut b);
+                    dst.copy_from_slice(&b.data);
                 }
-                at += n;
-                Ok(())
-            },
-        )?;
-        Ok(out)
-    }
+                _ => dst.copy_from_slice(&band.data),
+            }
+            at += n;
+            Ok(())
+        },
+    )?;
+    Ok(out)
 }
 
 /// Runs `f(row index, row)` over the rows of `data` (rows of `row_len` items) on every core.

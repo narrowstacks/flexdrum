@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::dng::{self, DngContent, DngOptions, LINEAR_RAW};
 use flexdrum_imaging::document::{ScanDocument, SourceInfo};

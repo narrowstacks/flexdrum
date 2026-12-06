@@ -53,6 +53,7 @@ use crate::doc::{Kind, OpenDoc, Step};
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
+use flexdrum_imaging::ScanDocumentExt;
 
 pub use live::{EffectsQuality, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};

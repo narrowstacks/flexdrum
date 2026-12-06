@@ -23,6 +23,7 @@ use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::theme::{icon, palette, tool_button};
+use flexdrum_imaging::ScanDocumentExt;
 
 /// One text field of the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
