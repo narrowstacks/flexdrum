@@ -102,8 +102,43 @@ labels are light text on a dark chip. Focus and selection use the neutral `text.
 ## Style
 
 Settings > Appearance > Style picks Rich (the default) or Flat, whatever the theme and accent. A
-theme file's `style` key overrides it. Flat draws solid fills from the palette, 1 px
-`surfaces.border` lines and an opaque docked inspector: no shadows, glows, gradients, grain,
-translucency or pulsing. Rich adds those. Every such effect comes from one module,
-`crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget checks the
-style itself. Shapes are the same in both styles.
+theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
+one module, `crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget
+checks the style itself.
+
+Flat draws solid fills from the palette, 1 px `surfaces.border` lines and an opaque inspector
+docked beside the viewer: no shadows, glows, gradients, grain, translucency or pulsing.
+
+Rich adds depth, all derived from the theme's own colors:
+
+| Where | Rich |
+| --- | --- |
+| Window ground | Gradient from `app` 3% lighter at the top to 14% darker at the bottom, with grain. |
+| Cards on the ground (viewer, filmstrip, library, the holder editor) | Shadows (0,1) blur 2 at 35% and (0,6) blur 18 at 30%, a 1 px top highlight of white at 7%, and a fill from `panel` 4% lighter at the top to `panel`. |
+| Inspector | Floats over the viewer's surround 8 points from its edges: `panel` at 80%, a 1 px edge of white at 7% and the popover shadow. Its two cards are `raised` at 45% with grain. The picture is fitted, zoomed and centered in the part of the viewer the inspector leaves free. |
+| Primary buttons | Gradient from the accent 18% lighter to 8% darker, a top highlight of white at 30% and a (0,2) blur 8 shadow at 30%. Scan alone also glows: the accent at 35%, blur 16, with grain at twice the ground's. |
+| Other buttons | Gradient from `raised` 5% lighter to `raised`, a top highlight at 6% and a (0,1) blur 2 shadow at 30%. Danger buttons get the control shadow, (0,1) blur 2 at 40% and (0,2) blur 5 at 20%. |
+| Popovers and sheets | Shadows (0,10) blur 30 at 45% and (0,2) blur 6 at 30%. Sheets (Settings) take the card fill too. |
+| Selected segment | A 1 px top highlight. |
+| Scan progress | The ring on a filmstrip card glows (the accent, blur 3, and the accent at 45%, blur 12, over a dark disc). While a batch scans, the Scan button's glow breathes between blur 6 at 30% and blur 20 at 65% over 2.4 s, unless macOS's Reduce motion is on. The pulse is a view of its own, so it redraws nothing else. |
+
+Shadow strengths are for dark themes; in Light they are 0.38 of these.
+
+Rich never puts a glow, gradient, tint or grain on pictures: not in the viewer around an image,
+on thumbnails, the histogram or color readouts. The empty viewer (no picture yet) and the empty
+library do get grain.
+
+The inspector's 80% and 45% are where they start: over a viewer surround that would pull its
+text (text, muted, disabled, status and accent colors) below 4.5:1, the panel is made more opaque
+and the cards fainter until it all reads; the accent text is taken further from the ground if it
+still needs to. A unit test checks every built-in theme, accent and surround.
+
+The grain is a tileable grayscale noise tile around mean gray with its 3.5% opacity baked in,
+`crates/flexdrum/assets/textures/grain.png` (256 px) and `grain@2x.png` (512 px), written by
+`tools/gen-grain.py` with a fixed seed. GPUI cannot tile images, so the tile is repeated into a
+1024 point sheet when first drawn.
+
+GPUI has no backdrop blur and no blend modes, so the floating inspector is translucent without
+blur, and the grain is laid over with normal alpha. GPUI also draws a drop shadow under the
+whole element, so the inspector's shadow darkens its own fill a little; the contrast check counts
+it.
