@@ -112,13 +112,10 @@ pub enum LiveEffect {
     /// The arriving rows' colors developing out of boiling silver halide grain that thins away
     /// from the scan line. A small CPU image like Tray.
     Grain,
-    /// A backlit film strip: sprocket holes chasing toward the line, edge bars and a red LED
-    /// darkroom timer. Plain quads, no blur.
-    Strip,
 }
 
 impl LiveEffect {
-    pub const ALL: [LiveEffect; 8] = [
+    pub const ALL: [LiveEffect; 7] = [
         LiveEffect::None,
         LiveEffect::Blur,
         LiveEffect::Shimmer,
@@ -126,7 +123,6 @@ impl LiveEffect {
         LiveEffect::Embers,
         LiveEffect::Tray,
         LiveEffect::Grain,
-        LiveEffect::Strip,
     ];
 
     pub fn label(self) -> &'static str {
@@ -138,7 +134,6 @@ impl LiveEffect {
             LiveEffect::Embers => "Embers",
             LiveEffect::Tray => "Tray",
             LiveEffect::Grain => "Grain",
-            LiveEffect::Strip => "Strip",
         }
     }
 
@@ -165,7 +160,6 @@ impl LiveEffect {
                 | LiveEffect::Embers
                 | LiveEffect::Tray
                 | LiveEffect::Grain
-                | LiveEffect::Strip
         )
     }
 }
@@ -909,13 +903,12 @@ impl Workspace {
                 out.push(glow_canvas(glows, o, area, Some(rest)));
             }
             LiveEffect::Embers => {}
-            LiveEffect::Tray | LiveEffect::Grain | LiveEffect::Strip => {
+            LiveEffect::Tray | LiveEffect::Grain => {
                 let rgb = Rgba::from(placeholder);
                 let scene = darkroom::Scene {
                     t,
                     boost,
                     f,
-                    done: l.received as f32 / l.total.max(1) as f32,
                     along,
                     down,
                     bursts: &l.bursts,
@@ -924,84 +917,35 @@ impl Workspace {
                     mono: live_color(&l.look).1,
                     base: [rgb.r, rgb.g, rgb.b],
                 };
-                match effect {
-                    LiveEffect::Strip => {
-                        let base = if l.look.film.is_positive() {
-                            darkroom::Base::Black
-                        } else if l.look.film.is_gray() {
-                            darkroom::Base::Gray
-                        } else {
-                            darkroom::Base::Orange
-                        };
-                        let c = base.color();
-                        out.push(
-                            place(rest)
-                                .bg(Rgba { r: c[0], g: c[1], b: c[2], a: 1.0 })
-                                .into_any_element(),
-                        );
-                        // The sprocket rails, a little darker than the base.
-                        let rail = darkroom::rail_width(along);
-                        for u in [0.0, 1.0 - rail] {
-                            let r = o.rect(NRect { x: u, y: f, w: rail, h: 1.0 - f });
-                            out.push(
-                                place(r)
-                                    .bg(Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.35 })
-                                    .into_any_element(),
-                            );
-                        }
-                        let mut glows = vec![
-                            // Light from the line warms the strip ahead of it.
-                            fx::Glow {
-                                u: 0.0,
-                                y: f,
-                                w: 1.0,
-                                h: (0.25 * (1.0 - f)).max(0.0),
-                                blur: 0.0,
-                                spread: 0.0,
-                                color: fx::glow_color(fx::average(tint).unwrap_or(accent), accent),
-                                alpha: 0.10 + 0.12 * boost,
-                                fill: fx::Fill::FadeAhead,
-                            },
-                        ];
-                        glows.extend(darkroom::strip(&scene));
-                        out.push(glow_canvas(glows, o, area, Some(rest)));
-                        // The timer reads upright whatever the scan's orientation.
-                        let timer = darkroom::timer(&scene, (rest.x, rest.y, rest.w, rest.h), (aw, ah), full);
-                        if !timer.is_empty() {
-                            out.push(glow_canvas(timer, Orientation::IDENTITY, area, Some(rest)));
-                        }
-                    }
-                    _ => {
-                        let field = if effect == LiveEffect::Tray {
-                            darkroom::Field::Tray
-                        } else {
-                            darkroom::Field::Grain
-                        };
-                        let (bw, bh) = darkroom::buffer_size(
-                            rest.w * aw,
-                            rest.h * ah,
-                            field.pixels(full),
-                        );
-                        let inverse = o.inverse();
-                        let map = |x: f32, y: f32| {
-                            inverse.point((rest.x + x * rest.w, rest.y + y * rest.h))
-                        };
-                        let mut px = Vec::new();
-                        darkroom::render(field, &scene, bw, bh, &map, &mut px);
-                        if let Some(buf) = image::RgbaImage::from_raw(bw as u32, bh as u32, px) {
-                            out.push(
-                                place(rest)
-                                    .child(
-                                        img(ImageSource::Render(render::new_image(buf)))
-                                            .size_full()
-                                            .object_fit(ObjectFit::Fill),
-                                    )
-                                    .into_any_element(),
-                            );
-                        }
-                    }
+                let field = if effect == LiveEffect::Tray {
+                    darkroom::Field::Tray
+                } else {
+                    darkroom::Field::Grain
+                };
+                let (bw, bh) = darkroom::buffer_size(
+                    rest.w * aw,
+                    rest.h * ah,
+                    field.pixels(full),
+                );
+                let inverse = o.inverse();
+                let map = |x: f32, y: f32| {
+                    inverse.point((rest.x + x * rest.w, rest.y + y * rest.h))
+                };
+                let mut px = Vec::new();
+                darkroom::render(field, &scene, bw, bh, &map, &mut px);
+                if let Some(buf) = image::RgbaImage::from_raw(bw as u32, bh as u32, px) {
+                    out.push(
+                        place(rest)
+                            .child(
+                                img(ImageSource::Render(render::new_image(buf)))
+                                    .size_full()
+                                    .object_fit(ObjectFit::Fill),
+                            )
+                            .into_any_element(),
+                    );
                 }
-                if effect != LiveEffect::Strip && l.received < l.total {
+
+                if l.received < l.total {
                     // Halation bleeding off the line, red, fading into the rows to come.
                     let reach = (14.0 + 10.0 * boost) / down;
                     out.push(glow_canvas(

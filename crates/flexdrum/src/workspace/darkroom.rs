@@ -6,12 +6,10 @@
 //!   halation.
 //! * **Grain**: silver halide. The colors of the arriving rows develop out of boiling film grain
 //!   that thins with distance from the line; each landed band blooms a wave of grains.
-//! * **Strip**: a backlit film strip with sprocket holes chasing toward the line, DX edge
-//!   bars, frame lines and a red LED timer with a progress bar, like a darkroom timer.
 //!
-//! Tray and Grain are computed per pixel on the CPU into a small image that the viewer stretches
+//! Both are computed per pixel on the CPU into a small image that the viewer stretches
 //! over the rows to come (bilinear upscaling gives the soft look), accumulating light in f32 and
-//! tone mapping before the 8-bit, dithered upload. Strip is plain quads.
+//! tone mapping before the 8-bit, dithered upload.
 //!
 //! Like `fx`, everything here is a pure function of time and the arriving rows, so a frozen time
 //! is a still picture and the motion can be tested. Scanner space: `u` runs along the scan line
@@ -19,7 +17,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::fx::{self, BURST_LIFE, Burst, Fill, Glow};
+use super::fx::{self, BURST_LIFE, Burst};
 use super::live::hash;
 
 fn unit(h: u32) -> f32 {
@@ -60,8 +58,6 @@ pub struct Scene<'a> {
     pub boost: f32,
     /// Where the scan line is (fraction of the scan shown).
     pub f: f32,
-    /// Fraction of the rows received so far.
-    pub done: f32,
     /// The scan's size in points along and across the line.
     pub along: f32,
     pub down: f32,
@@ -275,218 +271,6 @@ pub fn render(
     }
 }
 
-/// The film base the strip shows, from the film in the scanner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Base {
-    /// Color negative: the orange mask.
-    Orange,
-    /// B&W negative: a gray base.
-    Gray,
-    /// A positive (slide): black.
-    Black,
-}
-
-impl Base {
-    pub fn color(self) -> [f32; 3] {
-        match self {
-            Base::Orange => [0.20, 0.085, 0.03],
-            Base::Gray => [0.085, 0.085, 0.09],
-            Base::Black => [0.02, 0.02, 0.024],
-        }
-    }
-}
-
-/// Width of one sprocket rail as a fraction of the scan's width.
-pub fn rail_width(along: f32) -> f32 {
-    (along * 0.09).clamp(16.0, 44.0) / along.max(1.0)
-}
-
-/// Frame length along the scan, points.
-fn frame_pitch(along: f32) -> f32 {
-    (along * 0.85).max(60.0)
-}
-
-/// Sprocket holes, edge bars and frame lines of the strip, as flat glows in scanner space
-/// (only the rows still to come, the viewer clips the rest). Holes light up in a chase running
-/// toward the line, and glow brighter near it. Roughly 1 quad a 7 points of strip.
-pub fn strip(s: &Scene) -> Vec<Glow> {
-    let (along, down) = (s.along, s.down);
-    if along <= 0.0 || down <= 0.0 || s.f >= 1.0 {
-        return Vec::new();
-    }
-    let rail = rail_width(along);
-    let rail_pt = rail * along;
-    let hole_w = rail_pt * 0.5;
-    let hole_h = hole_w * 0.72;
-    let pitch = hole_h * 1.9;
-    let (pu, py) = (1.0 / along, 1.0 / down);
-    let start = ((s.f * down / pitch).floor() as i32).max(0);
-    let end = ((down / pitch).ceil() as i32).min(start + 220);
-    let lamp = [1.0, 0.82, 0.52];
-    let ink = [0.95, 0.62, 0.16];
-    let mut out = Vec::with_capacity(2 * (end - start).max(0) as usize + 64);
-    for k in start..end {
-        let y = (k as f32 + 0.5) * pitch * py;
-        let d = (y - s.f) * down;
-        let near = 0.45 + 0.55 * (-d / 260.0).exp();
-        let phase = (k as f32 * 0.12 + s.t * 0.9).rem_euclid(1.0);
-        let chase = (1.0 - phase).powi(4);
-        let a = (near * (0.30 + 0.70 * chase) + 0.25 * s.boost * near).min(1.0);
-        for side in 0..2 {
-            let cu = if side == 0 { rail * 0.5 } else { 1.0 - rail * 0.5 };
-            out.push(Glow {
-                u: cu - hole_w * 0.5 * pu,
-                y: y - hole_h * 0.5 * py,
-                w: hole_w * pu,
-                h: hole_h * py,
-                blur: 0.0,
-                spread: 0.0,
-                color: lamp,
-                alpha: a,
-                fill: Fill::Flat,
-            });
-        }
-    }
-    // Frame lines and a DX-style bar code at the start of each frame, on each side of the image.
-    let fp = frame_pitch(along);
-    let f0 = ((s.f * down / fp).floor() as i32).max(0);
-    let f1 = ((down / fp).ceil() as i32).min(f0 + 40);
-    for n in f0..=f1 {
-        let y = n as f32 * fp * py;
-        if y > 1.0 {
-            break;
-        }
-        out.push(Glow {
-            u: rail,
-            y: y - 0.5 * py,
-            w: 1.0 - 2.0 * rail,
-            h: 1.0 * py,
-            blur: 0.0,
-            spread: 0.0,
-            color: [0.9, 0.8, 0.6],
-            alpha: 0.16,
-            fill: Fill::Flat,
-        });
-        for side in 0..2u32 {
-            let x0 = if side == 0 {
-                rail + 3.0 * pu
-            } else {
-                1.0 - rail - 3.0 * pu - 22.0 * pu
-            };
-            for bar in 0..11u32 {
-                let hsh = hash(n as u32, side, bar);
-                if unit(hsh) < 0.35 {
-                    continue;
-                }
-                let wide = if unit(hash(hsh, 3, 4)) < 0.3 { 2.0 } else { 1.0 };
-                out.push(Glow {
-                    u: x0 + bar as f32 * 2.0 * pu,
-                    y: y + 5.0 * py,
-                    w: wide * pu,
-                    h: 12.0 * py,
-                    blur: 0.0,
-                    spread: 0.0,
-                    color: ink,
-                    alpha: 0.55,
-                    fill: Fill::Flat,
-                });
-            }
-        }
-    }
-    out
-}
-
-/// Segments (a..g, bit 0..6) lit for each digit of a seven-segment display.
-const SEGMENTS: [u8; 10] = [
-    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F,
-];
-
-/// `elapsed` seconds as the digits of "MM:SS" (minutes capped at 99).
-pub fn clock_digits(elapsed: f32) -> [u8; 4] {
-    let total = elapsed.max(0.0) as u32;
-    let (m, s) = ((total / 60).min(99), total % 60);
-    [(m / 10) as u8, (m % 10) as u8, (s / 10) as u8, (s % 10) as u8]
-}
-
-/// Number of lit segments a digit uses.
-#[cfg(test)]
-fn lit_segments(digit: u8) -> u32 {
-    SEGMENTS[digit as usize % 10].count_ones()
-}
-
-/// The darkroom timer: red LED digits counting the scan's minutes and seconds, a blinking
-/// colon, ghosts of the unlit segments and a progress bar underneath. Laid out over `rest`
-/// (the rows to come, normalized to an `aw` x `ah` points area) and returned in that area's
-/// normalized coordinates (unrotated: the timer always reads upright). Empty when there is
-/// no room. `halo` adds a blurred glow to lit segments.
-pub fn timer(s: &Scene, rest: (f32, f32, f32, f32), area: (f32, f32), halo: bool) -> Vec<Glow> {
-    let (rx, ry, rw, rh) = (rest.0 * area.0, rest.1 * area.1, rest.2 * area.0, rest.3 * area.1);
-    let hgt = (rh * 0.26).min(rw * 0.17).min(84.0);
-    if hgt < 18.0 {
-        return Vec::new();
-    }
-    let wid = hgt * 0.56;
-    let th = hgt * 0.12;
-    let gap = hgt * 0.2;
-    let colon_w = hgt * 0.22;
-    let total = 4.0 * wid + 3.0 * gap + colon_w + 2.0 * gap;
-    let x0 = rx + (rw - total) / 2.0;
-    let y0 = ry + rh * 0.5 - hgt * 0.6;
-    let digits = clock_digits(s.t);
-    let on = [1.0, 0.13, 0.07];
-    let mut out = Vec::with_capacity(80);
-    let (nu, nv) = (1.0 / area.0, 1.0 / area.1);
-    let mut seg = |x: f32, y: f32, w: f32, h: f32, lit: bool| {
-        out.push(Glow {
-            u: x * nu,
-            y: y * nv,
-            w: w * nu,
-            h: h * nv,
-            blur: if lit && halo { 7.0 } else { 0.0 },
-            spread: 0.0,
-            color: on,
-            alpha: if lit { 0.95 } else { 0.07 },
-            fill: Fill::Flat,
-        });
-    };
-    let half = hgt / 2.0;
-    let mut x = x0;
-    for (n, &dg) in digits.iter().enumerate() {
-        if n == 2 {
-            x += gap;
-            // The colon blinks once a second (steady with reduced motion, where t is 0).
-            let lit = s.t == 0.0 || s.t.fract() < 0.6;
-            let cx = x + colon_w / 2.0 - th / 2.0;
-            seg(cx, y0 + hgt * 0.3, th, th, lit);
-            seg(cx, y0 + hgt * 0.7 - th, th, th, lit);
-            x += colon_w + gap;
-        }
-        let mask = SEGMENTS[dg as usize % 10];
-        let parts = [
-            (th, 0.0, wid - 2.0 * th, th),                       // a
-            (wid - th, th * 0.8, th, half - th),                 // b
-            (wid - th, half, th, half - th),                     // c
-            (th, hgt - th, wid - 2.0 * th, th),                  // d
-            (0.0, half, th, half - th),                          // e
-            (0.0, th * 0.8, th, half - th),                      // f
-            (th, half - th * 0.5, wid - 2.0 * th, th),           // g
-        ];
-        for (bit, (sx, sy, sw, sh)) in parts.into_iter().enumerate() {
-            seg(x + sx, y0 + sy, sw, sh, mask >> bit & 1 == 1);
-        }
-        x += wid + gap;
-    }
-    // Progress: a thin track filling as the rows arrive.
-    let by = y0 + hgt + hgt * 0.32;
-    let bh = (hgt * 0.07).max(2.0);
-    seg(x0, by, total, bh, false);
-    let fill = total * s.done.clamp(0.0, 1.0);
-    if fill > bh {
-        seg(x0, by, fill, bh, true);
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -504,7 +288,6 @@ mod tests {
             t,
             boost: 0.0,
             f: 0.3,
-            done: 0.3,
             along: 800.0,
             down: 600.0,
             bursts,
@@ -625,60 +408,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn strip_holes_sit_in_the_rails_and_chase_toward_the_line() {
-        let s = scene(0.0, &[], &TINT);
-        let rail = rail_width(s.along);
-        let g = strip(&s);
-        assert!(!g.is_empty() && g.len() < 600, "{}", g.len());
-        let holes: Vec<&Glow> = g.iter().filter(|g| g.color == [1.0, 0.82, 0.52]).collect();
-        assert!(holes.len() > 20);
-        for h in &holes {
-            let mid = h.u + h.w / 2.0;
-            assert!(mid < rail || mid > 1.0 - rail, "{mid}");
-            // At most one hole pitch behind the line (the viewer clips it).
-            assert!(h.y >= s.f - 0.06);
-        }
-        // The chase moves: the same strip a moment later has different hole brightness.
-        let later = strip(&scene(0.3, &[], &TINT));
-        assert_ne!(g, later);
-        // Nothing is left to draw once the scan is done.
-        assert!(strip(&Scene { f: 1.0, ..s }).is_empty());
-    }
-
-    #[test]
-    fn timer_counts_minutes_and_seconds() {
-        assert_eq!(clock_digits(0.0), [0, 0, 0, 0]);
-        assert_eq!(clock_digits(75.9), [0, 1, 1, 5]);
-        assert_eq!(clock_digits(9999.0), [9, 9, 3, 9]);
-        assert_eq!(lit_segments(1), 2);
-        assert_eq!(lit_segments(8), 7);
-        // Digit 7 shows exactly three segments and 4 four.
-        assert_eq!((lit_segments(7), lit_segments(4)), (3, 4));
-    }
-
-    #[test]
-    fn timer_lights_the_digits_and_the_progress() {
-        let s = Scene {
-            t: 75.0,
-            done: 0.5,
-            ..scene(75.0, &[], &TINT)
-        };
-        let g = timer(&s, (0.0, 0.3, 1.0, 0.7), (800.0, 600.0), false);
-        let lit = g.iter().filter(|g| g.alpha > 0.5).count();
-        // "01:15": segments of 0, 1, 1, 5 plus two colon dots (75.0 is at a fresh second) and
-        // the progress fill.
-        assert_eq!(lit, (6 + 2 + 2 + 5 + 2 + 1) as usize);
-        // No room, no timer.
-        assert!(timer(&s, (0.0, 0.95, 1.0, 0.05), (800.0, 600.0), false).is_empty());
-        // With a halo only the lit parts glow.
-        let h = timer(&s, (0.0, 0.3, 1.0, 0.7), (800.0, 600.0), true);
-        assert_eq!(h.iter().filter(|g| g.blur > 0.0).count(), lit);
-        // A blinking colon is dark in the second half of a second.
-        let off = timer(&Scene { t: 75.8, ..s }, (0.0, 0.3, 1.0, 0.7), (800.0, 600.0), false);
-        assert_eq!(off.iter().filter(|g| g.alpha > 0.5).count(), lit - 2);
-    }
-
     /// Cost of one frame of each effect on this machine (main thread, release build):
     /// `cargo test --release -p flexdrum --features "ui-test gpui-fast" darkroom::tests::cost -- --ignored --nocapture`
     #[test]
@@ -703,17 +432,5 @@ mod tests {
                 println!("{name} {} {w}x{h}: {ms:.3} ms a frame", if full { "full" } else { "light" });
             }
         }
-        let n = 2000;
-        let t0 = Instant::now();
-        let mut count = 0;
-        for k in 0..n {
-            let s = Scene { t: k as f32 * 0.016, ..s };
-            count += strip(&s).len() + timer(&s, (0.0, 0.3, 1.0, 0.7), (380.0, 680.0), true).len();
-        }
-        println!(
-            "strip + timer: {:.4} ms a frame, {} quads",
-            t0.elapsed().as_secs_f64() * 1000.0 / n as f64,
-            count / n
-        );
     }
 }
