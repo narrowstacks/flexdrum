@@ -214,7 +214,7 @@ fn linear_positive_of_a_negative() {
             &path,
             &DngOptions {
                 content: DngContent::LinearPositive,
-                input: None,
+                ..DngOptions::default()
             },
         )
         .unwrap();
@@ -255,7 +255,7 @@ fn linear_positive_of_a_slide_is_the_scan() {
             &path,
             &DngOptions {
                 content: DngContent::LinearPositive,
-                input: None,
+                ..DngOptions::default()
             },
         )
         .unwrap();

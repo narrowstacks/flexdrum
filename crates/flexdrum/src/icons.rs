@@ -17,6 +17,7 @@ gpui_kit::assets::icon_assets!(
         ChartColumn,
         Check,
         ChevronDown,
+        ChevronLeft,
         ChevronRight,
         CircleCheck,
         CircleX,

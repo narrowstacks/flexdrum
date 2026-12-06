@@ -29,6 +29,7 @@ use crate::document::{
 };
 use crate::icc::{self, ColorOptions, Conversion, GrayOutput, OutputSpace, Tone};
 use crate::image::Image;
+use crate::metadata::{self, ExportMeta};
 use crate::settings::ImageSetting;
 use crate::{Error, Result};
 
@@ -191,6 +192,8 @@ pub struct ExportSpec {
     pub sharpening: OutputSharpening,
     /// What a DNG holds (negatives: the raw scan or the linear positive).
     pub dng_content: DngContent,
+    /// Write the roll's GPS coordinates (opt-in; place names are always written).
+    pub gps: bool,
 }
 
 impl Default for ExportSpec {
@@ -202,6 +205,7 @@ impl Default for ExportSpec {
             long_edge: None,
             sharpening: OutputSharpening::Off,
             dng_content: DngContent::Scan,
+            gps: false,
         }
     }
 }
@@ -246,8 +250,10 @@ struct Meta<'a> {
     /// Pixels per inch; 0 when unknown.
     dpi: f64,
     icc: Option<&'a [u8]>,
-    /// Provenance JSON.
+    /// Provenance JSON, or the caption when there is roll metadata.
     description: Option<&'a str>,
+    /// Roll and frame metadata.
+    export: Option<&'a ExportMeta>,
 }
 
 impl ScanDocument {
@@ -262,14 +268,16 @@ impl ScanDocument {
             let dng = DngOptions {
                 content: spec.dng_content,
                 input: opts.color.as_ref().and_then(|c| c.input.clone()),
+                gps: spec.gps,
             };
             for note in self.export_dng(path, &dng)?.notes {
                 log::info!("{}: {note}", path.display());
             }
             return Ok(());
         }
+        let export_meta = ExportMeta::of(self, spec.gps);
         if format == Format::Tiff && !spec.processes(width, height) {
-            return self.export_tiff_with(path, spec.bits(), opts);
+            return self.export_tiff_meta(path, spec.bits(), opts, export_meta.as_ref());
         }
         let (out_w, out_h) = spec.output_size(width, height);
         if out_w.max(out_h) > format.max_side() {
@@ -311,11 +319,15 @@ impl ScanDocument {
             Some(c) => Some(c.icc()),
             None => None,
         };
-        let description = self.provenance_json();
+        let description = match &export_meta {
+            Some(m) => m.description(),
+            None => self.provenance_json(),
+        };
         let meta = Meta {
             dpi: self.dpi * out_w as f64 / width as f64,
             icc,
             description: description.as_deref(),
+            export: export_meta.as_ref(),
         };
         let rounding = opts.rounding;
         match format {
@@ -326,6 +338,7 @@ impl ScanDocument {
                     description: meta.description,
                     icc: meta.icc,
                     opts: opts.clone(),
+                    meta: meta.export,
                 };
                 let image = &img;
                 let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(image));
@@ -341,7 +354,7 @@ impl ScanDocument {
                 Ok(())
             }
             Format::Avif => {
-                std::fs::write(path, avif(&img, spec.quality(), rounding)?)?;
+                std::fs::write(path, avif(&img, &meta, spec.quality(), rounding)?)?;
                 Ok(())
             }
             Format::Dng => unreachable!("written above"),
@@ -574,6 +587,7 @@ fn write_png(
         });
     }
     info.icc_profile = meta.icc.map(Cow::Borrowed);
+    info.exif_metadata = meta.export.map(|m| Cow::Owned(m.exif_block()));
     let file = BufWriter::new(std::fs::File::create(path)?);
     let mut enc = png::Encoder::with_info(file, info).map_err(err)?;
     enc.set_compression(png::Compression::Balanced);
@@ -581,6 +595,12 @@ fn write_png(
         .map_err(err)?;
     if let Some(d) = meta.description {
         enc.add_itxt_chunk("Description".into(), d.into())
+            .map_err(err)?;
+    }
+    if let Some(m) = meta.export {
+        // The keyword Adobe's XMP specification gives for PNG; uncompressed so readers that scan
+        // for the packet find it.
+        enc.add_itxt_chunk("XML:com.adobe.xmp".into(), m.xmp(false))
             .map_err(err)?;
     }
     let mut writer = enc.write_header().map_err(err)?;
@@ -626,6 +646,23 @@ fn jpeg(
             meta.dpi.round().clamp(1.0, 65535.0) as u16
         ));
     }
+    if let Some(m) = meta.export {
+        let mut exif = b"Exif\0\0".to_vec();
+        exif.extend(m.exif_block());
+        enc.add_app_segment(1, exif).map_err(err)?;
+        let mut xmp = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
+        xmp.extend(m.xmp(false).into_bytes());
+        // One APP1 segment holds 65533 bytes; larger packets would need Extended XMP.
+        if xmp.len() <= 65533 {
+            enc.add_app_segment(1, xmp).map_err(err)?;
+        } else {
+            log::warn!("JPEG: XMP packet over 64 KB left out");
+        }
+        if let Some(iptc) = m.iptc() {
+            enc.add_app_segment(13, metadata::photoshop_iptc(&iptc))
+                .map_err(err)?;
+        }
+    }
     if let Some(icc) = meta.icc {
         enc.add_icc_profile(icc).map_err(err)?;
     }
@@ -662,15 +699,29 @@ fn webp(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Resul
         libwebp_sys::WebPFree(ptr.cast());
         bytes
     };
-    match meta.icc {
-        Some(icc) => with_iccp(&simple, img.width, img.height, icc),
-        None => Ok(simple),
+    let exif = meta.export.map(|m| m.exif_block());
+    let xmp = meta.export.map(|m| m.xmp(false).into_bytes());
+    if meta.icc.is_none() && exif.is_none() {
+        return Ok(simple);
     }
+    extended(
+        &simple,
+        (img.width, img.height),
+        meta.icc,
+        exif.as_deref(),
+        xmp.as_deref(),
+    )
 }
 
-/// Rewraps a simple WebP (RIFF, WEBP, one VP8 chunk) in the extended format with an ICCP chunk
-/// (WebP container spec: VP8X, then ICCP, then the image data).
-fn with_iccp(simple: &[u8], width: usize, height: usize, icc: &[u8]) -> Result<Vec<u8>> {
+/// Rewraps a simple WebP (RIFF, WEBP, one VP8 chunk) in the extended format with ICCP, EXIF and
+/// XMP chunks as given (WebP container spec: VP8X, ICCP, the image data, EXIF, XMP).
+fn extended(
+    simple: &[u8],
+    (width, height): (usize, usize),
+    icc: Option<&[u8]>,
+    exif: Option<&[u8]>,
+    xmp: Option<&[u8]>,
+) -> Result<Vec<u8>> {
     if simple.len() < 20 || &simple[..4] != b"RIFF" || &simple[8..12] != b"WEBP" {
         return Err(Error::Format("WebP: unexpected libwebp output".into()));
     }
@@ -686,16 +737,31 @@ fn with_iccp(simple: &[u8], width: usize, height: usize, icc: &[u8]) -> Result<V
             out.push(0);
         }
     }
-    // Flags (ICC profile), three reserved bytes, then canvas width and height minus one as
-    // 24-bit little-endian numbers.
+    // Flags (ICC profile 0x20, EXIF 0x08, XMP 0x04), three reserved bytes, then canvas width
+    // and height minus one as 24-bit little-endian numbers.
     let mut vp8x = [0u8; 10];
-    vp8x[0] = 0x20;
+    vp8x[0] = [
+        (icc.is_some(), 0x20),
+        (exif.is_some(), 0x08),
+        (xmp.is_some(), 0x04),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .fold(0, |f, (_, bit)| f | bit);
     vp8x[4..7].copy_from_slice(&((width - 1) as u32).to_le_bytes()[..3]);
     vp8x[7..10].copy_from_slice(&((height - 1) as u32).to_le_bytes()[..3]);
-    let mut chunks = Vec::with_capacity(body.len() + icc.len() + 32);
+    let mut chunks = Vec::with_capacity(body.len() + icc.map_or(0, <[u8]>::len) + 64);
     chunk(&mut chunks, b"VP8X", &vp8x);
-    chunk(&mut chunks, b"ICCP", icc);
+    if let Some(icc) = icc {
+        chunk(&mut chunks, b"ICCP", icc);
+    }
     chunks.extend_from_slice(body);
+    if let Some(exif) = exif {
+        chunk(&mut chunks, b"EXIF", exif);
+    }
+    if let Some(xmp) = xmp {
+        chunk(&mut chunks, b"XMP ", xmp);
+    }
     let mut out = Vec::with_capacity(chunks.len() + 12);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&((chunks.len() + 4) as u32).to_le_bytes());
@@ -704,16 +770,21 @@ fn with_iccp(simple: &[u8], width: usize, height: usize, icc: &[u8]) -> Result<V
     Ok(out)
 }
 
-fn avif(img: &Image, quality: u8, rounding: Rounding8) -> Result<Vec<u8>> {
+/// AVIF through ravif, which writes EXIF (an Exif item) but no XMP.
+fn avif(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Result<Vec<u8>> {
     let rgb: Vec<ravif::RGB8> = samples8(img, false, rounding)
         .as_chunks::<3>()
         .0
         .iter()
         .map(|p| ravif::RGB8::new(p[0], p[1], p[2]))
         .collect();
-    let encoded = ravif::Encoder::new()
+    let mut enc = ravif::Encoder::new()
         .with_quality(f32::from(quality))
-        .with_speed(6)
+        .with_speed(6);
+    if let Some(m) = meta.export {
+        enc = enc.with_exif(m.exif_block());
+    }
+    let encoded = enc
         .encode_rgb(ravif::Img::new(&rgb[..], img.width, img.height))
         .map_err(|e| format_err("AVIF", e))?;
     Ok(encoded.avif_file)
@@ -1099,6 +1170,7 @@ mod tests {
         let direct = DngOptions {
             content: DngContent::LinearPositive,
             input: o.color.as_ref().unwrap().input.clone(),
+            gps: false,
         };
         doc.export_dng(&d.join("b.dng"), &direct).unwrap();
         assert_eq!(

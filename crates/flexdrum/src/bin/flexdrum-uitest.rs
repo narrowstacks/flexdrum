@@ -30,6 +30,9 @@
 //!   expect-file PATH [MAGIC]
 //!                          fail unless PATH exists and is not empty, and (when given) its
 //!                          first bytes contain the ASCII text MAGIC (e.g. `PNG`, `WEBP`)
+//!   expect-file-has PATH TEXT
+//!                          fail unless the file PATH contains TEXT anywhere (e.g. an XMP
+//!                          property such as `<flexdrum:FrameNumber>2</flexdrum:FrameNumber>`)
 //!   expect TEXT            fail unless `state` output contains TEXT
 //!   expect-not TEXT        fail when `state` output contains TEXT
 //!   wait-for TEXT          let the app run until `state` contains TEXT (fails after 30 s)
@@ -451,6 +454,19 @@ impl Harness {
                     }
                 }
                 println!("file {path} {} bytes", bytes.len());
+            }
+            "expect-file-has" => {
+                let (path, text) = rest
+                    .trim()
+                    .split_once(' ')
+                    .ok_or("expect-file-has: PATH TEXT")?;
+                let path = output_path(path);
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("expect-file-has {}: {e}", path.display()))?;
+                if !bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+                    return Err(format!("expect-file-has {}: no {text:?}", path.display()));
+                }
+                println!("file {} has {text}", path.display());
             }
             "wait-for" => {
                 let end = Instant::now() + Duration::from_secs(30);

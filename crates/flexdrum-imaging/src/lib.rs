@@ -2,6 +2,7 @@
 //! engine and a modern negative engine), scan documents in 3F format, and exports (TIFF, JPEG,
 //! PNG, WebP, AVIF).
 
+pub mod catalog;
 pub mod color;
 pub mod curves;
 pub mod density;
@@ -13,6 +14,7 @@ pub mod dust;
 pub mod export;
 pub mod icc;
 pub mod image;
+pub mod metadata;
 pub mod negative;
 pub mod pipeline;
 pub mod provenance;
@@ -21,6 +23,7 @@ pub mod repair;
 pub mod roll;
 pub mod settings;
 pub mod sharpen;
+pub mod stocks;
 pub mod straighten;
 pub mod tiff;
 pub mod workflow;

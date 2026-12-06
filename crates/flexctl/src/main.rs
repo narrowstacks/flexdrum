@@ -5,6 +5,7 @@
 
 mod detect;
 mod negative;
+mod roll;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -222,6 +223,9 @@ struct Output {
     /// What the DNG holds.
     #[arg(long, value_enum, default_value = "scan")]
     dng_content: DngContentArg,
+    /// Write the roll's GPS coordinates to exports (off by default; place names always go).
+    #[arg(long)]
+    gps: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -286,6 +290,8 @@ enum Cmd {
     /// Render color negatives with the Print/Flat engine in several fits (plain, rebate base,
     /// crosstalk, roll, picked white balance) for comparison.
     Negative(negative::NegativeArgs),
+    /// Show and set a scan's roll and frame (camera, stock, dates, ...), roll sheets, stocks.
+    Roll(roll::RollArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -467,6 +473,7 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>) -> Resul
     }
     if let Some(p) = &out.dng {
         let opts = DngOptions {
+            gps: out.gps,
             content: match out.dng_content {
                 DngContentArg::Scan => DngContent::Scan,
                 DngContentArg::Positive => DngContent::LinearPositive,
@@ -578,6 +585,7 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
             DngContentArg::Scan => DngContent::Scan,
             DngContentArg::Positive => DngContent::LinearPositive,
         },
+        gps: out.gps,
     })
 }
 
@@ -718,6 +726,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Negative(args) => negative::run(args)?,
+        Cmd::Roll(args) => roll::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
@@ -776,7 +785,15 @@ fn run(cli: Cli) -> Result<()> {
             if let Some(m) = &doc.settings.metadata {
                 let mut m = m.clone();
                 m.extra.remove(flexdrum_imaging::provenance::PROVENANCE_KEY);
+                m.extra.remove(flexdrum_imaging::catalog::ROLL_KEY);
+                m.extra.remove(flexdrum_imaging::catalog::FRAME_KEY);
                 println!("flexdrum  {m:?}");
+            }
+            if let Some(c) = doc.catalog() {
+                let db = flexdrum_imaging::stocks::shared();
+                for (i, l) in roll::describe(&c, &db).iter().enumerate() {
+                    println!("{} {l}", if i == 0 { "roll     " } else { "         " });
+                }
             }
             match doc.provenance() {
                 Some(p) => {

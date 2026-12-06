@@ -16,6 +16,7 @@ mod menus;
 mod negative;
 mod panels;
 mod prefs;
+mod roll;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
@@ -296,6 +297,7 @@ pub struct Workspace {
     dens: densitometer::Densi,
     dust_ui: dust::DustUi,
     neg_ui: negative::NegUi,
+    roll_ui: roll::RollUi,
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
@@ -574,6 +576,7 @@ impl Workspace {
                 None => "info: none\n".into(),
             };
         }
+        out += &self.roll_state();
         out += &self.shortcuts_state(cx);
         for h in &self.profiles.read(cx).store.holders {
             let aps: Vec<String> = h
@@ -699,6 +702,7 @@ impl Workspace {
             settings.default_engine.engine(),
         );
         let collapsed = settings.collapsed.iter().cloned().collect();
+        let roll_ui = roll::RollUi::new(settings.current_roll.as_deref());
         let ws = Workspace {
             session,
             connected: None,
@@ -756,6 +760,7 @@ impl Workspace {
             dens: Default::default(),
             dust_ui,
             neg_ui,
+            roll_ui,
             sheet: None,
             pane_focus: cx.focus_handle(),
             template_input: None,
@@ -927,6 +932,8 @@ impl Workspace {
                 let orient = self.job_orients.remove(&job).unwrap_or_default();
                 // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.
                 let skew = self.job_skews.remove(&job).unwrap_or(0.0);
+                // The roll and frame number the job got when the batch started.
+                let catalog = self.roll_ui.jobs.remove(&job);
                 let dpi = info.plan.dpi;
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
@@ -963,7 +970,8 @@ impl Workspace {
                             };
                             let mut setting = orient.apply_to(setting);
                             develop::set_skew(&mut setting, skew);
-                            let doc = workflow::document_from_scan(image, &details, setting);
+                            let mut doc = workflow::document_from_scan(image, &details, setting);
+                            doc.set_catalog(catalog.as_ref());
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                             (doc, view)
                         })
@@ -1774,6 +1782,7 @@ impl Workspace {
                 }
                 self.job_orients.insert(id, job.orient);
                 self.job_skews.insert(id, job.skew);
+                self.roll_for_job(id);
                 self.next_job += 1;
                 let detail = job.detail();
                 let (name, request) = (job.name, job.request);

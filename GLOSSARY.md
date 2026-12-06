@@ -51,5 +51,15 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Roll fit**: one film base and set of density ranges fitted over every frame of a strip or of
   several scans and shared by them (Flexdrum state in `FlexdrumEngine`), so a roll develops
   alike. A frame can opt out and use its own fit.
+- **Roll**: one roll or sheet batch of film as cataloged: label, camera, lens, film stock, EI,
+  development, dates, place, photographer and notes, with an id like the roll fit's. Kept in the
+  config folder's `Rolls` and copied into each scan's Flexdrum metadata (`Roll`).
+- **Current roll**: the roll new scans join; each crop scanned gets its next frame number.
+- **Frame number**: a scan's number on its roll (text, e.g. "12" or "12A"), with the frame's own
+  caption and overrides (`Frame` in the Flexdrum metadata). Not the holder **Frame** above.
+- **Film stock**: an entry of the stock list (`data/stocks.toml` plus the user's `stocks.toml`):
+  name, aliases, type, box ISO, process and suggested engine.
+- **Roll sheet**: a roll and its frames as CSV or JSON, for logging shots in other apps
+  (`flexctl roll sheet` and `apply`).
 - **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that
   undoes part of the dyes' overlap; its strength is an adjustment of the Print and Flat engines.

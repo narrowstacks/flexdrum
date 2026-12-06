@@ -269,7 +269,8 @@ impl Workspace {
             let fit = roll::fit(&frames, output, clip);
             (members, fit)
         };
-        let id = roll::new_id();
+        // A cataloged roll's frames share its id; otherwise the fit gets one of its own.
+        let id = self.roll_fit_id(&members, self.docs[sel].is_preview());
         let n = if self.docs[sel].is_preview() {
             crops.len()
         } else {

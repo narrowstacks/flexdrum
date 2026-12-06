@@ -1,0 +1,950 @@
+//! The Roll section of the adjustments panel (docs/roadmap/roll-cataloging-and-metadata.md):
+//! pick or start the current roll and edit what is known about it; every crop scanned while it is
+//! current joins it with the next frame number. The selected scan's frame number and caption are
+//! edited here too, and marked filmstrip scans can join the roll in one go.
+//!
+//! Rolls are kept as small files in the config folder (`Rolls/<id>.json`, `catalog::RollStore`)
+//! until the library exists; each scan carries a copy of its roll in its Flexdrum metadata.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, RollStore, StoredRoll, When};
+use flexdrum_imaging::stocks::{self, Stock, StockDb};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::*;
+
+use super::Workspace;
+use super::prefs::config_dir;
+use super::testid::tid;
+use crate::doc::{Kind, Step};
+use crate::icons::IconName;
+use crate::theme::{icon, palette, tool_button};
+
+/// One text field of the section.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Field {
+    Label,
+    Camera,
+    Lens,
+    Stock,
+    Ei,
+    NextFrame,
+    Format,
+    Developer,
+    Lab,
+    Shot,
+    Location,
+    Photographer,
+    Copyright,
+    Notes,
+    FrameNo,
+    Caption,
+}
+
+impl Field {
+    /// Always shown when a roll is current.
+    const MAIN: [Field; 6] = [
+        Field::Label,
+        Field::Camera,
+        Field::Lens,
+        Field::Stock,
+        Field::Ei,
+        Field::NextFrame,
+    ];
+    /// Behind "More details".
+    const MORE: [Field; 8] = [
+        Field::Format,
+        Field::Developer,
+        Field::Lab,
+        Field::Shot,
+        Field::Location,
+        Field::Photographer,
+        Field::Copyright,
+        Field::Notes,
+    ];
+    const FRAME: [Field; 2] = [Field::FrameNo, Field::Caption];
+
+    fn id(self) -> &'static str {
+        match self {
+            Field::Label => "roll-label",
+            Field::Camera => "roll-camera",
+            Field::Lens => "roll-lens",
+            Field::Stock => "roll-stock",
+            Field::Ei => "roll-ei",
+            Field::NextFrame => "roll-next-frame",
+            Field::Format => "roll-format",
+            Field::Developer => "roll-developer",
+            Field::Lab => "roll-lab",
+            Field::Shot => "roll-shot",
+            Field::Location => "roll-location",
+            Field::Photographer => "roll-photographer",
+            Field::Copyright => "roll-copyright",
+            Field::Notes => "roll-notes",
+            Field::FrameNo => "frame-no",
+            Field::Caption => "frame-caption",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Field::Label => "Roll",
+            Field::Camera => "Camera",
+            Field::Lens => "Lens",
+            Field::Stock => "Film",
+            Field::Ei => "Shot at EI",
+            Field::NextFrame => "Next frame",
+            Field::Format => "Format",
+            Field::Developer => "Developer",
+            Field::Lab => "Lab",
+            Field::Shot => "Shot on",
+            Field::Location => "Place",
+            Field::Photographer => "By",
+            Field::Copyright => "Copyright",
+            Field::Notes => "Notes",
+            Field::FrameNo => "Frame",
+            Field::Caption => "Caption",
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Field::Label => "2026-041",
+            Field::Camera => "Nikon F3",
+            Field::Lens => "50mm f/1.4",
+            Field::Stock => "Portra 400",
+            Field::Ei => "box speed",
+            Field::NextFrame => "1",
+            Field::Format => "135, 120, 4x5",
+            Field::Developer => "D-76 1:1",
+            Field::Lab => "",
+            Field::Shot => "YYYY-MM-DD",
+            Field::Location => "",
+            Field::Photographer => "",
+            Field::Copyright => "",
+            Field::Notes => "",
+            Field::FrameNo => "12",
+            Field::Caption => "",
+        }
+    }
+
+    fn is_frame(self) -> bool {
+        Field::FRAME.contains(&self)
+    }
+}
+
+fn opt(s: &str) -> Option<String> {
+    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// The text a roll field shows.
+fn roll_text(r: &StoredRoll, f: Field) -> String {
+    let o = |v: &Option<String>| v.clone().unwrap_or_default();
+    let roll = &r.roll;
+    match f {
+        Field::Label => roll.label.clone(),
+        Field::Camera => o(&roll.camera),
+        Field::Lens => o(&roll.lens),
+        Field::Stock => o(&roll.stock),
+        Field::Ei => roll.ei.map(|v| v.to_string()).unwrap_or_default(),
+        Field::NextFrame => r.next_frame.clone(),
+        Field::Format => o(&roll.format),
+        Field::Developer => o(&roll.development.developer),
+        Field::Lab => o(&roll.development.lab),
+        Field::Shot => o(&roll.shot_from),
+        Field::Location => roll
+            .location
+            .as_ref()
+            .and_then(|l| l.name.clone())
+            .unwrap_or_default(),
+        Field::Photographer => o(&roll.photographer),
+        Field::Copyright => o(&roll.copyright),
+        Field::Notes => roll.notes.clone(),
+        Field::FrameNo | Field::Caption => String::new(),
+    }
+}
+
+/// Puts typed text into a roll field. Numbers and dates that do not parse are left out (the
+/// section says so).
+fn set_roll_text(r: &mut StoredRoll, f: Field, v: &str) {
+    let roll = &mut r.roll;
+    match f {
+        Field::Label => roll.label = v.trim().to_string(),
+        Field::Camera => roll.camera = opt(v),
+        Field::Lens => roll.lens = opt(v),
+        Field::Stock => roll.stock = opt(v),
+        Field::Ei => roll.ei = v.trim().parse().ok().filter(|e| *e > 0),
+        Field::NextFrame => r.next_frame = v.trim().to_string(),
+        Field::Format => roll.format = opt(v),
+        Field::Developer => roll.development.developer = opt(v),
+        Field::Lab => roll.development.lab = opt(v),
+        Field::Shot => roll.shot_from = opt(v).filter(|d| When::parse(d).is_some()),
+        Field::Location => {
+            let place = roll.location.get_or_insert_with(Place::default);
+            place.name = opt(v);
+            if *place == Place::default() {
+                roll.location = None;
+            }
+        }
+        Field::Photographer => roll.photographer = opt(v),
+        Field::Copyright => roll.copyright = opt(v),
+        Field::Notes => roll.notes = v.to_string(),
+        Field::FrameNo | Field::Caption => {}
+    }
+}
+
+fn frame_text(f: &FrameMeta, field: Field) -> String {
+    match field {
+        Field::FrameNo => f.frame_no.clone().unwrap_or_default(),
+        Field::Caption => f.caption.clone().unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+/// What the text fields were last filled from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct SyncKey {
+    roll: Option<String>,
+    doc: Option<u64>,
+    rev: u64,
+}
+
+pub(super) struct RollUi {
+    store: RollStore,
+    stocks: Arc<StockDb>,
+    /// The roll new scans join.
+    pub current: Option<StoredRoll>,
+    /// Every saved roll, newest first.
+    rolls: Vec<StoredRoll>,
+    inputs: HashMap<Field, Entity<InputState>>,
+    synced: Option<SyncKey>,
+    /// Bumped when values change other than by typing, so the fields are filled again.
+    rev: u64,
+    /// The extra roll fields are shown.
+    more: bool,
+    /// Each batch job's roll and frame, assigned when the batch starts.
+    pub jobs: HashMap<u64, Catalog>,
+}
+
+impl RollUi {
+    pub fn new(current: Option<&str>) -> RollUi {
+        let config = config_dir();
+        if let Some(e) = stocks::use_user_file(Some(&config.join(stocks::USER_FILE))) {
+            log::warn!("{e}");
+        }
+        let store = RollStore::new(config.join("Rolls"));
+        let rolls = store.list();
+        let current = current.and_then(|id| rolls.iter().find(|r| r.roll.id == id).cloned());
+        RollUi {
+            store,
+            stocks: stocks::shared(),
+            current,
+            rolls,
+            inputs: HashMap::new(),
+            synced: None,
+            rev: 0,
+            more: false,
+            jobs: HashMap::new(),
+        }
+    }
+
+    fn stock(&self) -> Option<&Stock> {
+        let name = self.current.as_ref()?.roll.stock.as_deref()?;
+        self.stocks.find(name)
+    }
+}
+
+impl Workspace {
+    /// Creates the text fields once and fills them when the current roll or the selected
+    /// document changes. Called while rendering, which has the window the fields need.
+    pub(super) fn sync_roll_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.roll_ui.inputs.is_empty() {
+            for f in Field::MAIN
+                .iter()
+                .chain(&Field::MORE)
+                .chain(&Field::FRAME)
+                .copied()
+            {
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(f.placeholder()));
+                let sub = cx.subscribe_in(
+                    &input,
+                    window,
+                    move |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                        if let InputEvent::Change = ev {
+                            let v = input.read(cx).value().to_string();
+                            this.roll_field_changed(f, &v, cx);
+                        }
+                    },
+                );
+                self._subscriptions.push(sub);
+                self.roll_ui.inputs.insert(f, input);
+            }
+        }
+        let doc = self.selected.map(|i| self.docs[i].id);
+        let key = SyncKey {
+            roll: self.roll_ui.current.as_ref().map(|r| r.roll.id.clone()),
+            doc,
+            rev: self.roll_ui.rev,
+        };
+        if self.roll_ui.synced.as_ref() == Some(&key) {
+            return;
+        }
+        let frame = self
+            .selected
+            .and_then(|i| self.docs[i].doc().catalog())
+            .map(|c| c.frame);
+        let values: Vec<(Entity<InputState>, String)> = self
+            .roll_ui
+            .inputs
+            .iter()
+            .map(|(f, input)| {
+                let v = if f.is_frame() {
+                    frame
+                        .as_ref()
+                        .map(|fr| frame_text(fr, *f))
+                        .unwrap_or_default()
+                } else {
+                    self.roll_ui
+                        .current
+                        .as_ref()
+                        .map(|r| roll_text(r, *f))
+                        .unwrap_or_default()
+                };
+                (input.clone(), v)
+            })
+            .collect();
+        for (input, v) in values {
+            if input.read(cx).value().as_ref() != v {
+                input.update(cx, |st, cx| st.set_value(v, window, cx));
+            }
+        }
+        self.roll_ui.synced = Some(key);
+    }
+
+    /// Typing in a field: the current roll (saved at once and copied to its open scans) or the
+    /// selected scan's frame.
+    fn roll_field_changed(&mut self, f: Field, v: &str, cx: &mut Context<Self>) {
+        if f.is_frame() {
+            let Some(i) = self.selected else { return };
+            let Some(mut c) = self.docs[i].doc().catalog() else {
+                return;
+            };
+            if frame_text(&c.frame, f) == v.trim() {
+                return;
+            }
+            match f {
+                Field::FrameNo => c.frame.frame_no = opt(v),
+                Field::Caption => c.frame.caption = opt(v),
+                _ => {}
+            }
+            self.docs[i].set_catalog(Some(&c));
+            return cx.notify();
+        }
+        let Some(mut r) = self.roll_ui.current.clone() else {
+            return;
+        };
+        if roll_text(&r, f) == v {
+            return;
+        }
+        set_roll_text(&mut r, f, v);
+        if Some(&r) == self.roll_ui.current.as_ref() {
+            // Nothing stored changed (a number or date still being typed).
+            return cx.notify();
+        }
+        self.store_roll(r);
+        cx.notify();
+    }
+
+    /// Saves `r` as the current roll and gives open scans of that roll the new values.
+    fn store_roll(&mut self, r: StoredRoll) {
+        if let Err(e) = self.roll_ui.store.save(&r) {
+            self.status = format!("Could not save the roll: {e}");
+        }
+        for d in &mut self.docs {
+            if let Some(mut c) = d.doc().catalog()
+                && c.roll.id == r.roll.id
+                && c.roll != r.roll
+            {
+                c.roll = r.roll.clone();
+                d.set_catalog(Some(&c));
+            }
+        }
+        match self
+            .roll_ui
+            .rolls
+            .iter_mut()
+            .find(|x| x.roll.id == r.roll.id)
+        {
+            Some(x) => *x = r.clone(),
+            None => self.roll_ui.rolls.insert(0, r.clone()),
+        }
+        self.roll_ui.current = Some(r);
+    }
+
+    fn set_current_roll(&mut self, r: Option<StoredRoll>, cx: &mut Context<Self>) {
+        self.settings.current_roll = r.as_ref().map(|r| r.roll.id.clone());
+        self.roll_ui.current = r;
+        self.roll_ui.rev += 1;
+        self.save_settings(cx);
+        cx.notify();
+    }
+
+    /// Starts a roll: the camera, lens, film and speed of the current one carry over, the
+    /// label counts on ("2026-041" after "2026-040"), frames start at 1.
+    fn new_roll(&mut self, cx: &mut Context<Self>) {
+        let mut roll = Roll::new("");
+        if let Some(prev) = &self.roll_ui.current {
+            let p = &prev.roll;
+            roll.camera = p.camera.clone();
+            roll.lens = p.lens.clone();
+            roll.format = p.format.clone();
+            roll.stock = p.stock.clone();
+            roll.ei = p.ei;
+            roll.photographer = p.photographer.clone();
+            roll.copyright = p.copyright.clone();
+            roll.label = next_label(&p.label);
+        }
+        let r = StoredRoll {
+            roll,
+            next_frame: "1".into(),
+        };
+        self.store_roll(r.clone());
+        self.status = format!(
+            "New roll {}: scans join it until you end it.",
+            r.roll.title()
+        );
+        self.set_current_roll(Some(r), cx);
+    }
+
+    /// Steps through the saved rolls (and "no roll" after the oldest).
+    fn cycle_roll(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.roll_ui.rolls = self.roll_ui.store.list();
+        let n = self.roll_ui.rolls.len() as isize;
+        if n == 0 {
+            return;
+        }
+        let at = self
+            .roll_ui
+            .current
+            .as_ref()
+            .and_then(|c| {
+                self.roll_ui
+                    .rolls
+                    .iter()
+                    .position(|r| r.roll.id == c.roll.id)
+            })
+            .map_or(n, |i| i as isize);
+        let next = (at + by).rem_euclid(n + 1);
+        let r = (next < n).then(|| self.roll_ui.rolls[next as usize].clone());
+        self.set_current_roll(r, cx);
+    }
+
+    /// Puts the selected scan (and the marked ones) on the current roll. Scans without a frame
+    /// number take the next ones, in filmstrip order.
+    fn assign_roll(&mut self, cx: &mut Context<Self>) {
+        let Some(mut r) = self.roll_ui.current.clone() else {
+            return;
+        };
+        let sel = self.selected.map(|i| self.docs[i].id);
+        let ids: Vec<u64> = self
+            .docs
+            .iter()
+            .filter(|d| !d.is_preview() && (Some(d.id) == sel || self.marked.contains(&d.id)))
+            .map(|d| d.id)
+            .collect();
+        let mut n = 0;
+        for d in self.docs.iter_mut().filter(|d| ids.contains(&d.id)) {
+            let frame_no = d
+                .doc()
+                .catalog()
+                .and_then(|c| c.frame.frame_no)
+                .or_else(|| {
+                    let no = take_frame_no(&mut r);
+                    Some(no)
+                });
+            let mut c = Catalog::new(r.roll.clone(), frame_no.clone());
+            if let Some(old) = d.doc().catalog() {
+                c.frame = FrameMeta {
+                    roll: r.roll.id.clone(),
+                    frame_no,
+                    ..old.frame
+                };
+            }
+            d.set_catalog(Some(&c));
+            n += 1;
+        }
+        self.store_roll(r);
+        self.roll_ui.rev += 1;
+        self.status = format!(
+            "{n} scan(s) on roll {}; save them (Cmd/Ctrl S) to keep it in the files.",
+            self.roll_ui.current.as_ref().map_or("", |r| r.roll.title())
+        );
+        cx.notify();
+    }
+
+    /// Takes the selected scan off its roll.
+    fn remove_from_roll(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        self.docs[i].set_catalog(None);
+        self.roll_ui.rev += 1;
+        cx.notify();
+    }
+
+    /// Film type and engine (and Print contrast) from the roll's stock.
+    fn use_stock_defaults(&mut self, cx: &mut Context<Self>) {
+        let Some(stock) = self.roll_ui.stock().cloned() else {
+            return;
+        };
+        self.set_film(stock.film(), cx);
+        self.set_engine(stock.engine(), cx);
+        if let Some(i) = self.selected {
+            let mut s = self.docs[i].setting();
+            if stock.apply_contrast(&mut s) {
+                self.docs[i].set_setting(s, Step::New);
+                self.pending_slider_sync = true;
+                self.ensure_render(i, cx);
+            }
+        }
+        self.status = format!(
+            "{}: {} with the {:?} engine.",
+            stock.name,
+            stock.kind.label(),
+            self.engine
+        );
+        cx.notify();
+    }
+
+    /// The roll and frame a new batch job's scan gets (the next frame number), or none without a
+    /// current roll.
+    pub(super) fn roll_for_job(&mut self, job: u64) {
+        let Some(mut r) = self.roll_ui.current.clone() else {
+            return;
+        };
+        let no = take_frame_no(&mut r);
+        self.roll_ui
+            .jobs
+            .insert(job, Catalog::new(r.roll.clone(), Some(no)));
+        self.store_roll(r);
+        self.roll_ui.rev += 1;
+    }
+
+    /// The id a roll fit over documents `members` shares: their catalog roll when they are all
+    /// on one, else the current roll's for a preview's crops, else a new one.
+    pub(super) fn roll_fit_id(&self, members: &[usize], preview: bool) -> String {
+        let ids: Vec<Option<String>> = members
+            .iter()
+            .map(|&i| self.docs[i].doc().catalog().map(|c| c.roll.id))
+            .collect();
+        if let Some(Some(first)) = ids.first()
+            && ids.iter().all(|x| x.as_ref() == Some(first))
+        {
+            return first.clone();
+        }
+        match (&self.roll_ui.current, preview) {
+            (Some(r), true) => r.roll.id.clone(),
+            _ => flexdrum_imaging::roll::new_id(),
+        }
+    }
+
+    fn roll_input(&self, f: Field, cx: &App) -> Div {
+        let p = palette(cx);
+        let mut row = div().h_flex().gap_2().items_center().py(px(1.)).child(
+            div()
+                .w(px(72.))
+                .flex_shrink_0()
+                .text_xs()
+                .text_color(p.muted)
+                .child(f.label()),
+        );
+        if let Some(input) = self.roll_ui.inputs.get(&f) {
+            row = row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(tid(f.id(), Input::new(input).xsmall())),
+            );
+        }
+        row
+    }
+
+    /// Earlier rolls' values for an empty field, as buttons that fill it in.
+    fn suggestion_chips(&self, f: Field, cx: &mut Context<Self>) -> Option<Div> {
+        let r = self.roll_ui.current.as_ref()?;
+        if !roll_text(r, f).is_empty() {
+            return None;
+        }
+        let values: Vec<String> = match f {
+            Field::Camera => self.roll_ui.store.suggestions(|r| r.camera.as_ref()),
+            Field::Lens => self.roll_ui.store.suggestions(|r| r.lens.as_ref()),
+            _ => Vec::new(),
+        };
+        if values.is_empty() {
+            return None;
+        }
+        let mut row = div().h_flex().flex_wrap().gap_1().pl(px(80.)).pb_1();
+        for (n, v) in values.into_iter().take(3).enumerate() {
+            let id = SharedString::from(format!("{}-pick-{n}", f.id()));
+            let value = v.clone();
+            row = row.child(tid(
+                &id,
+                Button::new(id.clone())
+                    .xsmall()
+                    .ghost()
+                    .label(v)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(input) = this.roll_ui.inputs.get(&f).cloned() {
+                            input.update(cx, |st, cx| st.set_value(value.clone(), window, cx));
+                        }
+                        this.roll_field_changed(f, &value, cx);
+                    })),
+            ));
+        }
+        Some(row)
+    }
+
+    /// What the typed film stock resolves to, or the closest names while it does not.
+    fn stock_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let p = palette(cx);
+        let typed = self.roll_ui.current.as_ref()?.roll.stock.clone()?;
+        let note = |t: String| div().text_xs().text_color(p.muted).child(t);
+        let mut out = div().v_flex().gap_1().pl(px(80.)).pb_1();
+        match self.roll_ui.stock() {
+            Some(s) => {
+                out = out.child(note(format!(
+                    "{}: {}, ISO {}, {}{}",
+                    s.name,
+                    s.kind.label(),
+                    s.iso,
+                    s.process,
+                    if s.discontinued {
+                        " (discontinued)"
+                    } else {
+                        ""
+                    }
+                )));
+                out = out.child(tid(
+                    "roll-stock-defaults",
+                    Button::new("roll-stock-defaults")
+                        .xsmall()
+                        .ghost()
+                        .icon(icon(IconName::WandSparkles))
+                        .label("Use film defaults")
+                        .tooltip("Film type and engine for this stock, on the selected document")
+                        .on_click(cx.listener(|this, _, _, cx| this.use_stock_defaults(cx))),
+                ));
+            }
+            None => {
+                let hits = self.roll_ui.stocks.search(&typed);
+                if hits.is_empty() {
+                    out = out.child(note("Not in the stock list.".into()));
+                }
+                let mut chips = div().h_flex().flex_wrap().gap_1();
+                for (n, s) in hits.into_iter().take(3).enumerate() {
+                    let id = SharedString::from(format!("roll-stock-pick-{n}"));
+                    let name = s.name.clone();
+                    chips = chips.child(tid(
+                        &id,
+                        Button::new(id.clone())
+                            .xsmall()
+                            .ghost()
+                            .label(s.name.clone())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(input) = this.roll_ui.inputs.get(&Field::Stock).cloned()
+                                {
+                                    input.update(cx, |st, cx| {
+                                        st.set_value(name.clone(), window, cx)
+                                    });
+                                }
+                                this.roll_field_changed(Field::Stock, &name, cx);
+                            })),
+                    ));
+                }
+                out = out.child(chips);
+            }
+        }
+        Some(out)
+    }
+
+    /// The Roll section: the current roll and its fields, then the selected scan's frame.
+    pub(super) fn roll_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let p = palette(cx);
+        let (head, open) = self.header("Roll", IconName::Film, None, cx);
+        panel = panel.child(head);
+        if !open {
+            return panel;
+        }
+        let note = |t: String| div().text_xs().text_color(p.muted).py_0p5().child(t);
+        let current = self.roll_ui.current.as_ref();
+        let has_rolls = !self.roll_ui.rolls.is_empty();
+        let picker = div()
+            .h_flex()
+            .gap_1()
+            .items_center()
+            .child(tid(
+                "roll-prev",
+                tool_button("roll-prev", IconName::ChevronLeft, "Newer roll")
+                    .xsmall()
+                    .disabled(!has_rolls)
+                    .on_click(cx.listener(|this, _, _, cx| this.cycle_roll(-1, cx))),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .font_semibold()
+                    .text_color(if current.is_some() { p.fg } else { p.muted })
+                    .child(current.map_or("No roll".to_string(), |r| r.roll.title().to_string())),
+            )
+            .child(tid(
+                "roll-next",
+                tool_button("roll-next", IconName::ChevronRight, "Older roll")
+                    .xsmall()
+                    .disabled(!has_rolls)
+                    .on_click(cx.listener(|this, _, _, cx| this.cycle_roll(1, cx))),
+            ))
+            .child(tid(
+                "roll-new",
+                Button::new("roll-new")
+                    .xsmall()
+                    .ghost()
+                    .icon(icon(IconName::Plus))
+                    .label("New")
+                    .tooltip("Start a roll; scans join it until you end it")
+                    .on_click(cx.listener(|this, _, _, cx| this.new_roll(cx))),
+            ))
+            .child(tid(
+                "roll-end",
+                tool_button(
+                    "roll-end",
+                    IconName::X,
+                    "End the roll (new scans join none)",
+                )
+                .xsmall()
+                .disabled(current.is_none())
+                .on_click(cx.listener(|this, _, _, cx| this.set_current_roll(None, cx))),
+            ));
+        panel = panel.child(picker);
+        match current {
+            None => {
+                panel = panel.child(note(
+                    "Scans join no roll. Start one to number frames and carry camera, film and \
+                     dates into the files."
+                        .into(),
+                ));
+            }
+            Some(r) => {
+                for f in Field::MAIN {
+                    panel = panel.child(self.roll_input(f, cx));
+                    if f == Field::Stock {
+                        panel = panel.children(self.stock_line(cx));
+                    } else {
+                        panel = panel.children(self.suggestion_chips(f, cx));
+                    }
+                }
+                let more = self.roll_ui.more;
+                panel = panel.child(tid(
+                    "roll-more",
+                    Button::new("roll-more")
+                        .xsmall()
+                        .ghost()
+                        .icon(icon(if more {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        }))
+                        .label("More details")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.roll_ui.more = !this.roll_ui.more;
+                            cx.notify();
+                        })),
+                ));
+                if more {
+                    for f in Field::MORE {
+                        panel = panel.child(self.roll_input(f, cx));
+                    }
+                    let shot = self
+                        .roll_ui
+                        .inputs
+                        .get(&Field::Shot)
+                        .map(|i| i.read(cx).value().to_string())
+                        .unwrap_or_default();
+                    if !shot.trim().is_empty() && r.roll.shot_from.is_none() {
+                        panel = panel.child(note("Dates are YYYY-MM-DD.".into()));
+                    }
+                }
+            }
+        }
+
+        // The selected scan's frame.
+        let Some(i) = self.selected else {
+            return panel;
+        };
+        let d = &self.docs[i];
+        if d.is_preview() {
+            return panel;
+        }
+        let marked = self
+            .marked
+            .iter()
+            .filter(|id| {
+                self.docs
+                    .iter()
+                    .any(|d| d.id == **id && !matches!(d.kind(), Kind::Preview { .. }))
+            })
+            .count()
+            .max(1);
+        panel = panel.child(div().h(px(1.)).my_1().bg(p.border));
+        match d.doc().catalog() {
+            Some(c) => {
+                if current.is_none_or(|r| r.roll.id != c.roll.id) {
+                    panel = panel.child(note(format!("This scan is on roll {}.", c.roll.title())));
+                }
+                for f in Field::FRAME {
+                    panel = panel.child(self.roll_input(f, cx));
+                }
+                let mut row = div().h_flex().gap_1().pt_0p5();
+                if current.is_some_and(|r| r.roll.id != c.roll.id) || marked > 1 {
+                    row = row.child(self.assign_button(marked, cx));
+                }
+                row = row.child(tid(
+                    "roll-remove",
+                    Button::new("roll-remove")
+                        .xsmall()
+                        .ghost()
+                        .label("Take off roll")
+                        .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
+                ));
+                panel = panel.child(row);
+            }
+            None => {
+                panel = panel.child(note("This scan is on no roll.".into()));
+                if current.is_some() {
+                    panel = panel.child(self.assign_button(marked, cx));
+                }
+            }
+        }
+        panel
+    }
+
+    fn assign_button(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        tid(
+            "roll-assign",
+            Button::new("roll-assign")
+                .xsmall()
+                .ghost()
+                .icon(icon(IconName::Film))
+                .label(if marked > 1 {
+                    format!("Put {marked} scans on this roll")
+                } else {
+                    "Put on this roll".into()
+                })
+                .on_click(cx.listener(|this, _, _, cx| this.assign_roll(cx))),
+        )
+    }
+
+    /// Lines for the UI test harness's `state`.
+    pub(super) fn roll_state(&self) -> String {
+        let mut out = match &self.roll_ui.current {
+            Some(r) => format!(
+                "roll: {} id={} camera={} stock={} ei={} next_frame={}\n",
+                r.roll.title(),
+                r.roll.id,
+                r.roll.camera.as_deref().unwrap_or("-"),
+                r.roll.stock.as_deref().unwrap_or("-"),
+                r.roll.ei.map_or("-".into(), |v| v.to_string()),
+                r.next_frame,
+            ),
+            None => "roll: none\n".into(),
+        };
+        for d in &self.docs {
+            if let Some(c) = d.doc().catalog() {
+                out += &format!(
+                    "doc {} roll={} frame={} caption={}\n",
+                    d.name,
+                    c.roll.title(),
+                    c.frame.frame_no.as_deref().unwrap_or("-"),
+                    c.frame.caption.as_deref().unwrap_or("-"),
+                );
+            }
+        }
+        out
+    }
+}
+
+/// Hands out the roll's next frame number and counts on.
+fn take_frame_no(r: &mut StoredRoll) -> String {
+    let no = if r.next_frame.trim().is_empty() {
+        "1".to_string()
+    } else {
+        r.next_frame.trim().to_string()
+    };
+    r.next_frame = flexdrum_imaging::catalog::next_frame_no(Some(&no));
+    no
+}
+
+/// The label after `prev`: its trailing number plus one, padding kept ("2026-041" gives
+/// "2026-042"); empty when it has no trailing number.
+fn next_label(prev: &str) -> String {
+    let digits: String = prev
+        .chars()
+        .rev()
+        .take_while(char::is_ascii_digit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let Ok(n) = digits.parse::<u64>() else {
+        return String::new();
+    };
+    format!(
+        "{}{:0width$}",
+        &prev[..prev.len() - digits.len()],
+        n + 1,
+        width = digits.len()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Field, StoredRoll, next_label, roll_text, set_roll_text, take_frame_no};
+
+    #[test]
+    fn labels_and_frames_count_on() {
+        assert_eq!(next_label("2026-041"), "2026-042");
+        assert_eq!(next_label("Roll 9"), "Roll 10");
+        assert_eq!(next_label("Lisbon"), "");
+        let mut r = StoredRoll::default();
+        assert_eq!(take_frame_no(&mut r), "1");
+        assert_eq!(take_frame_no(&mut r), "2");
+        r.next_frame = "09".into();
+        assert_eq!(take_frame_no(&mut r), "09");
+        assert_eq!(r.next_frame, "10");
+    }
+
+    #[test]
+    fn fields_read_and_write_the_roll() {
+        let mut r = StoredRoll::default();
+        set_roll_text(&mut r, Field::Ei, "800");
+        set_roll_text(&mut r, Field::Stock, " Portra 400 ");
+        set_roll_text(&mut r, Field::Shot, "2026-04");
+        set_roll_text(&mut r, Field::Location, "Lisbon");
+        assert_eq!(r.roll.ei, Some(800));
+        assert_eq!(roll_text(&r, Field::Stock), "Portra 400");
+        assert_eq!(r.roll.shot_from, None, "an unfinished date is not stored");
+        set_roll_text(&mut r, Field::Shot, "2026-04-12");
+        assert_eq!(r.roll.shot_from.as_deref(), Some("2026-04-12"));
+        assert_eq!(roll_text(&r, Field::Location), "Lisbon");
+        set_roll_text(&mut r, Field::Location, "");
+        assert_eq!(r.roll.location, None);
+        set_roll_text(&mut r, Field::Ei, "fast");
+        assert_eq!(r.roll.ei, None);
+    }
+}

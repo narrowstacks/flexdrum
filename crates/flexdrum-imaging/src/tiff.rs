@@ -104,6 +104,11 @@ pub mod tag {
     pub const RESOLUTION_UNIT: u16 = 0x128;
     pub const SOFTWARE: u16 = 0x131;
     pub const DATE_TIME: u16 = 0x132;
+    pub const ARTIST: u16 = 0x13B;
+    pub const COPYRIGHT: u16 = 0x8298;
+    pub const XMP: u16 = 0x2BC;
+    pub const EXIF_IFD: u16 = 0x8769;
+    pub const GPS_IFD: u16 = 0x8825;
     pub const IPTC: u16 = 0x83BB;
     pub const IPTC_KODAK: u16 = 0x8568;
     pub const PHOTOSHOP: u16 = 0x8649;
@@ -257,6 +262,9 @@ pub struct IfdSpec<'a> {
     /// (predictor 2, per row and per sample, 16-bit aware). Never for 3F IFD0: FlexColor's reader
     /// expects uncompressed data.
     pub deflate: bool,
+    /// Child IFDs without pixels that a pointer tag in this IFD refers to (Exif 34665, GPS
+    /// 34853): (pointer tag, the child's entries). Written before this IFD.
+    pub children: Vec<(u16, Vec<Entry>)>,
 }
 
 /// Target size of one uncompressed strip, so readers can stream instead of loading one huge strip.
@@ -566,7 +574,6 @@ impl Writer {
     /// directory starts and where its next pointer is.
     fn ifd(&mut self, mut spec: IfdSpec<'_>) -> Result<(u64, u64)> {
         let (o, kind) = (self.o, self.kind);
-        let field = kind.field();
         let total = spec.row_bytes() * u64::from(spec.height);
         let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
         let data_at = align2(&mut self.w)?;
@@ -624,6 +631,31 @@ impl Writer {
         if spec.planar_config {
             entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
         }
+        for (pointer, child) in std::mem::take(&mut spec.children) {
+            let (at, _) = self.directory(child)?;
+            entries.push(match kind {
+                TiffKind::Classic => Entry {
+                    tag: pointer,
+                    ty: ty::LONG,
+                    count: 1,
+                    bytes: self.offset(at)?,
+                },
+                TiffKind::Big => Entry {
+                    tag: pointer,
+                    ty: ty::IFD8,
+                    count: 1,
+                    bytes: o.u64(at).to_vec(),
+                },
+            });
+        }
+        self.directory(entries)
+    }
+
+    /// Writes a directory of `entries` (sorted, out-of-line payloads first) with a zero next
+    /// pointer. Returns where it starts and where its next pointer is.
+    fn directory(&mut self, mut entries: Vec<Entry>) -> Result<(u64, u64)> {
+        let (o, kind) = (self.o, self.kind);
+        let field = kind.field();
         entries.sort_by_key(|e| e.tag);
         entries.dedup_by_key(|e| e.tag);
 
@@ -997,6 +1029,7 @@ mod tests {
                     rows_per_strip: Some(2),
                     planar_config: true,
                     deflate: false,
+                    children: Vec::new(),
                 }],
             )
             .unwrap();
@@ -1037,6 +1070,7 @@ mod tests {
             rows_per_strip,
             planar_config: true,
             deflate,
+            children: Vec::new(),
         }
     }
 

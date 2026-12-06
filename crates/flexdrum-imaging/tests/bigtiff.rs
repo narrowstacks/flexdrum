@@ -83,6 +83,7 @@ fn bigtiff_decodes_with_the_tiff_crate_and_libtiff() {
                 rows_per_strip: Some(5),
                 planar_config: true,
                 deflate,
+                children: Vec::new(),
             }],
         )
         .unwrap();
@@ -178,6 +179,7 @@ fn over_4_gib_streams_as_bigtiff() {
             rows_per_strip: Some(tiff::strip_rows(w, 3, 16)),
             planar_config: true,
             deflate: false,
+            children: Vec::new(),
         }],
     )
     .unwrap();
