@@ -301,6 +301,8 @@ pub struct Workspace {
     /// The Scan button's glow, a view of its own so its pulse redraws only itself; made on the
     /// first render.
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
+    /// The Scan button's spinner while a scan runs, a view of its own for the same reason.
+    scan_spinner: Option<Entity<crate::widgets::ScanSpinner>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
     making_clip_overlays: bool,
     /// Collapsed frame groups and panel sections (by title).
@@ -551,6 +553,7 @@ impl Workspace {
             editor: None,
             regions: None,
             scan_glow: None,
+            scan_spinner: None,
             making_clip_overlays: false,
             collapsed,
             film,

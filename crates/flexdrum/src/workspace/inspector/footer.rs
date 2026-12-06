@@ -8,7 +8,9 @@ use gpui_kit::*;
 use crate::batch;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette, texture};
-use crate::widgets::{ButtonKind, ButtonSize, Glow, ScanGlow, Unavailable, button, density};
+use crate::widgets::{
+    ButtonKind, ButtonSize, Glow, ScanGlow, ScanSpinner, Unavailable, button, density,
+};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -47,11 +49,20 @@ impl Workspace {
         };
         let running = self.scan_running();
         let usable = can_scan || running;
+        // While scanning, the button's spinner is a view of its own (its turning draws only
+        // itself); the button's own would draw the whole workspace every frame.
+        let spinner = self.scan_spinner.clone().filter(|_| running).map(|s| {
+            s.update(cx, |s, cx| s.set(cx));
+            ScanSpinner::slot(s)
+        });
         let scan = tid(
             "scan",
             button("scan", ButtonKind::Primary, ButtonSize::Large, cx)
                 .w_full()
-                .icon(icon(IconName::ScanLine))
+                .map(|b| match spinner {
+                    Some(s) => b.icon(s),
+                    None => b.icon(icon(IconName::ScanLine)),
+                })
                 .child(self.scan_button_content())
                 .tooltip("Scan (Cmd/Ctrl R)")
                 .loading(running)

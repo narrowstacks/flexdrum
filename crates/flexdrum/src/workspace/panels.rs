@@ -65,6 +65,9 @@ impl Render for Workspace {
         if self.scan_glow.is_none() {
             self.scan_glow = Some(cx.new(|_| crate::widgets::ScanGlow::default()));
         }
+        if self.scan_spinner.is_none() {
+            self.scan_spinner = Some(cx.new(|_| crate::widgets::ScanSpinner::default()));
+        }
         let r = self.regions.as_ref().expect("regions made above");
         // Layered cards: every region is a rounded card on the darker window ground, with gaps
         // instead of divider lines. Rich floats the inspector over the viewer's surround.
