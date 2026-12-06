@@ -36,7 +36,20 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   output curve).
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
-- **Edit history**: one document's undo/redo stack, where one user gesture is one step.
+- **Edit history**: one document's undo/redo stack, where one user gesture is one step. For a
+  scan in the library each finished step is also a **history step** kept in the library, so undo
+  and redo work across closing and relaunching.
+- **Library**: the database (`library.sqlite` in the config folder) of rolls, scans, their
+  files, thumbnails, history steps and snapshots. It indexes the scan files; they stay the
+  source of pixels.
+- **Library scan**: one file's pixels with one line of edits in the library. Its first history
+  step, **As scanned**, is the file's own setting.
+- **Snapshot**: a named state of a library scan ("Print version"); restoring it, like restoring
+  any step, adds a step.
+- **Virtual copy**: a second library scan of the same file with its own settings, history and
+  rating; no pixels are copied.
+- **Content hash**: SHA-256 of a scan file; how the library recognizes a file that was moved or
+  renamed (**relinking**).
 - **Acquisition**: one finished scan's pixels plus everything known about how it was made.
 - **Dark noise level** (dark std dev): the scanner's dark-signal standard deviation, which drives the classic engine's dark color filter.
 - **Density**: `D = -log10(T)` per channel, with T the transmittance relative to open light
@@ -53,7 +66,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   alike. A frame can opt out and use its own fit.
 - **Roll**: one roll or sheet batch of film as cataloged: label, camera, lens, film stock, EI,
   development, dates, place, photographer and notes, with an id like the roll fit's. Kept in the
-  config folder's `Rolls` and copied into each scan's Flexdrum metadata (`Roll`).
+  library (the config folder's `Rolls` JSON files when it cannot be opened) and copied into each
+  scan's Flexdrum metadata (`Roll`).
 - **Current roll**: the roll new scans join; each crop scanned gets its next frame number.
 - **Frame number**: a scan's number on its roll (text, e.g. "12" or "12A"), with the frame's own
   caption and overrides (`Frame` in the Flexdrum metadata). Not the holder **Frame** above.

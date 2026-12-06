@@ -381,6 +381,34 @@ impl OpenDoc {
         self.step_open = false;
     }
 
+    /// A `Step::Continue` gesture (a slider drag) is under way: its edit is not finished yet.
+    pub fn in_gesture(&self) -> bool {
+        self.step_open
+    }
+
+    /// Takes on a history kept elsewhere (the library's, when a scan is reopened): `past`
+    /// becomes the undo steps (oldest first), `current` the setting, `future` the redo steps
+    /// (next first). The document counts as unchanged: the library holds these edits.
+    pub fn seed_history(
+        &mut self,
+        past: Vec<ImageSetting>,
+        current: ImageSetting,
+        future: Vec<ImageSetting>,
+    ) {
+        let snap = |setting| Snapshot {
+            setting,
+            preview: None,
+        };
+        let skip = past.len().saturating_sub(HISTORY);
+        self.undo = past.into_iter().skip(skip).map(snap).collect();
+        self.redo = future.into_iter().rev().map(snap).collect();
+        self.step_open = false;
+        if current != self.setting() {
+            self.write_setting(current);
+        }
+        self.dirty = false;
+    }
+
     /// Steps back once. False when there is nothing to undo.
     pub fn undo(&mut self) -> bool {
         let Some(prev) = self.undo.pop() else {
@@ -579,6 +607,26 @@ mod tests {
         assert!(d.redo());
         assert_eq!(d.crops()[1].skew, 1.2);
         assert!(!scan().replace_crops(found));
+    }
+
+    #[test]
+    fn a_seeded_history_undoes_and_redoes_past_a_reopen() {
+        let mut d = scan();
+        let s0 = d.setting();
+        let with = |b: i64| {
+            let mut s = s0.clone();
+            s.correction.brightness = Some(b);
+            s
+        };
+        d.seed_history(vec![s0.clone(), with(1)], with(2), vec![with(3)]);
+        assert_eq!(d.setting(), with(2));
+        assert!(!d.is_dirty());
+        assert_eq!(d.history_len(), (2, 1));
+        assert!(d.redo());
+        assert_eq!(d.setting(), with(3));
+        assert!(d.undo() && d.undo() && d.undo());
+        assert_eq!(d.setting(), s0);
+        assert!(!d.undo());
     }
 
     #[test]

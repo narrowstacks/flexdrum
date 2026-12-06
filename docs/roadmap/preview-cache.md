@@ -23,7 +23,12 @@ restarts, and re-render in the background.
 
 - Scope note: this item covers live previews from the scanner. Thumbnails and rendered previews of
   saved scans, and the shared cache directory and eviction, belong to `library-management.md`
-  (one `previews` table for both).
+  (one `previews` table for both). Done there (2026-12-05): the library's `previews` table holds
+  a 256 px JPEG thumbnail per scan (from the 3F's thumbnail tag on import, re-rendered after
+  each edit) and the Library view shows them. Live scanner previews (key = scanner serial +
+  holder + frame + calibration date), the cache folder and eviction are still open here; add
+  them as `previews` rows of their own kind (the table is keyed by scan today, so this needs a
+  schema migration with its own key column).
 
 - Keep the full 1998 px take-4 preview (no 3x downsample) as the cached preview; it costs no
   extra scan time (inferred: the scanner delivers 1998 px either way).

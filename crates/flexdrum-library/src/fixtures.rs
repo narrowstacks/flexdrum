@@ -1,0 +1,182 @@
+//! Made-up scans for tests, the benchmark and the UI harness: small Flexdrum 3F files on two
+//! cataloged rolls plus one loose scan, each with different pixels (so different hashes).
+
+use std::path::{Path, PathBuf};
+
+use flexdrum_imaging::catalog::{Catalog, Roll};
+use flexdrum_imaging::develop::Film;
+use flexdrum_imaging::document::{Flavor, ScanDocument, SourceInfo, flexdrum_metadata};
+use flexdrum_imaging::image::Image;
+use flexdrum_imaging::workflow;
+
+use crate::Result;
+
+/// A small scan: a soft gradient with a bright patch whose place depends on `seed`.
+pub fn scan(seed: u32, film: Film) -> ScanDocument {
+    let (w, h) = (240usize, 160usize);
+    let mut img = Image::new(w, h);
+    let (px, py) = (
+        (seed as usize * 37) % (w - 40),
+        (seed as usize * 23) % (h - 30),
+    );
+    for y in 0..h {
+        for x in 0..w {
+            let base = 2000 + (x * 9000 / w) as u16 + (y * 3000 / h) as u16;
+            let patch = (px..px + 40).contains(&x) && (py..py + 30).contains(&y);
+            let v = if patch { 15000 } else { base };
+            let i = (y * w + x) * 3;
+            img.data[i] = v;
+            img.data[i + 1] = v.saturating_sub(800 + (seed as u16 % 7) * 100);
+            img.data[i + 2] = v.saturating_sub(1600);
+        }
+    }
+    let meta = flexdrum_metadata(1600.0);
+    ScanDocument::new(
+        img,
+        1600.0,
+        workflow::default_setting(film),
+        meta,
+        SourceInfo::scanner_848(1600.0, 3, 2.0, "SIM"),
+    )
+}
+
+fn roll(id: &str, label: &str, stock: &str, camera: &str, shot: &str) -> Roll {
+    let mut r = Roll::new(label);
+    r.id = id.into();
+    r.stock = Some(stock.into());
+    r.camera = Some(camera.into());
+    r.shot_from = Some(shot.into());
+    r
+}
+
+/// Writes the fixture scans into `dir`: `2026-041/` (Kodak Portra 400, frames 1 to 3),
+/// `2026-042/` (Ilford HP5 Plus, frames 1 and 2) and `loose.fff` (no roll). Returns the files.
+pub fn write_folder(dir: &Path) -> Result<Vec<PathBuf>> {
+    let portra = roll(
+        "R0000A041",
+        "2026-041",
+        "Portra 400",
+        "Nikon F3",
+        "2026-04-12",
+    );
+    let hp5 = roll(
+        "R0000A042",
+        "2026-042",
+        "HP5 Plus",
+        "Leica M6",
+        "2026-05-02",
+    );
+    let mut out = Vec::new();
+    let mut seed = 1;
+    for (r, film, frames) in [
+        (&portra, Film::ColorNegative, 3),
+        (&hp5, Film::BwNegative, 2),
+    ] {
+        let sub = dir.join(&r.label);
+        std::fs::create_dir_all(&sub)?;
+        for n in 1..=frames {
+            let mut doc = scan(seed, film);
+            seed += 1;
+            let mut c = Catalog::new(r.clone(), Some(n.to_string()));
+            if n == 2 {
+                c.frame.caption = Some("Tram 28 at dusk".into());
+                c.frame.rating = Some(4);
+            }
+            doc.set_catalog(Some(&c));
+            let path = sub.join(format!("{} {n:02}.fff", r.label));
+            doc.save(&path, Flavor::Flexdrum)?;
+            out.push(path);
+        }
+    }
+    std::fs::create_dir_all(dir)?;
+    let loose = dir.join("loose.fff");
+    scan(seed, Film::Positive).save(&loose, Flavor::Flexdrum)?;
+    out.push(loose);
+    Ok(out)
+}
+
+impl crate::Library {
+    /// Fills the library with `scans` made-up rows on `rolls` rolls (no files on disk), for
+    /// the benchmark. Each scan gets one history step.
+    #[doc(hidden)]
+    pub fn bench_fill(&self, scans: usize, rolls: usize) -> Result<()> {
+        use rusqlite::params;
+        let stocks = [
+            "Portra 400",
+            "HP5 Plus",
+            "Ektar 100",
+            "Tri-X 400",
+            "Gold 200",
+        ];
+        let setting = crate::encode_setting(&workflow::default_setting(Film::ColorNegative))?;
+        let t = crate::now();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        for r in 0..rolls {
+            let mut roll = Roll::new(&format!("2026-{r:03}"));
+            roll.id = format!("R{r:08X}");
+            roll.stock = Some(stocks[r % stocks.len()].into());
+            roll.camera = Some("Nikon F3".into());
+            roll.shot_from = Some(format!("{}-{:02}-01", 2020 + r % 7, 1 + r % 12));
+            let json =
+                serde_json::to_string(&roll).map_err(|e| crate::Error::Other(e.to_string()))?;
+            tx.execute(
+                "INSERT INTO rolls(id, label, stock, camera, shot_from, next_frame, json, created,
+                                   modified) VALUES (?1, ?2, ?3, ?4, ?5, '1', ?6, ?7, ?7)",
+                params![
+                    roll.id,
+                    roll.label,
+                    roll.stock,
+                    roll.camera,
+                    roll.shot_from,
+                    json,
+                    t
+                ],
+            )?;
+        }
+        for i in 0..scans {
+            let r = i % rolls;
+            let frame = (i / rolls + 1).to_string();
+            tx.execute(
+                "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen)
+                 VALUES (?1, ?2, ?3, ?4, '3f', 0, ?3)",
+                params![
+                    format!("/Volumes/Scans/2026-{r:03}/2026-{r:03} {frame}.fff"),
+                    300_000_000 + i as i64,
+                    t,
+                    format!("{i:064x}")
+                ],
+            )?;
+            let file = tx.last_insert_rowid();
+            let caption = (i % 97 == 0).then(|| format!("Tram {i}"));
+            tx.execute(
+                "INSERT INTO scans(file_id, name, roll_id, frame_no, frame_sort, stock, caption,
+                    film, engine, width, height, dpi, rating, captured, scanned, imported,
+                    modified, setting, history_seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ColorNegative', 'Print', 8000, 6000,
+                    3200, ?8, ?9, ?10, ?10, ?10, NULL, 1)",
+                params![
+                    file,
+                    format!("2026-{r:03} {frame}"),
+                    format!("R{r:08X}"),
+                    frame,
+                    (i / rolls + 1) as i64,
+                    stocks[r % stocks.len()],
+                    caption,
+                    (i % 6) as i64,
+                    format!("{}-{:02}-01", 2020 + r % 7, 1 + r % 12),
+                    t
+                ],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.execute(
+                "INSERT INTO history(scan_id, seq, label, setting, created)
+                 VALUES (?1, 1, 'As scanned', ?2, ?3)",
+                params![id, setting, t],
+            )?;
+            crate::scans::refresh_search(&tx, id)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}

@@ -12,6 +12,7 @@ mod firmware;
 mod frames;
 mod fx;
 mod info;
+mod library;
 mod live;
 mod menus;
 mod names;
@@ -301,6 +302,7 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     neg_ui: negative::NegUi,
     roll_ui: roll::RollUi,
+    library: library::LibraryUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
     sheet: Option<Sheet>,
@@ -606,6 +608,7 @@ impl Workspace {
                 aps.join(", ")
             );
         }
+        out += &self.library_state();
         out
     }
 
@@ -710,7 +713,8 @@ impl Workspace {
             settings.default_engine.engine(),
         );
         let collapsed = settings.collapsed.iter().cloned().collect();
-        let roll_ui = roll::RollUi::new(settings.current_roll.as_deref());
+        let library = library::LibraryUi::open();
+        let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
         let mut ws = Workspace {
             session,
             connected: None,
@@ -769,6 +773,7 @@ impl Workspace {
             dust_ui,
             neg_ui,
             roll_ui,
+            library,
             fw: firmware::FirmwareUi::load(),
             sheet: None,
             pane_focus: cx.focus_handle(),
@@ -781,6 +786,7 @@ impl Workspace {
             _events: events_task,
         };
         ws.first_run_firmware();
+        ws.library_startup(cx);
         ws.refresh_menus(cx);
         ws
     }
@@ -1021,6 +1027,9 @@ impl Workspace {
                                 Ok(()) => SaveState::Saved,
                                 Err(e) => SaveState::Failed(e.to_string()),
                             };
+                        }
+                        if result.is_ok() {
+                            w.library_attach(id, path.clone(), cx);
                         }
                         w.set_job(
                             job,
@@ -1634,6 +1643,8 @@ impl Workspace {
             .docs
             .iter()
             .filter(|d| ids.contains(&d.id) && (d.is_dirty() || d.save == SaveState::Saving))
+            // The library keeps a linked scan's edits.
+            .filter(|d| d.save == SaveState::Saving || !self.library.is_linked(d.id))
             .count();
         if unsaved > 0 && !self.close_armed {
             self.close_armed = true;
@@ -1899,6 +1910,7 @@ impl Workspace {
                             ));
                             let i = w.docs.len() - 1;
                             w.select(Some(i), cx);
+                            w.library_attach(id, path.clone(), cx);
                         }
                         Err(e) => w.status = format!("Could not open {}: {e}", path.display()),
                     }
@@ -1983,6 +1995,9 @@ impl Workspace {
                     if result.is_ok() {
                         d.mark_saved();
                     }
+                }
+                if result.is_ok() {
+                    w.library_file_saved(path.clone(), cx);
                 }
                 w.status = match result {
                     Ok(()) => format!("Saved {}", path.display()),

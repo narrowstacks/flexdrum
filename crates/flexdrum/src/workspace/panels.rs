@@ -69,6 +69,24 @@ impl Workspace {
             .border_color(p.border)
             .bg(p.panel)
             .items_center();
+        let in_library = self.library.open;
+        bar = bar
+            .child(tid(
+                "library",
+                Button::new("library")
+                    .small()
+                    .when(in_library, |b| b.primary())
+                    .when(!in_library, |b| b.ghost())
+                    .icon(icon(IconName::LibraryBig))
+                    .label(if in_library {
+                        "Back to scanning"
+                    } else {
+                        "Library"
+                    })
+                    .tooltip("Browse every scan you made or opened")
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
+            ))
+            .child(Self::divider(cx));
         match &self.connected {
             Some((name, serial)) => {
                 bar = bar
@@ -1124,6 +1142,7 @@ impl Workspace {
             }
         }
         let panel = self.roll_section(panel, cx);
+        let panel = self.history_section(panel, cx);
         let panel = self.sharpening_section(panel, cx);
         let panel = self.negative_section(panel, cx);
         let panel = self.dust_section(panel, cx);
@@ -1587,6 +1606,7 @@ impl Render for Workspace {
             self.sync_sliders(window, cx);
         }
         self.sync_roll_inputs(window, cx);
+        self.library_frame(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.
         if window.focused(cx).is_none() {
@@ -1602,15 +1622,19 @@ impl Render for Workspace {
             .h_flex()
             .flex_1()
             .min_h_0()
-            .when(self.settings.show_left, |d| d.child(self.left_panel(cx)))
-            .map(|d| match &self.editor {
+            .when(self.library.open, |d| d.child(self.library_view(cx)))
+            .when(!self.library.open && self.settings.show_left, |d| {
+                d.child(self.left_panel(cx))
+            })
+            .when(!self.library.open, |d| match &self.editor {
                 Some((e, _)) => d.child(div().flex_1().min_w_0().h_full().child(e.clone())),
                 None => d.child(self.viewer(cx)),
             })
             // The holder editor has its own sidebar; adjustments don't apply to it.
-            .when(self.settings.show_right && self.editor.is_none(), |d| {
-                d.child(self.right_panel(cx))
-            });
+            .when(
+                !self.library.open && self.settings.show_right && self.editor.is_none(),
+                |d| d.child(self.right_panel(cx)),
+            );
         let body = div()
             .track_focus(&self.focus)
             .key_context("Workspace")
@@ -1621,7 +1645,7 @@ impl Render for Workspace {
             .text_color(p.fg)
             .child(self.toolbar(cx))
             .child(main)
-            .when(self.settings.show_filmstrip, |d| {
+            .when(self.settings.show_filmstrip && !self.library.open, |d| {
                 d.child(self.filmstrip(cx))
             })
             .child(self.status_bar(cx))

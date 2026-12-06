@@ -1,0 +1,105 @@
+# Library: import a folder of made-up 3F scans on two rolls, browse, search and filter, rate a
+# scan, open it, edit it (each edit a history step, undo moves the current step), pin a
+# snapshot, then relaunch and find the edits, the snapshot and the undo history again.
+library-fixture scans
+click-id library
+expect library: ok open=true scans=0
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-empty.png
+library-import scans
+wait-for Library: 6 added
+expect scans=6 rolls=2 missing=0 shown=6
+expect lib 0: 2026-042 #1 | stock=HP5 Plus film=BwNegative
+expect lib 3: 2026-041 #2 | stock=Portra 400 film=ColorNegative rating=4
+expect lib 5: loose | stock= film=Positive
+wait-for lib 5: loose | stock= film=Positive rating=0 steps=1 missing=false thumb=true
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-grid.png
+# Search: words match the start of words anywhere (caption, camera, roll, stock, file name).
+click-id lib-search
+type tram
+expect shown=2
+type  leica
+expect shown=1
+expect lib 0: 2026-042 #2
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-search.png
+keys backspace backspace backspace backspace backspace backspace backspace backspace backspace backspace
+expect shown=6
+# Filters: roll, stock, film, rating.
+click-id lib-roll-1
+expect shown=3
+click-id lib-stock-0
+expect shown=0
+click-id lib-roll-all
+expect shown=2
+click-id lib-stock-0
+expect shown=6
+click-id lib-film-bw
+expect shown=2
+click-id lib-film-any
+click-id lib-rating-3
+expect shown=2
+click-id lib-rating-0
+expect shown=6
+# Select a scan, rate it, open it.
+click-id lib-scan-2
+expect selected=Some(
+click-id lib-rate-5
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=ColorNegative rating=5
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-detail.png
+click-id lib-open
+wait-for linked doc
+idle 30
+expect library: ok open=false
+expect steps=1 current=0 step="As scanned"
+# Edits become history steps; undo moves the current step back.
+click-id film-bw
+expect film: BwNegative
+wait-for step="Film: B&W negative"
+click-id film-neg
+wait-for steps=3 current=2 step="Film: Color negative"
+keys secondary-z
+expect film: BwNegative
+wait-for current=1 step="Film: B&W negative"
+click-id snap-name
+type Print version
+click-id snap-add
+expect snapshots=[Print version]
+idle 30
+scroll-to virtual-copy
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-history.png
+# Relaunch: the edits, the snapshot and the undo history come back with the scan.
+restart
+expect-not linked doc
+click-id library
+expect library: ok open=true scans=6 rolls=2
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=BwNegative rating=5 steps=3
+click-id lib-scan-2
+click-id lib-open
+wait-for linked doc
+idle 30
+expect film: BwNegative
+expect steps=3 current=1 step="Film: B&W negative" snapshots=[Print version]
+keys secondary-z
+expect film: ColorNegative
+wait-for current=0 step="As scanned"
+keys shift-secondary-z
+expect film: BwNegative
+wait-for current=1 step="Film: B&W negative"
+# Restoring the snapshot is a new step (the steps after the current one give way, as after
+# any edit following an undo); the step it was taken at stays in the history.
+keys secondary-z
+wait-for current=0 step="As scanned"
+click-id snap-0
+expect film: BwNegative
+wait-for steps=2 current=1 step="Restore: Print version"
+# A virtual copy: the same file with its own history.
+click-id virtual-copy
+wait-for (Copy 1)
+idle 30
+expect step="Virtual copy: Copy 1"
+click-id film-pos
+wait-for step="Film: Positive"
+click-id library
+expect scans=7
+expect (Copy 1) | stock=Portra 400 film=Positive
+expect lib 2: 2026-041 #1 | stock=Portra 400 film=BwNegative
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/library-copy.png
