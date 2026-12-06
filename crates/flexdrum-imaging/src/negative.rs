@@ -85,7 +85,7 @@ pub struct Roll {
 pub const MAX_CROSSTALK: f32 = 2.0;
 
 /// Crosstalk strength new fits start with.
-pub const DEFAULT_CROSSTALK: f32 = 1.0;
+pub const DEFAULT_CROSSTALK: f32 = 0.7;
 
 /// Density each unit of dye adds to each scanner channel, after the film's own masking: rows are
 /// the red, green and blue channels, columns the cyan, magenta and yellow dyes. Typical of color

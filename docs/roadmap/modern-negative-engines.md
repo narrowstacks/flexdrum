@@ -50,7 +50,8 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   rebate base was found (0.451, 0.187, 0.106 against the percentile's 0.461, 0.191, 0.110), so
   the base changes little on this file; it matters most on previews with open light around the
   film. Crosstalk at 100 % gives visibly richer browns, blue denim and warmer skin than the plain
-  Print fit; skin leans slightly ruddy, so 100 % may be a touch strong. The picker made the
+  Print fit; skin leans slightly ruddy, so 100 % may be a touch strong; new color negative fits
+  therefore start at 70 % (owner's choice, 2026-12-05). The picker made the
   clicked patch exactly neutral (247, 247, 247); on this sunlit scene that cooled the picture,
   as expected of balancing on a warm-lit white. Roll consistency is only checked synthetically
   and on the simulator: the owner's set had one frame.

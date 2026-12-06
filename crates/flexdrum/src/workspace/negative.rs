@@ -354,7 +354,7 @@ impl Workspace {
                 "Crosstalk",
                 format!("{:.0}%", self.neg_ui.crosstalk.read(cx).value().start()),
                 &self.neg_ui.crosstalk,
-                100.0,
+                flexdrum_imaging::negative::DEFAULT_CROSSTALK * 100.0,
                 cx,
             ));
         }

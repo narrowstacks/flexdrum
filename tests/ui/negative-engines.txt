@@ -7,7 +7,7 @@ sim
 idle 60
 expect preview 24x36x6
 expect engine: Print
-expect negative: crosstalk=1.00 base=rebate roll=R
+expect negative: crosstalk=0.70 base=rebate roll=R
 expect x6 picking=false
 # The picker: the next click in the picture balances on it, as one undo step.
 click-id wb-pick
@@ -30,7 +30,7 @@ idle 30
 expect negative: crosstalk=0.00
 click-id reset-crosstalk
 idle 30
-expect negative: crosstalk=1.00
+expect negative: crosstalk=0.70
 # Roll fit over crops: detect the frames, fit, every crop counts.
 click-id detect-frames
 expect Found 6 frames
@@ -44,7 +44,7 @@ idle 600
 click-id doc-1
 idle 30
 expect selected: Some(1)
-expect negative: crosstalk=1.00 base=rebate roll=R
+expect negative: crosstalk=0.70 base=rebate roll=R
 scroll-to roll-follow
 click-id roll-follow
 idle 30
