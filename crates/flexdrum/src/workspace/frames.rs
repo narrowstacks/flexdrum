@@ -12,7 +12,7 @@ use super::testid::tid;
 use crate::batch::{Crop, Orient};
 use crate::doc::Kind;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// Range of the film base margin, mm (negative trims into the picture), and its step.
@@ -183,7 +183,8 @@ impl Workspace {
             ))
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(p.muted)
                     .child(format!("film base {mm:+.1} mm")),
             )
@@ -204,7 +205,8 @@ impl Workspace {
             .child(
                 div()
                     .w(px(64.))
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
+                    .numeric()
                     .text_center()
                     .child(format!("{mm:+.1} mm")),
             )

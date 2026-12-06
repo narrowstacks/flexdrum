@@ -11,7 +11,7 @@ use super::testid::tid;
 use super::{Doc, Workspace, slider};
 use crate::doc::Step;
 use crate::icons::IconName;
-use crate::theme::palette;
+use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{Fill, checkbox, segment, segmented, switch};
 
 pub(super) struct DustUi {
@@ -189,7 +189,7 @@ impl Workspace {
                         cx.notify();
                     })),
             )))
-            .child(div().text_xs().text_color(p.muted).pt_1().child(match (on, marked) {
+            .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).pt_1().child(match (on, marked) {
                 (false, _) => "Off.".to_string(),
                 (true, Some(n)) => format!("{n} pixels marked in this view: dust green, scratches yellow."),
                 (true, None) => "Marks show once the view renders.".to_string(),

@@ -7,7 +7,7 @@ use super::prefs::SettingsPane;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 
 impl Workspace {
     /// Opens Settings on `pane`.
@@ -29,7 +29,7 @@ impl Workspace {
         div()
             .h_flex()
             .gap_1()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
             .text_color(p.muted)
             .child("Names:")
             .child(tid(

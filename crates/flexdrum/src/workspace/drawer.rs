@@ -13,7 +13,8 @@ use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, button, float, popover_surface, tool_button};
 
 /// Width of the queue popover.
@@ -97,7 +98,8 @@ impl Workspace {
             .gap_2()
             .px_3()
             .py_2()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
             .child(div().flex_1().font_semibold().child({
                 let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
                 let parts: Vec<String> = [
@@ -125,7 +127,7 @@ impl Workspace {
                 .px_3()
                 .pt_2()
                 .pb_0p5()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
                 .child(title.to_string())
         };
@@ -137,7 +139,8 @@ impl Workspace {
                 .gap_2()
                 .px_3()
                 .h(px(24.))
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
                 .hover(|d| d.bg(p.hover))
                 .child(icon(ic).xsmall().text_color(color))
                 .child(div().w(px(96.)).flex_shrink_0().truncate().child(name))
@@ -146,7 +149,7 @@ impl Workspace {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(p.muted)
+                        .text_color(row_muted(&p))
                         .font_features(tnum.clone())
                         .child(line),
                 )
@@ -285,7 +288,7 @@ impl Workspace {
                 .occlude()
                 .map(|d| {
                     if empty {
-                        d.child(div().p_3().text_xs().text_color(p.muted).child(
+                        d.child(div().p_3().text_role(TextRole::Caption, cx).text_color(p.muted).child(
                             "Nothing to scan yet: preview, then the batch and the queue show here.",
                         ))
                     } else {

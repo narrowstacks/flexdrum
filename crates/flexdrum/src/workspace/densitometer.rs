@@ -18,7 +18,7 @@ use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, checkbox, segment, segmented, tool_button,
@@ -318,7 +318,7 @@ impl Workspace {
                             .px_1()
                             .rounded(px(3.))
                             .bg(gpui_kit::black().opacity(0.65))
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
                             .text_color(p.warn)
                             .child(l.to_string()),
                     )
@@ -354,7 +354,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(9.))
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(gpui_kit::white())
                     .child((n + 1).to_string())
                     .into_any_element(),
@@ -471,7 +472,8 @@ impl Workspace {
                         .justify_between()
                         .px_1p5()
                         .py_1()
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
+                        .numeric()
                         .children(r.iter().zip(channel_colors()).map(|(r, col)| {
                             div()
                                 .h_flex()
@@ -592,7 +594,7 @@ impl Workspace {
                 .h_flex()
                 .pt_2()
                 .pb_0p5()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .font_semibold()
                 .text_color(p.muted)
                 .child(div().flex_1().min_w_0().truncate().child(label))
@@ -618,7 +620,8 @@ impl Workspace {
                     .id(SharedString::from(id.clone()))
                     .h_flex()
                     .py(px(1.))
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .child(
                         div()
                             .flex_1()
@@ -765,15 +768,21 @@ impl Workspace {
             }
         }
         if self.dens.pins.is_empty() && self.dens.area.is_none() {
-            panel = panel.child(div().text_xs().text_color(p.muted).pt_2().child(
+            panel = panel.child(div().text_role(TextRole::Caption, cx).text_color(p.muted).pt_2().child(
                 "Click the image to pin a point (up to 8), drag to measure an area. Alt-drag pans.",
             ));
         }
-        panel.child(div().text_xs().text_color(p.muted).pt_2().child(format!(
-            "Scanner RGB density, not Status M. ≤: clipped, the density is at most this. \
+        panel.child(
+            div()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.muted)
+                .pt_2()
+                .child(format!(
+                    "Scanner RGB density, not Status M. ≤: clipped, the density is at most this. \
                  >: past the noise limit, D {:.2}. Dmin and Dmax are the 1st and 99th percentiles.",
-            m.noise_limit
-        )))
+                    m.noise_limit
+                )),
+        )
     }
 }
 

@@ -31,9 +31,9 @@ use super::{Doc, Workspace};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::tone::{selection_fill, selection_ring};
+use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, section_header, segment,
     segmented,
@@ -849,10 +849,10 @@ impl Workspace {
                     .px_2()
                     .py(px(3.))
                     .rounded(px(4.))
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .selected_row(current, cx)
                     .when(current, |d| d.font_semibold())
-                    .when(undone, |d| d.text_color(p.muted))
+                    .when(undone, |d| d.text_color(row_muted(&p)))
                     .when(!current, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
                     .child(
                         div()
@@ -861,7 +861,7 @@ impl Workspace {
                             .truncate()
                             .child(step.label.clone()),
                     )
-                    .child(div().text_color(p.muted).child(when(step.created)))
+                    .child(div().text_color(row_muted(&p)).child(when(step.created)))
                     // Looks the step up on click: cloning every shown step's setting into its
                     // handler on each render cost more than the click ever does.
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -884,7 +884,8 @@ impl Workspace {
         if n > STEPS_SHOWN {
             list = list.child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(p.muted)
                     .px_2()
                     .child(format!("{} older steps", n - STEPS_SHOWN)),
@@ -925,12 +926,12 @@ impl Workspace {
                     .px_2()
                     .py(px(3.))
                     .rounded(px(4.))
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .cursor_pointer()
                     .hover(|d| d.bg(p.hover))
                     .child(icon(IconName::Bookmark).xsmall())
                     .child(div().flex_1().min_w_0().truncate().child(sn.name.clone()))
-                    .child(div().text_color(p.muted).child(when(sn.created)))
+                    .child(div().text_color(row_muted(&p)).child(when(sn.created)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let Some(sn) = this.library.snapshots.get(&scan).and_then(|v| v.get(k))
                         else {
@@ -1006,7 +1007,8 @@ impl Workspace {
             ))
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(p.muted)
                     .pb_2()
                     .child(format!("{scans} scans on {rolls} rolls"))
@@ -1051,7 +1053,13 @@ impl Workspace {
                 )),
         );
         if let Some(b) = &ui.busy {
-            side = side.child(div().text_xs().text_color(p.muted).pt_1().child(b.clone()));
+            side = side.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pt_1()
+                    .child(b.clone()),
+            );
         }
 
         // Rolls.
@@ -1070,7 +1078,8 @@ impl Workspace {
                 .px_2()
                 .py(px(3.))
                 .rounded(px(4.))
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
                 .cursor_pointer()
                 .selected_row(on, cx)
                 .when(!on, |d| d.hover(|d| d.bg(p.hover)))
@@ -1145,7 +1154,7 @@ impl Workspace {
                         .rounded(px(10.))
                         .border_1()
                         .border_color(p.border)
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
                         .cursor_pointer()
                         .when(on, |d| d.bg(p.accent).text_color(p.accent_fg))
                         .when(!on, |d| d.hover(|d| d.bg(p.hover)))
@@ -1249,6 +1258,7 @@ impl Workspace {
                                     "MISSING",
                                     p.danger,
                                     gpui_kit::white(),
+                                    cx,
                                 )))
                             })
                             .when(r.copy_of.is_some(), |d| {
@@ -1256,16 +1266,24 @@ impl Workspace {
                                     "COPY",
                                     gpui_kit::black().opacity(0.7),
                                     gpui_kit::white(),
+                                    cx,
                                 )))
                             }),
                     )
-                    .child(div().text_xs().font_semibold().truncate().child(r.title()))
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .font_semibold()
+                            .truncate()
+                            .child(r.title()),
+                    )
                     .child(
                         div()
                             .h_flex()
                             .gap_1()
-                            .text_xs()
-                            .text_color(p.muted)
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
+                            .text_color(row_muted(&p))
                             .child(div().flex_1().min_w_0().truncate().child(sub))
                             .children(
                                 stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s)),
@@ -1277,7 +1295,8 @@ impl Workspace {
             .h_flex()
             .px_3()
             .pt_3()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
             .text_color(p.muted)
             .child(if ui.total > shown {
                 format!(
@@ -1287,10 +1306,13 @@ impl Workspace {
             } else {
                 format!("{} scan{}", ui.total, if ui.total == 1 { "" } else { "s" })
             });
-        let empty = ui
-            .results
-            .is_empty()
-            .then(|| div().p_6().text_sm().text_color(p.muted).child("No scans match."));
+        let empty = ui.results.is_empty().then(|| {
+            div()
+                .p_6()
+                .text_role(TextRole::Body, cx)
+                .text_color(p.muted)
+                .child("No scans match.")
+        });
         div()
             .id("lib-grid")
             .flex_1()
@@ -1327,7 +1349,7 @@ impl Workspace {
             return panel.child(
                 div()
                     .pt_4()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child("Click a scan to see its details; double-click to open it."),
             );
@@ -1353,12 +1375,13 @@ impl Workspace {
                             .object_fit(ObjectFit::Contain)
                     })),
             )
-            .child(div().text_sm().font_semibold().pt_1().child(r.title()));
+            .child(div().text_role(TextRole::Title, cx).pt_1().child(r.title()));
         let line = |k: &str, v: String| {
             div()
                 .h_flex()
                 .gap_2()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
                 .child(div().w(px(70.)).text_color(p.muted).child(k.to_string()))
                 .child(div().flex_1().min_w_0().truncate().child(v))
         };
@@ -1387,7 +1410,7 @@ impl Workspace {
         if r.missing {
             panel = panel.child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(p.danger)
                     .child("The file is missing. Find moved files looks for it by its content."),
             );
@@ -1401,6 +1424,7 @@ impl Workspace {
                     .id(("lib-rate", n as usize))
                     .cursor_pointer()
                     .px(px(1.))
+                    // The stars are glyphs sized as icons, not text, so they keep their own size.
                     .text_base()
                     .text_color(if n <= rating { p.warn } else { p.muted })
                     .child(if n <= rating { "★" } else { "☆" })
@@ -1442,7 +1466,8 @@ impl Workspace {
                     div()
                         .h_flex()
                         .gap_2()
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
+                        .numeric()
                         .child(icon(IconName::Bookmark).xsmall())
                         .child(div().flex_1().min_w_0().truncate().child(s.name.clone()))
                         .child(div().text_color(p.muted).child(when(s.created))),

@@ -86,8 +86,12 @@ pub fn tabular_figures() -> FontFeatures {
 pub trait TextRoleExt: Styled + Sized {
     /// Sets the role's size and weight.
     fn text_role(self, role: TextRole, cx: &App) -> Self {
-        let scale = super::palette(cx).type_scale;
-        self.text_size(px(scale.size(role)))
+        self.text_role_with(role, &super::palette(cx))
+    }
+
+    /// [`Self::text_role`] from a palette already at hand, for closures that cannot borrow `cx`.
+    fn text_role_with(self, role: TextRole, p: &super::Palette) -> Self {
+        self.text_size(px(p.type_scale.size(role)))
             .font_weight(TypeScale::weight(role))
     }
 

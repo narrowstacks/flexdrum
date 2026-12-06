@@ -21,7 +21,7 @@ use super::prefs::config_dir;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -555,7 +555,7 @@ impl Workspace {
             div()
                 .w(px(72.))
                 .flex_shrink_0()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
                 .child(f.label()),
         );
@@ -607,7 +607,12 @@ impl Workspace {
     fn stock_line(&self, cx: &mut Context<Self>) -> Option<Div> {
         let p = palette(cx);
         let typed = self.roll_ui.current.as_ref()?.roll.stock.clone()?;
-        let note = |t: String| div().text_xs().text_color(p.muted).child(t);
+        let note = |t: String| {
+            div()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.muted)
+                .child(t)
+        };
         let mut out = div().v_flex().gap_1().pl(px(80.)).pb_1();
         match self.roll_ui.stock() {
             Some(s) => {
@@ -679,7 +684,13 @@ impl Workspace {
         if !open {
             return panel;
         }
-        let note = |t: String| div().text_xs().text_color(p.muted).py_0p5().child(t);
+        let note = |t: String| {
+            div()
+                .text_role_with(TextRole::Caption, &p)
+                .text_color(p.muted)
+                .py_0p5()
+                .child(t)
+        };
         let current = self.roll_ui.current.as_ref();
         let has_rolls = !self.roll_ui.rolls.is_empty();
         let picker = div()
@@ -698,8 +709,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
-                    .font_semibold()
+                    .text_role(TextRole::Title, cx)
                     .text_color(if current.is_some() { p.fg } else { p.muted })
                     .child(current.map_or("No roll".to_string(), |r| r.roll.title().to_string())),
             )

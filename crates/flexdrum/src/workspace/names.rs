@@ -22,7 +22,7 @@ use crate::naming::{
     COUNTERS_FILE, Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target,
     Template, VARS, engine_code, film_code, reserve, rotation_code,
 };
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
 
 /// The editor's state and each queued scan's naming facts.
@@ -519,7 +519,7 @@ impl Workspace {
                     .py(px(3.))
                     .rounded(px(5.))
                     .border_1()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .when(on, |d| {
@@ -606,7 +606,12 @@ impl Workspace {
                 d.child(tid("name-name", Input::new(&i).small().disabled(built_in)))
             })
             .when_some(self.names.rename_error.clone(), |d, e| {
-                d.child(div().text_xs().text_color(p.danger).child(e))
+                d.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.danger)
+                        .child(e),
+                )
             })
             .when(built_in, |d| {
                 d.child(Workspace::note(
@@ -617,7 +622,11 @@ impl Workspace {
 
         let (preview, problems) = self.name_preview(&editing);
         let errors = Template::parse(&editing.template).is_err();
-        let mut preview_box = div().v_flex().gap_0p5().text_xs();
+        let mut preview_box = div()
+            .v_flex()
+            .gap_0p5()
+            .text_role(TextRole::Caption, cx)
+            .numeric();
         if preview.is_empty() && !errors {
             preview_box = preview_box.child(
                 div()
@@ -699,7 +708,7 @@ impl Workspace {
             div()
                 .v_flex()
                 .gap_1()
-                .child(div().text_xs().text_color(p.warn).child(
+                .child(div().text_role(TextRole::Caption, cx).text_color(p.warn).child(
                     "Replace existing files with the same name? Scans and exports with this \
                      preset will overwrite them without asking again (a file open in Flexdrum is \
                      never replaced).",
@@ -807,7 +816,7 @@ fn vars_help(cx: &App) -> Div {
         .bg(p.app)
         .border_1()
         .border_color(p.border)
-        .text_xs();
+        .text_role(TextRole::Caption, cx);
     let mut group = "";
     for v in VARS {
         if v.group != group {

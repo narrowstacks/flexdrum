@@ -10,7 +10,7 @@ use super::Workspace;
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, tool_button};
 
 /// Where the editor is: recording keys for an action, or asking about the keys just pressed.
@@ -246,10 +246,12 @@ impl Workspace {
                 d.child(
                     div().flex_1().child(tid(
                         "key-search",
-                        Input::new(&s)
-                            .small()
-                            .cleanable(true)
-                            .prefix(div().text_xs().text_color(p.muted).child("Search")),
+                        Input::new(&s).small().cleanable(true).prefix(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .child("Search"),
+                        ),
                     )),
                 )
             })
@@ -289,7 +291,7 @@ impl Workspace {
             .border_color(p.border)
             .child(bar)
             .child(
-                div().text_xs().text_color(p.muted).child(match changed {
+                div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).child(match changed {
                     0 => {
                         "Click keys to change them, + to add another. Changes apply at once, menus \
                       included."
@@ -305,7 +307,7 @@ impl Workspace {
                 }),
             )
             .when_some(self.key_edit.notice.clone(), |d, n| {
-                d.child(div().text_xs().child(n))
+                d.child(div().text_role(TextRole::Caption, cx).child(n))
             })
     }
 
@@ -343,7 +345,7 @@ impl Workspace {
                 div()
                     .pt_3()
                     .pb_0p5()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .text_color(p.muted)
                     .child(group.to_uppercase()),
@@ -357,7 +359,7 @@ impl Workspace {
             list = list.child(
                 div()
                     .pt_3()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_color(p.muted)
                     .child("No action matches the search."),
             );
@@ -388,7 +390,7 @@ impl Workspace {
                 .py(px(1.))
                 .rounded(px(4.))
                 .border_1()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .whitespace_nowrap()
                 .child(text)
         };
@@ -441,7 +443,12 @@ impl Workspace {
             ));
         }
         if keys.is_empty() && recording.is_none() {
-            chips = chips.child(div().text_xs().text_color(p.muted).child("None"));
+            chips = chips.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child("None"),
+            );
         }
 
         let plain = keys.iter().any(|k| shortcuts::is_plain(k));
@@ -513,14 +520,14 @@ impl Workspace {
                             .v_flex()
                             .child(
                                 div()
-                                    .text_sm()
+                                    .text_role(TextRole::Body, cx)
                                     .when(changed, |d| d.font_semibold())
                                     .child(label.to_string()),
                             )
                             .when(plain, |d| {
                                 d.child(
                                     div()
-                                        .text_xs()
+                                        .text_role(TextRole::Caption, cx)
                                         .text_color(p.muted)
                                         .child("Not while typing in a field"),
                                 )
@@ -529,11 +536,13 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().child(chips))
                     .child(controls),
             )
-            .children(
-                clashes
-                    .into_iter()
-                    .map(|c| div().pb_1().text_xs().text_color(p.warn).child(c)),
-            )
+            .children(clashes.into_iter().map(|c| {
+                div()
+                    .pb_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.warn)
+                    .child(c)
+            }))
             .when_some(pending, |d, pd| {
                 let shown = shortcuts::display(&pd.keys);
                 let mut msg = Vec::new();
@@ -565,7 +574,7 @@ impl Workspace {
                         .child(
                             div()
                                 .flex_1()
-                                .text_xs()
+                                .text_role(TextRole::Caption, cx)
                                 .text_color(p.warn)
                                 .child(msg.join(" ")),
                         )
@@ -602,7 +611,7 @@ impl Workspace {
                 div()
                     .pt_2()
                     .pb_0p5()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .text_color(p.muted)
                     .child(group.to_uppercase()),
@@ -619,15 +628,20 @@ impl Workspace {
                         .py_0p5()
                         .border_b_1()
                         .border_color(p.border.opacity(0.5))
-                        .child(div().text_sm().child(label.to_string()))
-                        .child(div().text_xs().text_color(p.muted).child(keys.join("  "))),
+                        .child(div().text_role(TextRole::Body, cx).child(label.to_string()))
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .child(keys.join("  ")),
+                        ),
                 );
             }
         }
         list.child(
             div()
                 .pt_3()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
                 .child("Change shortcuts in Settings, under Shortcuts."),
         )

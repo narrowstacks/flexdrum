@@ -11,7 +11,8 @@ use super::Workspace;
 use super::inspector::InspectorTab;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::tone::row_muted;
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, button, checkbox, float, popover_surface, section_header,
     tool_button,
@@ -39,7 +40,7 @@ impl Workspace {
             .pr_2()
             .py(px(3.))
             .rounded(px(5.))
-            .text_sm()
+            .text_role(TextRole::Body, cx)
             .cursor_pointer()
             .text_color(p.fg)
             .selected_row(selected, cx)
@@ -47,8 +48,9 @@ impl Workspace {
             .child(div().truncate().child(label))
             .child(
                 div()
-                    .text_xs()
-                    .text_color(p.muted)
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(row_muted(&p))
                     .child(format!("{dpi:.0} dpi")),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -111,7 +113,7 @@ impl Workspace {
                         .justify_between()
                         .pl(px(10.))
                         .pt_1()
-                        .text_sm()
+                        .text_role(TextRole::Body, cx)
                         .child(
                             div()
                                 .h_flex()
@@ -156,7 +158,7 @@ impl Workspace {
         );
         if !collapsed {
             if self.profiles.read(cx).store.holders.is_empty() {
-                list = list.child(div().px_2().text_xs().text_color(p.muted).child("Your own holders and frames appear with the standard ones, under the format you choose."));
+                list = list.child(div().px_2().text_role(TextRole::Caption, cx).text_color(p.muted).child("Your own holders and frames appear with the standard ones, under the format you choose."));
             }
             list = list.child(
                 div()
@@ -212,7 +214,7 @@ impl Workspace {
             ))
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(if warn { p.warn } else { p.muted })
                     .pt_1()
                     .pb_1()
@@ -260,7 +262,7 @@ impl Workspace {
                 .px_2()
                 .py_1()
                 .rounded(px(6.))
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .cursor_pointer()
                 .bg(if self.holder_open { p.hover } else { p.raised })
                 .hover(|d| d.bg(p.hover))

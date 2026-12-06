@@ -98,6 +98,8 @@ The accent marks selected options, primary buttons and toggled icon buttons (a s
 with the icon in `on_accent`). Crop rectangles on the image are a two-tone line, near-white on the
 crop's edge with near-black just outside it, so they read on any picture in every theme; their
 labels are light text on a dark chip. Focus and selection use the neutral `text.fg`. Slider tracks and checkboxes use the neutral `surfaces.control`.
+Selected and hovered rows and cards take `surfaces.hover`; muted text on them is lightened (dark
+themes) or darkened until it reads at 4.5:1 there, which a unit test checks in every built-in theme.
 
 ## Style
 

@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, texture};
+use crate::theme::{TextRole, TextRoleExt, icon, palette, texture};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 impl Workspace {
@@ -50,14 +50,19 @@ impl Workspace {
                     .child(
                         div()
                             .pt_2()
-                            .text_base()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_role(TextRole::Title, cx)
                             .child("No scans in the library yet"),
                     )
-                    .child(div().text_sm().text_center().text_color(p.muted).child(
-                        "Import folders of 3F or TIFF scans. Every scan you make or open \
+                    .child(
+                        div()
+                            .text_role(TextRole::Body, cx)
+                            .text_center()
+                            .text_color(p.muted)
+                            .child(
+                                "Import folders of 3F or TIFF scans. Every scan you make or open \
                          joins the library too.",
-                    ))
+                            ),
+                    )
                     .child(
                         div().pt_2().child(tid(
                             "lib-empty-import",
@@ -73,7 +78,13 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
                         )),
                     )
-                    .children(busy.map(|b| div().text_xs().text_color(p.muted).pt_1().child(b))),
+                    .children(busy.map(|b| {
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .pt_1()
+                            .child(b)
+                    })),
             )
     }
 }

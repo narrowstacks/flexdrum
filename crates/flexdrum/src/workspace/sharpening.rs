@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::palette;
+use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{Fill, switch};
 
 impl Workspace {
@@ -31,7 +31,7 @@ impl Workspace {
         else {
             return panel.child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child("The Print and Flat engines have no sharpener yet."),
             );
@@ -104,9 +104,13 @@ impl Workspace {
                 cx,
             ))
             .child(
-                div().text_xs().text_color(p.muted).pt_1().child(
-                    "As FlexColor 4.8. The color noise filter is skipped in small previews.",
-                ),
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pt_1()
+                    .child(
+                        "As FlexColor 4.8. The color noise filter is skipped in small previews.",
+                    ),
             )
     }
 }

@@ -7,7 +7,7 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Fill, button, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
@@ -170,7 +170,7 @@ impl Workspace {
                         panel = panel
                             .child(
                                 div()
-                                    .text_xs()
+                                    .text_role(TextRole::Caption, cx)
                                     .text_color(p.muted)
                                     .pt_1()
                                     .child("Gray from"),

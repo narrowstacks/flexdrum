@@ -17,7 +17,9 @@ use super::testid::tid;
 use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
-use crate::theme::{self, Accent, Brightness, Style, TextSize, ViewerSurround, palette};
+use crate::theme::{
+    self, Accent, Brightness, Style, TextRole, TextRoleExt, TextSize, ViewerSurround, palette,
+};
 use crate::widgets::{
     SelectionExt, segment, segmented, sheet_header, sheet_surface, switch, tool_button,
 };
@@ -657,7 +659,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .h_flex()
                     .justify_end()
-                    .text_sm()
+                    .text_role(TextRole::Label, cx)
                     .text_color(p.muted)
                     .child(label.to_string()),
             )
@@ -681,7 +683,7 @@ impl Workspace {
     /// Muted help text under a control.
     pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         div()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
             .text_color(palette(cx).muted)
             .child(text.into())
             .into_any_element()
@@ -701,7 +703,7 @@ impl Workspace {
         div()
             .pt_4()
             .pb_1()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
             .font_semibold()
             .text_color(palette(cx).muted)
             .child(title.to_uppercase())
@@ -764,7 +766,7 @@ impl Workspace {
                     .px_2()
                     .py_1p5()
                     .rounded(px(6.))
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_color(p.fg)
                     .selected_row(selected, cx)
                     .when(!selected, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
@@ -794,7 +796,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .px_5()
                     .pt_4()
-                    .child(div().text_base().font_semibold().child(current.title()))
+                    .child(div().text_role(TextRole::Title, cx).child(current.title()))
                     .children(fixed.map(|f| div().pt_2().child(f))),
             )
             .child(
@@ -1147,7 +1149,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .child(profile.name().to_string()),
             )
             .child(tid(
@@ -1171,7 +1173,7 @@ impl Workspace {
                 ))
             });
         let profile_note = div()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
             .text_color(if profile.is_approximate() {
                 p.warn
             } else {
@@ -1190,7 +1192,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .child(out.display().to_string()),
             )
             .child(tid(
@@ -1209,7 +1211,7 @@ impl Workspace {
             ));
         let folder_note = env_dir.then(|| {
             div()
-                .text_xs()
+                .text_role(TextRole::Caption, cx)
                 .text_color(p.warn)
                 .child("FLEXDRUM_OUTPUT_DIR is set and overrides this folder.")
                 .into_any_element()
@@ -1424,7 +1426,7 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .child(self.display.name().to_string()),
             )
             .child(tid(
@@ -1450,7 +1452,7 @@ impl Workspace {
                 ))
             });
         let display_note = div()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
             .text_color(p.muted)
             .child(format!(
                 "{}. {}",
@@ -1595,7 +1597,8 @@ impl Workspace {
             .child(
                 div()
                     .w(px(64.))
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
+                    .numeric()
                     .text_center()
                     .child(format!("{minutes} min")),
             )
@@ -1621,7 +1624,8 @@ impl Workspace {
             .child(
                 div()
                     .w(px(64.))
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
+                    .numeric()
                     .text_center()
                     .child(q.to_string()),
             )
@@ -1654,11 +1658,11 @@ impl Workspace {
             .gap_2()
             .pt_4()
             .child(div().size(px(56.)).rounded(px(14.)).bg(p.accent).flex().items_center().justify_center().child(theme::icon(IconName::Aperture).size(px(32.)).text_color(p.accent_fg)))
-            .child(div().text_lg().font_semibold().child("Flexdrum"))
-            .child(div().text_xs().text_color(p.muted).child(format!("Version {}", env!("CARGO_PKG_VERSION"))))
+            .child(div().text_role(TextRole::Title, cx).child("Flexdrum"))
+            .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).child(format!("Version {}", env!("CARGO_PKG_VERSION"))))
             .child(
                 div()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .text_center()
                     .text_color(p.muted)
                     .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
@@ -1666,7 +1670,7 @@ impl Workspace {
             // GPL-3.0 section 0 "Appropriate Legal Notices" for an interactive program.
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_center()
                     .text_color(p.muted)
                     .child("Free software under the GNU General Public License, version 3 or later. It comes with no warranty."),
@@ -1674,7 +1678,7 @@ impl Workspace {
             // jpeg-encoder's IJG license asks for this notice.
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_center()
                     .text_color(p.muted)
                     .child("JPEG export is based in part on the work of the Independent JPEG Group."),

@@ -13,6 +13,8 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::theme::{TextRole, TextRoleExt};
+use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox};
 use crate::workspace::testid::tid;
 
@@ -364,7 +366,7 @@ impl HolderEditor {
                         .absolute()
                         .left(px(x))
                         .top(px(top + (b.y_offset + b.height) * s + 2.0))
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
                         .text_color(theme.muted_foreground)
                         .child(b.label.clone()),
                 );
@@ -388,7 +390,8 @@ impl HolderEditor {
                         .left(px(left - 56.0))
                         .top(px(y - 7.0))
                         .w(px(40.0))
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
+                        .numeric()
                         .text_color(theme.muted_foreground)
                         .child(format!("{cm} cm")),
                 );
@@ -419,7 +422,8 @@ impl HolderEditor {
                     .child(
                         div()
                             .p_1()
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
                             .text_color(if sel { pal.accent_text } else { pal.fg })
                             .child(label),
                     )
@@ -499,14 +503,24 @@ impl HolderEditor {
         )
     }
 
-    fn field(id: &str, label: &str, input: &Entity<InputState>, suffix: &str) -> Div {
+    fn field(id: &str, label: &str, input: &Entity<InputState>, suffix: &str, cx: &App) -> Div {
         div()
             .h_flex()
             .gap_2()
             .items_center()
-            .child(div().w(px(70.)).text_xs().child(label.to_string()))
+            .child(
+                div()
+                    .w(px(70.))
+                    .text_role(TextRole::Caption, cx)
+                    .child(label.to_string()),
+            )
             .child(div().flex_1().child(tid(id, Input::new(input).small())))
-            .child(div().w(px(24.)).text_xs().child(suffix.to_string()))
+            .child(
+                div()
+                    .w(px(24.))
+                    .text_role(TextRole::Caption, cx)
+                    .child(suffix.to_string()),
+            )
     }
 }
 
@@ -569,15 +583,16 @@ impl Render for HolderEditor {
                     .px_2()
                     .py_1()
                     .rounded_md()
-                    .text_sm()
+                    .text_role(TextRole::Body, cx)
                     .cursor_pointer()
                     .selected_row(sel, cx)
                     .when(!sel, |d| d.hover(|d| d.bg(theme.secondary_hover)))
                     .child(ap.name.clone())
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
+                            .text_color(row_muted(&crate::theme::palette(cx)))
                             .child(format!(
                                 "at {} mm, {} x {}",
                                 mm(ap.y_offset),
@@ -602,18 +617,18 @@ impl Render for HolderEditor {
             .overflow_y_scroll()
             .p_3()
             .gap_2()
-            .child(div().text_xs().text_color(theme.muted_foreground).child("CUSTOM HOLDER"))
-            .child(Self::field("holder-name", "Name", &self.name, ""))
-            .child(Self::field("holder-code", "Code", &self.code, "hex"))
-            .child(div().text_xs().text_color(theme.muted_foreground).child(
+            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("CUSTOM HOLDER"))
+            .child(Self::field("holder-name", "Name", &self.name, "", cx))
+            .child(Self::field("holder-code", "Code", &self.code, "hex", cx))
+            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
                 "With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.",
             ))
-            .child(div().text_xs().text_color(theme.muted_foreground).child(match base {
+            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(match base {
                 Some(b) if free => format!("Based on {}: any width up to {} mm.", b.name, mm(profiles::max_width(b))),
                 Some(b) => format!("Based on {}: width fixed by that frame's optics.", b.name),
                 None => "Unknown base frame.".into(),
             }))
-            .child(div().pt_1().text_xs().text_color(theme.muted_foreground).child("LIST UNDER"))
+            .child(div().pt_1().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("LIST UNDER"))
             .child({
                 let current = p.group();
                 let mut row = crate::widgets::segmented(cx).flex_wrap();
@@ -636,13 +651,13 @@ impl Render for HolderEditor {
                     }))),
             )
             .when(self.show_backdrop && self.backdrop.is_none(), |d| {
-                d.child(div().text_xs().text_color(theme.muted_foreground).child(
+                d.child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
                     "No preview yet: press Preview with the holder in the scanner and it appears in the drawing.",
                 ))
             })
-            .child(div().pt_2().text_xs().text_color(theme.muted_foreground).child("APERTURES"))
+            .child(div().pt_2().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("APERTURES"))
             .child(list)
-            .when_some(overlap_note(&p), |d, note| d.child(div().text_xs().text_color(theme.muted_foreground).child(note)))
+            .when_some(overlap_note(&p), |d, note| d.child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(note)))
             .child(
                 div()
                     .h_flex()
@@ -707,12 +722,12 @@ impl Render for HolderEditor {
                             })),)),
             )
             .when_some(a, |d, _| {
-                d.child(div().pt_2().text_xs().text_color(theme.muted_foreground).child("SELECTED APERTURE"))
-                    .child(Self::field("aperture-name", "Name", &self.ap_name, ""))
-                    .child(Self::field("aperture-offset", "Offset", &self.offset, "mm"))
-                    .child(Self::field("aperture-width", "Width", &self.width, "mm"))
-                    .child(Self::field("aperture-length", "Length", &self.height, "mm"))
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(
+                d.child(div().pt_2().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("SELECTED APERTURE"))
+                    .child(Self::field("aperture-name", "Name", &self.ap_name, "", cx))
+                    .child(Self::field("aperture-offset", "Offset", &self.offset, "mm", cx))
+                    .child(Self::field("aperture-width", "Width", &self.width, "mm", cx))
+                    .child(Self::field("aperture-length", "Length", &self.height, "mm", cx))
+                    .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
                         "Drag the aperture in the drawing to move it, or its bottom edge to change its length.",
                     ))
             })
@@ -735,7 +750,7 @@ impl Render for HolderEditor {
                         .p_2()
                         .rounded(px(6.))
                         .bg(theme.danger.opacity(0.15))
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
                         .text_color(theme.danger)
                         .child(div().flex_1().child(m))
                         .child(
