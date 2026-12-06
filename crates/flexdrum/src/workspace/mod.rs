@@ -8,6 +8,7 @@
 
 mod densitometer;
 mod dust;
+mod firmware;
 mod frames;
 mod fx;
 mod info;
@@ -227,6 +228,8 @@ enum Sheet {
     Preferences,
     About,
     Shortcuts,
+    /// Scanner firmware onboarding and import.
+    Firmware,
 }
 
 pub struct Workspace {
@@ -298,6 +301,8 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     neg_ui: negative::NegUi,
     roll_ui: roll::RollUi,
+    /// The imported scanner firmware.
+    fw: firmware::FirmwareUi,
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
@@ -506,6 +511,7 @@ impl Workspace {
         }
         out += &self.densitometer_state();
         out += &self.negative_state();
+        out += &self.fw.debug_line();
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={}\nsim: simulated={} speed={}\n",
             self.live
@@ -703,7 +709,7 @@ impl Workspace {
         );
         let collapsed = settings.collapsed.iter().cloned().collect();
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref());
-        let ws = Workspace {
+        let mut ws = Workspace {
             session,
             connected: None,
             simulated: false,
@@ -761,6 +767,7 @@ impl Workspace {
             dust_ui,
             neg_ui,
             roll_ui,
+            fw: firmware::FirmwareUi::load(),
             sheet: None,
             pane_focus: cx.focus_handle(),
             template_input: None,
@@ -771,6 +778,7 @@ impl Workspace {
             _subscriptions: subs,
             _events: events_task,
         };
+        ws.first_run_firmware();
         ws.refresh_menus(cx);
         ws
     }
@@ -836,6 +844,9 @@ impl Workspace {
                 simulated,
             } => {
                 self.simulated = simulated;
+                if simulated {
+                    self.simulator_connected();
+                }
                 self.status = format!("Connected to {name} {serial}");
                 self.connected = Some((name, serial));
                 self.refresh_menus(cx);
@@ -1679,7 +1690,7 @@ impl Workspace {
     }
 
     fn can_scan(&self) -> bool {
-        self.connected.is_some() && !self.busy
+        self.connected.is_some() && !self.busy && (self.simulated || self.fw.ready())
     }
 
     /// The crops a scan would make: the target preview's, or its whole frame (turned as the

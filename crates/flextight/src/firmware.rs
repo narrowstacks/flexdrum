@@ -8,6 +8,8 @@ use std::path::Path;
 
 use crate::{Error, Result};
 
+pub mod import;
+
 #[derive(Clone, Debug)]
 pub struct FirmwareSet {
     /// `OSCode.BIN`, 128 KiB of scanner OS code.
@@ -56,14 +58,7 @@ impl FirmwareSet {
     /// Version compiled into the OS code, e.g. 185 for `R185` (`CodeLoaded` 0x38fede: the digits at
     /// `"Flextight 848" + 0x12`).
     pub fn os_version(&self) -> Option<u16> {
-        let needle = b"Flextight 848";
-        let at = self
-            .os_code
-            .windows(needle.len())
-            .position(|w| w == needle)?;
-        let digits = self.os_code.get(at + 0x12..at + 0x15)?;
-        let d = |c: u8| c.checked_sub(b'0').filter(|v| *v < 10).map(u16::from);
-        Some(100 * d(digits[0])? + 10 * d(digits[1])? + d(digits[2])?)
+        os_code_version(&self.os_code)
     }
 
     pub fn main_fpga_version(&self) -> u8 {
@@ -73,6 +68,15 @@ impl FirmwareSet {
     pub fn ccd_fpga_version(&self) -> u8 {
         self.ccd_fpga.first().copied().unwrap_or(0)
     }
+}
+
+/// The version compiled into 848 OS code: the digits at `"Flextight 848" + 0x12`.
+pub fn os_code_version(code: &[u8]) -> Option<u16> {
+    let needle = b"Flextight 848";
+    let at = code.windows(needle.len()).position(|w| w == needle)?;
+    let digits = code.get(at + 0x12..at + 0x15)?;
+    let d = |c: u8| c.checked_sub(b'0').filter(|v| *v < 10).map(u16::from);
+    Some(100 * d(digits[0])? + 10 * d(digits[1])? + d(digits[2])?)
 }
 
 /// The Xilinx bitstream starting at the first `FF FF FF FF` (`DownloadFPGA` 0x3a8130).

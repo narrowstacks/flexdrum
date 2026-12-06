@@ -1,0 +1,43 @@
+# Scanner firmware: the first-run sheet, skipped by the simulator, and importing a set from
+# Settings, which lets a real scanner connect. The fixture is made-up files that pass the
+# structural checks (never real firmware), so the set imports as Checked, not Verified.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Firmware)
+expect firmware: none
+expect real scanner: needs firmware
+expect-visible fw-download
+expect-visible fw-choose
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-sheet-first-run.png
+# The simulator needs no firmware: choosing it closes the sheet and scans.
+click-id fw-sim
+expect sheet: None
+wait-for connected: Imacon Flextight 848
+click-id preview
+idle 60
+expect selected: Some(0)
+# The sheet does not come back on its own.
+keys secondary-,
+click-id pref-pane-scanning
+scroll-to pref-fw-import
+expect-visible pref-fw-import
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-settings-none.png
+# Import from Settings opens the sheet; a bad source fails with a reason and stores nothing.
+click-id pref-fw-import
+expect sheet: Some(Firmware)
+import-firmware no-such-folder
+wait-for firmware error: Some(
+expect firmware: none
+firmware-fixture fw-fixture
+import-firmware fw-fixture
+wait-for firmware: Checked (not a known release) R185 v10 v3
+expect firmware error: None
+expect real scanner: enabled
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-sheet-imported.png
+click-id fw-done
+expect sheet: None
+keys secondary-,
+scroll-to pref-fw-reveal
+expect-visible pref-fw-reveal
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/firmware-settings-imported.png
+keys escape
+expect sheet: None

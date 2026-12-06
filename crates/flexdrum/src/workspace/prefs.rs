@@ -209,6 +209,9 @@ pub struct AppSettings {
     pub idle_minutes: u32,
     /// Write the scanner's serial number into saved 3F files (exports never carry it).
     pub include_serial: bool,
+    /// The scanner firmware sheet was shown on a first launch.
+    #[serde(default)]
+    pub firmware_intro_seen: bool,
     /// The Info section starts collapsed once; after that the user's choice is kept.
     #[serde(default)]
     pub info_section_seen: bool,
@@ -292,6 +295,7 @@ impl Default for AppSettings {
             calibrate_every_scan: false,
             idle_minutes: 10,
             include_serial: true,
+            firmware_intro_seen: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
             glow_line: true,
@@ -524,6 +528,7 @@ impl Workspace {
                 780.,
             ),
             Sheet::About => ("About", scrolled(self.about(cx)), 420.),
+            Sheet::Firmware => ("Scanner Firmware", scrolled(self.firmware_sheet(cx)), 540.),
             Sheet::Shortcuts => (
                 "Keyboard Shortcuts",
                 scrolled(self.shortcuts_sheet(cx)),
@@ -590,7 +595,12 @@ impl Workspace {
 
     /// One setting: a right-aligned label, the control beside it, an optional note below the
     /// control. The label lines up with the control's first line whatever the control's height.
-    fn pref_row(label: &str, control: impl IntoElement, note: Option<AnyElement>, cx: &App) -> Div {
+    pub(super) fn pref_row(
+        label: &str,
+        control: impl IntoElement,
+        note: Option<AnyElement>,
+        cx: &App,
+    ) -> Div {
         let p = palette(cx);
         div()
             .h_flex()
@@ -626,7 +636,7 @@ impl Workspace {
     }
 
     /// Muted help text under a control.
-    fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> AnyElement {
         div()
             .text_xs()
             .text_color(palette(cx).muted)
@@ -644,7 +654,7 @@ impl Workspace {
     }
 
     /// A small heading over a group of rows in a pane.
-    fn pref_group(title: &str, cx: &App) -> Div {
+    pub(super) fn pref_group(title: &str, cx: &App) -> Div {
         div()
             .pt_4()
             .pb_1()
@@ -999,6 +1009,7 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(self.firmware_prefs(cx))
     }
 
     fn output_pane(&mut self, cx: &mut Context<Self>) -> Div {

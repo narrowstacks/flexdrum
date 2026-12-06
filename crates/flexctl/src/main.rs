@@ -4,6 +4,7 @@
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
 mod detect;
+mod firmware;
 mod negative;
 mod roll;
 
@@ -287,6 +288,9 @@ enum Cmd {
     },
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
+    /// Import the scanner firmware from a FlexColor download, or show the imported set.
+    #[command(subcommand)]
+    Firmware(firmware::FirmwareCmd),
     /// Render color negatives with the Print/Flat engine in several fits (plain, rebate base,
     /// crosstalk, roll, picked white balance) for comparison.
     Negative(negative::NegativeArgs),
@@ -725,6 +729,7 @@ fn run(cli: Cli) -> Result<()> {
             write_outputs(&doc, &out, Some(&output))?;
         }
         Cmd::Detect(args) => detect::run(args)?,
+        Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
         Cmd::Profile { input } => {
