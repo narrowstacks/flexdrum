@@ -3,6 +3,7 @@
 # toggles show their on state with an accent icon.
 sim
 idle 60
+expect-visible mode-scan
 expect-visible library
 expect-visible holder-pill
 expect-visible save
