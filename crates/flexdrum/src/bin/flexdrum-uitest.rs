@@ -36,6 +36,7 @@
 //!   expect-file PATH [MAGIC]
 //!                          fail unless PATH exists and is not empty, and (when given) its
 //!                          first bytes contain the ASCII text MAGIC (e.g. `PNG`, `WEBP`)
+//!   expect-no-file PATH    fail when PATH exists
 //!   expect-file-has PATH TEXT
 //!                          fail unless the file PATH contains TEXT anywhere (e.g. an XMP
 //!                          property such as `<flexdrum:FrameNumber>2</flexdrum:FrameNumber>`)
@@ -472,6 +473,12 @@ impl Harness {
                     }
                 }
                 println!("file {path} {} bytes", bytes.len());
+            }
+            "expect-no-file" => {
+                let path = output_path(rest.trim());
+                if path.exists() {
+                    return Err(format!("expect-no-file {}: it exists", path.display()));
+                }
             }
             "expect-file-has" => {
                 let (path, text) = rest

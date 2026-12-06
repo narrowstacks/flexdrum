@@ -10,7 +10,6 @@ use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, Profile
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::calib_cache::CalPolicy;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -18,7 +17,7 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{EffectsQuality, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
-use crate::naming::{NameFields, TOKENS, expand_template};
+use crate::naming::NamePresets;
 use crate::theme::{self, Accent, Brightness, TextSize, palette, segment, segmented, tool_button};
 
 /// Where per-user files live: holder profiles and app settings.
@@ -175,7 +174,11 @@ pub struct AppSettings {
     pub text_size: TextSize,
     /// None: Pictures/Flexdrum.
     pub output_dir: Option<PathBuf>,
+    /// The scans' file name template before presets; kept in step with the scans' preset.
     pub name_template: String,
+    /// File name presets and which ones scans and exports use (`naming::NamePresets`).
+    #[serde(default = "NamePresets::unmigrated")]
+    pub name_presets: NamePresets,
     /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
     pub compress_exports: bool,
     /// Export format, depth, quality, size and output sharpening.
@@ -270,6 +273,7 @@ impl Default for AppSettings {
             text_size: TextSize::Normal,
             output_dir: None,
             name_template: "{frame} {n}".into(),
+            name_presets: NamePresets::default(),
             compress_exports: true,
             export: ExportSpec::default(),
             export_rounding: Rounding8::Round,
@@ -317,10 +321,13 @@ impl AppSettings {
     }
 
     pub fn load() -> AppSettings {
-        std::fs::read(Self::path())
+        let mut s: AppSettings = std::fs::read(Self::path())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A file from before presets: its template becomes the preset "Default".
+        s.name_presets.migrate(&s.name_template);
+        s
     }
 
     pub fn save(&self) {
@@ -445,26 +452,8 @@ impl Workspace {
     }
 
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
-        if sheet == Sheet::Preferences && self.template_input.is_none() {
-            let value = self.settings.name_template.clone();
-            let input = cx.new(|cx| {
-                let mut st = InputState::new(window, cx);
-                st.set_value(value, window, cx);
-                st
-            });
-            let sub = cx.subscribe_in(
-                &input,
-                window,
-                |this: &mut Self, input, ev: &InputEvent, _, cx| {
-                    if let InputEvent::Change = ev {
-                        this.settings.name_template = input.read(cx).value().to_string();
-                        this.settings.save();
-                        cx.notify();
-                    }
-                },
-            );
-            self._subscriptions.push(sub);
-            self.template_input = Some(input);
+        if sheet == Sheet::Preferences {
+            self.ensure_name_inputs(window, cx);
         }
         if sheet == Sheet::Preferences {
             self.open_key_editor(window, cx);
@@ -1217,17 +1206,6 @@ impl Workspace {
             .child(profile_note)
             .into_any_element();
 
-        let example = expand_template(
-            &s.name_template,
-            &NameFields {
-                frame: self.frame.name,
-                n: 1,
-                film: self.film,
-                dpi: 3200.0,
-                orient: crate::batch::Orient::IDENTITY,
-                now: chrono::Local::now(),
-            },
-        );
         let out = self.output_dir();
         let env_dir = std::env::var_os("FLEXDRUM_OUTPUT_DIR").is_some();
         let folder = div()
@@ -1262,35 +1240,10 @@ impl Workspace {
                 .child("FLEXDRUM_OUTPUT_DIR is set and overrides this folder.")
                 .into_any_element()
         });
-        let names_note = div()
-            .v_flex()
-            .gap_0p5()
-            .text_xs()
-            .text_color(p.muted)
-            .child(format!("Fields: {TOKENS}."))
-            .child(
-                "{rotation} is the crop's turn: r90, r180, r270, m for flipped, r90m for both, \
-                 empty when upright.",
-            )
-            .child(
-                div()
-                    .text_color(p.fg)
-                    .child(format!("Example: {example}.fff")),
-            )
-            .into_any_element();
-
         div()
             .v_flex()
             .child(Self::pref_group("Files", cx))
             .child(Self::pref_row("Folder", folder, folder_note, cx))
-            .child(Self::pref_row(
-                "File names",
-                div().when_some(self.template_input.clone(), |d, i| {
-                    d.child(tid("pref-file-names", Input::new(&i).small()))
-                }),
-                Some(names_note),
-                cx,
-            ))
             .child(Self::pref_row(
                 "3F files",
                 Self::pref_check(
@@ -1307,6 +1260,8 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(Self::pref_group("File names", cx))
+            .child(self.name_rows(cx))
             .child(Self::pref_group("Export", cx))
             .child(Self::pref_row(
                 "Format",
@@ -1707,6 +1662,28 @@ mod tests {
         assert!(!old.calibrate_every_scan && old.include_serial);
         assert_eq!(old.idle_minutes, 10);
         assert!(!old.info_section_seen && !old.sharpening_section_seen);
+    }
+
+    #[test]
+    fn an_old_name_template_becomes_the_default_preset_scans_use() {
+        let mut old: AppSettings =
+            serde_json::from_str(r#"{"name_template": "{frame}-{n}-{dpi}"}"#).unwrap();
+        assert_eq!(old.name_presets.version, 0);
+        old.name_presets.migrate(&old.name_template);
+        let p = old.name_presets.scan_preset();
+        assert_eq!(
+            (p.name.as_str(), p.template.as_str()),
+            ("Default", "{frame}-{n}-{dpi}")
+        );
+        // Saved and read again, nothing changes.
+        let again: AppSettings =
+            serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(again.name_presets, old.name_presets);
+        // A new install names scans FlexColor's way.
+        assert_eq!(
+            AppSettings::default().name_presets.scan_preset().template,
+            "{frame} {n}"
+        );
     }
 
     #[test]

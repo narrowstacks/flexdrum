@@ -12,3 +12,5 @@ flexdrum-imaging.workspace = true
 log.workspace = true
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"
+# The app's config folder, for its name presets (names.rs).
+dirs = "6"

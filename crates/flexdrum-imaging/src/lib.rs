@@ -15,6 +15,7 @@ pub mod export;
 pub mod icc;
 pub mod image;
 pub mod metadata;
+pub mod naming;
 pub mod negative;
 pub mod pipeline;
 pub mod provenance;

@@ -19,7 +19,7 @@ Choose where scans go and how they are named, with safe, predictable, collision-
 ## Follow-ups
 
 - Presets, roll/frame variables, counters with padding and conflict policies moved to
-  `file-name-presets.md`.
+  `file-name-presets.md` (done: `reserve_path` became `naming::reserve` with policies).
 - Warn if two jobs in the queue expand to the same name.
 - Always `.fff` for 3F (Photoshop's plugin needs it, `docs/re/3f-format.md` §9).
 - Remember the last folder per session; a recent-folders menu.

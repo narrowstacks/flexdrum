@@ -1,0 +1,98 @@
+# File name presets: make a preset from roll and frame variables in Settings > Output, watch the
+# live preview (missing values and errors included), rename, duplicate and delete, use it for
+# scans and exports, batch scan a crop on a roll, then export into the output folder three ways:
+# a number is added, an existing file is skipped, and (after confirming) replaced.
+sim
+idle 60
+drag 400 120 650 370
+click-id roll-new
+click-id roll-label
+type 2026-050
+click-id roll-stock
+type portra 400
+expect roll: 2026-050
+keys secondary-,
+click-id pref-pane-output
+expect names: scans=Default exports=Document name editing=Default template={frame} {n} conflict=counter
+# A new preset starts from the shown one's template.
+click-id name-new
+expect editing=New preset template={frame} {n}
+click-id name-name
+keys secondary-a
+type Roll stock
+expect editing=Roll stock
+# The preview reports variables without a value, and template errors.
+click-id pref-file-names
+keys secondary-a
+type {roll}_{caption}
+expect name preview: 2026-050_.fff
+expect name problems: No value for {caption}
+keys secondary-a
+type {roll}_{bogus}
+expect name problems: unknown variable {bogus}
+keys secondary-a
+type {roll}_{frame_no:2}_{stock_short|nostock}
+expect template={roll}_{frame_no:2}_{stock_short|nostock}
+expect name preview: 2026-050_01_P400.fff
+expect-not No value for
+click-id name-use-scans
+click-id name-use-exports
+expect names: scans=Roll stock exports=Roll stock
+expect template: {roll}_{frame_no:2}_{stock_short|nostock}
+scroll-to name-seq
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-editor.png
+click-id name-vars
+expect vars=true
+scroll-to name-vars
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-variables.png
+click-id name-vars
+# Duplicate and delete: the copy goes, the scans' preset stays.
+click-id name-dup
+expect editing=Roll stock copy
+click-id name-delete
+expect editing=Roll stock
+expect status: Deleted the name preset "Roll stock copy"
+keys escape
+# Batch scan: frame 1 of the roll gets the preset's name.
+click-id scan
+idle 300
+expect 2026-050_01_P400 Done
+expect-file 2026-050_01_P400.fff
+# Export into the output folder twice: the second gets a number.
+click-id doc-1
+idle 30
+keys alt-secondary-e
+wait-for status: Exported
+idle 30
+expect-file 2026-050_01_P400.tif
+keys alt-secondary-e
+wait-for P400 2.tif
+idle 30
+expect status: Exported
+# Skip: nothing is written.
+keys secondary-,
+click-id name-conflict-skip
+expect conflict=skip
+keys escape
+keys alt-secondary-e
+expect status: Not exported
+expect-no-file 2026-050_01_P400 3.tif
+# Replace asks first; Cancel keeps the policy.
+keys secondary-,
+click-id name-conflict-overwrite
+expect confirm=true
+expect conflict=skip
+scroll-to name-overwrite-confirm
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/name-presets-confirm-replace.png
+click-id name-overwrite-cancel
+expect conflict=skip confirm=false
+click-id name-conflict-overwrite
+click-id name-overwrite-confirm
+expect conflict=overwrite
+keys escape
+keys alt-secondary-e
+wait-for status: Exported
+idle 30
+expect status: Exported
+expect P400.tif
+expect-no-file 2026-050_01_P400 3.tif
