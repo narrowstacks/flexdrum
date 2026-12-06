@@ -107,14 +107,14 @@ impl Render for Workspace {
                     .gap(GAP)
                     .px(GAP)
                     .child(main)
-                    .when(self.drawer_open && !in_library, |d| {
-                        d.child(self.drawer(cx))
-                    })
                     .when(self.settings.show_filmstrip && !in_library, |d| {
                         d.child(card(r.filmstrip()).flex_shrink_0())
                     }),
             )
             .child(self.status_bar(cx))
+            .when(self.drawer_open && !in_library, |d| {
+                d.child(self.drawer(window, cx))
+            })
             .children(holder)
             .children(sheet);
         self.action_handlers(body, cx)

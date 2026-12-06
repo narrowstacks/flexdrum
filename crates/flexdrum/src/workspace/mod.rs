@@ -201,7 +201,8 @@ enum JobState {
 struct QueueItem {
     id: u64,
     name: String,
-    detail: String,
+    /// One dense line for the queue popover: dpi, px, size, time.
+    line: String,
     state: JobState,
 }
 
@@ -295,6 +296,8 @@ pub struct Workspace {
     holder_open: bool,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
+    /// The popover opened itself for a scan and closes again unless the user takes it.
+    drawer_auto: bool,
     docs: Vec<Doc>,
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
@@ -828,6 +831,7 @@ impl Workspace {
             resolution_note: None,
             holder_open: false,
             drawer_open: false,
+            drawer_auto: false,
             docs: Vec::new(),
             selected: None,
             marked: BTreeSet::new(),
@@ -2045,12 +2049,12 @@ impl Workspace {
                 self.roll_for_job(id);
                 self.remember_job_name(id, n + 1, &job);
                 self.next_job += 1;
-                let detail = job.detail();
+                let line = drawer::job_line(&job, self.output_format());
                 let (name, request) = (job.name, job.request);
                 self.queue.push(QueueItem {
                     id,
                     name: name.clone(),
-                    detail,
+                    line,
                     state: JobState::Waiting,
                 });
                 ScanJob { id, name, request }
@@ -2061,7 +2065,7 @@ impl Workspace {
         self.batch_engine = self.engine;
         self.busy = true;
         self.collapsed.remove("Queue");
-        self.drawer_open = true;
+        self.peek_drawer(cx);
         self.status = format!("Scanning {} frame(s)...", jobs.len());
         if jobs.len() < total {
             self.status += &format!(" ({} skipped: their files exist)", total - jobs.len());

@@ -1,5 +1,5 @@
 # The layout: a tabbed inspector, the holder list as a popover from the toolbar's holder pill,
-# the batch and queue in a bottom drawer, and section help behind info icons.
+# the batch and queue in a popover over the status bar's queue chip, and section help behind info icons.
 sim
 idle 60
 expect layout: tab=Scan holder=closed drawer=closed
@@ -34,10 +34,10 @@ expect holder=closed
 click-id holder-pill
 click 700 450
 expect holder=closed
-# The drawer opens from the status bar and shows the batch.
+# The queue popover opens from the status bar chip and lists the batch.
 click-id drawer-toggle
 expect drawer=open
-expect-visible section-batch
+expect-visible drawer
 click-id drawer-toggle
 expect drawer=closed
 # Hiding the inspector keeps the footer.
@@ -48,6 +48,8 @@ click-id toggle-right
 sim-hold
 click-id scan
 wait-for busy: true
+# Scanning opens the queue popover for a moment.
+expect drawer=open
 expect-visible cancel
 click-id cancel
 sim-release

@@ -1,4 +1,7 @@
-//! The batch (what Scan would scan) and the scan queue.
+//! The batch and the scan queue: one list in a popover over the status bar's queue chip.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
@@ -6,220 +9,305 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::{JobState, Workspace};
+use super::{JobState, QueueItem, Workspace};
+use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
-use crate::theme::{badge, icon, palette, tool_button};
+use crate::theme::{icon, palette, tool_button};
+
+/// Width of the queue popover.
+const POPOVER_W: Pixels = px(420.);
+/// How long the popover stays open on its own when a scan starts.
+const AUTO_OPEN: Duration = Duration::from_secs(4);
+
+/// "3200 dpi · 5518 x 5304 px · 176 MB · 3 min", or why the job can't be planned.
+pub(in crate::workspace) fn job_line(job: &PlannedJob, out: OutputFormat) -> String {
+    let Ok(plan) = &job.plan else {
+        return job.detail();
+    };
+    let mut line = format!("{:.0} dpi", plan.dpi);
+    if let Some(e) = job.estimate(out) {
+        line += &format!(
+            " \u{b7} {} x {} px \u{b7} {} \u{b7} {}",
+            e.output.0,
+            e.output.1,
+            batch::format_bytes(e.bytes_3f),
+            batch::format_duration(e.job_s)
+        );
+    }
+    line
+}
+
+/// Where a queued job is. After #31: `job_phase()` replaces this.
+fn phase(q: &QueueItem) -> Phase {
+    match q.state {
+        JobState::Waiting => Phase::Queued,
+        JobState::Scanning | JobState::Saving => Phase::Running,
+        _ => Phase::Done,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Running,
+    Queued,
+    Done,
+}
 
 impl Workspace {
-    /// What the Scan button would scan, job by job.
-    pub(in crate::workspace) fn batch_section(
-        &self,
-        mut panel: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let p = palette(cx);
-        if self.is_preview_selected() {
-            let jobs = self.jobs();
-            let title = "Batch";
-            let (head, open) = self.header(
-                title,
-                IconName::ListOrdered,
-                Some(
-                    badge(format!("{}", jobs.len()), p.raised, p.muted)
-                        .mb_1p5()
-                        .into_any_element(),
-                ),
-                cx,
-            );
-            panel = panel.child(head);
-            if open {
-                let out = self.output_format();
-                for job in jobs {
-                    let line = job.detail();
-                    let est = job.estimate(out);
-                    let name = job.name;
-                    panel = panel.child(
-                        div()
-                            .v_flex()
-                            .py_0p5()
-                            .child(div().text_xs().child(name))
-                            .child(div().text_xs().text_color(p.muted).child(line))
-                            .when_some(est, |d, e| {
-                                d.child(div().text_xs().text_color(p.muted).child(e.size_line(out)))
-                                    .child(div().text_xs().text_color(p.muted).child(e.time_line()))
-                                    .children(e.warnings.iter().map(|w| {
-                                        div().text_xs().text_color(p.warn).child(w.text())
-                                    }))
-                            }),
-                    );
-                }
-            }
-        }
-        panel
+    /// Queued, running and unfinished jobs.
+    fn active_jobs(&self) -> usize {
+        self.queue
+            .iter()
+            .filter(|q| phase(q) != Phase::Done)
+            .count()
     }
 
-    /// Scans queued, running and done.
-    pub(in crate::workspace) fn queue_section(
+    /// The batch's overall progress, 0..1, while scanning. After #31: `batch_progress()`.
+    fn overall_progress(&self) -> Option<f32> {
+        self.progress.as_ref().map(|(f, _)| f.clamp(0.0, 1.0))
+    }
+
+    /// The popover: running, queued, ready-to-scan and finished jobs, one line each.
+    pub(in crate::workspace) fn drawer(
         &self,
-        mut panel: Stateful<Div>,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> AnyElement {
         let p = palette(cx);
-        if !self.queue.is_empty() {
-            let active = self
-                .queue
-                .iter()
-                .filter(|q| {
-                    matches!(
-                        q.state,
-                        JobState::Waiting | JobState::Scanning | JobState::Saving
-                    )
-                })
-                .count();
-            let clear = Button::new("queue-clear")
-                .xsmall()
-                .ghost()
-                .label("Clear finished")
-                .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx)));
-            let (head, open) = self.header(
-                "Queue",
-                IconName::Clock,
-                Some(tid("queue-clear", clear).into_any_element()),
-                cx,
-            );
-            panel = panel.child(head);
-            if open {
-                if active > 0 {
-                    panel = panel.child(
+        let tnum = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+        let ready: Vec<PlannedJob> = if self.is_preview_selected() && !self.busy {
+            self.jobs()
+        } else {
+            Vec::new()
+        };
+        let finished = self.queue.iter().any(|q| phase(q) == Phase::Done);
+        let header = div()
+            .h_flex()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .text_xs()
+            .child(div().flex_1().font_semibold().child({
+                let n = |ph| self.queue.iter().filter(|q| phase(q) == ph).count();
+                let parts: Vec<String> = [
+                    (n(Phase::Running), "running"),
+                    (n(Phase::Queued), "queued"),
+                    (ready.len(), "ready"),
+                    (n(Phase::Done), "done"),
+                ]
+                .into_iter()
+                .filter(|(c, _)| *c > 0)
+                .map(|(c, w)| format!("{c} {w}"))
+                .collect();
+                parts.join(" \u{b7} ")
+            }))
+            .when(finished, |d| {
+                d.child(tid(
+                    "queue-clear",
+                    Button::new("queue-clear")
+                        .xsmall()
+                        .ghost()
+                        .label("Clear finished")
+                        .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
+                ))
+            });
+        let group = |title: &str| {
+            div()
+                .px_3()
+                .pt_2()
+                .pb_0p5()
+                .text_xs()
+                .text_color(p.muted)
+                .child(title.to_string())
+        };
+        let row = |key: SharedString, ic: IconName, color: Hsla, name: String, line: String| {
+            div()
+                .id(key.clone())
+                .group(key)
+                .h_flex()
+                .gap_2()
+                .px_3()
+                .h(px(24.))
+                .text_xs()
+                .hover(|d| d.bg(p.hover))
+                .child(icon(ic).xsmall().text_color(color))
+                .child(div().w(px(96.)).flex_shrink_0().truncate().child(name))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(p.muted)
+                        .font_features(tnum.clone())
+                        .child(line),
+                )
+        };
+        let mut list = div()
+            .id("queue-list")
+            .v_flex()
+            .flex_shrink(1.)
+            .min_h_0()
+            .pb_2()
+            .overflow_y_scroll();
+        let progress = self.overall_progress();
+        for (ph, title) in [(Phase::Running, "Running"), (Phase::Queued, "Queued")] {
+            let items: Vec<&QueueItem> = self.queue.iter().filter(|q| phase(q) == ph).collect();
+            if items.is_empty() {
+                continue;
+            }
+            list = list.child(group(title));
+            for q in items {
+                let id = q.id;
+                let key: SharedString = format!("job-{id}").into();
+                let (ic, color) = match ph {
+                    Phase::Running => (IconName::LoaderCircle, p.accent),
+                    _ => (IconName::Clock, p.muted),
+                };
+                let mut r = row(key.clone(), ic, color, q.name.clone(), q.line.clone());
+                if ph == Phase::Running
+                    && let Some(f) = progress
+                {
+                    r = r.child(
                         div()
-                            .text_xs()
-                            .text_color(p.muted)
-                            .pb_1()
-                            .child(format!("{active} to go")),
+                            .w(px(48.))
+                            .h(px(4.))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(p.raised)
+                            .child(div().h_full().rounded_full().bg(p.accent).w(px(48. * f))),
                     );
                 }
-                for q in &self.queue {
-                    let (ic, color, state) = match &q.state {
-                        JobState::Waiting => (IconName::Clock, p.muted, "waiting".to_string()),
-                        JobState::Scanning => (
-                            IconName::LoaderCircle,
-                            p.accent,
-                            self.progress
-                                .as_ref()
-                                .map(|(f, m)| format!("{m} ({:.0}% of batch)", f * 100.0))
-                                .unwrap_or("scanning".into()),
-                        ),
-                        JobState::Saving => (IconName::Save, p.accent, "saving".into()),
-                        JobState::Done(_) => (IconName::CircleCheck, p.ok, "saved".into()),
-                        JobState::Failed(e) => (IconName::CircleX, p.danger, e.clone()),
-                        JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
-                        JobState::Removed => (IconName::CircleX, p.muted, "removed".into()),
-                    };
-                    let id = q.id;
-                    let action: Option<AnyElement> = match &q.state {
-                        JobState::Waiting => Some(
-                            tool_button(
-                                ("job-remove", id as usize),
-                                IconName::X,
-                                "Remove from queue",
-                            )
-                            .xsmall()
-                            .on_click(cx.listener(move |this, _, _, cx| this.remove_job(id, cx)))
-                            .into_any_element(),
-                        ),
-                        JobState::Done(path) => {
-                            let path = path.clone();
-                            Some(
+                if ph == Phase::Queued {
+                    r = r.child(
+                        div()
+                            .opacity(0.)
+                            .group_hover(key, |s| s.opacity(1.))
+                            .child(tid(
+                                format_args!("job-remove-{id}"),
+                                tool_button(
+                                    ("job-remove", id as usize),
+                                    IconName::X,
+                                    "Remove from queue",
+                                )
+                                .xsmall()
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.remove_job(id, cx)),
+                                ),
+                            )),
+                    );
+                }
+                list = list.child(r);
+            }
+        }
+        if !ready.is_empty() {
+            list = list.child(group("Ready to scan"));
+            let out = self.output_format();
+            for (n, job) in ready.iter().enumerate() {
+                let warn = job.plan.is_err() || job.note.is_some();
+                list = list.child(row(
+                    format!("ready-{n}").into(),
+                    IconName::ScanLine,
+                    if warn { p.warn } else { p.muted },
+                    job.name.clone(),
+                    job_line(job, out),
+                ));
+            }
+        }
+        let done: Vec<&QueueItem> = self
+            .queue
+            .iter()
+            .filter(|q| phase(q) == Phase::Done)
+            .collect();
+        if !done.is_empty() {
+            list = list.child(group("Done"));
+            for q in done.into_iter().rev() {
+                let id = q.id;
+                let key: SharedString = format!("job-{id}").into();
+                let (ic, color, line) = match &q.state {
+                    JobState::Done(_) => (IconName::CircleCheck, p.ok, q.line.clone()),
+                    JobState::Failed(e) => (IconName::CircleX, p.danger, e.clone()),
+                    JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
+                    _ => (IconName::CircleX, p.muted, "removed".into()),
+                };
+                let mut r = row(key.clone(), ic, color, q.name.clone(), line);
+                if let JobState::Done(path) = &q.state {
+                    let path = path.clone();
+                    r = r.child(
+                        div()
+                            .opacity(0.)
+                            .group_hover(key, |s| s.opacity(1.))
+                            .child(tid(
+                                format_args!("job-reveal-{id}"),
                                 tool_button(
                                     ("job-reveal", id as usize),
                                     IconName::FolderOpen,
                                     "Show file",
                                 )
                                 .xsmall()
-                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path)))
-                                .into_any_element(),
-                            )
-                        }
-                        _ => None,
-                    };
-                    panel = panel.child(
-                        div()
-                            .h_flex()
-                            .gap_1p5()
-                            .py_0p5()
-                            .child(icon(ic).xsmall().text_color(color))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .v_flex()
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .truncate()
-                                            .child(format!("{}. {}", q.id, q.name)),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .truncate()
-                                            .text_color(p.muted)
-                                            .child(format!("{}  {}", state, q.detail)),
-                                    ),
-                            )
-                            .children(action),
+                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                            )),
                     );
                 }
+                list = list.child(r);
             }
         }
-        panel
-    }
-
-    /// The drawer under the viewer: the batch beside the queue.
-    pub(in crate::workspace) fn drawer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = palette(cx);
-        let col = |id: &'static str| {
-            div()
-                .id(id)
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .px_3()
-                .pb_2()
-                .overflow_y_scroll()
-        };
-        let batch = self.batch_section(col("drawer-batch"), cx);
-        let queue = self.queue_section(col("drawer-queue"), cx);
-        let empty = !self.is_preview_selected() && self.queue.is_empty();
-        tid(
+        let empty = self.queue.is_empty() && ready.is_empty();
+        let card = tid(
             "drawer",
             div()
-                .h_flex()
-                .items_start()
-                .h(px(180.))
-                .flex_shrink_0()
+                .v_flex()
+                .w(POPOVER_W)
+                .max_h(window.viewport_size().height * 0.5)
                 .rounded(cx.theme().radius_lg)
                 .overflow_hidden()
                 .bg(p.panel)
+                .border_1()
+                .border_color(p.border)
+                .shadow_lg()
+                .occlude()
                 .map(|d| {
                     if empty {
-                        d.items_center().justify_center().text_xs().text_color(p.muted).child(
+                        d.child(div().p_3().text_xs().text_color(p.muted).child(
                             "Nothing to scan yet: preview, then the batch and the queue show here.",
-                        )
+                        ))
                     } else {
-                        d.child(batch).child(queue)
+                        d.child(header).child(list)
                     }
                 }),
-        )
-        .into_any_element()
+        );
+        // Over the status bar's right end, where the chip is.
+        deferred(div().absolute().bottom(px(30.)).right(px(6.)).child(card))
+            .with_priority(1)
+            .into_any_element()
     }
 
     pub(in crate::workspace) fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         self.drawer_open = !self.drawer_open;
+        self.drawer_auto = false;
         cx.notify();
     }
 
-    /// "Batch 2 · Queue 1 to go" in the status bar; opens and closes the drawer.
+    /// Opens the popover for a moment when a scan starts, unless the user opened it.
+    pub(in crate::workspace) fn peek_drawer(&mut self, cx: &mut Context<Self>) {
+        if self.drawer_open {
+            return;
+        }
+        self.drawer_open = true;
+        self.drawer_auto = true;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(AUTO_OPEN).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.drawer_auto {
+                    this.drawer_open = false;
+                    this.drawer_auto = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// "Batch 2 · Queue 1 to go · 25%" in the status bar; opens and closes the popover.
     pub(in crate::workspace) fn drawer_toggle(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
         let jobs = if self.is_preview_selected() {
@@ -227,21 +315,15 @@ impl Workspace {
         } else {
             0
         };
-        let active = self
-            .queue
-            .iter()
-            .filter(|q| {
-                matches!(
-                    q.state,
-                    JobState::Waiting | JobState::Scanning | JobState::Saving
-                )
-            })
-            .count();
-        let queue = if active > 0 {
-            format!("Queue {active} to go")
+        let active = self.active_jobs();
+        let mut label = if active > 0 {
+            format!("Batch {jobs} \u{b7} Queue {active} to go")
         } else {
-            format!("Queue {}", self.queue.len())
+            format!("Batch {jobs} \u{b7} Queue {}", self.queue.len())
         };
+        if let Some(f) = self.overall_progress() {
+            label += &format!(" \u{b7} {:.0}%", f * 100.0);
+        }
         tid(
             "drawer-toggle",
             div()
@@ -253,9 +335,10 @@ impl Workspace {
                 .rounded(px(4.))
                 .cursor_pointer()
                 .text_color(if active > 0 { p.fg } else { p.muted })
+                .when(self.drawer_open, |d| d.bg(p.raised))
                 .hover(|d| d.bg(p.hover))
                 .child(icon(IconName::ListOrdered).xsmall())
-                .child(format!("Batch {jobs} \u{b7} {queue}"))
+                .child(label)
                 .child(
                     icon(if self.drawer_open {
                         IconName::ChevronDown

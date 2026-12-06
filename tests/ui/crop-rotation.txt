@@ -36,7 +36,7 @@ expect view=r3]
 expect orient=r3 shown=3591x1998
 # A crop drawn on the turned preview lands on the film and inherits the turn.
 drag 481.6 199.1 580.9 258.7
-expect (0.010,0.367 0.119x0.132 r1) (0.575,0.403 0.121x0.112 r3)] view=r3]
+expect (0.010,0.367 0.119x0.132 r1) (0.714,0.422 0.098x0.091 r3)] view=r3]
 # A new preview of the frame keeps the display turn, live and finished.
 keys escape
 sim-hold
