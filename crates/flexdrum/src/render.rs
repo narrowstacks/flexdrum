@@ -238,10 +238,82 @@ pub fn dust_overlay(m: &Mask) -> DustOverlay {
 
 /// Lightroom-style clipping overlays, drawn independently: blue where every channel is at
 /// black, red where any channel is blown, transparent elsewhere.
+///
+/// Each overlay is a view-sized RGBA image, so only the ones switched on are made; the others
+/// come from `map` when they are switched on.
 #[derive(Clone)]
 pub struct Clipping {
-    pub shadows: Arc<RenderImage>,
-    pub highlights: Arc<RenderImage>,
+    pub map: Arc<ClipMap>,
+    pub shadows: Option<Arc<RenderImage>>,
+    pub highlights: Option<Arc<RenderImage>>,
+}
+
+impl Clipping {
+    /// The overlays `want` (shadows, highlights) asks for, made from `map`.
+    pub fn new(map: Arc<ClipMap>, want: (bool, bool)) -> Clipping {
+        Clipping {
+            shadows: want.0.then(|| map.overlay(false)),
+            highlights: want.1.then(|| map.overlay(true)),
+            map,
+        }
+    }
+
+    /// Whether an overlay `want` asks for has not been made yet.
+    pub fn missing(&self, want: (bool, bool)) -> bool {
+        (want.0 && self.shadows.is_none()) || (want.1 && self.highlights.is_none())
+    }
+}
+
+/// Which pixels of a rendered image are clipped, one byte each: [`CLIPPED_LO`], [`CLIPPED_HI`]
+/// or 0.
+pub struct ClipMap {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
+const CLIPPED_LO: u8 = 1;
+const CLIPPED_HI: u8 = 2;
+
+impl ClipMap {
+    pub fn of(img: &Image) -> ClipMap {
+        let data = img
+            .data
+            .chunks_exact(3)
+            .map(|src| {
+                if src.iter().any(|&v| v >= CLIP_HI) {
+                    CLIPPED_HI
+                } else if src.iter().all(|&v| v <= CLIP_LO) {
+                    CLIPPED_LO
+                } else {
+                    0
+                }
+            })
+            .collect();
+        ClipMap {
+            width: img.width as u32,
+            height: img.height as u32,
+            data,
+        }
+    }
+
+    /// The highlights overlay (red where any channel is blown) or the shadows one (blue where
+    /// every channel is at black), transparent elsewhere.
+    pub fn overlay(&self, highlights: bool) -> Arc<RenderImage> {
+        let (mark, color) = if highlights {
+            (CLIPPED_HI, RED)
+        } else {
+            (CLIPPED_LO, BLUE)
+        };
+        let mut buf = image::RgbaImage::new(self.width, self.height);
+        let raw: &mut [u8] = &mut buf;
+        for (px, &m) in raw.chunks_exact_mut(4).zip(&self.data) {
+            if m == mark {
+                px.copy_from_slice(&color);
+            }
+        }
+        new_image(buf)
+    }
 }
 
 /// Levels (of 16383) at or beyond which a channel counts as clipped.
@@ -251,30 +323,9 @@ const CLIP_HI: u16 = 16383 - 48;
 const RED: [u8; 4] = [0x30, 0x30, 0xff, 0xff]; // BGRA
 const BLUE: [u8; 4] = [0xff, 0x70, 0x20, 0xff];
 
-/// The clipping overlays of a rendered image.
+/// Both clipping overlays of a rendered image.
 pub fn clipping_masks(img: &Image) -> Clipping {
-    let (w, h) = (img.width as u32, img.height as u32);
-    let mut lo = image::RgbaImage::new(w, h);
-    let mut hi = image::RgbaImage::new(w, h);
-    {
-        let (lo_raw, hi_raw): (&mut [u8], &mut [u8]) = (&mut lo, &mut hi);
-        for ((l, hpx), src) in lo_raw
-            .chunks_exact_mut(4)
-            .zip(hi_raw.chunks_exact_mut(4))
-            .zip(img.data.chunks_exact(3))
-        {
-            if src.iter().any(|&v| v >= CLIP_HI) {
-                hpx.copy_from_slice(&RED);
-            } else if src.iter().all(|&v| v <= CLIP_LO) {
-                l.copy_from_slice(&BLUE);
-            }
-        }
-    }
-    let wrap = new_image;
-    Clipping {
-        shadows: wrap(lo),
-        highlights: wrap(hi),
-    }
+    Clipping::new(Arc::new(ClipMap::of(img)), (true, true))
 }
 
 /// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
@@ -282,7 +333,7 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 /// working copy's size over the full scan; it scales the sharpening radius as FlexColor's
 /// on-screen preview does, and with the scan's `dpi` sizes the dust repair.
 /// `color` says how the picture reaches the screen; the histogram and clipping overlays are of
-/// the output space.
+/// the output space. `clip` (shadows, highlights) says which clipping overlays to make now.
 pub fn render_view(
     view: &Image,
     setting: &ImageSetting,
@@ -290,13 +341,14 @@ pub fn render_view(
     dpi: f64,
     scale: f32,
     color: &ViewColor,
+    clip: (bool, bool),
 ) -> Rendered {
     let d = develop::develop_scaled(view, setting, dark_std_dev, dpi, true, scale);
     let (image, out) = color.show(d.image, develop::color_source(setting), d.gray);
     Rendered {
         image,
         histogram: Arc::new(Histogram::of(&out, d.gray)),
-        clipping: clipping_masks(&out),
+        clipping: Clipping::new(Arc::new(ClipMap::of(&out)), clip),
         dust: d.dust.as_ref().map(dust_overlay),
     }
 }
@@ -388,8 +440,8 @@ mod tests {
         };
         let m = clipping_masks(&img);
         let (lo, hi) = (
-            m.shadows.as_bytes(0).unwrap(),
-            m.highlights.as_bytes(0).unwrap(),
+            m.shadows.as_ref().unwrap().as_bytes(0).unwrap(),
+            m.highlights.as_ref().unwrap().as_bytes(0).unwrap(),
         );
         assert_eq!(&hi[0..4], &RED);
         assert_eq!(&lo[4..8], &BLUE);
@@ -542,6 +594,7 @@ mod tests {
                     doc.dpi,
                     1.0,
                     &view_color,
+                    (false, false),
                 );
                 let got = r.image.as_bytes(0).unwrap();
                 assert_eq!(got.len(), want.len() * 4);
@@ -561,7 +614,7 @@ mod tests {
         let mut color = ViewColor::unmanaged();
         color.color.rgb = OutputSpace::ProPhoto;
         let s = doc.current();
-        let r = render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &color);
+        let r = render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &color, (false, false));
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         assert_eq!(
             r.image.as_bytes(0).unwrap(),
@@ -635,7 +688,7 @@ mod tests {
             ("after, Adobe RGB to a P3 display", with(Some(p3_display()))),
         ] {
             time(label, &|| {
-                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c);
+                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (false, false));
             });
         }
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
@@ -665,6 +718,7 @@ mod tests {
             0.0,
             1.0,
             &ViewColor::unmanaged(),
+            (true, true),
         );
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
@@ -679,7 +733,10 @@ mod tests {
                     .filter(|p| p[3] != 0)
                     .count()
             };
-            (n(&c.shadows), n(&c.highlights))
+            (
+                n(c.shadows.as_ref().unwrap()),
+                n(c.highlights.as_ref().unwrap()),
+            )
         };
         let (shadows, highlights) = masks(&gray.clipping);
         assert!(shadows > 0 && highlights > 0);
@@ -690,6 +747,7 @@ mod tests {
             0.0,
             1.0,
             &ViewColor::unmanaged(),
+            (false, false),
         );
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
