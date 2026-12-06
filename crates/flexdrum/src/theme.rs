@@ -74,6 +74,8 @@ pub struct Palette {
     pub accent_fg: Hsla,
     /// The accent as text on panels (4.5:1 on `panel`).
     pub accent_text: Hsla,
+    /// The accent as text on a selected segment chip (4.5:1 on its tinted fill).
+    pub accent_selected_text: Hsla,
     pub accent_soft: Hsla,
     pub danger: Hsla,
     pub ok: Hsla,
@@ -116,6 +118,7 @@ impl Palette {
             accent,
             accent_fg: ac.on_fill.hsla(),
             accent_text: ac.text.hsla(),
+            accent_selected_text: ac.selected_text.hsla(),
             accent_soft: accent.opacity(0.18),
             danger: sem.danger.hsla(),
             ok: sem.ok.hsla(),
