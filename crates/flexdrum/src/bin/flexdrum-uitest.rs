@@ -8,7 +8,8 @@
 //!
 //! With FLEXDRUM_UITEST_CHECK_STALE set, every command is followed by a check that the frame
 //! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
-//! With FLEXDRUM_UITEST_TIMES set, each line's run time goes to stderr.
+//! With FLEXDRUM_UITEST_TIMES set, each line's run time goes to stderr. With
+//! FLEXDRUM_UITEST_ANIMATE set, animations get their frame callbacks and move between draws.
 //!
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
@@ -81,6 +82,10 @@
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
+//!   expect-left-of A B     fail unless A's right edge is at or left of B's left edge
+//!   expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT
+//!                          fail unless INNER's edges are these many points inside OUTER's
+//!                          (`-` skips an edge)
 //!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
@@ -107,6 +112,8 @@ struct Harness {
     window: AnyWindowHandle,
     entity: Entity<Workspace>,
     size: (f32, f32),
+    /// With FLEXDRUM_UITEST_ANIMATE: when the simulated clock last caught up with real time.
+    animate: Option<Instant>,
 }
 
 /// Opens the app's window offscreen at `size` (points).
@@ -134,6 +141,7 @@ impl Harness {
         let end = Instant::now() + Duration::from_millis(for_ms);
         loop {
             self.cx.run_until_parked();
+            self.animation_frame();
             // Draw as the platform's frame callback would, without forcing a full refresh: GPUI
             // Fast then reuses views nothing notified, so stale-view bugs show up in the tests.
             let _ = self
@@ -145,6 +153,22 @@ impl Harness {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// With FLEXDRUM_UITEST_ANIMATE set, keeps the simulated clock with real time and delivers
+    /// the frame callbacks animations wait for (the harness has no display link), so they move
+    /// between draws: the Scan button's pulse, the spinners. Off by default, so screenshots of
+    /// animated controls stay the same and timers never catch a check mid-way.
+    fn animation_frame(&mut self) {
+        let Some(last) = self.animate else {
+            return;
+        };
+        let now = Instant::now();
+        self.cx.advance_clock(now - last);
+        self.animate = Some(now);
+        let _ = self.cx.update_window(self.window, |_, window, cx| {
+            window.simulate_next_frame(cx);
+        });
     }
 
     /// Runs `frames` frames at 60 Hz: `input(self, i)` feeds frame i's events, then the window
@@ -176,6 +200,7 @@ impl Harness {
         for i in 0..frames {
             let t0 = thread_cpu();
             input(self, i);
+            self.animation_frame();
             self.cx.run_until_parked();
             if !natural {
                 self.cx
@@ -509,6 +534,45 @@ impl Harness {
                         "{id} is drawn at {:?} but clipped to {:?}",
                         placed.bounds, placed.clip
                     ));
+                }
+            }
+            "expect-left-of" => {
+                let usage = "expect-left-of A B";
+                let mut ids = rest.split_whitespace();
+                let (a, b) = (ids.next().ok_or(usage)?, ids.next().ok_or(usage)?);
+                let (pa, pb) = (self.placed(a)?.bounds, self.placed(b)?.bounds);
+                if pa.right() > pb.left() {
+                    return Err(format!(
+                        "{a} ends at x={:.1}, past {b}'s left edge at x={:.1}",
+                        pa.right().as_f32(),
+                        pb.left().as_f32()
+                    ));
+                }
+            }
+            "expect-inset" => {
+                let usage = "expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT";
+                let mut parts = rest.split_whitespace();
+                let outer = parts.next().ok_or(usage)?;
+                let inner = parts.next().ok_or(usage)?;
+                let (o, i) = (self.placed(outer)?.bounds, self.placed(inner)?.bounds);
+                let gaps = [
+                    ("top", i.top() - o.top()),
+                    ("right", o.right() - i.right()),
+                    ("bottom", o.bottom() - i.bottom()),
+                    ("left", i.left() - o.left()),
+                ];
+                for (edge, gap) in gaps {
+                    let want = parts.next().ok_or(usage)?;
+                    if want == "-" {
+                        continue;
+                    }
+                    let want: f32 = want.parse().map_err(|e| format!("expect-inset: {e}"))?;
+                    if (gap.as_f32() - want).abs() > 0.5 {
+                        return Err(format!(
+                            "{inner} is {:.1} from {outer}'s {edge} edge, not {want}",
+                            gap.as_f32()
+                        ));
+                    }
                 }
             }
             "expect-hidden" => {
@@ -934,6 +998,7 @@ fn main() {
         window,
         entity,
         size: size_arg,
+        animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
     };
     h.instant_sim();
     h.pump(100);

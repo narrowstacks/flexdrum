@@ -298,6 +298,9 @@ pub struct Workspace {
     editor: Option<(Entity<HolderEditor>, Subscription)>,
     /// The regions drawn as views of their own; made on the first render.
     regions: Option<regions::Regions>,
+    /// The Scan button's glow, a view of its own so its pulse redraws only itself; made on the
+    /// first render.
+    scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
     /// A clipping overlay switched on after a render is being made (`ensure_clip_overlays`).
     making_clip_overlays: bool,
     /// Collapsed frame groups and panel sections (by title).
@@ -582,9 +585,12 @@ impl Workspace {
             format!("#{:02x}{:02x}{:02x}", ch(c.r), ch(c.g), ch(c.b))
         };
         out += &format!(
-            "style: setting={:?} drawn={:?}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
+            "style: setting={:?} drawn={:?}\ninspector: floats={} panel={:.2} cards={:.2}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
             self.settings.style,
             p.style,
+            crate::theme::effects::inspector_floats(&p),
+            crate::theme::effects::inspector_opacity(&p).0,
+            crate::theme::effects::inspector_opacity(&p).1,
             hex(p.accent),
             hex(p.accent_fg),
             hex(p.accent_text),
@@ -594,7 +600,7 @@ impl Workspace {
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
-        out += &self.scan_progress_state();
+        out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
         out += &self.negative_state();
         out += &self.fw.debug_line();
@@ -855,6 +861,7 @@ impl Workspace {
             detected: None,
             editor: None,
             regions: None,
+            scan_glow: None,
             making_clip_overlays: false,
             collapsed,
             film,

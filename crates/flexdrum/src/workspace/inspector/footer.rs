@@ -1,13 +1,14 @@
 //! The footer under the inspector: Preview and Scan, always in the same place.
 
+use gpui_kit::component::StyledExt;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::{Disableable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::batch;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button, density};
+use crate::theme::{icon, palette, texture};
+use crate::widgets::{ButtonKind, ButtonSize, Glow, ScanGlow, Unavailable, button, density};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -21,7 +22,7 @@ impl Workspace {
         let left = if self.busy {
             tid(
                 "cancel",
-                big(button("cancel", ButtonKind::Danger, ButtonSize::Large)
+                big(button("cancel", ButtonKind::Danger, ButtonSize::Large, cx)
                     .icon(icon(IconName::X))
                     .label("Cancel")
                     .tooltip("Cancel (Esc)")
@@ -34,29 +35,48 @@ impl Workspace {
         } else {
             tid(
                 "preview",
-                big(button("preview", ButtonKind::Secondary, ButtonSize::Large)
-                    .icon(icon(IconName::Eye))
-                    .label("Preview")
-                    .tooltip("Preview (Cmd/Ctrl P)")
-                    .disabled(!can_scan)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx)))),
+                big(
+                    button("preview", ButtonKind::Secondary, ButtonSize::Large, cx)
+                        .icon(icon(IconName::Eye))
+                        .label("Preview")
+                        .tooltip("Preview (Cmd/Ctrl P)")
+                        .unavailable(!can_scan)
+                        .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
+                ),
             )
         };
+        let running = self.scan_running();
+        let usable = can_scan || running;
         let scan = tid(
             "scan",
-            big(button("scan", ButtonKind::Primary, ButtonSize::Large)
+            button("scan", ButtonKind::Primary, ButtonSize::Large, cx)
+                .w_full()
                 .icon(icon(IconName::ScanLine))
                 .child(self.scan_button_content())
                 .tooltip("Scan (Cmd/Ctrl R)")
-                .loading(self.scan_running())
-                .disabled(!can_scan && !self.scan_running())
-                .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx)))),
+                .loading(running)
+                .unavailable(!usable)
+                .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
         );
+        // The glow under the button (a view of its own, so its pulse draws only itself) and
+        // grain over it at twice the ground's.
+        let glow = self.scan_glow_kind();
+        let glow_view = self.scan_glow.clone().map(|g| {
+            g.update(cx, |g, cx| g.set(glow, cx));
+            g.cached(ScanGlow::layout())
+        });
+        let scan = div()
+            .relative()
+            .flex_1()
+            .children(glow_view)
+            .child(scan)
+            .when(usable, |d| {
+                d.children(texture::grain(&p, 2, px(p.radius.control)))
+            });
         div()
             .v_flex()
             .gap_1p5()
             .p_3()
-            .bg(p.panel)
             .child(
                 div()
                     .h_flex()
@@ -72,6 +92,15 @@ impl Workspace {
                     .truncate()
                     .child(self.scan_footer_caption()),
             ))
+    }
+
+    /// How the Scan button glows: not while it cannot be used, breathing while a batch scans.
+    pub(in crate::workspace) fn scan_glow_kind(&self) -> Glow {
+        match (self.can_scan(), self.scan_running()) {
+            (_, true) => Glow::Pulse,
+            (true, false) => Glow::Still,
+            (false, false) => Glow::Off,
+        }
     }
 
     /// "Scan 2 crops", or "Scan frame" with no crops (the caption names the frame).

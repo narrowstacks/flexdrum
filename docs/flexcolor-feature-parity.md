@@ -377,7 +377,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Live scan view** with rows filling in, simulator speed control and optional effects.
 - **Filmstrip multi-select** with copy, paste and apply adjustments; per-crop rotation.
 - **Custom keyboard shortcuts**, themes (JSON files), accent color with dark and light values,
-  Rich or Flat style, text size.
+  Rich (shadows, gradients, grain, a floating translucent inspector, a glowing scan progress) or
+  Flat style, text size.
 - **Firmware import** from the official installer (Mac or Windows), verified.
 - **Import FlexColor custom holders** (`ft/profiles.rs:300`).
 - **Accepts the "Hasselbl" INQUIRY vendor** for the 848, which FlexColor refused.

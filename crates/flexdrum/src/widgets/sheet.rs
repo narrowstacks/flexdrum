@@ -6,15 +6,16 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{effects, icon, palette};
 
-/// The sheet's card: a rounded panel with a 1 px border (flat: no shadow). Size it and add the
-/// header and body.
+/// The sheet's card: a rounded panel with a 1 px border, the style's card fill and the popover
+/// shadow. Size it and add the header and body.
 pub fn sheet_surface(cx: &App) -> Div {
     let p = palette(cx);
     div()
         .rounded(px(p.radius.card))
-        .bg(p.panel)
+        .shadow(effects::popover_shadow(&p))
+        .bg(effects::card_fill(&p).unwrap_or(p.panel.into()))
         .border_1()
         .border_color(p.border)
         .overflow_hidden()

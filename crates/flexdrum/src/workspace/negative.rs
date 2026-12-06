@@ -317,7 +317,7 @@ impl Workspace {
     pub(super) fn wb_pick_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "wb-pick",
-            button("wb-pick", ButtonKind::Ghost, ButtonSize::XSmall)
+            button("wb-pick", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Pipette))
                 .label("Pick neutral")
                 .tooltip("Click a gray or white in the picture to balance on it")
@@ -369,7 +369,7 @@ impl Workspace {
         let preview = self.docs[i].is_preview();
         let mut row = div().h_flex().gap_1().pt_1().child(tid(
             "roll-fit",
-            button("roll-fit", ButtonKind::Ghost, ButtonSize::XSmall)
+            button("roll-fit", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Film))
                 .label("Fit roll")
                 .tooltip(if preview {

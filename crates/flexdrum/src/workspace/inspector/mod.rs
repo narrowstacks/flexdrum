@@ -176,7 +176,7 @@ impl Workspace {
                             .gap_1()
                             .child(tid(
                                 "sync",
-                                button("sync", ButtonKind::Secondary, ButtonSize::XSmall)
+                                button("sync", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                                     .icon(icon(IconName::Copy))
                                     .label("Apply these adjustments to all")
                                     .on_click(cx.listener(|this, _, _, cx| this.sync_marked(cx))),
@@ -221,7 +221,6 @@ impl Workspace {
             .w(px(300.))
             .flex_shrink_0()
             .h_full()
-            .bg(p.panel)
             .children(self.histogram_section(cx))
             .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             .child(panel)

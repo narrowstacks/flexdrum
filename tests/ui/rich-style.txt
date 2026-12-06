@@ -1,0 +1,29 @@
+# The Rich style floats a translucent inspector over the viewer's surround, 8 points from its
+# edges, and lays the picture out in the part it leaves free; Scan glows, and pulses while a
+# batch scans. Flat docks the opaque inspector beside the viewer and draws no glow.
+sim
+idle 60
+expect style: setting=Rich drawn=Rich
+expect inspector: floats=true panel=0.80 cards=0.45
+expect-inset viewer-card inspector 8 8 8 -
+expect-left-of viewer-image inspector
+expect scan glow: Still pulse=true
+drag 450 150 650 400
+sim-hold 0.3
+keys secondary-r
+wait-for live: Job(1) partial
+expect scan glow: Pulse pulse=true
+sim-release
+idle 120
+expect scan glow: Still
+# Over the 18% gray surround the cards are fainter, so dim text still reads at 4.5:1.
+keys secondary-,
+click-id pref-surround-gray18
+expect inspector: floats=true panel=0.80 cards=0.35
+click-id pref-style-flat
+keys escape
+expect style: setting=Flat drawn=Flat
+expect inspector: floats=false panel=1.00 cards=1.00
+expect-left-of viewer-card inspector
+expect-left-of viewer-image inspector
+expect scan glow: Still pulse=false

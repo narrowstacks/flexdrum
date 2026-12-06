@@ -7,7 +7,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::panels::GAP;
+use super::panels::{GAP, inspector_reach};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
@@ -22,7 +22,6 @@ const POPOVER_W: Pixels = px(420.);
 const STATUS_H: Pixels = px(24.);
 const STRIP_H: Pixels = px(128.);
 /// Width of the right column (inspector and scan footer).
-const RIGHT_W: Pixels = px(300.);
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
 
@@ -116,7 +115,7 @@ impl Workspace {
             .when(finished, |d| {
                 d.child(tid(
                     "queue-clear",
-                    button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall)
+                    button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .label("Clear finished")
                         .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
                 ))
@@ -270,7 +269,7 @@ impl Workspace {
                 px(0.)
             };
         let right = if self.editor.is_none() {
-            GAP + RIGHT_W + GAP * 2.
+            inspector_reach(&p) + GAP
         } else {
             GAP * 2.
         };

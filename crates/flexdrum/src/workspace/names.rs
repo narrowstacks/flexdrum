@@ -536,7 +536,7 @@ impl Workspace {
             ));
         }
         let action = |id: &'static str, ic: IconName, label: &'static str, tip: &'static str| {
-            button(id, ButtonKind::Ghost, ButtonSize::XSmall)
+            button(id, ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(ic))
                 .label(label)
                 .tooltip(tip)
@@ -665,7 +665,7 @@ impl Workspace {
                     )))
                     .child(tid(
                         "name-vars",
-                        button("name-vars", ButtonKind::Ghost, ButtonSize::XSmall)
+                        button("name-vars", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .label(if self.names.show_vars {
                                 "Hide variables"
                             } else {
@@ -714,6 +714,7 @@ impl Workspace {
                                 "name-overwrite-confirm",
                                 ButtonKind::Danger,
                                 ButtonSize::XSmall,
+                                cx,
                             )
                             .label("Replace files")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -726,6 +727,7 @@ impl Workspace {
                                 "name-overwrite-cancel",
                                 ButtonKind::Ghost,
                                 ButtonSize::XSmall,
+                                cx,
                             )
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| {

@@ -60,6 +60,12 @@ impl Color {
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
+    /// `self` with `other` laid over it at opacity `t` (0..1), as normal alpha blending draws it.
+    pub fn mix(self, other: Color, t: f32) -> Color {
+        let (a, b) = (self.channels(), other.channels());
+        Color::from_channels([0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t))
+    }
+
     /// Moves each channel `t` of the way to white (t > 0) or black (t < 0).
     pub fn shade(self, t: f32) -> Color {
         Color::from_channels(self.channels().map(|c| {
@@ -230,7 +236,13 @@ pub struct AccentColors {
     pub on_fill: Color,
     /// The accent as text on the panel.
     pub text: Color,
+    /// The accent as text on a selected chip, whose fill is the accent at
+    /// [`SELECTED_TINT`] over the panel.
+    pub selected_text: Color,
 }
+
+/// The accent's opacity in a selected segment chip's fill.
+pub const SELECTED_TINT: f32 = 0.1;
 
 /// The accent colors for `fill` in `spec`: the theme's own `on_accent` and `accent_text` when
 /// set, otherwise ones that reach 4.5:1 (see [`accent_pair`] and [`accent_text`]).
@@ -239,10 +251,12 @@ pub fn accent_colors(spec: &ThemeSpec, fill: Color) -> AccentColors {
     let text = spec
         .accent_text
         .unwrap_or_else(|| accent_text(fill, spec.surfaces.panel, spec.dark));
+    let chip = spec.surfaces.panel.mix(fill, SELECTED_TINT);
     AccentColors {
         fill,
         on_fill,
         text,
+        selected_text: accent_text(text, chip, spec.dark),
     }
 }
 

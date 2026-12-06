@@ -42,8 +42,9 @@ dirs = "6"
 serde.workspace = true
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-# Only to build GPUI's in-memory image frames; matches the version GPUI uses.
-image = { version = "0.25", default-features = false }
+# GPUI's in-memory image frames and the grain texture's PNG; matches the version GPUI uses
+# (which builds PNG support already).
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 
 # The window's display profile (NSWindow colorSpace ICC data) and the system accent color;

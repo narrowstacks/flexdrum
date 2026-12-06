@@ -11,7 +11,9 @@ use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, compact_tabs, tab, tool_button};
+use crate::widgets::{
+    ButtonKind, ButtonSize, ToggleOn, Unavailable, button, compact_tabs, tab, tool_button,
+};
 
 impl Workspace {
     /// Save 3F, with Open and Save for FlexColor in the menu next to it.
@@ -27,7 +29,7 @@ impl Workspace {
             ))
             .child(tid(
                 "save-menu",
-                button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall)
+                button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ChevronDown))
                     .tooltip("Open and save")
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -128,7 +130,7 @@ impl Workspace {
                     let info = d.clone();
                     bar = bar.child(tid(
                         format_args!("dev-{i}"),
-                        button(("dev", i), ButtonKind::Primary, ButtonSize::Small)
+                        button(("dev", i), ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
                             .label(format!("Connect {} {}", d.vendor, d.product))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -141,7 +143,7 @@ impl Workspace {
                     .when(!self.shows_start_card(), |b| {
                         b.child(tid(
                             "sim",
-                            button("sim", ButtonKind::Secondary, ButtonSize::Small)
+                            button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)
                                 .icon(icon(IconName::Cpu))
                                 .label("Use simulator")
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -162,11 +164,11 @@ impl Workspace {
             .child(self.save_split(doc, cx))
             .child(tid(
                 "export",
-                button("export", ButtonKind::Secondary, ButtonSize::Small)
+                button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                     .icon(icon(IconName::ImageDown))
                     .label("Export")
                     .tooltip("Export... (Cmd/Ctrl E)")
-                    .disabled(!doc)
+                    .unavailable(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
             // The panels and histogram these toggle are not in the Library.
@@ -211,8 +213,9 @@ impl Workspace {
             ));
         // The toolbar is the window's title bar: the traffic lights sit at its left end, and
         // dragging its empty parts moves the window.
+        // On the window's ground, which the workspace paints (a gradient in Rich).
         TitleBar::new()
-            .bg(p.app)
+            .bg(transparent_black())
             .border_color(transparent_black())
             .child(bar)
     }
@@ -225,7 +228,6 @@ impl Workspace {
             .py_1()
             .gap_3()
             .text_xs()
-            .bg(p.app)
             .child(
                 div()
                     .h_flex()
