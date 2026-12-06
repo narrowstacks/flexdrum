@@ -56,7 +56,7 @@ use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 use flexdrum_imaging::ScanDocumentExt;
 
-pub use live::{EffectsQuality, LiveEffect};
+pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
 use prefs::config_dir;
@@ -264,6 +264,8 @@ pub struct Workspace {
     /// The profile the viewer converts to, and where it came from.
     display: Arc<flexdrum_imaging::icc::DisplayProfile>,
     display_origin: crate::display::DisplayOrigin,
+    /// Refresh rate of the window's screen, for the Native effects rate.
+    native_fps: u32,
     /// `ViewColor::key` of what the documents were last asked to render with.
     view_color_key: u64,
     /// What the last holder read found, for the left panel.
@@ -527,7 +529,7 @@ impl Workspace {
         out += &self.negative_state();
         out += &self.fw.debug_line();
         out += &format!(
-            "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={}\nsim: simulated={} speed={}\n",
+            "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",
             self.live
                 .as_ref()
                 .map_or_else(|| "live: none".to_string(), |l| l.summary()),
@@ -536,6 +538,11 @@ impl Workspace {
             self.settings.effects_quality,
             self.shown_effect(cx),
             self.full_effects(cx),
+            self.settings.effects_rate,
+            self.settings
+                .effects_rate
+                .interval(self.full_effects(cx), self.native_fps)
+                .as_millis(),
             self.simulated,
             prefs::speed_label(self.sim_speed()),
         );
@@ -761,6 +768,7 @@ impl Workspace {
             input_profile: Arc::new(prefs::load_input_profile()),
             display,
             display_origin,
+            native_fps: crate::display::refresh_rate(window),
             view_color_key: 0,
             detected: None,
             editor: None,
@@ -891,6 +899,7 @@ impl Workspace {
 
     /// Looks up the display profile again (the window moved, or the chosen file changed).
     pub(super) fn refresh_display(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.native_fps = crate::display::refresh_rate(window);
         // Only the screen's profile changes with the window; a chosen one stays.
         match &self.display_origin {
             crate::display::DisplayOrigin::Env => return,

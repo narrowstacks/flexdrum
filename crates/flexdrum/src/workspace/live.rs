@@ -177,6 +177,55 @@ impl EffectsQuality {
     }
 }
 
+/// How often the live scan effects redraw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EffectsRate {
+    /// 60 fps with full effects, 30 with light ones.
+    #[default]
+    Auto,
+    Fps24,
+    Fps30,
+    Fps60,
+    Fps120,
+    /// The refresh rate of the window's screen.
+    Native,
+}
+
+impl EffectsRate {
+    pub const ALL: [EffectsRate; 6] = [
+        EffectsRate::Auto,
+        EffectsRate::Fps24,
+        EffectsRate::Fps30,
+        EffectsRate::Fps60,
+        EffectsRate::Fps120,
+        EffectsRate::Native,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            EffectsRate::Auto => "Auto",
+            EffectsRate::Fps24 => "24",
+            EffectsRate::Fps30 => "30",
+            EffectsRate::Fps60 => "60",
+            EffectsRate::Fps120 => "120",
+            EffectsRate::Native => "Native",
+        }
+    }
+
+    /// Frame interval for this rate, given whether full effects run and the screen's rate.
+    pub fn interval(self, full: bool, native_fps: u32) -> Duration {
+        let fps = match self {
+            EffectsRate::Auto => return if full { TICK_FULL } else { TICK },
+            EffectsRate::Fps24 => 24,
+            EffectsRate::Fps30 => 30,
+            EffectsRate::Fps60 => 60,
+            EffectsRate::Fps120 => 120,
+            EffectsRate::Native => native_fps.clamp(1, 1000),
+        };
+        Duration::from_secs_f64(1.0 / fps as f64)
+    }
+}
+
 /// Whether this machine runs full effects under Auto: Apple silicon's GPUs handle the blurred
 /// glows with room to spare; Intel Macs' integrated GPUs may not.
 pub fn capable_machine() -> bool {
@@ -654,15 +703,16 @@ impl Workspace {
         }
         let full = self.full_effects(cx);
         let e = self.shown_effect(cx);
-        match (full, e.animates() || self.settings.glow_line) {
-            (true, true) => Some(TICK_FULL),
-            (false, _) if e.animates() => Some(TICK),
-            _ => None,
-        }
+        let on = if full {
+            e.animates() || self.settings.glow_line
+        } else {
+            e.animates()
+        };
+        on.then(|| self.settings.effects_rate.interval(full, self.native_fps))
     }
 
-    /// Redraws while an animated scan runs (not with reduced motion): about 60 times a second
-    /// with full effects, 30 with light ones. Under Auto, frames that keep arriving late step
+    /// Redraws while an animated scan runs (not with reduced motion), at the chosen rate (Auto:
+    /// about 60 times a second with full effects, 30 with light ones). Under Auto, frames that keep arriving late step
     /// the effects down to light for the rest of the session.
     pub(super) fn ensure_live_ticker(&mut self, cx: &mut Context<Self>) {
         if self.live_ticking || self.live_frame_interval(cx).is_none() {
@@ -1070,7 +1120,21 @@ fn glow_canvas(
 
 #[cfg(test)]
 mod tests {
-    use super::{LiveBuffer, LiveLook, NRect, Orientation, develop_live};
+    use super::{
+        EffectsRate, LiveBuffer, LiveLook, NRect, Orientation, TICK, TICK_FULL, develop_live,
+    };
+    use std::time::Duration;
+
+    #[test]
+    fn effects_rate_intervals() {
+        assert_eq!(EffectsRate::Auto.interval(true, 120), TICK_FULL);
+        assert_eq!(EffectsRate::Auto.interval(false, 120), TICK);
+        let ms = |r: EffectsRate, native| r.interval(false, native).as_secs_f64() * 1000.0;
+        assert!((ms(EffectsRate::Fps24, 60) - 41.67).abs() < 0.01);
+        assert!((ms(EffectsRate::Fps120, 60) - 8.33).abs() < 0.01);
+        assert!((ms(EffectsRate::Native, 144) - 6.94).abs() < 0.01);
+        assert!(EffectsRate::Native.interval(true, 0) <= Duration::from_secs(1));
+    }
     use crate::session::{LiveTarget, RowBand};
     use flexdrum_imaging::develop::{EngineKind, Film};
 

@@ -97,3 +97,27 @@ fn window_icc(window: &Window) -> Option<Vec<u8>> {
 fn window_icc(_window: &Window) -> Option<Vec<u8>> {
     None
 }
+
+/// Refresh rate of the screen the window is on, in frames per second (60 when unknown).
+pub fn refresh_rate(window: &Window) -> u32 {
+    screen_fps(window).filter(|&f| f > 0).unwrap_or(60)
+}
+
+#[cfg(target_os = "macos")]
+fn screen_fps(window: &Window) -> Option<u32> {
+    use objc2_app_kit::NSView;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
+        return None;
+    };
+    // SAFETY: as in `window_icc`.
+    let view: &NSView = unsafe { h.ns_view.cast::<NSView>().as_ref() };
+    let screen = view.window()?.screen()?;
+    u32::try_from(screen.maximumFramesPerSecond()).ok()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_fps(_window: &Window) -> Option<u32> {
+    None
+}
