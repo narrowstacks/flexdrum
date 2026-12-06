@@ -609,8 +609,15 @@ impl Workspace {
                 let selected = self.resolution == c.resolution;
                 let r = c.resolution;
                 let dpi = c.dpi;
-                let seg = segment(SharedString::from(id), &label, None, selected, !c.enabled, cx)
-                    .px_1p5();
+                let seg = segment(
+                    SharedString::from(id),
+                    &label,
+                    None,
+                    selected,
+                    !c.enabled,
+                    cx,
+                )
+                .px_1p5();
                 res = res.child(if c.enabled {
                     seg.on_click(cx.listener(move |this, _, _, cx| this.set_resolution(r, cx)))
                 } else {
@@ -1191,10 +1198,7 @@ impl Workspace {
         let total = batch::estimate_batch(&jobs, out);
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
-            (None, false) => Some((
-                format!("Up to {:.0} dpi with zoom", batch::MAX_DPI),
-                false,
-            )),
+            (None, false) => Some((format!("Up to {:.0} dpi with zoom", batch::MAX_DPI), false)),
             (None, true) => Some((
                 format!("Zoom: up to {:.0} dpi on a centered crop", batch::MAX_DPI),
                 false,
@@ -1742,7 +1746,9 @@ impl Render for Workspace {
             .flex_1()
             .min_h_0()
             .when(self.library.open, |d| d.child(r.library()))
-            .when(!self.library.open && self.settings.show_left, |d| d.child(r.left()))
+            .when(!self.library.open && self.settings.show_left, |d| {
+                d.child(r.left())
+            })
             .when(!self.library.open, |d| match &self.editor {
                 Some((e, _)) => d.child(div().flex_1().min_w_0().h_full().child(e.clone())),
                 None => d.child(r.viewer()),
