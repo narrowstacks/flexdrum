@@ -1,7 +1,7 @@
 # Themes
 
-Flexdrum's look is plain data: surfaces, text colors, an accent, status colors, corner radii and
-a type scale. The built-in themes (Black, Dark, Medium, Light) are written in the same model
+Flexdrum's look is plain data: surfaces, text colors, an accent, status colors, corner radii, a
+type scale and a style. The built-in themes (Black, Dark, Medium, Light) are written in the same model
 (`crates/flexdrum/src/theme/builtin.rs`), and you can add your own as JSON files.
 
 ## Where theme files go
@@ -52,7 +52,9 @@ This file is in the repo as [`themes/example.json`](themes/example.json), and a 
 | `text.disabled` | Labels of controls that cannot be used now. |
 | `text.on_control` | The check mark on `surfaces.control`. |
 | `accent` | The theme's own accent. When set, it replaces the accent chosen in Settings. |
-| `on_accent` | Text on the accent. Left out, the better of near-black and white is used. |
+| `on_accent` | Text and icons on the accent (primary buttons, toggled icon buttons). Left out, the better of near-black and white is used. |
+| `accent_text` | The accent as text on panels (links, counts). Left out, the accent is lightened (dark themes) or darkened (light themes) until it reads at 4.5:1 on `panel`. |
+| `style` | `"rich"` or `"flat"`. When set, it replaces the style chosen in Settings. The built-in themes leave it out and follow Settings. |
 | `semantic.danger`, `semantic.ok`, `semantic.warn` | Status colors, also used as text on panels. |
 | `radius.control`, `radius.card` | Corner radii in pixels, 0 to 24. |
 | `type.caption`, `type.body`, `type.label`, `type.title`, `type.header` | Text sizes in pixels at the Normal text size, 8 to 24. Settings > Text size scales them. |
@@ -71,9 +73,36 @@ This file is in the repo as [`themes/example.json`](themes/example.json), and a 
 
 Settings offers Amber (the default), Orange, Red, Magenta, Purple, Blue, Teal, Green, Graphite,
 and on macOS System, which follows the accent color in System Settings (it is read again when the
-window comes back to the front). Text on the accent is near-black or white, whichever contrasts
-more. If neither reaches 4.5:1 (macOS's own blue), the accent fill is lightened or darkened until
-one does.
+window comes back to the front).
 
-The accent marks selected options, focus rings and primary buttons. Slider tracks and checkboxes
-use the neutral `surfaces.control`.
+Each accent has two values: a bright one for the dark themes and a deep one for Light, so the
+accent reads in both. Text on the accent is near-black or white, whichever contrasts more (white
+on every Light accent). If neither reaches 4.5:1 (macOS's own blue), the accent fill is lightened
+or darkened until one does; in Light, System is darkened until white text reads on it and it
+reads as text on the panel. Unit tests check every built-in theme and accent: text on the accent
+and the accent as text on the panel both reach 4.5:1.
+
+| Accent | Dark themes | Light |
+| --- | --- | --- |
+| Amber | `#f2a93b` | `#9a5608` |
+| Orange | `#f0803c` | `#a8480f` |
+| Red | `#ef5b5b` | `#b8352a` |
+| Magenta | `#d9508a` | `#a8306a` |
+| Purple | `#9d7bf0` | `#6c4bc8` |
+| Blue | `#4a90e2` | `#1d66b8` |
+| Teal | `#2db0b0` | `#0c7070` |
+| Green | `#3fb27f` | `#1b744b` |
+| Graphite | `#a3a3aa` | `#5f5f66` |
+
+The accent marks selected options, primary buttons and toggled icon buttons (a solid accent tile
+with the icon in `on_accent`). Crop rectangles on the image use the neutral `text.fg`, like focus
+and selection. Slider tracks and checkboxes use the neutral `surfaces.control`.
+
+## Style
+
+Settings > Appearance > Style picks Rich (the default) or Flat, whatever the theme and accent. A
+theme file's `style` key overrides it. Flat draws solid fills from the palette, 1 px
+`surfaces.border` lines and an opaque docked inspector: no shadows, glows, gradients, grain,
+translucency or pulsing. Rich adds those. Every such effect comes from one module,
+`crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget checks the
+style itself. Shapes are the same in both styles.

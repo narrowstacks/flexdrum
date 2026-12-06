@@ -208,6 +208,15 @@ mod tests {
     }
 
     #[test]
+    fn a_file_may_set_its_style_and_accent_text() {
+        use crate::theme::model::Style;
+        let spec = parse(r##"{ "style": "flat", "accent_text": "#ffcc66" }"##, "x").unwrap();
+        assert_eq!(spec.style, Some(Style::Flat));
+        assert_eq!(spec.accent_text, Some(Color(0xffcc66)));
+        assert_eq!(parse("{}", "x").unwrap().style, None);
+    }
+
+    #[test]
     fn the_file_name_names_an_unnamed_theme() {
         assert_eq!(parse("{}", "Mine").unwrap().name, "Mine");
     }
@@ -224,6 +233,7 @@ mod tests {
             r#"{ "type": { "body": 3 } }"#,
             r#"{ "name": "Dark" }"#,
             r#"{ "name": "  " }"#,
+            r#"{ "style": "glossy" }"#,
         ] {
             assert!(parse(bad, "x").is_err(), "{bad}");
         }

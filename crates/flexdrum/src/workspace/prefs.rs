@@ -17,7 +17,7 @@ use super::testid::tid;
 use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
-use crate::theme::{self, Accent, Brightness, TextSize, ViewerSurround, palette};
+use crate::theme::{self, Accent, Brightness, Style, TextSize, ViewerSurround, palette};
 use crate::widgets::{segment, segmented, sheet_header, sheet_surface, switch, tool_button};
 
 /// Where per-user files live: holder profiles and app settings.
@@ -175,6 +175,8 @@ pub struct AppSettings {
     /// A user theme by name (Settings > Appearance); None uses `brightness`.
     pub user_theme: Option<String>,
     pub viewer_surround: ViewerSurround,
+    /// Rich or Flat (Settings > Appearance > Style).
+    pub style: Style,
     /// None: Pictures/Flexdrum.
     pub output_dir: Option<PathBuf>,
     /// The scans' file name template before presets; kept in step with the scans' preset.
@@ -291,6 +293,7 @@ impl Default for AppSettings {
             text_size: TextSize::Normal,
             user_theme: None,
             viewer_surround: ViewerSurround::default(),
+            style: Style::Rich,
             output_dir: None,
             name_template: "{frame} {n}".into(),
             name_presets: NamePresets::default(),

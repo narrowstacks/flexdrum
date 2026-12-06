@@ -32,8 +32,8 @@ impl Workspace {
             let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => match d.crops().len() {
                     0 => ("no crops yet".into(), p.muted),
-                    1 => ("1 crop".into(), p.accent),
-                    n => (format!("{n} crops"), p.accent),
+                    1 => ("1 crop".into(), p.accent_text),
+                    n => (format!("{n} crops"), p.accent_text),
                 },
                 (_, SaveState::Saving) => ("saving...".into(), p.muted),
                 (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
@@ -320,7 +320,7 @@ impl Workspace {
                 div()
                     .text_xs()
                     .truncate()
-                    .text_color(if scanning { p.accent } else { p.muted })
+                    .text_color(if scanning { p.accent_text } else { p.muted })
                     .child(if scanning {
                         "scanning...".to_string()
                     } else if turn.is_empty() {

@@ -38,7 +38,7 @@ impl Workspace {
                     .id("names-link")
                     .h_flex()
                     .gap_1()
-                    .text_color(p.accent)
+                    .text_color(p.accent_text)
                     .cursor_pointer()
                     .hover(|d| d.underline())
                     .child(self.settings.name_presets.scan_preset().name.clone())

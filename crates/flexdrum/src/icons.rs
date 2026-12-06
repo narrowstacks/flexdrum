@@ -108,3 +108,24 @@ impl AssetSource for Assets {
         Ok(paths)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every icon the app draws is Lucide at its stroke 2 (the component library's own window
+    /// controls aside).
+    #[test]
+    fn icons_are_lucide_stroke_2() {
+        let paths = Assets.list("icons/").unwrap();
+        assert!(paths.len() > 100);
+        for path in paths {
+            if path.starts_with("icons/window-") || path.as_ref() == "icons/github.svg" {
+                continue;
+            }
+            let svg = Assets.load(&path).unwrap().unwrap();
+            let svg = std::str::from_utf8(&svg).unwrap();
+            assert!(svg.contains(r#"stroke-width="2""#), "{path}");
+        }
+    }
+}

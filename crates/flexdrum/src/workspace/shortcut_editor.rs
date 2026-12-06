@@ -431,7 +431,7 @@ impl Workspace {
                 "key-recording",
                 chip("Press keys...".into())
                     .border_color(p.accent)
-                    .text_color(p.accent)
+                    .text_color(p.accent_text)
                     .bg(p.accent_soft),
             ));
         }
