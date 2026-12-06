@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod appearance;
 mod densitometer;
 mod dust;
 mod firmware;
@@ -24,6 +25,7 @@ mod roll;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod sliders;
 pub mod testid;
 mod viewer;
 
@@ -56,6 +58,7 @@ use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 use flexdrum_imaging::ScanDocumentExt;
 
+pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
@@ -518,7 +521,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.clip_shadows,
             self.settings.clip_highlights,
             self.crop_sel,
@@ -533,6 +536,8 @@ impl Workspace {
             self.settings.brightness,
             self.settings.accent,
             self.settings.text_size,
+            self.settings.user_theme,
+            self.settings.viewer_surround,
             self.settings.name_template,
             self.output_dir().display(),
         );
@@ -660,7 +665,7 @@ impl Workspace {
         let mut settings = AppSettings::load();
         let (display, display_origin) =
             crate::display::resolve(window, settings.display_profile.as_deref());
-        crate::theme::apply(settings.brightness, settings.accent, settings.text_size, cx);
+        apply_look(&settings, cx);
         if !settings.info_section_seen {
             settings.info_section_seen = true;
             settings.collapsed.push("Info".into());
@@ -727,7 +732,8 @@ impl Workspace {
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_display(window, cx)),
         );
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
-            this.refresh_display(window, cx)
+            this.refresh_display(window, cx);
+            this.follow_system_accent(cx);
         }));
         let dust_ui = dust::DustUi::new(window, cx, &mut subs);
         let neg_ui = negative::NegUi::new(window, cx, &mut subs);

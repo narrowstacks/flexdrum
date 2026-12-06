@@ -910,7 +910,7 @@ fn main() {
     cx.update(|cx| {
         gpui_kit::init(cx);
         let s = flexdrum_app::workspace::AppSettings::load();
-        flexdrum_app::theme::apply(s.brightness, s.accent, s.text_size, cx);
+        flexdrum_app::workspace::apply_look(&s, cx);
         flexdrum_app::workspace::bind_keys(cx);
     });
     let (window, entity) = open_window(&mut cx, size_arg);

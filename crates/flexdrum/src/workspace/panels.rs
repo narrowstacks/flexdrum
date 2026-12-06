@@ -8,7 +8,7 @@ use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
 use flextight::optics;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -19,7 +19,9 @@ use super::{Aspect, JobState, Kind, SaveState, Sheet, Workspace};
 use crate::batch::{self, OutputFormat, Resolution};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{badge, icon, palette, section_header, segment, segmented, tool_button};
+use crate::theme::{
+    TextRole, TextRoleExt, badge, icon, palette, section_header, segment, segmented, tool_button,
+};
 
 /// The line under the resolution control: what a scan makes now, and a hint or warning.
 pub(super) struct Readout {
@@ -508,7 +510,13 @@ impl Workspace {
                         div()
                             .h_flex()
                             .gap_1()
-                            .child(div().font_family("Menlo").text_color(p.muted).child(value))
+                            .child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .numeric()
+                                    .text_color(p.muted)
+                                    .child(value),
+                            )
                             .child(tid(
                                 format_args!("reset-{id}"),
                                 tool_button(
@@ -525,7 +533,10 @@ impl Workspace {
                             )),
                     ),
             )
-            .child(tid(format_args!("slider-{id}"), Slider::new(s)))
+            .child(tid(
+                format_args!("slider-{id}"),
+                super::sliders::slider(s, None, cx),
+            ))
     }
 
     pub(super) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -734,7 +745,7 @@ impl Workspace {
                             cx,
                         ));
                 } else {
-                    panel = panel.child(self.slider_row(
+                    panel = panel.child(self.bipolar_slider_row(
                         "exp",
                         "Exposure",
                         format!("{:+.2} EV", val(&s.exposure, cx)),
@@ -777,7 +788,7 @@ impl Workspace {
                             .child(seg);
                     } else {
                         panel = panel
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "red",
                                 "Cyan / Red",
                                 format!("{:+.3}", val(&s.red, cx)),
@@ -785,7 +796,7 @@ impl Workspace {
                                 0.0,
                                 cx,
                             ))
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "green",
                                 "Magenta / Green",
                                 format!("{:+.3}", val(&s.green, cx)),
@@ -793,7 +804,7 @@ impl Workspace {
                                 0.0,
                                 cx,
                             ))
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "blue",
                                 "Yellow / Blue",
                                 format!("{:+.3}", val(&s.blue, cx)),
