@@ -5,6 +5,7 @@ mod scan;
 
 use gpui_kit::component::button::Button;
 use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -12,9 +13,43 @@ use super::Workspace;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, section_header, tool_button};
+use crate::theme::{icon, palette, section_header, segment, segmented, tool_button};
+
+/// The inspector's tabs: capture, develop, and what is known about the picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InspectorTab {
+    #[default]
+    Scan,
+    Develop,
+    Info,
+}
+
+impl InspectorTab {
+    pub const ALL: [InspectorTab; 3] = [
+        InspectorTab::Scan,
+        InspectorTab::Develop,
+        InspectorTab::Info,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            InspectorTab::Scan => "Scan",
+            InspectorTab::Develop => "Develop",
+            InspectorTab::Info => "Info",
+        }
+    }
+}
 
 impl Workspace {
+    pub(in crate::workspace) fn set_inspector_tab(
+        &mut self,
+        t: InspectorTab,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings.inspector_tab = t;
+        self.save_settings(cx);
+    }
+
     pub(in crate::workspace) fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
         if !self.collapsed.remove(name) {
             self.collapsed.insert(name.to_string());
@@ -30,7 +65,31 @@ impl Workspace {
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
+        self.header_with_help(title, icon_name, None, trailing, cx)
+    }
+
+    /// A section header with an info icon whose tooltip carries the section's help text.
+    pub(in crate::workspace) fn header_with_help(
+        &self,
+        title: &'static str,
+        icon_name: IconName,
+        help: Option<SharedString>,
+        trailing: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> (Div, bool) {
+        let p = palette(cx);
         let collapsed = self.collapsed.contains(title);
+        let info = help.map(|help| {
+            tid(
+                format_args!("help-{title}"),
+                div()
+                    .id(SharedString::from(format!("help-{title}")))
+                    .child(icon(IconName::Info).xsmall().text_color(p.muted))
+                    .tooltip(move |window, cx| Tooltip::new(help.clone()).build(window, cx))
+                    // Hovering explains; a click on the icon must not fold the section.
+                    .on_click(|_, _, cx| cx.stop_propagation()),
+            )
+        });
         let h = section_header(
             SharedString::from(format!("section-{title}")),
             title,
@@ -39,6 +98,7 @@ impl Workspace {
             cx,
         )
         .flex_1()
+        .children(info)
         .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(title, cx)));
         (
             div().h_flex().items_end().child(h).children(trailing),
@@ -93,18 +153,29 @@ impl Workspace {
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let tab = self.settings.inspector_tab;
+        let mut tabs = segmented(cx);
+        for t in InspectorTab::ALL {
+            tabs = tabs.child(
+                segment(
+                    SharedString::from(format!("tab-{}", t.label())),
+                    t.label(),
+                    None,
+                    tab == t,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.set_inspector_tab(t, cx))),
+            );
+        }
         let mut panel = div()
             .id("adjust")
             .v_flex()
-            .w(px(300.))
-            .flex_shrink_0()
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .px_3()
             .pb_4()
-            .overflow_y_scroll()
-            .border_l_1()
-            .border_color(p.border)
-            .bg(p.panel);
+            .overflow_y_scroll();
 
         // Several documents picked in the filmstrip.
         if self.marked.len() > 1 {
@@ -148,22 +219,36 @@ impl Workspace {
             );
         }
 
-        panel = self.histogram_section(panel, cx);
-        panel = self.scan_section(panel, cx);
-        panel = self.film_section(panel, cx);
-        panel = self.conversion_section(panel, cx);
-        panel = self.adjust_section(panel, cx);
-        panel = self.crops_section(panel, cx);
-        panel = self.output_section(panel, cx);
-        panel = self.batch_section(panel, cx);
-        panel = self.queue_section(panel, cx);
-        let panel = self.roll_section(panel, cx);
-        let panel = self.history_section(panel, cx);
-        let panel = self.sharpening_section(panel, cx);
-        let panel = self.negative_section(panel, cx);
-        let panel = self.dust_section(panel, cx);
-        let panel = self.densitometer_section(panel, cx);
-        self.info_section(panel, cx)
+        panel = match tab {
+            InspectorTab::Scan => {
+                let panel = self.scan_section(panel, cx);
+                let panel = self.crops_section(panel, cx);
+                self.output_section(panel, cx)
+            }
+            InspectorTab::Develop => {
+                let panel = self.histogram_section(panel, cx);
+                let panel = self.film_section(panel, cx);
+                let panel = self.conversion_section(panel, cx);
+                let panel = self.adjust_section(panel, cx);
+                let panel = self.negative_section(panel, cx);
+                let panel = self.sharpening_section(panel, cx);
+                let panel = self.dust_section(panel, cx);
+                self.history_section(panel, cx)
+            }
+            InspectorTab::Info => {
+                let panel = self.densitometer_section(panel, cx);
+                let panel = self.info_section(panel, cx);
+                self.roll_section(panel, cx)
+            }
+        };
+        div()
+            .v_flex()
+            .w(px(300.))
+            .flex_shrink_0()
+            .h_full()
+            .bg(p.panel)
+            .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(tabs))
+            .child(panel)
     }
 
     /// Samples and depth of what this scan will be exported as (the app exports 16-bit TIFFs).

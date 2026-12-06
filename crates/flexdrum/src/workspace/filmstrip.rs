@@ -21,8 +21,6 @@ impl Workspace {
             .gap_2()
             .items_center()
             .overflow_x_scroll()
-            .border_t_1()
-            .border_color(p.border)
             .bg(p.panel);
         if self.docs.is_empty() {
             return strip.child(div().text_xs().text_color(p.muted).px_2().child("Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several."));

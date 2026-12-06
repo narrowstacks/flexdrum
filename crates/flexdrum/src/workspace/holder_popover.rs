@@ -5,7 +5,7 @@ use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
 use flextight::optics;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -54,6 +54,7 @@ impl Workspace {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.frame = f;
+                this.holder_open = false;
                 this.refresh_menus(cx);
                 cx.notify();
             }))
@@ -198,8 +199,6 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .px_2()
-            .border_r_1()
-            .border_color(p.border)
             .bg(p.panel)
             .child(section_header(
                 "holder-head",
@@ -224,5 +223,93 @@ impl Workspace {
                     .child(note),
             )
             .child(list)
+    }
+
+    pub(in crate::workspace) fn toggle_holder_list(&mut self, cx: &mut Context<Self>) {
+        self.holder_open = !self.holder_open;
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    /// "Holder: 60x60 / 60x45 (auto)" in the toolbar; opens the holder and frame list.
+    pub(in crate::workspace) fn holder_pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = palette(cx);
+        let auto = self.settings.auto_detect_holder;
+        // Detection failed (no holder, unknown code): the pill says so in the warning colour.
+        let warn = auto
+            && self
+                .detected
+                .as_ref()
+                .is_some_and(|d| !d.starts_with("Holder:"));
+        tid(
+            "holder-pill",
+            div()
+                .id("holder-pill")
+                .relative()
+                .h_flex()
+                .gap_1()
+                .px_2()
+                .py_1()
+                .rounded(px(6.))
+                .text_xs()
+                .cursor_pointer()
+                .bg(if self.holder_open { p.hover } else { p.raised })
+                .hover(|d| d.bg(p.hover))
+                .child(icon(IconName::Frame).xsmall().text_color(if warn {
+                    p.warn
+                } else {
+                    p.muted
+                }))
+                .child(div().max_w(px(220.)).truncate().child(format!(
+                    "Holder: {}{}",
+                    self.frame.name,
+                    if auto { " (auto)" } else { "" }
+                )))
+                .child(icon(IconName::ChevronDown).xsmall().text_color(p.muted))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_holder_list(cx)))
+                .when(self.holder_open && !self.library.open, |d| {
+                    d.children(self.holder_popover(cx))
+                }),
+        )
+        .into_any_element()
+    }
+
+    /// A transparent layer over the window while the holder list is open: a click anywhere
+    /// outside the list closes it.
+    pub(in crate::workspace) fn holder_scrim(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
+            .id("holder-scrim")
+            .absolute()
+            .size_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.holder_open = false;
+                    this.refresh_menus(cx);
+                    cx.notify();
+                }),
+            )
+    }
+
+    /// The holder list floating under the pill, drawn above the scrim.
+    fn holder_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let list = self.regions.as_ref()?.left();
+        let p = palette(cx);
+        let card = div()
+            .id("holder-popover")
+            .h(px(560.))
+            .w(px(232.))
+            .rounded(cx.theme().radius_lg)
+            .overflow_hidden()
+            .border_1()
+            .border_color(p.border)
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(list);
+        Some(
+            deferred(div().absolute().top(px(30.)).left_0().child(card))
+                .with_priority(1)
+                .into_any_element(),
+        )
     }
 }

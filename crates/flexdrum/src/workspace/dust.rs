@@ -122,7 +122,17 @@ impl Workspace {
             return panel;
         };
         let p = palette(cx);
-        let (head, open) = self.header("Dust", IconName::ScanSearch, None, cx);
+        let (head, open) = self.header_with_help(
+            "Dust",
+            IconName::ScanSearch,
+            Some(
+                "FlexColor finds specks against their surroundings; Auto looks for dust and \
+                 scratches at every size."
+                    .into(),
+            ),
+            None,
+            cx,
+        );
         panel = panel.child(head);
         if !open {
             return panel;
@@ -179,7 +189,7 @@ impl Workspace {
                     })),
             )))
             .child(div().text_xs().text_color(p.muted).pt_1().child(match (on, marked) {
-                (false, _) => "Off. FlexColor finds specks against their surroundings; Auto looks for dust and scratches at every size.".to_string(),
+                (false, _) => "Off.".to_string(),
                 (true, Some(n)) => format!("{n} pixels marked in this view: dust green, scratches yellow."),
                 (true, None) => "Marks show once the view renders.".to_string(),
             }))

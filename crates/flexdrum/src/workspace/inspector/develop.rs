@@ -64,9 +64,17 @@ impl Workspace {
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let p = palette(cx);
         let pos = self.film.is_positive();
-        let (head, open) = self.header("Conversion", IconName::Layers, None, cx);
+        let help = match self.engine {
+            EngineKind::Classic if pos => {
+                "FlexColor 4.8's own correction. Print and Flat are negative conversions."
+            }
+            EngineKind::Classic => "FlexColor 4.8's own correction, as in the original app.",
+            EngineKind::Print => "Film base removed in density space, print-like contrast.",
+            EngineKind::Flat => "Flat, unclipped positive to finish in other software.",
+        };
+        let (head, open) =
+            self.header_with_help("Conversion", IconName::Layers, Some(help.into()), None, cx);
         panel = panel.child(head);
         if open {
             let mut seg = segmented(cx);
@@ -81,12 +89,7 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
                 );
             }
-            panel = panel.child(seg).child(div().text_xs().text_color(p.muted).pt_1p5().child(match self.engine {
-                EngineKind::Classic if pos => "FlexColor 4.8's own correction. Print and Flat are negative conversions.",
-                EngineKind::Classic => "FlexColor 4.8's own correction, as in the original app.",
-                EngineKind::Print => "Film base removed in density space, print-like contrast.",
-                EngineKind::Flat => "Flat, unclipped positive to finish in other software.",
-            }));
+            panel = panel.child(seg);
         }
         panel
     }

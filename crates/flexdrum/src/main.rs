@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use flexdrum_app::workspace;
+use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 fn main() {
@@ -30,13 +31,14 @@ fn main() {
             workspace::bind_keys(cx);
             cx.set_menus(workspace::menus());
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
+            // A transparent title bar: the toolbar is drawn in it, beside the traffic lights.
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Flexdrum".into()),
-                    ..Default::default()
+                    ..TitleBar::title_bar_options()
                 }),
-                ..Default::default()
+                ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 cx.new(|cx| {

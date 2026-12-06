@@ -215,7 +215,16 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         if self.is_preview_selected() {
-            let (head, open) = self.header("Crops", IconName::Crop, None, cx);
+            let (head, open) = self.header_with_help(
+                "Crops",
+                IconName::Crop,
+                Some(
+                    "Drag on the preview to add crops. Without crops the whole frame is scanned."
+                        .into(),
+                ),
+                None,
+                cx,
+            );
             panel = panel.child(head);
             if open {
                 // Eight presets: two rows of four in one control.
@@ -284,9 +293,7 @@ impl Workspace {
                 }
                 let aspects = div().v_flex().child(aspects).child(orient_row);
                 panel = panel.child(aspects).child(self.detect_row(cx));
-                if crops.is_empty() {
-                    panel = panel.child(div().text_xs().text_color(p.muted).pt_1p5().child("Drag on the preview to add crops. Without crops the whole frame is scanned."));
-                } else {
+                if !crops.is_empty() {
                     let (wcm, hcm) = self.docs[i].size_cm();
                     for (n, c) in crops.iter().enumerate() {
                         let sel = self.crop_sel == Some(n);

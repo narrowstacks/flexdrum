@@ -249,6 +249,13 @@ pub struct AppSettings {
     pub straighten_frames: bool,
     /// The roll new scans join (its id in the config folder's Rolls), if any.
     pub current_roll: Option<String>,
+    /// The inspector tab shown last.
+    #[serde(default)]
+    pub inspector_tab: super::inspector::InspectorTab,
+    /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
+    /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
+    #[serde(default)]
+    pub section_defaults_v2: bool,
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -322,6 +329,8 @@ impl Default for AppSettings {
             frame_margin_mm: 0.0,
             straighten_frames: true,
             current_roll: None,
+            inspector_tab: Default::default(),
+            section_defaults_v2: false,
         }
     }
 }
@@ -1625,13 +1634,6 @@ impl Workspace {
             .child(Self::pref_row(
                 "Show",
                 Self::stack([
-                    Self::pref_check(
-                        "pref-left",
-                        "Frames",
-                        s.show_left,
-                        |s| s.show_left = !s.show_left,
-                        cx,
-                    ),
                     Self::pref_check(
                         "pref-right",
                         "Adjustments",

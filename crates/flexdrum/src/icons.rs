@@ -21,6 +21,7 @@ gpui_kit::assets::icon_assets!(
         ChevronDown,
         ChevronLeft,
         ChevronRight,
+        ChevronUp,
         CircleCheck,
         CircleX,
         Clipboard,

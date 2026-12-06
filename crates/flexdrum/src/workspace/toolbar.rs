@@ -2,7 +2,7 @@
 
 use flexdrum_imaging::document::Flavor;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -21,15 +21,7 @@ impl Workspace {
         let p = palette(cx);
         let can_scan = self.can_scan();
         let doc = self.selected.is_some();
-        let mut bar = div()
-            .h_flex()
-            .gap_1()
-            .px_2()
-            .py_1p5()
-            .border_b_1()
-            .border_color(p.border)
-            .bg(p.panel)
-            .items_center();
+        let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
         let in_library = self.library.open;
         bar = bar
             .child(tid(
@@ -111,6 +103,7 @@ impl Workspace {
                     ));
             }
         }
+        bar = bar.child(self.holder_pill(cx));
         bar = bar
             .child(Self::divider(cx))
             .child(tid(
@@ -183,15 +176,6 @@ impl Workspace {
             ))
             .child(Self::divider(cx))
             .child(tid(
-                "toggle-left",
-                tool_button("toggle-left", IconName::PanelLeft, "Frames panel")
-                    .selected(self.settings.show_left)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.show_left = !this.settings.show_left;
-                        this.save_settings(cx);
-                    })),
-            ))
-            .child(tid(
                 "toggle-strip",
                 tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
                     .selected(self.settings.show_filmstrip)
@@ -217,7 +201,12 @@ impl Workspace {
                     }),
                 ),
             ));
-        bar
+        // The toolbar is the window's title bar: the traffic lights sit at its left end, and
+        // dragging its empty parts moves the window.
+        TitleBar::new()
+            .bg(p.app)
+            .border_color(transparent_black())
+            .child(bar)
     }
 
     pub(in crate::workspace) fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -228,9 +217,7 @@ impl Workspace {
             .py_1()
             .gap_3()
             .text_xs()
-            .border_t_1()
-            .border_color(p.border)
-            .bg(p.panel)
+            .bg(p.app)
             .child(
                 div()
                     .h_flex()
@@ -275,6 +262,6 @@ impl Workspace {
                         ),
                 );
         }
-        bar
+        bar.child(self.drawer_toggle(cx))
     }
 }

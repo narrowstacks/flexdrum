@@ -1,11 +1,14 @@
 //! The window layout: toolbar, holder list, viewer, inspector, filmstrip and status bar.
 
-use gpui_kit::component::StyledExt;
+use gpui_kit::component::{ActiveTheme, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
 use crate::theme::palette;
+
+/// Space between the cards and around them.
+const GAP: Pixels = px(6.);
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -33,23 +36,34 @@ impl Render for Workspace {
             self.regions = Some(super::regions::Regions::new(&cx.entity(), cx));
         }
         let r = self.regions.as_ref().expect("regions made above");
+        // Layered cards: every region is a rounded card on the darker window ground, with gaps
+        // instead of divider lines.
+        let radius = cx.theme().radius_lg;
+        let card = |e: AnyElement| div().rounded(radius).overflow_hidden().child(e);
         let main = div()
             .h_flex()
             .flex_1()
             .min_h_0()
-            .when(self.library.open, |d| d.child(r.library()))
-            .when(!self.library.open && self.settings.show_left, |d| {
-                d.child(r.left())
+            .gap(GAP)
+            .when(self.library.open, |d| {
+                d.child(card(r.library()).flex_1().min_w_0().h_full())
             })
             .when(!self.library.open, |d| match &self.editor {
-                Some((e, _)) => d.child(div().flex_1().min_w_0().h_full().child(e.clone())),
-                None => d.child(r.viewer()),
+                Some((e, _)) => d.child(
+                    card(e.clone().into_any_element())
+                        .flex_1()
+                        .min_w_0()
+                        .h_full(),
+                ),
+                None => d.child(card(r.viewer()).flex_1().min_w_0().h_full()),
             })
             // The holder editor has its own sidebar; adjustments don't apply to it.
             .when(
                 !self.library.open && self.settings.show_right && self.editor.is_none(),
-                |d| d.child(r.right()),
+                |d| d.child(card(r.right()).flex_shrink_0().h_full()),
             );
+        let in_library = self.library.open;
+        let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));
         let body = div()
             .track_focus(&self.focus)
             .key_context("Workspace")
@@ -59,11 +73,23 @@ impl Render for Workspace {
             .bg(p.app)
             .text_color(p.fg)
             .child(self.toolbar(cx))
-            .child(main)
-            .when(self.settings.show_filmstrip && !self.library.open, |d| {
-                d.child(r.filmstrip())
-            })
+            .child(
+                div()
+                    .v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .gap(GAP)
+                    .px(GAP)
+                    .child(main)
+                    .when(self.drawer_open && !in_library, |d| {
+                        d.child(self.drawer(cx))
+                    })
+                    .when(self.settings.show_filmstrip && !in_library, |d| {
+                        d.child(card(r.filmstrip()).flex_shrink_0())
+                    }),
+            )
             .child(self.status_bar(cx))
+            .children(holder)
             .children(sheet);
         self.action_handlers(body, cx)
     }

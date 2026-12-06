@@ -28,8 +28,8 @@ mod roll;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
-mod toolbar;
 pub mod testid;
+mod toolbar;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -291,6 +291,10 @@ pub struct Workspace {
     /// Why the resolution went back to Native on its own (zoom turned off, another holder),
     /// shown under the control until the user picks a resolution again.
     resolution_note: Option<String>,
+    /// The holder and frame list is open over the window (from the toolbar's holder pill).
+    holder_open: bool,
+    /// The batch and queue drawer at the bottom is open.
+    drawer_open: bool,
     docs: Vec<Doc>,
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
@@ -523,7 +527,10 @@ impl Workspace {
             );
         }
         out += &format!(
-            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            self.settings.inspector_tab,
+            if self.holder_open { "open" } else { "closed" },
+            if self.drawer_open { "open" } else { "closed" },
             self.settings.clip_shadows,
             self.settings.clip_highlights,
             self.crop_sel,
@@ -678,6 +685,17 @@ impl Workspace {
             settings.negative_section_seen = true;
             settings.collapsed.push("Negative".into());
         }
+        if !settings.section_defaults_v2 {
+            settings.section_defaults_v2 = true;
+            settings
+                .collapsed
+                .retain(|c| !matches!(c.as_str(), "Adjust" | "Negative" | "Sharpening"));
+            for c in ["Output", "Roll", "Info"] {
+                if !settings.collapsed.iter().any(|x| x == c) {
+                    settings.collapsed.push(c.into());
+                }
+            }
+        }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
         let profiles = cx.new(|_| Profiles::load(config_dir().join("holders.json")));
@@ -808,6 +826,8 @@ impl Workspace {
             resolution: Resolution::Native,
             zoom: false,
             resolution_note: None,
+            holder_open: false,
+            drawer_open: false,
             docs: Vec::new(),
             selected: None,
             marked: BTreeSet::new(),
@@ -2041,6 +2061,7 @@ impl Workspace {
         self.batch_engine = self.engine;
         self.busy = true;
         self.collapsed.remove("Queue");
+        self.drawer_open = true;
         self.status = format!("Scanning {} frame(s)...", jobs.len());
         if jobs.len() < total {
             self.status += &format!(" ({} skipped: their files exist)", total - jobs.len());
