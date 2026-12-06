@@ -7,11 +7,15 @@
 //! shortcuts, the menu bar).
 
 mod densitometer;
+mod drawer;
 mod dust;
+mod filmstrip;
 mod firmware;
 mod frames;
 mod fx;
+mod holder_popover;
 mod info;
+mod inspector;
 mod library;
 mod live;
 mod menus;
@@ -24,6 +28,7 @@ mod roll;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod toolbar;
 pub mod testid;
 mod viewer;
 
