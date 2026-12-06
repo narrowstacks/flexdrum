@@ -66,7 +66,9 @@
 //!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
 //!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
 //!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
-//!                          `scan` (connects the simulator and draws while its preview runs)
+//!                          `scan` (connects the simulator and draws while its preview runs),
+//!                          `tick` (notifies the workspace each frame, as the live-effect
+//!                          ticker does: use it after `sim-hold` + `sim` to cost an effect)
 //!   restart                close the window and open a new one on the same config and output
 //!                          folders, as quitting and relaunching would
 //!
@@ -661,6 +663,13 @@ impl Harness {
                         self.cx
                             .update(|cx| self.entity.update(cx, |ws, cx| ws.demo(cx)));
                         self.bench(&name, frames, |_, _| {})?
+                    }
+                    "tick" => {
+                        // What the live ticker does every frame: notify the workspace, so a
+                        // held scan's effect is rebuilt and drawn from the clock.
+                        self.bench(&name, frames, |h, _| {
+                            h.cx.update(|cx| h.entity.update(cx, |_, cx| cx.notify()));
+                        })?
                     }
                     other => return Err(format!("bench: unknown kind {other}")),
                 }
