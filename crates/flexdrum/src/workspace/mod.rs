@@ -19,6 +19,7 @@ mod names;
 mod negative;
 mod panels;
 mod prefs;
+mod regions;
 mod roll;
 mod sharpening;
 mod shortcut_editor;
@@ -268,6 +269,8 @@ pub struct Workspace {
     /// What the last holder read found, for the left panel.
     detected: Option<String>,
     editor: Option<(Entity<HolderEditor>, Subscription)>,
+    /// The regions drawn as views of their own; made on the first render.
+    regions: Option<regions::Regions>,
     /// Collapsed frame groups and panel sections (by title).
     collapsed: BTreeSet<String>,
     film: Film,
@@ -759,6 +762,7 @@ impl Workspace {
             view_color_key: 0,
             detected: None,
             editor: None,
+            regions: None,
             collapsed,
             film,
             engine: if film.is_positive() {

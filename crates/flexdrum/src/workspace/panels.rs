@@ -303,7 +303,7 @@ impl Workspace {
             }))
     }
 
-    fn left_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn left_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let mut list = div()
             .id("frames")
@@ -515,7 +515,7 @@ impl Workspace {
             .child(tid(format_args!("slider-{id}"), Slider::new(s)))
     }
 
-    fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let mut panel = div()
             .id("adjust")
@@ -1205,7 +1205,7 @@ impl Workspace {
         self.selected.is_some_and(|i| self.docs[i].is_preview())
     }
 
-    fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let mut strip = div()
             .id("filmstrip")
@@ -1618,22 +1618,24 @@ impl Render for Workspace {
         }
         let p = palette(cx);
         let sheet = self.sheet_layer(window, cx);
+        if self.regions.is_none() {
+            self.regions = Some(super::regions::Regions::new(&cx.entity(), cx));
+        }
+        let r = self.regions.as_ref().expect("regions made above");
         let main = div()
             .h_flex()
             .flex_1()
             .min_h_0()
-            .when(self.library.open, |d| d.child(self.library_view(cx)))
-            .when(!self.library.open && self.settings.show_left, |d| {
-                d.child(self.left_panel(cx))
-            })
+            .when(self.library.open, |d| d.child(r.library()))
+            .when(!self.library.open && self.settings.show_left, |d| d.child(r.left()))
             .when(!self.library.open, |d| match &self.editor {
                 Some((e, _)) => d.child(div().flex_1().min_w_0().h_full().child(e.clone())),
-                None => d.child(self.viewer(cx)),
+                None => d.child(r.viewer()),
             })
             // The holder editor has its own sidebar; adjustments don't apply to it.
             .when(
                 !self.library.open && self.settings.show_right && self.editor.is_none(),
-                |d| d.child(self.right_panel(cx)),
+                |d| d.child(r.right()),
             );
         let body = div()
             .track_focus(&self.focus)
@@ -1646,7 +1648,7 @@ impl Render for Workspace {
             .child(self.toolbar(cx))
             .child(main)
             .when(self.settings.show_filmstrip && !self.library.open, |d| {
-                d.child(self.filmstrip(cx))
+                d.child(r.filmstrip())
             })
             .child(self.status_bar(cx))
             .children(sheet);

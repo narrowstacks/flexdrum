@@ -37,3 +37,27 @@ entities would let GPUI Fast reuse the untouched ones (and upstream's `.cached()
 
 The exposure drag spends ~25 ms of main-thread time a frame on both backends, so it drops
 frames no matter which GPUI is used; that work is in the app, not in GPUI.
+
+## After splitting Workspace into region views (2026-12-06)
+
+`workspace/regions.rs` draws the left panel, right panel, viewer, filmstrip and library as cached
+views of their own (state stays on `Workspace`). Same method, 3 alternating runs of all four
+builds in one session; mean main-thread ms per frame and process CPU:
+
+| Scenario | Upstream, one view | GPUI Fast, one view | Upstream, split | GPUI Fast, split |
+| --- | --- | --- | --- | --- |
+| Scroll holder list | 7.34, 44% | 6.02, 36% | 4.63, 28% | 2.83, 17% |
+| Scroll right panel | 7.06, 42% | 6.54, 39% | 7.02, 42% | 5.32, 32% |
+| Hover sweep, holder list | 4.04, 24% | 3.05, 18% | 2.03, 12% | 1.38, 8% |
+| Hover sweep, right panel | 3.32, 20% | 2.52, 15% | 2.58, 16% | 1.88, 11% |
+| Drag exposure slider | 27.1, 242% | 25.3, 246% | 26.2, 241% | 25.3, 246% |
+
+GPUI Fast on the split build costs 25% to 66% less than upstream on the one-view build for
+scrolling and hovering. The exposure drag does not move: every slider event notifies
+`Workspace`, which every region reads, and the frame cost is dominated by the new image's
+texture upload (see issues #15 and #18).
+
+Stale frames are checked with `FLEXDRUM_UITEST_CHECK_STALE=1`: after every script command the
+harness compares the frame drawn from the last one with a full redraw. All 29 UI scripts pass it
+on both backends. GPUI Fast holds hover still for 100 ms after a wheel event (its
+`hover_freeze`), so the check waits that out after `scroll`.

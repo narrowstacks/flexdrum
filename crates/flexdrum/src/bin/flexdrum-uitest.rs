@@ -6,6 +6,9 @@
 //! The window size is fixed at launch: macOS applies resizes on its run loop, which this
 //! harness does not spin, so test small layouts with `--size`.
 //!
+//! With FLEXDRUM_UITEST_CHECK_STALE set, every command is followed by a check that the frame
+//! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
+//!
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   drag X1 Y1 X2 Y2       left-button drag in 12 steps
@@ -195,6 +198,58 @@ impl Harness {
             wall.as_secs_f64(),
         );
         Ok(())
+    }
+
+    /// Fails when the frame drawn from the last one (views reused) differs from the frame drawn
+    /// from scratch: some view did not notice a change. Saves both under the shots folder.
+    fn check_fresh(&mut self, line: usize, text: &str) -> Result<(), String> {
+        // GPUI Fast holds hover still for 100 ms after a wheel event, then draws again.
+        if text.trim_start().starts_with("scroll") {
+            self.pump(150);
+        }
+        // Nothing runs between the two draws, so a scan streaming in cannot change the picture.
+        self.cx.run_until_parked();
+        // A running scan's effects are drawn from the clock, so any two frames differ.
+        if !self.cx.read(|cx| self.entity.read(cx).is_idle()) {
+            return Ok(());
+        }
+        let grab = |h: &mut Self, refresh: bool| {
+            h.cx
+                .update_window(h.window, |_, window, cx| {
+                    if refresh {
+                        window.refresh();
+                    }
+                    window.draw(cx).clear(cx);
+                })
+                .map_err(|e| format!("check-stale: {e}"))?;
+            h.cx
+                .capture_screenshot(h.window)
+                .map_err(|e| format!("check-stale: {e}"))
+        };
+        let kept = grab(self, false)?;
+        let fresh = grab(self, true)?;
+        if kept == fresh {
+            return Ok(());
+        }
+        let differ = kept
+            .pixels()
+            .zip(fresh.pixels())
+            .filter(|(a, b)| a != b)
+            .count();
+        let (a, b) = (
+            shot_path(&format!("stale-line{line}-kept.png")),
+            shot_path(&format!("stale-line{line}-fresh.png")),
+        );
+        if let Some(dir) = a.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = kept.save(&a);
+        let _ = fresh.save(&b);
+        Err(format!(
+            "stale frame: {differ} pixels differ from a full redraw ({} vs {})",
+            a.display(),
+            b.display()
+        ))
     }
 
     /// Captures the window into an H.264 video through ffmpeg, paced in real time.
@@ -870,10 +925,18 @@ fn main() {
             Box::new(std::io::Cursor::new(s))
         }
     };
+    let check_stale = std::env::var_os("FLEXDRUM_UITEST_CHECK_STALE").is_some();
     let mut failed = false;
     for (n, line) in reader.lines().enumerate() {
         let line = line.expect("read line");
-        if let Err(e) = h.run(&line) {
+        let checked = h.run(&line).and_then(|()| {
+            if check_stale {
+                h.check_fresh(n + 1, &line)
+            } else {
+                Ok(())
+            }
+        });
+        if let Err(e) = checked {
             eprintln!("line {}: {line}: {e}", n + 1);
             failed = true;
             break;
