@@ -34,6 +34,7 @@ use crate::develop::{self, Film, GrayMix};
 use crate::document::{SOFTWARE, ScanDocument};
 use crate::icc::{self, InputProfile, LinearMatrix, SRGB_TO_XYZ_D50};
 use crate::image::Image;
+use crate::metadata::{self, ExportMeta};
 use crate::negative::{NegOutput, NegativeParams};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, TiffKind, ty};
 use crate::{Error, Result};
@@ -86,6 +87,8 @@ pub struct DngOptions {
     /// Scanner profile for the color matrices of [`DngContent::Scan`]; `None` uses
     /// [`InputProfile::default_848`].
     pub input: Option<Arc<InputProfile>>,
+    /// Write the roll's GPS coordinates (opt-in).
+    pub gps: bool,
 }
 
 /// What an export wrote, for the CLI and logs.
@@ -356,18 +359,11 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     let p = plan(doc, opts)?;
     let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
 
-    let model = doc
-        .settings
-        .metadata
-        .as_ref()
-        .and_then(|m| m.scanner.clone())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Flextight 848".into());
-    // "Imacon Flextight 848" from the scanner's inquiry data: the maker goes in Make.
-    let model = ["Hasselblad ", "Imacon "]
-        .iter()
-        .fold(model.as_str(), |m, p| m.strip_prefix(p).unwrap_or(m))
-        .to_string();
+    // "Imacon Flextight 848" from the scanner's inquiry data: the maker goes in Make. The
+    // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
+    // to XMP (`metadata`).
+    let (_, model) = metadata::scanner_make_model(doc);
+    let meta = ExportMeta::of(doc, opts.gps);
 
     // Raw IFD.
     let mut raw_entries = vec![
@@ -412,6 +408,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         rows_per_strip: Some(tiff::strip_rows(w as u32, 3, 16)),
         planar_config: true,
         deflate: false,
+        children: Vec::new(),
     };
     if needs_bigtiff(w, h) {
         return Err(Error::Format(
@@ -443,8 +440,18 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         Entry::ascii(tag::PROFILE_NAME, &p.profile_name),
         Entry::longs(o, tag::PREVIEW_COLOR_SPACE, &[2]),
     ];
-    if let Some(json) = doc.provenance().map(|p| p.export_json()) {
-        ifd0.push(Entry::ascii(tiff::tag::IMAGE_DESCRIPTION, &json));
+    let mut children = Vec::new();
+    match &meta {
+        Some(m) => {
+            let (entries, child) = m.tiff_entries(o, true, true);
+            ifd0.extend(entries);
+            children = child;
+        }
+        None => {
+            if let Some(json) = doc.provenance().map(|p| p.export_json()) {
+                ifd0.push(Entry::ascii(tiff::tag::IMAGE_DESCRIPTION, &json));
+            }
+        }
     }
     // The scan's resolution in IFD0 too: readers that look only at the first IFD (Finder,
     // exiftool's summary) report the document's size from it.
@@ -460,6 +467,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         rows_per_strip: None,
         planar_config: true,
         deflate: false,
+        children,
     };
     tiff::write_with_sub_ifds(path, o, TiffKind::Classic, main, vec![raw])?;
     Ok(DngReport {
@@ -489,6 +497,7 @@ fn needs_bigtiff(width: usize, height: usize) -> bool {
         rows_per_strip: Some(tiff::strip_rows(width as u32, 3, 16)),
         planar_config: true,
         deflate: false,
+        children: Vec::new(),
     };
     // The writer's own margin (16 MiB) covers the preview and the tags.
     tiff::kind_for(&[spec]) == TiffKind::Big

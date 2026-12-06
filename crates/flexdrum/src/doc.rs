@@ -148,6 +148,19 @@ impl OpenDoc {
         self.dirty = false;
     }
 
+    /// Stores the scan's roll and frame. Not an undo step: it is metadata, not a setting. False
+    /// when nothing changed.
+    pub fn set_catalog(&mut self, c: Option<&flexdrum_imaging::catalog::Catalog>) -> bool {
+        if self.doc.catalog().as_ref() == c {
+            return false;
+        }
+        if matches!(self.kind, Kind::Scan { .. }) {
+            self.dirty = true;
+        }
+        Arc::make_mut(&mut self.doc).set_catalog(c);
+        true
+    }
+
     /// Undo and redo steps available.
     pub fn history_len(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())

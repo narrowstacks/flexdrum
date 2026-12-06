@@ -1,0 +1,734 @@
+# Film stocks Flexdrum knows (docs/roadmap/roll-cataloging-and-metadata.md). Read by
+# `flexdrum_imaging::stocks`. A user file `stocks.toml` in the config folder, in the same form,
+# adds stocks or replaces these by name.
+#
+# Fields:
+#   name          full name, maker first ("Kodak Portra 400")
+#   maker         manufacturer
+#   type          "color-negative", "slide", "bw-negative" or "bw-positive"
+#   iso           box speed
+#   process       "C-41", "E-6", "ECN-2", "B&W" or "K-14"
+#   formats       formats it was made in ("135", "120", "220", "4x5", "8x10")
+#   aliases       other names people type, matched without case, spaces or dashes
+#   short         abbreviation for file names
+#   discontinued  no longer made (still listed for old rolls)
+#   engine        suggested engine: "print", "flat" or "classic" (positives are always classic)
+#   contrast      Print engine contrast to start from, 1.0 when unset
+
+# ---- Color negative ----------------------------------------------------------------------------
+
+[[stock]]
+name = "Kodak Portra 160"
+maker = "Kodak"
+type = "color-negative"
+iso = 160
+process = "C-41"
+formats = ["135", "120", "220", "4x5", "8x10"]
+aliases = ["Portra 160", "P160", "Portra 160NS"]
+short = "P160"
+engine = "print"
+contrast = 0.95
+
+[[stock]]
+name = "Kodak Portra 400"
+maker = "Kodak"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Portra 400", "P400", "KP400"]
+short = "P400"
+engine = "print"
+contrast = 0.95
+
+[[stock]]
+name = "Kodak Portra 800"
+maker = "Kodak"
+type = "color-negative"
+iso = 800
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Portra 800", "P800"]
+short = "P800"
+engine = "print"
+
+[[stock]]
+name = "Kodak Portra 160NC"
+maker = "Kodak"
+type = "color-negative"
+iso = 160
+process = "C-41"
+formats = ["135", "120", "220", "4x5"]
+aliases = ["Portra 160NC", "160NC"]
+short = "P160NC"
+discontinued = true
+engine = "print"
+contrast = 0.9
+
+[[stock]]
+name = "Kodak Portra 400VC"
+maker = "Kodak"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120", "220"]
+aliases = ["Portra 400VC", "400VC"]
+short = "P400VC"
+discontinued = true
+engine = "print"
+contrast = 1.05
+
+[[stock]]
+name = "Kodak Ektar 100"
+maker = "Kodak"
+type = "color-negative"
+iso = 100
+process = "C-41"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Ektar", "Ektar 100", "E100N"]
+short = "EK100"
+engine = "print"
+contrast = 1.05
+
+[[stock]]
+name = "Kodak Gold 200"
+maker = "Kodak"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Gold 200", "Gold"]
+short = "G200"
+engine = "print"
+
+[[stock]]
+name = "Kodak UltraMax 400"
+maker = "Kodak"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135"]
+aliases = ["UltraMax", "UltraMax 400", "Ultra Max 400", "GC400"]
+short = "UM400"
+engine = "print"
+
+[[stock]]
+name = "Kodak ColorPlus 200"
+maker = "Kodak"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135"]
+aliases = ["ColorPlus", "ColorPlus 200", "Kodacolor 200"]
+short = "CP200"
+engine = "print"
+
+[[stock]]
+name = "Kodak Pro Image 100"
+maker = "Kodak"
+type = "color-negative"
+iso = 100
+process = "C-41"
+formats = ["135"]
+aliases = ["Pro Image 100", "ProImage 100", "PI100"]
+short = "PI100"
+engine = "print"
+
+[[stock]]
+name = "Kodak Vision3 50D 5203"
+maker = "Kodak"
+type = "color-negative"
+iso = 50
+process = "ECN-2"
+formats = ["135"]
+aliases = ["Vision3 50D", "5203"]
+short = "V50D"
+engine = "print"
+
+[[stock]]
+name = "Kodak Vision3 250D 5207"
+maker = "Kodak"
+type = "color-negative"
+iso = 250
+process = "ECN-2"
+formats = ["135"]
+aliases = ["Vision3 250D", "5207", "250D"]
+short = "V250D"
+engine = "print"
+
+[[stock]]
+name = "Kodak Vision3 200T 5213"
+maker = "Kodak"
+type = "color-negative"
+iso = 200
+process = "ECN-2"
+formats = ["135"]
+aliases = ["Vision3 200T", "5213", "200T"]
+short = "V200T"
+engine = "print"
+
+[[stock]]
+name = "Kodak Vision3 500T 5219"
+maker = "Kodak"
+type = "color-negative"
+iso = 500
+process = "ECN-2"
+formats = ["135"]
+aliases = ["Vision3 500T", "5219", "500T"]
+short = "V500T"
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Fujicolor 200"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135"]
+aliases = ["Fujicolor 200", "Fuji 200"]
+short = "FC200"
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Fujicolor C200"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135"]
+aliases = ["Fujicolor C200", "C200", "Fuji C200"]
+short = "C200"
+discontinued = true
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Superia X-TRA 400"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135"]
+aliases = ["Superia 400", "Superia X-TRA 400", "Xtra 400", "X-TRA 400", "Fuji 400"]
+short = "SX400"
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Superia Premium 400"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135"]
+aliases = ["Superia Premium 400", "Premium 400"]
+short = "SP400"
+discontinued = true
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Pro 400H"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Pro 400H", "400H", "Fuji 400H"]
+short = "400H"
+discontinued = true
+engine = "print"
+contrast = 0.95
+
+[[stock]]
+name = "Fujifilm Pro 160NS"
+maker = "Fujifilm"
+type = "color-negative"
+iso = 160
+process = "C-41"
+formats = ["120", "4x5"]
+aliases = ["Pro 160NS", "Fuji 160NS"]
+short = "160NS"
+discontinued = true
+engine = "print"
+contrast = 0.95
+
+[[stock]]
+name = "CineStill 800T"
+maker = "CineStill"
+type = "color-negative"
+iso = 800
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["800T", "Cinestill 800"]
+short = "CS800T"
+engine = "print"
+
+[[stock]]
+name = "CineStill 400D"
+maker = "CineStill"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["400D", "Cinestill 400"]
+short = "CS400D"
+engine = "print"
+
+[[stock]]
+name = "CineStill 50D"
+maker = "CineStill"
+type = "color-negative"
+iso = 50
+process = "C-41"
+formats = ["135", "120", "4x5"]
+aliases = ["Cinestill 50"]
+short = "CS50D"
+engine = "print"
+
+[[stock]]
+name = "Lomography Color Negative 100"
+maker = "Lomography"
+type = "color-negative"
+iso = 100
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Lomo 100", "Lomography 100", "Lomo CN 100"]
+short = "LCN100"
+engine = "print"
+
+[[stock]]
+name = "Lomography Color Negative 400"
+maker = "Lomography"
+type = "color-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Lomo 400", "Lomography 400", "Lomo CN 400"]
+short = "LCN400"
+engine = "print"
+
+[[stock]]
+name = "Lomography Color Negative 800"
+maker = "Lomography"
+type = "color-negative"
+iso = 800
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Lomo 800", "Lomography 800", "Lomo CN 800"]
+short = "LCN800"
+engine = "print"
+
+[[stock]]
+name = "Harman Phoenix 200"
+maker = "Harman"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["Phoenix", "Phoenix 200", "Phoenix II"]
+short = "PHX200"
+engine = "print"
+contrast = 1.1
+
+[[stock]]
+name = "Agfa Vista Plus 200"
+maker = "Agfa"
+type = "color-negative"
+iso = 200
+process = "C-41"
+formats = ["135"]
+aliases = ["Vista 200", "Vista Plus 200", "Agfa Vista"]
+short = "AV200"
+discontinued = true
+engine = "print"
+
+# ---- Slide -------------------------------------------------------------------------------------
+
+[[stock]]
+name = "Kodak Ektachrome E100"
+maker = "Kodak"
+type = "slide"
+iso = 100
+process = "E-6"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Ektachrome", "Ektachrome E100", "E100"]
+short = "E100"
+engine = "classic"
+
+[[stock]]
+name = "Kodak Elite Chrome 100"
+maker = "Kodak"
+type = "slide"
+iso = 100
+process = "E-6"
+formats = ["135"]
+aliases = ["Elite Chrome", "Elite Chrome 100", "EB100"]
+short = "EB100"
+discontinued = true
+engine = "classic"
+
+[[stock]]
+name = "Kodak Kodachrome 64"
+maker = "Kodak"
+type = "slide"
+iso = 64
+process = "K-14"
+formats = ["135", "120"]
+aliases = ["Kodachrome", "Kodachrome 64", "KR64", "K64"]
+short = "K64"
+discontinued = true
+engine = "classic"
+
+[[stock]]
+name = "Fujifilm Velvia 50"
+maker = "Fujifilm"
+type = "slide"
+iso = 50
+process = "E-6"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Velvia 50", "RVP50", "RVP 50", "Velvia"]
+short = "RVP50"
+engine = "classic"
+
+[[stock]]
+name = "Fujifilm Velvia 100"
+maker = "Fujifilm"
+type = "slide"
+iso = 100
+process = "E-6"
+formats = ["135", "120", "4x5"]
+aliases = ["Velvia 100", "RVP100", "RVP 100"]
+short = "RVP100"
+engine = "classic"
+
+[[stock]]
+name = "Fujifilm Provia 100F"
+maker = "Fujifilm"
+type = "slide"
+iso = 100
+process = "E-6"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Provia", "Provia 100F", "RDP III", "RDP3", "RDPIII"]
+short = "RDP3"
+engine = "classic"
+
+[[stock]]
+name = "Fujifilm Astia 100F"
+maker = "Fujifilm"
+type = "slide"
+iso = 100
+process = "E-6"
+formats = ["135", "120", "4x5"]
+aliases = ["Astia", "Astia 100F", "RAP"]
+short = "RAP100F"
+discontinued = true
+engine = "classic"
+
+# ---- Black and white ---------------------------------------------------------------------------
+
+[[stock]]
+name = "Kodak Tri-X 400"
+maker = "Kodak"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Tri-X", "TriX", "Tri-X 400", "TX400", "400TX", "TX"]
+short = "TX400"
+engine = "print"
+
+[[stock]]
+name = "Kodak T-Max 100"
+maker = "Kodak"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["TMax 100", "T-Max 100", "TMX", "100TMX"]
+short = "TMX100"
+engine = "print"
+
+[[stock]]
+name = "Kodak T-Max 400"
+maker = "Kodak"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["TMax 400", "T-Max 400", "TMY", "TMY-2", "400TMY"]
+short = "TMY400"
+engine = "print"
+
+[[stock]]
+name = "Kodak T-Max P3200"
+maker = "Kodak"
+type = "bw-negative"
+iso = 3200
+process = "B&W"
+formats = ["135"]
+aliases = ["TMax 3200", "T-Max P3200", "P3200", "TMZ"]
+short = "TMZ3200"
+engine = "print"
+
+[[stock]]
+name = "Kodak Eastman Double-X 5222"
+maker = "Kodak"
+type = "bw-negative"
+iso = 250
+process = "B&W"
+formats = ["135"]
+aliases = ["Double-X", "Double X", "5222", "XX"]
+short = "XX250"
+engine = "print"
+
+[[stock]]
+name = "Ilford HP5 Plus"
+maker = "Ilford"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["HP5", "HP5+", "HP5 Plus", "HP5 400"]
+short = "HP5"
+engine = "print"
+
+[[stock]]
+name = "Ilford FP4 Plus"
+maker = "Ilford"
+type = "bw-negative"
+iso = 125
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["FP4", "FP4+", "FP4 Plus", "FP4 125"]
+short = "FP4"
+engine = "print"
+
+[[stock]]
+name = "Ilford Delta 100"
+maker = "Ilford"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Delta 100", "D100"]
+short = "D100"
+engine = "print"
+
+[[stock]]
+name = "Ilford Delta 400"
+maker = "Ilford"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Delta 400", "D400"]
+short = "D400"
+engine = "print"
+
+[[stock]]
+name = "Ilford Delta 3200"
+maker = "Ilford"
+type = "bw-negative"
+iso = 3200
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Delta 3200", "D3200"]
+short = "D3200"
+engine = "print"
+
+[[stock]]
+name = "Ilford Pan F Plus 50"
+maker = "Ilford"
+type = "bw-negative"
+iso = 50
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Pan F", "PanF", "Pan F Plus", "Pan F 50"]
+short = "PANF50"
+engine = "print"
+
+[[stock]]
+name = "Ilford XP2 Super"
+maker = "Ilford"
+type = "bw-negative"
+iso = 400
+process = "C-41"
+formats = ["135", "120"]
+aliases = ["XP2", "XP2 Super", "XP2 400"]
+short = "XP2"
+engine = "print"
+
+[[stock]]
+name = "Ilford SFX 200"
+maker = "Ilford"
+type = "bw-negative"
+iso = 200
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["SFX", "SFX 200"]
+short = "SFX200"
+engine = "print"
+
+[[stock]]
+name = "Kentmere Pan 100"
+maker = "Kentmere"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Kentmere 100", "Kentmere Pan 100"]
+short = "KM100"
+engine = "print"
+
+[[stock]]
+name = "Kentmere Pan 400"
+maker = "Kentmere"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Kentmere 400", "Kentmere Pan 400"]
+short = "KM400"
+engine = "print"
+
+[[stock]]
+name = "Fomapan 100 Classic"
+maker = "Foma"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Fomapan 100", "Foma 100"]
+short = "FP100"
+engine = "print"
+
+[[stock]]
+name = "Fomapan 200 Creative"
+maker = "Foma"
+type = "bw-negative"
+iso = 200
+process = "B&W"
+formats = ["135", "120", "4x5"]
+aliases = ["Fomapan 200", "Foma 200"]
+short = "FP200"
+engine = "print"
+
+[[stock]]
+name = "Fomapan 400 Action"
+maker = "Foma"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5"]
+aliases = ["Fomapan 400", "Foma 400"]
+short = "FP400"
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Neopan 100 Acros II"
+maker = "Fujifilm"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Acros", "Acros II", "Acros 100", "Neopan Acros"]
+short = "ACROS"
+engine = "print"
+
+[[stock]]
+name = "Fujifilm Neopan 400"
+maker = "Fujifilm"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["Neopan 400", "Neopan"]
+short = "NP400"
+discontinued = true
+engine = "print"
+
+[[stock]]
+name = "Rollei RPX 25"
+maker = "Rollei"
+type = "bw-negative"
+iso = 25
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["RPX 25", "RPX25"]
+short = "RPX25"
+engine = "print"
+
+[[stock]]
+name = "Rollei RPX 100"
+maker = "Rollei"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["RPX 100", "RPX100"]
+short = "RPX100"
+engine = "print"
+
+[[stock]]
+name = "Rollei RPX 400"
+maker = "Rollei"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120"]
+aliases = ["RPX 400", "RPX400"]
+short = "RPX400"
+engine = "print"
+
+[[stock]]
+name = "Rollei Retro 80S"
+maker = "Rollei"
+type = "bw-negative"
+iso = 80
+process = "B&W"
+formats = ["135", "120", "4x5"]
+aliases = ["Retro 80S", "Retro 80"]
+short = "R80S"
+engine = "print"
+
+[[stock]]
+name = "Rollei Infrared 400"
+maker = "Rollei"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5"]
+aliases = ["Rollei IR", "Infrared 400", "IR400"]
+short = "IR400"
+engine = "print"
+
+[[stock]]
+name = "Bergger Pancro 400"
+maker = "Bergger"
+type = "bw-negative"
+iso = 400
+process = "B&W"
+formats = ["135", "120", "4x5", "8x10"]
+aliases = ["Pancro", "Pancro 400"]
+short = "BP400"
+engine = "print"
+
+[[stock]]
+name = "Adox CHS 100 II"
+maker = "Adox"
+type = "bw-negative"
+iso = 100
+process = "B&W"
+formats = ["135", "120", "4x5"]
+aliases = ["CHS 100", "CHS 100 II", "Adox CHS"]
+short = "CHS100"
+engine = "print"
+
+[[stock]]
+name = "Fomapan R 100"
+maker = "Foma"
+type = "bw-positive"
+iso = 100
+process = "B&W"
+formats = ["135"]
+aliases = ["Foma R100", "Fomapan R"]
+short = "FPR100"
+engine = "classic"

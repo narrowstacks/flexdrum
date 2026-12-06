@@ -1125,6 +1125,7 @@ impl Workspace {
                 }
             }
         }
+        let panel = self.roll_section(panel, cx);
         let panel = self.sharpening_section(panel, cx);
         let panel = self.negative_section(panel, cx);
         let panel = self.dust_section(panel, cx);
@@ -1587,6 +1588,7 @@ impl Render for Workspace {
         if std::mem::take(&mut self.pending_slider_sync) {
             self.sync_sliders(window, cx);
         }
+        self.sync_roll_inputs(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.
         if window.focused(cx).is_none() {

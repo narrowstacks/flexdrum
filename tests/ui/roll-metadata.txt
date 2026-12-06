@@ -1,0 +1,69 @@
+# Roll cataloging: start a roll and fill in camera, film and speed, scan two crops on the
+# simulator; the scans become frames 1 and 2 of the roll, in state and in an exported file's
+# EXIF/XMP. The selected scan's caption is edited and exported too.
+sim
+idle 60
+expect roll: none
+drag 400 120 650 370
+drag 700 418 980 708
+click-id roll-new
+expect roll: R
+click-id roll-label
+type 2026-041
+click-id roll-camera
+type Nikon F3
+click-id roll-stock
+type portra 400
+click-id roll-ei
+type 800
+expect roll: 2026-041
+expect camera=Nikon F3 stock=portra 400 ei=800 next_frame=1
+scroll-to roll-more
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-section.png
+click-id roll-more
+click-id roll-shot
+type 2026-04-12
+scroll-to roll-notes
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-more-details.png
+# Scan both crops: frames 1 and 2, and the roll counts on to 3.
+click-id scan
+idle 300
+expect roll=2026-041 frame=1
+expect roll=2026-041 frame=2
+expect next_frame=3
+# The first scan: edit its caption, export it as JPEG and read the file's metadata back.
+click-id doc-1
+idle 30
+expect selected: Some(1)
+scroll-to frame-caption
+click-id frame-caption
+type Tram 28
+expect frame=1 caption=Tram 28
+scroll-to frame-no
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-frame.png
+keys secondary-,
+click-id pref-pane-output
+click-id pref-format-jpeg
+scroll-to pref-gps
+shot /private/tmp/claude-501/s/712057043670/scratchpad/shots/roll-prefs-gps.png
+keys escape
+export frame1.jpg
+wait-for frame1.jpg
+expect status: Exported
+expect-file frame1.jpg JFIF
+expect-file-has frame1.jpg <flexdrum:FrameNumber>1</flexdrum:FrameNumber>
+expect-file-has frame1.jpg <AnalogExif:RollId>2026-041</AnalogExif:RollId>
+expect-file-has frame1.jpg <AnalogExif:Film>Kodak Portra 400</AnalogExif:Film>
+expect-file-has frame1.jpg <tiff:Model>Nikon F3</tiff:Model>
+expect-file-has frame1.jpg Tram 28
+expect-file-has frame1.jpg 2026:04:12 00:00:00
+# The second scan exports as frame 2.
+click-id doc-2
+idle 30
+export frame2.jpg
+wait-for frame2.jpg
+expect-file-has frame2.jpg <AnalogExif:ExposureNumber>2</AnalogExif:ExposureNumber>
+# Ending the roll: new scans join none, the scans keep theirs.
+click-id roll-end
+expect roll: none
+expect roll=2026-041 frame=2

@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::develop;
 use crate::icc::ColorOptions;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
+use crate::metadata::ExportMeta;
 use crate::provenance::Provenance;
 use crate::settings::{self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
@@ -306,6 +307,46 @@ impl Reader<'_> {
     }
 }
 
+/// An empty Flexdrum metadata block for a scan at `dpi`.
+pub fn flexdrum_metadata(dpi: f64) -> ScanMetadata {
+    ScanMetadata {
+        format_version: 1,
+        encoding: ENCODING_SQRT16.into(),
+        dpi,
+        software: SOFTWARE.into(),
+        scanner: None,
+        serial: None,
+        frame_name: None,
+        take: None,
+        field_width_cm: None,
+        integration_time: None,
+        dark_std_dev: None,
+        white_target: None,
+        extra: Default::default(),
+    }
+}
+
+/// A small positive scan for tests in other modules.
+#[cfg(test)]
+pub(crate) fn test_document() -> ScanDocument {
+    let mut img = Image::new(40, 30);
+    for (i, v) in img.data.iter_mut().enumerate() {
+        *v = ((i * 37) % 16384) as u16;
+    }
+    let meta = ScanMetadata {
+        scanner: Some("Flextight 848".into()),
+        dark_std_dev: Some(2.0),
+        ..flexdrum_metadata(3200.0)
+    };
+    ScanDocument::new(
+        img,
+        3200.0,
+        ImageSetting::new("Scan", ImageCorrection::positive()),
+        meta,
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+    )
+}
+
 /// IPTC record 2:00 (version 4), what FlexColor inserts when there is no IPTC data.
 fn default_iptc() -> Vec<u8> {
     vec![0x1C, 0x02, 0x00, 0x00, 0x02, 0x00, 0x04]
@@ -414,21 +455,9 @@ impl ScanDocument {
                 *s = develop::flexcolor_setting(s);
             }
         } else {
-            let m = list.metadata.get_or_insert_with(|| ScanMetadata {
-                format_version: 1,
-                encoding: ENCODING_SQRT16.into(),
-                dpi: self.dpi,
-                software: SOFTWARE.into(),
-                scanner: None,
-                serial: None,
-                frame_name: None,
-                take: None,
-                field_width_cm: None,
-                integration_time: None,
-                dark_std_dev: None,
-                white_target: None,
-                extra: Default::default(),
-            });
+            let m = list
+                .metadata
+                .get_or_insert_with(|| flexdrum_metadata(self.dpi));
             m.encoding = ENCODING_SQRT16.into();
             m.dpi = self.dpi;
         }
@@ -565,6 +594,7 @@ impl ScanDocument {
                     rows_per_strip: over_flexcolor.then(|| tiff::strip_rows(w, 3, 16)),
                     planar_config: !classic,
                     deflate: false,
+                    children: Vec::new(),
                 },
                 IfdSpec {
                     width: pw,
@@ -577,6 +607,7 @@ impl ScanDocument {
                     rows_per_strip: None,
                     planar_config: !classic,
                     deflate: false,
+                    children: Vec::new(),
                 },
                 IfdSpec {
                     width: pw,
@@ -589,6 +620,7 @@ impl ScanDocument {
                     rows_per_strip: None,
                     planar_config: !classic,
                     deflate: false,
+                    children: Vec::new(),
                 },
             ],
         )?;
@@ -804,6 +836,7 @@ impl ScanDocument {
                 color: None,
                 ..ExportOptions::default()
             },
+            meta: None,
         };
         let size = develop::oriented_size(self.image.width, self.image.height, &setting);
         let image = &self.image;
@@ -832,6 +865,18 @@ impl ScanDocument {
     /// so memory stays near the scan itself plus one band (plus one output-size image when the
     /// setting turns the image a quarter turn); the pixels equal [`ScanDocument::render`]'s.
     pub fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
+        let meta = ExportMeta::of(self, false);
+        self.export_tiff_meta(path, bits, opts, meta.as_ref())
+    }
+
+    /// [`ScanDocument::export_tiff_with`] with the roll metadata to write (or none).
+    pub(crate) fn export_tiff_meta(
+        &self,
+        path: &Path,
+        bits: u16,
+        opts: &ExportOptions,
+        meta: Option<&ExportMeta>,
+    ) -> Result<()> {
         let setting = self.current();
         let gray = develop::is_gray(&setting);
         let json = self.provenance_json();
@@ -846,6 +891,7 @@ impl ScanDocument {
             description: json.as_deref(),
             icc: conversion.as_ref().map(|c| c.icc()),
             opts: opts.clone(),
+            meta,
         };
         let size = develop::oriented_size(self.image.width, self.image.height, &setting);
         let (image, dark, dpi) = (&self.image, self.dark_std_dev(), self.dpi);
@@ -988,6 +1034,7 @@ pub fn write_plain(path: &Path, img: &Image, gray: bool, bits: u16, dpi: f64) ->
         enc16: flexcolor16,
         description: None,
         icc: None,
+        meta: None,
         opts: ExportOptions {
             color: None,
             ..ExportOptions::flexcolor()
@@ -1009,6 +1056,8 @@ pub(crate) struct PlainTiff<'a> {
     /// ICC profile for tag 34675.
     pub icc: Option<&'a [u8]>,
     pub opts: ExportOptions,
+    /// Roll and frame metadata (EXIF, XMP, IPTC); its description replaces `description`.
+    pub meta: Option<&'a ExportMeta>,
 }
 
 pub(crate) fn write_plain_with(
@@ -1025,6 +1074,7 @@ pub(crate) fn write_plain_with(
         description,
         icc,
         opts,
+        meta,
     } = plain;
     let (dpi, enc16, description) = (*dpi, *enc16, *description);
     if bits != 8 && bits != 16 {
@@ -1037,8 +1087,18 @@ pub(crate) fn write_plain_with(
         Vec::new()
     };
     entries.push(Entry::ascii(tag::SOFTWARE, SOFTWARE));
-    if let Some(d) = description {
-        entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
+    let mut children = Vec::new();
+    match meta {
+        Some(m) => {
+            let (ifd0, child) = m.tiff_entries(o, false, true);
+            entries.extend(ifd0);
+            children = child;
+        }
+        None => {
+            if let Some(d) = description {
+                entries.insert(0, Entry::ascii(tag::IMAGE_DESCRIPTION, d));
+            }
+        }
     }
     if let Some(icc) = icc {
         entries.push(Entry::bytes(tag::ICC_PROFILE, ty::UNDEFINED, icc.to_vec()));
@@ -1080,6 +1140,7 @@ pub(crate) fn write_plain_with(
             rows_per_strip: Some(tiff::strip_rows(width as u32, samples, bits)),
             planar_config: true,
             deflate: opts.compress,
+            children,
         }],
     )?;
     Ok(())
@@ -1340,6 +1401,7 @@ mod tests {
                 description: None,
                 icc: None,
                 opts,
+                meta: None,
             };
             let size = (img.width, img.height);
             let bands = Box::new(|sink: &mut develop::BandSink<'_>| sink(&img));
@@ -1640,6 +1702,7 @@ mod tests {
                 rows_per_strip: None,
                 planar_config: false,
                 deflate: false,
+                children: Vec::new(),
             }],
         )
         .unwrap();
@@ -1672,6 +1735,7 @@ mod tests {
                 rows_per_strip: None,
                 planar_config: false,
                 deflate: false,
+                children: Vec::new(),
             }],
         )
         .unwrap();

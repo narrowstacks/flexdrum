@@ -1,7 +1,76 @@
 # Roll cataloging and metadata
 
-Status: planned | Size: L | Group: Library and workflow
+Status: done-partly (follow-ups listed) | Size: L | Group: Library and workflow
 Depends on: library-management (storage), file-name-presets (variables), non-tiff-export (writers)
+
+Implemented (2026-12-05), first phase:
+
+- Data model: `crates/flexdrum-imaging/src/catalog.rs`. `Roll` (id in `roll::new_id()`'s format,
+  shared with the negative engines' roll fit), `FrameMeta` (per-frame overrides, unset fields
+  inherit), `Catalog { roll, frame }` and `Resolved` (the merged values exports write). Stored in
+  the Flexdrum flavor of the 3F as `extra["Roll"]` and `extra["Frame"]` of the Flexdrum metadata,
+  like `Provenance`; the strict FlexColor flavor drops them and keeps its IPTC as before.
+  Rolls persist as `Rolls/<id>.json` in the config folder (`RollStore`) until the library exists;
+  each scan carries a copy of its roll.
+- Film stocks: `crates/flexdrum-imaging/data/stocks.toml` (about 60 current and recently
+  discontinued stocks: maker, type, box ISO, process, formats, aliases, short name, engine and
+  Print contrast) and `stocks.rs` (lookup by name or alias, with or without the maker, search).
+  `stocks.toml` in the config folder adds stocks or overrides built-in ones by name. A stock
+  suggests the film type and engine ("Use film defaults" in the Roll section).
+- Export metadata (`metadata.rs`), only when the scan is on a roll; exports of other scans are
+  unchanged:
+  - EXIF: Make (first word of the camera) and Model = shooting camera, LensModel,
+    DateTimeOriginal, ISO = EI (else box speed), FNumber, ExposureTime, Artist, Copyright,
+    ImageDescription (the caption, else the provenance JSON as before), GPS only when "Write GPS
+    coordinates" is on (Settings > Output, `flexctl --gps`; default off).
+  - XMP: `dc` (description, subject, creator, rights), `xmp`, `photoshop:DateCreated`, `exif`,
+    the AnalogExif namespace (`http://analogexif.sourceforge.net/ns#`, the de facto analog schema
+    used by AnalogExif and documented for exiftool users: Film, FilmMaker, ExposureNumber,
+    RollId, DevelopProcess, Developer, Lab, Scanner...), and `flexdrum:` for the rest
+    (`https://github.com/narrowstacks/flexdrum/ns/xmp/1.0/`: FrameNumber, RollId, RollLabel,
+    StockType, BoxISO, Camera, Lens, ExposureIndex, push/pull, dates, notes, Provenance). Written by hand (no XMP crate).
+  - IPTC IIM (byline, caption, keywords, date, city, copyright) in TIFF (33723) and JPEG
+    (Photoshop APP13).
+  - Containers: TIFF (Exif/GPS sub-IFDs, XMP tag 700), JPEG (APP1 Exif and XMP), PNG (eXIf and
+    iTXt XML:com.adobe.xmp), WebP (VP8X with EXIF and XMP chunks), AVIF (EXIF only; ravif has no
+    XMP), DNG.
+  - DNG keeps the scanner in Make/Model/UniqueCameraModel: DNG readers pick camera profiles and
+    the raw pipeline by those tags, and the data is the scanner's. The camera, lens, EI, aperture
+    and shutter go to `flexdrum:` and AnalogExif XMP; DateTimeOriginal, Artist and Copyright stay
+    in EXIF.
+- App: Roll section in the adjustments panel (`workspace/roll.rs`): step through saved rolls,
+  New (carries camera, lens, film, EI over and counts the label on), End; fields for label,
+  camera, lens, film (resolved stock shown, or close matches as buttons), EI, next frame, and
+  behind "More details" format, developer, lab, date, place, photographer, copyright, notes.
+  Camera and lens offer earlier rolls' values. Every crop scanned while a roll is current gets the
+  next frame number in batch order; the selected scan's frame number and caption are editable;
+  "Put on this roll" assigns the selected and marked filmstrip scans, numbering those without a
+  frame in filmstrip order; "Take off roll". Roll edits reach open scans of that roll.
+- flexctl: `flexctl roll show|set|sheet|apply|stocks`; `set` edits roll and frame fields on a
+  file (FlexColor files need `-o`), `sheet` writes a CSV or JSON roll sheet from scans, `apply`
+  writes one onto scans by frame number. `inspect` prints the roll and frame.
+- Validation: exiftool and exiv2 were not installed. `crates/flexdrum-imaging/tests/metadata.rs`
+  reads every format back with kamadak-exif (dev-dependency) and checks the XMP and IPTC bytes;
+  `tools/imageio-metadata.swift` printed macOS ImageIO's view of TIFF, JPEG, PNG, WebP, AVIF and
+  DNG exports: all EXIF fields, IPTC and every XMP property above were read (AVIF: EXIF only);
+  GPS only in the opt-in export.
+- Tests: `tests/ui/roll-metadata.txt` (create a roll, scan two crops, frames 1 and 2 in state and
+  in exported JPEGs' XMP; harness gained `expect-file-has`).
+
+### Follow-ups
+
+- Strict flavor: map caption, keywords, photographer, copyright, date and place into the 3F's
+  IPTC (FlexColor reads it); today the strict flavor drops the roll entirely.
+- Merge an imported file's existing IPTC with the roll's on export instead of writing the roll's
+  only.
+- XMP in AVIF (needs an `mime`-typed item; ravif cannot).
+- Check Lightroom, Capture One, Photo Mechanic and exiftool and document which fields each shows.
+- Roll and frame edits are not undo steps.
+- Per-frame lens, aperture, shutter, date, keywords and rating exist in the model and flexctl but
+  not yet in the app; a title field.
+- Move `RollStore` into the library when it exists; let flexctl read rolls from the config folder.
+- Map stocks to FlexColor's film presets; per-stock modern-engine parameters beyond contrast.
+- File-name variables for roll label, frame number and stock (file-name-presets).
 
 ## Goal
 

@@ -233,6 +233,8 @@ pub struct AppSettings {
     pub frame_margin_mm: f32,
     /// Detected frames carry their skew, so their scans come out straightened.
     pub straighten_frames: bool,
+    /// The roll new scans join (its id in the config folder's Rolls), if any.
+    pub current_roll: Option<String>,
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -300,6 +302,7 @@ impl Default for AppSettings {
             settings_pane: SettingsPane::default(),
             frame_margin_mm: 0.0,
             straighten_frames: true,
+            current_roll: None,
         }
     }
 }
@@ -1370,6 +1373,21 @@ impl Workspace {
                     cx,
                 ))
             })
+            .child(Self::pref_row(
+                "Location",
+                Self::pref_check(
+                    "pref-gps",
+                    "Write GPS coordinates",
+                    spec.gps,
+                    |s| s.export.gps = !s.export.gps,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Roll and frame details go into every export; coordinates only with this on.                      Place names are always written.",
+                    cx,
+                )),
+                cx,
+            ))
             .child(Self::pref_group("Color", cx))
             .child(Self::pref_row(
                 "Color space",
