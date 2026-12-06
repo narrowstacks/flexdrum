@@ -28,6 +28,7 @@ use gpui_kit::*;
 
 use super::prefs::config_dir;
 use super::testid::tid;
+use super::toolbar::ToggleOn;
 use super::{Doc, Workspace};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
@@ -1180,9 +1181,9 @@ impl Workspace {
                 "lib-missing",
                 Button::new("lib-missing")
                     .xsmall()
-                    .when(missing_only, |b| b.primary())
-                    .when(!missing_only, |b| b.ghost())
+                    .ghost()
                     .icon(icon(IconName::TriangleAlert))
+                    .toggle_on(missing_only, IconName::TriangleAlert, cx)
                     .label("Missing files only")
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_library_filter(|f| f.missing_only = !missing_only, cx)

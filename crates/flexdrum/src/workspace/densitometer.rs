@@ -12,11 +12,12 @@ use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
+use super::toolbar::ToggleOn;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
@@ -566,7 +567,7 @@ impl Workspace {
                             "Sample in the viewer: click pins a point, drag measures an area",
                         )
                         .xsmall()
-                        .selected(self.dens.on)
+                        .toggle_on(self.dens.on, IconName::Pipette, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
                     ))
                     .child(div().flex_1().child(seg)),
