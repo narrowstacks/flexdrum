@@ -23,6 +23,12 @@
 //!                          (a debug build captures about 8 fps, release over 150)
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
+//!   sim-hold               hold the next scan (preview or batch job) right after it sends a
+//!                          live band, until `sim-release`: mid-scan states such as
+//!                          `live: Preview partial rendered` and `busy: true` then stay put for
+//!                          `wait-for` and `expect` instead of racing the scanner. Arm it before
+//!                          the command that starts the scan
+//!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
 //!                          if picked in the firmware sheet;
@@ -68,12 +74,14 @@
 //! The first-run firmware sheet stays closed unless the script sets
 //! `# env: FLEXDRUM_SKIP_ONBOARDING=0`.
 //! The simulator runs instantly unless $FLEXDRUM_SIM_SPEED is set (e.g. `# env:
-//! FLEXDRUM_SIM_SPEED=8`).
+//! FLEXDRUM_SIM_SPEED=8`). A check of a running scan uses `sim-hold`, never the speed: at any
+//! speed the scan can finish before the harness looks, more so on a loaded machine.
 
 use std::io::{BufRead, Read};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use flexdrum_app::session::HoldState;
 use flexdrum_app::workspace::Workspace;
 use flexdrum_app::workspace::testid::{Placed, TestIds};
 use gpui_kit::*;
@@ -300,6 +308,12 @@ impl Harness {
         }
     }
 
+    /// A scan is waiting on `sim-release`.
+    fn held(&self) -> bool {
+        self.cx
+            .read(|cx| self.entity.read(cx).scan_hold().state() == HoldState::Holding)
+    }
+
     /// The simulator runs instantly in tests unless the script asks for a speed.
     fn instant_sim(&mut self) {
         if std::env::var_os("FLEXDRUM_SIM_SPEED").is_none() {
@@ -429,6 +443,9 @@ impl Harness {
                     if idle {
                         break;
                     }
+                    if self.held() {
+                        return Err("the scan is held by sim-hold; sim-release first".into());
+                    }
                     if Instant::now() > end {
                         return Err(format!("still busy after {secs} s"));
                     }
@@ -465,6 +482,12 @@ impl Harness {
             "sim" => {
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, cx| w.demo(cx)));
+                self.pump(50);
+            }
+            "sim-hold" => self.cx.read(|cx| self.entity.read(cx).scan_hold().arm()),
+            "sim-release" => {
+                self.cx
+                    .read(|cx| self.entity.read(cx).scan_hold().release());
                 self.pump(50);
             }
             "open" => {

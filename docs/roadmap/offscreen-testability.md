@@ -12,9 +12,19 @@ scripted input, state assertions and GPU screenshots, against the simulator.
 
 - `tools/ui-test.sh` and `crates/flexdrum/src/bin/flexdrum-uitest.rs`: offscreen window,
   commands `click`, `drag`, `move`, `scroll`, `keys`, `type`, `wait`, `idle`, `shot`, `state`,
-  `sim`, `open`, `expect`, `echo`, and the element-addressed `click-id`, `scroll-to`,
+  `sim`, `sim-hold`, `sim-release`, `open`, `expect`, `echo`, and the element-addressed `click-id`, `scroll-to`,
   `expect-visible`, `drag-id`, `ids`; `# env:` lines per script; outputs to temp folders.
 - Scripts: `tests/ui/batch-scan.txt`, `custom-holder.txt`, `review-fixes.txt`.
+- Mid-scan states (done): `sim-hold` arms a hold that stops the scanner thread right after the
+  next scan sends a live band; `sim-release` lets it finish. Scripts that check a live scan
+  (`live: ... partial rendered`, `busy: true`) arm the hold before the command that starts the
+  scan, assert, then release. Without it those states were a race: "partial rendered" exists only
+  between the first live render finishing and the last band arriving, so under CPU load (or a
+  short preview at `FLEXDRUM_SIM_SPEED=16`) the scan often finished first and `wait-for` timed
+  out. `idle` fails at once while a scan is held. The hold is `ScanHold` in
+  crates/flexdrum/src/session.rs, reached through `Workspace::scan_hold`.
+- Scanned documents keep scan order in the filmstrip even when a later scan finishes developing
+  first, so `click-id doc-N` addresses the same scan every run.
 - Project rule: no `screencapture`, no posted CGEvents (project note "UI testing offscreen").
 - Limits: window size fixed at launch; viewer canvas gestures (drawing and moving crops) still
   use raw coordinates, which is inherent to them.

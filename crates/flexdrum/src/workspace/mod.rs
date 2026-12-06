@@ -1092,8 +1092,13 @@ impl Workspace {
                             view,
                         );
                         d.save = SaveState::Saving;
-                        w.docs.push(d);
-                        let i = w.docs.len() - 1;
+                        // Scans develop in parallel and can finish out of order; keep them in
+                        // the order they were scanned (ids rise with each scan).
+                        let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
+                        w.docs.insert(i, d);
+                        if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
+                            *s += 1;
+                        }
                         w.ensure_render(i, cx);
                         cx.notify();
                     });
