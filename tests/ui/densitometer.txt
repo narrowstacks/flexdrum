@@ -22,6 +22,7 @@ expect area=true
 expect dens area: mean=
 move 760 330
 shot densitometer-viewer.png
+click-id tab-info
 click-id dens-size-31x31
 expect size=31x31
 click-id dens-relative

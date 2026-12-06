@@ -4,6 +4,7 @@ sim
 idle 60
 expect Unknown holder code 1234
 # Make a profile for it from the selected frame, give it the code, file it under Slides, split it.
+click-id holder-pill
 click-id new-holder
 idle 30
 expect editor: true

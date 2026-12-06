@@ -158,11 +158,12 @@ impl Workspace {
         self.batch_progress().is_some()
     }
 
-    /// What the Scan button says: the scan it would start, or how far the running batch is.
-    pub(super) fn scan_button_content(&self) -> AnyElement {
+    /// What the Scan button says: `idle` (the scan it would start), or how far the running
+    /// batch is.
+    pub(super) fn scan_button_content(&self, idle: String) -> AnyElement {
         let text = match self.batch_progress() {
             Some(b) => b.label(),
-            None => self.scan_label(),
+            None => idle,
         };
         div().child(text).into_any_element()
     }

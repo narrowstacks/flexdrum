@@ -3,6 +3,7 @@
 # machine's screen. A positive takes the classic engine, which starts from the scanner profile;
 # set FLEXDRUM_INPUT_PROFILE to the 848 profile to see the difference in the shots.
 # env: FLEXDRUM_DISPLAY_PROFILE=srgb
+click-id tab-develop
 click-id film-pos
 sim
 idle 60

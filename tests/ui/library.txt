@@ -51,6 +51,7 @@ idle 30
 expect library: ok open=false
 expect steps=1 current=0 step="As scanned"
 # Edits become history steps; undo moves the current step back.
+click-id tab-develop
 click-id film-bw
 expect film: BwNegative
 wait-for step="Film: B&W negative"

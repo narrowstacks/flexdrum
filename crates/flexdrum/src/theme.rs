@@ -289,7 +289,7 @@ pub fn segment(
     )
 }
 
-/// A panel section title: small caps, optional icon, a chevron when it can collapse.
+/// A panel section title in sentence case, optional icon, a chevron when it can collapse.
 pub fn section_header(
     id: impl Into<ElementId>,
     title: &str,
@@ -307,12 +307,10 @@ pub fn section_header(
             .gap_1p5()
             .pt_3()
             .pb_1p5()
-            .text_xs()
+            .text_size(px(13.))
             .font_semibold()
-            .text_color(p.muted)
-            .when(collapsed.is_some(), |d| {
-                d.cursor_pointer().hover(|d| d.text_color(p.fg))
-            })
+            .text_color(p.fg)
+            .when(collapsed.is_some(), |d| d.cursor_pointer())
             .when_some(collapsed, |d, c| {
                 d.child(
                     icon(if c {
@@ -323,8 +321,10 @@ pub fn section_header(
                     .xsmall(),
                 )
             })
-            .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
-            .child(title.to_uppercase()),
+            .when_some(icon_name, |d, n| {
+                d.child(icon(n).xsmall().text_color(p.muted))
+            })
+            .child(title.to_string()),
     )
 }
 

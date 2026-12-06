@@ -276,7 +276,7 @@ impl Workspace {
                 item("Clipped Highlights", ToggleClipHighlights).checked(s.clip_highlights),
                 item("Crop Details", ToggleCropLabels).checked(s.show_crop_labels),
                 MenuItem::separator(),
-                item("Frames Panel", ToggleLeftPanel).checked(s.show_left),
+                item("Holder List", ToggleLeftPanel).checked(self.holder_open),
                 item("Adjustments Panel", ToggleRightPanel).checked(s.show_right),
                 item("Filmstrip", ToggleFilmstrip).checked(s.show_filmstrip),
                 MenuItem::separator(),
@@ -379,6 +379,11 @@ impl Workspace {
             this.start_scan(cx)
         });
         let d = on!(d, Cancel, |this, window, cx| {
+            // Esc closes the holder list first, before it cancels anything else.
+            if this.holder_open {
+                this.toggle_holder_list(cx);
+                return;
+            }
             let had_sheet = this.sheet.is_some();
             this.cancel(cx);
             // Focus may have been inside the sheet; give it back to the window.
@@ -447,10 +452,8 @@ impl Workspace {
             this.settings.show_crop_labels = !this.settings.show_crop_labels;
             this.save_settings(cx)
         });
-        let d = on!(d, ToggleLeftPanel, |this, window, cx| {
-            this.settings.show_left = !this.settings.show_left;
-            this.save_settings(cx)
-        });
+        let d = on!(d, ToggleLeftPanel, |this, window, cx| this
+            .toggle_holder_list(cx));
         let d = on!(d, ToggleRightPanel, |this, window, cx| {
             this.settings.show_right = !this.settings.show_right;
             this.save_settings(cx)

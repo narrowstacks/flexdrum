@@ -2,6 +2,7 @@
 # by script); bipolar sliders fill from their neutral point, the others from the left end.
 sim
 idle 60
+click-id tab-develop
 drag-id slider-exp 40 0
 drag-id slider-red 70 0
 drag-id slider-green -90 0

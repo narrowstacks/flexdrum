@@ -2,6 +2,7 @@
 # detector and the mask overlay. The fixture is a 2400 dpi positive with specks and a scratch.
 open tests/ui/fixtures/dusty.tif
 idle 30
+click-id tab-develop
 click-id film-pos
 idle 30
 expect engine: Classic

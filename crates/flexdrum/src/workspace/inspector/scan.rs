@@ -1,0 +1,436 @@
+//! Capture: resolution, crops and where scans go.
+
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::batch::{self, Resolution};
+use crate::icons::IconName;
+use crate::theme::{icon, palette, segment, segmented, tool_button};
+use crate::workspace::testid::tid;
+use crate::workspace::{Aspect, Workspace};
+
+/// The line under the resolution control: what a scan makes now, and a hint or warning.
+pub(in crate::workspace) struct Readout {
+    /// "3200 dpi · 7992 x 14364 px · 689 MB · ~8 min".
+    pub line: String,
+    /// The scan does not get the dpi asked for, or zoom falls back.
+    pub warn: bool,
+    /// What the holder allows, or why the dpi differs; and whether it is a warning.
+    pub hint: Option<(String, bool)>,
+    /// File sizes.
+    pub sizes: Option<String>,
+}
+
+impl Workspace {
+    /// Resolution and zoom.
+    pub(in crate::workspace) fn scan_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        // Scan settings, kept near the top so the resolution is always in view.
+        let (head, open) = self.header("Scan", IconName::ScanLine, None, cx);
+        panel = panel.child(head);
+        if open {
+            let native = self.native_dpi();
+            let mut res = segmented(cx);
+            for c in batch::resolution_choices(native, self.zoom) {
+                let (id, label) = match c.resolution {
+                    Resolution::Native => ("res-Native".to_string(), format!("Native {native:.0}")),
+                    Resolution::Dpi(d) => (format!("res-{d:.0}"), format!("{d:.0}")),
+                };
+                let selected = self.resolution == c.resolution;
+                let r = c.resolution;
+                let dpi = c.dpi;
+                let seg = segment(
+                    SharedString::from(id),
+                    &label,
+                    None,
+                    selected,
+                    !c.enabled,
+                    cx,
+                )
+                .px_1p5();
+                res = res.child(if c.enabled {
+                    seg.on_click(cx.listener(move |this, _, _, cx| this.set_resolution(r, cx)))
+                } else {
+                    // Above native the lens has to zoom in on a crop: shown, not selectable.
+                    seg.tooltip(move |window, cx| {
+                        Tooltip::new(format!(
+                            "{dpi:.0} dpi needs Zoom lens to crop, above this holder's native {native:.0} dpi"
+                        ))
+                        .build(window, cx)
+                    })
+                });
+            }
+            panel = panel.child(res).child(self.scan_readout(cx)).child(
+                div().pt_1p5().child(tid(
+                    "zoom",
+                    Checkbox::new("zoom")
+                        .label("Zoom lens to crop (true resolution)")
+                        .checked(self.zoom)
+                        .on_click(
+                            cx.listener(|this, checked: &bool, _, cx| this.set_zoom(*checked, cx)),
+                        ),
+                )),
+            );
+        }
+        panel
+    }
+
+    /// What the Scan button would scan now, in one line, with why the dpi differs from the one
+    /// asked for.
+    pub(in crate::workspace) fn resolution_readout(&self) -> Readout {
+        let out = self.output_format();
+        let jobs = self.jobs();
+        let total = batch::estimate_batch(&jobs, out);
+        let mut hint = match (&self.resolution_note, self.zoom) {
+            (Some(n), _) => Some((n.clone(), true)),
+            (None, false) => Some((format!("Up to {:.0} dpi with zoom", batch::MAX_DPI), false)),
+            (None, true) => Some((
+                format!("Zoom: up to {:.0} dpi on a centered crop", batch::MAX_DPI),
+                false,
+            )),
+        };
+        if total.jobs == 0 {
+            return Readout {
+                line: "Nothing to scan with these settings.".into(),
+                warn: false,
+                hint,
+                sizes: None,
+            };
+        }
+        let dpis: Vec<f32> = jobs
+            .iter()
+            .filter_map(|j| j.plan.as_ref().ok().map(|p| p.dpi))
+            .collect();
+        let lo = dpis.iter().copied().fold(f32::MAX, f32::min);
+        let hi = dpis.iter().copied().fold(0.0, f32::max);
+        let dpi = if hi - lo < 1.0 {
+            format!("{lo:.0} dpi")
+        } else {
+            format!("{lo:.0}-{hi:.0} dpi")
+        };
+        let what = match jobs.as_slice() {
+            [job] => job.estimate(out).map_or_else(String::new, |e| {
+                format!(" \u{b7} {} x {} px", e.output.0, e.output.1)
+            }),
+            _ => format!(" \u{b7} {} crops", total.jobs),
+        };
+        let line = format!(
+            "{dpi}{what} \u{b7} {} \u{b7} ~{}",
+            batch::format_bytes(total.bytes_3f),
+            batch::format_duration(total.seconds)
+        );
+        let asked = match self.resolution {
+            Resolution::Native => None,
+            Resolution::Dpi(d) => Some(d),
+        };
+        let fallbacks = jobs.iter().filter(|j| j.note.is_some()).count();
+        let mut warn = false;
+        if fallbacks > 0 {
+            // Zoom falling back explains a lower dpi too, so it comes first.
+            warn = true;
+            hint = Some((
+                if jobs.len() == 1 {
+                    format!("Crop off center: no zoom, scans at {lo:.0} dpi")
+                } else {
+                    format!("{fallbacks} crops off center: scanned without zoom")
+                },
+                true,
+            ));
+        } else if let Some(d) = asked.filter(|&d| lo < d - 1.0) {
+            warn = true;
+            let has_crops = self
+                .target_preview()
+                .is_some_and(|i| !self.docs[i].crops().is_empty());
+            hint = Some((
+                if self.zoom && !has_crops {
+                    format!("Draw a crop to zoom in: scans at {lo:.0} dpi")
+                } else {
+                    format!("Crop too wide for {d:.0}: scans at {lo:.0} dpi")
+                },
+                true,
+            ));
+        } else if let Some(d) = asked.filter(|&d| lo > d + 1.0)
+            && self.resolution_note.is_none()
+        {
+            hint = Some((
+                format!("{d:.0} is not an optical step: scans at {lo:.0} dpi"),
+                false,
+            ));
+        }
+        Readout {
+            line,
+            warn,
+            hint,
+            sizes: Some(format!(
+                "3F {}, TIFF {} {}",
+                batch::format_bytes(total.bytes_3f),
+                out.label(),
+                batch::format_bytes(total.bytes_tiff)
+            )),
+        }
+    }
+
+    /// The readout under the resolution control, and size warnings.
+    pub(in crate::workspace) fn scan_readout(&self, cx: &App) -> Div {
+        let p = palette(cx);
+        let r = self.resolution_readout();
+        let mut d = div()
+            .v_flex()
+            .gap_0p5()
+            .pt_1p5()
+            .text_xs()
+            .text_color(p.muted)
+            .child(tid(
+                "res-readout",
+                div()
+                    .font_semibold()
+                    .text_color(if r.warn { p.warn } else { p.fg })
+                    .child(r.line),
+            ))
+            .when_some(r.hint, |d, (text, warn)| {
+                d.child(div().when(warn, |d| d.text_color(p.warn)).child(text))
+            })
+            .when_some(r.sizes, |d, s| d.child(s));
+        let total = batch::estimate_batch(&self.jobs(), self.output_format());
+        for w in &total.warnings {
+            d = d.child(div().text_color(p.warn).child(w.text()));
+        }
+        if let Some(w) = batch::physical_memory().and_then(|ram| total.memory_warning(ram)) {
+            d = d.child(div().text_color(p.warn).child(w));
+        }
+        d
+    }
+
+    /// Aspect, orientation and the crop list of the selected preview.
+    pub(in crate::workspace) fn crops_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let p = palette(cx);
+        if self.is_preview_selected() {
+            let (head, open) = self.header_with_help(
+                "Crops",
+                IconName::Crop,
+                Some(
+                    "Drag on the preview to add crops. Without crops the whole frame is scanned."
+                        .into(),
+                ),
+                None,
+                cx,
+            );
+            panel = panel.child(head);
+            if open {
+                // Eight presets: two rows of four in one control.
+                let mut aspects = segmented(cx).flex_wrap();
+                for (label, a) in Aspect::PRESETS {
+                    aspects = aspects.child(
+                        segment(
+                            SharedString::from(format!("aspect-{label}")),
+                            label,
+                            None,
+                            self.aspect == a,
+                            false,
+                            cx,
+                        )
+                        .min_w(px(56.))
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_aspect(a, cx))),
+                    );
+                }
+                let mut orient = segmented(cx).child(
+                    segment(
+                        "landscape",
+                        "Landscape",
+                        Some(IconName::RectangleHorizontal),
+                        !self.portrait,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.set_portrait(false, cx))),
+                );
+                orient = orient.child(
+                    segment(
+                        "portrait",
+                        "Portrait",
+                        Some(IconName::RectangleVertical),
+                        self.portrait,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.set_portrait(true, cx))),
+                );
+                let mut orient_row = div().h_flex().gap_1().pt_1p5().child(orient.flex_1());
+                let i = self.selected.unwrap_or(0);
+                let crops = self.docs[i].crops().to_vec();
+                if !crops.is_empty() {
+                    orient_row = orient_row
+                        .child(tid(
+                            "crops-rotate-left",
+                            tool_button(
+                                "crops-rotate-left",
+                                IconName::RotateCcwSquare,
+                                "Rotate all crops left (Alt Cmd/Ctrl [)",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
+                        ))
+                        .child(tid(
+                            "crops-rotate-right",
+                            tool_button(
+                                "crops-rotate-right",
+                                IconName::RotateCwSquare,
+                                "Rotate all crops right (Alt Cmd/Ctrl ])",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
+                        ));
+                }
+                let aspects = div().v_flex().child(aspects).child(orient_row);
+                panel = panel.child(aspects).child(self.detect_row(cx));
+                if !crops.is_empty() {
+                    let (wcm, hcm) = self.docs[i].size_cm();
+                    for (n, c) in crops.iter().enumerate() {
+                        let sel = self.crop_sel == Some(n);
+                        panel =
+                            panel.child(tid(
+                                format_args!("crop-row-{n}"),
+                                div()
+                                    .id(("crop-row", n))
+                                    .h_flex()
+                                    .justify_between()
+                                    .mt_1()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded(px(5.))
+                                    .text_xs()
+                                    .cursor_pointer()
+                                    .when(sel, |d| d.bg(p.accent_soft))
+                                    .hover(|d| d.bg(p.hover))
+                                    .child({
+                                        // Size as the scan comes out, place on the film.
+                                        let (ow, oh) = c.output_cm((wcm, hcm));
+                                        let turn = c.orient.label();
+                                        format!(
+                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}{}",
+                                            n + 1,
+                                            c.x * wcm,
+                                            c.y * hcm,
+                                            if turn.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!("   {turn}")
+                                            },
+                                            if c.skew == 0.0 {
+                                                String::new()
+                                            } else {
+                                                format!("   {:+.1}°", c.skew)
+                                            }
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .h_flex()
+                                            .flex_shrink_0()
+                                            .child(tid(
+                                                format_args!("crop-rotl-{n}"),
+                                                tool_button(
+                                                    ("crop-rotl", n),
+                                                    IconName::RotateCcw,
+                                                    "Rotate this crop's scan left (Cmd/Ctrl [)",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.crop_sel = Some(n);
+                                                    this.orient(-1, false, cx)
+                                                })),
+                                            ))
+                                            .child(tid(
+                                                format_args!("crop-rotr-{n}"),
+                                                tool_button(
+                                                    ("crop-rotr", n),
+                                                    IconName::RotateCw,
+                                                    "Rotate this crop's scan right (Cmd/Ctrl ])",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.crop_sel = Some(n);
+                                                    this.orient(1, false, cx)
+                                                })),
+                                            ))
+                                            .child(tid(
+                                                format_args!("crop-del-{n}"),
+                                                tool_button(
+                                                    ("crop-del", n),
+                                                    IconName::Trash,
+                                                    "Remove crop",
+                                                )
+                                                .xsmall()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.remove_crop(n, cx)
+                                                })),
+                                            )),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.crop_sel = Some(n);
+                                        this.refresh_menus(cx);
+                                        cx.notify();
+                                    })),
+                            ));
+                    }
+                }
+            }
+        }
+        panel
+    }
+
+    /// Where scans go.
+    pub(in crate::workspace) fn output_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let p = palette(cx);
+        // Where scans go.
+        let (head, open) = self.header("Output", IconName::FolderOpen, None, cx);
+        panel = panel.child(head);
+        if open {
+            let out = self.output_dir();
+            let folder = out
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| out.display().to_string());
+            panel = panel
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .child(icon(IconName::FolderOpen).xsmall().text_color(p.muted))
+                        .child(div().flex_1().min_w_0().truncate().text_xs().child(folder))
+                        .child(tid(
+                            "out-choose",
+                            tool_button(
+                                "out-choose",
+                                IconName::FolderCog,
+                                "Choose output folder...",
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
+                        ))
+                        .child(tid(
+                            "out-reveal",
+                            tool_button("out-reveal", IconName::Eye, "Show output folder")
+                                .xsmall()
+                                .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
+                        )),
+                )
+                .child(self.names_link(cx));
+        }
+        panel
+    }
+}
