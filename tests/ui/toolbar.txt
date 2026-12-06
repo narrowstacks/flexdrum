@@ -1,11 +1,12 @@
-# The toolbar: Export is its only labelled action (Preview and Scan live in the inspector
-# footer); Save is a split button whose menu holds Open, Save 3F and Save for FlexColor; view
-# toggles show their on state with an accent icon.
+# The toolbar: the Flexdrum word mark at the left, then the Scan and Library tabs and the scanner
+# (the holder pill is the first row of the inspector's Scan tab). Export is its only labelled
+# action (Preview and Scan live in the inspector footer); Save is a split button whose menu holds
+# Open, Save 3F and Save for FlexColor; view toggles show their on state with an accent icon.
 sim
 idle 60
+expect-visible wordmark
 expect-visible mode-scan
 expect-visible library
-expect-visible holder-pill
 expect-visible save
 expect-visible save-menu
 expect-visible export

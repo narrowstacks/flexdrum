@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::inspector::InspectorTab;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
@@ -223,13 +224,25 @@ impl Workspace {
             .child(list)
     }
 
+    /// Opens or closes the holder list. Opening it (also from the View menu) brings its pill at
+    /// the top of the Scan tab into view; the Library and the holder editor have no pill.
     pub(in crate::workspace) fn toggle_holder_list(&mut self, cx: &mut Context<Self>) {
+        if !self.holder_open {
+            if self.library.open || self.editor.is_some() {
+                return;
+            }
+            self.settings.show_right = true;
+            self.settings.inspector_tab = InspectorTab::Scan;
+            self.collapsed.remove("Scan");
+            self.save_settings(cx);
+        }
         self.holder_open = !self.holder_open;
         self.refresh_menus(cx);
         cx.notify();
     }
 
-    /// "Holder: 60x60 / 60x45 (auto)" in the toolbar; opens the holder and frame list.
+    /// "Holder: 60x60 / 60x45 (auto)" at the top of the Scan tab; opens the holder and frame
+    /// list.
     pub(in crate::workspace) fn holder_pill(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
         let auto = self.settings.auto_detect_holder;
@@ -245,6 +258,7 @@ impl Workspace {
                 .id("holder-pill")
                 .relative()
                 .h_flex()
+                .w_full()
                 .gap_1()
                 .px_2()
                 .py_1()
@@ -258,7 +272,7 @@ impl Workspace {
                 } else {
                     p.muted
                 }))
-                .child(div().max_w(px(220.)).truncate().child(format!(
+                .child(div().flex_1().min_w_0().truncate().child(format!(
                     "Holder: {}{}",
                     self.frame.name,
                     if auto { " (auto)" } else { "" }
@@ -289,7 +303,8 @@ impl Workspace {
             )
     }
 
-    /// The holder list floating under the pill, drawn above the scrim.
+    /// The holder list floating under the pill, drawn above the scrim and the inspector, and kept
+    /// inside the window.
     fn holder_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.regions.as_ref()?.left();
         let card = popover_surface(cx)
@@ -298,6 +313,8 @@ impl Workspace {
             .w(px(232.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(list);
-        Some(float(div().absolute().top(px(30.)).left_0().child(card)))
+        Some(float(div().absolute().top(px(30.)).left_0().child(
+            anchored().snap_to_window_with_margin(px(8.)).child(card),
+        )))
     }
 }
