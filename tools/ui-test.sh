@@ -9,7 +9,7 @@
 # Commands: see crates/flexdrum/src/bin/flexdrum-uitest.rs.
 set -eu
 cd "$(dirname "$0")/.."
-cargo build -q -p flexdrum --features ui-test --bin flexdrum-uitest
+cargo build -q -p flexdrum --features "ui-test ${UITEST_FEATURES:-}" --bin flexdrum-uitest
 bin=${CARGO_TARGET_DIR:-target}/debug/flexdrum-uitest
 
 run() {
