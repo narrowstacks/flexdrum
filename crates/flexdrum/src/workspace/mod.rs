@@ -9,6 +9,7 @@
 mod appearance;
 mod densitometer;
 mod dust;
+mod empty_states;
 mod firmware;
 mod frames;
 mod fx;
@@ -17,13 +18,16 @@ mod library;
 mod live;
 mod menus;
 mod names;
+mod nav_shortcuts;
 mod negative;
 mod panels;
 mod prefs;
 mod regions;
 mod roll;
 mod scan_progress;
+mod settings_links;
 mod sharpening;
+mod sheet_header;
 mod shortcut_editor;
 mod shortcuts;
 mod sliders;
@@ -547,6 +551,7 @@ impl Workspace {
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }
+        out += &self.resolution_state();
         out += &self.scan_progress_state();
         out += &self.densitometer_state();
         out += &self.negative_state();

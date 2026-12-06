@@ -598,15 +598,7 @@ impl Workspace {
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div()
-                    .h_flex()
-                    .flex_shrink_0()
-                    .justify_between()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(div().text_sm().font_semibold().child(title))
+                super::sheet_header::sheet_header(sheet, title, cx)
                     .child(tid(
                         "sheet-close",
                         tool_button("sheet-close", IconName::X, "Close (Esc)").on_click(
