@@ -27,6 +27,10 @@ opt-level = 3
 [profile.dev.package.flextight]
 opt-level = 3
 
+# Little CMS (C, built by cc with the package's opt-level): the viewer converts every render.
+[profile.dev.package.lcms2-sys]
+opt-level = 3
+
 # The AV1 encoder behind AVIF exports, and libwebp, are far too slow unoptimised.
 [profile.dev.package.rav1e]
 opt-level = 3

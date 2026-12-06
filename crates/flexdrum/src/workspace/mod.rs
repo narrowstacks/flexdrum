@@ -259,6 +259,11 @@ pub struct Workspace {
     settings: AppSettings,
     /// The scanner profile the FlexColor engine's exports convert from.
     input_profile: Arc<flexdrum_imaging::icc::InputProfile>,
+    /// The profile the viewer converts to, and where it came from.
+    display: Arc<flexdrum_imaging::icc::DisplayProfile>,
+    display_origin: crate::display::DisplayOrigin,
+    /// `ViewColor::key` of what the documents were last asked to render with.
+    view_color_key: u64,
     /// What the last holder read found, for the left panel.
     detected: Option<String>,
     editor: Option<(Entity<HolderEditor>, Subscription)>,
@@ -546,6 +551,12 @@ impl Workspace {
             self.input_profile.is_approximate(),
         );
         out += &format!(
+            "view color: managed={} display={:?} origin={}\n",
+            self.settings.manage_display,
+            self.display.name(),
+            self.display_origin.label(),
+        );
+        out += &format!(
             "output prefs: compress={} max_flexcolor_compat={}\n",
             self.settings.compress_exports, self.settings.max_flexcolor_compat,
         );
@@ -620,6 +631,8 @@ impl Workspace {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workspace {
         let mut settings = AppSettings::load();
+        let (display, display_origin) =
+            crate::display::resolve(window, settings.display_profile.as_deref());
         crate::theme::apply(settings.brightness, settings.accent, settings.text_size, cx);
         if !settings.info_section_seen {
             settings.info_section_seen = true;
@@ -682,6 +695,13 @@ impl Workspace {
             ));
         }
         subs.push(profiles_watch);
+        // The display profile follows the window to another screen.
+        subs.push(
+            cx.observe_window_bounds(window, |this, window, cx| this.refresh_display(window, cx)),
+        );
+        subs.push(cx.observe_window_activation(window, |this, window, cx| {
+            this.refresh_display(window, cx)
+        }));
         let dust_ui = dust::DustUi::new(window, cx, &mut subs);
         let neg_ui = negative::NegUi::new(window, cx, &mut subs);
         // While the shortcut editor records, keys go to it instead of running their actions.
@@ -733,6 +753,9 @@ impl Workspace {
             profiles,
             settings,
             input_profile: Arc::new(prefs::load_input_profile()),
+            display,
+            display_origin,
+            view_color_key: 0,
             detected: None,
             editor: None,
             collapsed,
@@ -785,6 +808,7 @@ impl Workspace {
             _subscriptions: subs,
             _events: events_task,
         };
+        ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
         ws.library_startup(cx);
         ws.refresh_menus(cx);
@@ -839,7 +863,63 @@ impl Workspace {
             .send(Command::SetCalPolicy(self.settings.cal_policy()));
         self.settings.save();
         self.refresh_menus(cx);
+        self.view_color_changed(cx);
         cx.notify();
+    }
+
+    /// How the viewer shows images now: the export's color options and format, and the display
+    /// profile unless color management of the display is off.
+    pub(super) fn view_color(&self) -> render::ViewColor {
+        render::ViewColor {
+            color: flexdrum_imaging::icc::ColorOptions {
+                rgb: self.settings.output_space,
+                gray: self.settings.gray_output,
+                input: Some(self.input_profile.clone()),
+            },
+            format: self.settings.export.format,
+            display: self.settings.manage_display.then(|| self.display.clone()),
+        }
+    }
+
+    /// Looks up the display profile again (the window moved, or the chosen file changed).
+    pub(super) fn refresh_display(&mut self, window: &Window, cx: &mut Context<Self>) {
+        // Only the screen's profile changes with the window; a chosen one stays.
+        match &self.display_origin {
+            crate::display::DisplayOrigin::Env => return,
+            crate::display::DisplayOrigin::File(p)
+                if self.settings.display_profile.as_deref() == Some(p.as_path()) =>
+            {
+                return;
+            }
+            _ => {}
+        }
+        let (display, origin) =
+            crate::display::resolve(window, self.settings.display_profile.as_deref());
+        if display.id() != self.display.id() || origin != self.display_origin {
+            self.display = display;
+            self.display_origin = origin;
+            self.view_color_changed(cx);
+            cx.notify();
+        }
+    }
+
+    /// Re-renders what is on screen when the output space, the scanner profile or the display
+    /// changed. Other documents re-render when shown (their render key no longer matches).
+    pub(super) fn view_color_changed(&mut self, cx: &mut Context<Self>) {
+        let key = self.view_color().key();
+        if key == self.view_color_key {
+            return;
+        }
+        self.view_color_key = key;
+        for d in &mut self.docs {
+            d.before = None;
+        }
+        if let Some(i) = self.selected {
+            self.ensure_render(i, cx);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
     }
 
     // ---- scanner events -------------------------------------------------------------------
@@ -1145,9 +1225,10 @@ impl Workspace {
     }
 
     fn ensure_render(&mut self, i: usize, cx: &mut Context<Self>) {
+        let color = self.view_color();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
-        let key = render::setting_key(&setting);
+        let key = render::setting_key(&setting) ^ color.key();
         if d.rendering || (d.rendered.is_some() && d.rendered_key == key) {
             return;
         }
@@ -1159,7 +1240,9 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark, dpi, scale) })
+                .spawn(
+                    async move { render::render_view(&view, &setting, dark, dpi, scale, &color) },
+                )
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
@@ -1181,6 +1264,8 @@ impl Workspace {
 
     /// Renders the document's original setting once, for before/after.
     fn ensure_before(&mut self, i: usize, cx: &mut Context<Self>) {
+        let color = self.view_color();
+        let key = color.key();
         let d = &mut self.docs[i];
         if d.before.is_some() || d.rendering_before {
             return;
@@ -1192,13 +1277,22 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
-                .spawn(async move { render::render_view(&view, &setting, dark, dpi, scale) })
+                .spawn(
+                    async move { render::render_view(&view, &setting, dark, dpi, scale, &color) },
+                )
                 .await
                 .image;
             let _ = this.update(cx, |w, cx| {
-                if let Some(d) = w.docs.iter_mut().find(|d| d.id == doc_id) {
+                let current = w.view_color().key() == key;
+                if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
+                    let d = &mut w.docs[i];
                     d.rendering_before = false;
-                    d.before = Some(image);
+                    if current {
+                        d.before = Some(image);
+                    } else if w.compare.is_some() && w.selected == Some(i) {
+                        // The display or output space changed while this rendered.
+                        w.ensure_before(i, cx);
+                    }
                 }
                 cx.notify();
             });

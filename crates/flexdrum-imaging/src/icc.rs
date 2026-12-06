@@ -174,6 +174,11 @@ impl InputProfile {
     pub fn icc(&self) -> &[u8] {
         &self.icc
     }
+
+    /// Hash of the profile's bytes: equal profiles have equal ids.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 /// The folders where a FlexColor install leaves its ColorSync / ICM profiles.
@@ -547,24 +552,33 @@ impl Conversion {
                 }
             }
             Op::Rgb { transform, .. } => {
-                // FlexColor's `<< 2` into the CMM and back, a row-sized chunk at a time.
-                let mut buf = Vec::with_capacity(4096);
-                for chunk in img.data.chunks_mut(3 * 4096) {
-                    buf.clear();
-                    buf.extend(chunk.as_chunks::<3>().0.iter().map(|p| {
-                        [
-                            p[0].min(16383) << 2,
-                            p[1].min(16383) << 2,
-                            p[2].min(16383) << 2,
-                        ]
-                    }));
-                    transform.transform_in_place(&mut buf);
-                    for (d, s) in chunk.as_chunks_mut::<3>().0.iter_mut().zip(&buf) {
-                        d[0] = to14(s[0]);
-                        d[1] = to14(s[1]);
-                        d[2] = to14(s[2]);
+                // FlexColor's `<< 2` into the CMM and back, a row-sized chunk at a time, the
+                // chunks shared out over the cores.
+                let convert = |data: &mut [u16]| {
+                    let mut buf = Vec::with_capacity(4096);
+                    for chunk in data.chunks_mut(3 * 4096) {
+                        buf.clear();
+                        buf.extend(chunk.as_chunks::<3>().0.iter().map(|p| {
+                            [
+                                p[0].min(16383) << 2,
+                                p[1].min(16383) << 2,
+                                p[2].min(16383) << 2,
+                            ]
+                        }));
+                        transform.transform_in_place(&mut buf);
+                        for (d, s) in chunk.as_chunks_mut::<3>().0.iter_mut().zip(&buf) {
+                            d[0] = to14(s[0]);
+                            d[1] = to14(s[1]);
+                            d[2] = to14(s[2]);
+                        }
                     }
-                }
+                };
+                let per = 3 * per_thread(img.data.len() / 3);
+                std::thread::scope(|s| {
+                    for part in img.data.chunks_mut(per) {
+                        s.spawn(move || convert(part));
+                    }
+                });
             }
         }
     }
@@ -587,6 +601,240 @@ impl Conversion {
     /// The tone curve of the converted pixels (the embedded profile's).
     pub fn tone(&self) -> Tone {
         self.tone
+    }
+}
+
+/// Environment variable naming a display profile file (or `srgb`), ahead of the system's and the
+/// one chosen in Settings. Tests and screenshots use it to fix the display.
+pub const DISPLAY_PROFILE_ENV: &str = "FLEXDRUM_DISPLAY_PROFILE";
+
+/// A monitor's RGB profile: what the viewer converts to.
+#[derive(Debug)]
+pub struct DisplayProfile {
+    name: String,
+    icc: Arc<[u8]>,
+    id: u64,
+}
+
+impl DisplayProfile {
+    /// An RGB profile that can serve as a destination (PCS to device), e.g. the ICC data of a
+    /// macOS screen's color space or a monitor profile file.
+    pub fn from_icc(icc: Vec<u8>) -> Result<DisplayProfile> {
+        let p = parse(&icc)?;
+        if p.color_space() != lcms2::ColorSpaceSignature::RgbData {
+            return Err(Error::Format("not an RGB profile".into()));
+        }
+        // Direction 1 is LCMS_USED_AS_OUTPUT.
+        if !p.is_intent_supported(Intent::RelativeColorimetric, 1) {
+            return Err(Error::Format("cannot convert to device colors".into()));
+        }
+        let name = describe(&p).unwrap_or_else(|| "Display".into());
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        icc.hash(&mut h);
+        Ok(DisplayProfile {
+            name,
+            id: h.finish(),
+            icc: icc.into(),
+        })
+    }
+
+    pub fn from_file(path: &Path) -> Result<DisplayProfile> {
+        DisplayProfile::from_icc(std::fs::read(path)?)
+            .map_err(|e| Error::Format(format!("{}: {e}", path.display())))
+    }
+
+    /// sRGB (Flexdrum's sRGB output profile): the display when the system says nothing.
+    pub fn srgb() -> Arc<DisplayProfile> {
+        static SRGB: OnceLock<Arc<DisplayProfile>> = OnceLock::new();
+        SRGB.get_or_init(|| {
+            let icc = rgb_icc(OutputSpace::Srgb).expect("sRGB profile");
+            Arc::new(DisplayProfile::from_icc(icc.to_vec()).expect("sRGB display profile"))
+        })
+        .clone()
+    }
+
+    /// `$FLEXDRUM_DISPLAY_PROFILE` (a file, or `srgb`), when set and usable.
+    pub fn from_env() -> Option<Arc<DisplayProfile>> {
+        let v = std::env::var_os(DISPLAY_PROFILE_ENV)?;
+        if v.eq_ignore_ascii_case("srgb") {
+            return Some(DisplayProfile::srgb());
+        }
+        DisplayProfile::from_file(Path::new(&v))
+            .map(Arc::new)
+            .map_err(|e| log::warn!("{DISPLAY_PROFILE_ENV}: {e}"))
+            .ok()
+    }
+
+    /// The profile's description, e.g. "Color LCD" or "Display P3".
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn icc(&self) -> &[u8] {
+        &self.icc
+    }
+
+    /// Hash of the profile's bytes: equal profiles have equal ids.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+/// Converts an image in a known profile (an export's embedded profile) to a display's 8-bit RGB.
+/// Relative colorimetric with black point compensation, as image editors show files on screen.
+pub struct DisplayTransform {
+    op: DisplayOp,
+}
+
+enum DisplayOp {
+    /// The image is already in the display's profile.
+    Identity,
+    Rgb {
+        transform: Transform<[u16; 3], [u8; 3], ThreadContext, DisallowCache>,
+        /// Kept alive for the transform (Little CMS frees through it); never used directly.
+        _ctx: Mutex<ThreadContext>,
+    },
+    /// Display RGB of each 14-bit gray level.
+    Gray(Box<[[u8; 3]]>),
+}
+
+impl std::fmt::Debug for DisplayTransform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DisplayTransform")
+            .field("identity", &self.is_identity())
+            .finish()
+    }
+}
+
+/// Pixels per thread when `px` pixels go through the CMM on every core: at least 16K, so small
+/// images (and export bands of a few rows) are not worth many threads.
+fn per_thread(px: usize) -> usize {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    px.div_ceil(threads).max(1 << 14)
+}
+
+/// Little CMS's 16 to 8-bit rounding (`FROM_16_TO_8`), so the identity matches the CMM.
+fn to8(v: u16) -> u8 {
+    ((u32::from(v) * 65281 + 8388608) >> 24) as u8
+}
+
+impl DisplayTransform {
+    /// From the RGB or gray profile `source` to `display`, cached per pair.
+    pub fn new(source: &[u8], display: &DisplayProfile) -> Result<Arc<DisplayTransform>> {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        source.hash(&mut h);
+        let key = (h.finish(), display.id);
+        type Cache = Mutex<HashMap<(u64, u64), Arc<DisplayTransform>>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some(t) = cache.lock().unwrap().get(&key) {
+            return Ok(t.clone());
+        }
+        let t = Arc::new(DisplayTransform::build(source, display)?);
+        cache.lock().unwrap().insert(key, t.clone());
+        Ok(t)
+    }
+
+    fn build(source: &[u8], display: &DisplayProfile) -> Result<DisplayTransform> {
+        if source == display.icc() {
+            return Ok(DisplayTransform {
+                op: DisplayOp::Identity,
+            });
+        }
+        let ctx = ThreadContext::new();
+        let src = Profile::new_icc_context(&ctx, source).map_err(cms)?;
+        let dst = Profile::new_icc_context(&ctx, display.icc()).map_err(cms)?;
+        let (intent, flags) = (
+            Intent::RelativeColorimetric,
+            Flags::NO_CACHE | Flags::BLACKPOINT_COMPENSATION,
+        );
+        let op = match src.color_space() {
+            lcms2::ColorSpaceSignature::GrayData => {
+                let t: Transform<u16, [u8; 3], ThreadContext, DisallowCache> =
+                    Transform::new_flags_context(
+                        &ctx,
+                        &src,
+                        PixelFormat::GRAY_16,
+                        &dst,
+                        PixelFormat::RGB_8,
+                        intent,
+                        flags,
+                    )
+                    .map_err(cms)?;
+                let levels: Vec<u16> = (0..=16383u16).map(|v| v << 2).collect();
+                let mut lut = vec![[0u8; 3]; levels.len()];
+                t.transform_pixels(&levels, &mut lut);
+                DisplayOp::Gray(lut.into())
+            }
+            _ => DisplayOp::Rgb {
+                transform: Transform::new_flags_context(
+                    &ctx,
+                    &src,
+                    PixelFormat::RGB_16,
+                    &dst,
+                    PixelFormat::RGB_8,
+                    intent,
+                    flags,
+                )
+                .map_err(cms)?,
+                _ctx: Mutex::new(ctx),
+            },
+        };
+        Ok(DisplayTransform { op })
+    }
+
+    /// Whether the source is the display's own profile (only rounding to 8 bits happens).
+    pub fn is_identity(&self) -> bool {
+        matches!(self.op, DisplayOp::Identity)
+    }
+
+    /// Display RGB of 16-bit samples as a 16-bit export stores them (14-bit `<< 2`).
+    pub fn convert16(&self, src: &[[u16; 3]], dst: &mut [[u8; 3]]) {
+        match &self.op {
+            DisplayOp::Identity => {
+                for (d, s) in dst.iter_mut().zip(src) {
+                    *d = [to8(s[0]), to8(s[1]), to8(s[2])];
+                }
+            }
+            DisplayOp::Gray(lut) => {
+                for (d, s) in dst.iter_mut().zip(src) {
+                    *d = lut[usize::from(s[0] >> 2)];
+                }
+            }
+            DisplayOp::Rgb { transform, .. } => transform.transform_pixels(src, dst),
+        }
+    }
+
+    /// A 14-bit image (developed or converted to an output space) as display BGRA, opaque, in
+    /// `out` (`4 * width * height` bytes). Rows are shared out over the machine's cores.
+    pub fn to_bgra(&self, img: &Image, out: &mut [u8]) {
+        let px = img.width * img.height;
+        assert_eq!(out.len(), px * 4);
+        let per = per_thread(px);
+        let src = img.data.as_chunks::<3>().0;
+        std::thread::scope(|s| {
+            for (src, out) in src.chunks(per).zip(out.chunks_mut(per * 4)) {
+                s.spawn(move || {
+                    let mut buf16 = Vec::with_capacity(4096);
+                    let mut buf8 = vec![[0u8; 3]; 4096];
+                    for (src, out) in src.chunks(4096).zip(out.chunks_mut(4096 * 4)) {
+                        buf16.clear();
+                        buf16.extend(src.iter().map(|p| {
+                            [
+                                p[0].min(16383) << 2,
+                                p[1].min(16383) << 2,
+                                p[2].min(16383) << 2,
+                            ]
+                        }));
+                        let rgb = &mut buf8[..src.len()];
+                        self.convert16(&buf16, rgb);
+                        for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgb.iter()) {
+                            *d = [s[2], s[1], s[0], 255];
+                        }
+                    }
+                });
+            }
+        });
     }
 }
 
@@ -1158,6 +1406,70 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Display BGRA of a 14-bit image.
+    fn bgra(t: &DisplayTransform, img: &Image) -> Vec<u8> {
+        let mut out = vec![0u8; img.width * img.height * 4];
+        t.to_bgra(img, &mut out);
+        out
+    }
+
+    #[test]
+    fn srgb_output_on_an_srgb_display_is_identity() {
+        let display = DisplayProfile::srgb();
+        assert_eq!(display.name(), "Flexdrum sRGB");
+        let srgb = rgb_icc(OutputSpace::Srgb).unwrap();
+        let t = DisplayTransform::new(&srgb, &display).unwrap();
+        assert!(t.is_identity());
+        let img = ramp();
+        let out = bgra(&t, &img);
+        for (px, src) in out.chunks(4).zip(img.data.chunks(3)) {
+            assert_eq!(px[3], 255);
+            for (k, &v) in [px[2], px[1], px[0]].iter().enumerate() {
+                // The old unmanaged viewer's `>> 6`, within the rounding.
+                let old = (src[k] >> 6) as i32;
+                assert!((i32::from(v) - old).abs() <= 1, "{src:?} -> {px:?}");
+            }
+        }
+        // Through the CMM: another serialization of sRGB (Little CMS's own) as the display.
+        let other = DisplayProfile::from_icc(Profile::new_srgb().icc().unwrap()).unwrap();
+        assert_ne!(other.id(), display.id());
+        let cmm = DisplayTransform::new(&srgb, &other).unwrap();
+        assert!(!cmm.is_identity());
+        let worst = out
+            .iter()
+            .zip(bgra(&cmm, &img))
+            .map(|(a, b)| (i32::from(*a) - i32::from(b)).abs())
+            .max()
+            .unwrap();
+        assert!(worst <= 1, "worst {worst}");
+    }
+
+    #[test]
+    fn display_transforms_map_gray_to_neutral_and_narrow_wide_colors() {
+        let srgb = DisplayProfile::srgb();
+        // A gray export (gamma 2.2) on an sRGB display: neutral, ends kept.
+        let gray = gray_icc(2.2, "Gray gamma 2.2").unwrap();
+        let t = DisplayTransform::new(&gray, &srgb).unwrap();
+        let mut img = Image::new(3, 1);
+        img.data = vec![0, 0, 0, 8192, 8192, 8192, 16383, 16383, 16383];
+        let out = bgra(&t, &img);
+        assert_eq!(&out[0..3], &[0, 0, 0]);
+        assert_eq!(&out[8..11], &[255, 255, 255]);
+        let mid = &out[4..7];
+        assert!(mid[0] == mid[1] && mid[1] == mid[2], "{mid:?}");
+        // sRGB's red on a Display P3 screen is a less saturated P3 red.
+        let p3 =
+            DisplayProfile::from_icc(rgb_icc(OutputSpace::DisplayP3).unwrap().to_vec()).unwrap();
+        let t = DisplayTransform::new(&rgb_icc(OutputSpace::Srgb).unwrap(), &p3).unwrap();
+        let red = Image::from_interleaved(1, vec![16383, 0, 0]);
+        let px = bgra(&t, &red);
+        let (b, g, r) = (px[0], px[1], px[2]);
+        assert!(r > 220 && g > 40 && b > 20 && g < 90 && b < 70, "{px:?}");
+        // Not an RGB profile, or not a display one.
+        assert!(DisplayProfile::from_icc(gray.to_vec()).is_err());
+        assert!(DisplayProfile::from_icc(vec![1, 2, 3]).is_err());
+    }
+
     /// The real 848 profile from a local vendor folder (`FLEXDRUM_VENDOR_DIR`, else the repo's
     /// git-ignored `vendor/`); these checks skip without it.
     fn vendor_848() -> Option<InputProfile> {
@@ -1250,6 +1562,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The viewer with the real profile on an sRGB display: the export's conversion (to Adobe
+    /// RGB, the default) then Adobe RGB to the display shows what ColorSync makes of the scanner
+    /// data in sRGB, R=G=B's green-yellow cast included.
+    #[test]
+    fn vendor_848_viewer_shows_what_colorsync_shows() {
+        let Some(p) = vendor_848() else {
+            eprintln!("skipped: no vendor 848 profile");
+            return;
+        };
+        let c = ColorOptions {
+            input: Some(Arc::new(p)),
+            ..ColorOptions::default()
+        }
+        .conversion(Source::Scanner, false)
+        .unwrap();
+        let t = DisplayTransform::new(c.icc(), &DisplayProfile::srgb()).unwrap();
+        let mut img = Image::from_interleaved(PATCHES.len(), PATCHES.concat());
+        c.apply(&mut img);
+        let out = bgra(&t, &img);
+        for (i, (px, want)) in out.chunks(4).zip(COLORSYNC_SRGB).enumerate() {
+            let got = [px[2], px[1], px[0]];
+            for k in 0..3 {
+                let d = (i32::from(got[k]) - i32::from(want[k])).abs();
+                assert!(d <= 4, "patch {i}: {got:?} vs ColorSync {want:?}");
+            }
+        }
+        // Scanner R=G=B midtones show green: what the export holds, no longer hidden.
+        let mid = &out[5 * 4..5 * 4 + 4];
+        assert!(mid[1] > mid[2] + 5 && mid[1] > mid[0] + 5, "{mid:?}");
     }
 
     #[test]

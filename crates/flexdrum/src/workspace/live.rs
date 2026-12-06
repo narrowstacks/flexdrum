@@ -370,6 +370,23 @@ pub fn develop_live(
     (orient.to_view(out), orient.to_view(smear), tint)
 }
 
+/// Which profile a live frame's developed pixels are in, and whether they are gray (as
+/// `develop::fit` picks the engine: positives always take the classic one).
+fn live_color(look: &LiveLook) -> (flexdrum_imaging::icc::Source, bool) {
+    match &look.setting {
+        Some(s) => (develop::color_source(s), develop::is_gray(s)),
+        None => {
+            let engine = if look.film.is_positive() {
+                EngineKind::Classic
+            } else {
+                look.engine
+            };
+            let gray = develop::is_gray(&workflow::default_setting(look.film));
+            (develop::engine_source(engine), gray)
+        }
+    }
+}
+
 /// A developed live frame, uploaded.
 pub struct LiveFrame {
     pub image: Arc<RenderImage>,
@@ -535,15 +552,14 @@ impl Workspace {
             return;
         };
         // Turned as the new preview will be shown.
-        let (view, setting) = (d.view().clone(), d.render_setting());
+        let (view, setting, color) = (d.view().clone(), d.render_setting(), self.view_color());
         cx.spawn(async move |this, cx| {
             let tiny = cx
                 .background_executor()
                 .spawn(async move {
                     let small = view.downscale(40);
-                    render::to_render_image(
-                        &develop::develop(&small, &setting, LIVE_DARK, 0.0, true).image,
-                    )
+                    let d = develop::develop(&small, &setting, LIVE_DARK, 0.0, true);
+                    color.to_screen(d.image, develop::color_source(&setting), d.gray)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -568,6 +584,7 @@ impl Workspace {
         let rows = l.received;
         let (buffer, look, orient, target) =
             (l.buffer.clone(), l.look.clone(), l.orientation, l.target);
+        let color = self.view_color();
         cx.spawn(async move |this, cx| {
             let (image, smear, tint) = cx
                 .background_executor()
@@ -580,9 +597,10 @@ impl Workspace {
                         b.filled()
                     };
                     let (img, smear, tint) = develop_live(&filled, &look, orient);
+                    let (source, gray) = live_color(&look);
                     (
-                        render::to_render_image(&img),
-                        render::to_render_image(&smear),
+                        color.to_screen(img, source, gray),
+                        color.to_screen(smear, source, gray),
                         tint,
                     )
                 })

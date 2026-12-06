@@ -30,6 +30,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   approximate stand-in.
 - **Output space**: the color space an export is converted to and tagged with (sRGB, Adobe RGB,
   ProPhoto, Display P3, or no conversion; gray gamma 1.8/2.2 for gray documents).
+- **Display profile**: the monitor's ICC profile the viewer converts to after the output space
+  (macOS: the window's screen; elsewhere sRGB or a chosen file). The densitometer never uses it.
 - **Linear DNG**: a DNG export for raw editors. Its content is either the scan (the calibrated
   linear data; for a negative, a raw negative the editor inverts, white balanced on the film
   base) or a negative's linear positive (the Flat/Print engine's scene-linear result before any

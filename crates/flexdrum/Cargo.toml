@@ -54,3 +54,17 @@ gpui-pre = { version = "=0.3.12", optional = true, features = ["test-support"] }
 gpui-pre-platform = { version = "=0.3.12", optional = true, features = ["test-support"] }
 gpui-base = { version = "0.10.0", optional = true, features = ["test-support"] }
 gpui-component = { version = "0.10.0", optional = true, features = ["test-support"] }
+
+# The window's display profile (NSWindow colorSpace ICC data); versions match what GPUI uses, so
+# nothing new is built.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSColorSpace",
+    "NSResponder",
+    "NSView",
+    "NSWindow",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+raw-window-handle = "0.6"

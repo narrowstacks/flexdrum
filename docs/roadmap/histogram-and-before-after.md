@@ -3,7 +3,7 @@
 Status: done (follow-ups listed) | Size: S | Group: UI and workflow
 Depends on: icc-color-management (histogram in output space)
 
-Implemented (2026-12-05): live histogram with clipping notes, Lightroom-style clipping overlay toggled with J, before/after split.
+Implemented (2026-12-05): live histogram with clipping notes, Lightroom-style clipping overlay toggled with J, before/after split. The histogram and clipping overlays count output-space values (the export's) since the color-managed viewer (icc-color-management phase 2); the "before" half is color managed like the "after".
 
 ## Goal
 

@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use flexdrum_imaging::develop;
+use flexdrum_imaging::export::Format;
+use flexdrum_imaging::icc::{ColorOptions, Conversion, DisplayProfile, DisplayTransform, Source};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::repair::{Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
@@ -25,7 +27,96 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
     Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
 }
 
-/// Counts of the rendered (display-encoded) image, in [`BINS`] bins: one channel for a gray
+/// How the viewer shows developed pixels. With a display profile, through the export's
+/// conversion (scanner or sRGB source to the output space, as `format` applies `color`) and then
+/// to the display, so the screen shows what exports. Without one, developed pixels go to the
+/// screen as they are (unmanaged, as before color management). The histogram and clipping
+/// overlays count output-space values either way: what the export holds.
+#[derive(Clone, Debug)]
+pub struct ViewColor {
+    pub color: ColorOptions,
+    pub format: Format,
+    /// None: the display is not color managed.
+    pub display: Option<Arc<DisplayProfile>>,
+}
+
+impl ViewColor {
+    /// Unmanaged display; exports as `ColorOptions::default()` with the approximate profile.
+    #[cfg(test)]
+    pub fn unmanaged() -> ViewColor {
+        ViewColor {
+            color: ColorOptions {
+                input: Some(Arc::new(flexdrum_imaging::icc::InputProfile::approximate())),
+                ..ColorOptions::default()
+            },
+            format: Format::Tiff,
+            display: None,
+        }
+    }
+
+    /// Changes whenever a render under this would look different.
+    pub fn key(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (self.color.rgb, self.color.gray, self.color.input().id()).hash(&mut h);
+        (self.format.srgb_only(), self.format.has_gray()).hash(&mut h);
+        self.display.as_ref().map(|d| d.id()).hash(&mut h);
+        h.finish()
+    }
+
+    /// The export's conversion for developed pixels from `source`.
+    pub fn conversion(&self, source: Source, gray: bool) -> Option<Arc<Conversion>> {
+        let c = self.format.color_options(Some(self.color.clone()), gray)?;
+        c.conversion(source, gray)
+            .map_err(|e| log::warn!("viewer color: {e}"))
+            .ok()
+    }
+
+    /// Developed pixels from `source` on screen, and the same pixels in the output space (for
+    /// the histogram and clipping).
+    pub fn show(&self, mut img: Image, source: Source, gray: bool) -> (Arc<RenderImage>, Image) {
+        let conv = self.conversion(source, gray);
+        let transform = self.display.as_ref().zip(conv.as_ref()).and_then(|(d, c)| {
+            DisplayTransform::new(c.icc(), d)
+                .map_err(|e| log::warn!("display profile {}: {e}", d.name()))
+                .ok()
+        });
+        let apply = |img: &mut Image| {
+            if let Some(c) = &conv {
+                c.apply(img);
+            }
+        };
+        let shown = match transform {
+            Some(t) => {
+                apply(&mut img);
+                display_image(&img, &t)
+            }
+            None => {
+                let shown = to_render_image(&img);
+                apply(&mut img);
+                shown
+            }
+        };
+        (shown, img)
+    }
+
+    /// Developed pixels from `source` as the viewer shows them.
+    pub fn to_screen(&self, img: Image, source: Source, gray: bool) -> Arc<RenderImage> {
+        if self.display.is_none() {
+            return to_render_image(&img);
+        }
+        self.show(img, source, gray).0
+    }
+}
+
+/// A 14-bit image in some profile through a display transform, as a GPUI BGRA image.
+pub fn display_image(img: &Image, t: &DisplayTransform) -> Arc<RenderImage> {
+    let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
+    t.to_bgra(img, &mut buf);
+    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+}
+
+/// Counts of the rendered (output-space) image, in [`BINS`] bins: one channel for a gray
 /// image (whose three channels are equal), R, G and B otherwise.
 #[derive(Clone, Debug)]
 pub struct Histogram {
@@ -155,17 +246,20 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 /// document's (`ScanDocument::dark_std_dev`), so the screen matches the export. `scale` is the
 /// working copy's size over the full scan; it scales the sharpening radius as FlexColor's
 /// on-screen preview does, and with the scan's `dpi` sizes the dust repair.
+/// `color` says how the picture reaches the screen; the histogram and clipping overlays are of
+/// the output space.
 pub fn render_view(
     view: &Image,
     setting: &ImageSetting,
     dark_std_dev: f32,
     dpi: f64,
     scale: f32,
+    color: &ViewColor,
 ) -> Rendered {
     let d = develop::develop_scaled(view, setting, dark_std_dev, dpi, true, scale);
-    let out = d.image;
+    let (image, out) = color.show(d.image, develop::color_source(setting), d.gray);
     Rendered {
-        image: to_render_image(&out),
+        image,
         histogram: Arc::new(Histogram::of(&out, d.gray)),
         clipping: clipping_masks(&out),
         dust: d.dust.as_ref().map(dust_overlay),
@@ -293,6 +387,233 @@ mod tests {
         assert_eq!(i32::from(small.size(0).width), 2);
     }
 
+    use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
+    use flexdrum_imaging::icc::{GrayOutput, InputProfile, OutputSpace};
+    use flexdrum_imaging::settings::ImageSetting;
+    use flexdrum_imaging::workflow::{EngineKind, Film, default_setting};
+
+    /// A smooth synthetic scan, small enough that the view is the scan itself.
+    fn scan(w: usize, h: usize, setting: impl FnOnce(&Image) -> ImageSetting) -> ScanDocument {
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+                let bump = (-((u - 0.5).powi(2) + (v - 0.5).powi(2)) * 8.0).exp();
+                let p = [
+                    0.05 + 0.6 * u + 0.2 * bump,
+                    0.05 + 0.5 * v + 0.3 * bump,
+                    0.1 + 0.3 * (1.0 - u) + 0.2 * bump,
+                ];
+                for c in 0..3 {
+                    img.data[(y * w + x) * 3 + c] = (p[c] * 16383.0) as u16;
+                }
+            }
+        }
+        let meta = flexdrum_imaging::settings::ScanMetadata {
+            format_version: 1,
+            encoding: flexdrum_imaging::document::ENCODING_SQRT16.into(),
+            dpi: 3200.0,
+            software: flexdrum_imaging::document::SOFTWARE.into(),
+            scanner: Some("Flextight 848".into()),
+            serial: None,
+            frame_name: Some("60x60".into()),
+            take: Some(1),
+            field_width_cm: Some(6.344),
+            integration_time: None,
+            dark_std_dev: Some(2.0),
+            white_target: Some(17406.0),
+            extra: Default::default(),
+        };
+        let setting = setting(&img);
+        ScanDocument::new(
+            img,
+            3200.0,
+            setting,
+            meta,
+            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        )
+    }
+
+    fn p3_display() -> Arc<DisplayProfile> {
+        let icc = flexdrum_imaging::icc::output_profile(OutputSpace::DisplayP3).unwrap();
+        Arc::new(DisplayProfile::from_icc(icc.to_vec()).unwrap())
+    }
+
+    /// What you see is what exports: the viewer's pixels are the 16-bit TIFF export's pixels,
+    /// read back with their embedded profile and converted to the display, for the classic
+    /// engine (scanner source), the Print engine (sRGB source) and gray.
+    #[test]
+    fn viewer_pixels_are_the_export_converted_to_the_display() {
+        let dir = std::env::temp_dir().join(format!("fd-viewcolor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let print = |img: &Image| {
+            develop::fit(
+                default_setting(Film::ColorNegative),
+                EngineKind::Print,
+                img,
+                true,
+            )
+            .unwrap()
+        };
+        let docs: [(&str, ScanDocument); 3] = [
+            ("classic", scan(96, 64, |_| default_setting(Film::Positive))),
+            ("print", scan(96, 64, print)),
+            ("gray", scan(96, 64, |_| default_setting(Film::BwPositive))),
+        ];
+        for (name, doc) in docs {
+            for (rgb, display) in [
+                (OutputSpace::AdobeRgb, p3_display()),
+                (OutputSpace::Srgb, DisplayProfile::srgb()),
+                (OutputSpace::Unconverted, p3_display()),
+            ] {
+                let color = ColorOptions {
+                    rgb,
+                    gray: GrayOutput::Gamma22,
+                    input: Some(Arc::new(InputProfile::approximate())),
+                };
+                let path = dir.join(format!("{name}-{rgb:?}.tif"));
+                let opts = ExportOptions {
+                    compress: false,
+                    color: Some(color.clone()),
+                    ..ExportOptions::default()
+                };
+                doc.export_tiff_with(&path, 16, &opts).unwrap();
+                let mut t = flexdrum_imaging::tiff::TiffFile::open(&path).unwrap();
+                let icc = t.ifds[0]
+                    .get(flexdrum_imaging::tiff::tag::ICC_PROFILE)
+                    .unwrap()
+                    .bytes
+                    .clone();
+                let px = t.read_pixels(0).unwrap();
+                let samples: Vec<[u16; 3]> = match px.samples {
+                    1 => px.data.iter().map(|&v| [v; 3]).collect(),
+                    _ => px.data.as_chunks::<3>().0.to_vec(),
+                };
+                let mut want = vec![[0u8; 3]; samples.len()];
+                DisplayTransform::new(&icc, &display)
+                    .unwrap()
+                    .convert16(&samples, &mut want);
+
+                let view_color = ViewColor {
+                    color,
+                    format: Format::Tiff,
+                    display: Some(display.clone()),
+                };
+                let r = render_view(
+                    &doc.image,
+                    &doc.current(),
+                    doc.dark_std_dev(),
+                    doc.dpi,
+                    1.0,
+                    &view_color,
+                );
+                let got = r.image.as_bytes(0).unwrap();
+                assert_eq!(got.len(), want.len() * 4);
+                for (i, (g, w)) in got.chunks(4).zip(&want).enumerate() {
+                    assert_eq!([g[2], g[1], g[0]], *w, "{name} {rgb:?} pixel {i}");
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// With color management of the display off the viewer shows developed pixels as before;
+    /// the histogram counts the export's values either way.
+    #[test]
+    fn unmanaged_display_shows_developed_pixels_and_the_histogram_follows_the_export() {
+        let doc = scan(64, 48, |_| default_setting(Film::Positive));
+        let mut color = ViewColor::unmanaged();
+        color.color.rgb = OutputSpace::ProPhoto;
+        let s = doc.current();
+        let r = render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &color);
+        let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        assert_eq!(
+            r.image.as_bytes(0).unwrap(),
+            to_render_image(&developed).as_bytes(0).unwrap()
+        );
+        let mut out = developed.clone();
+        color
+            .conversion(develop::color_source(&s), false)
+            .unwrap()
+            .apply(&mut out);
+        assert_eq!(r.histogram.channels, Histogram::of(&out, false).channels);
+        assert_ne!(
+            r.histogram.channels,
+            Histogram::of(&developed, false).channels
+        );
+        // The key tells managed from unmanaged and one display from another.
+        let mut managed = color.clone();
+        managed.display = Some(DisplayProfile::srgb());
+        let mut p3 = color.clone();
+        p3.display = Some(p3_display());
+        assert_ne!(color.key(), managed.key());
+        assert_ne!(managed.key(), p3.key());
+    }
+
+    /// Render time of a full-size view (2400 x 1600) before and after color management. Run
+    /// with `cargo test --release -p flexdrum view_render_time -- --ignored --nocapture`;
+    /// `FLEXDRUM_INPUT_PROFILE` picks the scanner profile.
+    #[test]
+    #[ignore]
+    fn view_render_time() {
+        use std::time::Instant;
+        let doc = scan(2400, 1600, |_| default_setting(Film::Positive));
+        let s = doc.current();
+        let input = InputProfile::default_848();
+        eprintln!("input profile: {}", input.name());
+        let time = |label: &str, f: &dyn Fn()| {
+            f();
+            let n = 5;
+            let t = Instant::now();
+            for _ in 0..n {
+                f();
+            }
+            eprintln!(
+                "{label}: {:.1} ms",
+                t.elapsed().as_secs_f64() * 1000.0 / n as f64
+            );
+        };
+        time("develop only", &|| {
+            develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);
+        });
+        time("before (develop, upload, histogram, clipping)", &|| {
+            let d = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);
+            let _ = to_render_image(&d.image);
+            let _ = Histogram::of(&d.image, d.gray);
+            let _ = clipping_masks(&d.image);
+        });
+        let with = |display: Option<Arc<DisplayProfile>>| ViewColor {
+            color: ColorOptions {
+                input: Some(input.clone()),
+                ..ColorOptions::default()
+            },
+            format: Format::Tiff,
+            display,
+        };
+        for (label, c) in [
+            ("after, display unmanaged", with(None)),
+            (
+                "after, Adobe RGB to an sRGB display",
+                with(Some(DisplayProfile::srgb())),
+            ),
+            ("after, Adobe RGB to a P3 display", with(Some(p3_display()))),
+        ] {
+            time(label, &|| {
+                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c);
+            });
+        }
+        let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        let c = with(Some(p3_display()));
+        let conv = c.conversion(develop::color_source(&s), false).unwrap();
+        time("  export conversion alone", &|| {
+            conv.apply(&mut developed.clone());
+        });
+        let t = DisplayTransform::new(conv.icc(), &p3_display()).unwrap();
+        time("  display transform alone", &|| {
+            display_image(&developed, &t);
+        });
+    }
+
     #[test]
     fn gray_renders_have_one_histogram_channel_and_clip_on_gray() {
         use flexdrum_imaging::develop::Film;
@@ -301,7 +622,14 @@ mod tests {
         for (i, v) in view.data.iter_mut().enumerate() {
             *v = ((i / 3 % 64) * 260) as u16;
         }
-        let gray = render_view(&view, &default_setting(Film::BwPositive), 2.0, 0.0, 1.0);
+        let gray = render_view(
+            &view,
+            &default_setting(Film::BwPositive),
+            2.0,
+            0.0,
+            1.0,
+            &ViewColor::unmanaged(),
+        );
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
         let (lo, hi) = gray.histogram.clipped();
@@ -319,7 +647,14 @@ mod tests {
         };
         let (shadows, highlights) = masks(&gray.clipping);
         assert!(shadows > 0 && highlights > 0);
-        let color = render_view(&view, &default_setting(Film::Positive), 2.0, 0.0, 1.0);
+        let color = render_view(
+            &view,
+            &default_setting(Film::Positive),
+            2.0,
+            0.0,
+            1.0,
+            &ViewColor::unmanaged(),
+        );
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
     }
