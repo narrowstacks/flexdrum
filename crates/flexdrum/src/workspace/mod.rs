@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod darkroom;
 mod densitometer;
 mod dust;
 mod firmware;
