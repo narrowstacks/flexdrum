@@ -1,7 +1,7 @@
 //! The app's buttons: the component Button in one of our kinds and sizes. Every button in the app
 //! starts here, so a restyle of a kind (the primary action, the quiet ghost) changes one place.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::{Selectable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -56,15 +56,23 @@ pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: &str) -> B
         .tooltip(tooltip.to_string())
 }
 
-/// The on state of a view toggle: the selected background and an accent icon.
+/// The on state of a view toggle: a solid accent tile with the icon in the accent's text color.
 pub trait ToggleOn {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self;
 }
 
 impl ToggleOn for Button {
     fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self {
-        let accent = palette(cx).accent;
-        self.selected(on)
-            .when(on, |b| b.icon(icon(name).text_color(accent)))
+        let p = palette(cx);
+        self.selected(on).when(on, |b| {
+            b.custom(
+                ButtonCustomVariant::new(cx)
+                    .color(p.accent)
+                    .foreground(p.accent_fg)
+                    .hover(p.accent)
+                    .active(p.accent),
+            )
+            .icon(icon(name).text_color(p.accent_fg))
+        })
     }
 }

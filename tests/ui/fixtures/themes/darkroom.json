@@ -4,5 +4,6 @@
   "surfaces": { "panel": "#1a1514", "raised": "#241d1c", "border": "#3a2e2c" },
   "text": { "fg": "#f0d8d4", "muted": "#b39a96" },
   "accent": "#d9503f",
-  "radius": { "control": 3, "card": 6 }
+  "radius": { "control": 3, "card": 6 },
+  "style": "rich"
 }

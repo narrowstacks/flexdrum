@@ -7,6 +7,7 @@
 
 pub mod accent;
 pub mod builtin;
+pub mod effects;
 pub mod model;
 pub mod surround;
 pub mod type_scale;
@@ -19,7 +20,7 @@ use crate::icons::IconName;
 
 pub use accent::Accent;
 pub use builtin::Brightness;
-pub use model::{Color, ThemeSpec};
+pub use model::{Color, Style, ThemeSpec};
 pub use surround::ViewerSurround;
 pub use type_scale::{TextRole, TextRoleExt, TypeScale};
 pub use user_themes::UserThemes;
@@ -69,12 +70,17 @@ pub struct Palette {
     pub control: Hsla,
     pub control_fg: Hsla,
     pub accent: Hsla,
+    /// Text and icons on the accent fill.
     pub accent_fg: Hsla,
+    /// The accent as text on panels (4.5:1 on `panel`).
+    pub accent_text: Hsla,
     pub accent_soft: Hsla,
     pub danger: Hsla,
     pub ok: Hsla,
     pub warn: Hsla,
     pub dark: bool,
+    /// Rich or Flat; read only by `effects`.
+    pub style: Style,
     pub radius: model::Radii,
     /// Text role sizes at the chosen text size.
     pub type_scale: TypeScale,
@@ -87,11 +93,13 @@ fn c(hex: u32) -> Hsla {
 }
 
 impl Palette {
-    pub fn new(spec: &ThemeSpec, a: Accent, t: TextSize, surround: ViewerSurround) -> Palette {
+    pub fn new(spec: &ThemeSpec, look: &Look) -> Palette {
         let (s, tx, sem) = (&spec.surfaces, &spec.text, &spec.semantic);
-        let (accent, accent_fg) =
-            model::accent_pair(spec.accent.unwrap_or(Color(a.rgb())), spec.on_accent);
-        let accent = accent.hsla();
+        let fill = spec
+            .accent
+            .unwrap_or_else(|| look.accent.fill(spec.dark, s.panel));
+        let ac = model::accent_colors(spec, fill);
+        let accent = ac.fill.hsla();
         Palette {
             app: s.app.hsla(),
             panel: s.panel.hsla(),
@@ -99,21 +107,25 @@ impl Palette {
             hover: s.hover.hsla(),
             border: s.border.hsla(),
             viewer: s.viewer.hsla(),
-            surround: c(surround.rgb()),
+            surround: c(look.surround.rgb()),
             fg: tx.fg.hsla(),
             muted: tx.muted.hsla(),
             disabled: tx.disabled.hsla(),
             control: s.control.hsla(),
             control_fg: tx.on_control.hsla(),
             accent,
-            accent_fg: accent_fg.hsla(),
+            accent_fg: ac.on_fill.hsla(),
+            accent_text: ac.text.hsla(),
             accent_soft: accent.opacity(0.18),
             danger: sem.danger.hsla(),
             ok: sem.ok.hsla(),
             warn: sem.warn.hsla(),
             dark: spec.dark,
+            style: spec.style.unwrap_or(look.style),
             radius: spec.radius,
-            type_scale: spec.type_scale.scaled(t.px() / TextSize::Normal.px()),
+            type_scale: spec
+                .type_scale
+                .scaled(look.text_size.px() / TextSize::Normal.px()),
         }
     }
 }
@@ -127,6 +139,8 @@ pub struct Look {
     pub accent: Accent,
     pub text_size: TextSize,
     pub surround: ViewerSurround,
+    /// Rich or Flat; a user theme's own style wins.
+    pub style: Style,
 }
 
 /// The theme `look` names: its user theme when that loaded, else the built-in one.
@@ -142,7 +156,7 @@ pub fn spec_for(look: &Look, cx: &App) -> ThemeSpec {
 /// User themes come from the [`UserThemes`] global (`load_user_themes`).
 pub fn apply(look: &Look, cx: &mut App) {
     let spec = spec_for(look, cx);
-    let p = Palette::new(&spec, look.accent, look.text_size, look.surround);
+    let p = Palette::new(&spec, look);
     Theme::change(
         if p.dark {
             ThemeMode::Dark

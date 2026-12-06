@@ -1,20 +1,30 @@
 # Settings > Appearance: built-in themes, a user theme from a file (a broken file is listed with
-# its reason), accents, text size and the viewer surround, all kept after a restart.
+# its reason), style, accents, text size and the viewer surround, all kept after a restart.
 # env: FLEXDRUM_THEMES_DIR=tests/ui/fixtures/themes
 sim
 idle 60
 keys secondary-,
 expect settings pane: Appearance
 expect look: Dark Amber Normal theme=None surround=DarkGray
+expect style: setting=Rich drawn=Rich
+# Dark amber with near-black on it; crops are the neutral text color, not the accent.
+expect colors: accent=#f2a93b on_accent=#17171a accent_text=#f2a93b crop=#e8e8ea
+click-id pref-style-flat
+expect style: setting=Flat drawn=Flat
 click-id pref-bright-light
 expect look: Light Amber Normal theme=None
+# Light has its own deep amber with white on it, readable as text on the panel.
+expect colors: accent=#9a5608 on_accent=#ffffff accent_text=#9a5608 crop=#1c1c1f
 shot appearance-light.png
 click-id pref-accent-blue
 expect look: Light Blue Normal
+expect colors: accent=#1d66b8 on_accent=#ffffff
 click-id pref-accent-teal
 expect look: Light Teal Normal
 click-id pref-theme-darkroom-red
 expect theme=Some("Darkroom Red")
+# The theme file sets its own style; the setting is kept for the built-in themes.
+expect style: setting=Flat drawn=Rich
 shot appearance-user-theme.png
 click-id pref-surround-gray18
 expect surround=Gray18
@@ -32,3 +42,4 @@ keys escape
 shot main-user-theme.png
 restart
 expect look: Dark System Normal theme=Some("Darkroom Red") surround=Black
+expect style: setting=Flat

@@ -90,6 +90,9 @@ impl Brightness {
             },
             accent: None,
             on_accent: None,
+            accent_text: None,
+            // Built-in themes follow the style chosen in Settings.
+            style: None,
             semantic: Semantic {
                 danger: c(sem[0]),
                 ok: c(sem[1]),
@@ -107,7 +110,7 @@ impl Brightness {
 #[cfg(test)]
 mod tests {
     use super::super::accent::Accent;
-    use super::super::model::{accent_pair, contrast};
+    use super::super::model::{INK, WHITE, accent_colors, contrast};
     use super::*;
 
     /// WCAG AA for normal text.
@@ -145,16 +148,38 @@ mod tests {
         }
     }
 
+    /// Every accent in every built-in theme: text and icons on the fill (toggled icon tiles,
+    /// primary buttons) and the accent as text on the panel reach 4.5:1.
     #[test]
-    fn text_on_every_accent_meets_aa() {
-        for a in Accent::ALL {
-            let Some(rgb) = a.fixed_rgb() else { continue };
-            let (fill, fg) = accent_pair(Color(rgb), None);
-            let r = contrast(fill, fg);
-            assert!(r >= AA, "{}: text on accent is {r:.2}:1", a.label());
-            // Fixed accents are used as they are; only the system accent may be nudged.
-            assert_eq!(fill, Color(rgb), "{}", a.label());
+    fn every_accent_reads_in_every_builtin_theme() {
+        for b in Brightness::ALL {
+            let th = b.spec();
+            for a in Accent::ALL {
+                let ac = accent_colors(&th, a.fill(th.dark, th.surfaces.panel));
+                let what = format!("{} {}", b.label(), a.label());
+                let r = contrast(ac.on_fill, ac.fill);
+                assert!(r >= AA, "{what}: on_accent on accent is {r:.2}:1");
+                let r = contrast(ac.text, th.surfaces.panel);
+                assert!(r >= AA, "{what}: accent text on panel is {r:.2}:1");
+                // Fixed accents are used as they are; only the system accent may be nudged.
+                if let Some((dark, light)) = a.fixed_rgb() {
+                    let fill = if th.dark { dark } else { light };
+                    assert_eq!(ac.fill, Color(fill), "{what}");
+                }
+            }
         }
+    }
+
+    #[test]
+    fn light_amber_is_deep_with_white_text() {
+        let th = Brightness::Light.spec();
+        let ac = accent_colors(&th, Accent::Amber.fill(false, th.surfaces.panel));
+        assert_eq!(ac.fill, Color(0x9a5608));
+        assert_eq!(ac.on_fill, WHITE);
+        assert_eq!(ac.text, ac.fill);
+        let dark = Brightness::Dark.spec();
+        let ac = accent_colors(&dark, Accent::Amber.fill(true, dark.surfaces.panel));
+        assert_eq!((ac.fill, ac.on_fill), (Color(0xf2a93b), INK));
     }
 
     #[test]

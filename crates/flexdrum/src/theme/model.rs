@@ -140,6 +140,28 @@ pub struct Radii {
     pub card: f32,
 }
 
+/// How much depth the interface draws, independent of the palette and accent. Rich adds
+/// shadows, gradients, glows, grain and a translucent inspector; Flat draws solid fills and
+/// 1 px lines. Widgets never check it: they ask `theme::effects`, which returns nothing in Flat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    #[default]
+    Rich,
+    Flat,
+}
+
+impl Style {
+    pub const ALL: [Style; 2] = [Style::Rich, Style::Flat];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Style::Rich => "Rich",
+            Style::Flat => "Flat",
+        }
+    }
+}
+
 /// A complete theme.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,6 +177,13 @@ pub struct ThemeSpec {
     /// Text on the accent; when None the better of near-black and white is picked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_accent: Option<Color>,
+    /// The accent as text on panels; when None the accent, lightened (dark themes) or darkened
+    /// (light themes) until it reads at 4.5:1 on the panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent_text: Option<Color>,
+    /// The theme's own appearance style; when None the style chosen in Settings is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<Style>,
     pub semantic: Semantic,
     pub radius: Radii,
     #[serde(rename = "type")]
@@ -191,6 +220,40 @@ pub fn accent_pair(accent: Color, on_accent: Option<Color>) -> (Color, Color) {
         }
     }
     (accent.shade(dir * 0.5), fg)
+}
+
+/// The accent as drawn in one theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AccentColors {
+    pub fill: Color,
+    /// Text and icons on the fill.
+    pub on_fill: Color,
+    /// The accent as text on the panel.
+    pub text: Color,
+}
+
+/// The accent colors for `fill` in `spec`: the theme's own `on_accent` and `accent_text` when
+/// set, otherwise ones that reach 4.5:1 (see [`accent_pair`] and [`accent_text`]).
+pub fn accent_colors(spec: &ThemeSpec, fill: Color) -> AccentColors {
+    let (fill, on_fill) = accent_pair(fill, spec.on_accent);
+    let text = spec
+        .accent_text
+        .unwrap_or_else(|| accent_text(fill, spec.surfaces.panel, spec.dark));
+    AccentColors {
+        fill,
+        on_fill,
+        text,
+    }
+}
+
+/// `accent` as text on `panel`: as it is when it reads at 4.5:1, else lightened (dark themes) or
+/// darkened (light ones) until it does.
+pub fn accent_text(accent: Color, panel: Color, dark: bool) -> Color {
+    let dir = if dark { 1.0 } else { -1.0 };
+    (0..=20)
+        .map(|i| accent.shade(dir * 0.05 * i as f32))
+        .find(|&c| contrast(c, panel) >= 4.5)
+        .unwrap_or(accent.shade(dir))
 }
 
 #[cfg(test)]

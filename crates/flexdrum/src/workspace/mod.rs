@@ -575,6 +575,21 @@ impl Workspace {
             self.settings.name_template,
             self.output_dir().display(),
         );
+        let p = crate::theme::palette(cx);
+        let hex = |c: Hsla| {
+            let c = Rgba::from(c);
+            let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            format!("#{:02x}{:02x}{:02x}", ch(c.r), ch(c.g), ch(c.b))
+        };
+        out += &format!(
+            "style: setting={:?} drawn={:?}\ncolors: accent={} on_accent={} accent_text={} crop={}\n",
+            self.settings.style,
+            p.style,
+            hex(p.accent),
+            hex(p.accent_fg),
+            hex(p.accent_text),
+            hex(viewer::crop_ink(&p).0),
+        );
         for q in &self.queue {
             out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
         }

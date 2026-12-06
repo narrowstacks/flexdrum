@@ -282,7 +282,7 @@ impl Workspace {
                         .flex_shrink_0()
                         .rounded_full()
                         .bg(p.accent_soft)
-                        .text_color(p.accent)
+                        .text_color(p.accent_text)
                         .text_xs()
                         .font_semibold()
                         .flex()

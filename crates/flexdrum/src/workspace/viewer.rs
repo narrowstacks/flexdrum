@@ -704,7 +704,7 @@ impl Workspace {
         }
 
         if d.is_preview() {
-            let accent = p.accent;
+            let (ink, ink_on) = crop_ink(&p);
             let display = d.orientation();
             // `c` is the crop as shown, with the orientation of its scan.
             let draw = |c: Crop, idx: Option<usize>, cx: &mut Context<Self>| {
@@ -716,10 +716,10 @@ impl Workspace {
                     .top(px(cyp))
                     .w(px(cw))
                     .h(px(ch))
-                    .border_color(accent)
+                    .border_color(ink)
                     .map(|b| {
                         if selected {
-                            b.border_2().bg(accent.opacity(0.08))
+                            b.border_2().bg(ink.opacity(0.08))
                         } else {
                             b.border_1()
                         }
@@ -753,10 +753,10 @@ impl Workspace {
                         .w(px(tw))
                         .h(px(th))
                         .rounded(px(2.))
-                        .bg(accent),
+                        .bg(ink),
                 );
                 if c.skew != 0.0 {
-                    b = b.child(skew_outline(c.skew, accent, selected));
+                    b = b.child(skew_outline(c.skew, ink, selected));
                 }
                 if !label.is_empty() {
                     b = b.child(
@@ -768,13 +768,9 @@ impl Workspace {
                             .overflow_hidden()
                             .px_1()
                             .rounded(px(3.))
-                            .bg(if selected {
-                                accent
-                            } else {
-                                gpui_kit::black().opacity(0.65)
-                            })
+                            .bg(if selected { ink } else { ink_on.opacity(0.75) })
                             .text_xs()
-                            .text_color(if selected { p.accent_fg } else { accent })
+                            .text_color(if selected { ink_on } else { ink })
                             .whitespace_nowrap()
                             .child(label),
                     );
@@ -795,11 +791,11 @@ impl Workspace {
                                 div()
                                     .size(px(16.))
                                     .rounded(px(3.))
-                                    .bg(accent)
+                                    .bg(ink)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(icon(IconName::X).xsmall().text_color(p.accent_fg)),
+                                    .child(icon(IconName::X).xsmall().text_color(ink_on)),
                             )
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -882,9 +878,9 @@ impl Workspace {
                                 .left(px(hx * cw - 5.0))
                                 .top(px(hy * ch - 5.0))
                                 .size(px(9.))
-                                .bg(accent)
+                                .bg(ink)
                                 .border_1()
-                                .border_color(gpui_kit::black()),
+                                .border_color(ink_on),
                         );
                     }
                 }
@@ -1367,6 +1363,12 @@ fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// The crops' color and the color drawn on it: the neutral focus color (text.fg) that focus and
+/// selection use, never the accent.
+pub(super) fn crop_ink(p: &crate::theme::Palette) -> (Hsla, Hsla) {
+    (p.fg, p.app)
 }
 
 /// The picture inside a skewed crop's box: the upright rectangle turned by `skew` degrees

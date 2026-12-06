@@ -1,5 +1,5 @@
-//! Settings > Appearance: theme (built-in or a user file), accent, text size and the viewer
-//! surround, and applying them at startup.
+//! Settings > Appearance: theme (built-in or a user file), style, accent, text size and the
+//! viewer surround, and applying them at startup.
 
 use std::path::PathBuf;
 
@@ -12,8 +12,8 @@ use super::prefs::{AppSettings, config_dir};
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{
-    self, Accent, Brightness, Look, TextRole, TextRoleExt, TextSize, UserThemes, ViewerSurround,
-    palette,
+    self, Accent, Brightness, Look, Style, TextRole, TextRoleExt, TextSize, UserThemes,
+    ViewerSurround, palette,
 };
 use crate::widgets::{segment, segmented, tool_button};
 
@@ -30,6 +30,7 @@ impl AppSettings {
             accent: self.accent,
             text_size: self.text_size,
             surround: self.viewer_surround,
+            style: self.style,
         }
     }
 }
@@ -74,12 +75,7 @@ impl Workspace {
             return;
         }
         let look = self.settings.look();
-        let fresh = theme::Palette::new(
-            &theme::spec_for(&look, cx),
-            look.accent,
-            look.text_size,
-            look.surround,
-        );
+        let fresh = theme::Palette::new(&theme::spec_for(&look, cx), &look);
         if fresh.accent != palette(cx).accent {
             theme::apply(&look, cx);
             cx.notify();
@@ -188,6 +184,32 @@ impl Workspace {
             notes = notes.child(caption(format!("{file}: {}", e.message), p.warn));
         }
 
+        let mut style = segmented(cx);
+        for v in Style::ALL {
+            style = style.child(
+                segment(
+                    SharedString::from(format!("pref-style-{}", v.label().to_lowercase())),
+                    v.label(),
+                    None,
+                    s.style == v,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.change_look(|s| s.style = v, cx))),
+            );
+        }
+        let own_style = user.is_some_and(|u| u.spec.style.is_some());
+        let style_note = caption(
+            if own_style {
+                "This theme sets its own style.".into()
+            } else {
+                "Rich adds depth and texture; Flat draws solid fills and lines.".into()
+            },
+            p.muted,
+        );
+
+        // Swatches show each accent as the current theme draws it.
+        let spec = theme::spec_for(&s.look(), cx);
         let own_accent = user.is_some_and(|u| u.spec.accent.is_some());
         let mut accents = div().h_flex().gap_2();
         for a in Accent::ALL.into_iter().filter(|a| a.available()) {
@@ -199,7 +221,7 @@ impl Workspace {
                     .id(SharedString::from(id.clone()))
                     .size(px(22.))
                     .rounded_full()
-                    .bg(rgb(a.rgb()))
+                    .bg(a.fill(spec.dark, spec.surfaces.panel).hsla())
                     .border_2()
                     .border_color(if selected { p.fg } else { p.panel })
                     .cursor_pointer()
@@ -272,6 +294,12 @@ impl Workspace {
                 "Custom themes",
                 custom,
                 Some(notes.into_any_element()),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Style",
+                style,
+                Some(style_note.into_any_element()),
                 cx,
             ))
             .child(Self::pref_row("Accent color", accents, accent_note, cx))

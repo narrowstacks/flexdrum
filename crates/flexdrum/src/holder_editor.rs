@@ -420,7 +420,7 @@ impl HolderEditor {
                         div()
                             .p_1()
                             .text_xs()
-                            .text_color(if sel { pal.accent } else { pal.fg })
+                            .text_color(if sel { pal.accent_text } else { pal.fg })
                             .child(label),
                     )
                     // Bottom edge: drag to change the length.
