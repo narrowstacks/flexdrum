@@ -1,0 +1,231 @@
+//! Scanning: the target preview, resolution, planned jobs, starting and canceling scans and
+//! the queue.
+
+use flextight::optics::{self, Calibration};
+use gpui_kit::*;
+
+use super::{JobState, QueueItem, Workspace, drawer, scan_progress};
+use crate::batch::{self, Crop, Resolution, ScanOptions};
+use crate::doc::Kind;
+use crate::session::{Command, ScanJob};
+
+impl Workspace {
+    // ---- scanning ------------------------------------------------------------------------
+
+    /// The preview that Scan works from: the selected one if it shows the chosen frame, otherwise
+    /// the newest preview of that frame.
+    pub(super) fn target_preview(&self) -> Option<usize> {
+        let cur = self.frame.id;
+        let shows = |i: usize| matches!(self.docs[i].kind(), Kind::Preview { frame, .. } if frame.id == cur);
+        self.selected
+            .filter(|&i| shows(i))
+            .or_else(|| (0..self.docs.len()).find(|&i| shows(i)))
+    }
+
+    pub(super) fn scan_label(&self) -> String {
+        let crops = self
+            .target_preview()
+            .map_or(0, |i| self.docs[i].crops().len());
+        match crops {
+            0 => format!("Scan whole {}", self.frame.name),
+            1 => "Scan 1 crop".to_string(),
+            n => format!("Scan {n} crops"),
+        }
+    }
+
+    /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
+    pub(super) fn native_dpi(&self) -> f32 {
+        optics::take_one_dpi(optics::clamp_field_width(self.frame.width_mode1))
+    }
+
+    pub(crate) fn set_resolution(&mut self, r: Resolution, cx: &mut Context<Self>) {
+        self.resolution = r;
+        self.resolution_note = None;
+        cx.notify();
+    }
+
+    pub(crate) fn set_zoom(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.zoom = on;
+        if on {
+            self.resolution_note = None;
+        }
+        self.keep_resolution_offered();
+        cx.notify();
+    }
+
+    /// Puts the resolution back to Native when the control no longer offers it (zoom off, or a
+    /// holder whose native dpi is higher), with a note saying so: a selected value is never
+    /// hidden.
+    pub(super) fn keep_resolution_offered(&mut self) {
+        let native = self.native_dpi();
+        let r = batch::offered_resolution(self.resolution, native, self.zoom);
+        if r == self.resolution {
+            return;
+        }
+        if let Resolution::Dpi(d) = self.resolution
+            && d > native + 1.0
+        {
+            self.resolution_note = Some(format!(
+                "{d:.0} dpi needs zoom: back to Native {native:.0} dpi"
+            ));
+        }
+        self.resolution = r;
+    }
+
+    pub(super) fn can_scan(&self) -> bool {
+        self.connected.is_some() && !self.busy && (self.simulated || self.fw.ready())
+    }
+
+    /// The crops a scan would make: the target preview's, or its whole frame (turned as the
+    /// preview is shown) when it has none. With the preview's document id.
+    pub(super) fn batch_crops(&self) -> Option<(u64, Vec<Crop>)> {
+        let i = self.target_preview()?;
+        let d = &self.docs[i];
+        let crops = d.crops().to_vec();
+        Some((
+            d.id,
+            if crops.is_empty() {
+                vec![Crop {
+                    orient: d.orientation(),
+                    ..Crop::WHOLE
+                }]
+            } else {
+                crops
+            },
+        ))
+    }
+
+    /// Planned scans for the target preview's crops (or the whole frame without crops).
+    pub(super) fn jobs(&self) -> Vec<batch::PlannedJob> {
+        let (crops, size) = match (self.batch_crops(), self.target_preview()) {
+            (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
+            _ => (Vec::new(), None),
+        };
+        let opts = ScanOptions {
+            resolution: self.resolution,
+            zoom: self.zoom,
+        };
+        let mut jobs = batch::plan_batch(
+            self.frame,
+            size,
+            &crops,
+            &opts,
+            &Calibration::DEFAULT,
+            |_, _, _| String::new(),
+        );
+        self.name_jobs(&mut jobs, None);
+        jobs
+    }
+
+    pub(super) fn start_preview(&mut self, cx: &mut Context<Self>) {
+        self.busy = true;
+        self.preview_frame(self.settings.auto_detect_holder, cx);
+    }
+
+    /// Previews the chosen frame; with `detect`, the scanner's holder decides instead.
+    pub(super) fn preview_frame(&mut self, detect: bool, cx: &mut Context<Self>) {
+        self.busy = true;
+        if !detect {
+            // A by-hand pick: the last holder reading no longer describes what is previewed.
+            self.detected = None;
+        }
+        let custom = detect.then(|| {
+            let store = &self.profiles.read(cx).store;
+            store
+                .holders
+                .iter()
+                .filter_map(|h| Some((h.code?, h.overview_frame()?)))
+                .collect::<Vec<_>>()
+        });
+        self.session.send(Command::Preview {
+            frame: self.frame,
+            detect: custom,
+        });
+        self.status = if detect {
+            "Reading the holder...".to_string()
+        } else {
+            format!("Previewing {}...", self.frame.name)
+        };
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    pub(super) fn start_scan(&mut self, cx: &mut Context<Self>) {
+        let target = self.batch_crops();
+        let planned = self.jobs();
+        let total = planned.len();
+        let planned: Vec<_> = planned
+            .into_iter()
+            .enumerate()
+            .filter(|(_, job)| !self.skip_existing(job))
+            .collect();
+        let first_job = self.next_job;
+        let jobs: Vec<ScanJob> = planned
+            .into_iter()
+            .map(|(n, job)| {
+                let id = self.next_job;
+                if let Some((doc, crops)) = &target
+                    && let Some(c) = crops.get(n)
+                {
+                    self.job_crops.insert(id, (*doc, *c));
+                }
+                self.job_orients.insert(id, job.orient);
+                self.job_skews.insert(id, job.skew);
+                self.roll_for_job(id);
+                self.remember_job_name(id, n + 1, &job);
+                self.next_job += 1;
+                let line = drawer::job_line(&job, self.output_format());
+                let (name, request) = (job.name, job.request);
+                self.queue.push(QueueItem {
+                    id,
+                    name: name.clone(),
+                    line,
+                    state: JobState::Waiting,
+                });
+                ScanJob { id, name, request }
+            })
+            .collect();
+        self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
+        self.batch_film = self.film;
+        self.batch_engine = self.engine;
+        self.scan_run = Some(scan_progress::ScanRun::new(first_job..self.next_job));
+        self.busy = true;
+        self.collapsed.remove("Queue");
+        self.peek_drawer(cx);
+        self.status = format!("Scanning {} frame(s)...", jobs.len());
+        if jobs.len() < total {
+            self.status += &format!(" ({} skipped: their files exist)", total - jobs.len());
+        }
+        self.session.send(Command::Scan(jobs));
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+        // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
+        if self.gesture.take().is_some() || self.sheet.take().is_some() {
+        } else if self.busy {
+            self.session.cancel();
+            self.status = "Canceling...".into();
+        } else if self.crop_sel.take().is_none() && self.sheet.take().is_none() {
+            self.compare = None;
+        }
+        cx.notify();
+    }
+
+    pub(super) fn remove_job(&mut self, job: u64, cx: &mut Context<Self>) {
+        self.session.skip(job);
+        self.set_job(job, JobState::Removed);
+        cx.notify();
+    }
+
+    pub(super) fn clear_finished_jobs(&mut self, cx: &mut Context<Self>) {
+        self.queue.retain(|q| {
+            matches!(
+                q.state,
+                JobState::Waiting | JobState::Scanning | JobState::Saving
+            )
+        });
+        cx.notify();
+    }
+}

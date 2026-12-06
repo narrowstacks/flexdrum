@@ -1,0 +1,227 @@
+//! Open documents: selection, filmstrip clicks, closing and opening files.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use flexdrum_imaging::develop::{self, Film};
+use flexdrum_imaging::document::{PixelEncoding, ScanDocument};
+use flexdrum_imaging::workflow;
+use gpui_kit::*;
+
+use super::{Doc, SaveState, Workspace};
+use crate::doc::Kind;
+use crate::render::VIEW_SIDE;
+
+impl Workspace {
+    pub(super) fn alloc_doc(&mut self) -> u64 {
+        self.next_doc += 1;
+        self.next_doc
+    }
+
+    // ---- selection, rendering ------------------------------------------------------------
+
+    pub(super) fn select(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        self.selected = i.filter(|i| *i < self.docs.len());
+        self.marked.clear();
+        self.focus_doc(cx);
+    }
+
+    /// Makes `selected` the document shown, keeping the filmstrip marks.
+    pub(super) fn focus_doc(&mut self, cx: &mut Context<Self>) {
+        self.gesture = None;
+        self.crop_sel = None;
+        self.view_zoom = 1.0;
+        self.pan = (0.0, 0.0);
+        self.close_armed = false;
+        if let Some(i) = self.selected {
+            self.marked.insert(self.docs[i].id);
+            let s = self.docs[i].setting();
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
+            if !self.film.is_positive() {
+                self.negative_engine = self.engine;
+            }
+            if let Kind::Preview { frame, .. } = self.docs[i].kind() {
+                self.frame = *frame;
+            }
+            self.pending_slider_sync = true;
+            self.docs[i].end_step();
+            self.ensure_render(i, cx);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    // ---- filmstrip -------------------------------------------------------------------------
+
+    /// A click on filmstrip cell `i`: plain selects, Cmd/Ctrl toggles, Shift extends.
+    pub(super) fn click_doc(&mut self, i: usize, m: Modifiers, cx: &mut Context<Self>) {
+        let id = self.docs[i].id;
+        if m.shift {
+            let from = self.selected.unwrap_or(i);
+            let (a, b) = (from.min(i), from.max(i));
+            for d in &self.docs[a..=b] {
+                self.marked.insert(d.id);
+            }
+            self.selected = Some(i);
+            self.focus_doc(cx);
+        } else if if cfg!(target_os = "macos") {
+            m.platform
+        } else {
+            m.control
+        } {
+            if self.marked.contains(&id) && self.marked.len() > 1 {
+                self.marked.remove(&id);
+                if self.selected == Some(i) {
+                    self.selected = self.docs.iter().position(|d| self.marked.contains(&d.id));
+                    self.focus_doc(cx);
+                }
+            } else {
+                self.selected = Some(i);
+                self.focus_doc(cx);
+            }
+        } else {
+            self.select(Some(i), cx);
+        }
+        cx.notify();
+    }
+
+    /// A click on the filmstrip cell of crop `n` of preview `i`: shows that preview zoomed onto
+    /// the crop, with the crop selected for editing.
+    pub(super) fn click_crop(&mut self, i: usize, n: usize, cx: &mut Context<Self>) {
+        if self.selected != Some(i) {
+            self.select(Some(i), cx);
+        }
+        if n >= self.docs[i].crops().len() {
+            return;
+        }
+        self.gesture = None;
+        self.crop_sel = Some(n);
+        self.zoom_to_crop(n, cx);
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    pub(super) fn select_all_docs(&mut self, cx: &mut Context<Self>) {
+        self.marked = self.docs.iter().map(|d| d.id).collect();
+        if self.selected.is_none() && !self.docs.is_empty() {
+            self.selected = Some(0);
+            self.focus_doc(cx);
+        }
+        cx.notify();
+    }
+
+    /// Closes documents; unsaved edits need a second close to be discarded.
+    pub(super) fn close_docs(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
+        let unsaved = self
+            .docs
+            .iter()
+            .filter(|d| ids.contains(&d.id) && (d.is_dirty() || d.save == SaveState::Saving))
+            // The library keeps a linked scan's edits.
+            .filter(|d| d.save == SaveState::Saving || !self.library.is_linked(d.id))
+            .count();
+        if unsaved > 0 && !self.close_armed {
+            self.close_armed = true;
+            self.status =
+                format!("{unsaved} document(s) have unsaved changes. Close again to discard them.");
+            cx.notify();
+            return;
+        }
+        let current = self.selected.map(|i| self.docs[i].id);
+        self.docs.retain(|d| !ids.contains(&d.id));
+        for id in &ids {
+            self.marked.remove(id);
+        }
+        let next = current
+            .and_then(|c| self.docs.iter().position(|d| d.id == c))
+            .or(if self.docs.is_empty() { None } else { Some(0) });
+        self.selected = next;
+        self.close_armed = false;
+        self.status = format!("Closed {} document(s)", ids.len());
+        if self.selected.is_some() {
+            self.focus_doc(cx);
+        } else {
+            self.refresh_menus(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn close_marked(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<u64> = self.marked.iter().copied().collect();
+        if !ids.is_empty() {
+            self.close_docs(ids, cx);
+        }
+    }
+
+    // ---- files ---------------------------------------------------------------------------
+
+    pub(super) fn open_files(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: Some("Open".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let _ = this.update(cx, |w, cx| w.open_paths(paths, cx));
+        })
+        .detach();
+    }
+
+    /// Opens 3F files, or TIFFs that hold FlexColor data (a 3F re-saved by another program).
+    pub fn open_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for path in paths {
+                let p = path.clone();
+                let loaded = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let doc = ScanDocument::open(&p).or_else(|_| {
+                            // A 3F that another program re-saved: FlexColor's data, no tags.
+                            ScanDocument::import_tiff(
+                                &p,
+                                PixelEncoding::FlexColorGamma2,
+                                workflow::default_setting(Film::ColorNegative),
+                            )
+                        })?;
+                        // Downscaling a full scan takes a while; keep it off the main thread.
+                        let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                        Ok::<_, flexdrum_imaging::Error>((doc, view))
+                    })
+                    .await;
+                let _ = this.update(cx, |w, cx| {
+                    match loaded {
+                        Ok((doc, view)) => {
+                            let name = path
+                                .file_stem()
+                                .map(|s| s.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            let id = w.alloc_doc();
+                            w.docs.push(Doc::with_view(
+                                id,
+                                name,
+                                Kind::Scan {
+                                    path: Some(path.clone()),
+                                },
+                                doc,
+                                view,
+                            ));
+                            let i = w.docs.len() - 1;
+                            w.select(Some(i), cx);
+                            w.library_attach(id, path.clone(), cx);
+                        }
+                        Err(e) => w.status = format!("Could not open {}: {e}", path.display()),
+                    }
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+}

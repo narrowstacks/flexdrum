@@ -1,0 +1,345 @@
+//! Scanner connection and the session's events: previews, scans and live data as they arrive.
+
+use std::sync::Arc;
+
+use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::detect;
+use flexdrum_imaging::develop::{self, EngineKind, FitHints};
+use flexdrum_imaging::document::Flavor;
+use flexdrum_imaging::provenance::CropCm;
+use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
+use flextight::holders::Detection;
+use gpui_kit::*;
+
+use super::{Doc, JobState, SaveState, Workspace, fit_for, size_cm};
+use crate::doc::Kind;
+use crate::render::VIEW_SIDE;
+use crate::session::{Event, LiveTarget};
+
+/// Everything a scan's metadata needs, straight from the acquisition (preview or batch alike).
+fn scan_details(info: &flextight::scanner::ScanInfo, include_serial: bool) -> ScanDetails {
+    let serial = if include_serial { &info.serial } else { "" };
+    ScanDetails::new(
+        f64::from(info.plan.dpi),
+        info.frame.name,
+        info.frame.id as i16,
+        i64::from(info.plan.take),
+        f64::from(info.plan.field_width_cm),
+        i64::from(info.integration_time),
+        f64::from(info.white_target),
+        &info.scanner,
+        serial,
+    )
+    .with_driver(DriverFacts {
+        shutter: Some(i64::from(info.shutter)),
+        take_one_dpi: Some(f64::from(info.plan.take_one_dpi)),
+        firmware: Some(info.firmware.clone()).filter(|f| !f.is_empty()),
+        calibration_reused: Some(info.calibration.reused),
+        calibration_age_secs: Some(info.calibration.age.as_secs() as i64),
+        calibration_taken: Some(info.calibration.taken),
+        crop_cm: Some(CropCm {
+            left: f64::from(info.crop_cm.left),
+            top: f64::from(info.crop_cm.top),
+            width: f64::from(info.crop_cm.width),
+            height: f64::from(info.crop_cm.height),
+        }),
+        scan_time: Some(info.scan_time),
+        focus_offset: None,
+    })
+}
+
+impl Workspace {
+    pub(super) fn set_devices(
+        &mut self,
+        devices: Vec<flextight_transport::DeviceInfo>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.connected.is_none() {
+            self.status = if devices.is_empty() {
+                "No scanner found. Use the simulator to try things out.".into()
+            } else {
+                format!("{} SCSI device(s) found.", devices.len())
+            };
+        }
+        self.devices = devices;
+        cx.notify();
+    }
+
+    pub(super) fn find_scanners(&mut self, cx: &mut Context<Self>) {
+        self.status = "Looking for scanners...".into();
+        cx.spawn(async move |this, cx| {
+            let devices = cx
+                .background_executor()
+                .spawn(async { flextight_transport::enumerate().unwrap_or_default() })
+                .await;
+            let _ = this.update(cx, |w, cx| w.set_devices(devices, cx));
+        })
+        .detach();
+        cx.notify();
+    }
+
+    // ---- scanner events -------------------------------------------------------------------
+
+    pub(super) fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
+        match ev {
+            Event::Connected {
+                name,
+                serial,
+                simulated,
+            } => {
+                self.simulated = simulated;
+                if simulated {
+                    self.simulator_connected();
+                }
+                self.status = format!("Connected to {name} {serial}");
+                self.connected = Some((name, serial));
+                self.refresh_menus(cx);
+            }
+            Event::Disconnected => {
+                self.connected = None;
+                self.detected = None;
+                self.status = "Disconnected".into();
+                self.refresh_menus(cx);
+            }
+            Event::Progress { fraction, message } => self.progress = Some((fraction, message)),
+            Event::Rows(band) => self.on_rows(band, cx),
+            Event::HolderDetected { detection, frame } => {
+                let what = match (detection, frame) {
+                    (_, Some(f)) => {
+                        self.frame = f;
+                        format!("Holder: {}", f.name)
+                    }
+                    (Detection::Empty, _) => "No holder inserted".to_string(),
+                    (Detection::Unreadable, _) => "Holder not recognized".to_string(),
+                    (Detection::Code(c), None) => format!("Unknown holder code {c:04X}"),
+                };
+                self.status = match frame {
+                    Some(f) => format!("Detected {}; previewing...", f.name),
+                    None => format!(
+                        "{what}. Insert a holder, or turn off holder detection to pick a frame by hand."
+                    ),
+                };
+                self.detected = Some(what);
+            }
+            Event::Preview { image, info } => {
+                let frame = info.frame;
+                let details = scan_details(&info, self.settings.include_serial);
+                let hints = FitHints {
+                    size_cm: Some(size_cm(&image, info.plan.dpi)),
+                    nominal_cm: detect::nominal_from_name(frame.name),
+                    sample: None,
+                };
+                let setting = fit_for(
+                    self.engine,
+                    workflow::default_setting(self.film),
+                    &image,
+                    hints,
+                );
+                let doc = workflow::document_from_scan(image, &details, setting);
+                // Earlier previews stay in the filmstrip with their crops; the newest goes first.
+                let n = self
+                    .docs
+                    .iter()
+                    .filter(
+                        |d| matches!(d.kind(), Kind::Preview { frame: f, .. } if f.id == frame.id),
+                    )
+                    .count();
+                let name = if n == 0 {
+                    format!("Preview {}", frame.name)
+                } else {
+                    format!("Preview {} ({})", frame.name, n + 1)
+                };
+                let id = self.alloc_doc();
+                let display = self.preview_display(frame.id);
+                let mut d = Doc::new(
+                    id,
+                    name,
+                    Kind::Preview {
+                        frame,
+                        crops: Vec::new(),
+                        display,
+                    },
+                    doc,
+                );
+                // The finished live frame stands in until the real render lands (no blank flash).
+                if let Some(l) = self.live.take().filter(|l| l.received >= l.total) {
+                    d.rendered = l.frame.map(|f| f.image);
+                }
+                self.docs.insert(0, d);
+                self.select(Some(0), cx);
+                self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
+            }
+            Event::JobStarted { job } => self.set_job(job, JobState::Scanning),
+            Event::Scanned {
+                job,
+                name,
+                image,
+                info,
+            } => {
+                self.end_live(LiveTarget::Job(job));
+                let details = scan_details(&info, self.settings.include_serial);
+                // The batch shares the preview's setting; levels for the classic engine are
+                // re-fitted per frame, negative parameters stay shared for consistency. Without a
+                // preview every frame is fitted on its own.
+                let base = self.batch_setting.clone();
+                let (film, engine) = (self.batch_film, self.batch_engine);
+                // The crop's rotation goes into FlexColor's keys, so the file opens upright.
+                let orient = self.job_orients.remove(&job).unwrap_or_default();
+                // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.
+                let skew = self.job_skews.remove(&job).unwrap_or(0.0);
+                // The roll and frame number the job got when the batch started.
+                let catalog = self.roll_ui.jobs.remove(&job);
+                let dpi = info.plan.dpi;
+                let id = self.alloc_doc();
+                let dir = self.output_dir();
+                let path = match self.scan_target(job, &name, catalog.as_ref()) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let msg = format!("cannot write to {}: {e}", dir.display());
+                        self.status = format!("Scan {job}: {msg}");
+                        self.set_job(job, JobState::Failed(msg));
+                        cx.notify();
+                        return;
+                    }
+                };
+                self.set_job(job, JobState::Saving);
+                self.status = format!("Scan {job} received, saving...");
+                cx.spawn(async move |this, cx| {
+                    let (doc, view) = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let setting = match base {
+                                Some(b) if develop::engine(&b) == EngineKind::Classic => {
+                                    fit_for(EngineKind::Classic, b, &image, FitHints::default())
+                                }
+                                Some(b) => b,
+                                None => fit_for(
+                                    engine,
+                                    workflow::default_setting(film),
+                                    &image,
+                                    FitHints {
+                                        size_cm: Some(size_cm(&image, dpi)),
+                                        ..FitHints::default()
+                                    },
+                                ),
+                            };
+                            let mut setting = orient.apply_to(setting);
+                            develop::set_skew(&mut setting, skew);
+                            let mut doc = workflow::document_from_scan(image, &details, setting);
+                            doc.set_catalog(catalog.as_ref());
+                            let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                            (doc, view)
+                        })
+                        .await;
+                    let to_save = doc.clone();
+                    let doc_name = path
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or(name);
+                    let _ = this.update(cx, |w, cx| {
+                        let mut d = Doc::with_view(
+                            id,
+                            doc_name,
+                            Kind::Scan {
+                                path: Some(path.clone()),
+                            },
+                            doc,
+                            view,
+                        );
+                        d.save = SaveState::Saving;
+                        // Scans develop in parallel and can finish out of order; keep them in
+                        // the order they were scanned (ids rise with each scan).
+                        let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
+                        w.docs.insert(i, d);
+                        if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
+                            *s += 1;
+                        }
+                        w.ensure_render(i, cx);
+                        cx.notify();
+                    });
+                    let p = path.clone();
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { to_save.save(&p, Flavor::Flexdrum) })
+                        .await;
+                    let _ = this.update(cx, |w, cx| {
+                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                            d.save = match &result {
+                                Ok(()) => SaveState::Saved,
+                                Err(e) => SaveState::Failed(e.to_string()),
+                            };
+                        }
+                        if result.is_ok() {
+                            w.library_attach(id, path.clone(), cx);
+                        }
+                        w.set_job(
+                            job,
+                            match &result {
+                                Ok(()) => JobState::Done(path.clone()),
+                                Err(e) => JobState::Failed(format!("not saved: {e}")),
+                            },
+                        );
+                        w.status = match result {
+                            Ok(()) => format!("Scan {job} saved to {}", path.display()),
+                            Err(e) => format!("Scan {job} NOT saved ({}): {e}", path.display()),
+                        };
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            Event::JobFailed { job, error } => {
+                self.end_live(LiveTarget::Job(job));
+                let state = match error.as_str() {
+                    "canceled" => JobState::Canceled,
+                    "removed" => JobState::Removed,
+                    _ => JobState::Failed(error.clone()),
+                };
+                if !matches!(state, JobState::Removed) {
+                    self.status = match &state {
+                        JobState::Canceled => format!("Scan {job} canceled"),
+                        _ => format!("Scan {job} failed: {error}"),
+                    };
+                }
+                self.set_job(job, state);
+            }
+            Event::Idle => {
+                self.live = None;
+                self.busy = false;
+                self.progress = None;
+                self.refresh_menus(cx);
+            }
+            Event::Error(e) => {
+                self.live = None;
+                self.busy = false;
+                self.progress = None;
+                self.status = e;
+                self.refresh_menus(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn end_live(&mut self, target: LiveTarget) {
+        if self.live.as_ref().is_some_and(|l| l.target == target) {
+            self.live = None;
+        }
+    }
+
+    /// The simulator's speed multiplier (0 = instant).
+    pub fn sim_speed(&self) -> f32 {
+        self.session.sim_speed().get()
+    }
+
+    /// Sets the simulator's speed; a running scan picks it up from its next read.
+    pub fn set_sim_speed(&mut self, speed: f32, cx: &mut Context<Self>) {
+        self.session.sim_speed().set(speed);
+        cx.notify();
+    }
+
+    pub(super) fn set_job(&mut self, job: u64, state: JobState) {
+        if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
+            q.state = state;
+        }
+    }
+}

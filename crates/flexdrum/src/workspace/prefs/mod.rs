@@ -1,0 +1,268 @@
+//! The sheets over the window (Settings, About, Shortcuts, Firmware) and the Settings sidebar.
+//! The settings file is in `model`, each Settings pane in a file of its own, and the rows they
+//! are built from in `rows`.
+
+mod model;
+mod output;
+mod rows;
+mod scanning;
+mod viewer;
+
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use crate::icons::IconName;
+use crate::theme::{self, TextRole, TextRoleExt, palette};
+use crate::widgets::{SelectionExt, sheet_header, sheet_surface, tool_button};
+use crate::workspace::testid::tid;
+use crate::workspace::{Sheet, Workspace};
+
+pub use model::{AppSettings, SettingsPane, speed_label};
+pub(super) use model::{config_dir, load_input_profile};
+
+actions!(settings_sheet, [PreviousPane, NextPane]);
+
+/// Up and Down step through the Settings sidebar while it has focus. The actions live outside the
+/// `flexdrum` namespace, so the shortcut editor neither lists nor replaces them.
+pub(super) fn bind_pane_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("up", PreviousPane, Some("SettingsPanes")),
+        KeyBinding::new("down", NextPane, Some("SettingsPanes")),
+    ]);
+}
+
+impl Workspace {
+    pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
+        if sheet == Sheet::Preferences {
+            self.ensure_name_inputs(window, cx);
+        }
+        if sheet == Sheet::Preferences {
+            self.open_key_editor(window, cx);
+            // The sidebar takes the keys, so Up and Down move between panes at once.
+            window.focus(&self.pane_focus, cx);
+        }
+        self.sheet = Some(sheet);
+        cx.notify();
+    }
+
+    pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet = None;
+        self.open_key_editor(window, cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Shows another Settings pane and remembers it for the next time Settings opens.
+    fn show_pane(&mut self, pane: SettingsPane, cx: &mut Context<Self>) {
+        if self.settings.settings_pane == pane {
+            return;
+        }
+        self.settings.settings_pane = pane;
+        // Keys being recorded belong to a row that is no longer shown.
+        self.stop_recording(cx);
+        self.settings.save();
+        cx.notify();
+    }
+
+    /// The sheet over the window, if one is open.
+    pub(super) fn sheet_layer(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let sheet = self.sheet?;
+        let scrolled = |body: Div| {
+            div()
+                .id("sheet-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .px_4()
+                .pb_4()
+                .child(body)
+                .into_any_element()
+        };
+        let (title, body, width) = match sheet {
+            Sheet::Preferences => (
+                "Settings",
+                self.preferences(window, cx).into_any_element(),
+                780.,
+            ),
+            Sheet::About => ("About", scrolled(self.about(cx)), 420.),
+            Sheet::Firmware => ("Scanner Firmware", scrolled(self.firmware_sheet(cx)), 540.),
+            Sheet::Shortcuts => (
+                "Keyboard Shortcuts",
+                scrolled(self.shortcuts_sheet(cx)),
+                600.,
+            ),
+        };
+        let card = sheet_surface(cx)
+            .id("sheet-card")
+            .v_flex()
+            .w(px(width))
+            // Settings keeps one size, so switching panes does not make it jump.
+            .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
+            .max_h(relative(0.88))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                sheet_header(sheet.icon(), title, cx).child(tid(
+                    "sheet-close",
+                    tool_button("sheet-close", IconName::X, "Close (Esc)")
+                        .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+                )),
+            )
+            .child(body);
+        Some(
+            div()
+                .id("sheet-scrim")
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gpui_kit::black().opacity(0.5))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                )
+                // Esc closes the sheet even while one of its text fields has focus, but not when
+                // it only stopped a shortcut recording (GPUI still calls this listener then).
+                .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    if ev.keystroke.key == "escape" && !this.recorder_took_last_key() {
+                        cx.stop_propagation();
+                        this.close_sheet(window, cx);
+                    }
+                }))
+                .child(card)
+                .into_any_element(),
+        )
+    }
+
+    /// Settings: the pane list on the left, the chosen pane on the right.
+    fn preferences(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let current = self.settings.settings_pane;
+
+        let mut sidebar = div()
+            .id("pref-panes")
+            .track_focus(&self.pane_focus)
+            .key_context("SettingsPanes")
+            .on_action(cx.listener(|this, _: &PreviousPane, _, cx| {
+                this.show_pane(this.settings.settings_pane.step(-1), cx)
+            }))
+            .on_action(cx.listener(|this, _: &NextPane, _, cx| {
+                this.show_pane(this.settings.settings_pane.step(1), cx)
+            }))
+            .w(px(176.))
+            .h_full()
+            .flex_shrink_0()
+            .v_flex()
+            .gap_0p5()
+            .p_2()
+            .bg(p.app)
+            .border_r_1()
+            .border_color(p.border);
+        for pane in SettingsPane::ALL {
+            let selected = pane == current;
+            let id = SharedString::from(format!("pref-pane-{}", pane.label().to_lowercase()));
+            sidebar = sidebar.child(tid(
+                &id,
+                div()
+                    .id(id.clone())
+                    .h_flex()
+                    .gap_2()
+                    .px_2()
+                    .py_1p5()
+                    .rounded(px(6.))
+                    .text_role(TextRole::Body, cx)
+                    .text_color(p.fg)
+                    .selected_row(selected, cx)
+                    .when(!selected, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
+                    .child(theme::icon(pane.icon()).small())
+                    .child(pane.label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        window.focus(&this.pane_focus, cx);
+                        this.show_pane(pane, cx);
+                    })),
+            ));
+        }
+
+        let (fixed, body) = match current {
+            SettingsPane::Appearance => (None, self.appearance_pane(cx)),
+            SettingsPane::Scanning => (None, self.scanning_pane(cx)),
+            SettingsPane::Output => (None, self.output_pane(cx)),
+            SettingsPane::Viewer => (None, self.viewer_pane(cx)),
+            SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
+        };
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .v_flex()
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .px_5()
+                    .pt_4()
+                    .child(div().text_role(TextRole::Title, cx).child(current.title()))
+                    .children(fixed.map(|f| div().pt_2().child(f))),
+            )
+            .child(
+                // Each pane keeps its own scroll position.
+                div()
+                    .id(SharedString::from(format!(
+                        "pref-body-{}",
+                        current.label().to_lowercase()
+                    )))
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_5()
+                    .pb_5()
+                    .child(body),
+            );
+        div()
+            .flex_1()
+            .min_h_0()
+            .h_flex()
+            .items_start()
+            .child(sidebar)
+            .child(content)
+    }
+
+    fn about(&self, cx: &App) -> Div {
+        let p = palette(cx);
+        div()
+            .v_flex()
+            .items_center()
+            .gap_2()
+            .pt_4()
+            .child(div().size(px(56.)).rounded(px(14.)).bg(p.accent).flex().items_center().justify_center().child(theme::icon(IconName::Aperture).size(px(32.)).text_color(p.accent_fg)))
+            .child(div().text_role(TextRole::Title, cx).child("Flexdrum"))
+            .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).child(format!("Version {}", env!("CARGO_PKG_VERSION"))))
+            .child(
+                div()
+                    .text_role(TextRole::Body, cx)
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
+            )
+            // GPL-3.0 section 0 "Appropriate Legal Notices" for an interactive program.
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("Free software under the GNU General Public License, version 3 or later. It comes with no warranty."),
+            )
+            // jpeg-encoder's IJG license asks for this notice.
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("JPEG export is based in part on the work of the Independent JPEG Group."),
+            )
+    }
+}
