@@ -1,4 +1,5 @@
-//! The inspector on the right: the selected document's scan, develop and info sections.
+//! The inspector on the right: the histogram, then the selected document's scan, develop and
+//! info sections.
 
 mod develop;
 mod footer;
@@ -7,6 +8,7 @@ mod scan;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
@@ -200,7 +202,6 @@ impl Workspace {
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop => {
-                let panel = self.histogram_section(panel, cx);
                 let panel = self.film_section(panel, cx);
                 let panel = self.conversion_section(panel, cx);
                 let panel = self.adjust_section(panel, cx);
@@ -221,8 +222,24 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .bg(p.panel)
+            .children(self.histogram_section(cx))
             .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             .child(panel)
+    }
+
+    /// The selected document's histogram, pinned above the tabs so every tab shows it.
+    fn histogram_section(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if !self.settings.show_histogram {
+            return None;
+        }
+        let hist = self.selected.and_then(|i| self.docs[i].histogram.clone())?;
+        let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
+        Some(div().flex_shrink_0().px_3().child(head).when(open, |d| {
+            d.child(tid(
+                "histogram-pinned",
+                div().child(self.histogram_view(hist, cx)),
+            ))
+        }))
     }
 
     /// Samples and depth of what this scan will be exported as (the app exports 16-bit TIFFs).

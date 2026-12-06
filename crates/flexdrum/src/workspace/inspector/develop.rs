@@ -1,4 +1,4 @@
-//! Develop: histogram, film, conversion and the adjustment sliders.
+//! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
 use flexdrum_imaging::workflow::{EngineKind, Film};
@@ -13,25 +13,6 @@ use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
 impl Workspace {
-    /// The histogram of the selected document, when shown.
-    pub(in crate::workspace) fn histogram_section(
-        &self,
-        mut panel: Stateful<Div>,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        if let (true, Some(hist)) = (
-            self.settings.show_histogram,
-            self.selected.and_then(|i| self.docs[i].histogram.clone()),
-        ) {
-            let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
-            panel = panel.child(head);
-            if open {
-                panel = panel.child(self.histogram_view(hist, cx));
-            }
-        }
-        panel
-    }
-
     /// Film type.
     pub(in crate::workspace) fn film_section(
         &self,

@@ -1,0 +1,47 @@
+# The histogram: pinned above the inspector's tabs so Scan, Develop and Info all show it, and
+# floating over the viewer when the inspector is hidden. The toolbar toggle, the View menu's
+# shortcut and the viewer's toggle flip the same setting.
+sim
+idle 60
+expect histogram=true
+expect-visible toggle-histogram
+expect-visible histogram-pinned
+expect-hidden histogram-float
+click-id tab-develop
+expect-visible histogram-pinned
+click-id tab-info
+expect-visible histogram-pinned
+click-id tab-scan
+expect-visible histogram-pinned
+# The toolbar toggle hides it on every tab and brings it back.
+click-id toggle-histogram
+expect histogram=false
+expect-hidden histogram-pinned
+expect-hidden section-histogram
+click-id tab-develop
+expect-hidden histogram-pinned
+click-id toggle-histogram
+expect histogram=true
+expect-visible histogram-pinned
+# Its header folds it like any other section.
+click-id section-histogram
+expect-visible section-histogram
+expect-hidden histogram-pinned
+click-id section-histogram
+expect-visible histogram-pinned
+# With the inspector hidden it floats over the viewer instead.
+click-id toggle-right
+expect-hidden histogram-pinned
+expect-visible histogram-float
+keys alt-secondary-h
+expect histogram=false
+expect-hidden histogram-float
+click-id toggle-histogram
+expect histogram=true
+expect-visible histogram-float
+click-id histogram
+expect histogram=false
+click-id histogram
+click-id toggle-right
+expect-visible histogram-pinned
+expect-hidden histogram-float

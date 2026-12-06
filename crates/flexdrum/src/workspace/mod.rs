@@ -551,7 +551,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
+            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.inspector_tab,
             if self.holder_open { "open" } else { "closed" },
             if self.drawer_open { "open" } else { "closed" },
@@ -566,6 +566,7 @@ impl Workspace {
             self.settings.show_left,
             self.settings.show_right,
             self.settings.show_filmstrip,
+            self.settings.show_histogram,
             self.settings.brightness,
             self.settings.accent,
             self.settings.text_size,
@@ -941,6 +942,12 @@ impl Workspace {
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("Flexdrum")
         })
+    }
+
+    /// Shows or hides the histogram (the toolbar and viewer toggles, the View menu, Alt Cmd/Ctrl H).
+    fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_histogram = !self.settings.show_histogram;
+        self.save_settings(cx);
     }
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
