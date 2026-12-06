@@ -1,0 +1,346 @@
+//! How far a batch scan has got: the Scan button's "Scanning 1/2 · 42% · 3 min left", the
+//! progress rings on the filmstrip cards the batch is scanning, and per-job progress for a
+//! queue view.
+//!
+//! The scanner thread reports one fraction for the whole run (each job an equal share), so a
+//! job's own fraction and the time left both come from it.
+
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::Sizable;
+use gpui_kit::component::plot::shape::{Arc, ArcData};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::{JobState, Workspace};
+use crate::batch::Crop;
+use crate::icons::IconName;
+use crate::theme::{icon, palette};
+
+/// A batch as it was started: when, and the ids of its jobs (allocated in a row).
+pub(super) struct ScanRun {
+    started: Instant,
+    jobs: Range<u64>,
+}
+
+impl ScanRun {
+    pub(super) fn new(jobs: Range<u64>) -> Self {
+        Self {
+            started: Instant::now(),
+            jobs,
+        }
+    }
+}
+
+/// Where one job of a batch is, for its filmstrip ring and a queue row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum JobPhase {
+    Queued,
+    /// Scanning, with the job's own progress (0..1).
+    Scanning(f32),
+    Saving,
+    Done,
+    Failed,
+    Canceled,
+}
+
+/// The running batch as a whole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BatchProgress {
+    /// The job scanning now, from 1.
+    pub index: usize,
+    pub total: usize,
+    /// The whole batch, 0..1.
+    pub fraction: f32,
+    pub left: Option<Duration>,
+}
+
+impl BatchProgress {
+    /// "Scanning 1/2 · 42% · 3 min left"; a single job leaves out "1/1".
+    pub(super) fn label(&self) -> String {
+        let mut s = if self.total > 1 {
+            format!("Scanning {}/{}", self.index, self.total)
+        } else {
+            "Scanning".to_string()
+        };
+        s += &format!(" \u{b7} {:.0}%", self.fraction * 100.0);
+        if let Some(left) = self.left {
+            s += &format!(" \u{b7} {}", time_left(left));
+        }
+        s
+    }
+}
+
+/// Time left from the share done so far, once there is enough of it to go on: at least 2% and
+/// 3 seconds in, so the scanner's calibration does not make a wild first guess.
+pub(super) fn estimate_left(elapsed: Duration, fraction: f32) -> Option<Duration> {
+    if !(0.02..1.0).contains(&fraction) || elapsed < Duration::from_secs(3) {
+        return None;
+    }
+    Some(elapsed.mul_f32((1.0 - fraction) / fraction))
+}
+
+/// "under 1 min left", "3 min left" (rounded up), "1 h 5 min left".
+pub(super) fn time_left(d: Duration) -> String {
+    let secs = d.as_secs();
+    if secs < 60 {
+        return "under 1 min left".into();
+    }
+    let mins = secs.div_ceil(60);
+    if mins < 60 {
+        format!("{mins} min left")
+    } else {
+        format!("{} h {} min left", mins / 60, mins % 60)
+    }
+}
+
+/// A progress ring filling `value` (0..1) of the way round from the top. Drawn as it stands,
+/// with no easing: the filmstrip is a cached view, which an animation frame does not redraw.
+fn ring(value: f32, color: Hsla) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let stroke = 3.5;
+            let r = bounds.size.width.min(bounds.size.height).as_f32() / 2.0;
+            let arc = Arc::new().inner_radius(r - stroke).outer_radius(r);
+            let tau = std::f32::consts::TAU;
+            arc.paint(
+                &ArcData::new(&(), 0, 1.0, 0.0, tau),
+                color.opacity(0.25),
+                &bounds,
+                window,
+            );
+            if value > 0.0 {
+                arc.paint(
+                    &ArcData::new(&(), 1, value, 0.0, value.min(1.0) * tau),
+                    color,
+                    &bounds,
+                    window,
+                );
+            }
+        },
+    )
+    .absolute()
+    .size_full()
+}
+
+impl Workspace {
+    /// The running batch, while one scans; None while idle or previewing.
+    pub(super) fn batch_progress(&self) -> Option<BatchProgress> {
+        let run = self.scan_run.as_ref().filter(|_| self.busy)?;
+        let jobs: Vec<&super::QueueItem> = self
+            .queue
+            .iter()
+            .filter(|q| run.jobs.contains(&q.id) && q.state != JobState::Removed)
+            .collect();
+        if !jobs
+            .iter()
+            .any(|q| matches!(q.state, JobState::Waiting | JobState::Scanning))
+        {
+            return None;
+        }
+        let index = jobs
+            .iter()
+            .position(|q| matches!(q.state, JobState::Scanning | JobState::Waiting))
+            .map_or(jobs.len(), |i| i + 1);
+        let fraction = self.progress.as_ref().map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
+        Some(BatchProgress {
+            index,
+            total: jobs.len(),
+            fraction,
+            left: estimate_left(run.started.elapsed(), fraction),
+        })
+    }
+
+    /// A batch is scanning: the Scan button shows its progress instead of starting another.
+    pub(super) fn scan_running(&self) -> bool {
+        self.batch_progress().is_some()
+    }
+
+    /// What the Scan button says: the scan it would start, or how far the running batch is.
+    pub(super) fn scan_button_content(&self) -> AnyElement {
+        let text = match self.batch_progress() {
+            Some(b) => b.label(),
+            None => self.scan_label(),
+        };
+        div().child(text).into_any_element()
+    }
+
+    /// One job's own progress (0..1) while it scans, from the run's.
+    fn job_fraction(&self, job: u64) -> Option<f32> {
+        let run = self.scan_run.as_ref().filter(|r| r.jobs.contains(&job))?;
+        let (f, _) = self.progress.as_ref()?;
+        let n = (run.jobs.end - run.jobs.start) as f32;
+        Some((f * n - (job - run.jobs.start) as f32).clamp(0.0, 1.0))
+    }
+
+    /// Where job `job` is, or None when it is not in the queue (or was removed from it).
+    pub(super) fn job_phase(&self, job: u64) -> Option<JobPhase> {
+        let q = self.queue.iter().find(|q| q.id == job)?;
+        Some(match &q.state {
+            JobState::Waiting => JobPhase::Queued,
+            JobState::Scanning => JobPhase::Scanning(self.job_fraction(job).unwrap_or(0.0)),
+            JobState::Saving => JobPhase::Saving,
+            JobState::Done(_) => JobPhase::Done,
+            JobState::Failed(_) => JobPhase::Failed,
+            JobState::Canceled => JobPhase::Canceled,
+            JobState::Removed => return None,
+        })
+    }
+
+    /// The latest job scanning preview `doc`'s crop `crop`, or (None) its whole frame.
+    fn job_for_cell(&self, doc: u64, crop: Option<Crop>) -> Option<u64> {
+        self.job_crops
+            .iter()
+            .filter(|(_, (d, c))| *d == doc && crop.is_none_or(|crop| *c == crop))
+            .map(|(job, _)| *job)
+            .filter(|job| self.job_phase(*job).is_some())
+            .max()
+    }
+
+    /// The overlay a filmstrip thumbnail gets while its scan is queued or running (a ring, with
+    /// the percentage), then a done or error mark until the queue is cleared.
+    pub(super) fn job_ring(&self, doc: u64, crop: Option<Crop>, cx: &App) -> Option<AnyElement> {
+        let p = palette(cx);
+        let job = self.job_for_cell(doc, crop)?;
+        let phase = self.job_phase(job)?;
+        let ring = |value: f32, color: Hsla, inner: AnyElement| {
+            div()
+                .relative()
+                .size(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(ring(value, color))
+                .child(inner)
+                .into_any_element()
+        };
+        let mark = |name: IconName, bg: Hsla, fg: Hsla| {
+            div()
+                .size(px(22.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(bg)
+                .child(icon(name).xsmall().text_color(fg))
+                .into_any_element()
+        };
+        let pct = |f: f32| {
+            div()
+                .text_size(px(10.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(gpui_kit::white())
+                .child(format!("{:.0}%", f * 100.0))
+                .into_any_element()
+        };
+        let (scrim, body) = match phase {
+            JobPhase::Queued => (
+                0.45,
+                ring(
+                    0.0,
+                    gpui_kit::white().opacity(0.6),
+                    icon(IconName::Clock)
+                        .xsmall()
+                        .text_color(gpui_kit::white().opacity(0.8))
+                        .into_any_element(),
+                ),
+            ),
+            JobPhase::Scanning(f) => (0.45, ring(f, p.accent, pct(f))),
+            JobPhase::Saving => (
+                0.45,
+                ring(
+                    1.0,
+                    p.accent,
+                    icon(IconName::Save)
+                        .xsmall()
+                        .text_color(gpui_kit::white())
+                        .into_any_element(),
+                ),
+            ),
+            JobPhase::Done => (0.0, mark(IconName::Check, p.ok, gpui_kit::black())),
+            JobPhase::Failed => (0.25, mark(IconName::X, p.danger, gpui_kit::white())),
+            JobPhase::Canceled => (0.25, mark(IconName::X, p.raised, p.muted)),
+        };
+        let done = phase == JobPhase::Done;
+        Some(
+            crate::workspace::testid::tid(
+                format_args!("job-ring-{job}"),
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(4.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(gpui_kit::black().opacity(scrim))
+                    // A finished scan only gets a small mark in the corner (the close button
+                    // has the top right): the crop shows again.
+                    .when(done, |d| d.items_end().justify_end().p(px(4.)))
+                    .child(body),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// Test state: the Scan button text and each queued job's phase.
+    pub(super) fn scan_progress_state(&self) -> String {
+        let mut out = format!(
+            "scan button: {}\n",
+            self.batch_progress()
+                .map_or_else(|| self.scan_label(), |b| b.label())
+        );
+        for q in &self.queue {
+            if let Some(phase) = self.job_phase(q.id) {
+                let phase = match phase {
+                    JobPhase::Scanning(f) => format!("Scanning {:.0}%", f * 100.0),
+                    other => format!("{other:?}"),
+                };
+                out += &format!("job phase {}: {phase}\n", q.id);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BatchProgress, Duration, estimate_left, time_left};
+
+    #[test]
+    fn no_estimate_until_enough_is_done() {
+        assert_eq!(estimate_left(Duration::from_secs(60), 0.01), None);
+        assert_eq!(estimate_left(Duration::from_secs(2), 0.5), None);
+        assert_eq!(estimate_left(Duration::from_secs(60), 1.0), None);
+        assert_eq!(
+            estimate_left(Duration::from_secs(60), 0.25),
+            Some(Duration::from_secs(180))
+        );
+    }
+
+    #[test]
+    fn time_left_rounds_minutes_up() {
+        assert_eq!(time_left(Duration::from_secs(20)), "under 1 min left");
+        assert_eq!(time_left(Duration::from_secs(61)), "2 min left");
+        assert_eq!(time_left(Duration::from_secs(180)), "3 min left");
+        assert_eq!(time_left(Duration::from_secs(3900)), "1 h 5 min left");
+    }
+
+    #[test]
+    fn label_leaves_out_one_of_one() {
+        let b = BatchProgress {
+            index: 1,
+            total: 2,
+            fraction: 0.42,
+            left: Some(Duration::from_secs(170)),
+        };
+        assert_eq!(b.label(), "Scanning 1/2 \u{b7} 42% \u{b7} 3 min left");
+        let one = BatchProgress {
+            total: 1,
+            left: None,
+            ..b
+        };
+        assert_eq!(one.label(), "Scanning \u{b7} 42%");
+    }
+}
