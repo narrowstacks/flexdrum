@@ -1,7 +1,6 @@
 //! Keyboard steps through choices the panels offer: the scan resolution, the crop aspect, and
 //! the documents in the filmstrip.
 
-use flextight::optics;
 use gpui_kit::*;
 
 use super::{Aspect, Workspace};
@@ -11,11 +10,6 @@ use crate::batch::Resolution;
 const DPI_STEPS: [f32; 6] = [1600.0, 2400.0, 3200.0, 4000.0, 6300.0, 8000.0];
 
 impl Workspace {
-    /// The frame's native resolution: one take across its width.
-    fn native_dpi(&self) -> f32 {
-        optics::take_one_dpi(optics::clamp_field_width(self.frame.width_mode1))
-    }
-
     /// The resolutions the Scan section offers, lowest first, with their dpi. The same list
     /// as its buttons: Native, values below native, and values above it with zoom on.
     fn resolution_steps(&self) -> Vec<(f32, Resolution)> {
