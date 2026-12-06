@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{icon, palette, texture};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
 impl Workspace {
@@ -33,7 +33,9 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
+            .relative()
             .bg(p.app)
+            .children(texture::grain(&p, 1, px(0.)))
             .child(
                 div()
                     .v_flex()
@@ -59,13 +61,16 @@ impl Workspace {
                     .child(
                         div().pt_2().child(tid(
                             "lib-empty-import",
-                            button("lib-empty-import", ButtonKind::Primary, ButtonSize::Small)
-                                .icon(icon(IconName::FolderInput))
-                                .label("Import scans...")
-                                .loading(busy.is_some())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.choose_library_import(cx)),
-                                ),
+                            button(
+                                "lib-empty-import",
+                                ButtonKind::Primary,
+                                ButtonSize::Small,
+                                cx,
+                            )
+                            .icon(icon(IconName::FolderInput))
+                            .label("Import scans...")
+                            .loading(busy.is_some())
+                            .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
                         )),
                     )
                     .children(busy.map(|b| div().text_xs().text_color(p.muted).pt_1().child(b))),

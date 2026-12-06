@@ -1,6 +1,11 @@
 # Rotate all crops: Alt-Cmd-[ / Alt-Cmd-] turn every crop of the preview together (one undo
 # step, display turn untouched); Shift-Cmd-H flips the selected crop; the shortcuts sheet lists them.
 # env: FLEXDRUM_SIM_SPEED=16
+# The coordinates below were measured with the inspector docked beside the viewer (Flat);
+# crop geometry is the same in both styles.
+keys secondary-,
+click-id pref-style-flat
+keys escape
 sim
 wait-for sim: simulated=true speed=16x
 idle 60

@@ -158,18 +158,28 @@ impl Workspace {
             .pt_1()
             .child(tid(
                 "detect-frames",
-                button("detect-frames", ButtonKind::Secondary, ButtonSize::XSmall)
-                    .icon(icon(IconName::ScanSearch))
-                    .label("Detect frames")
-                    .tooltip("Find the frames on the preview and crop each (Shift Cmd/Ctrl D)")
-                    .on_click(cx.listener(|this, _, _, cx| this.detect_frames(false, cx))),
+                button(
+                    "detect-frames",
+                    ButtonKind::Secondary,
+                    ButtonSize::XSmall,
+                    cx,
+                )
+                .icon(icon(IconName::ScanSearch))
+                .label("Detect frames")
+                .tooltip("Find the frames on the preview and crop each (Shift Cmd/Ctrl D)")
+                .on_click(cx.listener(|this, _, _, cx| this.detect_frames(false, cx))),
             ))
             .child(tid(
                 "detect-frames-add",
-                button("detect-frames-add", ButtonKind::Ghost, ButtonSize::XSmall)
-                    .icon(icon(IconName::Plus))
-                    .tooltip("Add crops for detected frames that have none yet")
-                    .on_click(cx.listener(|this, _, _, cx| this.detect_frames(true, cx))),
+                button(
+                    "detect-frames-add",
+                    ButtonKind::Ghost,
+                    ButtonSize::XSmall,
+                    cx,
+                )
+                .icon(icon(IconName::Plus))
+                .tooltip("Add crops for detected frames that have none yet")
+                .on_click(cx.listener(|this, _, _, cx| this.detect_frames(true, cx))),
             ))
             .child(
                 div()

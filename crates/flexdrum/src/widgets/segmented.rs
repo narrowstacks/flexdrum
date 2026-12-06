@@ -8,7 +8,7 @@ use gpui_kit::*;
 use super::density::density;
 use crate::icons::IconName;
 use crate::theme::model::SELECTED_TINT;
-use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 use crate::workspace::testid::{Tagged, tid};
 
 /// Corner radius of a chip.
@@ -53,6 +53,7 @@ pub fn segment(
         chip = chip
             .border_color(p.accent)
             .bg(p.accent.opacity(SELECTED_TINT))
+            .shadow(effects::chip_highlight(&p))
             .text_color(p.accent_selected_text);
     } else if disabled {
         chip = chip

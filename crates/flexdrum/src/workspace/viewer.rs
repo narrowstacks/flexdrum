@@ -534,7 +534,17 @@ impl Workspace {
 
     // ---- drawing -------------------------------------------------------------------------
 
+    /// The viewer region: the surround all across, and the picture laid out in the part the
+    /// floating inspector leaves free, so fitting, zoom and centering all use that part.
     pub(super) fn viewer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        div().flex().size_full().bg(p.surround).child(
+            self.viewer_area(cx)
+                .mr(super::panels::inspector_overlap(&p)),
+        )
+    }
+
+    fn viewer_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
         let bounds_cell = self.viewer_bounds.clone();
         let this = cx.entity().downgrade();
@@ -610,7 +620,8 @@ impl Workspace {
         let (iw, ih) = display_size(d);
         let (x, y, w, h) = self.image_rect(iw, ih);
         if let Some(img_src) = d.rendered.clone() {
-            v = v.child(
+            v = v.child(tid(
+                "viewer-image",
                 div()
                     .absolute()
                     .left(px(x))
@@ -618,7 +629,7 @@ impl Workspace {
                     .w(px(w))
                     .h(px(h))
                     .child(img(ImageSource::Render(img_src)).size_full()),
-            );
+            ));
         }
         if let Some(c) = d.clipping.clone() {
             for (on, mask) in [
@@ -1125,7 +1136,7 @@ impl Workspace {
             buttons = buttons
                 .child(tid(
                     "empty-sim",
-                    button("empty-sim", ButtonKind::Primary, ButtonSize::Small)
+                    button("empty-sim", ButtonKind::Primary, ButtonSize::Small, cx)
                         .icon(icon(IconName::Cpu))
                         .label("Use simulator")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1135,7 +1146,7 @@ impl Workspace {
                 ))
                 .child(tid(
                     "empty-find",
-                    button("empty-find", ButtonKind::Secondary, ButtonSize::Small)
+                    button("empty-find", ButtonKind::Secondary, ButtonSize::Small, cx)
                         .icon(icon(IconName::ScanSearch))
                         .label("Find scanners")
                         .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
@@ -1143,7 +1154,7 @@ impl Workspace {
         } else if !self.busy {
             buttons = buttons.child(tid(
                 "empty-preview",
-                button("empty-preview", ButtonKind::Primary, ButtonSize::Small)
+                button("empty-preview", ButtonKind::Primary, ButtonSize::Small, cx)
                     .icon(icon(IconName::Eye))
                     .label("Preview")
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
@@ -1156,7 +1167,7 @@ impl Workspace {
             {
                 buttons = buttons.child(tid(
                     "empty-manual",
-                    button("empty-manual", ButtonKind::Secondary, ButtonSize::Small)
+                    button("empty-manual", ButtonKind::Secondary, ButtonSize::Small, cx)
                         .label(format!("Preview {} without detection", self.frame.name))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toggle_auto_detect(cx);
@@ -1167,17 +1178,19 @@ impl Workspace {
         }
         buttons = buttons.child(tid(
             "empty-open",
-            button("empty-open", ButtonKind::Ghost, ButtonSize::Small)
+            button("empty-open", ButtonKind::Ghost, ButtonSize::Small, cx)
                 .icon(icon(IconName::FolderOpen))
                 .label("Open...")
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
         ));
+        // Nothing to judge here yet, so the empty viewer gets the style's grain.
         div()
             .absolute()
             .size_full()
             .flex()
             .items_center()
             .justify_center()
+            .children(crate::theme::texture::grain(&p, 1, px(0.)))
             .child(
                 div()
                     .v_flex()

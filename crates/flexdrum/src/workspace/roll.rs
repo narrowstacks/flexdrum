@@ -590,7 +590,7 @@ impl Workspace {
             let value = v.clone();
             row = row.child(tid(
                 &id,
-                button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall)
+                button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .label(v)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(input) = this.roll_ui.inputs.get(&f).cloned() {
@@ -625,11 +625,16 @@ impl Workspace {
                 )));
                 out = out.child(tid(
                     "roll-stock-defaults",
-                    button("roll-stock-defaults", ButtonKind::Ghost, ButtonSize::XSmall)
-                        .icon(icon(IconName::WandSparkles))
-                        .label("Use film defaults")
-                        .tooltip("Film type and engine for this stock, on the selected document")
-                        .on_click(cx.listener(|this, _, _, cx| this.use_stock_defaults(cx))),
+                    button(
+                        "roll-stock-defaults",
+                        ButtonKind::Ghost,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .icon(icon(IconName::WandSparkles))
+                    .label("Use film defaults")
+                    .tooltip("Film type and engine for this stock, on the selected document")
+                    .on_click(cx.listener(|this, _, _, cx| this.use_stock_defaults(cx))),
                 ));
             }
             None => {
@@ -643,7 +648,7 @@ impl Workspace {
                     let name = s.name.clone();
                     chips = chips.child(tid(
                         &id,
-                        button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall)
+                        button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .label(s.name.clone())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(input) = this.roll_ui.inputs.get(&Field::Stock).cloned()
@@ -707,7 +712,7 @@ impl Workspace {
             ))
             .child(tid(
                 "roll-new",
-                button("roll-new", ButtonKind::Ghost, ButtonSize::XSmall)
+                button("roll-new", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::Plus))
                     .label("New")
                     .tooltip("Start a roll; scans join it until you end it")
@@ -745,7 +750,7 @@ impl Workspace {
                 let more = self.roll_ui.more;
                 panel = panel.child(tid(
                     "roll-more",
-                    button("roll-more", ButtonKind::Ghost, ButtonSize::XSmall)
+                    button("roll-more", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(if more {
                             IconName::ChevronDown
                         } else {
@@ -807,7 +812,7 @@ impl Workspace {
                 }
                 row = row.child(tid(
                     "roll-remove",
-                    button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall)
+                    button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .label("Take off roll")
                         .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
                 ));
@@ -826,7 +831,7 @@ impl Workspace {
     fn assign_button(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "roll-assign",
-            button("roll-assign", ButtonKind::Ghost, ButtonSize::XSmall)
+            button("roll-assign", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Film))
                 .label(if marked > 1 {
                     format!("Put {marked} scans on this roll")

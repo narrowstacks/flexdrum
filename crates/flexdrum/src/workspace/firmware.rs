@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use flextight::firmware::import::{self, Installed};
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -15,7 +15,7 @@ use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 
 /// Where the imported firmware is kept (Firmware in the config folder).
 pub(super) fn firmware_root() -> PathBuf {
@@ -258,7 +258,7 @@ impl Workspace {
     fn download_button(id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             id,
-            button(id, ButtonKind::Secondary, ButtonSize::Small)
+            button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
                 .icon(icon(IconName::HardDriveDownload))
                 .label("Open Hasselblad downloads")
                 .tooltip(import::DOWNLOAD_PAGE)
@@ -323,10 +323,10 @@ impl Workspace {
                 "Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed FlexColor.app or FlexColor folder.",
                 tid(
                     "fw-choose",
-                    button("fw-choose", ButtonKind::Primary, ButtonSize::Small)
+                    button("fw-choose", ButtonKind::Primary, ButtonSize::Small, cx)
                         .icon(icon(IconName::FolderOpen))
                         .label(if ready { "Import again..." } else { "Choose installer..." })
-                        .disabled(busy)
+                        .unavailable(busy)
                         .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
                 )
                 .into_any_element(),
@@ -358,7 +358,7 @@ impl Workspace {
                             .when(!ready, |d| {
                                 d.child(tid(
                                     "fw-sim",
-                                    button("fw-sim", ButtonKind::Secondary, ButtonSize::Small)
+                                    button("fw-sim", ButtonKind::Secondary, ButtonSize::Small, cx)
                                         .icon(icon(IconName::Cpu))
                                         .label("Use simulator")
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -376,7 +376,7 @@ impl Workspace {
                                     } else {
                                         ButtonKind::Secondary
                                     },
-                                    ButtonSize::Small,
+                                    ButtonSize::Small, cx,
                                 )
                                     .label(if ready { "Done" } else { "Later" })
                                     .on_click(
@@ -395,27 +395,37 @@ impl Workspace {
             .gap_2()
             .child(tid(
                 "pref-fw-import",
-                button("pref-fw-import", ButtonKind::Secondary, ButtonSize::Small)
-                    .icon(icon(IconName::FolderOpen))
-                    .label(if self.fw.ready() {
-                        "Re-import..."
-                    } else {
-                        "Import..."
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_sheet(Sheet::Firmware, window, cx)
-                    })),
+                button(
+                    "pref-fw-import",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(IconName::FolderOpen))
+                .label(if self.fw.ready() {
+                    "Re-import..."
+                } else {
+                    "Import..."
+                })
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.open_sheet(Sheet::Firmware, window, cx)),
+                ),
             ))
             .when_some(dir, |d, dir| {
                 d.child(tid(
                     "pref-fw-reveal",
-                    button("pref-fw-reveal", ButtonKind::Secondary, ButtonSize::Small)
-                        .label(if cfg!(target_os = "macos") {
-                            "Show in Finder"
-                        } else {
-                            "Show in folder"
-                        })
-                        .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&dir))),
+                    button(
+                        "pref-fw-reveal",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(if cfg!(target_os = "macos") {
+                        "Show in Finder"
+                    } else {
+                        "Show in folder"
+                    })
+                    .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&dir))),
                 ))
             })
             .child(Self::download_button("pref-fw-download", cx));

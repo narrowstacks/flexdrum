@@ -10,6 +10,7 @@ pub mod builtin;
 pub mod effects;
 pub mod model;
 pub mod surround;
+pub mod texture;
 pub mod type_scale;
 pub mod user_themes;
 
@@ -83,6 +84,8 @@ pub struct Palette {
     pub dark: bool,
     /// Rich or Flat; read only by `effects`.
     pub style: Style,
+    /// The floating inspector's panel and card opacity in Rich (`effects::inspector_opacity`).
+    pub inspector_alpha: (f32, f32),
     pub radius: model::Radii,
     /// Text role sizes at the chosen text size.
     pub type_scale: TypeScale,
@@ -102,7 +105,7 @@ impl Palette {
             .unwrap_or_else(|| look.accent.fill(spec.dark, s.panel));
         let ac = model::accent_colors(spec, fill);
         let accent = ac.fill.hsla();
-        Palette {
+        let mut p = Palette {
             app: s.app.hsla(),
             panel: s.panel.hsla(),
             raised: s.raised.hsla(),
@@ -125,11 +128,14 @@ impl Palette {
             warn: sem.warn.hsla(),
             dark: spec.dark,
             style: spec.style.unwrap_or(look.style),
+            inspector_alpha: (1., 1.),
             radius: spec.radius,
             type_scale: spec
                 .type_scale
                 .scaled(look.text_size.px() / TextSize::Normal.px()),
-        }
+        };
+        effects::settle(&mut p);
+        p
     }
 }
 
@@ -173,6 +179,7 @@ pub fn apply(look: &Look, cx: &mut App) {
         th.font_size = px(look.text_size.px());
         th.radius = px(p.radius.control);
         th.radius_lg = px(p.radius.card);
+        // Depth comes from `effects` alone, never from the component library's own shadows.
         th.shadow = false;
         let k = &mut th.colors;
         k.background = p.app;

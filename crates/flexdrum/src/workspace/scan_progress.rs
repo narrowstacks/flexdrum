@@ -16,7 +16,7 @@ use gpui_kit::*;
 use super::{JobState, Workspace};
 use crate::batch::Crop;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{effects, icon, palette};
 
 /// A batch as it was started: when, and the ids of its jobs (allocated in a row).
 pub(super) struct ScanRun {
@@ -213,13 +213,22 @@ impl Workspace {
         let p = palette(cx);
         let job = self.job_for_cell(doc, crop)?;
         let phase = self.job_phase(job)?;
+        // The style's glow on the accent rings, over a dark disc that keeps it off the middle
+        // (GPUI draws a glow under the whole element) and the percentage readable.
+        let glow = effects::progress_glow(&p);
         let ring = |value: f32, color: Hsla, inner: AnyElement| {
+            let lit = color == p.accent && !glow.is_empty();
             div()
                 .relative()
                 .size(px(34.))
                 .flex()
                 .items_center()
                 .justify_center()
+                .when(lit, |d| {
+                    d.rounded_full()
+                        .shadow(glow.clone())
+                        .bg(gpui_kit::black().opacity(0.9))
+                })
                 .child(ring(value, color))
                 .child(inner)
                 .into_any_element()
@@ -293,11 +302,15 @@ impl Workspace {
     }
 
     /// Test state: the Scan button text, the caption under it and each queued job's phase.
-    pub(super) fn scan_progress_state(&self) -> String {
+    pub(super) fn scan_progress_state(&self, cx: &App) -> String {
+        let p = palette(cx);
         let mut out = format!(
-            "scan button: {}\nscan caption: {}\n",
+            "scan button: {}\nscan caption: {}\nscan glow: {:?} pulse={} reduce_motion={}\n",
             self.scan_button_text(),
-            self.scan_footer_caption()
+            self.scan_footer_caption(),
+            self.scan_glow_kind(),
+            effects::scan_pulse(&p),
+            cx.reduce_motion(),
         );
         for q in &self.queue {
             if let Some(phase) = self.job_phase(q.id) {

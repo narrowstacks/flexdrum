@@ -5,15 +5,16 @@
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::*;
 
-use crate::theme::palette;
+use crate::theme::{effects, palette};
 
-/// The floating surface: a rounded panel with a 1 px border (flat: no shadow). Size it and add
-/// the content.
+/// The floating surface: a rounded panel with a 1 px border and the style's popover shadow. Size
+/// it and add the content.
 pub fn popover_surface(cx: &App) -> Div {
     let p = palette(cx);
     div()
         .rounded(cx.theme().radius_lg)
         .overflow_hidden()
+        .shadow(effects::popover_shadow(&p))
         .bg(p.panel)
         .border_1()
         .border_color(p.border)

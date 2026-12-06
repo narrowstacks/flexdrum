@@ -83,7 +83,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         if self.selected.is_some() {
-            let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall)
+            let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::WandSparkles))
                 .label("Auto")
                 .tooltip("Fit to this image again (Cmd/Ctrl L)")
@@ -214,8 +214,8 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .pt_1()
-                        .child(tid("copy-adj", button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall).icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
-                        .child(tid("paste-adj", button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall)
+                        .child(tid("copy-adj", button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx).icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
+                        .child(tid("paste-adj", button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                                 .icon(icon(IconName::ClipboardPaste))
                                 .label("Paste")
                                 .tooltip("Paste adjustments onto the selected documents (Shift Cmd/Ctrl V)")

@@ -35,7 +35,8 @@ use crate::theme::{icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::tone::{selection_fill, selection_ring};
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, badge, button, section_header, segment, segmented,
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, section_header, segment,
+    segmented,
 };
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -907,7 +908,7 @@ impl Workspace {
         }
         row = row.child(tid(
             "snap-add",
-            button("snap-add", ButtonKind::Secondary, ButtonSize::XSmall)
+            button("snap-add", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::BookmarkPlus))
                 .label("Snapshot")
                 .tooltip("Pin this state under a name")
@@ -943,7 +944,7 @@ impl Workspace {
         panel.child(
             div().h_flex().mt_2().child(tid(
                 "virtual-copy",
-                button("virtual-copy", ButtonKind::Ghost, ButtonSize::XSmall)
+                button("virtual-copy", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::CopyPlus))
                     .label("Virtual copy")
                     .tooltip("Another set of edits for the same scan, without copying the file")
@@ -1032,7 +1033,7 @@ impl Workspace {
                 .pt_2()
                 .child(tid(
                     "lib-import",
-                    button("lib-import", ButtonKind::Secondary, ButtonSize::XSmall)
+                    button("lib-import", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::FolderInput))
                         .label("Import...")
                         .tooltip("Add folders of 3F and TIFF scans")
@@ -1041,7 +1042,7 @@ impl Workspace {
                 ))
                 .child(tid(
                     "lib-relink",
-                    button("lib-relink", ButtonKind::Ghost, ButtonSize::XSmall)
+                    button("lib-relink", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::Link))
                         .label("Find moved files...")
                         .tooltip("Look for missing files by their content")
@@ -1181,7 +1182,7 @@ impl Workspace {
         side.child(
             div().pt_2().child(tid(
                 "lib-missing",
-                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall)
+                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::TriangleAlert))
                     .toggle_on(missing_only, IconName::TriangleAlert, cx)
                     .label("Missing files only")
@@ -1418,15 +1419,15 @@ impl Workspace {
                 .pt_2()
                 .child(tid(
                     "lib-open",
-                    button("lib-open", ButtonKind::Primary, ButtonSize::Small)
+                    button("lib-open", ButtonKind::Primary, ButtonSize::Small, cx)
                         .icon(icon(IconName::FolderOpen))
                         .label("Open")
-                        .disabled(r.missing)
+                        .unavailable(r.missing)
                         .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx))),
                 ))
                 .child(tid(
                     "lib-copy",
-                    button("lib-copy", ButtonKind::Ghost, ButtonSize::Small)
+                    button("lib-copy", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(IconName::CopyPlus))
                         .label("Virtual copy")
                         .on_click(
