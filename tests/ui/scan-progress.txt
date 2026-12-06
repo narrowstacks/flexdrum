@@ -1,0 +1,47 @@
+# Batch progress: the Scan button counts jobs and percent, each crop's filmstrip card gets a
+# ring while queued or scanning, then a done (or canceled) mark.
+sim
+idle 60
+drag 400 120 650 370
+drag 700 418 980 708
+expect scan button: Scan 2 crops
+sim-hold 0.21
+keys secondary-r
+wait-for live: Job(1) partial
+expect scan button: Scanning 1/2 ·
+expect-not scan button: Scanning 1/2 · 0%
+expect job phase 2: Queued
+expect-visible job-ring-1
+expect-visible job-ring-2
+shot scan-progress-mid.png
+sim-release
+idle 300
+expect scan button: Scan 2 crops
+expect job phase 1: Done
+expect job phase 2: Done
+expect-visible job-ring-1
+# Clearing the finished jobs takes the marks away.
+click-id queue-clear
+expect-not job phase 1
+# A canceled batch marks its crops canceled.
+sim-hold
+keys secondary-r
+wait-for live: Job(3) partial
+keys escape
+idle 60
+expect job phase 3: Canceled
+expect job phase 4: Canceled
+shot scan-progress-canceled.png
+# A whole-frame scan (no crops) puts its ring on the preview card.
+keys secondary-p
+idle 60
+expect scan button: Scan whole
+sim-hold 0.3
+keys secondary-r
+wait-for live: Job(5) partial
+expect scan button: Scanning ·
+expect-visible job-ring-5
+shot scan-progress-whole-frame.png
+sim-release
+idle 300
+expect job phase 5: Done

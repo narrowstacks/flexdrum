@@ -131,7 +131,7 @@ impl RowBatcher {
 /// the window mid-scan for as long as it needs and then let the scan finish. Does nothing until
 /// armed; canceling the scan also lets it go.
 #[derive(Clone, Default)]
-pub struct ScanHold(Arc<(Mutex<HoldState>, Condvar)>);
+pub struct ScanHold(Arc<(Mutex<HoldState>, Condvar)>, Arc<Mutex<f32>>);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HoldState {
@@ -146,9 +146,16 @@ pub enum HoldState {
 impl ScanHold {
     /// Holds the scan after its next live band (the first band of a scan started later).
     pub fn arm(&self) {
+        self.arm_at(0.0);
+    }
+
+    /// Holds after the first band that takes the run's progress (0..1, a batch counted as a
+    /// whole) to `fraction` or past it.
+    pub fn arm_at(&self, fraction: f32) {
         let mut s = self.0.0.lock().unwrap();
         if *s == HoldState::Off {
             *s = HoldState::Armed;
+            *self.1.lock().unwrap() = fraction;
         }
     }
 
@@ -162,12 +169,12 @@ impl ScanHold {
         *self.0.0.lock().unwrap()
     }
 
-    /// Called by the scanner thread after it sends a band: waits while armed, until released or
-    /// canceled.
-    fn after_band(&self, cancel: &AtomicBool) {
+    /// Called by the scanner thread after it sends a band that took the run to `done` (0..1):
+    /// waits while armed, until released or canceled.
+    fn after_band(&self, cancel: &AtomicBool, done: f32) {
         let (lock, wake) = &*self.0;
         let mut s = lock.lock().unwrap();
-        if *s != HoldState::Armed {
+        if *s != HoldState::Armed || done < *self.1.lock().unwrap() {
             return;
         }
         *s = HoldState::Holding;
@@ -547,7 +554,7 @@ fn acquire_live(
                 message: "Scanning".into(),
             });
             let _ = events.send_blocking(Event::Rows(band));
-            hold.after_band(&cancel);
+            hold.after_band(&cancel, base + span * done);
         }
     })
 }

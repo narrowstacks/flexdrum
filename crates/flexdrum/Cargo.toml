@@ -46,12 +46,14 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 image = { version = "0.25", default-features = false }
 
 
-# The window's display profile (NSWindow colorSpace ICC data); versions match what GPUI uses, so
-# nothing new is built.
+# The window's display profile (NSWindow colorSpace ICC data) and the system accent color;
+# versions match what GPUI uses, so nothing new is built.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
+    "objc2-core-foundation",
+    "NSColor",
     "NSColorSpace",
     "NSResponder",
     "NSScreen",

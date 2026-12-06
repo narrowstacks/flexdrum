@@ -18,7 +18,9 @@ use super::testid::tid;
 use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
-use crate::theme::{self, Accent, Brightness, TextSize, palette, segment, segmented, tool_button};
+use crate::theme::{
+    self, Accent, Brightness, TextSize, ViewerSurround, palette, segment, segmented, tool_button,
+};
 
 /// Where per-user files live: holder profiles and app settings.
 pub(super) fn config_dir() -> PathBuf {
@@ -172,6 +174,9 @@ pub struct AppSettings {
     pub brightness: Brightness,
     pub accent: Accent,
     pub text_size: TextSize,
+    /// A user theme by name (Settings > Appearance); None uses `brightness`.
+    pub user_theme: Option<String>,
+    pub viewer_surround: ViewerSurround,
     /// None: Pictures/Flexdrum.
     pub output_dir: Option<PathBuf>,
     /// The scans' file name template before presets; kept in step with the scans' preset.
@@ -279,6 +284,8 @@ impl Default for AppSettings {
             brightness: Brightness::Dark,
             accent: Accent::Amber,
             text_size: TextSize::Normal,
+            user_theme: None,
+            viewer_surround: ViewerSurround::default(),
             output_dir: None,
             name_template: "{frame} {n}".into(),
             name_presets: NamePresets::default(),
@@ -541,14 +548,6 @@ impl Workspace {
         self.stop_recording(cx);
         self.settings.save();
         cx.notify();
-    }
-
-    fn set_look(&mut self, b: Brightness, a: Accent, t: TextSize, cx: &mut Context<Self>) {
-        self.settings.brightness = b;
-        self.settings.accent = a;
-        self.settings.text_size = t;
-        theme::apply(b, a, t, cx);
-        self.save_settings(cx);
     }
 
     /// The sheet over the window, if one is open.
@@ -820,82 +819,6 @@ impl Workspace {
             .items_start()
             .child(sidebar)
             .child(content)
-    }
-
-    fn appearance_pane(&mut self, cx: &mut Context<Self>) -> Div {
-        let p = palette(cx);
-        let s = &self.settings;
-
-        let mut bright = segmented(cx);
-        for b in Brightness::ALL {
-            bright = bright.child(
-                segment(
-                    SharedString::from(format!("pref-bright-{}", b.label())),
-                    b.label(),
-                    None,
-                    s.brightness == b,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let st = &this.settings;
-                    let (a, t) = (st.accent, st.text_size);
-                    this.set_look(b, a, t, cx)
-                })),
-            );
-        }
-        let mut accents = div().h_flex().gap_2();
-        for a in Accent::ALL {
-            let selected = s.accent == a;
-            accents = accents.child(tid(
-                format_args!("pref-accent-{}", a.label()),
-                div()
-                    .id(SharedString::from(format!("pref-accent-{}", a.label())))
-                    .size(px(22.))
-                    .rounded_full()
-                    .bg(rgb(a.rgb()))
-                    .border_2()
-                    .border_color(if selected { p.fg } else { p.panel })
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let st = &this.settings;
-                        let (b, t) = (st.brightness, st.text_size);
-                        this.set_look(b, a, t, cx)
-                    })),
-            ));
-        }
-        accents = accents.child(
-            div()
-                .pl_1()
-                .text_xs()
-                .text_color(p.muted)
-                .child(s.accent.label()),
-        );
-        let mut text = segmented(cx);
-        for t in TextSize::ALL {
-            text = text.child(
-                segment(
-                    SharedString::from(format!("pref-text-{}", t.label())),
-                    t.label(),
-                    None,
-                    s.text_size == t,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    let st = &this.settings;
-                    let (b, a) = (st.brightness, st.accent);
-                    this.set_look(b, a, t, cx)
-                })),
-            );
-        }
-
-        div()
-            .v_flex()
-            .pt_2()
-            .child(Self::pref_row("Interface", bright, None, cx))
-            .child(Self::pref_row("Accent color", accents, None, cx))
-            .child(Self::pref_row("Text size", text, None, cx))
     }
 
     fn scanning_pane(&mut self, cx: &mut Context<Self>) -> Div {
