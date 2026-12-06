@@ -4,14 +4,11 @@ use gpui_kit::*;
 
 use crate::theme::Palette;
 
-/// Corner radius of the layered cards.
-pub const CARD_RADIUS: Pixels = px(10.);
-
-/// A layered card: `content` on a rounded panel tile over the window ground. GPUI clips children
+/// A layered card: `content` on a panel tile with the theme's card radius over the window ground. GPUI clips children
 /// to rectangles only, so a ring in the ground colour masks the four corners over whatever the
-/// content paints, and a faint inner outline lifts the card off the ground in dark themes.
+/// content paints, and a 1 px border line separates the card from the ground.
 pub fn card(content: AnyElement, p: &Palette) -> Div {
-    let r = CARD_RADIUS;
+    let r = px(p.radius.card);
     let mut corners = div()
         .absolute()
         .top(-r)
@@ -39,6 +36,6 @@ pub fn card(content: AnyElement, p: &Palette) -> Div {
                 .inset_0()
                 .rounded(r)
                 .border_1()
-                .border_color(white().opacity(0.05)),
+                .border_color(p.border),
         )
 }

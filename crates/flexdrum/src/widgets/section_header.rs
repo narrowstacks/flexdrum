@@ -5,10 +5,11 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::workspace::testid::{Tagged, tid};
 
-/// A panel section title in sentence case, optional icon, a chevron when it can collapse.
+/// A panel section title in sentence case at the header role (13 px semibold): the chevron when
+/// it can collapse, then the section's icon and the title. Callers add an info icon after it.
 pub fn section_header(
     id: impl Into<ElementId>,
     title: &str,
@@ -26,8 +27,7 @@ pub fn section_header(
             .gap_1p5()
             .pt_3()
             .pb_1p5()
-            .text_size(px(13.))
-            .font_semibold()
+            .text_role(TextRole::Header, cx)
             .text_color(p.fg)
             .when(collapsed.is_some(), |d| d.cursor_pointer())
             .when_some(collapsed, |d, c| {

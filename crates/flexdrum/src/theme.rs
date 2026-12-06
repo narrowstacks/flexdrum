@@ -191,27 +191,15 @@ pub fn apply(look: &Look, cx: &mut App) {
         k.secondary_hover = p.hover;
         k.secondary_active = p.hover;
         k.secondary_foreground = p.fg;
-        // Default buttons: a raised surface that reads against the panel, a clear hover, and
-        // the accent's soft tint while pressed or selected.
-        k.button = p.raised;
-        k.button_hover = p.hover;
+        // Buttons, switches and the focus ring: `widgets::component_colors` below. Default
+        // buttons take the accent's soft tint while pressed or selected.
         k.button_active = p.accent_soft;
-        k.button_foreground = p.fg;
-        k.button_primary = p.accent;
-        k.button_primary_hover = p.accent.opacity(0.88);
-        k.button_primary_active = p.accent.opacity(0.75);
-        k.button_primary_foreground = p.accent_fg;
-        k.ring = p.accent;
         k.selection = p.accent.opacity(0.35);
         k.caret = p.accent;
         k.slider_bar = p.control;
         k.slider_thumb = p.fg;
-        k.switch = p.control;
-        k.input = p.border;
         k.popover = p.raised;
         k.popover_foreground = p.fg;
-        k.list_active = p.accent_soft;
-        k.list_active_border = p.accent;
         k.list_hover = p.hover;
         k.scrollbar = p.panel.opacity(0.0);
         k.scrollbar_thumb = p.hover;
@@ -223,6 +211,7 @@ pub fn apply(look: &Look, cx: &mut App) {
         k.title_bar = p.panel;
         k.status_bar = p.panel;
         k.overlay = c(0x000000).opacity(0.55);
+        crate::widgets::component_colors(k, &p);
     });
     cx.set_global(p);
 }

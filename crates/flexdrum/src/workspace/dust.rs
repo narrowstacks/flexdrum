@@ -154,7 +154,7 @@ impl Workspace {
         panel
             .child(div().py_1().child(tid(
                 "dust-on",
-                switch("dust-on").label("Remove dust").checked(on).on_click(cx.listener(
+                switch("dust-on", cx).label("Remove dust").checked(on).on_click(cx.listener(
                     |this, _: &bool, _, cx| this.set_dust(|d| d.on = !d.on, Step::New, cx),
                 )),
             )))

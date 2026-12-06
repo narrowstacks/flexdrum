@@ -8,15 +8,15 @@ use gpui_kit::*;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
 
-/// The sheet's card: a rounded, bordered panel with a shadow. Size it and add the header and body.
+/// The sheet's card: a rounded panel with a 1 px border (flat: no shadow). Size it and add the
+/// header and body.
 pub fn sheet_surface(cx: &App) -> Div {
     let p = palette(cx);
     div()
-        .rounded(px(10.))
+        .rounded(px(p.radius.card))
         .bg(p.panel)
         .border_1()
         .border_color(p.border)
-        .shadow_lg()
         .overflow_hidden()
 }
 

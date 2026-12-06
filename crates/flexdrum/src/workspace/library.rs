@@ -33,7 +33,10 @@ use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
 use crate::theme::{icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::{ButtonKind, ButtonSize, badge, button, section_header, segment, segmented};
+use crate::widgets::tone::{selection_fill, selection_ring};
+use crate::widgets::{
+    ButtonKind, ButtonSize, SelectionExt, badge, button, section_header, segment, segmented,
+};
 use flexdrum_imaging::ScanDocumentExt;
 
 /// Scans the grid shows at most; the count above it says how many matched.
@@ -846,7 +849,8 @@ impl Workspace {
                     .py(px(3.))
                     .rounded(px(4.))
                     .text_xs()
-                    .when(current, |d| d.bg(p.accent_soft).font_semibold())
+                    .selected_row(current, cx)
+                    .when(current, |d| d.font_semibold())
                     .when(undone, |d| d.text_color(p.muted))
                     .when(!current, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
                     .child(
@@ -1067,7 +1071,7 @@ impl Workspace {
                 .rounded(px(4.))
                 .text_xs()
                 .cursor_pointer()
-                .when(on, |d| d.bg(p.accent).text_color(p.accent_fg))
+                .selected_row(on, cx)
                 .when(!on, |d| d.hover(|d| d.bg(p.hover)))
                 .child(div().flex_1().min_w_0().truncate().child(label))
                 .child(n.to_string())
@@ -1224,8 +1228,8 @@ impl Workspace {
                     .gap_1()
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { p.accent } else { p.border })
-                    .when(selected, |d| d.bg(p.accent_soft))
+                    .border_color(if selected { selection_ring(&p) } else { p.border })
+                    .when(selected, |d| d.bg(selection_fill(&p)))
                     .cursor_pointer()
                     .hover(|d| d.bg(p.hover))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {

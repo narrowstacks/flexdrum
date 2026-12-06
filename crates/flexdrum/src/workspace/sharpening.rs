@@ -46,7 +46,7 @@ impl Workspace {
                       cx: &mut Context<Self>| {
             tid(
                 id,
-                switch(id)
+                switch(id, cx)
                     .label(label)
                     .checked(on)
                     .on_click(cx.listener(move |this, _: &bool, _, cx| this.set_sharpening(f, cx))),
