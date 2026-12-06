@@ -5,6 +5,11 @@ library-fixture scans
 click-id library
 expect library: ok open=true scans=0
 shot library-empty.png
+# The Scan tab next to Library goes back to the scan workspace; Library brings it back.
+click-id mode-scan
+expect library: ok open=false
+click-id library
+expect library: ok open=true
 library-import scans
 wait-for Library: 6 added
 expect scans=6 rolls=2 missing=0 shown=6

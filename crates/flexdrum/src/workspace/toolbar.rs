@@ -11,7 +11,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette, segment, segmented, tool_button};
 
 /// The on state of a view toggle: the selected background and an accent icon.
 pub(in crate::workspace) trait ToggleOn {
@@ -68,20 +68,33 @@ impl Workspace {
         let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
         let in_library = self.library.open;
         bar = bar
-            .child(tid(
-                "library",
-                Button::new("library")
-                    .small()
-                    .when(in_library, |b| b.primary())
-                    .when(!in_library, |b| b.ghost())
-                    .icon(icon(IconName::LibraryBig))
-                    .tooltip(if in_library {
-                        "Back to scanning"
-                    } else {
-                        "Library: every scan you made or opened"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_library(cx))),
-            ))
+            .child(
+                segmented(cx)
+                    .child(
+                        segment(
+                            "mode-scan",
+                            "Scan",
+                            Some(IconName::ScanLine),
+                            !in_library,
+                            false,
+                            cx,
+                        )
+                        .px_3()
+                        .on_click(cx.listener(|this, _, _, cx| this.set_library_open(false, cx))),
+                    )
+                    .child(
+                        segment(
+                            "library",
+                            "Library",
+                            Some(IconName::LibraryBig),
+                            in_library,
+                            false,
+                            cx,
+                        )
+                        .px_3()
+                        .on_click(cx.listener(|this, _, _, cx| this.set_library_open(true, cx))),
+                    ),
+            )
             .child(Self::divider(cx));
         match &self.connected {
             Some((name, serial)) => {

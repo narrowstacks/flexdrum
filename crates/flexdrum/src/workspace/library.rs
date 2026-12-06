@@ -193,9 +193,13 @@ fn flexdrum_library_now() -> i64 {
 impl Workspace {
     // ---- the library itself ---------------------------------------------------------------
 
-    pub(super) fn toggle_library(&mut self, cx: &mut Context<Self>) {
-        self.library.open = !self.library.open;
-        if self.library.open {
+    /// Switches between the Library and the scan workspace (the toolbar's Scan and Library tabs).
+    pub(super) fn set_library_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.library.open == open {
+            return;
+        }
+        self.library.open = open;
+        if open {
             self.refresh_library(cx);
         }
         cx.notify();

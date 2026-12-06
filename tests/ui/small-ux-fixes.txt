@@ -9,7 +9,8 @@ expect-visible lib-empty-import
 expect-hidden toggle-strip
 expect-hidden toggle-right
 shot small-fixes-library-empty.png
-click-id library
+# Back to scanning through the Scan tab (the Library tab does nothing while on it).
+click-id mode-scan
 expect-visible toggle-strip
 expect-visible toggle-right
 # With a document open the toolbar keeps its own "Use simulator".
