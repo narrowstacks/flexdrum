@@ -5,7 +5,7 @@ mod footer;
 mod scan;
 
 use gpui_kit::component::button::Button;
-use gpui_kit::component::slider::{Slider, SliderState};
+use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
@@ -14,7 +14,9 @@ use super::Workspace;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, section_header, segment, segmented, tool_button};
+use crate::theme::{
+    TextRole, TextRoleExt, icon, palette, section_header, segment, segmented, tool_button,
+};
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -132,7 +134,13 @@ impl Workspace {
                         div()
                             .h_flex()
                             .gap_1()
-                            .child(div().font_family("Menlo").text_color(p.muted).child(value))
+                            .child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .numeric()
+                                    .text_color(p.muted)
+                                    .child(value),
+                            )
                             .child(tid(
                                 format_args!("reset-{id}"),
                                 tool_button(
@@ -149,7 +157,10 @@ impl Workspace {
                             )),
                     ),
             )
-            .child(tid(format_args!("slider-{id}"), Slider::new(s)))
+            .child(tid(
+                format_args!("slider-{id}"),
+                crate::workspace::sliders::slider(s, None, cx),
+            ))
     }
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {

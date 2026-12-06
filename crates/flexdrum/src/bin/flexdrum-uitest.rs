@@ -28,11 +28,12 @@
 //!                          (a debug build captures about 8 fps, release over 150)
 //!   state                  print the window's state as text
 //!   sim                    connect the simulator and take a preview
-//!   sim-hold               hold the next scan (preview or batch job) right after it sends a
+//!   sim-hold [FRACTION]    hold the next scan (preview or batch job) right after it sends a
 //!                          live band, until `sim-release`: mid-scan states such as
 //!                          `live: Preview partial rendered` and `busy: true` then stay put for
 //!                          `wait-for` and `expect` instead of racing the scanner. Arm it before
-//!                          the command that starts the scan
+//!                          the command that starts the scan. With FRACTION (0..1) it holds at
+//!                          the first band that takes the run (a batch as a whole) that far
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
@@ -79,6 +80,7 @@
 //!   click-id ID [MODS]     click the center of element ID; scrolls its panel first when needed
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
+//!   expect-hidden ID       fail when ID is drawn
 //!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
@@ -509,6 +511,12 @@ impl Harness {
                     ));
                 }
             }
+            "expect-hidden" => {
+                let id = rest.trim();
+                if self.placed(id).is_ok() {
+                    return Err(format!("{id} is drawn"));
+                }
+            }
             "drag-id" => {
                 let mut parts = rest.split_whitespace();
                 let id = parts.next().ok_or("drag-id ID DX DY")?;
@@ -709,7 +717,14 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.demo(cx)));
                 self.pump(50);
             }
-            "sim-hold" => self.cx.read(|cx| self.entity.read(cx).scan_hold().arm()),
+            "sim-hold" => {
+                let at = match rest.trim() {
+                    "" => 0.0,
+                    f => f.parse().map_err(|e| format!("sim-hold: {e}"))?,
+                };
+                self.cx
+                    .read(|cx| self.entity.read(cx).scan_hold().arm_at(at));
+            }
             "sim-release" => {
                 self.cx
                     .read(|cx| self.entity.read(cx).scan_hold().release());
@@ -910,7 +925,7 @@ fn main() {
     cx.update(|cx| {
         gpui_kit::init(cx);
         let s = flexdrum_app::workspace::AppSettings::load();
-        flexdrum_app::theme::apply(s.brightness, s.accent, s.text_size, cx);
+        flexdrum_app::workspace::apply_look(&s, cx);
         flexdrum_app::workspace::bind_keys(cx);
     });
     let (window, entity) = open_window(&mut cx, size_arg);

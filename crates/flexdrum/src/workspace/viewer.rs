@@ -545,7 +545,7 @@ impl Workspace {
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .bg(p.viewer)
+            .bg(p.surround)
             .child(
                 canvas(
                     move |bounds, _, cx| {

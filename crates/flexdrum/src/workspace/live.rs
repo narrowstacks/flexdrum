@@ -812,8 +812,8 @@ impl Workspace {
         // Nothing lies under the live scan (a batch crop is shown on its own too), so the rows
         // to come get an opaque placeholder.
         let placeholder = Hsla {
-            l: p.viewer.l * 0.45,
-            ..p.viewer
+            l: p.surround.l * 0.45,
+            ..p.surround
         };
         out.push(place(rest).bg(placeholder).into_any_element());
         match effect {

@@ -109,6 +109,11 @@ impl Workspace {
                     .child(icon(badge_icon).xsmall())
                     .child(badge_text),
             );
+            let thumb = thumb.children(if d.crops().is_empty() && is_preview {
+                self.job_ring(id, None, cx)
+            } else {
+                None
+            });
             // Where the previews end and the output files begin.
             if !is_preview && i > 0 && self.docs[i - 1].is_preview() {
                 strip = strip.child(
@@ -273,6 +278,7 @@ impl Workspace {
                 .font_weight(FontWeight::BOLD)
                 .child(format!("{}", n + 1)),
         );
+        let thumb = thumb.children(self.job_ring(d.id, Some(c), cx));
         let cell = div()
             .id(("crop-cell", i * 1000 + n))
             .relative()

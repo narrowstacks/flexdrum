@@ -27,7 +27,7 @@ fn main() {
             gpui_kit::init(cx);
             // The user's look (dark by default, like an image editor) before any window draws.
             let s = workspace::AppSettings::load();
-            flexdrum_app::theme::apply(s.brightness, s.accent, s.text_size, cx);
+            workspace::apply_look(&s, cx);
             workspace::bind_keys(cx);
             cx.set_menus(workspace::menus());
             let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);

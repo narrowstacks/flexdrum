@@ -71,7 +71,7 @@ pub(super) struct LibraryUi {
     search: Option<Entity<InputState>>,
     snap_name: Option<Entity<InputState>>,
     /// An import or relink in progress.
-    busy: Option<String>,
+    pub(super) busy: Option<String>,
     linked: HashMap<u64, Linked>,
     snapshots: HashMap<i64, Vec<Snapshot>>,
     /// Labels for the next step of a document (a restore), instead of the described change.
@@ -357,7 +357,7 @@ impl Workspace {
         .detach();
     }
 
-    fn choose_library_import(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_library_import(&mut self, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: true,
@@ -966,12 +966,12 @@ impl Workspace {
         };
         div()
             .h_flex()
-            .flex_1()
+            .size_full()
             .min_w_0()
-            .h_full()
             .child(self.library_sidebar(cx))
             .child(self.library_grid(cx))
-            .child(self.library_detail(cx))
+            // Nothing to show details of until the library has scans.
+            .when(ui.counts.1 > 0, |d| d.child(self.library_detail(cx)))
     }
 
     fn library_sidebar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1195,6 +1195,9 @@ impl Workspace {
     fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let p = palette(cx);
         let ui = &self.library;
+        if ui.counts.1 == 0 {
+            return self.library_empty(cx);
+        }
         let shown = ui.results.len();
         let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
         for (k, r) in ui.results.iter().enumerate() {
@@ -1283,17 +1286,10 @@ impl Workspace {
             } else {
                 format!("{} scan{}", ui.total, if ui.total == 1 { "" } else { "s" })
             });
-        let empty =
-            ui.results.is_empty().then(|| {
-                div().p_6().text_sm().text_color(p.muted).child(
-                if ui.counts.1 == 0 {
-                    "The library is empty. Import a folder of 3F or TIFF scans, or open and scan \
-                     as usual: every scan made or opened joins the library."
-                } else {
-                    "No scans match."
-                },
-            )
-            });
+        let empty = ui
+            .results
+            .is_empty()
+            .then(|| div().p_6().text_sm().text_color(p.muted).child("No scans match."));
         div()
             .id("lib-grid")
             .flex_1()

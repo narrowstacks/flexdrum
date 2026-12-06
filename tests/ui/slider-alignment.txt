@@ -1,0 +1,29 @@
+# Slider thumbs sit centered on their tracks at every text size (the shots are measured by eye or
+# by script); bipolar sliders fill from their neutral point, the others from the left end.
+sim
+idle 60
+click-id tab-develop
+drag-id slider-exp 40 0
+drag-id slider-red 70 0
+drag-id slider-green -90 0
+idle 30
+keys secondary-,
+click-id pref-text-small
+keys escape
+scroll-to slider-blue
+shot sliders-small.png
+keys secondary-,
+click-id pref-text-normal
+keys escape
+scroll-to slider-blue
+shot sliders-normal.png
+keys secondary-,
+click-id pref-text-large
+keys escape
+scroll-to slider-blue
+shot sliders-large.png
+keys secondary-,
+click-id pref-bright-light
+keys escape
+shot sliders-large-light.png
+expect look: Light Amber Large

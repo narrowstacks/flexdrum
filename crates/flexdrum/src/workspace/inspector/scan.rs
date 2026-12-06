@@ -429,10 +429,7 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
                         )),
                 )
-                .child(div().text_xs().text_color(p.muted).child(format!(
-                    "Names: {}  (Settings to change)",
-                    self.settings.name_presets.scan_preset().name
-                )));
+                .child(self.names_link(cx));
         }
         panel
     }
