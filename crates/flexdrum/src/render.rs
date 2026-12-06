@@ -14,6 +14,41 @@ use gpui_kit::RenderImage;
 /// every slider move.
 pub const VIEW_SIDE: usize = 2400;
 
+/// Every image handed to GPUI, so its GPU texture can be freed once the app lets go of it.
+///
+/// GPUI uploads a `RenderImage` into its texture atlas the first time it is painted and keeps
+/// it there until `drop_image` is called; dropping the last `Arc` does not free it. A slider
+/// drag makes a new view-sized image (about 17 MB) for every render, so without this each one
+/// stayed on the GPU for the life of the window.
+static LIVE_IMAGES: std::sync::Mutex<Vec<Arc<RenderImage>>> = std::sync::Mutex::new(Vec::new());
+
+/// Wraps a frame as a GPUI image and registers it for [`free_unused_images`]. Every image the
+/// app paints is made here (any thread).
+pub fn new_image(frame: image::RgbaImage) -> Arc<RenderImage> {
+    let img = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
+    LIVE_IMAGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(img.clone());
+    img
+}
+
+/// Frees the GPU textures of images nothing but the registry holds any more. Called at the
+/// start of each workspace render: an image no one holds cannot be painted in this frame.
+pub fn free_unused_images(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    let unused: Vec<Arc<RenderImage>> = {
+        let mut live = LIVE_IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+        let (unused, kept) = std::mem::take(&mut *live)
+            .into_iter()
+            .partition(|img| Arc::strong_count(img) == 1);
+        *live = kept;
+        unused
+    };
+    for img in unused {
+        cx.drop_image(img, Some(window));
+    }
+}
+
 /// 14-bit RGB (gamma-encoded) to a GPUI BGRA image.
 pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
@@ -24,7 +59,7 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
         dst[2] = (src[0].min(16383) >> 6) as u8;
         dst[3] = 255;
     }
-    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+    new_image(buf)
 }
 
 /// How the viewer shows developed pixels. With a display profile, through the export's
@@ -113,7 +148,7 @@ impl ViewColor {
 pub fn display_image(img: &Image, t: &DisplayTransform) -> Arc<RenderImage> {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
     t.to_bgra(img, &mut buf);
-    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+    new_image(buf)
 }
 
 /// Counts of the rendered (output-space) image, in [`BINS`] bins: one channel for a gray
@@ -196,7 +231,7 @@ pub fn dust_overlay(m: &Mask) -> DustOverlay {
         }
     }
     DustOverlay {
-        image: Arc::new(RenderImage::new(vec![image::Frame::new(buf)])),
+        image: new_image(buf),
         marked: m.marked(),
     }
 }
@@ -235,7 +270,7 @@ pub fn clipping_masks(img: &Image) -> Clipping {
             }
         }
     }
-    let wrap = |b: image::RgbaImage| Arc::new(RenderImage::new(vec![image::Frame::new(b)]));
+    let wrap = new_image;
     Clipping {
         shadows: wrap(lo),
         highlights: wrap(hi),
@@ -309,7 +344,7 @@ pub fn crop_thumbnail(
         let at = sy * stride + sx * 4;
         px.0.copy_from_slice(&bytes[at..at + 4]);
     }
-    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
+    Some(new_image(buf))
 }
 
 /// Cache key for a rendered setting: the setting's serialized form.

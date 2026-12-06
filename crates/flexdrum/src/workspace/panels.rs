@@ -1602,6 +1602,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::render::free_unused_images(window, cx);
         if std::mem::take(&mut self.pending_slider_sync) {
             self.sync_sliders(window, cx);
         }

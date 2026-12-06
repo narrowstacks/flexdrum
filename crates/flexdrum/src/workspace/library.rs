@@ -152,7 +152,7 @@ fn thumb_image(t: &Thumb) -> Arc<RenderImage> {
     for (d, s) in dst.iter_mut().zip(src) {
         *d = [s[2], s[1], s[0], 255];
     }
-    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+    crate::render::new_image(buf)
 }
 
 fn film_label(film: &str) -> &'static str {
