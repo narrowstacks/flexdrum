@@ -15,6 +15,7 @@ mod info;
 mod library;
 mod live;
 mod menus;
+mod optics;
 mod names;
 mod negative;
 mod panels;

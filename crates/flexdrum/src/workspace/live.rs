@@ -20,7 +20,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
-use super::{Workspace, fx};
+use super::{Workspace, fx, optics};
 use crate::batch::Crop;
 use crate::render;
 use crate::session::{LiveTarget, RowBand, ScanHold};
@@ -105,15 +105,27 @@ pub enum LiveEffect {
     /// Sparks thrown off the scan line as rows land, cooling from white to the rows' colors.
     /// Full effects only (Shimmer otherwise).
     Embers,
+    /// Out-of-focus discs in the arriving rows' colors drifting into focus at the scan line.
+    /// Cheap sprites: runs everywhere, with fewer discs under light effects.
+    Bokeh,
+    /// The scan line's light split into spectrum fans that reach into the rows to come.
+    /// Cheap sprites, as Bokeh.
+    Prism,
+    /// Beams of light through the film, one per column, leaning to a focus that hunts and
+    /// rings as rows land. Cheap sprites, as Bokeh.
+    Lens,
 }
 
 impl LiveEffect {
-    pub const ALL: [LiveEffect; 5] = [
+    pub const ALL: [LiveEffect; 8] = [
         LiveEffect::None,
         LiveEffect::Blur,
         LiveEffect::Shimmer,
         LiveEffect::Aurora,
         LiveEffect::Embers,
+        LiveEffect::Bokeh,
+        LiveEffect::Prism,
+        LiveEffect::Lens,
     ];
 
     pub fn label(self) -> &'static str {
@@ -123,6 +135,9 @@ impl LiveEffect {
             LiveEffect::Shimmer => "Shimmer",
             LiveEffect::Aurora => "Aurora",
             LiveEffect::Embers => "Embers",
+            LiveEffect::Bokeh => "Bokeh",
+            LiveEffect::Prism => "Prism",
+            LiveEffect::Lens => "Lens",
         }
     }
 
@@ -144,7 +159,12 @@ impl LiveEffect {
     pub fn animates(self) -> bool {
         matches!(
             self,
-            LiveEffect::Shimmer | LiveEffect::Aurora | LiveEffect::Embers
+            LiveEffect::Shimmer
+                | LiveEffect::Aurora
+                | LiveEffect::Embers
+                | LiveEffect::Bokeh
+                | LiveEffect::Prism
+                | LiveEffect::Lens
         )
     }
 }
@@ -888,6 +908,21 @@ impl Workspace {
                 out.push(glow_canvas(glows, o, area, Some(rest)));
             }
             LiveEffect::Embers => {}
+            LiveEffect::Bokeh | LiveEffect::Prism | LiveEffect::Lens => {
+                // Sprite effects: one cached mask per shape, so they run on light machines
+                // too, with fewer sprites.
+                let light = !full;
+                let blobs = match effect {
+                    LiveEffect::Bokeh => {
+                        optics::bokeh(t, boost, f, along, down, tint, accent, light)
+                    }
+                    LiveEffect::Prism => {
+                        optics::prism(t, boost, f, along, down, tint, accent, light)
+                    }
+                    _ => optics::lens(t, boost, f, along, down, tint, accent, light),
+                };
+                out.push(optics::blob_canvas(blobs, o, area, Some(rest), along, down));
+            }
         }
         if let Some(fr) = &l.frame {
             out.push(
