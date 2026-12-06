@@ -1,0 +1,417 @@
+# FlexColor feature parity
+
+A living inventory of everything a FlexColor 4.8.x user could touch, whether Flexdrum has it, and
+whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
+needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
+
+- Last reviewed: 2026-12-06, at commit `04da111` (main).
+- Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
+  Camera-back features are listed once, grouped, as out of scope.
+
+## How to update this document
+
+- **Status legend** (column "Status"):
+  - `done`: implemented and reachable by a user (app or `flexctl`). Scanner features marked
+    "(sim)" in the evidence work against the simulator only; the 848 has not been connected yet.
+  - `partial`: some of it exists (for example the engine renders it but there is no UI).
+  - `planned`: a roadmap item exists, no meaningful code yet.
+  - `not started`: no code and no roadmap item.
+  - `won't do`: classified "Not needed" and deliberately absent.
+- **Class** (column "Class"): **Must** (needed for a scanner app that replaces FlexColor for the
+  owner's workflow), **Should** (worth doing, not blocking), **Not needed** (superseded by
+  Photoshop, Lightroom, the OS, or obsolete hardware and workflows).
+- **Evidence rule**: every status needs a code path (file and line where useful) or a doc link.
+  Check "done" claims against the code, not only the roadmap. If you cannot find evidence, the
+  status is not `done`.
+- **IDs are stable**: never renumber. Add new rows at the end of their table with the next free
+  number; mark removed features `won't do` instead of deleting the row.
+- When you change rows: update the counts in the Summary, the "Last reviewed" date and commit
+  above, and add a line to the Changelog at the bottom.
+- Never use the em dash character in this file.
+
+### Evidence abbreviations
+
+| Prefix | Means |
+|---|---|
+| `app/` | `crates/flexdrum/src/` (the GPUI app) |
+| `img/` | `crates/flexdrum-imaging/src/` |
+| `ft/` | `crates/flextight/src/` (scanner driver) |
+| `fff/` | `crates/fff-format/src/` (3F reader and writer) |
+| `ctl/` | `crates/flexctl/src/` (command line) |
+| `lib/` | `crates/flexdrum-library/src/` |
+| `rsrc CMNU 4`, `rsrc STR# 2300`, `rsrc View 1003` | Resource type and id in `vendor/flexcolor48/FlexColor.app/Contents/Resources/English.lproj/Localized.rsrc` (menus are `CMNU`, string lists `STR#`, MacApp window layouts `View`) |
+| `msg <Group>` | Group key in `English.lproj/messages.xml` of the same bundle |
+| `Settings/...` | `vendor/flexcolor48/FlexColor.app/Contents/Resources/Settings/...` (shipped presets) |
+| `` `TName` ``, `` `CName` `` | Class in `re/decomp/` (git-ignored decompile) |
+| `re/...`, `roadmap/...` | Files under `docs/` |
+
+### Method and sources
+
+1. FlexColor inventory, from the app bundle (git-ignored, regenerate with `tools/`):
+   - `Localized.rsrc` decoded with `DeRez -useDF <file>`, then the `CMNU`, `MENU`, `STR#`,
+     `DITL` and `View` resources reduced to their strings. The help-tag lists `STR# 2300`/`2301`
+     name nearly every control in the main window and tool windows; `STR# 1002` lists every
+     window title; `CMNU 2/3/4/5/11/14` are the File, Edit, Maintenance, Window, Image and View
+     menus.
+   - `messages.xml` (errors, progress, frame names, labels).
+   - Shipped presets under `Settings/` and the Windows install in `vendor/win/files`.
+   - Class names in `re/decomp/` (`T*` MacApp windows and commands, `C*` engine classes).
+   - The reverse-engineering notes in `re/*.md` and `resolution-and-improvements.md`.
+   - The public FlexColor manual was not consulted for this pass; the resource strings were
+     detailed enough. Cross-checking against it is listed under Open questions.
+2. Flexdrum state, from `crates/*` (menus in `app/workspace/menus.rs`, panels in
+   `app/workspace/panels.rs` and its section files, settings in `app/workspace/prefs.rs`, the
+   CLI in `ctl/main.rs`), every file in `roadmap/`, `README.md`, `GLOSSARY.md` and `git log`.
+   Each "done" claim below was checked in code, not only in the roadmap.
+
+## Summary
+
+Counts over the 128 rows below (the "Beyond FlexColor" list is not counted).
+
+| Status | Rows |
+|---|---|
+| done | 56 |
+| partial | 32 |
+| planned | 2 |
+| not started | 19 |
+| won't do | 19 |
+
+| Class | Rows | done | partial | planned | not started | won't do |
+|---|---|---|---|---|---|---|
+| Must | 58 | 44 | 13 | 1 | 0 | 0 |
+| Should | 51 | 12 | 19 | 1 | 19 | 0 |
+| Not needed | 19 | 0 | 0 | 0 | 0 | 19 |
+
+Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
+([roadmap/hardware-bring-up-848.md](roadmap/hardware-bring-up-848.md)) is the precondition for
+every scanner row marked "(sim)".
+
+### Top must-implement gaps, in priority order
+
+1. **Autofocus on final scans** (FC-CAL-04). Depth of field at 3200 to 8000 dpi is tiny and
+   film curls; FlexColor focused every non-reflective final scan. `ScanRequest.autofocus` exists
+   but nothing reads it.
+2. **Defective CCD column repair** (FC-CAL-05). The CCD page spans are parsed and
+   `LineAssembler::set_bad_columns` exists, but nothing calls it, so known bad columns would show
+   as colored lines. Do it at every take (FlexColor only did take 1).
+3. **Black and white point (levels) editing** (FC-TON-02). Positives always use the classic
+   engine, and the app offers only saturation, contrast and brightness for it; Highlight/Shadow
+   are rendered but cannot be edited.
+4. **Neutral / gray picker for the classic engine and slides** (FC-TON-08). Only Print and Flat
+   have a picker; `develop::neutral_balance` returns None for classic.
+5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
+6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
+7. **Batch render and export of many scans** (FC-OUT-09). The app exports the selected document
+   only; the raw-first workflow needs "render this roll" in one step.
+8. **Per-crop settings in batch scans** (FC-SCN-07) and the rest of the Scan 3F flow
+   (FC-SCN-11): mixed holders need different film types per frame.
+9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
+   the whole frame today.
+10. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
+    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+
+Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (FC-PLT-01).
+
+### Surprises found during this review
+
+- `set_bad_columns` (`ft/lines.rs:50`) has no caller: bad-column repair is coded but not wired.
+- The classic engine already renders gradation curves, levels, neutral point, selective color
+  and enhanced shadow from any FlexColor setting, and all shipped presets load, but the app has no
+  way to pick a preset or edit those values; only `flexctl --preset` reaches them.
+- FlexColor's 848 frame table includes reflective frames (A4, 4"x6"), so external white
+  calibration is a real 848 feature, not only a 949/X5 one.
+- Registration and upgrade codes gate nothing in the scan path, so Flexdrum can skip them.
+- No free-disk-space check exists before scans or exports.
+- FlexColor had a Detail view that rescans a small region at higher resolution; nothing in the
+  roadmap covers it.
+
+## Feature tables
+
+Columns: ID, FlexColor feature, FlexColor evidence, Status, Flexdrum evidence, Class, modern use
+case, reason, roadmap link.
+
+### Scanner connection and device (FC-DEV)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-DEV-01 | Find and list scanners (File > Devices…) | rsrc CMNU 2, View 7002; `CDeviceManager`, `TDeviceWindow` | done | Scanner > Find Scanners, Disconnect (`app/workspace/menus.rs:203-205`); `crates/flextight-transport` | Must | Connect the 848 over FireWire on current macOS | Nothing works without it | [device-enumeration](roadmap/device-enumeration.md) |
+| FC-DEV-02 | Virtual scanner | msg DeviceStuff "Virtual scanner"; `CHWInterfaceVirtual` | done | `ft/sim.rs`; Scanner > Use Simulator (`menus.rs:203`) | Must | Develop, test and demo without hardware | The 848 is not connected; all UI tests use it. Flexdrum's simulator is far richer (timing, film strips, hold/release) | [offscreen-testability](roadmap/offscreen-testability.md) |
+| FC-DEV-03 | Online/offline and scan status | msg DeviceStuff "Offline/Online"; rsrc STR# 808 "Ready to scan / Scanning / Scan successful / Scan error" | done | Status bar (`app/workspace/panels.rs:1571`) | Must | Know whether the scanner is ready | Basic feedback | none |
+| FC-DEV-04 | Firmware and FPGA check and download at connect | msg Processing "Firmware update", "Mainboard FPGA update"; `CheckFirmware` 0x3ac6f0; `Resources/Firmware` | done | `ft/scanner.rs:378-451` (sim); `ft/firmware/import.rs`; first-run sheet `app/workspace/firmware.rs` | Must | The 848 loses its OS code and FPGAs at power-off | Required to scan; Flexdrum imports the files from the official download instead of bundling them | [firmware-import-onboarding](roadmap/firmware-import-onboarding.md) |
+| FC-DEV-05 | Scanner error, sense and holder messages | msg ScannerErrors, SenseErrors, Scanner ("No holder inserted!", "Holder not recognized!", "Please carefully remove the inserted holder") | partial | Errors reach the status line as text (`app/session.rs:434, 468, 480`); no sense-code to message mapping in `ft/` | Must | Tell the user what to do when a scan fails | Old hardware fails often; clear steps protect film and holders | [robust-transport](roadmap/robust-transport.md) |
+| FC-DEV-06 | Reconnect after power cycle or firmware reload | `CDeviceManager`; [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §1.4 re-enumeration | partial | Background enumeration; hot-plug notifications are a follow-up | Should | Plug in or power-cycle without restarting the app | Convenience; firmware download already forces a reconnect | [device-enumeration](roadmap/device-enumeration.md) |
+| FC-DEV-07 | Registration and upgrade codes (Registration, OptiRes, FlexTouch, Scan 3F unlock) | rsrc STR# 807, STR# 1014, View 1023, View 1057; `Register` 0x3aae6c | won't do | none, deliberately | Not needed | none | Gates nothing in the scan path ([re/scanner-lifecycle.md](re/scanner-lifecycle.md) §5); registering writes scanner flash | [small-ideas](roadmap/small-ideas.md) item 13 |
+| FC-DEV-08 | Background tasks window; quit warning while tasks run | rsrc View 1067 Tasks, `TTaskWindow`; msg Confirm "There are still active background tasks..." | partial | Batch queue panel (`app/workspace/panels.rs:1001-1105`); no quit guard found | Should | Don't lose an overnight batch by quitting | Protects long unattended scans | [batch-queue](roadmap/batch-queue.md) |
+
+### Scanner maintenance (FC-MNT)
+
+FlexColor's Maintenance menu is rsrc CMNU 4: Focus Calibration…, White Calibration…, Feeder…,
+Preventive Maintenance…, Secure for Transportation…, H-system Update….
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-MNT-01 | Focus calibration with the focus sheet | rsrc CMNU 4; STR# 1014 "Mount transmission focus sheet…"; msg Scanner "Unable to detect calibration bar"; [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.8 | not started | Factory Focus page is read only (`ft/scanner.rs:466-476`) | Should | Re-focus an aged 848 whose optics drifted | FlexColor writes the result to flash; Flexdrum should measure host-side and keep the offset in its config, never writing flash by default | [autofocus](roadmap/autofocus.md), [scanner-state-backup](roadmap/scanner-state-backup.md) |
+| FC-MNT-02 | External white calibration (reflective) | rsrc CMNU 4; msg ScannerErrors "You must perform external white calibration before scanning reflectives"; `FixedWhiteCalibration` 0x3afa9c ([re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.6) | not started | `ft/scanner.rs:599` only sets the transmissive flag from the frame | Should | Scan prints up to A4 on the 848 | Needed only if reflective scanning is supported; low priority for a film workflow | none |
+| FC-MNT-03 | CCD calibration of sensor pixel irregularities | rsrc View 1036, View 1039 "Selective whitecal"; STR# 1014 procedure (two full scans of a uniform original), STR# 1010 "Use calibration" | not started | none | Should | Remove faint streaks in dense slide shadows | A host-side flat field, stored per scanner serial, would do this better and reversibly | none |
+| FC-MNT-04 | Preventive maintenance reminder and usage log | rsrc View 1074, `TPreventiveMaintenanceWindow`; msg Confirm "Service is recommended at least once a year"; STR# 1014 "Power on time / Power ups / Transm. scans / Last service date" | not started | none | Should | See the scanner's hours and scan counts; plan service | Read-only health information; useful for an old used unit | none |
+| FC-MNT-05 | Secure for transportation (park drum, power off) | rsrc CMNU 4; msg Confirm "Secure the scanner for transport? The drum moves to a secure position..." | not started | none | Should | Park the drum before moving or shipping the scanner | Prevents mechanical damage; the command sequence still needs RE | none |
+| FC-MNT-06 | Calibration rail cleaning procedure | rsrc STR# 1014 cleaning steps and "Position" button; View 1030 Cleaning | not started | none | Should | Clean the white calibration rail (dust there makes streaks) | A guided procedure plus one motor move | none |
+| FC-MNT-07 | Scanner info (serials, firmware, FPGA ids) | rsrc View 1062, `TScannerInfoWindow`; STR# 1014 "MB S/N / CCD S/N" | partial | `flexctl info` (`ctl/main.rs:649-690`); per-scan provenance in the Info section (`app/workspace/info.rs:65-100`); no scanner page in the app | Should | Support requests, bug reports, firmware checks | Cheap and helpful | [preferences](roadmap/preferences.md) (scanner section follow-up) |
+| FC-MNT-08 | Lamp-off and power-down timers | rsrc STR# 7000 "Power down after / Light off after", STR# 7600; Timing page 0x28 `UpdatePowerTiming` ([re/scsi-commands.md](re/scsi-commands.md) §3.2) | not started | Lamp CDB exists but is unused (`ft/cdb.rs:119-121`) | Should | Save lamp life between sessions | The lamp is hard to replace; page semantics need hardware checks | none |
+| FC-MNT-09 | Lamp warm-up wait | msg ScannerProgress "Waiting for light warmup" | partial | Calibration cache dropped after idle because a cold lamp is not trusted (`ft/calib_cache.rs:65`); Settings "Recalibrate after idle" (`app/workspace/prefs.rs:1014`) | Should | Stable color from the first scan of a session | Exposure drifts while the lamp warms | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
+| FC-MNT-10 | Feeder mount, align, unmount, test, slot range, film spooling | rsrc CMNU 4 Feeder…, View 1044, 1045, 1064; msg Scanner feeder steps; STR# 2300 "Rewind one frame / Spool forward" | won't do | none | Not needed | none for the 848 | Feeders belong to other models (msg ModelSpec "No feeder / Batch Feeder / Mounted Slide Feeder"); see Open questions | none |
+| FC-MNT-11 | Service tools: motor and service positions, monitor, focus dump, factory flash, debug parameters | rsrc View 1028, 1037, 1050, 1053, 1061, 1063; CMNU 1030, 1037; `IsAuthorisedTo` | won't do | none | Not needed | none | Service-only and able to destroy per-unit calibration; a read-only backup is the safe replacement | [scanner-state-backup](roadmap/scanner-state-backup.md) |
+
+### Calibration and focus per scan (FC-CAL)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-CAL-01 | Dark and white calibration before scanning | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.1-4.5; msg ScannerProgress "CCD calibration…", "White calibration" | done | `ft/scanner.rs:561`, `ft/calibration.rs` (sim) | Must | Even illumination, correct black level | Fundamental to every scan | [hardware-bring-up-848](roadmap/hardware-bring-up-848.md) |
+| FC-CAL-02 | Calibration reuse and black offset refresh | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.1 | partial | `ft/calib_cache.rs`; Settings "Calibrate before every scan", "Recalibrate after idle" (`app/workspace/prefs.rs:997-1016`) | Must | Faster batches without quality loss | Hardware verification pending | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
+| FC-CAL-03 | Automatic exposure (integration time, CCD shutter) | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.4 | done | `ft/calibration.rs:98-108` (sim) | Must | Correct exposure per take | Fundamental | [hardware-bring-up-848](roadmap/hardware-bring-up-848.md) |
+| FC-CAL-04 | Autofocus on final scans | rsrc STR# 2300 "Enable auto focus on final scan", "Auto focus indicator"; `TAutoFocusIndicator`; `FocusCorrection` 0x3a1cce; msg ScannerProgress "Optimizing focus" | planned | `ScanRequest.autofocus` exists but is never read (`ft/scanner.rs:70-89`) | Must | Sharp scans of curled film at 3200 to 8000 dpi | Depth of field is tiny at these resolutions | [autofocus](roadmap/autofocus.md) |
+| FC-CAL-05 | Defective CCD column repair | [re/scan-flow.md](re/scan-flow.md) §4.4 `RemoveCCDImprint` | partial | Spans parsed (`ft/pages.rs:197-220`); repair in `ft/lines.rs:50-98`, but `set_bad_columns` has no caller | Must | No colored vertical lines | Visible defect; FlexColor fixed it at take 1 only, Flexdrum should at every take | [small-ideas](roadmap/small-ideas.md) item 10 |
+| FC-CAL-06 | Flare compensation (None, Normal, Medium, Large) | rsrc CMNU 1035; STR# 1014 "Flaring adjustment:"; MotorTable page 0x2C byte 0x0B | not started | none | Should | Less veiling flare in dense slides | FlexColor reads the page for model 9 only ([re/scsi-commands.md](re/scsi-commands.md) §3.2); may not apply to the 848, see Open questions | none |
+
+### Holders and frames (FC-HLD)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-HLD-01 | Standard 848 holders and frames (Frame menu) | rsrc CMNU 1000; msg FrameNames; `kStdFrameTable` ([re/scanner-lifecycle.md](re/scanner-lifecycle.md) §3.4) | done | `ft/frames.rs` | Must | Pick the holder in use | Defines geometry and optical dpi | none |
+| FC-HLD-02 | Automatic holder recognition by code | rsrc STR# 2300 "Auto frame recognition"; msg ScannerProgress "Identifying holder"; `CFrameManager::FrameId` | done | `ft/scanner.rs:786`, `ft/holders.rs:153` (sim); Scanner > Detect Holder Automatically (`menus.rs:211`); Settings (`prefs.rs:976-979`) | Must | No manual holder choice | Removes a common mistake | [holder-detection-verification](roadmap/holder-detection-verification.md) |
+| FC-HLD-03 | Custom frames: new, rename, size, offset, delete | rsrc View 7003, View 1041; msg FrameStuff "Customize…", "Duplicate name!"; `TFrameWindow` | done | `ft/profiles.rs:196-234`; `app/holder_editor.rs`; Scanner > New Holder from Selected Frame | Must | Glass carriers, panoramic strips, odd holders | Needed for anything outside the standard set | [re/frames-and-holders.md](re/frames-and-holders.md) §3 |
+| FC-HLD-04 | Split a custom frame into equal apertures | rsrc View 1034; STR# 1014 "Split the frame ^0 into equally sized apertures"; `SplitCustomFrame` 0xa90d2 | done | `ft/profiles.rs:258`; `app/holder_editor.rs:558` | Should | Multi-frame custom holders | Saves manual measuring | none |
+| FC-HLD-05 | Frame list filters: include/exclude, sort by holder, show all, show recommended only | rsrc STR# 7000 "Sort frames by holder / Show all / Show recommended only"; msg FrameStuff "Include / Exclude" | won't do | Frames grouped by format (`ft/frames.rs:421`) | Not needed | none | Auto detection picks the holder; a grouped list is enough | none |
+| FC-HLD-06 | Scan the holder to find apertures with film | msg FrameStuff "Scanning holder for apertures", "Looking for apertures"; msg ScannerProgress "Analyzing apertures"; STR# 1010 "Scan holder" | planned | none | Should | Skip empty openings in multi-aperture holders | Avoids wasted batch scans | [aperture-probing](roadmap/aperture-probing.md), [scan-holder-measurement](roadmap/scan-holder-measurement.md) |
+| FC-HLD-07 | Frame width and resolution limits | msg Confirm "Frame width is set lower than possible...", "Max resolution is set higher than possible..." | done | `ft/profiles.rs:101-113` (`clamp`) | Must | Safe custom holders | Prevents impossible scans | none |
+
+### Preview and scan (FC-SCN)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-SCN-01 | Preview scan | rsrc STR# 2300 "Scan a preview"; msg ScannerProgress "Creating preview" | done | Preview button (`app/workspace/panels.rs:160`), menu (`menus.rs:207`) (sim) | Must | Frame and crop before scanning | Core flow | [live-scan-preview](roadmap/live-scan-preview.md) |
+| FC-SCN-02 | Final scan | rsrc STR# 2301 "Make final scan and save it to selected destination" | done | Scanner > Scan (`menus.rs:208`) (sim) | Must | The scan itself | Core flow | none |
+| FC-SCN-03 | Crop tool and crop mask | rsrc CMNU 14 "Crop Mask"; `TCropToolHandler`, `TCropTracker` | done | `app/doc.rs`, `app/workspace/viewer.rs` | Must | Crop one or many frames on the preview | Core flow | [crop-editing](roadmap/crop-editing.md) |
+| FC-SCN-04 | Lock crop proportions; show cropped size | rsrc STR# 2300 "Lock crop proportions", "Cropped width", "Cropped height" | done | Aspect presets (`app/doc.rs:37-46`); View > Crop Details (`menus.rs:268`) | Must | Exact aspect crops | Common need | [crop-editing](roadmap/crop-editing.md) |
+| FC-SCN-05 | Numeric crop entry in cm, inch or pixels | rsrc STR# 1014 "Width / Height"; CMNU 1048 Units | not started | Listed as a crop-editing follow-up | Should | Repeatable crops (full gate, fixed margins) | Precision beyond dragging | [crop-editing](roadmap/crop-editing.md) |
+| FC-SCN-06 | Batch scan of several crops | rsrc CMNU 5 "Batch Scan"; `TBatchWindow`, `CBatchItem`; msg ScannerProgress "Batch Scan - #" | done | `app/batch.rs`; Batch panel (`panels.rs:1001-1105`); `tests/ui/batch-scan.txt` | Must | Scan a whole holder unattended | The owner's core workflow | [batch-queue](roadmap/batch-queue.md) |
+| FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | partial | Per-crop rotation goes into jobs (`app/batch.rs:35`); one setting per preview | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
+| FC-SCN-08 | Cancel the current scan or the rest of a batch | rsrc View 1025 "All Remaining / Current" | done | Scanner > Cancel (`menus.rs:209`); remove from queue (`panels.rs:1093`) | Must | Stop a wrong scan | Basic control | [batch-queue](roadmap/batch-queue.md) |
+| FC-SCN-09 | Scan progress in the preview | `CProgressInPreviewMac` | done | Rows fill in live (`app/workspace/live.rs`) | Must | See the scan arrive | Flexdrum shows real rows, not a bar | [live-scan-preview](roadmap/live-scan-preview.md) |
+| FC-SCN-10 | Scan time and file size estimate | rsrc STR# 1014 "Est. time"; STR# 2300 "Size of saved file" | done | `app/batch.rs:570-631`; `panels.rs:1162` | Must | Plan an overnight batch | Drum scans are slow | [small-ideas](roadmap/small-ideas.md) item 14 |
+| FC-SCN-11 | Scan 3F window: unattended raw scans with film type Auto, crop Auto/Current/Full, size limit, resolution % | rsrc CMNU 5 "3F Scan", CMNU 1043, 1044, 1050, 1052; `TScan3fWindow`, `CScan3fPreferences`; STR# 2300 3F help tags | partial | Raw 3F batch from crops; Detect Frames for crops (`menus.rs:195`); name presets; no film type Auto, no "3F Auto" mode | Must | Scan rolls to raws, decide the look later | The owner's goal: batch scanning to raws | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
+| FC-SCN-12 | 3F scan log and batch error list | rsrc CMNU 5 "3F Scan Log"; View 1065 3FBatchErrors, View 1073 LogProgress; `CLogList` | partial | Per-job state and failures (`app/session.rs:216, 480`); no persistent log | Should | Check what failed overnight | Needed once batches run unattended | [batch-queue](roadmap/batch-queue.md) |
+| FC-SCN-13 | Free disk space check before scanning or saving | msg ScannerErrors "Not enough disk space"; rsrc STR# 807 "Not enough free space on '#'" | not started | No free-space check found in `crates/` | Should | Don't fail at the end of a multi-GB scan | Cheap insurance | none |
+| FC-SCN-14 | Detail view: rescan a small area at higher resolution | rsrc CMNU 5 "Detail"; `TDetailWindow`, `TDetailView`; msg ScannerProgress "Detail view"; STR# 2300 "Add detail view" | not started | Zoom works on the preview only ([zoom-and-pan](roadmap/zoom-and-pan.md)) | Should | Check focus, grain and dust at final dpi before a long scan | Better than FlexColor: keep the detail in the preview cache and show it in place | none |
+
+### Resolution and sharpening (FC-RES)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-RES-01 | Output dpi menu with optical values marked | rsrc CMNU 1009, STR# 2008; STR# 2301 "underlined values are pure optical resolutions" | done | Resolution buttons (`app/workspace/panels.rs:586-622`) | Must | Choose scan resolution | Core setting | [crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md) |
+| FC-RES-02 | Scan at maximum resolution | rsrc STR# 1010 "Maximum resolution" | done | "Native" button (`panels.rs:604`) | Must | One click to the best optical dpi | Common choice | none |
+| FC-RES-03 | Resizing optimization: Quality, Speed, True resolution | rsrc CMNU 1013; STR# 2300 "Resizing optimization" | done | "Zoom lens to crop (true resolution)" (`panels.rs:613`); Flexdrum never upsamples silently | Must | Real optical resolution, honest dpi | Better than FlexColor, which hid 15 to 60 % spline upsampling ([resolution-and-improvements.md](resolution-and-improvements.md)) | [crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md) |
+| FC-RES-04 | Output size by zoom %, PPI and units | rsrc STR# 1014 "Zoom / Size / PPI / Output Size", "Output Resolution (PPI)"; CMNU 1048 | partial | Export long-edge resize (`img/export.rs`; Settings `prefs.rs:1369`) | Should | Size for a print or the web | Editors resize better; scans should keep honest optical dpi | [non-tiff-export](roadmap/non-tiff-export.md) |
+| FC-RES-05 | Unsharp mask: amount, radius, grain limit, dark limit | Texture window, `TUnsharpWindow`; `CSharpenAndBlur`; rsrc STR# 1014 "Unsharp Mask / Radius / Grain Limit / Dark Limit" | partial | Exact port `img/sharpen.rs`; UI Amount, Radius, Threshold (`app/workspace/sharpening.rs:58-96`); no Dark limit control; Print and Flat have no sharpener (`sharpening.rs:36`) | Should | Capture sharpening | Raw and flat outputs are sharpened in the editor; keep for classic parity | [unsharp-mask](roadmap/unsharp-mask.md) |
+| FC-RES-06 | Color noise filter | rsrc STR# 1014 "Color Noise Filter"; `Settings/Flextight/Standard/Color Noise Filter` | done | `img/sharpen.rs`; Sharpening section (`sharpening.rs:89-104`) | Should | Less chroma noise in dense areas | Parity; also done well by editors | [unsharp-mask](roadmap/unsharp-mask.md) |
+| FC-RES-07 | Descreen | rsrc STR# 1010; View 1008 "desc"; msg ScannerProgress "Descreen %i" | won't do | Key kept when reading and writing settings (`fff/settings.rs:1016, 1079`) | Not needed | none | For printed reflective originals only; editors descreen better | none |
+
+### Tone and color tools (FC-TON)
+
+FlexColor's tool windows: Histogram, Gradations, Color Correction, Texture, Color Info (rsrc
+CMNU 5). The classic engine (`img/pipeline.rs`, `img/curves.rs`, `img/color.rs`) renders every
+one of their settings; the gaps below are mostly missing UI.
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-TON-01 | Histogram, input and final output values | rsrc CMNU 5 Histogram; `THistogramWindow`; STR# 2300 "Show final output histogram values" | done | `app/workspace/viewer.rs:1222`; View > Histogram | Must | Judge exposure and clipping | Basic | [histogram-and-before-after](roadmap/histogram-and-before-after.md) |
+| FC-TON-02 | Highlight and shadow levels, Auto % | rsrc STR# 1014 "Highlight / Shadow / Auto %"; View 1012 Setup Auto; `CHighShadowCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.3 | partial | Rendered from the setting (`img/curves.rs:174`); `auto_levels` (`img/pipeline.rs:189`); no UI to edit | Must | Set black and white points of slides | Positives get only saturation, contrast, brightness today | none (propose "classic tone tools") |
+| FC-TON-03 | Highlight, shadow and gradation point pickers | rsrc STR# 2300 "Shadow point picker / Highlight point picker / Gradation point picker"; `TGradPickToolHandler` | not started | none | Should | Click the whitest and darkest point | Fast, familiar | none |
+| FC-TON-04 | Keep or remove cast | rsrc STR# 2300 "Keep image cast", "Keep highlight cast"; STR# 1014 "Remove Cast" | partial | Keys set for color negatives (`img/workflow.rs:22`); no UI | Should | Keep a sunset's warmth when auto-levelling | Avoids neutralizing intended color | none |
+| FC-TON-05 | Gradation curves per channel | rsrc CMNU 5 Gradations, CMNU 1002 RGB/Red/Green/Blue/Cyan/Magenta/Yellow; `TGradationWindow`, `CPointCurve`; `Settings/Flextight/Standard/Gradation Curves` | partial | Rendered (`img/curves.rs:102-146`); no curve editor | Must | Per-channel curves, as in Negative Lab Pro | Core tone tool; the density engines need it too | [modern-negative-engines](roadmap/modern-negative-engines.md) |
+| FC-TON-06 | Contrast, brightness, midtone, shadow depth | rsrc View 1009 Setup Contrast; STR# 1014 "Contrast / Brightness / Midtone / Shadow Depth"; `CContrastCurve`, `CGammaCurve` | partial | Classic Contrast and Brightness (`panels.rs:700-716`); Print Exposure and Contrast (`panels.rs:718-735`); no midtone, no shadow depth | Must | Brighten midtones without clipping | Midtone is the most used FlexColor control | none |
+| FC-TON-07 | Enhanced shadow detail | rsrc STR# 1010 "Enhanced shadow detail"; `DarkColorFilter` 0x2ec024 | partial | Ported (`img/pipeline.rs:144`); no UI | Should | Cleaner dense slide shadows | Parity | none |
+| FC-TON-08 | Neutralize (gray picker) and neutralization presets | rsrc CMNU 12 Neutralize, CMNU 1042; `CNeutralization`, `CalcNeutralCurves`; STR# 2300 "Neutralization picker" | partial | Print/Flat picker (`app/workspace/negative.rs:324`), densitometer "Neutral gray" (`densitometer.rs:710`); none for classic or slides (`img/develop.rs:385`) | Must | Click a gray to remove a cast | The quickest color fix | none |
+| FC-TON-09 | Selective color correction (six hues, dominant color picker) | rsrc CMNU 5 Color Correction, View 1003; `TColorCorrWindow`; STR# 2300 "Dominant color picker / Corrected color"; [re/image-pipeline.md](re/image-pipeline.md) §I.5.1 | partial | `ColorMap` renders it (`img/color.rs:9`); no UI | Should | Fix one hue (skies, skin) | Editors do this well; useful for slide scans | none |
+| FC-TON-10 | Saturation | rsrc STR# 1011 "Color Saturation" | done | Classic Saturation slider (`panels.rs:688-699`) | Must | Adjust saturation | Basic | none |
+| FC-TON-11 | Auto corrections on the current crop; auto after new crop | rsrc CMNU 11 "Auto Corrections"; STR# 2301 "Perform auto corrections based on current crop"; STR# 7000 "Auto after new crop" | partial | Image > Auto Adjust refits the whole image (`app/workspace/mod.rs:1549`, `img/develop.rs:126`) | Must | Good start per frame of a strip | Rebate and neighbors skew a whole-frame fit | none |
+| FC-TON-12 | Reload or reset corrections | rsrc CMNU 11 "Reload Corrections"; STR# 2300 "Reset ..." | done | Undo and redo (`app/doc.rs`); Auto | Must | Go back to the start | Basic | none |
+| FC-TON-13 | Color Info: values under the cursor, sample size, fixed sample points | rsrc CMNU 5 Color Info, CMNU 1022 1x1/3x3/5x5; `TColorInfoWindow`, `TColorInfoTracker`; STR# 2300 "Hide sample points" | partial | Densitometer: density at the pointer with a loupe, 8 pins, areas (`app/workspace/densitometer.rs:1-4`); no output RGB or percent readout | Should | Check neutrals and clipping by number | The densitometer is better for film; output values are the missing half | [densitometer](roadmap/densitometer.md) |
+| FC-TON-14 | Named setups (create, rename, delete, defaults for positive and negative) | rsrc CMNU 1001, CMNU 1040 "Add Setup / Add Default Setup"; `TSetupWindow`, `CSetupHandler`; msg Labels "Positive Setup / Negative Setup" | partial | Copy, paste, apply adjustments (`menus.rs:187-190`); default film and engine (`prefs.rs:914-938`); no named presets | Should | Reuse a look across rolls | Copy and paste covers one session, not across sessions | none |
+| FC-TON-15 | Shipped standard setups and per-tool presets | `Settings/Flextight/Standard` (RGB standard, dark, saturated; Gradation Curves "Lighten"; Sharpness Medium, High) | partial | All load and render (`fff/settings.rs:462`, test at `:1245`), only through `flexctl --preset` (`ctl/main.rs:167, 420`) | Should | Starting points | Cheap once presets exist in the app | none |
+| FC-TON-16 | Film-specific negative setups | `Settings/Flextight/Film Specific/{AGFA,FUJI,KODAK,...}`; `vendor/win/files/*.xml_2` | partial | Loadable by `flexctl --preset`; the app's stock list sets film type and engine only (`img/stocks.rs:1-3`, `app/workspace/roll.rs:634`) | Should | Per-stock start for color negatives | Better: per-stock profiles for the density engine | [modern-negative-engines](roadmap/modern-negative-engines.md) |
+| FC-TON-17 | Dot gain compensation | rsrc View 1013 Setup Dot; STR# 1014 "Dot Gain Compensation" | won't do | none | Not needed | none | CMYK prepress; done at print time today | none |
+| FC-TON-18 | Soft proof | rsrc CMNU 14 "Soft Proof"; STR# 811 | won't do | none | Not needed | none | Print proofing belongs in the editor | [icc-color-management](roadmap/icc-color-management.md) |
+
+### Negative conversion and B&W (FC-NEG)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-NEG-01 | Film type: positive, color negative, B&W negative | rsrc CMNU 1010 | done | Film section (`panels.rs:628-640`), Image menu (`menus.rs:221-231`); adds B&W positive | Must | Pick the film | Core | [black-and-white](roadmap/black-and-white.md) |
+| FC-NEG-02 | FlexColor negative inversion and curves | `CGammaNegCurve`, `CNegativeCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.4.2-I.4.3 | done | `img/curves.rs:31, 72`; matches FlexColor's own preview within 1 level ([roadmap.md](roadmap.md)) | Must | Old 3F files look as they did | Parity with existing archives | [golden-reference-tests](roadmap/golden-reference-tests.md) |
+| FC-NEG-03 | Gray output for B&W (Grayscale, Grayscale 16 bit) | rsrc CMNU 1003 Mode | done | Gray documents and gray mix (`panels.rs:738-757`) | Must | True gray files for B&W | Smaller, correct files | [black-and-white](roadmap/black-and-white.md) |
+
+### Dust and scratches (FC-DST)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-DST-01 | FlexTouch dust and scratch removal | Texture window; `CFilmRepairDust2`, `CFilmRepairDamage`; rsrc STR# 2300 "Apply FlexTouch dust and scratch filter" | done | Port `img/repair.rs`; Auto detector `img/dust.rs:49`; Dust section with mask overlay (`app/workspace/dust.rs:125-185`) | Must | Fewer hours of spotting | The 848 has no infrared channel; better than FlexColor through the Auto detector and mask view. Classic scratch tracer not ported | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
+| FC-DST-02 | Grain filter | `CFilmRepair::GrainFilterAndLookup` | done | "Grain filter" (`app/workspace/dust.rs:163`) | Should | Tame grain before sharpening | Parity | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
+
+### File output and naming (FC-OUT)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-OUT-01 | Save raw 3F with settings and previews | [re/3f-format.md](re/3f-format.md); `CScannerTIFF` | done | `fff/document.rs`; File > Save, Save As 3F (`menus.rs:168-169`) | Must | Archive the raw scan with its edit | Non-destructive archive | none |
+| FC-OUT-02 | 3F files FlexColor 4.8 opens | [re/3f-format.md](re/3f-format.md) §12 | done | File > Save for FlexColor 4.8 (`menus.rs:170`); max compatibility setting (`prefs.rs:1311`) | Should | Share with FlexColor users | Interop | [flexcolor-3f-compatibility](roadmap/flexcolor-3f-compatibility.md) |
+| FC-OUT-03 | Open and reprocess 3F, including old versions | msg Confirm "This is a processed 3f file..."; tags 0xB4C5, 0xB4C0 | done | `fff/document.rs:647`; legacy readers in `fff/settings.rs` | Must | Re-render an archive of FlexColor scans | Existing archives | [flexcolor-3f-compatibility](roadmap/flexcolor-3f-compatibility.md) |
+| FC-OUT-04 | Open 3F files resaved by the Photoshop plugin | `Plugins/Imacon3F.plugin`; [re/3f-format.md](re/3f-format.md) §10 | done | `fff/document.rs:796` `import_tiff`; `img/workflow.rs` `open_scan_file` | Should | Recover edited archives | Owner has such files | [small-ideas](roadmap/small-ideas.md) item 20 |
+| FC-OUT-05 | Save TIFF: RGB or gray, 8 or 16 bit | rsrc CMNU 1003 Mode; STR# 2300 "Save as TIFF file" | done | `img/export.rs:39-52`; Settings > Output | Must | Hand off to an editor | Standard output | [non-tiff-export](roadmap/non-tiff-export.md) |
+| FC-OUT-06 | Save JPEG with quality | rsrc CMNU 1201, CMNU 1202, View 1070 | done | `img/export.rs`; Quality setting (`prefs.rs:1350`) | Should | Quick shares | Convenience | [non-tiff-export](roadmap/non-tiff-export.md) |
+| FC-OUT-07 | Lineart mode | rsrc CMNU 1003 "Lineart"; `CLineArtLineHandler` | won't do | none | Not needed | none | 1-bit output is obsolete for film | none |
+| FC-OUT-08 | CMYK mode with CMYK profiles | rsrc CMNU 1003 "CMYK"; `Settings/Flextight/Standard/CMYK *.xml`; STR# 811 | won't do | CMYK profile keys preserved (`fff/settings.rs:907`) | Not needed | none | Separation happens at print time from RGB | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-OUT-09 | Batch save from 3F: Normal, Preview, Layers, DNG; save final TIFFs; delete 3F after export | rsrc CMNU 1032; `TBatchSaveWindow`; STR# 1010 "Save final TIFF's", "Delete 3F files after export" | partial | `flexctl convert` (`ctl/main.rs:309`); the app exports the selected document only (`app/workspace/mod.rs:2092`) | Must | Render a roll of raws in one step | The scan-raw-then-render workflow depends on it | [non-tiff-export](roadmap/non-tiff-export.md) (batch export follow-up) |
+| FC-OUT-10 | Export DNG | rsrc CMNU 1032 "DNG"; STR# 1000 "Exp. DNG"; `DNGstamp.icns` | done | `img/dng.rs`; export format and `flexctl --dng` | Must | Raw editors (Lightroom, NLP) | Better: linear DNG with matrices from the profile | [dng-output](roadmap/dng-output.md) |
+| FC-OUT-11 | Photoshop layers output | rsrc CMNU 1032 "Layers"; `CPhotoShopLayers` | won't do | none | Not needed | none | DNG, flat TIFF and XMP cover non-destructive hand-off; content unverified | none |
+| FC-OUT-12 | Destination folder and job folders | msg Labels "3F Job Folder Destination"; STR# 1010 "Add job folder"; STR# 807 "Select new destination" | done | Output folder (`prefs.rs:1284-1306`); subfolders in name presets (`img/naming.rs:1-12`, built-in "Roll folders") | Must | One folder per roll | Organization | [output-folder-and-naming](roadmap/output-folder-and-naming.md) |
+| FC-OUT-13 | Name templates for folders and files | rsrc STR# 2300 "Name template for job folders / Name template for 3F files" | done | `img/naming.rs`; editor `app/workspace/names.rs` | Must | Predictable names | Organization | [file-name-presets](roadmap/file-name-presets.md) |
+| FC-OUT-14 | Replace-existing prompt | rsrc STR# 1014 "Do you want to replace existing"; STR# 1000 "Replace All" | done | Conflict policies number, skip, replace | Must | Never lose a scan to a name clash | Safety | [file-name-presets](roadmap/file-name-presets.md) |
+| FC-OUT-15 | Open the saved file in another app | rsrc STR# 1010 "Open final scan using:"; STR# 7000 "Open saved images with:"; `TOpenFinalScan` | not started | File > Show Output Folder only (`menus.rs:175`) | Should | Jump into Photoshop or Lightroom | Small convenience | none |
+| FC-OUT-16 | IPTC byline, copyright, caption, keywords | rsrc STR# 9001; `CIPTCHandler`; STR# 7001 "Default IPTC info" | done | EXIF, XMP and IPTC (`img/metadata.rs:7-14`); roll and frame fields (`app/workspace/roll.rs:95-110`) | Should | Searchable, credited archives | Better: roll and stock metadata | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
+| FC-OUT-17 | Rotate and mirror the saved scan | rsrc CMNU 14 Rotate, Mirror; STR# 807 rotation of final scan | done | Image menu (`menus.rs:246-250`); per crop | Must | Upright files | Basic | [rotate-and-mirror](roadmap/rotate-and-mirror.md) |
+| FC-OUT-18 | Print and Page Setup | rsrc CMNU 2; `TPrintHandler` | won't do | none | Not needed | none | Printing happens from the editor | none |
+| FC-OUT-19 | File browser thumbnails for 3F | `vendor/win/files/FlexColorShThumbHandler.dll`, `FlexColorShIconHandler.dll`; `3fDocIcon.icns` | not started | QuickLook idea only | Should | See scans in Finder | Nice for archives | [small-ideas](roadmap/small-ideas.md) item 18 |
+| FC-OUT-20 | Photoshop 3F import plugin | `Plugins/Imacon3F.plugin`; `vendor/win/files/Imacon_3f.8bi` | won't do | none | Not needed | none | TIFF and DNG exports replace it; plugin APIs have changed | none |
+
+### Color management (FC-ICC)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-ICC-01 | Scanner input profile | `vendor/profiles/Flextight X1 848 & 646.icc`; rsrc View 7203; STR# 811 | done | Settings > Output "Scanner profile" (`prefs.rs:1244, 1430`); `img/icc.rs` | Must | Correct color from the 848 | Required for managed output | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-ICC-02 | Convert to an RGB output profile and embed it | rsrc STR# 1010 "Embed profile / Convert"; `Hasselblad RGB.icc` | partial | sRGB, Adobe RGB, ProPhoto, Display P3 (`img/icc.rs:236-245`); no custom output profile | Must | Deliver in the working space the editor expects | Standard practice | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-ICC-03 | Gray output profile | `Hasselblad Gray.icc`; [re/image-pipeline.md](re/image-pipeline.md) §II.5.4 | partial | Gamma 2.2 gray (`prefs.rs:1428`); no gray ICC choice | Should | Tagged B&W files | Follow-up listed | [black-and-white](roadmap/black-and-white.md) |
+| FC-ICC-04 | Embed without converting | rsrc STR# 811 "To use embedding you must select an Input profile" | done | `OutputSpace::Unconverted` (`img/icc.rs:239`) | Should | Convert later in the editor | Parity | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-ICC-05 | Display profile for the preview | rsrc STR# 7000 "Use ColorSync default profiles"; `CColorSyncManager` | done | Color-managed viewer (`prefs.rs:1554-1573`) | Must | See what the export will look like | Basic | [icc-color-management](roadmap/icc-color-management.md) |
+
+### Library and image info (FC-LIB)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-LIB-01 | Thumbnails browser: folders, favorites, sorting, icon size | rsrc CMNU 5 Thumbnails, CMNU 13, 1020, 1021; `TIconViewer` | done | Library view with search and filters (`app/workspace/library.rs`); `lib/` SQLite catalog | Should | Find past scans | Better: catalog across folders | [library-management](roadmap/library-management.md) |
+| FC-LIB-02 | Get Info: general info, history, settings | rsrc CMNU 2 Get Info, CMNU 9000, View 9000-9002; `TInfoWindow` | done | Info section (`app/workspace/info.rs:24-100`); edit history and snapshots in the library | Should | What, when, how it was scanned | Provenance | [scan-provenance-metadata](roadmap/scan-provenance-metadata.md) |
+| FC-LIB-03 | Approval levels | rsrc CMNU 11 Approve, MENU 7008 | done | Star ratings (`app/workspace/library.rs:440, 1158`) | Should | Cull a roll | Ratings are the modern form | [library-management](roadmap/library-management.md) |
+| FC-LIB-04 | Keyword editing | rsrc View 9003 "Add keyword"; STR# 1010 "Add to existing keywords" | partial | Keywords written to XMP and IPTC (`img/metadata.rs:204`); no keyword field in the app | Should | Tag scans for search | Library search would use them | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
+
+### Preferences (FC-PRF)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-PRF-01 | Preferences window (scanner, 3F, output profiles) | rsrc CMNU 2, View 7001, 7200-7203 | done | Settings sheet panes (`prefs.rs:97-101`) | Must | Configure the app | Basic | [preferences](roadmap/preferences.md) |
+| FC-PRF-02 | Mark overexposed areas in the preview | rsrc STR# 7000 "Mark overexposed in preview" | done | Clipping overlays (`prefs.rs:1592-1603`; View menu `menus.rs:266-267`) | Must | See clipped areas | Basic | [histogram-and-before-after](roadmap/histogram-and-before-after.md) |
+| FC-PRF-03 | Units: cm, inch, pixels | rsrc CMNU 1048; STR# 7000 "Show units in cm"; STR# 803 | not started | none | Should | Inch users | Low priority | none |
+| FC-PRF-04 | Default byline and copyright | rsrc STR# 7001 "Default IPTC Info / Byline / Copyright" | partial | Per-roll copyright (`app/workspace/roll.rs:107`); no app-wide default found | Should | Credit every file | Saves typing | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
+| FC-PRF-05 | Setup menu customization | rsrc View 7006 "SetupMenu Preferences" | won't do | none | Not needed | none | A preset list does not need its own editor | none |
+| FC-PRF-06 | Translation tools, debug commands, memory configuration | rsrc STR# 7002 "Translation / Debug Commands"; View 1058 | won't do | none | Not needed | none | Developer and classic Mac OS memory tools | none |
+
+### UI and windows (FC-UI)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-UI-01 | Tool windows and Hide Tools | rsrc CMNU 5, CMNU 14 "Hide Tools"; `TToolFloatWindow` | done | Single window with collapsible panels; View menu toggles (`menus.rs:270-272`) | Must | One docked window | The owner's goal; better than floating palettes | [panels-and-empty-states](roadmap/panels-and-empty-states.md) |
+| FC-UI-02 | Zoom in, out, fit, 100 % | rsrc CMNU 14 | done | View menu (`menus.rs:257-260`) | Must | Inspect detail | Basic | [zoom-and-pan](roadmap/zoom-and-pan.md) |
+| FC-UI-03 | Next and previous image | rsrc CMNU 14 "Next Image / Previous Image" | not started | Filmstrip clicks only; no action in `app/workspace/shortcuts.rs` | Should | Step through a roll from the keyboard | Speed | [filmstrip-selection-and-settings](roadmap/filmstrip-selection-and-settings.md) |
+| FC-UI-04 | Grid overlay | rsrc CMNU 14 Grid, View 1052 "Grid options"; `TGridView` | not started | none | Should | Check straightness | Low priority; auto deskew covers most cases | [auto-frame-detection](roadmap/auto-frame-detection.md) |
+| FC-UI-05 | Image overlay | rsrc CMNU 14 Overlay; STR# 2009 "Drag an image file to this location to use it as an overlay"; `TOverlayView` | won't do | none | Not needed | none | Camera-oriented alignment aid | none |
+| FC-UI-06 | Undo and redo | rsrc CMNU 3; `TUndoRedoCommand`; CMNU 128 undo names | done | `app/doc.rs` | Must | Experiment safely | Basic | [crop-editing](roadmap/crop-editing.md) |
+| FC-UI-07 | Help tags (tooltips) | `THelpTagBehavior`; rsrc STR# 2300, STR# 2301 | done | Tooltips throughout (e.g. `panels.rs:86, 165`) | Should | Discover controls | Basic | none |
+| FC-UI-08 | User manual and help | Manual shipped separately | partial | Help menu has Keyboard Shortcuts only (`menus.rs:286-288`) | Should | Learn the scanner and app | Needed before other users | [native-menu-bar](roadmap/native-menu-bar.md) |
+| FC-UI-09 | Localization (English, French, German, Italian, Japanese, Spanish, Simplified Chinese) | `Resources/*.lproj` | not started | none | Should | Non-English users | Later | none |
+| FC-UI-10 | Sound when a task finishes | `CAudioFeedbackMac` | not started | none | Should | Know a batch has ended | Better: a system notification | [batch-queue](roadmap/batch-queue.md) |
+| FC-UI-11 | AppleScript scripting | rsrc `aete`, `scpt`; `TOSADispatcher`, `COSAScript` | partial | `flexctl` command line (`ctl/main.rs:247-321`) | Should | Automate scans | The CLI is the modern form | none |
+
+### Camera-back features (FC-CAM), out of scope
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-CAM-01 | Capture (single, multi, micro step), live video, exposure window | rsrc CMNU 2 Capture, CMNU 5 Exposure/Live Video, CMNU 1029; `CCamera`, `CLiveVideoImage` | won't do | none | Not needed | none | Flexdrum is scanner-only | none |
+| FC-CAM-02 | Import from camera banks, transfer, approve, modify, rename, renumber | rsrc CMNU 5 Import, CMNU 11, 1033, 1036; View 10019, 10020; `CX12Transfer` | won't do | none | Not needed | none | Camera workflow | none |
+| FC-CAM-03 | Camera calibration, lens corrections, white balance presets, film curves, color maps | rsrc CMNU 6001-6013, 7006, 7007, 1023; `Colormaps/*.xml` | won't do | none | Not needed | none | Camera workflow | none |
+| FC-CAM-04 | H-system and Leica firmware update | rsrc CMNU 4 "H-system Update…"; msg H1FirmwareError, H1FirmwareInfo | won't do | none | Not needed | none | Camera hardware | none |
+
+These four rows are counted under `won't do` and "Not needed" in the Summary.
+
+### Platform (FC-PLT)
+
+| ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
+|---|---|---|---|---|---|---|---|---|
+| FC-PLT-01 | Mac (PowerPC and Intel) and Windows builds | `re/FlexColor.ppc`, `re/FlexColor.i386`; `vendor/win` | partial | Universal arm64 + x86_64 macOS; Windows in progress; Linux transport exists | Must | Run on current Macs, later Windows and Linux | FlexColor does not run on current macOS | [universal-macos-build](roadmap/universal-macos-build.md), [windows-backend](roadmap/windows-backend.md), [linux-support](roadmap/linux-support.md) |
+| FC-PLT-02 | SCSI and FireWire transport | `CHWInterfaceSCSITaskMac` | done | `crates/flextight-transport/src/{macos,linux}.rs`; Windows stub (`windows.rs`) | Must | Talk to the 848 | Nothing works without it | [robust-transport](roadmap/robust-transport.md) |
+
+## Beyond FlexColor: what Flexdrum has that FlexColor never had
+
+- **Modern negative engines** (Print and Flat): density-domain inversion, film base from the
+  rebate, roll fit shared across frames, crosstalk correction, white balance picker
+  (`img/negative.rs`, `img/rebate.rs`, `app/workspace/negative.rs`;
+  [modern-negative-engines](roadmap/modern-negative-engines.md)).
+- **Flat, unclipped positive output** for finishing elsewhere
+  ([flat-positive-output](roadmap/flat-positive-output.md)).
+- **Linear DNG** of the scan or of a negative's linear positive (`img/dng.rs`).
+- **Crop-aware optical zoom** and honest dpi, never silent upsampling
+  ([crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md)).
+- **Automatic frame detection and deskew** on previews (`img/detect.rs`, `img/straighten.rs`;
+  Edit > Detect Frames).
+- **Auto dust and scratch detector** with a mask overlay (`img/dust.rs`).
+- **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
+- **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies, relinking by
+  content hash (`lib/`, [library-management](roadmap/library-management.md)).
+- **Roll cataloging**: roll and frame metadata, film stock database, EXIF/XMP/IPTC, optional GPS
+  ([roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md)).
+- **File name presets** with variables, padded counters, subfolders and conflict policies.
+- **More export formats**: PNG 8/16, WebP, AVIF, with embedded profiles, long-edge resize and
+  output sharpening; lossless Deflate TIFF; 8-bit rounding or dither instead of truncation.
+- **BigTIFF** and banded export past FlexColor's 2 GB limit
+  ([bigtiff-and-large-scans](roadmap/bigtiff-and-large-scans.md)).
+- **Lossless Flexdrum 3F flavor** alongside strict FlexColor 3F.
+- **Scan provenance** (take, exposure, calibration age, firmware) in the file and Info section.
+- **Color-managed viewer**, before/after split, clipping overlays.
+- **Live scan view** with rows filling in, simulator speed control and optional effects.
+- **Filmstrip multi-select** with copy, paste and apply adjustments; per-crop rotation.
+- **Custom keyboard shortcuts**, themes, accent color, text size.
+- **Firmware import** from the official installer (Mac or Windows), verified.
+- **Import FlexColor custom holders** (`ft/profiles.rs:300`).
+- **Accepts the "Hasselbl" INQUIRY vendor** for the 848, which FlexColor refused.
+- **Simulator** detailed enough for full UI tests, and an **offscreen UI harness**.
+- **`flexctl`**: scriptable scan, convert, inspect (golden comparison with FlexColor's preview),
+  detect, roll, names, library and negative-comparison commands.
+- **Universal macOS build** and Linux/Windows transports.
+
+## Open questions and unverified items
+
+- **Everything marked "(sim)"** needs the real 848: firmware download, calibration, exposure,
+  holder detection, drum moves ([hardware-bring-up-848](roadmap/hardware-bring-up-848.md)).
+- **Feeders on the 848**: msg ModelSpec lists "No feeder / Batch Feeder / Mounted Slide
+  Feeder"; confirm from the model table that no feeder applies to model 5 before closing
+  FC-MNT-10 for good.
+- **Secure for transport** (FC-MNT-05): which motor position ("Parking" in rsrc CMNU 1037) and
+  power-off command FlexColor sends; not reverse-engineered yet.
+- **Lamp-off and power-down timers** (FC-MNT-08): whether writing the Timing page persists in
+  flash, and the units of the power-down field.
+- **Flare compensation** (FC-CAL-06): MotorTable page is read for model 9 only; check whether the
+  848 honors byte 0x0B at all.
+- **Usage counters** (FC-MNT-04): which mode page holds power-on time, power-ups and scan counts
+  (strings in rsrc STR# 1014; page not identified).
+- **CCD calibration** (FC-MNT-03): the algorithm and where FlexColor stores the result are not
+  reverse-engineered.
+- **Detail view** (FC-SCN-14): whether it rescans at final dpi or only magnifies; trace
+  `TDetailWindow`.
+- **"Layers" batch save** (FC-OUT-11): what `CPhotoShopLayers` writes.
+- **"3F Auto Preferences"** (rsrc CMNU 1052) and "Film type Auto" (CMNU 1043): how FlexColor
+  decides film type and crop without the user.
+- **"Adaptive Light"** and **"Film Response"** labels in rsrc STR# 1014: meaning not found.
+- **Reflective scanning** on the 848: FlexColor's frame table has A4 and 4"x6" reflective frames;
+  confirm the owner's unit has the reflective holder before investing in FC-MNT-02.
+- **Manual cross-check**: compare this inventory with the public FlexColor 4.x user manual.
+
+## Changelog
+
+- 2026-12-06: First version, 128 rows across 16 areas, reviewed at `04da111`.

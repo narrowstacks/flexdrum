@@ -2,6 +2,10 @@
 
 Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.md` and `docs/roadmap/ROADMAP.md`.
 
+## Feature parity
+
+`docs/flexcolor-feature-parity.md` lists every FlexColor feature with Flexdrum's status and a Must/Should/Not needed class; update it when a feature lands.
+
 ## Agent skills
 
 ### Issue tracker
