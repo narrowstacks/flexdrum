@@ -3,13 +3,14 @@
 //! current joins it with the next frame number. The selected scan's frame number and caption are
 //! edited here too, and marked filmstrip scans can join the roll in one go.
 //!
-//! Rolls are kept as small files in the config folder (`Rolls/<id>.json`, `catalog::RollStore`)
-//! until the library exists; each scan carries a copy of its roll in its Flexdrum metadata.
+//! Rolls are kept in the library (`flexdrum_library::Rolls`), or as small files in the config
+//! folder (`Rolls/<id>.json`) when the library cannot be opened; each scan carries a copy of its
+//! roll in its Flexdrum metadata.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, RollStore, StoredRoll, When};
+use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, StoredRoll, When};
 use flexdrum_imaging::stocks::{self, Stock, StockDb};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -212,7 +213,7 @@ struct SyncKey {
 }
 
 pub(super) struct RollUi {
-    store: RollStore,
+    store: flexdrum_library::Rolls,
     stocks: Arc<StockDb>,
     /// The roll new scans join.
     pub current: Option<StoredRoll>,
@@ -229,12 +230,11 @@ pub(super) struct RollUi {
 }
 
 impl RollUi {
-    pub fn new(current: Option<&str>) -> RollUi {
+    pub fn new(current: Option<&str>, store: flexdrum_library::Rolls) -> RollUi {
         let config = config_dir();
         if let Some(e) = stocks::use_user_file(Some(&config.join(stocks::USER_FILE))) {
             log::warn!("{e}");
         }
-        let store = RollStore::new(config.join("Rolls"));
         let rolls = store.list();
         let current = current.and_then(|id| rolls.iter().find(|r| r.roll.id == id).cloned());
         RollUi {

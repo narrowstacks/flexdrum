@@ -43,6 +43,12 @@
 //!   expect-not TEXT        fail when `state` output contains TEXT
 //!   wait-for TEXT          let the app run until `state` contains TEXT (fails after 30 s)
 //!   echo TEXT              print TEXT
+//!   library-fixture DIR    write made-up 3F scans on two rolls to DIR (relative: in the output
+//!                          folder) for library-import
+//!   library-import PATH    import a file or folder into the library as if picked in its Import
+//!                          dialog (relative: in the output folder); `wait-for Library:`
+//!   restart                close the window and open a new one on the same config and output
+//!                          folders, as quitting and relaunching would
 //!
 //! Element commands address a control by the id it is tagged with in the app (`tid(...)` in
 //! crates/flexdrum/src/workspace/testid.rs: `film-bw-pos`, `aspect-4-3`, `section-Info`,
@@ -75,6 +81,26 @@ struct Harness {
     cx: VisualTestAppContext,
     window: AnyWindowHandle,
     entity: Entity<Workspace>,
+    size: (f32, f32),
+}
+
+/// Opens the app's window offscreen at `size` (points).
+fn open_window(
+    cx: &mut VisualTestAppContext,
+    size_pt: (f32, f32),
+) -> (AnyWindowHandle, Entity<Workspace>) {
+    let slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Workspace>>>> = Default::default();
+    let fill = slot.clone();
+    let window = cx
+        .open_offscreen_window(size(px(size_pt.0), px(size_pt.1)), move |window, cx| {
+            let ws = cx.new(|cx| Workspace::new(window, cx));
+            *fill.borrow_mut() = Some(ws.clone());
+            // Same root as gpui_kit::open_window, which the component widgets expect.
+            cx.new(|cx| gpui_kit::base::Root::new(ws, window, cx))
+        })
+        .expect("open offscreen window");
+    let entity = slot.borrow_mut().take().expect("workspace entity");
+    (window.into(), entity)
 }
 
 impl Harness {
@@ -270,6 +296,15 @@ impl Harness {
                 "cannot scroll {id} into view: at {:?}, clipped to {:?}",
                 placed.bounds, placed.clip
             ))
+        }
+    }
+
+    /// The simulator runs instantly in tests unless the script asks for a speed.
+    fn instant_sim(&mut self) {
+        if std::env::var_os("FLEXDRUM_SIM_SPEED").is_none() {
+            let e = self.entity.clone();
+            self.cx
+                .update(|cx| e.update(cx, |w, cx| w.set_sim_speed(0.0, cx)));
         }
     }
 
@@ -518,6 +553,31 @@ impl Harness {
                     ));
                 }
             }
+            "library-fixture" => {
+                let files = flexdrum_library::fixtures::write_folder(&output_path(rest.trim()))
+                    .map_err(|e| format!("library-fixture: {e}"))?;
+                println!("library-fixture {} files", files.len());
+            }
+            "library-import" => {
+                let path = output_path(rest.trim());
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.library_import(vec![path], cx))
+                });
+                self.pump(50);
+            }
+            "restart" => {
+                let old = self.window;
+                let _ = self
+                    .cx
+                    .update_window(old, |_, window, _| window.remove_window());
+                self.pump(100);
+                let (window, entity) = open_window(&mut self.cx, self.size);
+                self.window = window;
+                self.entity = entity;
+                self.instant_sim();
+                self.pump(200);
+            }
             "echo" => println!("{rest}"),
             other => return Err(format!("unknown command {other:?}")),
         }
@@ -582,27 +642,14 @@ fn main() {
         flexdrum_app::theme::apply(s.brightness, s.accent, s.text_size, cx);
         flexdrum_app::workspace::bind_keys(cx);
     });
-    let slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Workspace>>>> = Default::default();
-    let fill = slot.clone();
-    let window = cx
-        .open_offscreen_window(size(px(size_arg.0), px(size_arg.1)), move |window, cx| {
-            let ws = cx.new(|cx| Workspace::new(window, cx));
-            *fill.borrow_mut() = Some(ws.clone());
-            // Same root as gpui_kit::open_window, which the component widgets expect.
-            cx.new(|cx| gpui_kit::base::Root::new(ws, window, cx))
-        })
-        .expect("open offscreen window");
-    let entity = slot.borrow_mut().take().expect("workspace entity");
+    let (window, entity) = open_window(&mut cx, size_arg);
     let mut h = Harness {
         cx,
-        window: window.into(),
+        window,
         entity,
+        size: size_arg,
     };
-    // The simulator runs instantly in tests unless the script asks for a speed.
-    if std::env::var_os("FLEXDRUM_SIM_SPEED").is_none() {
-        let e = h.entity.clone();
-        h.cx.update(|cx| e.update(cx, |w, cx| w.set_sim_speed(0.0, cx)));
-    }
+    h.instant_sim();
     h.pump(100);
 
     let reader: Box<dyn BufRead> = match script.as_deref() {

@@ -5,6 +5,7 @@
 
 mod detect;
 mod firmware;
+mod library;
 mod negative;
 mod roll;
 
@@ -296,6 +297,8 @@ enum Cmd {
     Negative(negative::NegativeArgs),
     /// Show and set a scan's roll and frame (camera, stock, dates, ...), roll sheets, stocks.
     Roll(roll::RollArgs),
+    /// The scan library: import folders, list and search scans, find moved files, history.
+    Library(library::LibraryArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -732,6 +735,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
+        Cmd::Library(args) => library::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {

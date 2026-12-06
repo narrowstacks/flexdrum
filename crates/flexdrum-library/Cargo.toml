@@ -1,0 +1,25 @@
+[package]
+name = "flexdrum-library"
+description = "The scan library: rolls, scans, thumbnails and edit history in SQLite, folder import and moved-file relinking"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flexdrum-imaging.workspace = true
+thiserror.workspace = true
+log.workspace = true
+serde.workspace = true
+plist.workspace = true
+serde_json = "1"
+# SQLite. `bundled` compiles SQLite's C source with cc (FTS5 on), so every target (arm64 and
+# x86_64 macOS, Windows, Linux) links its own copy and needs no system library.
+rusqlite = { version = "0.40", features = ["bundled"] }
+# Content hashes of scan files, for relinking moved files; already in the lockfile.
+sha2 = "0.10"
+# Thumbnails are stored as small JPEGs: the encoder imaging already uses, and image's JPEG
+# decoder (zune-jpeg), both already in the lockfile.
+jpeg-encoder = "0.7"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# The platform config folder the library lives in (already used by the app).
+dirs = "6"

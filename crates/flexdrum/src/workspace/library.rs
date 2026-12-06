@@ -1,0 +1,1499 @@
+//! The library (docs/roadmap/library-management.md) in the window: the Library view (rolls,
+//! search and filters on the left, a grid of thumbnails, the selected scan's details), the
+//! History section of the adjustments panel, and the link between open scans and their library
+//! rows.
+//!
+//! Editing is non-destructive: an open scan that is in the library records every finished edit
+//! (one undo step of the window) as a step of its library history, and undo and redo move the
+//! current step. Reopening the scan, even after a relaunch, brings its settings and its undo
+//! history back; the file is only rewritten by an explicit save.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use flexdrum_imaging::catalog::RollStore;
+use flexdrum_imaging::develop::{self, Film};
+use flexdrum_imaging::document::{PixelEncoding, ScanDocument};
+use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_imaging::workflow;
+use flexdrum_library::{
+    Filter, History, HistoryStep, Library, Rolls, ScanRow, Snapshot, Thumb, describe,
+};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::prefs::config_dir;
+use super::testid::tid;
+use super::{Doc, Workspace};
+use crate::doc::{Kind, Step};
+use crate::icons::IconName;
+use crate::render::VIEW_SIDE;
+use crate::theme::{badge, icon, palette, section_header, segment, segmented};
+
+/// Scans the grid shows at most; the count above it says how many matched.
+const SHOWN: usize = 500;
+/// History steps listed in the History section (newest first).
+const STEPS_SHOWN: usize = 30;
+
+/// An open document's library row and the history as last written.
+struct Linked {
+    scan: i64,
+    steps: Vec<HistoryStep>,
+    current: usize,
+    /// The document's redo steps when last checked: more means an undo, fewer a redo.
+    redo: usize,
+    /// The roll and frame number the library has for it.
+    roll: (Option<String>, Option<String>),
+}
+
+pub(super) struct LibraryUi {
+    lib: Option<Arc<Library>>,
+    /// Why the library could not be opened (rolls then stay in JSON files).
+    error: Option<String>,
+    /// The Library view is shown instead of the scanning workspace.
+    pub open: bool,
+    filter: Filter,
+    results: Vec<ScanRow>,
+    total: usize,
+    counts: (i64, i64, i64),
+    rolls: Vec<(String, String, i64)>,
+    stocks: Vec<String>,
+    thumbs: HashMap<i64, Arc<RenderImage>>,
+    /// Thumbnails asked for (loaded, loading, or none stored).
+    requested: HashSet<i64>,
+    selected: Option<i64>,
+    search: Option<Entity<InputState>>,
+    snap_name: Option<Entity<InputState>>,
+    /// An import or relink in progress.
+    busy: Option<String>,
+    linked: HashMap<u64, Linked>,
+    snapshots: HashMap<i64, Vec<Snapshot>>,
+    /// Labels for the next step of a document (a restore), instead of the described change.
+    next_label: HashMap<u64, String>,
+}
+
+impl LibraryUi {
+    /// Opens the library in the config folder and moves the JSON rolls in; without it, rolls
+    /// stay in the JSON files.
+    pub fn open() -> LibraryUi {
+        let config = config_dir();
+        let (lib, error) = match Library::open(&config.join(flexdrum_library::FILE_NAME)) {
+            Ok(l) => {
+                match l.migrate_roll_files(&config.join("Rolls")) {
+                    Ok(r) if r.imported > 0 => {
+                        log::info!("{} roll(s) moved into the library", r.imported)
+                    }
+                    Ok(r) => {
+                        for f in r.failed {
+                            log::warn!("roll file not read: {f}");
+                        }
+                    }
+                    Err(e) => log::warn!("moving rolls into the library: {e}"),
+                }
+                (Some(Arc::new(l)), None)
+            }
+            Err(e) => {
+                log::warn!("library not available ({e}); rolls stay in the config folder");
+                (None, Some(e.to_string()))
+            }
+        };
+        LibraryUi {
+            lib,
+            error,
+            open: false,
+            filter: Filter::default(),
+            results: Vec::new(),
+            total: 0,
+            counts: (0, 0, 0),
+            rolls: Vec::new(),
+            stocks: Vec::new(),
+            thumbs: HashMap::new(),
+            requested: HashSet::new(),
+            selected: None,
+            search: None,
+            snap_name: None,
+            busy: None,
+            linked: HashMap::new(),
+            snapshots: HashMap::new(),
+            next_label: HashMap::new(),
+        }
+    }
+
+    /// Where the Roll section keeps rolls.
+    pub fn rolls_store(&self) -> Rolls {
+        match &self.lib {
+            Some(l) => Rolls::Library(l.clone()),
+            None => Rolls::Files(RollStore::new(config_dir().join("Rolls"))),
+        }
+    }
+
+    /// The document's edits are kept in the library (closing it loses nothing).
+    pub fn is_linked(&self, doc: u64) -> bool {
+        self.linked.contains_key(&doc)
+    }
+
+    fn forget_thumb(&mut self, scan: i64) {
+        self.thumbs.remove(&scan);
+        self.requested.remove(&scan);
+    }
+}
+
+/// A thumbnail as a GPUI image (BGRA).
+fn thumb_image(t: &Thumb) -> Arc<RenderImage> {
+    let mut buf = image::RgbaImage::new(t.width as u32, t.height as u32);
+    let raw: &mut [u8] = &mut buf;
+    let (dst, _) = raw.as_chunks_mut::<4>();
+    let (src, _) = t.rgb.as_chunks::<3>();
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = [s[2], s[1], s[0], 255];
+    }
+    Arc::new(RenderImage::new(vec![image::Frame::new(buf)]))
+}
+
+fn film_label(film: &str) -> &'static str {
+    match film {
+        "Positive" => "Positive",
+        "ColorNegative" => "Color neg",
+        "BwNegative" => "B&W neg",
+        "BwPositive" => "B&W pos",
+        _ => "",
+    }
+}
+
+/// "3 min ago", "2026-04-12 14:03" for older times (UTC).
+fn when(secs: i64) -> String {
+    let ago = flexdrum_library_now() - secs;
+    match ago {
+        i64::MIN..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", ago / 60),
+        3600..=86_399 => format!("{} h ago", ago / 3600),
+        _ => {
+            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs.max(0) as u64);
+            let d = flexdrum_imaging::document::DateTime::from_system(t);
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}",
+                d.year, d.month, d.day, d.hour, d.minute
+            )
+        }
+    }
+}
+
+fn flexdrum_library_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+impl Workspace {
+    // ---- the library itself ---------------------------------------------------------------
+
+    pub(super) fn toggle_library(&mut self, cx: &mut Context<Self>) {
+        self.library.open = !self.library.open;
+        if self.library.open {
+            self.refresh_library(cx);
+        }
+        cx.notify();
+    }
+
+    /// At launch: finds files that moved since the last run near where they were.
+    pub(super) fn library_startup(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let rep = cx
+                .background_executor()
+                .spawn(async move { lib.relink_nearby() })
+                .await;
+            let _ = this.update(cx, |w, cx| match rep {
+                Ok(r) if !r.relinked.is_empty() => {
+                    w.status = format!("Library: found {} moved file(s)", r.relinked.len());
+                    w.refresh_library(cx);
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("relinking: {e}"),
+            });
+        })
+        .detach();
+    }
+
+    /// Runs the filter again and loads the thumbnails it needs.
+    pub(super) fn refresh_library(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let ui = &mut self.library;
+        let f = Filter {
+            limit: Some(SHOWN),
+            ..ui.filter.clone()
+        };
+        match lib.scans(&f) {
+            Ok(r) => ui.results = r,
+            Err(e) => self.status = format!("Library: {e}"),
+        }
+        let ui = &mut self.library;
+        ui.total = lib.count(&ui.filter).unwrap_or(ui.results.len());
+        ui.counts = lib.counts().unwrap_or_default();
+        ui.rolls = lib.roll_counts().unwrap_or_default();
+        ui.stocks = lib.stocks().unwrap_or_default();
+        if ui
+            .selected
+            .is_some_and(|s| !ui.results.iter().any(|r| r.id == s))
+        {
+            ui.selected = None;
+        }
+        if let Some(s) = ui.selected {
+            ui.snapshots.insert(s, lib.snapshots(s).unwrap_or_default());
+        }
+        self.load_thumbs(cx);
+        cx.notify();
+    }
+
+    fn load_thumbs(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let want: Vec<i64> = self
+            .library
+            .results
+            .iter()
+            .map(|r| r.id)
+            .filter(|id| !self.library.requested.contains(id))
+            .collect();
+        if want.is_empty() {
+            return;
+        }
+        self.library.requested.extend(&want);
+        cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    want.into_iter()
+                        .filter_map(|id| Some((id, thumb_image(&lib.thumbnail(id).ok()??))))
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.library.thumbs.extend(loaded);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn set_library_filter(&mut self, f: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
+        f(&mut self.library.filter);
+        self.refresh_library(cx);
+    }
+
+    /// Imports files and folders of scans in the background.
+    pub fn library_import(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            self.status = format!(
+                "The library is not available: {}",
+                self.library.error.clone().unwrap_or_default()
+            );
+            cx.notify();
+            return;
+        };
+        let (tx, rx) = async_channel::unbounded::<String>();
+        self.library.busy = Some("Importing...".into());
+        self.status = "Importing into the library...".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Ok(msg) = rx.recv().await {
+                if this
+                    .update(cx, |w, cx| {
+                        w.library.busy = Some(msg);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let rep = cx
+                .background_executor()
+                .spawn(async move {
+                    lib.import_paths(&paths, &mut |done, total, file| {
+                        let name = file
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let _ = tx.try_send(format!("Importing {done} of {total} {name}"));
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.library.busy = None;
+                w.status = match rep {
+                    Ok(r) => {
+                        for id in &r.scans {
+                            w.library.forget_thumb(*id);
+                        }
+                        format!(
+                            "Library: {} added, {} updated, {} unchanged, {} relinked, {} skipped",
+                            r.added,
+                            r.updated,
+                            r.unchanged,
+                            r.relinked,
+                            r.skipped.len()
+                        )
+                    }
+                    Err(e) => format!("Import failed: {e}"),
+                };
+                w.refresh_library(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn choose_library_import(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: true,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let _ = this.update(cx, |w, cx| w.library_import(paths, cx));
+        })
+        .detach();
+    }
+
+    /// Looks for missing files in `root` (and near where they were).
+    pub fn library_relink(&mut self, root: Option<PathBuf>, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        self.library.busy = Some("Looking for moved files...".into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let rep = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut near = lib.relink_nearby()?;
+                    if let Some(r) = root {
+                        let more = lib.relink(&[r])?;
+                        near.relinked.extend(more.relinked);
+                        near.still_missing = more.still_missing;
+                    }
+                    Ok::<_, flexdrum_library::Error>(near)
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.library.busy = None;
+                w.status = match rep {
+                    Ok(r) => format!(
+                        "Library: found {} moved file(s), {} still missing",
+                        r.relinked.len(),
+                        r.still_missing
+                    ),
+                    Err(e) => format!("Finding moved files failed: {e}"),
+                };
+                w.refresh_library(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn choose_library_relink(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Search Here".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let _ = this.update(cx, |w, cx| w.library_relink(paths.into_iter().next(), cx));
+        })
+        .detach();
+    }
+
+    fn select_library_scan(&mut self, scan: i64, open: bool, cx: &mut Context<Self>) {
+        self.library.selected = Some(scan);
+        if let Some(lib) = &self.library.lib {
+            self.library
+                .snapshots
+                .insert(scan, lib.snapshots(scan).unwrap_or_default());
+        }
+        if open {
+            self.library_open(scan, cx);
+        }
+        cx.notify();
+    }
+
+    fn rate_library_scan(&mut self, scan: i64, stars: u8, cx: &mut Context<Self>) {
+        let Some(lib) = &self.library.lib else { return };
+        if let Err(e) = lib.set_rating(scan, (stars > 0).then_some(stars)) {
+            self.status = format!("Library: {e}");
+        }
+        self.refresh_library(cx);
+    }
+
+    fn library_virtual_copy(&mut self, scan: i64, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let n = lib.copies(scan).map_or(0, |c| c.len()) + 1;
+        match lib.virtual_copy(scan, &format!("Copy {n}")) {
+            Ok(id) => {
+                self.status = format!("Made virtual copy {n}");
+                self.library.selected = Some(id);
+                self.refresh_library(cx);
+            }
+            Err(e) => self.status = format!("Library: {e}"),
+        }
+    }
+
+    /// Opens a library scan in the workspace with its settings and history; a scan already
+    /// open is shown.
+    pub fn library_open(&mut self, scan: i64, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        if let Some(i) = self.docs.iter().position(|d| {
+            self.library
+                .linked
+                .get(&d.id)
+                .is_some_and(|l| l.scan == scan)
+        }) {
+            self.library.open = false;
+            self.select(Some(i), cx);
+            return;
+        }
+        let Ok(Some(row)) = lib.scan(scan) else {
+            return;
+        };
+        if row.missing || !row.path.is_file() {
+            self.status = format!(
+                "{} is missing; use Find moved files in the Library",
+                row.path.display()
+            );
+            cx.notify();
+            return;
+        }
+        self.status = format!("Opening {}...", row.title());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let path = row.path.clone();
+            let loaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let doc = ScanDocument::open(&path).or_else(|_| {
+                        ScanDocument::import_tiff(
+                            &path,
+                            PixelEncoding::FlexColorGamma2,
+                            workflow::default_setting(Film::ColorNegative),
+                        )
+                    })?;
+                    let history = lib
+                        .history(scan)
+                        .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
+                    let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                    Ok::<_, flexdrum_imaging::Error>((doc, view, history))
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                match loaded {
+                    Ok((doc, view, history)) => {
+                        let id = w.alloc_doc();
+                        w.docs.push(Doc::with_view(
+                            id,
+                            row.title(),
+                            Kind::Scan {
+                                path: Some(row.path.clone()),
+                            },
+                            doc,
+                            view,
+                        ));
+                        let i = w.docs.len() - 1;
+                        w.link_doc(i, scan, history, &row);
+                        w.library.open = false;
+                        w.select(Some(i), cx);
+                        w.status = format!("Opened {}", row.title());
+                    }
+                    Err(e) => w.status = format!("Could not open {}: {e}", row.path.display()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Puts a document that was opened or scanned into the library (in the background) and
+    /// links it, bringing back the library's settings and history when it has some.
+    pub(super) fn library_attach(&mut self, doc: u64, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let got = cx
+                .background_executor()
+                .spawn(async move {
+                    let id = lib.register_file(&path)?;
+                    Ok::<_, flexdrum_library::Error>((
+                        id,
+                        lib.history(id)?,
+                        lib.scan(id)?.ok_or_else(|| {
+                            flexdrum_library::Error::Other("scan vanished".into())
+                        })?,
+                    ))
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| match got {
+                Ok((scan, history, row)) => {
+                    if let Some(i) = w.docs.iter().position(|d| d.id == doc)
+                        && !w.library.is_linked(doc)
+                    {
+                        w.link_doc(i, scan, history, &row);
+                        if w.selected == Some(i) {
+                            w.after_restore(i, cx);
+                        }
+                    }
+                    w.library.forget_thumb(scan);
+                    if w.library.open {
+                        w.refresh_library(cx);
+                    }
+                    cx.notify();
+                }
+                Err(e) => log::info!("not added to the library: {e}"),
+            });
+        })
+        .detach();
+    }
+
+    /// A library file was rewritten in place (a save): its size and hash follow, so it can
+    /// still be found by content after a move.
+    pub(super) fn library_file_saved(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        cx.background_executor()
+            .spawn(async move {
+                if let Err(e) = lib.refresh_file(&path) {
+                    log::warn!("library: {e}");
+                }
+            })
+            .detach();
+    }
+
+    /// Links document `i` to library scan `scan`. A document without edits of its own takes
+    /// the library's current setting and its steps as undo and redo history.
+    fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
+        let d = &mut self.docs[i];
+        if d.history_len() == (0, 0)
+            && let Some(cur) = h.current_step()
+        {
+            let past = h.steps[..h.current]
+                .iter()
+                .map(|s| s.setting.clone())
+                .collect();
+            let future = h.steps[h.current + 1..]
+                .iter()
+                .map(|s| s.setting.clone())
+                .collect();
+            d.seed_history(past, cur.setting.clone(), future);
+        }
+        let redo = d.history_len().1;
+        let id = d.id;
+        if let Some(lib) = &self.library.lib {
+            self.library
+                .snapshots
+                .insert(scan, lib.snapshots(scan).unwrap_or_default());
+        }
+        self.library.linked.insert(
+            id,
+            Linked {
+                scan,
+                current: h.current,
+                steps: h.steps,
+                redo,
+                roll: (row.roll_id.clone(), row.frame_no.clone()),
+            },
+        );
+    }
+
+    /// Writes finished edits of linked documents to the library: a new step for an edit, the
+    /// current step moved for an undo or redo. Called on every frame; cheap when nothing
+    /// changed.
+    pub(super) fn sync_library(&mut self, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        let selected = self.selected.map(|i| self.docs[i].id);
+        let mut changed = Vec::new();
+        let ui = &mut self.library;
+        for d in &self.docs {
+            let Some(link) = ui.linked.get_mut(&d.id) else {
+                continue;
+            };
+            if Some(d.id) == selected {
+                let roll = d
+                    .doc()
+                    .catalog()
+                    .map_or((None, None), |c| (Some(c.roll.id), c.frame.frame_no));
+                if roll != link.roll {
+                    match lib.set_roll(link.scan, roll.0.as_deref(), roll.1.as_deref()) {
+                        Ok(()) => link.roll = roll,
+                        Err(e) => {
+                            log::warn!("library roll: {e}");
+                            link.roll = roll;
+                        }
+                    }
+                }
+            }
+            if d.in_gesture() {
+                continue;
+            }
+            let s = d.setting();
+            let redo = d.history_len().1;
+            let cur = link.steps.get(link.current).map(|x| &x.setting);
+            if cur == Some(&s) {
+                link.redo = redo;
+                continue;
+            }
+            let back = link.current > 0 && link.steps[link.current - 1].setting == s;
+            let fwd = link
+                .steps
+                .get(link.current + 1)
+                .is_some_and(|x| x.setting == s);
+            // A restore is always a new step, even when it lands on the next or last state.
+            let restore = ui.next_label.contains_key(&d.id);
+            if back && redo > link.redo && !restore {
+                link.current -= 1;
+                let _ = lib.set_current_step(link.scan, link.steps[link.current].seq);
+            } else if fwd && redo < link.redo && !restore {
+                link.current += 1;
+                let _ = lib.set_current_step(link.scan, link.steps[link.current].seq);
+            } else {
+                let label = ui
+                    .next_label
+                    .remove(&d.id)
+                    .unwrap_or_else(|| describe(cur, &s));
+                match lib.commit(link.scan, &s, &label) {
+                    Ok(seq) => {
+                        link.steps.truncate(link.current + 1);
+                        link.steps.push(HistoryStep {
+                            seq,
+                            label,
+                            created: flexdrum_library_now(),
+                            setting: s.clone(),
+                        });
+                        link.current = link.steps.len() - 1;
+                    }
+                    Err(e) => log::warn!("library history: {e}"),
+                }
+            }
+            link.redo = redo;
+            let doc = d.doc();
+            let view = d.view().clone();
+            let dpi = doc.dpi * view.width as f64 / doc.image.width.max(1) as f64;
+            changed.push((link.scan, view, doc.dark_std_dev(), dpi, s));
+        }
+        for (scan, view, dark, dpi, setting) in changed {
+            self.library.forget_thumb(scan);
+            let lib = lib.clone();
+            cx.background_executor()
+                .spawn(async move {
+                    let small = view.downscale(flexdrum_library::THUMB_SIDE * 2);
+                    let dev = develop::develop(&small, &setting, dark, dpi, true);
+                    if let Err(e) = lib.set_thumbnail(scan, &Thumb::from_developed(&dev.image)) {
+                        log::warn!("library thumbnail: {e}");
+                    }
+                })
+                .detach();
+        }
+    }
+
+    /// Makes `s` the selected document's setting as a new step labeled `label`.
+    fn restore_setting(&mut self, s: ImageSetting, label: String, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let id = self.docs[i].id;
+        if s == self.docs[i].setting() {
+            return;
+        }
+        self.library.next_label.insert(id, label);
+        self.docs[i].set_setting(s, Step::New);
+        self.after_restore(i, cx);
+    }
+
+    fn add_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(i), Some(lib)) = (self.selected, self.library.lib.clone()) else {
+            return;
+        };
+        let Some(link) = self.library.linked.get(&self.docs[i].id) else {
+            return;
+        };
+        let scan = link.scan;
+        let input = self.library.snap_name.clone();
+        let typed = input
+            .as_ref()
+            .map(|e| e.read(cx).value().trim().to_string())
+            .unwrap_or_default();
+        let n = self.library.snapshots.get(&scan).map_or(0, Vec::len) + 1;
+        let name = if typed.is_empty() {
+            format!("Snapshot {n}")
+        } else {
+            typed
+        };
+        match lib.add_snapshot(scan, &name, &self.docs[i].setting()) {
+            Ok(_) => {
+                self.status = format!("Snapshot \"{name}\" saved");
+                self.library
+                    .snapshots
+                    .insert(scan, lib.snapshots(scan).unwrap_or_default());
+                if let Some(e) = input {
+                    e.update(cx, |st, cx| st.set_value("", window, cx));
+                }
+            }
+            Err(e) => self.status = format!("Library: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// A virtual copy of the selected document's scan, opened next to it.
+    fn copy_open_doc(&mut self, cx: &mut Context<Self>) {
+        let (Some(i), Some(lib)) = (self.selected, self.library.lib.clone()) else {
+            return;
+        };
+        let Some(scan) = self.library.linked.get(&self.docs[i].id).map(|l| l.scan) else {
+            return;
+        };
+        let n = lib.copies(scan).map_or(0, |c| c.len()) + 1;
+        match lib.virtual_copy(scan, &format!("Copy {n}")) {
+            Ok(copy) => self.library_open(copy, cx),
+            Err(e) => self.status = format!("Library: {e}"),
+        }
+    }
+
+    /// Creates the text fields once (they need the window), then writes finished edits.
+    pub(super) fn library_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.library.search.is_none() {
+            let search = cx.new(|cx| {
+                InputState::new(window, cx).placeholder("Search rolls, stocks, captions")
+            });
+            let sub = cx.subscribe_in(
+                &search,
+                window,
+                |this: &mut Self, input, ev: &InputEvent, _, cx| {
+                    if let InputEvent::Change = ev {
+                        let v = input.read(cx).value().to_string();
+                        this.set_library_filter(|f| f.text = v, cx);
+                    }
+                },
+            );
+            self._subscriptions.push(sub);
+            self.library.search = Some(search);
+            self.library.snap_name =
+                Some(cx.new(|cx| InputState::new(window, cx).placeholder("Snapshot name")));
+        }
+        self.sync_library(cx);
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------
+
+    /// The History section of the adjustments panel, for a document in the library.
+    pub(super) fn history_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(i) = self.selected else {
+            return panel;
+        };
+        let Some(link) = self.library.linked.get(&self.docs[i].id) else {
+            return panel;
+        };
+        let p = palette(cx);
+        let (head, open) = self.header("History", IconName::Clock, None, cx);
+        panel = panel.child(head);
+        if !open {
+            return panel;
+        }
+        let mut list = div().v_flex().gap(px(1.));
+        let n = link.steps.len();
+        for (k, step) in link.steps.iter().enumerate().rev().take(STEPS_SHOWN) {
+            let current = k == link.current;
+            let undone = k > link.current;
+            let s = step.setting.clone();
+            let label = step.label.clone();
+            list = list.child(tid(
+                format_args!("hist-step-{k}"),
+                div()
+                    .id(("hist-step", k))
+                    .h_flex()
+                    .gap_2()
+                    .px_2()
+                    .py(px(3.))
+                    .rounded(px(4.))
+                    .text_xs()
+                    .when(current, |d| d.bg(p.accent_soft).font_semibold())
+                    .when(undone, |d| d.text_color(p.muted))
+                    .when(!current, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(step.label.clone()),
+                    )
+                    .child(div().text_color(p.muted).child(when(step.created)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !current {
+                            this.restore_setting(s.clone(), format!("Restore: {label}"), cx);
+                        }
+                    })),
+            ));
+        }
+        if n > STEPS_SHOWN {
+            list = list.child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .px_2()
+                    .child(format!("{} older steps", n - STEPS_SHOWN)),
+            );
+        }
+        panel = panel.child(list);
+        let snaps = self
+            .library
+            .snapshots
+            .get(&link.scan)
+            .cloned()
+            .unwrap_or_default();
+        let mut row = div().h_flex().gap_1().mt_2().items_center();
+        if let Some(input) = &self.library.snap_name {
+            row = row.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(tid("snap-name", Input::new(input).xsmall())),
+            );
+        }
+        row = row.child(tid(
+            "snap-add",
+            Button::new("snap-add")
+                .xsmall()
+                .icon(icon(IconName::BookmarkPlus))
+                .label("Snapshot")
+                .tooltip("Pin this state under a name")
+                .on_click(cx.listener(|this, _, window, cx| this.add_snapshot(window, cx))),
+        ));
+        panel = panel.child(row);
+        for (k, sn) in snaps.iter().enumerate() {
+            let s = sn.setting.clone();
+            let name = sn.name.clone();
+            panel = panel.child(tid(
+                format_args!("snap-{k}"),
+                div()
+                    .id(("snap", k))
+                    .h_flex()
+                    .gap_2()
+                    .px_2()
+                    .py(px(3.))
+                    .rounded(px(4.))
+                    .text_xs()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.hover))
+                    .child(icon(IconName::Bookmark).xsmall())
+                    .child(div().flex_1().min_w_0().truncate().child(sn.name.clone()))
+                    .child(div().text_color(p.muted).child(when(sn.created)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.restore_setting(s.clone(), format!("Restore: {name}"), cx);
+                    })),
+            ));
+        }
+        panel.child(
+            div().h_flex().mt_2().child(tid(
+                "virtual-copy",
+                Button::new("virtual-copy")
+                    .xsmall()
+                    .ghost()
+                    .icon(icon(IconName::CopyPlus))
+                    .label("Virtual copy")
+                    .tooltip("Another set of edits for the same scan, without copying the file")
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_open_doc(cx))),
+            )),
+        )
+    }
+
+    /// The Library view: filters, the grid of scans, the selected scan's details.
+    pub(super) fn library_view(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let ui = &self.library;
+        let Some(_) = &ui.lib else {
+            return div()
+                .flex_1()
+                .v_flex()
+                .items_center()
+                .justify_center()
+                .bg(p.viewer)
+                .text_color(p.muted)
+                .child(format!(
+                    "The library could not be opened: {}",
+                    ui.error.clone().unwrap_or_default()
+                ));
+        };
+        div()
+            .h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(self.library_sidebar(cx))
+            .child(self.library_grid(cx))
+            .child(self.library_detail(cx))
+    }
+
+    fn library_sidebar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let ui = &self.library;
+        let f = &ui.filter;
+        let (rolls, scans, missing) = ui.counts;
+        let mut side = div()
+            .id("lib-side")
+            .v_flex()
+            .w(px(250.))
+            .flex_shrink_0()
+            .h_full()
+            .px_3()
+            .pb_4()
+            .overflow_y_scroll()
+            .border_r_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .child(section_header(
+                "lib-head",
+                "Library",
+                Some(IconName::LibraryBig),
+                None,
+                cx,
+            ))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .pb_2()
+                    .child(format!("{scans} scans on {rolls} rolls"))
+                    .when(missing > 0, |d| {
+                        d.child(
+                            div()
+                                .text_color(p.warn)
+                                .child(format!("{missing} file(s) missing")),
+                        )
+                    }),
+            );
+        if let Some(search) = &ui.search {
+            side = side.child(tid(
+                "lib-search",
+                Input::new(search)
+                    .small()
+                    .prefix(icon(IconName::Search).xsmall()),
+            ));
+        }
+        side = side.child(
+            div()
+                .h_flex()
+                .gap_1()
+                .pt_2()
+                .child(tid(
+                    "lib-import",
+                    Button::new("lib-import")
+                        .xsmall()
+                        .icon(icon(IconName::FolderInput))
+                        .label("Import...")
+                        .tooltip("Add folders of 3F and TIFF scans")
+                        .disabled(ui.busy.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
+                ))
+                .child(tid(
+                    "lib-relink",
+                    Button::new("lib-relink")
+                        .xsmall()
+                        .ghost()
+                        .icon(icon(IconName::Link))
+                        .label("Find moved files...")
+                        .tooltip("Look for missing files by their content")
+                        .disabled(ui.busy.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_library_relink(cx))),
+                )),
+        );
+        if let Some(b) = &ui.busy {
+            side = side.child(div().text_xs().text_color(p.muted).pt_1().child(b.clone()));
+        }
+
+        // Rolls.
+        side = side.child(section_header(
+            "lib-rolls",
+            "Rolls",
+            Some(IconName::Film),
+            None,
+            cx,
+        ));
+        let roll_row = |id: String, label: String, n: i64, on: bool| {
+            div()
+                .id(SharedString::from(id))
+                .h_flex()
+                .gap_2()
+                .px_2()
+                .py(px(3.))
+                .rounded(px(4.))
+                .text_xs()
+                .cursor_pointer()
+                .when(on, |d| d.bg(p.accent).text_color(p.accent_fg))
+                .when(!on, |d| d.hover(|d| d.bg(p.hover)))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .child(n.to_string())
+        };
+        side = side.child(tid(
+            "lib-roll-all",
+            roll_row(
+                "lib-roll-all".into(),
+                "All scans".into(),
+                scans,
+                f.roll.is_none(),
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.set_library_filter(|f| f.roll = None, cx))),
+        ));
+        for (k, (id, label, n)) in ui.rolls.iter().enumerate() {
+            let on = f.roll.as_deref() == Some(id.as_str());
+            let rid = id.clone();
+            let label = if label.trim().is_empty() {
+                id.clone()
+            } else {
+                label.clone()
+            };
+            side = side.child(tid(
+                format_args!("lib-roll-{k}"),
+                roll_row(format!("lib-roll-{k}"), label, *n, on).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let r = (!on).then(|| rid.clone());
+                        this.set_library_filter(|f| f.roll = r, cx)
+                    },
+                )),
+            ));
+        }
+
+        // Film.
+        side = side.child(section_header("lib-films", "Film", None, None, cx));
+        let mut films = segmented(cx);
+        for (id, label, value) in [
+            ("lib-film-any", "Any", None),
+            ("lib-film-neg", "Color neg", Some("ColorNegative")),
+            ("lib-film-bw", "B&W neg", Some("BwNegative")),
+            ("lib-film-pos", "Positive", Some("Positive")),
+        ] {
+            let on = f.film.as_deref() == value;
+            films = films.child(
+                segment(id, label, None, on, false, cx).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.set_library_filter(|f| f.film = value.map(str::to_string), cx)
+                    },
+                )),
+            );
+        }
+        side = side.child(films);
+
+        // Stock.
+        if !ui.stocks.is_empty() {
+            side = side.child(section_header("lib-stocks", "Film stock", None, None, cx));
+            let mut chips = div().h_flex().flex_wrap().gap_1();
+            for (k, st) in ui.stocks.iter().enumerate() {
+                let on = f
+                    .stock
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(st));
+                let value = st.clone();
+                chips = chips.child(tid(
+                    format_args!("lib-stock-{k}"),
+                    div()
+                        .id(("lib-stock", k))
+                        .px_2()
+                        .py(px(2.))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(p.border)
+                        .text_xs()
+                        .cursor_pointer()
+                        .when(on, |d| d.bg(p.accent).text_color(p.accent_fg))
+                        .when(!on, |d| d.hover(|d| d.bg(p.hover)))
+                        .child(st.clone())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let v = (!on).then(|| value.clone());
+                            this.set_library_filter(|f| f.stock = v, cx)
+                        })),
+                ));
+            }
+            side = side.child(chips);
+        }
+
+        // Rating.
+        side = side.child(section_header("lib-ratings", "Rating", None, None, cx));
+        let mut stars = segmented(cx);
+        for n in 0..=5u8 {
+            let on = f.min_rating.unwrap_or(0) == n;
+            let label = if n == 0 {
+                "Any".to_string()
+            } else {
+                format!("{n}+")
+            };
+            stars = stars.child(
+                segment(format!("lib-rating-{n}"), &label, None, on, false, cx).on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.set_library_filter(|f| f.min_rating = (n > 0).then_some(n), cx)
+                    }),
+                ),
+            );
+        }
+        side = side.child(stars);
+        let missing_only = f.missing_only;
+        side.child(
+            div().pt_2().child(tid(
+                "lib-missing",
+                Button::new("lib-missing")
+                    .xsmall()
+                    .when(missing_only, |b| b.primary())
+                    .when(!missing_only, |b| b.ghost())
+                    .icon(icon(IconName::TriangleAlert))
+                    .label("Missing files only")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.set_library_filter(|f| f.missing_only = !missing_only, cx)
+                    })),
+            )),
+        )
+    }
+
+    fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let ui = &self.library;
+        let shown = ui.results.len();
+        let mut grid = div().h_flex().flex_wrap().gap_3().p_3();
+        for (k, r) in ui.results.iter().enumerate() {
+            let selected = ui.selected == Some(r.id);
+            let scan = r.id;
+            let pic = match ui.thumbs.get(&r.id) {
+                Some(t) => div().size_full().child(
+                    img(ImageSource::Render(t.clone()))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                ),
+                None => div().size_full().bg(p.raised),
+            };
+            let sub = [r.stock.clone(), Some(film_label(&r.film).to_string())]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let stars = r.rating.filter(|n| *n > 0).map(|n| "★".repeat(n as usize));
+            grid = grid.child(tid(
+                format_args!("lib-scan-{k}"),
+                div()
+                    .id(("lib-scan", k))
+                    .v_flex()
+                    .w(px(168.))
+                    .p_1p5()
+                    .gap_1()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if selected { p.accent } else { p.border })
+                    .when(selected, |d| d.bg(p.accent_soft))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.hover))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+                        this.select_library_scan(scan, ev.click_count() >= 2, cx)
+                    }))
+                    .child(
+                        div()
+                            .relative()
+                            .h(px(110.))
+                            .rounded(px(4.))
+                            .overflow_hidden()
+                            .bg(p.viewer)
+                            .child(pic)
+                            .when(r.missing, |d| {
+                                d.child(div().absolute().left(px(4.)).top(px(4.)).child(badge(
+                                    "MISSING",
+                                    p.danger,
+                                    gpui_kit::white(),
+                                )))
+                            })
+                            .when(r.copy_of.is_some(), |d| {
+                                d.child(div().absolute().right(px(4.)).top(px(4.)).child(badge(
+                                    "COPY",
+                                    gpui_kit::black().opacity(0.7),
+                                    gpui_kit::white(),
+                                )))
+                            }),
+                    )
+                    .child(div().text_xs().font_semibold().truncate().child(r.title()))
+                    .child(
+                        div()
+                            .h_flex()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(p.muted)
+                            .child(div().flex_1().min_w_0().truncate().child(sub))
+                            .children(
+                                stars.map(|s| div().flex_shrink_0().text_color(p.warn).child(s)),
+                            ),
+                    ),
+            ));
+        }
+        let head = div()
+            .h_flex()
+            .px_3()
+            .pt_3()
+            .text_xs()
+            .text_color(p.muted)
+            .child(if ui.total > shown {
+                format!(
+                    "Showing {shown} of {} scans; search or filter to narrow",
+                    ui.total
+                )
+            } else {
+                format!("{} scan{}", ui.total, if ui.total == 1 { "" } else { "s" })
+            });
+        let empty =
+            ui.results.is_empty().then(|| {
+                div().p_6().text_sm().text_color(p.muted).child(
+                if ui.counts.1 == 0 {
+                    "The library is empty. Import a folder of 3F or TIFF scans, or open and scan \
+                     as usual: every scan made or opened joins the library."
+                } else {
+                    "No scans match."
+                },
+            )
+            });
+        div()
+            .id("lib-grid")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .v_flex()
+            .overflow_y_scroll()
+            .bg(p.app)
+            .child(head)
+            .children(empty)
+            .child(grid)
+    }
+
+    fn library_detail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let ui = &self.library;
+        let mut panel = div()
+            .id("lib-detail")
+            .v_flex()
+            .w(px(280.))
+            .flex_shrink_0()
+            .h_full()
+            .px_3()
+            .pb_4()
+            .gap_1()
+            .overflow_y_scroll()
+            .border_l_1()
+            .border_color(p.border)
+            .bg(p.panel);
+        let Some(r) = ui
+            .selected
+            .and_then(|s| ui.results.iter().find(|r| r.id == s))
+        else {
+            return panel.child(
+                div()
+                    .pt_4()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child("Click a scan to see its details; double-click to open it."),
+            );
+        };
+        let scan = r.id;
+        panel = panel
+            .child(section_header(
+                "lib-detail-head",
+                "Scan",
+                Some(IconName::Image),
+                None,
+                cx,
+            ))
+            .child(
+                div()
+                    .h(px(170.))
+                    .rounded(px(4.))
+                    .overflow_hidden()
+                    .bg(p.viewer)
+                    .children(ui.thumbs.get(&scan).map(|t| {
+                        img(ImageSource::Render(t.clone()))
+                            .size_full()
+                            .object_fit(ObjectFit::Contain)
+                    })),
+            )
+            .child(div().text_sm().font_semibold().pt_1().child(r.title()));
+        let line = |k: &str, v: String| {
+            div()
+                .h_flex()
+                .gap_2()
+                .text_xs()
+                .child(div().w(px(70.)).text_color(p.muted).child(k.to_string()))
+                .child(div().flex_1().min_w_0().truncate().child(v))
+        };
+        let fields = [
+            ("Roll", r.roll_label.clone()),
+            ("Frame", r.frame_no.clone()),
+            ("Film stock", r.stock.clone()),
+            ("Camera", r.camera.clone()),
+            ("Caption", r.caption.clone()),
+            ("Film", Some(film_label(&r.film).to_string())),
+            ("Engine", Some(r.engine.clone())),
+            (
+                "Size",
+                Some(format!("{} x {} px, {:.0} dpi", r.width, r.height, r.dpi)),
+            ),
+            ("Shot", r.captured.clone()),
+            ("Scanned", r.scanned.map(when)),
+            ("Edits", Some(format!("{} step(s)", (r.steps - 1).max(0)))),
+            ("File", Some(r.path.display().to_string())),
+        ];
+        for (k, v) in fields {
+            if let Some(v) = v.filter(|v| !v.is_empty()) {
+                panel = panel.child(line(k, v));
+            }
+        }
+        if r.missing {
+            panel = panel.child(
+                div()
+                    .text_xs()
+                    .text_color(p.danger)
+                    .child("The file is missing. Find moved files looks for it by its content."),
+            );
+        }
+        let mut stars = div().h_flex().gap(px(2.)).pt_1();
+        let rating = r.rating.unwrap_or(0);
+        for n in 1..=5u8 {
+            stars = stars.child(tid(
+                format_args!("lib-rate-{n}"),
+                div()
+                    .id(("lib-rate", n as usize))
+                    .cursor_pointer()
+                    .px(px(1.))
+                    .text_base()
+                    .text_color(if n <= rating { p.warn } else { p.muted })
+                    .child(if n <= rating { "★" } else { "☆" })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        // Clicking the current rating clears it.
+                        let v = if n == rating { 0 } else { n };
+                        this.rate_library_scan(scan, v, cx)
+                    })),
+            ));
+        }
+        panel = panel.child(stars);
+        panel = panel.child(
+            div()
+                .h_flex()
+                .gap_1()
+                .pt_2()
+                .child(tid(
+                    "lib-open",
+                    Button::new("lib-open")
+                        .small()
+                        .primary()
+                        .icon(icon(IconName::FolderOpen))
+                        .label("Open")
+                        .disabled(r.missing)
+                        .on_click(cx.listener(move |this, _, _, cx| this.library_open(scan, cx))),
+                ))
+                .child(tid(
+                    "lib-copy",
+                    Button::new("lib-copy")
+                        .small()
+                        .ghost()
+                        .icon(icon(IconName::CopyPlus))
+                        .label("Virtual copy")
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.library_virtual_copy(scan, cx)),
+                        ),
+                )),
+        );
+        if let Some(snaps) = ui.snapshots.get(&scan).filter(|s| !s.is_empty()) {
+            panel = panel.child(section_header("lib-snaps", "Snapshots", None, None, cx));
+            for s in snaps {
+                panel = panel.child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .text_xs()
+                        .child(icon(IconName::Bookmark).xsmall())
+                        .child(div().flex_1().min_w_0().truncate().child(s.name.clone()))
+                        .child(div().text_color(p.muted).child(when(s.created))),
+                );
+            }
+        }
+        panel
+    }
+
+    /// The library's part of the UI test state.
+    pub(super) fn library_state(&self) -> String {
+        let ui = &self.library;
+        let mut out = format!(
+            "library: {} open={} scans={} rolls={} missing={} shown={} total={} selected={:?}\n",
+            if ui.lib.is_some() {
+                "ok"
+            } else {
+                "unavailable"
+            },
+            ui.open,
+            ui.counts.1,
+            ui.counts.0,
+            ui.counts.2,
+            ui.results.len(),
+            ui.total,
+            ui.selected,
+        );
+        for (k, r) in ui.results.iter().enumerate().take(40) {
+            out += &format!(
+                "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={}\n",
+                r.title(),
+                r.stock.clone().unwrap_or_default(),
+                r.film,
+                r.rating.unwrap_or(0),
+                r.steps,
+                r.missing,
+                ui.thumbs.contains_key(&r.id),
+            );
+        }
+        let mut linked: Vec<_> = ui.linked.iter().collect();
+        linked.sort_by_key(|(d, _)| **d);
+        for (doc, l) in linked {
+            let snaps = ui
+                .snapshots
+                .get(&l.scan)
+                .map(|s| {
+                    s.iter()
+                        .map(|s| s.name.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default();
+            out += &format!(
+                "linked doc {doc}: scan={} steps={} current={} step=\"{}\" snapshots=[{snaps}]\n",
+                l.scan,
+                l.steps.len(),
+                l.current,
+                l.steps.get(l.current).map_or("", |s| s.label.as_str()),
+            );
+        }
+        out
+    }
+}

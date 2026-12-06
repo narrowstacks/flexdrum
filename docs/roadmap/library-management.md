@@ -1,7 +1,109 @@
 # Library management
 
-Status: planned | Size: L | Group: Library and workflow
+Status: done-partly (follow-ups listed) | Size: L | Group: Library and workflow
 Depends on: roll-cataloging-and-metadata (data model); supersedes the disk part of preview-cache
+
+Implemented (2026-12-05), first phase:
+
+- Crate `crates/flexdrum-library` (SQLite through `rusqlite` 0.40 with the `bundled` feature:
+  SQLite's C source compiled per target, FTS5 on, no system library; checked with
+  `cargo check --target x86_64-apple-darwin`). Shared by the app and `flexctl`. The database is
+  `library.sqlite` in the config folder (`$FLEXDRUM_CONFIG_DIR`, else
+  `~/Library/Application Support/Flexdrum`), WAL mode, one connection behind a mutex held only
+  for short statements (hashing and tag reading run outside it).
+- Schema (version 1, `schema.rs`): `meta` (library values: imported folders, roll migration
+  time), `rolls` (the `catalog::Roll` as JSON plus label, stock, camera, lens, shot date and the
+  next frame number), `files` (path, size, mtime, SHA-256 content hash, kind, missing,
+  last seen), `scans` (file, roll, frame number and sort key, stock, camera, caption, film,
+  engine, size, dpi, rating, shot and scan dates, the current setting, the current history step,
+  `copy_of` and `copy_name` for virtual copies), `scans_fts` (FTS5 over name, roll, stock,
+  camera, lens, caption, notes, keywords and path), `previews` (JPEG thumbnails, 256 px),
+  `history` (every committed setting of a scan, binary plist, with a label) and `snapshots`
+  (named settings). Indexes on every filter column. Versions are SQLite's `user_version`;
+  migration N runs in one transaction; a newer database is refused and left alone, an older one
+  is copied to `library.vN.bak` (`VACUUM INTO`) before it is migrated.
+- Rolls: the app's Roll section now keeps rolls in the library (`flexdrum_library::Rolls`). On
+  every start the JSON files of `Rolls/` are copied in: all of them the first time, later only
+  files written since (by a session that ran without the library). The files are never changed
+  or deleted. When the library cannot be opened, the Roll section reads and writes the JSON files
+  as before.
+- Import (`Library::import_paths`, `register_file`): 3F (`.fff`, `.3f`) and TIFF files and
+  folders of them, all depths. A 3F is read from its tags only (settings, roll and frame,
+  dpi, size, created date; the thumbnail from tag 0xC51A, turned as the setting asks); a 16-bit
+  RGB TIFF of scan data is decoded and developed with the default color negative setting, as the
+  app opens it; other files are skipped with a reason. A known file with the same size and
+  mtime is skipped without hashing. A scan's roll comes in from its own copy when the library
+  does not have it, and the roll's next frame number counts on past imported frames. Every scan
+  made (batch) or opened (File > Open) joins the library in the background.
+- Moved files: `verify` marks files that are gone; `relink(roots)` hashes only files with the
+  size of a missing one and moves a matching row to the new path, keeping the scan's id, history
+  and snapshots; importing a folder that holds a missing file's content relinks it too.
+  `relink_nearby` searches the imported folders, their parents and the nearest existing folder
+  above each missing file (a renamed or moved roll folder), and runs at every app start in the
+  background. "Find moved files..." in the Library adds a folder to search.
+- Non-destructive editing (`history.rs`): a scan's first step is its file's setting ("As
+  scanned"). An open scan that is in the library writes each finished edit (one undo step of
+  the window; a slider drag is written when released) as the next step, labeled by what
+  changed ("Exposure +0.30 EV", "Film: B&W negative", "Rotate"); undo and redo move the current
+  step; an edit after an undo drops the undone steps, as the window's undo stack does. Reopening
+  the scan, also after a relaunch, brings back its current setting and its steps as undo and
+  redo history (`OpenDoc::seed_history`). The file is only written by an explicit save; closing
+  a linked scan with edits asks nothing (the library has them). Up to 1000 steps per scan; the
+  first is always kept.
+- History section in the adjustments panel (linked scans): the last 30 steps, newest first,
+  current one marked; clicking a step restores it as a new step ("Restore: ..."); snapshots by
+  name (a name field and "Snapshot"), restoring one is a new step too; "Virtual copy".
+- Virtual copies: a `scans` row with `copy_of` set, the same file, its own setting, history,
+  rating and thumbnail (it shows its scan's until edited). Listed right after their scan with a
+  COPY badge.
+- Library view (toolbar "Library", `workspace/library.rs`): rolls with counts, search (word
+  prefixes over FTS5), film, film stock and rating filters, missing files only; a grid of
+  thumbnails (500 at most, with the match count) with title (roll and frame number), stock,
+  film and stars; the selected scan's details (roll, frame, stock, camera, caption, film,
+  engine, size, dates, edit steps, path), star rating, Open (double-click too), Virtual copy and
+  its snapshots. Thumbnails load in the background; edits regenerate the scan's thumbnail.
+- flexctl: `flexctl library import PATHS...`, `list` (`--search`, `--roll`, `--stock`,
+  `--film`, `--rating`, `--from`, `--to`, `--missing`, `--rolls`), `relink [FOLDERS...]` and
+  `history ID`; `--library FILE` picks another database.
+- Performance (`benchmark_20000_scans`, ignored; `cargo test -p flexdrum-library --release --
+  --ignored --nocapture`, Apple silicon): 20 000 scans on 200 rolls filled in 0.56 s; open
+  0.4 ms; all 20 000 rows 35 ms; first 500 8 ms; text search 1 ms; one roll 0.4 ms; stock
+  (first 500) 9 ms; rating and date 4.5 ms; count 3 ms.
+- Tests: schema (empty, each older version, newer refused), roll round trip and JSON migration
+  (files kept, library edits not overwritten, later fallback files picked up), import of a
+  synthetic folder (rolls, frames, captions, ratings, thumbnails, skipped non-scans, unchanged
+  on re-import), search and every filter, moved and renamed files relinked nearby and by
+  re-import with ids kept, history across reopening (undo, edit after undo, snapshots, restore
+  as a step), virtual copies independent, removal; `OpenDoc::seed_history` undo and redo; UI
+  `tests/ui/library.txt` (import, browse, search, filters, rating, open, edits as steps, undo,
+  snapshot, relaunch with the `restart` harness command, undo and redo across it, snapshot
+  restore, virtual copy). The harness gained `library-fixture`, `library-import` and `restart`.
+
+### Follow-ups
+
+- History in the file: the roadmap's Flexdrum-only metadata key inside the 3F (stripped by
+  strict FlexColor saves), so deleting the database and re-importing restores history and
+  snapshots. Today they live in the library only (the acceptance criterion about rebuilding
+  from files is not met for history).
+- Preview the step under the mouse; Alt-click to compare a step with the current state in the
+  before/after split; "FlexColor default" as a reset target next to "As scanned".
+- Roll-level batches: paste or sync to many frames as one step per frame with a shared batch
+  id, undone together.
+- Exports record the step or snapshot they were rendered from (scan-provenance-metadata).
+- Identify files by volume and file id too, and a fast partial hash with the full hash in the
+  background (today a new or changed file is hashed in full when imported); a pixel hash so a
+  file that was both moved and re-saved is still found.
+- Watch library folders (`notify`) for adds and renames while the app runs.
+- Live scanner previews in `previews` (preview-cache), one cache folder and LRU eviction;
+  larger rendered previews on disk.
+- Grid: virtualized scrolling past 500 scans, multi-select, keyboard navigation, sort options,
+  date-range and engine, camera and holder filters in the app (flexctl has dates), grouping
+  into proposed rolls by folder or date for unassigned imports, editing roll and frame fields
+  from the Library.
+- The library's roll and frame are updated from an open scan's Roll section; edits made by
+  `flexctl roll set` reach the library on the next import of the file.
+- Compaction (keep every step for 30 days, then only snapshots), "Remove from library" in the
+  app (`Library::remove_scan` exists), a Locate... dialog per missing file.
 
 ## Goal
 

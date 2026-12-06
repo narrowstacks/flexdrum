@@ -10,8 +10,9 @@ Implemented (2026-12-05), first phase:
   inherit), `Catalog { roll, frame }` and `Resolved` (the merged values exports write). Stored in
   the Flexdrum flavor of the 3F as `extra["Roll"]` and `extra["Frame"]` of the Flexdrum metadata,
   like `Provenance`; the strict FlexColor flavor drops them and keeps its IPTC as before.
-  Rolls persist as `Rolls/<id>.json` in the config folder (`RollStore`) until the library exists;
-  each scan carries a copy of its roll.
+  Rolls persisted as `Rolls/<id>.json` in the config folder (`RollStore`); they now live in the
+  library (library-management.md), the JSON files being the fallback. Each scan carries a copy of
+  its roll.
 - Film stocks: `crates/flexdrum-imaging/data/stocks.toml` (about 60 current and recently
   discontinued stocks: maker, type, box ISO, process, formats, aliases, short name, engine and
   Print contrast) and `stocks.rs` (lookup by name or alias, with or without the maker, search).
@@ -68,7 +69,8 @@ Implemented (2026-12-05), first phase:
 - Roll and frame edits are not undo steps.
 - Per-frame lens, aperture, shutter, date, keywords and rating exist in the model and flexctl but
   not yet in the app; a title field.
-- Move `RollStore` into the library when it exists; let flexctl read rolls from the config folder.
+- Done (library-management): rolls live in the library; the JSON files are copied in at start and
+  stay the fallback when the library cannot be opened; `flexctl library list --rolls` lists them.
 - Map stocks to FlexColor's film presets; per-stock modern-engine parameters beyond contrast.
 - File-name variables for roll label, frame number and stock (file-name-presets).
 

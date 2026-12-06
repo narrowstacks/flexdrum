@@ -11,6 +11,7 @@ license = "MIT"
 flextight-transport = { path = "crates/flextight-transport" }
 flextight = { path = "crates/flextight" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }
+flexdrum-library = { path = "crates/flexdrum-library" }
 thiserror = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
