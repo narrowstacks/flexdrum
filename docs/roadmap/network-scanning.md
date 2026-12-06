@@ -1,0 +1,84 @@
+# Network scanning (Proposed)
+
+Status: Proposed | Size: L | Group: Scanning and hardware
+Depends on: hardware-bring-up-848, robust-transport; windows-backend for a Windows host
+
+## Goal
+
+Drive a scanner attached to one machine from Flexdrum on another: for example the 848 on a
+Windows PC (or an old Mac kept for FireWire) and the app on a newer Mac. Previews, calibration,
+batch scans and the live scan display work as if the scanner were local.
+
+## Background
+
+- Flextight scanners connect over SCSI or FireWire (`crates/flextight-transport`, one backend per
+  OS). FireWire on current Macs needs ASFireWire and SCSITaskUserClient (project note), so a
+  second machine that already talks to the scanner is a practical host.
+- The app already talks to the scanner through a message boundary: `crates/flexdrum/src/session.rs`
+  runs scanning on a worker and exchanges `Command` (in) and `Event` (out, including `RowBand`
+  batches for the live display) over channels. That is the natural place to split the app from
+  the machine the scanner is on.
+- FlexColor has no network scanning (inferred from the decompile: no socket code in the scan
+  path).
+
+## Implementation ideas
+
+Two possible seams; the session level is the recommended one.
+
+1. **Session level (recommended).** A headless host, `flexctl serve` (or a small `flexdrum-host`
+   binary), owns the scanner, firmware, calibration cache and holder profiles, and runs the same
+   `Session` worker. The app gets a `RemoteSession` with the same `Command`/`Event` API, serialized
+   over the network. Raw 14-bit lines stream back in `RowBand`-sized chunks; the 3F is assembled
+   on the client, so files land on the client machine.
+   - Latency only affects commands, not the scan loop: the host keeps reading lines at the
+     scanner's pace and buffers, so a slow network can never stall the drum mid-scan.
+   - Bandwidth: a 35 mm frame at 8000 dpi is about 0.54 GB of 16-bit RGB; on 1 Gb Ethernet that
+     is about 5 s, well under the scan time. Wi-Fi works but may trail the live display. Optional
+     lossless compression (zstd) of line chunks.
+2. **SCSI level (debug only).** Forward `ScsiDevice::execute` (CDB, data phase, timeout) over a
+   socket as a remote `ScsiDevice`. Generic and small, but every command pays a round trip and a
+   dropped connection mid-read leaves the scanner in an unknown state. Useful for tracing and
+   bring-up (`scsi-trace-record-replay`), not for daily scanning.
+
+Details for the session-level design:
+
+- Transport: TCP with TLS (rustls), or QUIC; length-prefixed messages with a versioned schema
+  (serde + bincode or CBOR). Reject mismatched protocol versions with a clear message.
+- Discovery: Bonjour/mDNS (`_flexdrum._tcp`) so hosts show up in the app's device list next to
+  local scanners (`device-enumeration`), plus manual host:port entry.
+- Pairing and security: first connection shows a short code on the host to type on the client;
+  store the host's certificate fingerprint (trust on first use). LAN only by default; no
+  unauthenticated control of the scanner.
+- One controller at a time: the host locks the scanner to one client session; others see it as
+  busy, with who holds it.
+- Disconnects: the host finishes or stops the current scan safely (always sends STOP, as
+  `scanner.rs` already does), keeps finished lines for a short time, and lets the same client
+  reconnect and fetch them; cancel from the client maps to the existing cancel token.
+- Firmware and calibration stay on the host (the firmware is proprietary and is imported there,
+  `firmware-import-onboarding`); the client only sees model, holder and status.
+- Host UI: a tray/menu-bar status or a console log is enough at first; the full app can also act
+  as a host ("Share this scanner").
+
+## Open questions and risks
+
+- Windows host depends on the Windows backend (`windows-backend`, in progress) and the scanner
+  being reachable there (SCSI card or FireWire on Windows).
+- Large batch scans over Wi-Fi: decide whether the host also writes a local copy as a safety net.
+- Firewall prompts on macOS and Windows; document the port.
+- Keep the simulator usable as a host so this can be built and tested before hardware bring-up.
+
+## How to test
+
+- Unit: message round trips for every `Command`/`Event`; version mismatch rejected.
+- Loopback integration: `flexctl serve --sim` plus the app's `RemoteSession` on localhost runs the
+  existing batch-scan and live-preview UI scripts unchanged (`tools/ui-test.sh`), with injected
+  latency, bandwidth limits and a dropped connection mid-scan.
+- Hardware: the 848 on one machine, the app on another, a full roll batch over Ethernet and Wi-Fi.
+
+## Acceptance criteria
+
+- A remote scanner appears in the device list, pairs once, and previews and batch-scans with the
+  same results (byte-identical raw data) as a local one.
+- Pulling the network mid-scan never wedges the scanner; reconnecting recovers the finished lines
+  or reports exactly what was lost.
+- Works macOS to macOS, Windows host to macOS client, and macOS host to Windows client.
