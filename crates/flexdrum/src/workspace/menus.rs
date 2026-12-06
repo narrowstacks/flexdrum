@@ -437,10 +437,8 @@ impl Workspace {
         let d = on!(d, PreviousDocument, |this, window, cx| this
             .step_document(false, window, cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
-        let d = on!(d, ToggleHistogram, |this, window, cx| {
-            this.settings.show_histogram = !this.settings.show_histogram;
-            this.save_settings(cx)
-        });
+        let d = on!(d, ToggleHistogram, |this, window, cx| this
+            .toggle_histogram(cx));
         let d = on!(d, ToggleClipping, |this, window, cx| {
             this.toggle_clipping(None, cx)
         });

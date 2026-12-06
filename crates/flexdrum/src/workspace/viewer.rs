@@ -961,7 +961,10 @@ impl Workspace {
                         .right(px(12.))
                         .top(px(12.))
                         .w(px(216.))
-                        .child(self.histogram_view(hist, cx)),
+                        .child(tid(
+                            "histogram-float",
+                            div().child(self.histogram_view(hist, cx)),
+                        )),
                 )
             },
         )
@@ -1092,10 +1095,7 @@ impl Workspace {
                 tool_button("histogram", IconName::ChartColumn, "Histogram")
                     .xsmall()
                     .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.settings.show_histogram = !this.settings.show_histogram;
-                        this.save_settings(cx);
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
             ))
             .child(tid(
                 "densitometer",

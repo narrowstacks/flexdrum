@@ -155,9 +155,19 @@ impl Workspace {
                     .disabled(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
-            // The panels these toggle are not in the Library.
+            // The panels and histogram these toggle are not in the Library.
             .when(!in_library, |b| {
                 b.child(Self::divider(cx))
+                    .child(tid(
+                        "toggle-histogram",
+                        tool_button(
+                            "toggle-histogram",
+                            IconName::ChartColumn,
+                            "Histogram (Alt Cmd/Ctrl H)",
+                        )
+                        .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
+                    ))
                     .child(tid(
                         "toggle-strip",
                         tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
