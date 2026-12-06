@@ -32,7 +32,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
 | [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY) | Proposed | M | bring-up |
 | [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
-| [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host |
+| [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 
 ## Holders and frames
 

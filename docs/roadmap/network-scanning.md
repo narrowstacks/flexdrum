@@ -59,6 +59,36 @@ Details for the session-level design:
 - Host UI: a tray/menu-bar status or a console log is enough at first; the full app can also act
   as a host ("Share this scanner").
 
+## Old Macs as hosts (2009 to 2010 iMacs)
+
+Requirement (owner, 2026-12-05): the host must not have to be an old machine, but it must run on
+one. A 2009 or 2010 iMac on its last supported macOS should work as a scanner host, so an old
+iMac with built-in FireWire 800 can sit next to the 848 while the app runs on a current Mac.
+
+- Last supported systems (Apple's compatibility lists): Early 2009 iMac (iMac9,1) ends at OS X
+  10.11 El Capitan; Late 2009 (iMac10,1) and Mid 2010 (iMac11,x) end at macOS 10.13 High Sierra.
+  All are 64-bit Intel (Core 2 Duo or Core i3/i5/i7), 4 to 16 GB RAM.
+- Toolchain: the project toolchain (Rust 1.100.1) builds `x86_64-apple-darwin` binaries for
+  macOS 10.12 and later (checked 2026-12-05: `MACOSX_DEPLOYMENT_TARGET=10.13` gives minos 10.13;
+  10.11 is refused, rustc's minimum is 10.12). So High Sierra iMacs are covered by the normal
+  toolchain; El Capitan (the Early 2009 iMac) would need the host built with an older pinned
+  toolchain (Rust 1.73 was the last to target 10.7) or is best-effort only. Decide when building.
+- Keep the host small and separate from the GUI: a `flexdrum-host` binary (or `flexctl serve`)
+  that depends on `flextight`, `flextight-transport` and the protocol crate only, never GPUI, built
+  x86_64 with `MACOSX_DEPLOYMENT_TARGET=10.13`. GPUI and the full app are not targeted at these
+  machines.
+- Dependencies of the host (TLS, async runtime, mDNS, compression) must run on 10.13: check each
+  for minimum-macOS assumptions, prefer the system `dns-sd`/Bonjour API over a newer framework, and
+  run the host's tests on a real High Sierra machine or VM before claiming support.
+- Transport on these Macs: FireWire 800 is built in, and High Sierra still has Apple's own
+  FireWire SCSI stack, so the existing IOKit SCSITask backend (`macos.rs`) should work without
+  ASFireWire (inferred; verify on hardware).
+- Resource limits: buffer scan lines to disk when RAM is short (a 2.6 GB scan on a 4 GB iMac),
+  keep compression optional (Core 2 Duo CPUs), and make the host runnable as a login item or
+  launchd agent with no UI.
+- Bonus: the same iMac can run FlexColor 4.8 (Intel build), which covers the manual check in
+  `flexcolor-3f-compatibility` (opening Flexdrum's strict 3F files in FlexColor itself).
+
 ## Open questions and risks
 
 - Windows host depends on the Windows backend (`windows-backend`, in progress) and the scanner
@@ -82,3 +112,5 @@ Details for the session-level design:
 - Pulling the network mid-scan never wedges the scanner; reconnecting recovers the finished lines
   or reports exactly what was lost.
 - Works macOS to macOS, Windows host to macOS client, and macOS host to Windows client.
+- A Late 2009 or 2010 iMac on macOS 10.13 runs the host with the 848 on FireWire and serves a
+  current Mac; the Early 2009 iMac on 10.11 either works or is documented as unsupported.
