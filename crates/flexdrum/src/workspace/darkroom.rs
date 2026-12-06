@@ -678,4 +678,42 @@ mod tests {
         let off = timer(&Scene { t: 75.8, ..s }, (0.0, 0.3, 1.0, 0.7), (800.0, 600.0), false);
         assert_eq!(off.iter().filter(|g| g.alpha > 0.5).count(), lit - 2);
     }
+
+    /// Cost of one frame of each effect on this machine (main thread, release build):
+    /// `cargo test --release -p flexdrum --features "ui-test gpui-fast" darkroom::tests::cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn cost() {
+        use std::time::Instant;
+        let tint: Vec<[f32; 3]> = (0..80).map(|i| TINT[i / 20]).collect();
+        let bursts = [Burst { t: 1.0, at: 0.3, jump: 0.02 }, Burst { t: 1.4, at: 0.32, jump: 0.02 }];
+        let s = scene(1.6, &bursts, &tint);
+        let map = |x: f32, y: f32| (x, 0.3 + 0.7 * y);
+        let mut buf = Vec::new();
+        for (name, field) in [("tray", Field::Tray), ("grain", Field::Grain)] {
+            for full in [true, false] {
+                let (w, h) = buffer_size(380.0, 680.0, field.pixels(full));
+                let n = 200;
+                let t0 = Instant::now();
+                for k in 0..n {
+                    let s = Scene { t: 1.6 + k as f32 * 0.016, ..s };
+                    render(field, &s, w, h, &map, &mut buf);
+                }
+                let ms = t0.elapsed().as_secs_f64() * 1000.0 / n as f64;
+                println!("{name} {} {w}x{h}: {ms:.3} ms a frame", if full { "full" } else { "light" });
+            }
+        }
+        let n = 2000;
+        let t0 = Instant::now();
+        let mut count = 0;
+        for k in 0..n {
+            let s = Scene { t: k as f32 * 0.016, ..s };
+            count += strip(&s).len() + timer(&s, (0.0, 0.3, 1.0, 0.7), (380.0, 680.0), true).len();
+        }
+        println!(
+            "strip + timer: {:.4} ms a frame, {} quads",
+            t0.elapsed().as_secs_f64() * 1000.0 / n as f64,
+            count / n
+        );
+    }
 }
