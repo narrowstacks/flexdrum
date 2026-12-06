@@ -4,18 +4,18 @@
 //!
 //! One test writes 4.3 GB and only runs on request:
 //!
-//!   cargo test -p flexcolor-3f --test bigtiff -- --ignored --nocapture
+//!   cargo test -p fff-format --test bigtiff -- --ignored --nocapture
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use flexcolor_3f::document::{
+use fff_format::document::{
     FLEXCOLOR_MAX_LINES, Flavor, SaveOptions, ScanDocument, SourceInfo, Uncorrected,
 };
-use flexcolor_3f::image::Image;
-use flexcolor_3f::settings::{ImageCorrection, ImageSetting, ScanMetadata};
-use flexcolor_3f::tiff::{self, ByteOrder, IfdSpec, TiffFile, TiffKind, tag};
+use fff_format::image::Image;
+use fff_format::settings::{ImageCorrection, ImageSetting, ScanMetadata};
+use fff_format::tiff::{self, ByteOrder, IfdSpec, TiffFile, TiffKind, tag};
 
 /// Deletes a file when dropped, so a failing test does not leave gigabytes behind.
 struct Removed(PathBuf);

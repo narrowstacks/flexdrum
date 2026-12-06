@@ -1,5 +1,5 @@
 //! Scan documents as Flexdrum uses them. The 3F container ([`ScanDocument`], its flavors, file
-//! I/O) lives in the MIT `flexcolor_3f` crate and is re-exported here; this module adds what needs
+//! I/O) lives in the MIT `fff_format` crate and is re-exported here; this module adds what needs
 //! development: renders, 3F saves with the developed preview, and plain TIFF exports
 //! ([`ScanDocumentExt`]).
 
@@ -8,7 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-pub use flexcolor_3f::document::*;
+pub use fff_format::document::*;
 
 use crate::catalog::Catalog;
 use crate::develop;

@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-flexcolor-3f.workspace = true
+fff-format.workspace = true
 thiserror.workspace = true
 log.workspace = true
 serde.workspace = true

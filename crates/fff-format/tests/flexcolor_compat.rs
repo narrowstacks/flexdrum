@@ -1,8 +1,8 @@
 //! Strict FlexColor 3F output: the writer checklist of docs/re/3f-format.md §12, checked rule by
-//! rule on files we write, with a TIFF parser independent of `flexcolor_3f::tiff`. Plus checks
+//! rule on files we write, with a TIFF parser independent of `fff_format::tiff`. Plus checks
 //! against a real FlexColor 3F when one is available:
 //!
-//!   FLEXDRUM_REAL_3F=/path/to/scan.fff cargo test -p flexcolor-3f --test flexcolor_compat
+//!   FLEXDRUM_REAL_3F=/path/to/scan.fff cargo test -p fff-format --test flexcolor_compat
 //!
 //! The real file must be an untouched FlexColor 4.x scanner 3F (with tags 0xC519 and 0xB4C5).
 //! Without the variable those tests return early.
@@ -11,14 +11,14 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use flexcolor_3f::document::{
+use fff_format::document::{
     Flavor, SaveOptions, ScanDocument, SourceInfo, Uncorrected, flexcolor_preview_size,
 };
-use flexcolor_3f::image::Image;
-use flexcolor_3f::settings::{
+use fff_format::image::Image;
+use fff_format::settings::{
     self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList, ToPlist,
 };
-use flexcolor_3f::tiff::ByteOrder;
+use fff_format::tiff::ByteOrder;
 
 const SHORT: u16 = 3;
 const LONG: u16 = 4;
@@ -452,9 +452,9 @@ fn strict_binary_settings_decode() {
         &Uncorrected,
     )
     .unwrap();
-    let t = flexcolor_3f::tiff::TiffFile::open(&p).unwrap();
+    let t = fff_format::tiff::TiffFile::open(&p).unwrap();
     let bin = &t.ifds[0]
-        .get(flexcolor_3f::tiff::tag::SETTINGS_BINARY)
+        .get(fff_format::tiff::tag::SETTINGS_BINARY)
         .unwrap()
         .bytes;
     let list = SettingsList::from_binary(ByteOrder::Big, bin).unwrap();

@@ -4,7 +4,7 @@
 //!   cargo test -p flexdrum-imaging --test large_exports -- --ignored --nocapture
 //!
 //! `FLEXDRUM_BIG_LINES` sets its scan length (default 20000 lines of 7992 px, about 1 GB of scan
-//! data). BigTIFF itself is tested in the `flexcolor-3f` crate.
+//! data). BigTIFF itself is tested in the `fff-format` crate.
 
 use std::path::PathBuf;
 

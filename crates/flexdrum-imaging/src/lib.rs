@@ -2,7 +2,7 @@
 //! modern negative engines), developing and saving scan documents, and exports (TIFF, JPEG, PNG,
 //! WebP, AVIF, DNG).
 //!
-//! The 3F format itself (TIFF I/O, settings, the container) is the MIT `flexcolor_3f` crate; its
+//! The 3F format itself (TIFF I/O, settings, the container) is the MIT `fff_format` crate; its
 //! modules are re-exported here under their old paths.
 
 pub mod catalog;
@@ -30,4 +30,4 @@ pub mod straighten;
 pub mod workflow;
 
 pub use document::ScanDocumentExt;
-pub use flexcolor_3f::{Error, Result, image, settings, tiff};
+pub use fff_format::{Error, Result, image, settings, tiff};

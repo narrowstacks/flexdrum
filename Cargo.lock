@@ -1846,6 +1846,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fff-format"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "log",
+ "plist",
+ "thiserror 2.0.21",
+ "tiff",
+]
+
+[[package]]
 name = "filedescriptor"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1877,17 +1888,6 @@ dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
  "zlib-rs",
-]
-
-[[package]]
-name = "flexcolor-3f"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "log",
- "plist",
- "thiserror 2.0.21",
- "tiff",
 ]
 
 [[package]]
@@ -1937,8 +1937,8 @@ name = "flexdrum-imaging"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "fff-format",
  "flate2",
- "flexcolor-3f",
  "image",
  "jpeg-encoder",
  "kamadak-exif",

@@ -1,4 +1,4 @@
-# flexcolor-3f
+# fff-format
 
 Reads and writes the 3F (`.fff`) files that Hasselblad/Imacon FlexColor 4.8 writes for Flextight
 scans. Part of [Flexdrum](../../README.md), usable on its own by raw converters, darktable
@@ -44,9 +44,9 @@ stores the scan as it is, in FlexColor's gamma 2.0.
 ```rust
 use std::path::Path;
 
-use flexcolor_3f::{Flavor, SaveOptions, ScanDocument, Uncorrected};
+use fff_format::{Flavor, SaveOptions, ScanDocument, Uncorrected};
 
-fn main() -> flexcolor_3f::Result<()> {
+fn main() -> fff_format::Result<()> {
     let doc = ScanDocument::open(Path::new("scan.fff"))?;
     println!("{} x {} at {} dpi", doc.image.width, doc.image.height, doc.dpi);
     let opts = SaveOptions::default();

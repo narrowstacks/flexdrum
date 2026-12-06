@@ -5,7 +5,7 @@ Depends on: nothing; multi-pass-and-oversampling increases the need
 
 Implemented (2026-12-05):
 
-- BigTIFF writer and reader (`crates/flexcolor-3f/src/tiff.rs`): `TiffKind::{Classic, Big}`,
+- BigTIFF writer and reader (`crates/fff-format/src/tiff.rs`): `TiffKind::{Classic, Big}`,
   header 43 with 8-byte offsets, 20-byte IFD entries, LONG8 strip tables. `tiff::write` picks
   BigTIFF when the estimated file passes 4 GiB minus a 16 MiB margin, classic otherwise;
   `write_as` forces a kind and refuses classic files that cannot fit before writing anything.
@@ -24,7 +24,7 @@ Implemented (2026-12-05):
   scan stays open, the largest one counted twice).
 - Tests: BigTIFF round trips in both byte orders (plain and Deflate, multi-IFD), decode with the
   `tiff` crate and `tiffinfo` when installed, size-based kind choice, strip layout past FlexColor's
-  limits, banded render equality. Ignored: a streamed 4.3 GB BigTIFF write (`cargo test -p flexcolor-3f --test bigtiff --release
+  limits, banded render equality. Ignored: a streamed 4.3 GB BigTIFF write (`cargo test -p fff-format --test bigtiff --release
   -- --ignored`) and the export peak-memory check (`cargo test -p flexdrum-imaging --test
   large_exports --release -- --ignored`).
 
@@ -67,7 +67,7 @@ the 848 can produce fails at save time or exhausts RAM.
 
 ## Implementation ideas
 
-- `crates/flexcolor-3f/src/tiff.rs`: generalise offsets to u64 with a `TiffKind::{Classic,
+- `crates/fff-format/src/tiff.rs`: generalise offsets to u64 with a `TiffKind::{Classic,
   Big}` writer (header 0x2B, 8-byte offsets, 20-byte IFD entries). Choose Big automatically when
   the estimated size exceeds 4 GiB minus margin; Classic otherwise for compatibility.
 - Reader support for BigTIFF too (opening our own exports).

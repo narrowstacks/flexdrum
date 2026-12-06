@@ -88,7 +88,7 @@ library. Includes a film-stock database with presets.
   cameras or film stocks beyond per-preset FilmType and film curves (`docs/re/image-pipeline.md`
   §I.4).
 - Flexdrum carries IPTC through unchanged (`ScanDocument.iptc` in
-  `crates/flexcolor-3f/src/document.rs`) and has its own `Flexdrum` key in the 0xC519
+  `crates/fff-format/src/document.rs`) and has its own `Flexdrum` key in the 0xC519
   settings plist (`settings.rs`, `ScanMetadata`), which the strict flavor omits.
 - Film-specific FlexColor presets exist (all load, `docs/roadmap.md`), which gives a starting list
   of stocks and their classic settings.

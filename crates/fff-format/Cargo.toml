@@ -1,5 +1,5 @@
 [package]
-name = "flexcolor-3f"
+name = "fff-format"
 description = "Read and write Hasselblad/Imacon FlexColor 3F (FFF) scan files: TIFF/BigTIFF container, previews, FlexColor image settings (XML and binary)"
 version.workspace = true
 edition.workspace = true
