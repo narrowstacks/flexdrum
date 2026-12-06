@@ -44,7 +44,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
-use flextight::optics::Calibration;
+use flextight::optics::{self, Calibration};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
@@ -283,6 +283,9 @@ pub struct Workspace {
     negative_engine: EngineKind,
     resolution: Resolution,
     zoom: bool,
+    /// Why the resolution went back to Native on its own (zoom turned off, another holder),
+    /// shown under the control until the user picks a resolution again.
+    resolution_note: Option<String>,
     docs: Vec<Doc>,
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
@@ -410,6 +413,17 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
+        let readout = self.resolution_readout();
+        out += &format!(
+            "resolution: {:?} zoom={} readout={}{}\n",
+            self.resolution,
+            self.zoom,
+            readout.line,
+            if readout.warn { " (warning)" } else { "" },
+        );
+        if let Some(n) = &self.resolution_note {
+            out += &format!("resolution note: {n}\n");
+        }
         let jobs = self.jobs();
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
@@ -788,6 +802,7 @@ impl Workspace {
             },
             resolution: Resolution::Native,
             zoom: false,
+            resolution_note: None,
             docs: Vec::new(),
             selected: None,
             marked: BTreeSet::new(),
@@ -1863,6 +1878,45 @@ impl Workspace {
             1 => "Scan 1 crop".to_string(),
             n => format!("Scan {n} crops"),
         }
+    }
+
+    /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
+    fn native_dpi(&self) -> f32 {
+        optics::take_one_dpi(optics::clamp_field_width(self.frame.width_mode1))
+    }
+
+    pub(super) fn set_resolution(&mut self, r: Resolution, cx: &mut Context<Self>) {
+        self.resolution = r;
+        self.resolution_note = None;
+        cx.notify();
+    }
+
+    pub(super) fn set_zoom(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.zoom = on;
+        if on {
+            self.resolution_note = None;
+        }
+        self.keep_resolution_offered();
+        cx.notify();
+    }
+
+    /// Puts the resolution back to Native when the control no longer offers it (zoom off, or a
+    /// holder whose native dpi is higher), with a note saying so: a selected value is never
+    /// hidden.
+    fn keep_resolution_offered(&mut self) {
+        let native = self.native_dpi();
+        let r = batch::offered_resolution(self.resolution, native, self.zoom);
+        if r == self.resolution {
+            return;
+        }
+        if let Resolution::Dpi(d) = self.resolution
+            && d > native + 1.0
+        {
+            self.resolution_note = Some(format!(
+                "{d:.0} dpi needs zoom: back to Native {native:.0} dpi"
+            ));
+        }
+        self.resolution = r;
     }
 
     fn can_scan(&self) -> bool {
