@@ -1,6 +1,5 @@
 //! Capture: resolution, crops and where scans go.
 
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -8,7 +7,8 @@ use gpui_kit::*;
 
 use crate::batch::{self, Resolution};
 use crate::icons::IconName;
-use crate::theme::{icon, palette, segment, segmented, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{checkbox, segment, segmented, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
 
@@ -69,7 +69,7 @@ impl Workspace {
             panel = panel.child(res).child(self.scan_readout(cx)).child(
                 div().pt_1p5().child(tid(
                     "zoom",
-                    Checkbox::new("zoom")
+                    checkbox("zoom")
                         .label("Zoom lens to crop (true resolution)")
                         .checked(self.zoom)
                         .on_click(

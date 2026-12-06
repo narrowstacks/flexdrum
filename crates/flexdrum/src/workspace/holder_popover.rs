@@ -3,16 +3,17 @@
 
 use flextight::frames::{FORMAT_GROUPS, FRAMES_848, Frame, format_group};
 use flextight::optics;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
+use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, section_header, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{
+    ButtonKind, ButtonSize, button, checkbox, float, popover_surface, section_header, tool_button,
+};
 
 impl Workspace {
     pub(in crate::workspace) fn frame_row(
@@ -166,15 +167,12 @@ impl Workspace {
                     .gap_1()
                     .px_2()
                     .pt_1()
-                    .child(tid("new-holder", Button::new("new-holder")
-                            .xsmall()
+                    .child(tid("new-holder", button("new-holder", ButtonKind::Secondary, ButtonSize::XSmall)
                             .icon(icon(IconName::Plus))
                             .label("New from selected")
                             .tooltip("Start a custom holder from the selected frame's size and position")
                             .on_click(cx.listener(|this, _, window, cx| this.new_holder(window, cx))),))
-                    .child(tid("import-holders", Button::new("import-holders")
-                            .xsmall()
-                            .ghost()
+                    .child(tid("import-holders", button("import-holders", ButtonKind::Ghost, ButtonSize::XSmall)
                             .icon(icon(IconName::FolderOpen))
                             .label("Import FlexColor...")
                             .tooltip("Bring custom frames and holders over from FlexColor's \"FlexColor Frame Preferences.xml\"")
@@ -209,7 +207,7 @@ impl Workspace {
             ))
             .child(tid(
                 "auto-holder",
-                Checkbox::new("auto-holder")
+                checkbox("auto-holder")
                     .label("Detect holder automatically")
                     .checked(auto)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_detect(cx))),
@@ -294,22 +292,12 @@ impl Workspace {
     /// The holder list floating under the pill, drawn above the scrim.
     fn holder_popover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let list = self.regions.as_ref()?.left();
-        let p = palette(cx);
-        let card = div()
+        let card = popover_surface(cx)
             .id("holder-popover")
             .h(px(560.))
             .w(px(232.))
-            .rounded(cx.theme().radius_lg)
-            .overflow_hidden()
-            .border_1()
-            .border_color(p.border)
-            .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(list);
-        Some(
-            deferred(div().absolute().top(px(30.)).left_0().child(card))
-                .with_priority(1)
-                .into_any_element(),
-        )
+        Some(float(div().absolute().top(px(30.)).left_0().child(card)))
     }
 }

@@ -9,7 +9,6 @@ use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ProfileOrigin};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flextight::calib_cache::CalPolicy;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -18,9 +17,8 @@ use super::testid::tid;
 use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
-use crate::theme::{
-    self, Accent, Brightness, TextSize, ViewerSurround, palette, segment, segmented, tool_button,
-};
+use crate::theme::{self, Accent, Brightness, TextSize, ViewerSurround, palette};
+use crate::widgets::{segment, segmented, sheet_header, sheet_surface, switch, tool_button};
 
 /// Where per-user files live: holder profiles and app settings.
 pub(super) fn config_dir() -> PathBuf {
@@ -566,7 +564,6 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let sheet = self.sheet?;
-        let p = palette(cx);
         let scrolled = |body: Div| {
             div()
                 .id("sheet-body")
@@ -592,28 +589,20 @@ impl Workspace {
                 600.,
             ),
         };
-        let card = div()
+        let card = sheet_surface(cx)
             .id("sheet-card")
             .v_flex()
             .w(px(width))
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .max_h(relative(0.88))
-            .rounded(px(10.))
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.border)
-            .shadow_lg()
-            .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                super::sheet_header::sheet_header(sheet, title, cx)
-                    .child(tid(
-                        "sheet-close",
-                        tool_button("sheet-close", IconName::X, "Close (Esc)").on_click(
-                            cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
-                        ),
-                    )),
+                sheet_header(sheet.icon(), title, cx).child(tid(
+                    "sheet-close",
+                    tool_button("sheet-close", IconName::X, "Close (Esc)")
+                        .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+                )),
             )
             .child(body);
         Some(
@@ -713,7 +702,7 @@ impl Workspace {
             .child(title.to_uppercase())
     }
 
-    /// A checkbox that flips one setting and saves.
+    /// A switch that flips one setting and saves.
     fn pref_check(
         id: &'static str,
         label: &'static str,
@@ -723,13 +712,12 @@ impl Workspace {
     ) -> AnyElement {
         tid(
             id,
-            Checkbox::new(id)
-                .label(label)
-                .checked(on)
-                .on_click(cx.listener(move |this, _: &bool, _, cx| {
+            switch(id).label(label).checked(on).on_click(cx.listener(
+                move |this, _: &bool, _, cx| {
                     f(&mut this.settings);
                     this.save_settings(cx);
-                })),
+                },
+            )),
         )
         .into_any_element()
     }

@@ -1,7 +1,6 @@
 //! The Shortcuts pane of Settings: every action with its keys, recording new keys, conflicts,
 //! reset, import and export; and the read-only Keyboard Shortcuts sheet.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -11,7 +10,8 @@ use super::Workspace;
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// Where the editor is: recording keys for an action, or asking about the keys just pressed.
 #[derive(Default)]
@@ -269,8 +269,7 @@ impl Workspace {
             ))
             .child(tid(
                 "key-reset-all",
-                Button::new("key-reset-all")
-                    .small()
+                button("key-reset-all", ButtonKind::Secondary, ButtonSize::Small)
                     .icon(icon(IconName::RotateCcw))
                     .label("Reset All")
                     .disabled(changed == 0)
@@ -446,16 +445,14 @@ impl Workspace {
             if replacing.is_some() {
                 controls = controls.child(tid(
                     "key-remove",
-                    Button::new("key-remove")
-                        .xsmall()
+                    button("key-remove", ButtonKind::Secondary, ButtonSize::XSmall)
                         .label("Remove")
                         .on_click(cx.listener(|this, _, _, cx| this.remove_recorded(cx))),
                 ));
             }
             controls = controls.child(tid(
                 "key-cancel",
-                Button::new("key-cancel")
-                    .xsmall()
+                button("key-cancel", ButtonKind::Secondary, ButtonSize::XSmall)
                     .label("Cancel")
                     .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
             ));
@@ -569,16 +566,13 @@ impl Workspace {
                         )
                         .child(tid(
                             "key-replace",
-                            Button::new("key-replace")
-                                .xsmall()
-                                .primary()
+                            button("key-replace", ButtonKind::Primary, ButtonSize::XSmall)
                                 .label(confirm)
                                 .on_click(cx.listener(|this, _, _, cx| this.confirm_pending(cx))),
                         ))
                         .child(tid(
                             "key-cancel",
-                            Button::new("key-cancel")
-                                .xsmall()
+                            button("key-cancel", ButtonKind::Secondary, ButtonSize::XSmall)
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
                         )),

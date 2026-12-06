@@ -4,8 +4,7 @@
 
 use flexdrum_imaging::detect::{self, DetectOptions, FoundFrame};
 use flexdrum_imaging::develop;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
@@ -13,7 +12,8 @@ use super::testid::tid;
 use crate::batch::{Crop, Orient};
 use crate::doc::Kind;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// Range of the film base margin, mm (negative trims into the picture), and its step.
 pub(super) const MARGIN_MM: (f32, f32) = (-2.0, 5.0);
@@ -158,8 +158,7 @@ impl Workspace {
             .pt_1()
             .child(tid(
                 "detect-frames",
-                Button::new("detect-frames")
-                    .xsmall()
+                button("detect-frames", ButtonKind::Secondary, ButtonSize::XSmall)
                     .icon(icon(IconName::ScanSearch))
                     .label("Detect frames")
                     .tooltip("Find the frames on the preview and crop each (Shift Cmd/Ctrl D)")
@@ -167,9 +166,7 @@ impl Workspace {
             ))
             .child(tid(
                 "detect-frames-add",
-                Button::new("detect-frames-add")
-                    .xsmall()
-                    .ghost()
+                button("detect-frames-add", ButtonKind::Ghost, ButtonSize::XSmall)
                     .icon(icon(IconName::Plus))
                     .tooltip("Add crops for detected frames that have none yet")
                     .on_click(cx.listener(|this, _, _, cx| this.detect_frames(true, cx))),

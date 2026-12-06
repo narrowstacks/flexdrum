@@ -8,12 +8,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flextight::profiles::{self, HolderProfile, ProfileStore};
-use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
 use crate::workspace::testid::tid;
 
 /// The user's holder profiles and where they live on disk. Shared by the editor and the window.
@@ -618,10 +618,10 @@ impl Render for HolderEditor {
             .child(div().pt_1().text_xs().text_color(theme.muted_foreground).child("LIST UNDER"))
             .child({
                 let current = p.group();
-                let mut row = crate::theme::segmented(cx).flex_wrap();
+                let mut row = crate::widgets::segmented(cx).flex_wrap();
                 for g in flextight::frames::FORMAT_GROUPS {
                     row = row.child(
-                        crate::theme::segment(SharedString::from(format!("category-{g}")), g, None, g == current, false, cx)
+                        crate::widgets::segment(SharedString::from(format!("category-{g}")), g, None, g == current, false, cx)
                             .min_w(px(90.))
                             .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),
                     );
@@ -629,7 +629,7 @@ impl Render for HolderEditor {
                 row
             })
             .child(
-                tid("show-backdrop", gpui_kit::component::checkbox::Checkbox::new("show-backdrop")
+                tid("show-backdrop", checkbox("show-backdrop")
                     .label("Show preview behind apertures")
                     .checked(self.show_backdrop)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
@@ -649,7 +649,7 @@ impl Render for HolderEditor {
                 div()
                     .h_flex()
                     .gap_1()
-                    .child(tid("ap-add", Button::new("ap-add").xsmall().icon(crate::theme::icon(crate::icons::IconName::Plus)).label("Add").on_click(cx.listener(|this, _, _, cx| {
+                    .child(tid("ap-add", button("ap-add", ButtonKind::Secondary, ButtonSize::XSmall).icon(crate::theme::icon(crate::icons::IconName::Plus)).label("Add").on_click(cx.listener(|this, _, _, cx| {
                         let id = this.holder;
                         let added = this.profiles.update(cx, |p, cx| {
                             let ok = p.store.add_aperture(id);
@@ -664,8 +664,7 @@ impl Render for HolderEditor {
                         this.stale = true;
                         cx.notify();
                     }))))
-                    .child(tid("ap-del", Button::new("ap-del")
-                            .xsmall()
+                    .child(tid("ap-del", button("ap-del", ButtonKind::Secondary, ButtonSize::XSmall)
                             .icon(crate::theme::icon(crate::icons::IconName::Minus))
                             .label("Remove")
                             .disabled(p.apertures.len() < 2)
@@ -679,17 +678,14 @@ impl Render for HolderEditor {
                                 this.stale = true;
                             })),))
                     .child(div().w(px(8.)))
-                    .child(tid("split-minus", Button::new("split-minus")
-                            .xsmall()
-                            .ghost()
+                    .child(tid("split-minus", button("split-minus", ButtonKind::Ghost, ButtonSize::XSmall)
                             .label("-")
                             .disabled(n <= 2)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_n = this.split_n.saturating_sub(1).max(2);
                                 cx.notify();
                             })),))
-                    .child(tid("split", Button::new("split")
-                            .xsmall()
+                    .child(tid("split", button("split", ButtonKind::Secondary, ButtonSize::XSmall)
                             .label(format!("Split into {n}"))
                             .disabled(max_split < 2)
                             .tooltip("Divide this aperture into equal, slightly overlapping frames (like FlexColor's Split)")
@@ -704,9 +700,7 @@ impl Render for HolderEditor {
                                 this.stale = true;
                                 cx.notify();
                             })),))
-                    .child(tid("split-plus", Button::new("split-plus")
-                            .xsmall()
-                            .ghost()
+                    .child(tid("split-plus", button("split-plus", ButtonKind::Ghost, ButtonSize::XSmall)
                             .label("+")
                             .disabled(n >= max_split)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -747,7 +741,7 @@ impl Render for HolderEditor {
                         .text_color(theme.danger)
                         .child(div().flex_1().child(m))
                         .child(
-                            crate::theme::tool_button(
+                            crate::widgets::tool_button(
                                 "dismiss-msg",
                                 crate::icons::IconName::X,
                                 "Dismiss",
@@ -770,9 +764,7 @@ impl Render for HolderEditor {
                     .border_color(theme.border)
                     .child(tid(
                         "done",
-                        Button::new("done")
-                            .small()
-                            .primary()
+                        button("done", ButtonKind::Primary, ButtonSize::Small)
                             .icon(crate::theme::icon(crate::icons::IconName::Check))
                             .label("Done")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Close))),
@@ -780,8 +772,7 @@ impl Render for HolderEditor {
                     .when_some(selected_frame, |d, f| {
                         d.child(tid(
                             "use",
-                            Button::new("use")
-                                .small()
+                            button("use", ButtonKind::Secondary, ButtonSize::Small)
                                 .icon(crate::theme::icon(crate::icons::IconName::Eye))
                                 .label("Preview this aperture")
                                 .on_click(
@@ -792,10 +783,7 @@ impl Render for HolderEditor {
                     .child(div().flex_1())
                     .child(tid(
                         "delete-holder",
-                        Button::new("delete-holder")
-                            .small()
-                            .danger()
-                            .ghost()
+                        button("delete-holder", ButtonKind::Ghost, ButtonSize::Small)
                             .icon(crate::theme::icon(crate::icons::IconName::Trash))
                             .label("Delete holder")
                             .on_click(cx.listener(|this, _, _, cx| {

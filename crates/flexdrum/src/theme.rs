@@ -1,6 +1,6 @@
-//! The app's look: neutral grays so the UI never tints how a picture is judged, one accent color,
-//! and a few custom controls (segmented buttons, panel headers, tool buttons) drawn the same way
-//! everywhere. The user picks the theme, accent, text size and viewer surround in Settings.
+//! The app's look: neutral grays so the UI never tints how a picture is judged, and one accent
+//! color. The user picks the theme, accent, text size and viewer surround in Settings. The
+//! controls drawn from these tokens are in `widgets`.
 //!
 //! Themes are plain data (`model`): the built-in ones (`builtin`) and the user's files
 //! (`user_themes`, docs/theming.md).
@@ -12,13 +12,10 @@ pub mod surround;
 pub mod type_scale;
 pub mod user_themes;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Icon, Sizable, StyledExt, Theme, ThemeMode};
-use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::component::{Icon, Theme, ThemeMode};
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::workspace::testid::{Tagged, tid};
 
 pub use accent::Accent;
 pub use builtin::Brightness;
@@ -231,110 +228,4 @@ pub fn palette(cx: &App) -> Palette {
 
 pub fn icon(name: IconName) -> Icon {
     Icon::new(name)
-}
-
-/// A square icon-only button for toolbars, with a tooltip.
-pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: &str) -> Button {
-    Button::new(id)
-        .icon(icon(name))
-        .ghost()
-        .small()
-        .tooltip(tooltip.to_string())
-}
-
-/// A rounded group of mutually exclusive options; add `segment`s as children.
-pub fn segmented(cx: &App) -> Div {
-    let p = palette(cx);
-    div()
-        .h_flex()
-        .p(px(2.))
-        .gap(px(2.))
-        .rounded(px(7.))
-        .bg(p.app)
-        .border_1()
-        .border_color(p.border)
-}
-
-/// One option of a [`segmented`] control.
-pub fn segment(
-    id: impl Into<ElementId>,
-    label: &str,
-    icon_name: Option<IconName>,
-    selected: bool,
-    disabled: bool,
-    cx: &App,
-) -> Tagged<Stateful<Div>> {
-    let p = palette(cx);
-    let id = id.into();
-    tid(
-        &id,
-        div()
-            .id(id.clone())
-            .flex_1()
-            .h_flex()
-            .justify_center()
-            .gap_1()
-            .px_2()
-            .py(px(3.))
-            .rounded(px(5.))
-            .text_xs()
-            .whitespace_nowrap()
-            .when(selected, |d| d.bg(p.accent).text_color(p.accent_fg))
-            .when(!selected && !disabled, |d| {
-                d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
-            })
-            .when(disabled && !selected, |d| d.text_color(p.disabled))
-            .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
-            .child(label.to_string()),
-    )
-}
-
-/// A panel section title in sentence case, optional icon, a chevron when it can collapse.
-pub fn section_header(
-    id: impl Into<ElementId>,
-    title: &str,
-    icon_name: Option<IconName>,
-    collapsed: Option<bool>,
-    cx: &App,
-) -> Tagged<Stateful<Div>> {
-    let p = palette(cx);
-    let id = id.into();
-    tid(
-        &id,
-        div()
-            .id(id.clone())
-            .h_flex()
-            .gap_1p5()
-            .pt_3()
-            .pb_1p5()
-            .text_size(px(13.))
-            .font_semibold()
-            .text_color(p.fg)
-            .when(collapsed.is_some(), |d| d.cursor_pointer())
-            .when_some(collapsed, |d, c| {
-                d.child(
-                    icon(if c {
-                        IconName::ChevronRight
-                    } else {
-                        IconName::ChevronDown
-                    })
-                    .xsmall(),
-                )
-            })
-            .when_some(icon_name, |d, n| {
-                d.child(icon(n).xsmall().text_color(p.muted))
-            })
-            .child(title.to_string()),
-    )
-}
-
-/// A small rounded label, e.g. a count or a state.
-pub fn badge(text: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
-    div()
-        .px(px(5.))
-        .rounded(px(4.))
-        .bg(bg)
-        .text_color(fg)
-        .text_xs()
-        .child(text.into())
 }

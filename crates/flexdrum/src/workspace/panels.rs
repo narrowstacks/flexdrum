@@ -6,48 +6,10 @@ use gpui_kit::*;
 
 use super::Workspace;
 use crate::theme::palette;
+use crate::widgets::card;
 
 /// Space between the cards and around them.
 pub(super) const GAP: Pixels = px(8.);
-/// Corner radius of the layered cards.
-pub(super) const CARD_RADIUS: Pixels = px(10.);
-
-/// A layered card: `content` on a rounded tile. GPUI clips children to rectangles only, so a
-/// ring in the ground colour masks the four corners over whatever the content paints, and a
-/// faint inner outline lifts the card off the ground in dark themes.
-fn card(content: AnyElement, ground: Hsla, surface: Hsla) -> Div {
-    let r = CARD_RADIUS;
-    let mut corners = div()
-        .absolute()
-        .top(-r)
-        .left(-r)
-        .right(-r)
-        .bottom(-r)
-        .rounded(r * 2.)
-        .border_color(ground);
-    corners.style().border_widths = EdgesRefinement {
-        top: Some(r.into()),
-        right: Some(r.into()),
-        bottom: Some(r.into()),
-        left: Some(r.into()),
-    };
-    div()
-        .relative()
-        .rounded(r)
-        .overflow_hidden()
-        .bg(surface)
-        .child(content)
-        .child(corners)
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(r)
-                .border_1()
-                .border_color(white().opacity(0.05)),
-        )
-}
-
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         crate::render::free_unused_images(window, cx);
@@ -76,9 +38,7 @@ impl Render for Workspace {
         let r = self.regions.as_ref().expect("regions made above");
         // Layered cards: every region is a rounded card on the darker window ground, with gaps
         // instead of divider lines.
-        let ground = p.app;
-        let surface = p.panel;
-        let card = |e: AnyElement| card(e, ground, surface);
+        let card = |e: AnyElement| card(e, &p);
         let main = div()
             .h_flex()
             .flex_1()

@@ -2,20 +2,20 @@
 //! before/after, the histogram, and the empty state.
 
 use flextight::optics::Calibration;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::toolbar::ToggleOn;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
 use crate::doc::{self, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
 use crate::session::{Command, LiveTarget, Source};
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::ToggleOn;
+use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
 /// Margin around the fitted image, points.
 const MARGIN: f32 = 16.0;
@@ -1126,9 +1126,7 @@ impl Workspace {
             buttons = buttons
                 .child(tid(
                     "empty-sim",
-                    Button::new("empty-sim")
-                        .small()
-                        .primary()
+                    button("empty-sim", ButtonKind::Primary, ButtonSize::Small)
                         .icon(icon(IconName::Cpu))
                         .label("Use simulator")
                         .on_click(cx.listener(|this, _, _, cx| {
@@ -1138,8 +1136,7 @@ impl Workspace {
                 ))
                 .child(tid(
                     "empty-find",
-                    Button::new("empty-find")
-                        .small()
+                    button("empty-find", ButtonKind::Secondary, ButtonSize::Small)
                         .icon(icon(IconName::ScanSearch))
                         .label("Find scanners")
                         .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
@@ -1147,9 +1144,7 @@ impl Workspace {
         } else if !self.busy {
             buttons = buttons.child(tid(
                 "empty-preview",
-                Button::new("empty-preview")
-                    .small()
-                    .primary()
+                button("empty-preview", ButtonKind::Primary, ButtonSize::Small)
                     .icon(icon(IconName::Eye))
                     .label("Preview")
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
@@ -1162,8 +1157,7 @@ impl Workspace {
             {
                 buttons = buttons.child(tid(
                     "empty-manual",
-                    Button::new("empty-manual")
-                        .small()
+                    button("empty-manual", ButtonKind::Secondary, ButtonSize::Small)
                         .label(format!("Preview {} without detection", self.frame.name))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toggle_auto_detect(cx);
@@ -1174,9 +1168,7 @@ impl Workspace {
         }
         buttons = buttons.child(tid(
             "empty-open",
-            Button::new("empty-open")
-                .small()
-                .ghost()
+            button("empty-open", ButtonKind::Ghost, ButtonSize::Small)
                 .icon(icon(IconName::FolderOpen))
                 .label("Open...")
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),

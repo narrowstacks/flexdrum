@@ -1,15 +1,14 @@
 //! Empty states outside the viewer's own: the library with no scans in it yet, and when the
 //! viewer's start card is showing (so the toolbar need not repeat its actions).
 
-use gpui_kit::component::Sizable;
 use gpui_kit::component::StyledExt;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::*;
 
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button};
 
 impl Workspace {
     /// The viewer shows its start card (no document, nothing scanning), which has its own
@@ -60,9 +59,7 @@ impl Workspace {
                     .child(
                         div().pt_2().child(tid(
                             "lib-empty-import",
-                            Button::new("lib-empty-import")
-                                .small()
-                                .primary()
+                            button("lib-empty-import", ButtonKind::Primary, ButtonSize::Small)
                                 .icon(icon(IconName::FolderInput))
                                 .label("Import scans...")
                                 .loading(busy.is_some())

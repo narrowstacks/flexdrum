@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::catalog::{Catalog, next_frame_no};
 use flexdrum_imaging::stocks;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -23,7 +22,8 @@ use crate::naming::{
     COUNTERS_FILE, Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target,
     Template, VARS, engine_code, film_code, reserve, rotation_code,
 };
-use crate::theme::{icon, palette, segment, segmented};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
 
 /// The editor's state and each queued scan's naming facts.
 #[derive(Default)]
@@ -535,10 +535,8 @@ impl Workspace {
                     })),
             ));
         }
-        let button = |id: &'static str, ic: IconName, label: &'static str, tip: &'static str| {
-            Button::new(id)
-                .xsmall()
-                .ghost()
+        let action = |id: &'static str, ic: IconName, label: &'static str, tip: &'static str| {
+            button(id, ButtonKind::Ghost, ButtonSize::XSmall)
                 .icon(icon(ic))
                 .label(label)
                 .tooltip(tip)
@@ -548,7 +546,7 @@ impl Workspace {
             .gap_1()
             .child(tid(
                 "name-new",
-                button(
+                action(
                     "name-new",
                     IconName::Plus,
                     "New",
@@ -558,7 +556,7 @@ impl Workspace {
             ))
             .child(tid(
                 "name-dup",
-                button(
+                action(
                     "name-dup",
                     IconName::Copy,
                     "Duplicate",
@@ -568,7 +566,7 @@ impl Workspace {
             ))
             .child(tid(
                 "name-delete",
-                button(
+                action(
                     "name-delete",
                     IconName::Trash,
                     "Delete",
@@ -580,7 +578,7 @@ impl Workspace {
             .child(div().flex_1())
             .child(tid(
                 "name-use-scans",
-                button(
+                action(
                     "name-use-scans",
                     IconName::ScanLine,
                     "Use for scans",
@@ -591,7 +589,7 @@ impl Workspace {
             ))
             .child(tid(
                 "name-use-exports",
-                button(
+                action(
                     "name-use-exports",
                     IconName::ImageDown,
                     "Use for exports",
@@ -667,9 +665,7 @@ impl Workspace {
                     )))
                     .child(tid(
                         "name-vars",
-                        Button::new("name-vars")
-                            .xsmall()
-                            .ghost()
+                        button("name-vars", ButtonKind::Ghost, ButtonSize::XSmall)
                             .label(if self.names.show_vars {
                                 "Hide variables"
                             } else {
@@ -714,24 +710,28 @@ impl Workspace {
                         .gap_1()
                         .child(tid(
                             "name-overwrite-confirm",
-                            Button::new("name-overwrite-confirm")
-                                .xsmall()
-                                .danger()
-                                .label("Replace files")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pick_conflict(Conflict::Overwrite, true, cx)
-                                })),
+                            button(
+                                "name-overwrite-confirm",
+                                ButtonKind::Danger,
+                                ButtonSize::XSmall,
+                            )
+                            .label("Replace files")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pick_conflict(Conflict::Overwrite, true, cx)
+                            })),
                         ))
                         .child(tid(
                             "name-overwrite-cancel",
-                            Button::new("name-overwrite-cancel")
-                                .xsmall()
-                                .ghost()
-                                .label("Cancel")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.names.confirm_overwrite = false;
-                                    cx.notify();
-                                })),
+                            button(
+                                "name-overwrite-cancel",
+                                ButtonKind::Ghost,
+                                ButtonSize::XSmall,
+                            )
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.names.confirm_overwrite = false;
+                                cx.notify();
+                            })),
                         )),
                 )
                 .into_any_element()

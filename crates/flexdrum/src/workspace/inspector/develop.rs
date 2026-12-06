@@ -2,13 +2,13 @@
 
 use flexdrum_imaging::develop::{self, GrayMix};
 use flexdrum_imaging::workflow::{EngineKind, Film};
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::slider::SliderState;
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::theme::{icon, palette, segment, segmented};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, Fill, button, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -102,9 +102,7 @@ impl Workspace {
     ) -> Stateful<Div> {
         let p = palette(cx);
         if self.selected.is_some() {
-            let auto = Button::new("auto")
-                .xsmall()
-                .ghost()
+            let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall)
                 .icon(icon(IconName::WandSparkles))
                 .label("Auto")
                 .tooltip("Fit to this image again (Cmd/Ctrl L)")
@@ -130,6 +128,7 @@ impl Workspace {
                             format!("{:.0}", val(&s.saturation, cx)),
                             &s.saturation,
                             0.0,
+                            Fill::Left,
                             cx,
                         ));
                     }
@@ -140,6 +139,7 @@ impl Workspace {
                             format!("{:.0}", val(&s.contrast, cx)),
                             &s.contrast,
                             0.0,
+                            Fill::Left,
                             cx,
                         ))
                         .child(self.slider_row(
@@ -148,15 +148,17 @@ impl Workspace {
                             format!("{:.0}", val(&s.brightness, cx)),
                             &s.brightness,
                             0.0,
+                            Fill::Left,
                             cx,
                         ));
                 } else {
-                    panel = panel.child(self.bipolar_slider_row(
+                    panel = panel.child(self.slider_row(
                         "exp",
                         "Exposure",
                         format!("{:+.2} EV", val(&s.exposure, cx)),
                         &s.exposure,
                         0.0,
+                        Fill::Neutral,
                         cx,
                     ));
                     if self.engine == EngineKind::Print {
@@ -166,6 +168,7 @@ impl Workspace {
                             format!("{:.2}", val(&s.print_contrast, cx)),
                             &s.print_contrast,
                             1.0,
+                            Fill::Left,
                             cx,
                         ));
                     }
@@ -194,28 +197,31 @@ impl Workspace {
                             .child(seg);
                     } else {
                         panel = panel
-                            .child(self.bipolar_slider_row(
+                            .child(self.slider_row(
                                 "red",
                                 "Cyan / Red",
                                 format!("{:+.3}", val(&s.red, cx)),
                                 &s.red,
                                 0.0,
+                                Fill::Neutral,
                                 cx,
                             ))
-                            .child(self.bipolar_slider_row(
+                            .child(self.slider_row(
                                 "green",
                                 "Magenta / Green",
                                 format!("{:+.3}", val(&s.green, cx)),
                                 &s.green,
                                 0.0,
+                                Fill::Neutral,
                                 cx,
                             ))
-                            .child(self.bipolar_slider_row(
+                            .child(self.slider_row(
                                 "blue",
                                 "Yellow / Blue",
                                 format!("{:+.3}", val(&s.blue, cx)),
                                 &s.blue,
                                 0.0,
+                                Fill::Neutral,
                                 cx,
                             ))
                             .child(div().pt_1().child(self.wb_pick_button(cx)));
@@ -227,10 +233,8 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .pt_1()
-                        .child(tid("copy-adj", Button::new("copy-adj").xsmall().ghost().icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
-                        .child(tid("paste-adj", Button::new("paste-adj")
-                                .xsmall()
-                                .ghost()
+                        .child(tid("copy-adj", button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall).icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
+                        .child(tid("paste-adj", button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall)
                                 .icon(icon(IconName::ClipboardPaste))
                                 .label("Paste")
                                 .tooltip("Paste adjustments onto the selected documents (Shift Cmd/Ctrl V)")

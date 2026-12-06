@@ -20,7 +20,6 @@ use flexdrum_imaging::workflow;
 use flexdrum_library::{
     Filter, History, HistoryStep, Library, Rolls, ScanRow, Snapshot, Thumb, describe,
 };
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -28,12 +27,13 @@ use gpui_kit::*;
 
 use super::prefs::config_dir;
 use super::testid::tid;
-use super::toolbar::ToggleOn;
 use super::{Doc, Workspace};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
-use crate::theme::{badge, icon, palette, section_header, segment, segmented};
+use crate::theme::{icon, palette};
+use crate::widgets::ToggleOn;
+use crate::widgets::{ButtonKind, ButtonSize, badge, button, section_header, segment, segmented};
 use flexdrum_imaging::ScanDocumentExt;
 
 /// Scans the grid shows at most; the count above it says how many matched.
@@ -903,8 +903,7 @@ impl Workspace {
         }
         row = row.child(tid(
             "snap-add",
-            Button::new("snap-add")
-                .xsmall()
+            button("snap-add", ButtonKind::Secondary, ButtonSize::XSmall)
                 .icon(icon(IconName::BookmarkPlus))
                 .label("Snapshot")
                 .tooltip("Pin this state under a name")
@@ -940,9 +939,7 @@ impl Workspace {
         panel.child(
             div().h_flex().mt_2().child(tid(
                 "virtual-copy",
-                Button::new("virtual-copy")
-                    .xsmall()
-                    .ghost()
+                button("virtual-copy", ButtonKind::Ghost, ButtonSize::XSmall)
                     .icon(icon(IconName::CopyPlus))
                     .label("Virtual copy")
                     .tooltip("Another set of edits for the same scan, without copying the file")
@@ -1031,8 +1028,7 @@ impl Workspace {
                 .pt_2()
                 .child(tid(
                     "lib-import",
-                    Button::new("lib-import")
-                        .xsmall()
+                    button("lib-import", ButtonKind::Secondary, ButtonSize::XSmall)
                         .icon(icon(IconName::FolderInput))
                         .label("Import...")
                         .tooltip("Add folders of 3F and TIFF scans")
@@ -1041,9 +1037,7 @@ impl Workspace {
                 ))
                 .child(tid(
                     "lib-relink",
-                    Button::new("lib-relink")
-                        .xsmall()
-                        .ghost()
+                    button("lib-relink", ButtonKind::Ghost, ButtonSize::XSmall)
                         .icon(icon(IconName::Link))
                         .label("Find moved files...")
                         .tooltip("Look for missing files by their content")
@@ -1183,9 +1177,7 @@ impl Workspace {
         side.child(
             div().pt_2().child(tid(
                 "lib-missing",
-                Button::new("lib-missing")
-                    .xsmall()
-                    .ghost()
+                button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall)
                     .icon(icon(IconName::TriangleAlert))
                     .toggle_on(missing_only, IconName::TriangleAlert, cx)
                     .label("Missing files only")
@@ -1422,9 +1414,7 @@ impl Workspace {
                 .pt_2()
                 .child(tid(
                     "lib-open",
-                    Button::new("lib-open")
-                        .small()
-                        .primary()
+                    button("lib-open", ButtonKind::Primary, ButtonSize::Small)
                         .icon(icon(IconName::FolderOpen))
                         .label("Open")
                         .disabled(r.missing)
@@ -1432,9 +1422,7 @@ impl Workspace {
                 ))
                 .child(tid(
                     "lib-copy",
-                    Button::new("lib-copy")
-                        .small()
-                        .ghost()
+                    button("lib-copy", ButtonKind::Ghost, ButtonSize::Small)
                         .icon(icon(IconName::CopyPlus))
                         .label("Virtual copy")
                         .on_click(
