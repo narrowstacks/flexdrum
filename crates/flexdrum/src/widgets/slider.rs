@@ -13,15 +13,19 @@ use gpui_kit::*;
 
 use super::button::tool_button;
 use crate::icons::IconName;
-use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::theme::{Palette, TextRole, TextRoleExt, palette};
 use crate::workspace::testid::tid;
 
-/// The rem the stock slider is laid out at: its thumb (1 rem) then centers on its bar
-/// (0.375 rem, 6 px) exactly, with the thumb's -5 px offset.
+/// The rem the stock slider is laid out at: its thumb (1 rem, a 14 px disc inside 1 px of
+/// padding) then centers on the track exactly, with the thumb's -5 px offset.
 const SLIDER_REM: f32 = 16.;
-/// Height of the stock slider (1.5 rem) and of its bar (0.375 rem) at that rem.
+/// Height of the stock slider (1.5 rem) at that rem; the thumb's center is half of it.
 const TRACK_H: f32 = 1.5 * SLIDER_REM;
-const BAR_H: f32 = 0.375 * SLIDER_REM;
+/// The track drawn here, its neutral tick and the thumb's ring.
+const BAR_H: f32 = 4.;
+const TICK_H: f32 = 8.;
+const THUMB: f32 = 14.;
+const RING: f32 = 0.5;
 
 /// Position of `v` along a linear slider, 0 to 1.
 fn fraction(v: f32, min: f32, max: f32) -> f32 {
@@ -32,7 +36,18 @@ fn fraction(v: f32, min: f32, max: f32) -> f32 {
     }
 }
 
-/// A slider whose fill runs from `neutral` (None: the left end) to the thumb.
+/// The thumb's fill: near-white in dark themes, white in light ones.
+fn thumb_color(p: &Palette) -> Hsla {
+    if p.dark {
+        rgb(0xf2f2f4).into()
+    } else {
+        white()
+    }
+}
+
+/// A slider whose fill runs from `neutral` (None: the left end) to the thumb. Flat: a 4 px
+/// track in the text color at 15%, the fill in the neutral control color, a white thumb with a
+/// 0.5 px dark ring, and a 1 x 8 px tick at the neutral point.
 pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
     let p = palette(cx);
     let st = s.read(cx);
@@ -47,7 +62,7 @@ pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
         .top(px((TRACK_H - BAR_H) / 2.))
         .h(px(BAR_H))
         .rounded_full()
-        .bg(p.control.opacity(0.2))
+        .bg(p.fg.opacity(0.15))
         .child(
             div()
                 .absolute()
@@ -63,25 +78,38 @@ pub fn slider(s: &Entity<SliderState>, neutral: Option<f32>, cx: &App) -> Div {
         Some(_) => track.child(
             div()
                 .absolute()
-                .top(px(-2.))
-                .h(px(BAR_H + 4.))
-                .w(px(2.))
+                .top(px((BAR_H - TICK_H) / 2.))
+                .h(px(TICK_H))
+                .w(px(1.))
                 .left(relative(zero))
-                .ml(px(-1.))
-                .rounded_full()
-                .bg(p.control.opacity(0.6)),
+                .bg(p.muted),
         ),
         None => track,
     };
+    // The thumb's ring, under the stock thumb whose 1 px padding is transparent.
+    let ring = THUMB + 2. * RING;
+    let thumb_ring = div()
+        .absolute()
+        .top(px((TRACK_H - ring) / 2.))
+        .left(relative(at))
+        .ml(px(-ring / 2.))
+        .size(px(ring))
+        .rounded_full()
+        .bg(black().opacity(0.35));
     div()
         .relative()
         .w_full()
         .h(px(TRACK_H))
         .child(track)
+        .child(thumb_ring)
         .child(FixedRem {
             rem: px(SLIDER_REM),
-            // A transparent background hides the stock fill and track; the thumb keeps its color.
-            child: Slider::new(s).bg(transparent_black()).into_any_element(),
+            // A transparent background hides the stock fill and track; the text color is the
+            // thumb's.
+            child: Slider::new(s)
+                .bg(transparent_black())
+                .text_color(thumb_color(&p))
+                .into_any_element(),
         })
 }
 
@@ -183,7 +211,7 @@ pub fn slider_row(
             div()
                 .h_flex()
                 .justify_between()
-                .text_xs()
+                .text_role(TextRole::Body, cx)
                 .child(label.to_string())
                 .child(
                     div()

@@ -13,7 +13,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
+use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button, checkbox};
 use crate::workspace::testid::tid;
 
 /// The user's holder profiles and where they live on disk. Shared by the editor and the window.
@@ -571,10 +571,8 @@ impl Render for HolderEditor {
                     .rounded_md()
                     .text_sm()
                     .cursor_pointer()
-                    .when(sel, |d| {
-                        d.bg(theme.accent).text_color(theme.accent_foreground)
-                    })
-                    .hover(|d| d.bg(theme.secondary_hover))
+                    .selected_row(sel, cx)
+                    .when(!sel, |d| d.hover(|d| d.bg(theme.secondary_hover)))
                     .child(ap.name.clone())
                     .child(
                         div()

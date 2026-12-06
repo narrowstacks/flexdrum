@@ -11,7 +11,7 @@ use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, tab, tabs, tool_button};
+use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, compact_tabs, tab, tool_button};
 
 impl Workspace {
     /// Save 3F, with Open and Save for FlexColor in the menu next to it.
@@ -69,7 +69,7 @@ impl Workspace {
         bar = bar
             .child(Self::wordmark(cx))
             .child(
-                tabs(cx)
+                compact_tabs(cx)
                     .child(
                         tab(
                             "mode-scan",

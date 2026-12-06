@@ -18,7 +18,9 @@ use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
 use crate::theme::{self, Accent, Brightness, Style, TextSize, ViewerSurround, palette};
-use crate::widgets::{segment, segmented, sheet_header, sheet_surface, switch, tool_button};
+use crate::widgets::{
+    SelectionExt, segment, segmented, sheet_header, sheet_surface, switch, tool_button,
+};
 
 /// Where per-user files live: holder profiles and app settings.
 pub(super) fn config_dir() -> PathBuf {
@@ -715,12 +717,13 @@ impl Workspace {
     ) -> AnyElement {
         tid(
             id,
-            switch(id).label(label).checked(on).on_click(cx.listener(
-                move |this, _: &bool, _, cx| {
+            switch(id, cx)
+                .label(label)
+                .checked(on)
+                .on_click(cx.listener(move |this, _: &bool, _, cx| {
                     f(&mut this.settings);
                     this.save_settings(cx);
-                },
-            )),
+                })),
         )
         .into_any_element()
     }
@@ -762,13 +765,9 @@ impl Workspace {
                     .py_1p5()
                     .rounded(px(6.))
                     .text_sm()
-                    .map(|d| {
-                        if selected {
-                            d.bg(p.accent).text_color(p.accent_fg)
-                        } else {
-                            d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
-                        }
-                    })
+                    .text_color(p.fg)
+                    .selected_row(selected, cx)
+                    .when(!selected, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
                     .child(theme::icon(pane.icon()).small())
                     .child(pane.label())
                     .on_click(cx.listener(move |this, _, window, cx| {

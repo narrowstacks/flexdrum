@@ -8,7 +8,7 @@ use gpui_kit::*;
 use crate::batch::{self, Resolution};
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
-use crate::widgets::{checkbox, segment, segmented, tool_button};
+use crate::widgets::{SelectionExt, checkbox, segment, segmented, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
 
@@ -54,7 +54,7 @@ impl Workspace {
                     !c.enabled,
                     cx,
                 )
-                .px_1p5();
+                .px_1();
                 res = res.child(if c.enabled {
                     seg.on_click(cx.listener(move |this, _, _, cx| this.set_resolution(r, cx)))
                 } else {
@@ -311,8 +311,8 @@ impl Workspace {
                                     .rounded(px(5.))
                                     .text_xs()
                                     .cursor_pointer()
-                                    .when(sel, |d| d.bg(p.accent_soft))
-                                    .hover(|d| d.bg(p.hover))
+                                    .selected_row(sel, cx)
+                                    .when(!sel, |d| d.hover(|d| d.bg(p.hover)))
                                     .child({
                                         // Size as the scan comes out, place on the film.
                                         let (ow, oh) = c.output_cm((wcm, hcm));

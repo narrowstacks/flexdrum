@@ -13,7 +13,8 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
 use crate::widgets::{
-    ButtonKind, ButtonSize, button, checkbox, float, popover_surface, section_header, tool_button,
+    ButtonKind, ButtonSize, SelectionExt, button, checkbox, float, popover_surface, section_header,
+    tool_button,
 };
 
 impl Workspace {
@@ -40,12 +41,8 @@ impl Workspace {
             .rounded(px(5.))
             .text_sm()
             .cursor_pointer()
-            .when(selected, |d| {
-                d.bg(p.accent_soft)
-                    .text_color(p.fg)
-                    .border_l_2()
-                    .border_color(p.accent)
-            })
+            .text_color(p.fg)
+            .selected_row(selected, cx)
             .when(!selected, |d| d.hover(|d| d.bg(p.hover)))
             .child(div().truncate().child(label))
             .child(

@@ -15,7 +15,7 @@ use crate::render::{BINS, Histogram};
 use crate::session::{Command, LiveTarget, Source};
 use crate::theme::{icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
+use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, tool_button};
 
 /// Margin around the fitted image, points.
 const MARGIN: f32 = 16.0;
@@ -988,18 +988,7 @@ impl Workspace {
                 "Flip the image left to right",
             ]
         };
-        div()
-            .id("view-controls")
-            .absolute()
-            .bottom(px(10.))
-            .left(px(10.))
-            .h_flex()
-            .gap_0p5()
-            .p(px(3.))
-            .rounded(px(8.))
-            .bg(p.panel.opacity(0.92))
-            .border_1()
-            .border_color(p.border)
+        docked_bar("view-controls", cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(tid(
                 "zoom-out",

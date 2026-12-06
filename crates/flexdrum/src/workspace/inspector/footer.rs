@@ -7,7 +7,7 @@ use gpui_kit::*;
 use crate::batch;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, button, density};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -57,7 +57,13 @@ impl Workspace {
             .gap_1p5()
             .p_3()
             .bg(p.panel)
-            .child(div().h_flex().gap_2().child(left).child(scan))
+            .child(
+                div()
+                    .h_flex()
+                    .gap(px(density(cx).gap))
+                    .child(left)
+                    .child(scan),
+            )
             .child(tid(
                 "scan-caption",
                 div()

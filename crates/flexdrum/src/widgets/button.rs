@@ -2,19 +2,22 @@
 //! starts here, so a restyle of a kind (the primary action, the quiet ghost) changes one place.
 
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
-use gpui_kit::component::{Selectable, Sizable, StyledExt};
+use gpui_kit::component::{Selectable, Sizable, StyledExt, ThemeColor};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::density::Density;
+use super::tone::{hover_of, lighten};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{Palette, icon, palette};
 
 /// What a button is for, which decides how it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ButtonKind {
-    /// A raised surface: the ordinary button.
+    /// A raised surface with a 1 px border: the ordinary button.
     Secondary,
-    /// The accent fill: the one action a place is about (Scan, Done, Connect).
+    /// The solid accent fill with the on-accent text: the one action a place is about (Scan,
+    /// Done, Connect).
     Primary,
     /// No surface until hovered: actions beside content and in toolbars.
     Ghost,
@@ -28,7 +31,7 @@ pub enum ButtonSize {
     XSmall,
     Small,
     Medium,
-    /// The inspector footer's Preview, Scan and Cancel.
+    /// The inspector footer's Preview, Scan and Cancel, as tall as the density says.
     Large,
 }
 
@@ -45,13 +48,19 @@ pub fn button(id: impl Into<ElementId>, kind: ButtonKind, size: ButtonSize) -> B
         ButtonSize::XSmall => b.xsmall(),
         ButtonSize::Small => b.small(),
         ButtonSize::Medium => b,
-        ButtonSize::Large => b.h(px(38.)).text_size(px(13.)).font_semibold(),
+        // Title type role (13 px semibold); buttons are built without the app context, so the
+        // height is Regular density's.
+        ButtonSize::Large => b
+            .h(px(Density::REGULAR.footer_button))
+            .text_size(px(13.))
+            .font_semibold(),
     }
 }
 
 /// A square icon-only button for toolbars, with a tooltip.
 pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: &str) -> Button {
     button(id, ButtonKind::Ghost, ButtonSize::Small)
+        .size(px(Density::REGULAR.icon_button))
         .icon(icon(name))
         .tooltip(tooltip.to_string())
 }
@@ -75,4 +84,17 @@ impl ToggleOn for Button {
             .icon(icon(name).text_color(p.accent_fg))
         })
     }
+}
+
+/// The buttons' colors in the component theme, flat: solid fills, hover 6% lighter (darker for
+/// the raised surface in light themes). The secondary kind draws its 1 px border in `input`.
+pub fn button_colors(k: &mut ThemeColor, p: &Palette) {
+    k.button = p.raised;
+    k.button_hover = hover_of(p.raised, p.dark);
+    k.button_foreground = p.fg;
+    k.input = p.border;
+    k.button_primary = p.accent;
+    k.button_primary_hover = lighten(p.accent);
+    k.button_primary_active = lighten(p.accent);
+    k.button_primary_foreground = p.accent_fg;
 }

@@ -8,6 +8,7 @@ use super::testid::tid;
 use super::{Kind, SaveState, Workspace};
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
+use crate::widgets::SelectionExt;
 
 impl Workspace {
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -32,8 +33,8 @@ impl Workspace {
             let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => match d.crops().len() {
                     0 => ("no crops yet".into(), p.muted),
-                    1 => ("1 crop".into(), p.accent_text),
-                    n => (format!("{n} crops"), p.accent_text),
+                    1 => ("1 crop".into(), p.fg),
+                    n => (format!("{n} crops"), p.fg),
                 },
                 (_, SaveState::Saving) => ("saving...".into(), p.muted),
                 (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
@@ -146,19 +147,17 @@ impl Workspace {
                 .v_flex()
                 .gap_0p5()
                 .w(px(148.))
-                .p(px(4.))
+                .p(px(5.))
                 .rounded(px(7.))
                 .cursor_pointer()
-                .border_2()
-                .border_color(if selected && self.crop_sel.is_none() {
-                    p.accent
-                } else if selected || marked {
-                    p.accent.opacity(0.45)
-                } else {
-                    gpui_kit::transparent_black()
-                })
                 .when(is_preview, |d| d.bg(p.raised))
-                .when(marked && !selected, |d| d.bg(p.accent_soft))
+                // Neutral: no color beside the pictures. Marked documents and the document of a
+                // selected crop get the fill with a fainter ring.
+                .selected_row(selected || marked, cx)
+                .when(
+                    (selected && self.crop_sel.is_some()) || (marked && !selected),
+                    |d| d.border_color(p.fg.opacity(0.3)),
+                )
                 .hover(|d| d.bg(p.hover))
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                     this.click_doc(i, ev.modifiers(), cx);
@@ -211,14 +210,9 @@ impl Workspace {
                 .p(px(3.))
                 .rounded(px(10.))
                 .border_1()
-                .border_color(p.accent.opacity(0.3))
-                .bg(p.accent.opacity(0.05))
+                .border_color(p.border)
                 .child(cell)
-                .child(
-                    icon(IconName::ChevronRight)
-                        .small()
-                        .text_color(p.accent.opacity(0.7)),
-                );
+                .child(icon(IconName::ChevronRight).small().text_color(p.muted));
             for n in 0..d.crops().len() {
                 tray = tray.child(self.crop_cell(i, n, cx));
             }
@@ -272,8 +266,8 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(p.accent)
-                .text_color(p.accent_fg)
+                .bg(p.fg)
+                .text_color(p.panel)
                 .text_size(px(10.))
                 .font_weight(FontWeight::BOLD)
                 .child(format!("{}", n + 1)),
@@ -285,17 +279,11 @@ impl Workspace {
             .v_flex()
             .gap_0p5()
             .w(px(108.))
-            .p(px(4.))
+            .p(px(5.))
             .rounded(px(7.))
             .cursor_pointer()
-            .border_2()
-            .map(|d| {
-                if selected {
-                    d.border_color(p.accent).bg(p.accent_soft)
-                } else {
-                    d.border_dashed().border_color(p.accent.opacity(0.5))
-                }
-            })
+            .selected_row(selected, cx)
+            .when(!selected, |d| d.border_dashed().border_color(p.border))
             .hover(|d| d.bg(p.hover))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.click_crop(i, n, cx);
@@ -307,7 +295,7 @@ impl Workspace {
                     .h_flex()
                     .gap_1()
                     .text_xs()
-                    .child(icon(IconName::Crop).xsmall().text_color(p.accent))
+                    .child(icon(IconName::Crop).xsmall().text_color(p.muted))
                     .child(
                         div()
                             .flex_1()
