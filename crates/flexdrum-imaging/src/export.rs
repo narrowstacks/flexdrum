@@ -127,6 +127,25 @@ impl Format {
         self == Format::Avif
     }
 
+    /// The color management a rendered export in this format gets from `color`: sRGB-only
+    /// formats convert to sRGB, and gray documents in formats without gray are written as RGB
+    /// with sRGB's tone curve. The viewer shows the same.
+    pub fn color_options(
+        self,
+        color: Option<ColorOptions>,
+        gray_doc: bool,
+    ) -> Option<ColorOptions> {
+        let mut color = color;
+        if self.srgb_only() || (gray_doc && !self.has_gray()) {
+            let c = color.get_or_insert_with(ColorOptions::default);
+            if self.srgb_only() {
+                c.rgb = OutputSpace::Srgb;
+            }
+            c.gray = GrayOutput::Srgb;
+        }
+        color
+    }
+
     /// The largest width or height the format can store.
     pub fn max_side(self) -> usize {
         match self {
@@ -290,14 +309,7 @@ impl ScanDocument {
         }
         let gray_doc = develop::is_gray(&setting);
         let gray = gray_doc && format.has_gray();
-        let mut color = opts.color.clone();
-        if format.srgb_only() || (gray_doc && !gray) {
-            let c = color.get_or_insert_with(ColorOptions::default);
-            if format.srgb_only() {
-                c.rgb = OutputSpace::Srgb;
-            }
-            c.gray = GrayOutput::Srgb;
-        }
+        let color = format.color_options(opts.color.clone(), gray_doc);
         let conversion = color
             .as_ref()
             .map(|c| c.conversion(develop::color_source(&setting), gray_doc))

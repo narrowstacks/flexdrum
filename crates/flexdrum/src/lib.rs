@@ -1,4 +1,5 @@
 pub mod batch;
+pub mod display;
 pub mod doc;
 pub mod holder_editor;
 pub mod icons;

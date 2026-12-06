@@ -200,6 +200,11 @@ pub struct AppSettings {
     pub show_filmstrip: bool,
     pub show_histogram: bool,
     pub show_crop_labels: bool,
+    /// Show images through the export's conversion, matched to the display's profile. Off shows
+    /// developed pixels unconverted, as before color management (for comparison).
+    pub manage_display: bool,
+    /// A display profile file chosen in Settings; None uses the screen's (sRGB off macOS).
+    pub display_profile: Option<PathBuf>,
     /// Paint clipped shadows blue over the image.
     pub clip_shadows: bool,
     /// Paint clipped highlights red over the image.
@@ -287,6 +292,8 @@ impl Default for AppSettings {
             show_filmstrip: true,
             show_histogram: true,
             show_crop_labels: true,
+            manage_display: true,
+            display_profile: None,
             clip_shadows: false,
             clip_highlights: false,
             collapsed: vec![
@@ -424,6 +431,7 @@ impl Workspace {
                     Ok(name) => format!("Scanner profile: {name}"),
                     Err(e) => format!("Could not use {}: {e}", path.display()),
                 };
+                w.view_color_changed(cx);
                 cx.notify();
             });
         })
@@ -448,7 +456,55 @@ impl Workspace {
         let _ = std::fs::remove_file(user_profile_path());
         self.input_profile = std::sync::Arc::new(load_input_profile());
         self.status = format!("Scanner profile: {}", self.input_profile.name());
+        self.view_color_changed(cx);
         cx.notify();
+    }
+
+    /// Asks for a monitor profile and shows images in it from now on.
+    fn choose_display_profile(&mut self, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Use profile".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = paths.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |w, cx| {
+                w.status = match w.use_display_profile(&path) {
+                    Ok(name) => format!("Display profile: {name}"),
+                    Err(e) => format!("Could not use {}: {e}", path.display()),
+                };
+                w.save_settings(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Uses a valid display profile file (kept where it is: calibration software updates it in
+    /// place).
+    pub(super) fn use_display_profile(&mut self, path: &std::path::Path) -> Result<String, String> {
+        let p = icc::DisplayProfile::from_file(path).map_err(|e| e.to_string())?;
+        let name = p.name().to_string();
+        self.settings.display_profile = Some(path.into());
+        if self.display_origin != crate::display::DisplayOrigin::Env {
+            self.display = std::sync::Arc::new(p);
+            self.display_origin = crate::display::DisplayOrigin::File(path.into());
+        }
+        Ok(name)
+    }
+
+    /// Back to the screen's own profile (sRGB off macOS).
+    fn forget_display_profile(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.settings.display_profile = None;
+        self.refresh_display(window, cx);
+        self.status = format!("Display profile: {}", self.display.name());
+        self.save_settings(cx);
     }
 
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
@@ -1417,8 +1473,81 @@ impl Workspace {
             );
         }
 
+        let p = palette(cx);
+        let chosen = s.display_profile.is_some();
+        let display_row = div()
+            .h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_sm()
+                    .child(self.display.name().to_string()),
+            )
+            .child(tid(
+                "pref-choose-display",
+                tool_button(
+                    "pref-choose-display",
+                    IconName::FolderOpen,
+                    "Choose display profile...",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.choose_display_profile(cx))),
+            ))
+            .when(chosen, |d| {
+                d.child(tid(
+                    "pref-forget-display",
+                    tool_button(
+                        "pref-forget-display",
+                        IconName::RotateCcw,
+                        "Use the screen's profile",
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.forget_display_profile(window, cx)),
+                    ),
+                ))
+            });
+        let display_note = div()
+            .text_xs()
+            .text_color(p.muted)
+            .child(format!(
+                "{}. {}",
+                capitalize(&self.display_origin.label()),
+                if cfg!(target_os = "macos") {
+                    "Follows the window to another screen."
+                } else {
+                    "Choose your monitor's profile if it is not close to sRGB."
+                }
+            ))
+            .into_any_element();
+
         div()
             .v_flex()
+            .child(Self::pref_group("Color", cx))
+            .child(Self::pref_row(
+                "Color management",
+                Self::pref_check(
+                    "pref-manage-display",
+                    "Show images as they export, matched to the display",
+                    s.manage_display,
+                    |s| s.manage_display = !s.manage_display,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Through the export's color space (Settings > Output) and the display \
+                     profile. Off shows the developed pixels unconverted, for comparison. The \
+                     histogram always shows the export's values.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Display profile",
+                display_row,
+                Some(display_note),
+                cx,
+            ))
             .child(Self::pref_group("Image", cx))
             .child(Self::pref_row(
                 "Histogram",
@@ -1603,6 +1732,14 @@ impl Workspace {
                     .child("JPEG export is based in part on the work of the Independent JPEG Group."),
             )
     }
+}
+
+/// "from x" to "From x".
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

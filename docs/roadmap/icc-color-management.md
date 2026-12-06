@@ -6,7 +6,10 @@ touches the viewer
 
 Phase 1 implemented (2026-12-05): converted, profile-tagged TIFF exports from the 848 input
 profile (or a labeled stand-in) to sRGB, Adobe RGB, ProPhoto, Display P3 and gray gamma 1.8/2.2,
-chosen in Settings. The viewer is not color managed yet; see Follow-ups.
+chosen in Settings.
+
+Phase 2 implemented (2026-12-05): the color-managed viewer. The screen shows the export's pixels
+converted to the display profile, so what you see is what exports; see "What was done (phase 2)".
 
 ## Goal
 
@@ -84,14 +87,56 @@ or CMYK), display previews color-managed, and fix the gaps FlexColor had.
 Finding: through the 848 profile, R=G=B is not neutral. Perceptual A2B0 gives a* about -6 to -8
 and b* +5 to +7 in the midtones (ColorSync agrees), so an image balanced to R=G=B on Flexdrum's
 unmanaged screen comes out green-yellow in a converted export. FlexColor showed the same data
-through the profile on screen, so users balanced against it. Until the viewer is managed, exports
-from the real profile will not match the screen for the classic engine.
+through the profile on screen, so users balanced against it. Phase 2 does the same: the managed
+viewer shows that cast, so a neutral on screen is neutral in the export.
+
+## What was done (phase 2): color-managed viewer
+
+- Pipeline (`render::ViewColor`, `render::render_view`): the downscaled view (`VIEW_SIDE`) is
+  developed, converted with the export's own `Conversion` (same cache, same `<< 2`, intent and
+  rounding; `Format::color_options` applies the export format's sRGB or gray rules), then
+  converted from the conversion's embedded profile to the display profile by
+  `icc::DisplayTransform` (relative colorimetric with BPC, 16-bit in, 8-bit BGRA out, cached per
+  (source profile, display) pair, rows shared over the cores; the export conversion is now
+  threaded the same way, which also speeds exports). With `Unconverted` the source profile (the
+  scanner's or sRGB) goes to the display. A source equal to the display profile is the identity.
+- Display profile (`crates/flexdrum/src/display.rs`): `$FLEXDRUM_DISPLAY_PROFILE` (a file or
+  `srgb`), else a file chosen in Settings > Viewer (kept where it is, since calibration software
+  rewrites it), else on macOS the window's `NSWindow.colorSpace` ICC data (objc2 through the
+  window's `raw-window-handle` NSView; GPUI's crates already pull these in), else sRGB. GPUI's
+  `CAMetalLayer` has no color space, so macOS shows its pixels unmatched: they must be display
+  values. The profile is looked up again when the window moves or is activated, so it follows the
+  window to another screen; a new profile re-renders the selected document and its "before".
+- Applied to: the viewer, the before/after split, the filmstrip and crop thumbnails (cut from the
+  render), the densitometer loupe picture (from the render), and the live scan (frames, smear and
+  backdrop; the Shimmer tint stays developed colors). Densitometer readings still use the raw
+  linear data.
+- Histogram and clipping overlays count output-space values (what the export holds), whether or
+  not the display is managed.
+- Settings > Viewer > Color: "Show images as they export, matched to the display" (default on;
+  off shows developed pixels unconverted, as before, for comparison) and the display profile row
+  (name, origin, choose a file, back to the screen's). `debug_state` prints a `view color:` line.
+- Speed (Apple M4, 2400 x 1600 view, real 848 profile, Adobe RGB out, release build): 20.5 ms
+  per render before (develop, upload, histogram, clipping), 59.5 ms with an sRGB display and
+  61.9 ms with a P3 display (export conversion about 17 ms, display transform about 18 ms).
+  `render::tests::view_render_time` (ignored) measures it. `lcms2-sys` is built at opt-level 3 in
+  dev builds.
+- Tests: sRGB output on an sRGB display is the identity (and Little CMS's own sRGB as the display
+  stays within 1 level), gray to neutral, sRGB red on a P3 display, viewer pixels equal the 16-bit
+  TIFF export read back and converted to the display through its embedded profile (classic,
+  Print and gray; Adobe RGB, sRGB and unconverted; P3 and sRGB displays), the unmanaged display
+  and the output-space histogram, and with the vendor profile the viewer matches ColorSync's
+  sRGB patches within 4 levels and shows R=G=B's green cast. UI: `tests/ui/viewer-color.txt`.
 
 ## Follow-ups
 
-- Color-managed viewer: convert the rendered preview from its source (input profile or sRGB) to
-  the display profile (`NSScreen.colorSpace` on macOS, sRGB elsewhere with a preference). Needed
-  before the real 848 profile's exports match what users see; also the live scan and thumbnails.
+- Library grid: its thumbnails are stored as developed 8-bit RGB without their engine, so they
+  are not converted; store the source (or the output-space thumbnail) to manage them.
+- Display tiles at zoom beyond the view (zoom-and-pan follow-up) go through the same
+  `ViewColor::show`.
+- Change notifications: macOS posts `NSWindowDidChangeScreenProfileNotification` when the profile
+  of the current screen changes (calibration); today that is picked up at the next move or
+  activation.
 - Intent and BPC options: FlexColor parity (perceptual, no BPC) for classic, relative colorimetric
   plus BPC for the modern engines; validate visually.
 - CMYK through a real profile (and reading old settings with Mode 4 and no profile); custom
@@ -102,7 +147,8 @@ from the real profile will not match the screen for the classic engine.
   sRGB.
 - Linear exports: tag with a linear scanner profile once one exists. DNG color matrices are
   done (`InputProfile::linear_matrix`, dng-output).
-- Soft proof world, and FlexColor's Saturation-intent quirk if parity needs it.
+- Soft proof world (the display leg from a proof profile, e.g. CMYK or a printer), and
+  FlexColor's Saturation-intent quirk if parity needs it.
 - Golden comparison of classic exports against FlexColor TIFFs written with ColorSync on.
 - Import the profile with the firmware during onboarding (firmware-import-onboarding).
 
