@@ -298,7 +298,7 @@ fn plain_texts(p: &Palette) -> [Hsla; 6] {
 
 /// `c`, lightened (dark themes) or darkened in steps of 5% until it reads at 4.5:1 on every one
 /// of `grounds`.
-fn readable(c: Hsla, grounds: &[Hsla], dark: bool) -> Hsla {
+pub(crate) fn readable(c: Hsla, grounds: &[Hsla], dark: bool) -> Hsla {
     let dir = if dark { 1. } else { -1. };
     (0..=20)
         .map(|i| tint(c, dir * 0.05 * i as f32))
@@ -443,6 +443,35 @@ mod tests {
         }
         let p = palette(Style::Rich);
         assert_eq!(inspector_opacity(&p), (0.80, 0.45));
+    }
+
+    /// Muted text on cards reads at 4.5:1 in every built-in theme and style: on `raised`, on the
+    /// lit top of the card fill, on the floating inspector's cards, and (as `row_muted`) on the
+    /// hover and selection fill of rows and cards.
+    #[test]
+    fn muted_text_reads_on_cards_in_every_builtin_theme() {
+        use crate::widgets::tone::{row_muted, selection_fill};
+        for b in Brightness::ALL {
+            for style in [Style::Rich, Style::Flat] {
+                let l = Look {
+                    brightness: b,
+                    ..look(style)
+                };
+                let p = Palette::new(&b.spec(), &l);
+                for (bg, on) in [
+                    (p.raised, "raised"),
+                    (tint(p.panel, 0.04), "the card fill's top"),
+                    (inspector_ground(&p), "an inspector card"),
+                ] {
+                    let r = contrast(p.muted, bg);
+                    assert!(r >= 4.5, "{b:?} {style:?}: muted on {on} is {r:.2}:1");
+                }
+                for (bg, on) in [(selection_fill(&p), "selection"), (p.hover, "hover")] {
+                    let r = contrast(row_muted(&p), bg);
+                    assert!(r >= 4.5, "{b:?} {style:?}: row muted on {on} is {r:.2}:1");
+                }
+            }
+        }
     }
 
     #[test]

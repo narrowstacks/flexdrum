@@ -107,7 +107,7 @@ impl Workspace {
                             .py_1()
                             .rounded(px(6.))
                             .bg(p.raised)
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
                             .child(div().size(px(7.)).rounded_full().bg(if self.busy {
                                 p.warn
                             } else {
@@ -222,12 +222,16 @@ impl Workspace {
 
     pub(in crate::workspace) fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        // A fixed height (what 10.5 px text and `py_1` made), so the caption's taller line does
+        // not take a point from the viewer above.
         let mut bar = div()
             .h_flex()
+            .h(px(23.))
+            .flex_shrink_0()
             .px_3()
-            .py_1()
             .gap_3()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
             .child(
                 div()
                     .h_flex()

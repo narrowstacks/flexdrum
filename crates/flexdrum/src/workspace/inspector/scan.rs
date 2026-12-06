@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::batch::{self, Resolution};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{SelectionExt, checkbox, segment, segmented, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
@@ -185,7 +185,8 @@ impl Workspace {
             .v_flex()
             .gap_0p5()
             .pt_1p5()
-            .text_xs()
+            .text_role(TextRole::Caption, cx)
+            .numeric()
             .text_color(p.muted)
             .child(tid(
                 "res-readout",
@@ -309,7 +310,8 @@ impl Workspace {
                                     .px_2()
                                     .py_0p5()
                                     .rounded(px(5.))
-                                    .text_xs()
+                                    .text_role(TextRole::Caption, cx)
+                                    .numeric()
                                     .cursor_pointer()
                                     .selected_row(sel, cx)
                                     .when(!sel, |d| d.hover(|d| d.bg(p.hover)))
@@ -412,7 +414,14 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .child(icon(IconName::FolderOpen).xsmall().text_color(p.muted))
-                        .child(div().flex_1().min_w_0().truncate().text_xs().child(folder))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_role(TextRole::Caption, cx)
+                                .child(folder),
+                        )
                         .child(tid(
                             "out-choose",
                             tool_button(

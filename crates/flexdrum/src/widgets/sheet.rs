@@ -6,7 +6,7 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use crate::icons::IconName;
-use crate::theme::{effects, icon, palette};
+use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 
 /// The sheet's card: a rounded panel with a 1 px border, the style's card fill and the popover
 /// shadow. Size it and add the header and body.
@@ -35,14 +35,12 @@ pub fn sheet_header(name: IconName, title: &'static str, cx: &App) -> Div {
         .border_b_1()
         .border_color(p.border)
         .child(icon(name).size(px(15.)).text_color(p.muted))
-        // Title type role: 13 px semibold (a theme helper for it does not exist yet).
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(13.))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_role(TextRole::Title, cx)
                 .child(title),
         )
 }

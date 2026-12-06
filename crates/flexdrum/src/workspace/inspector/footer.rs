@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use crate::batch;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, texture};
+use crate::theme::{TextRole, TextRoleExt, icon, palette, texture};
 use crate::widgets::{ButtonKind, ButtonSize, Glow, ScanGlow, Unavailable, button, density};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
@@ -87,7 +87,8 @@ impl Workspace {
             .child(tid(
                 "scan-caption",
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(p.muted)
                     .truncate()
                     .child(self.scan_footer_caption()),

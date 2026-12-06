@@ -7,8 +7,9 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{Kind, SaveState, Workspace};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::SelectionExt;
+use crate::widgets::tone::row_muted;
 
 impl Workspace {
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -24,7 +25,7 @@ impl Workspace {
             .overflow_x_scroll()
             .bg(p.panel);
         if self.docs.is_empty() {
-            return strip.child(div().text_xs().text_color(p.muted).px_2().child("Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several."));
+            return strip.child(div().text_role(TextRole::Caption, cx).text_color(p.muted).px_2().child("Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several."));
         }
         for (i, d) in self.docs.iter().enumerate() {
             let selected = self.selected == Some(i);
@@ -32,14 +33,14 @@ impl Workspace {
             let id = d.id;
             let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => match d.crops().len() {
-                    0 => ("no crops yet".into(), p.muted),
+                    0 => ("no crops yet".into(), row_muted(&p)),
                     1 => ("1 crop".into(), p.fg),
                     n => (format!("{n} crops"), p.fg),
                 },
-                (_, SaveState::Saving) => ("saving...".into(), p.muted),
+                (_, SaveState::Saving) => ("saving...".into(), row_muted(&p)),
                 (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
                 (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved".into(), p.ok),
-                _ => ("3F".into(), p.muted),
+                _ => ("3F".into(), row_muted(&p)),
             };
             // Inside a tray (a preview with crops) the picture gives up the tray's padding.
             let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
@@ -105,7 +106,8 @@ impl Workspace {
                     .rounded(px(4.))
                     .bg(badge_bg)
                     .text_color(badge_fg)
-                    .text_size(px(10.))
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(icon(badge_icon).xsmall())
                     .child(badge_text),
@@ -133,7 +135,7 @@ impl Workspace {
                         )
                         .child(
                             div()
-                                .text_size(px(10.))
+                                .text_role(TextRole::Caption, cx)
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.muted)
                                 .child("FILES"),
@@ -168,13 +170,18 @@ impl Workspace {
                     div()
                         .h_flex()
                         .gap_1()
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
                         .when(d.is_dirty(), |r| {
                             r.child(div().text_color(p.warn).child("\u{25CF}"))
                         })
                         .child(div().flex_1().min_w_0().truncate().child(d.name.clone())),
                 )
-                .child(div().text_xs().text_color(color).child(tag))
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(color)
+                        .child(tag),
+                )
                 .child(tid(
                     format_args!("doc-close-{i}"),
                     div()
@@ -268,7 +275,8 @@ impl Workspace {
                 .justify_center()
                 .bg(p.fg)
                 .text_color(p.panel)
-                .text_size(px(10.))
+                .text_role(TextRole::Caption, cx)
+                .numeric()
                 .font_weight(FontWeight::BOLD)
                 .child(format!("{}", n + 1)),
         );
@@ -294,8 +302,8 @@ impl Workspace {
                 div()
                     .h_flex()
                     .gap_1()
-                    .text_xs()
-                    .child(icon(IconName::Crop).xsmall().text_color(p.muted))
+                    .text_role(TextRole::Caption, cx)
+                    .child(icon(IconName::Crop).xsmall().text_color(row_muted(&p)))
                     .child(
                         div()
                             .flex_1()
@@ -306,9 +314,14 @@ impl Workspace {
             )
             .child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .truncate()
-                    .text_color(if scanning { p.accent_text } else { p.muted })
+                    .text_color(if scanning {
+                        p.accent_text
+                    } else {
+                        row_muted(&p)
+                    })
                     .child(if scanning {
                         "scanning...".to_string()
                     } else if turn.is_empty() {

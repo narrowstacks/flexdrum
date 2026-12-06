@@ -13,7 +13,7 @@ use crate::doc::{self, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, Histogram};
 use crate::session::{Command, LiveTarget, Source};
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, tool_button};
 
@@ -606,7 +606,7 @@ impl Workspace {
                         .py_0p5()
                         .rounded(px(5.))
                         .bg(gpui_kit::black().opacity(0.6))
-                        .text_xs()
+                        .text_role(TextRole::Caption, cx)
                         .text_color(gpui_kit::white())
                         .child(format!("Scanning {name}")),
                 );
@@ -674,7 +674,7 @@ impl Workspace {
                     .px_1p5()
                     .rounded(px(4.))
                     .bg(gpui_kit::black().opacity(0.6))
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(gpui_kit::white())
                     .child(t.to_string())
             };
@@ -792,7 +792,7 @@ impl Workspace {
                             .px_1()
                             .rounded(px(3.))
                             .bg(if selected { light } else { dark })
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
                             .text_color(if selected { dark } else { light })
                             .whitespace_nowrap()
                             .child(label),
@@ -936,7 +936,7 @@ impl Workspace {
                     .absolute()
                     .top(px(12.))
                     .left(px(12.))
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child("Rendering..."),
             );
@@ -1027,7 +1027,7 @@ impl Workspace {
                 div()
                     .w(px(44.))
                     .text_center()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx).numeric()
                     .text_color(p.muted)
                     .child(pct),
             )
@@ -1205,14 +1205,13 @@ impl Workspace {
                     .child(
                         div()
                             .pt_2()
-                            .text_base()
-                            .font_semibold()
+                            .text_role(TextRole::Title, cx)
                             .text_color(p.fg)
                             .child(title),
                     )
                     .child(
                         div()
-                            .text_sm()
+                            .text_role(TextRole::Body, cx)
                             .text_center()
                             .text_color(p.muted)
                             .child(hint),
@@ -1321,7 +1320,8 @@ impl Workspace {
                 div()
                     .h_flex()
                     .justify_between()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .child(corner(
                         "hist-lo",
                         if clip_lo {

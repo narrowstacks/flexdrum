@@ -24,7 +24,7 @@ use super::testid::tid;
 use super::{Workspace, slider};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{ButtonKind, ButtonSize, Fill, button, checkbox};
 
@@ -346,7 +346,13 @@ impl Workspace {
         if !open {
             return panel;
         }
-        let note = |t: String| div().text_xs().text_color(p.muted).pt_1().child(t);
+        let note = |t: String| {
+            div()
+                .text_role_with(TextRole::Caption, &p)
+                .text_color(p.muted)
+                .pt_1()
+                .child(t)
+        };
         if !develop::is_gray(&setting) {
             panel = panel.child(self.slider_row(
                 "crosstalk",

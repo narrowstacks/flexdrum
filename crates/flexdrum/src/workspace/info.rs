@@ -7,7 +7,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use crate::icons::IconName;
-use crate::theme::palette;
+use crate::theme::{TextRole, TextRoleExt, palette};
 use flexdrum_imaging::ScanDocumentExt;
 
 impl Workspace {
@@ -29,7 +29,7 @@ impl Workspace {
         let Some(rows) = info_rows(self.docs[i].doc()) else {
             return panel.child(
                 div()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child("No scan information (imported file)"),
             );
@@ -42,7 +42,8 @@ impl Workspace {
                     .items_start()
                     .gap_2()
                     .py_0p5()
-                    .text_xs()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .child(
                         div()
                             .w(px(84.))

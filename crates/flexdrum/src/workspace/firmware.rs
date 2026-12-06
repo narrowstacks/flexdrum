@@ -14,7 +14,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 
 /// Where the imported firmware is kept (Firmware in the config folder).
@@ -200,7 +200,13 @@ impl Workspace {
                 .items_start()
                 .gap_2()
                 .child(icon(name).small().text_color(color))
-                .child(div().flex_1().min_w_0().text_sm().child(text))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_role(TextRole::Body, cx)
+                        .child(text),
+                )
         };
         let mut out = div().v_flex().gap_1p5();
         if let Some(step) = &self.fw.importing {
@@ -235,12 +241,18 @@ impl Workspace {
                     .child(
                         div()
                             .pl_6()
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
                             .child(format!("From {}", m.source)),
                     );
                 for w in &m.warnings {
-                    out = out.child(div().pl_6().text_xs().text_color(p.warn).child(w.clone()));
+                    out = out.child(
+                        div()
+                            .pl_6()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.warn)
+                            .child(w.clone()),
+                    );
                 }
             }
             None if self.fw.error.is_none() => {
@@ -283,7 +295,8 @@ impl Workspace {
                         .rounded_full()
                         .bg(p.accent_soft)
                         .text_color(p.accent_text)
-                        .text_xs()
+                        .text_role_with(TextRole::Caption, &p)
+                        .numeric()
                         .font_semibold()
                         .flex()
                         .items_center()
@@ -296,8 +309,17 @@ impl Workspace {
                         .min_w_0()
                         .v_flex()
                         .gap_1()
-                        .child(div().text_sm().font_semibold().child(title.to_string()))
-                        .child(div().text_xs().text_color(p.muted).child(body.to_string()))
+                        .child(
+                            div()
+                                .text_role_with(TextRole::Title, &p)
+                                .child(title.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_role_with(TextRole::Caption, &p)
+                                .text_color(p.muted)
+                                .child(body.to_string()),
+                        )
                         .child(div().pt_1().h_flex().child(control)),
                 )
         };
@@ -306,7 +328,7 @@ impl Workspace {
             .v_flex()
             .gap_1()
             .pt_3()
-            .child(div().text_sm().child(
+            .child(div().text_role(TextRole::Body, cx).child(
                 "A Flextight needs its firmware from Hasselblad's FlexColor. It is not included with \
                  Flexdrum: download FlexColor yourself, and Flexdrum copies only the firmware out \
                  of it, checks it and keeps it on this computer.",
@@ -347,7 +369,7 @@ impl Workspace {
                     .pt_3()
                     .child(
                         div()
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
                             .child("No scanner? The simulator works without firmware."),
                     )

@@ -3,7 +3,7 @@
 
 use gpui_kit::{Hsla, black, white};
 
-use crate::theme::Palette;
+use crate::theme::{Palette, effects};
 
 /// A fill 6% lighter, for the hover of solid buttons.
 pub fn lighten(c: Hsla) -> Hsla {
@@ -23,6 +23,13 @@ pub fn hover_of(c: Hsla, dark: bool) -> Hsla {
 /// Selected rows and cards: the hover fill.
 pub fn selection_fill(p: &Palette) -> Hsla {
     p.hover
+}
+
+/// Muted text in rows and cards that take the hover or selection fill: `muted`, lightened (dark
+/// themes) or darkened until it reads at 4.5:1 on that fill as well. The fill is lighter than the
+/// panel in dark themes, enough to pull `muted` under 4.5:1 in Black and Medium.
+pub fn row_muted(p: &Palette) -> Hsla {
+    effects::readable(p.muted, &[selection_fill(p)], p.dark)
 }
 
 /// Selected rows and cards: a 1 px ring in the text color at 55%.

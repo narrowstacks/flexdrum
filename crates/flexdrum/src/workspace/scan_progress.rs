@@ -16,7 +16,7 @@ use gpui_kit::*;
 use super::{JobState, Workspace};
 use crate::batch::Crop;
 use crate::icons::IconName;
-use crate::theme::{effects, icon, palette};
+use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 
 /// A batch as it was started: when, and the ids of its jobs (allocated in a row).
 pub(super) struct ScanRun {
@@ -246,7 +246,8 @@ impl Workspace {
         };
         let pct = |f: f32| {
             div()
-                .text_size(px(10.))
+                .text_role(TextRole::Caption, cx)
+                .numeric()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(gpui_kit::white())
                 .child(format!("{:.0}%", f * 100.0))

@@ -15,7 +15,7 @@ use super::Workspace;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
-use crate::theme::{icon, palette};
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     self, ButtonKind, ButtonSize, Fill, button, section_header, slider_row, tabs, tool_button,
 };
@@ -166,7 +166,8 @@ impl Workspace {
                     .gap_1()
                     .child(
                         div()
-                            .text_xs()
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
                             .font_semibold()
                             .child(format!("{} documents selected", self.marked.len())),
                     )
