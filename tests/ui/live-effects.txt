@@ -2,8 +2,17 @@
 # down to their light stand-ins when Light is chosen. Esc closes Settings without canceling.
 # env: FLEXDRUM_SIM_SPEED=4
 expect quality=Auto
+expect rate=Auto
 keys secondary-,
 click-id pref-pane-viewer
+click-id pref-fps-24
+expect rate=Fps24 interval_ms=41
+click-id pref-fps-native
+expect rate=Native
+click-id pref-fps-120
+expect rate=Fps120 interval_ms=8
+click-id pref-fps-auto
+expect rate=Auto interval_ms=16
 click-id pref-live-aurora
 click-id sheet-close
 expect shown=Aurora full=true

@@ -15,7 +15,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::{EffectsQuality, LiveEffect, Sheet, Workspace};
+use super::{EffectsQuality, EffectsRate, LiveEffect, Sheet, Workspace};
 use crate::icons::IconName;
 use crate::naming::NamePresets;
 use crate::theme::{self, Accent, Brightness, TextSize, palette, segment, segmented, tool_button};
@@ -230,6 +230,9 @@ pub struct AppSettings {
     /// How much animation the live scan may spend.
     #[serde(default)]
     pub effects_quality: EffectsQuality,
+    /// How often the live scan effects redraw.
+    #[serde(default)]
+    pub effects_rate: EffectsRate,
     /// The Sharpening section starts collapsed once, like Info.
     #[serde(default)]
     pub sharpening_section_seen: bool,
@@ -311,6 +314,7 @@ impl Default for AppSettings {
             live_effect: LiveEffect::default(),
             glow_line: true,
             effects_quality: EffectsQuality::default(),
+            effects_rate: EffectsRate::default(),
             sharpening_section_seen: true,
             negative_section_seen: true,
             shortcuts: Default::default(),
@@ -1472,6 +1476,29 @@ impl Workspace {
                 })),
             );
         }
+        let mut rate = segmented(cx);
+        for r in EffectsRate::ALL {
+            rate = rate.child(
+                segment(
+                    SharedString::from(format!("pref-fps-{}", r.label().to_lowercase())),
+                    r.label(),
+                    None,
+                    s.effects_rate == r,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.effects_rate = r;
+                    this.save_settings(cx);
+                    this.ensure_live_ticker(cx);
+                    cx.notify();
+                })),
+            );
+        }
+        let rate_hint = format!(
+            "Auto: 60 fps with full effects, 30 with light. Native: this screen's {} Hz.",
+            self.native_fps
+        );
 
         let p = palette(cx);
         let chosen = s.display_profile.is_some();
@@ -1626,6 +1653,12 @@ impl Workspace {
             .child(Self::pref_group("Live scan", cx))
             .child(Self::pref_row("Unscanned area", live_effect, None, cx))
             .child(Self::pref_row("Effects quality", quality, None, cx))
+            .child(Self::pref_row(
+                "Frame rate",
+                rate,
+                Some(Self::note(rate_hint, cx)),
+                cx,
+            ))
             .child(Self::pref_row(
                 "Scan line",
                 Self::pref_check(

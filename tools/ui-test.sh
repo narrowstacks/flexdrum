@@ -21,15 +21,32 @@ if [ $# -gt 0 ]; then
     run "$@"
     exit
 fi
+# Scripts run in parallel (each gets its own temp output and config folders), longest first.
+# UI_TEST_JOBS sets how many at once (default 4: more contend for the GPU and run slower).
+jobs=${UI_TEST_JOBS:-4}
+logs=$(mktemp -d)
+trap 'rm -rf "$logs"' EXIT
+export bin logs
+# Rough longest-first order keeps the slow scripts from starting last.
+ls -S tests/ui/*.txt | xargs -P "$jobs" -n 1 sh -c '
+    t=$1
+    log="$logs/$(basename "$t").log"
+    vars=$(sed -n "s/^# env: *//p" "$t")
+    start=$(date +%s)
+    if env $vars "$bin" "$t" >"$log" 2>&1; then r=ok; else r=FAIL; fi
+    echo "$r $(( $(date +%s) - start ))" >"$log.result"
+' _
 failed=0
 for t in tests/ui/*.txt; do
-    if out=$(run "$t" 2>&1); then
-        echo "ok    $t"
+    log="$logs/$(basename "$t").log"
+    read -r r secs <"$log.result"
+    if [ "$r" = ok ]; then
+        printf 'ok    %-40s %4ss\n' "$t" "$secs"
     else
-        echo "FAIL  $t"
+        printf 'FAIL  %-40s %4ss\n' "$t" "$secs"
         # The failing line first: the state dump after it can push it out of the tail.
-        echo "$out" | grep '^line [0-9]*:' | sed 's/^/      /'
-        echo "$out" | tail -20 | sed 's/^/      /'
+        grep '^line [0-9]*:' "$log" | sed 's/^/      /'
+        tail -20 "$log" | sed 's/^/      /'
         failed=1
     fi
 done
