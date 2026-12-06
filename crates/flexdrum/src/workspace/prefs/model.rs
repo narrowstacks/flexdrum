@@ -1,0 +1,460 @@
+//! Settings kept between runs: what they are, their defaults, and where they are stored.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use flexdrum_imaging::document::Rounding8;
+use flexdrum_imaging::export::ExportSpec;
+use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace};
+use flexdrum_imaging::workflow::{EngineKind, Film};
+use flextight::calib_cache::CalPolicy;
+
+use crate::icons::IconName;
+use crate::naming::NamePresets;
+use crate::theme::{Accent, Brightness, Style, TextSize, ViewerSurround};
+use crate::workspace::{EffectsQuality, EffectsRate, LiveEffect};
+
+/// Where per-user files live: holder profiles and app settings.
+pub(in crate::workspace) fn config_dir() -> PathBuf {
+    std::env::var_os("FLEXDRUM_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+            let dir = base.join("Flexdrum");
+            // Settings and holder profiles from before the rename move over once.
+            let old = base.join("FlexColor Rebuild");
+            if !dir.exists() && old.is_dir() {
+                let _ = std::fs::rename(&old, &dir);
+            }
+            dir
+        })
+}
+
+/// The scanner input profile the user chose in Settings, copied into the config folder.
+pub(in crate::workspace) fn user_profile_path() -> PathBuf {
+    config_dir().join("Profiles").join("Scanner input.icc")
+}
+
+/// The scanner profile for exports: `$FLEXDRUM_INPUT_PROFILE`, else the user's chosen copy,
+/// else the 848 profile from a FlexColor install, else Flexdrum's approximate one.
+pub(in crate::workspace) fn load_input_profile() -> InputProfile {
+    let user = user_profile_path();
+    if std::env::var_os(icc::INPUT_PROFILE_ENV).is_none() && user.is_file() {
+        match InputProfile::from_file(&user) {
+            Ok(p) => return p,
+            Err(e) => log::warn!("{}: {e}", user.display()),
+        }
+    }
+    InputProfile::locate(&[])
+}
+
+/// The panes of the Settings sheet, in sidebar order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SettingsPane {
+    #[default]
+    Appearance,
+    Scanning,
+    Output,
+    Viewer,
+    Shortcuts,
+}
+
+impl SettingsPane {
+    pub const ALL: [SettingsPane; 5] = [
+        SettingsPane::Appearance,
+        SettingsPane::Scanning,
+        SettingsPane::Output,
+        SettingsPane::Viewer,
+        SettingsPane::Shortcuts,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SettingsPane::Appearance => "Appearance",
+            SettingsPane::Scanning => "Scanning",
+            SettingsPane::Output => "Output",
+            SettingsPane::Viewer => "Viewer",
+            SettingsPane::Shortcuts => "Shortcuts",
+        }
+    }
+
+    /// The heading over the pane's settings.
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            SettingsPane::Shortcuts => "Keyboard Shortcuts",
+            p => p.label(),
+        }
+    }
+
+    pub(super) fn icon(self) -> IconName {
+        match self {
+            SettingsPane::Appearance => IconName::Palette,
+            SettingsPane::Scanning => IconName::ScanLine,
+            SettingsPane::Output => IconName::HardDriveDownload,
+            SettingsPane::Viewer => IconName::Eye,
+            SettingsPane::Shortcuts => IconName::Keyboard,
+        }
+    }
+
+    /// The pane before or after this one; the ends stay put.
+    pub fn step(self, by: isize) -> SettingsPane {
+        let i = Self::ALL.iter().position(|p| *p == self).unwrap_or(0) as isize;
+        Self::ALL[(i + by).clamp(0, Self::ALL.len() as isize - 1) as usize]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum FilmPref {
+    Positive,
+    ColorNegative,
+    BwNegative,
+    BwPositive,
+}
+
+impl FilmPref {
+    pub fn film(self) -> Film {
+        match self {
+            FilmPref::Positive => Film::Positive,
+            FilmPref::ColorNegative => Film::ColorNegative,
+            FilmPref::BwNegative => Film::BwNegative,
+            FilmPref::BwPositive => Film::BwPositive,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EnginePref {
+    Classic,
+    Print,
+    Flat,
+}
+
+impl EnginePref {
+    pub fn engine(self) -> EngineKind {
+        match self {
+            EnginePref::Classic => EngineKind::Classic,
+            EnginePref::Print => EngineKind::Print,
+            EnginePref::Flat => EngineKind::Flat,
+        }
+    }
+}
+
+/// Settings kept between runs (settings.json in the config folder). Missing fields take their
+/// defaults, so older files keep working.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub auto_detect_holder: bool,
+    pub brightness: Brightness,
+    pub accent: Accent,
+    pub text_size: TextSize,
+    /// A user theme by name (Settings > Appearance); None uses `brightness`.
+    pub user_theme: Option<String>,
+    pub viewer_surround: ViewerSurround,
+    /// Rich or Flat (Settings > Appearance > Style).
+    pub style: Style,
+    /// None: Pictures/Flexdrum.
+    pub output_dir: Option<PathBuf>,
+    /// The scans' file name template before presets; kept in step with the scans' preset.
+    pub name_template: String,
+    /// File name presets and which ones scans and exports use (`naming::NamePresets`).
+    #[serde(default = "NamePresets::unmigrated")]
+    pub name_presets: NamePresets,
+    /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
+    pub compress_exports: bool,
+    /// Export format, depth, quality, size and output sharpening.
+    pub export: ExportSpec,
+    /// How 16-bit samples become 8-bit ones in 8-bit exports.
+    pub export_rounding: Rounding8,
+    /// Strict FlexColor 3F saves also write the binary settings tag that FlexColor versions older
+    /// than 4.x read (docs/re/3f-format.md 7.3). Flexdrum 3F saves are unchanged.
+    pub max_flexcolor_compat: bool,
+    /// Color space of RGB TIFF exports.
+    pub output_space: OutputSpace,
+    /// Gray space of gray (B&W) TIFF exports.
+    pub gray_output: GrayOutput,
+    pub default_film: FilmPref,
+    /// Conversion for negatives (positives always use FlexColor's).
+    pub default_engine: EnginePref,
+    pub show_left: bool,
+    pub show_right: bool,
+    pub show_filmstrip: bool,
+    pub show_histogram: bool,
+    pub show_crop_labels: bool,
+    /// Show images through the export's conversion, matched to the display's profile. Off shows
+    /// developed pixels unconverted, as before color management (for comparison).
+    pub manage_display: bool,
+    /// A display profile file chosen in Settings; None uses the screen's (sRGB off macOS).
+    pub display_profile: Option<PathBuf>,
+    /// Paint clipped shadows blue over the image.
+    pub clip_shadows: bool,
+    /// Paint clipped highlights red over the image.
+    pub clip_highlights: bool,
+    /// Collapsed frame groups and panel sections.
+    pub collapsed: Vec<String>,
+    /// Measure dark and white before every scan instead of reusing them like FlexColor.
+    pub calibrate_every_scan: bool,
+    /// Minutes without a scan after which the calibration is measured again.
+    pub idle_minutes: u32,
+    /// Write the scanner's serial number into saved 3F files (exports never carry it).
+    pub include_serial: bool,
+    /// The scanner firmware sheet was shown on a first launch.
+    #[serde(default)]
+    pub firmware_intro_seen: bool,
+    /// The Info section starts collapsed once; after that the user's choice is kept.
+    #[serde(default)]
+    pub info_section_seen: bool,
+    /// What the not-yet-scanned area shows while a scan fills in.
+    pub live_effect: LiveEffect,
+    /// A soft glow around the live scan line.
+    pub glow_line: bool,
+    /// How much animation the live scan may spend.
+    #[serde(default)]
+    pub effects_quality: EffectsQuality,
+    /// How often the live scan effects redraw.
+    #[serde(default)]
+    pub effects_rate: EffectsRate,
+    /// The Sharpening section starts collapsed once, like Info.
+    #[serde(default)]
+    pub sharpening_section_seen: bool,
+    /// The Negative section (roll fit, crosstalk) starts collapsed once, like Sharpening.
+    #[serde(default)]
+    pub negative_section_seen: bool,
+    /// The user's changes to the keyboard shortcuts.
+    pub shortcuts: crate::workspace::shortcuts::Overrides,
+    /// The Settings pane shown last, shown again when Settings opens.
+    pub settings_pane: SettingsPane,
+    /// Film base kept around each detected frame, mm (negative trims into the picture).
+    pub frame_margin_mm: f32,
+    /// Detected frames carry their skew, so their scans come out straightened.
+    pub straighten_frames: bool,
+    /// The roll new scans join (its id in the config folder's Rolls), if any.
+    pub current_roll: Option<String>,
+    /// The inspector tab shown last.
+    #[serde(default)]
+    pub inspector_tab: crate::workspace::inspector::InspectorTab,
+    /// Sections were set once to the tabbed inspector's defaults: Adjust, Negative and
+    /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
+    #[serde(default)]
+    pub section_defaults_v2: bool,
+}
+
+/// Simulator speeds offered in Settings (0 = instant).
+pub const SIM_SPEEDS: [f32; 4] = [1.0, 4.0, 16.0, 0.0];
+
+/// "1x", "16x", "instant".
+pub fn speed_label(speed: f32) -> String {
+    if speed <= 0.0 {
+        "instant".into()
+    } else {
+        format!("{speed}x")
+    }
+}
+
+impl AppSettings {
+    pub fn cal_policy(&self) -> CalPolicy {
+        CalPolicy {
+            calibrate_every_scan: self.calibrate_every_scan,
+            idle_limit: Duration::from_secs(u64::from(self.idle_minutes) * 60),
+        }
+    }
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings {
+            auto_detect_holder: true,
+            brightness: Brightness::Dark,
+            accent: Accent::Amber,
+            text_size: TextSize::Normal,
+            user_theme: None,
+            viewer_surround: ViewerSurround::default(),
+            style: Style::Rich,
+            output_dir: None,
+            name_template: "{frame} {n}".into(),
+            name_presets: NamePresets::default(),
+            compress_exports: true,
+            export: ExportSpec::default(),
+            export_rounding: Rounding8::Round,
+            max_flexcolor_compat: false,
+            output_space: OutputSpace::default(),
+            gray_output: GrayOutput::default(),
+            default_film: FilmPref::ColorNegative,
+            default_engine: EnginePref::Print,
+            show_left: true,
+            show_right: true,
+            show_filmstrip: true,
+            show_histogram: true,
+            show_crop_labels: true,
+            manage_display: true,
+            display_profile: None,
+            clip_shadows: false,
+            clip_highlights: false,
+            collapsed: vec![
+                "Reflective".into(),
+                "Other".into(),
+                "Info".into(),
+                "Sharpening".into(),
+                "Negative".into(),
+            ],
+            calibrate_every_scan: false,
+            idle_minutes: 10,
+            include_serial: true,
+            firmware_intro_seen: false,
+            info_section_seen: true,
+            live_effect: LiveEffect::default(),
+            glow_line: true,
+            effects_quality: EffectsQuality::default(),
+            effects_rate: EffectsRate::default(),
+            sharpening_section_seen: true,
+            negative_section_seen: true,
+            shortcuts: Default::default(),
+            settings_pane: SettingsPane::default(),
+            frame_margin_mm: 0.0,
+            straighten_frames: true,
+            current_roll: None,
+            inspector_tab: Default::default(),
+            section_defaults_v2: false,
+        }
+    }
+}
+
+impl AppSettings {
+    fn path() -> PathBuf {
+        config_dir().join("settings.json")
+    }
+
+    pub fn load() -> AppSettings {
+        let mut s: AppSettings = std::fs::read(Self::path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        // A file from before presets: its template becomes the preset "Default".
+        s.name_presets.migrate(&s.name_template);
+        s
+    }
+
+    pub fn save(&self) {
+        let _ = std::fs::create_dir_all(config_dir());
+        if let Ok(j) = serde_json::to_vec_pretty(self) {
+            let _ = std::fs::write(Self::path(), j);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppSettings;
+    use flextight::calib_cache::CalPolicy;
+    use std::time::Duration;
+
+    #[test]
+    fn scanner_prefs_default_to_flexcolor_behavior_and_round_trip() {
+        let d = AppSettings::default();
+        assert!(!d.calibrate_every_scan && d.include_serial);
+        assert_eq!(d.cal_policy(), CalPolicy::default());
+        let mut s = d;
+        s.calibrate_every_scan = true;
+        s.idle_minutes = 25;
+        s.include_serial = false;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(back.calibrate_every_scan && !back.include_serial);
+        assert_eq!(back.cal_policy().idle_limit, Duration::from_secs(25 * 60));
+    }
+
+    #[test]
+    fn max_flexcolor_compat_is_off_by_default_and_persists() {
+        let d = AppSettings::default();
+        assert!(!d.max_flexcolor_compat);
+        let mut s = d;
+        s.max_flexcolor_compat = true;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert!(back.max_flexcolor_compat);
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert!(!old.max_flexcolor_compat);
+    }
+
+    #[test]
+    fn export_choices_default_to_16_bit_tiff_and_persist() {
+        use flexdrum_imaging::document::Rounding8;
+        use flexdrum_imaging::export::{Format, OutputSharpening};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.export.format, Format::Tiff);
+        assert_eq!(old.export.bits(), 16);
+        assert_eq!(old.export_rounding, Rounding8::Round);
+        let mut s = AppSettings::default();
+        s.export.format = Format::WebP;
+        s.export.quality = 75;
+        s.export.long_edge = Some(2048);
+        s.export.sharpening = OutputSharpening::High;
+        s.export_rounding = Rounding8::Dither;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.export, s.export);
+        assert_eq!(back.export_rounding, Rounding8::Dither);
+    }
+
+    #[test]
+    fn old_settings_files_get_scanner_defaults_and_a_collapsed_info_section_once() {
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert!(!old.calibrate_every_scan && old.include_serial);
+        assert_eq!(old.idle_minutes, 10);
+        assert!(!old.info_section_seen && !old.sharpening_section_seen);
+    }
+
+    #[test]
+    fn an_old_name_template_becomes_the_default_preset_scans_use() {
+        let mut old: AppSettings =
+            serde_json::from_str(r#"{"name_template": "{frame}-{n}-{dpi}"}"#).unwrap();
+        assert_eq!(old.name_presets.version, 0);
+        old.name_presets.migrate(&old.name_template);
+        let p = old.name_presets.scan_preset();
+        assert_eq!(
+            (p.name.as_str(), p.template.as_str()),
+            ("Default", "{frame}-{n}-{dpi}")
+        );
+        // Saved and read again, nothing changes.
+        let again: AppSettings =
+            serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(again.name_presets, old.name_presets);
+        // A new install names scans FlexColor's way.
+        assert_eq!(
+            AppSettings::default().name_presets.scan_preset().template,
+            "{frame} {n}"
+        );
+    }
+
+    #[test]
+    fn settings_pane_persists_old_files_open_on_appearance_and_steps_stop_at_the_ends() {
+        use super::SettingsPane;
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert_eq!(old.settings_pane, SettingsPane::Appearance);
+        let s = AppSettings {
+            settings_pane: SettingsPane::Output,
+            ..Default::default()
+        };
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.settings_pane, SettingsPane::Output);
+        assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
+        assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
+        assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Shortcuts);
+    }
+
+    #[test]
+    fn shortcut_changes_persist_in_the_settings_file_and_old_files_get_the_defaults() {
+        use crate::workspace::shortcuts::{assign, defaults, diff, effective, keys_for};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
+        assert!(old.shortcuts.is_empty());
+        let mut binds = defaults();
+        assign(&mut binds, "Scan", Some("secondary-r"), "secondary-k");
+        let s = AppSettings {
+            shortcuts: diff(&binds),
+            ..Default::default()
+        };
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.shortcuts, s.shortcuts);
+        assert_eq!(
+            keys_for(&effective(&back.shortcuts), "Scan"),
+            vec!["secondary-k"]
+        );
+    }
+}

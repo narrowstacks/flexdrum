@@ -1,0 +1,289 @@
+//! The plain-text state dump the UI test harness reads.
+
+use flexdrum_imaging::develop::{self, Adjustments};
+use gpui_kit::*;
+
+use super::{Workspace, info, prefs, viewer};
+use crate::batch::{self, Orient};
+use crate::doc::Kind;
+
+impl Workspace {
+    /// A plain-text summary of what the window shows, for the UI test harness.
+    pub fn debug_state(&self, cx: &App) -> String {
+        let mut out = format!(
+            "connected: {}\nbusy: {}\nstatus: {}\nframe: {}\nfilm: {:?}\nengine: {:?}\nselected: {:?}\nmarked: {}\n",
+            self.connected
+                .as_ref()
+                .map(|(n, s)| format!("{n} {s}"))
+                .unwrap_or_else(|| "no".into()),
+            self.busy,
+            self.status,
+            self.frame.name,
+            self.film,
+            self.engine,
+            self.selected,
+            self.marked.len(),
+        );
+        let readout = self.resolution_readout();
+        out += &format!(
+            "resolution: {:?} zoom={} readout={}{}\n",
+            self.resolution,
+            self.zoom,
+            readout.line,
+            if readout.warn { " (warning)" } else { "" },
+        );
+        if let Some(n) = &self.resolution_note {
+            out += &format!("resolution note: {n}\n");
+        }
+        let jobs = self.jobs();
+        let total = batch::estimate_batch(&jobs, self.output_format());
+        out += &format!(
+            "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",
+            total.jobs,
+            total.bytes_3f,
+            total.seconds,
+            if total.warnings.is_empty() {
+                ""
+            } else {
+                ", over 3F limits"
+            }
+        );
+        for (i, d) in self.docs.iter().enumerate() {
+            let kind = match d.kind() {
+                Kind::Preview {
+                    frame,
+                    crops,
+                    display,
+                } => {
+                    let c: Vec<String> = crops
+                        .iter()
+                        .map(|c| {
+                            let mut o = if c.orient == Orient::IDENTITY {
+                                String::new()
+                            } else {
+                                format!(" {}", c.orient.code())
+                            };
+                            if c.skew != 0.0 {
+                                o += &format!(" skew={:+.2}", c.skew);
+                            }
+                            format!("({:.3},{:.3} {:.3}x{:.3}{o})", c.x, c.y, c.w, c.h)
+                        })
+                        .collect();
+                    let view = if *display == Orient::IDENTITY {
+                        String::new()
+                    } else {
+                        format!(" view={}", display.code())
+                    };
+                    format!("preview {} crops=[{}]{view}", frame.name, c.join(" "))
+                }
+                Kind::Scan { path } => format!(
+                    "scan {}",
+                    path.as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default()
+                ),
+            };
+            let (iw, ih) = (d.doc().image.width, d.doc().image.height);
+            let (sw, sh) = if d.is_preview() {
+                d.orientation().size((iw, ih))
+            } else {
+                develop::oriented_size(iw, ih, &d.setting())
+            };
+            out += &format!(
+                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh}\n",
+                d.name,
+                d.doc().image.width,
+                d.doc().image.height,
+                develop::film(&d.setting()),
+                develop::engine(&d.setting()),
+                develop::is_gray(&d.setting()),
+                develop::gray_mix(&d.setting()),
+                d.histogram
+                    .as_ref()
+                    .map_or("none", |h| if h.gray { "gray" } else { "rgb" }),
+                d.save,
+                d.is_dirty(),
+                d.history_len().0,
+                d.history_len().1,
+                d.orientation().code()
+            );
+        }
+        out += &self.dust_state();
+        if let Some(Adjustments::Classic { sharpen: u, .. }) = self
+            .selected
+            .map(|i| develop::adjustments(&self.docs[i].setting()))
+        {
+            out += &format!(
+                "usm: on={} amount={} radius={} threshold={} color_noise={} color_noise_radius={}\nsharpening_section: {}\n",
+                u.usm,
+                u.amount,
+                u.radius,
+                u.threshold,
+                u.color_noise,
+                u.color_noise_radius,
+                if self.collapsed.contains("Sharpening") {
+                    "collapsed"
+                } else {
+                    "open"
+                },
+            );
+        }
+        out += &format!(
+            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
+            self.settings.inspector_tab,
+            if self.holder_open { "open" } else { "closed" },
+            if self.drawer_open { "open" } else { "closed" },
+            self.settings.clip_shadows,
+            self.settings.clip_highlights,
+            self.crop_sel,
+            self.aspect,
+            self.view_zoom,
+            self.compare,
+            self.sheet,
+            self.settings.settings_pane,
+            self.settings.show_left,
+            self.settings.show_right,
+            self.settings.show_filmstrip,
+            self.settings.show_histogram,
+            self.settings.brightness,
+            self.settings.accent,
+            self.settings.text_size,
+            self.settings.user_theme,
+            self.settings.viewer_surround,
+            self.settings.name_template,
+            self.output_dir().display(),
+        );
+        let p = crate::theme::palette(cx);
+        let hex = |c: Hsla| {
+            let c = Rgba::from(c);
+            let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            format!("#{:02x}{:02x}{:02x}", ch(c.r), ch(c.g), ch(c.b))
+        };
+        out += &format!(
+            "style: setting={:?} drawn={:?}\ninspector: floats={} panel={:.2} cards={:.2}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
+            self.settings.style,
+            p.style,
+            crate::theme::effects::inspector_floats(&p),
+            crate::theme::effects::inspector_opacity(&p).0,
+            crate::theme::effects::inspector_opacity(&p).1,
+            hex(p.accent),
+            hex(p.accent_fg),
+            hex(p.accent_text),
+            hex(viewer::crop_ink().0),
+            hex(viewer::crop_ink().1),
+        );
+        for q in &self.queue {
+            out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
+        }
+        out += &self.scan_progress_state(cx);
+        out += &self.densitometer_state();
+        out += &self.negative_state();
+        out += &self.fw.debug_line();
+        out += &format!(
+            "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",
+            self.live
+                .as_ref()
+                .map_or_else(|| "live: none".to_string(), |l| l.summary()),
+            self.settings.live_effect,
+            self.settings.glow_line,
+            self.settings.effects_quality,
+            self.shown_effect(cx),
+            self.full_effects(cx),
+            self.settings.effects_rate,
+            self.settings
+                .effects_rate
+                .interval(self.full_effects(cx), self.native_fps)
+                .as_millis(),
+            self.simulated,
+            prefs::speed_label(self.sim_speed()),
+        );
+        out += &format!(
+            "detected: {:?}\nauto_detect: {}\neditor: {}\n",
+            self.detected,
+            self.settings.auto_detect_holder,
+            self.editor.is_some()
+        );
+        out += &format!(
+            "frame detection: margin={:+.1}mm straighten={}\n",
+            self.settings.frame_margin_mm, self.settings.straighten_frames
+        );
+        out += &format!(
+            "color: rgb={:?} gray={:?} input={:?} approximate={}\n",
+            self.settings.output_space,
+            self.settings.gray_output,
+            self.input_profile.name(),
+            self.input_profile.is_approximate(),
+        );
+        out += &format!(
+            "view color: managed={} display={:?} origin={}\n",
+            self.settings.manage_display,
+            self.display.name(),
+            self.display_origin.label(),
+        );
+        out += &format!(
+            "output prefs: compress={} max_flexcolor_compat={}\n",
+            self.settings.compress_exports, self.settings.max_flexcolor_compat,
+        );
+        let e = &self.settings.export;
+        out += &format!(
+            "export: format={:?} bits={} quality={} long_edge={} sharpening={:?} rounding={:?} \
+             dng={:?}\n",
+            e.format,
+            e.bits(),
+            e.quality(),
+            e.long_edge.map_or("full".into(), |v| v.to_string()),
+            e.sharpening,
+            self.settings.export_rounding,
+            e.dng_content,
+        );
+        out += &format!(
+            "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
+            self.settings.calibrate_every_scan,
+            self.settings.idle_minutes,
+            self.settings.include_serial,
+            if self.collapsed.contains("Info") {
+                "collapsed"
+            } else {
+                "open"
+            },
+        );
+        if let Some(rows) = self
+            .selected
+            .map(|i| self.docs[i].doc())
+            .map(|d| info::info_rows(d))
+        {
+            out += &match rows {
+                Some(rows) => rows
+                    .iter()
+                    .map(|(k, v)| format!("info {k}: {v}\n"))
+                    .collect::<String>(),
+                None => "info: none\n".into(),
+            };
+        }
+        out += &self.roll_state();
+        out += &self.names_state();
+        out += &self.shortcuts_state(cx);
+        for h in &self.profiles.read(cx).store.holders {
+            let aps: Vec<String> = h
+                .apertures
+                .iter()
+                .map(|a| {
+                    format!(
+                        "{}@{:.2}+{:.2}x{:.2}",
+                        a.name, a.y_offset, a.height, a.width
+                    )
+                })
+                .collect();
+            out += &format!(
+                "holder {}: {} group={} code={:?} apertures=[{}]\n",
+                h.id,
+                h.name,
+                h.group(),
+                h.code.map(|c| format!("{c:04X}")),
+                aps.join(", ")
+            );
+        }
+        out += &self.library_state();
+        out
+    }
+}
