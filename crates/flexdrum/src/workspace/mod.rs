@@ -6,6 +6,7 @@
 //! (preferences and about sheets, settings file, file-name templates) and `menus` (actions,
 //! shortcuts, the menu bar).
 
+mod appearance;
 mod densitometer;
 mod dust;
 mod firmware;
@@ -25,6 +26,7 @@ mod scan_progress;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod sliders;
 pub mod testid;
 mod viewer;
 
@@ -45,7 +47,7 @@ use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::holders::Detection;
-use flextight::optics::Calibration;
+use flextight::optics::{self, Calibration};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
@@ -57,6 +59,7 @@ use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Event, LiveTarget, ScanJob, Session, Source};
 use flexdrum_imaging::ScanDocumentExt;
 
+pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use prefs::AppSettings;
@@ -284,6 +287,9 @@ pub struct Workspace {
     negative_engine: EngineKind,
     resolution: Resolution,
     zoom: bool,
+    /// Why the resolution went back to Native on its own (zoom turned off, another holder),
+    /// shown under the control until the user picks a resolution again.
+    resolution_note: Option<String>,
     docs: Vec<Doc>,
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
@@ -413,6 +419,17 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
+        let readout = self.resolution_readout();
+        out += &format!(
+            "resolution: {:?} zoom={} readout={}{}\n",
+            self.resolution,
+            self.zoom,
+            readout.line,
+            if readout.warn { " (warning)" } else { "" },
+        );
+        if let Some(n) = &self.resolution_note {
+            out += &format!("resolution note: {n}\n");
+        }
         let jobs = self.jobs();
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
@@ -507,7 +524,7 @@ impl Workspace {
             );
         }
         out += &format!(
-            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?}\ntemplate: {}\noutput: {}\n",
+            "clipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.clip_shadows,
             self.settings.clip_highlights,
             self.crop_sel,
@@ -522,6 +539,8 @@ impl Workspace {
             self.settings.brightness,
             self.settings.accent,
             self.settings.text_size,
+            self.settings.user_theme,
+            self.settings.viewer_surround,
             self.settings.name_template,
             self.output_dir().display(),
         );
@@ -650,7 +669,7 @@ impl Workspace {
         let mut settings = AppSettings::load();
         let (display, display_origin) =
             crate::display::resolve(window, settings.display_profile.as_deref());
-        crate::theme::apply(settings.brightness, settings.accent, settings.text_size, cx);
+        apply_look(&settings, cx);
         if !settings.info_section_seen {
             settings.info_section_seen = true;
             settings.collapsed.push("Info".into());
@@ -717,7 +736,8 @@ impl Workspace {
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_display(window, cx)),
         );
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
-            this.refresh_display(window, cx)
+            this.refresh_display(window, cx);
+            this.follow_system_accent(cx);
         }));
         let dust_ui = dust::DustUi::new(window, cx, &mut subs);
         let neg_ui = negative::NegUi::new(window, cx, &mut subs);
@@ -792,6 +812,7 @@ impl Workspace {
             },
             resolution: Resolution::Native,
             zoom: false,
+            resolution_note: None,
             docs: Vec::new(),
             selected: None,
             marked: BTreeSet::new(),
@@ -1868,6 +1889,45 @@ impl Workspace {
             1 => "Scan 1 crop".to_string(),
             n => format!("Scan {n} crops"),
         }
+    }
+
+    /// dpi of the selected frame's whole field at take 1: what Native scans at without zoom.
+    fn native_dpi(&self) -> f32 {
+        optics::take_one_dpi(optics::clamp_field_width(self.frame.width_mode1))
+    }
+
+    pub(super) fn set_resolution(&mut self, r: Resolution, cx: &mut Context<Self>) {
+        self.resolution = r;
+        self.resolution_note = None;
+        cx.notify();
+    }
+
+    pub(super) fn set_zoom(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.zoom = on;
+        if on {
+            self.resolution_note = None;
+        }
+        self.keep_resolution_offered();
+        cx.notify();
+    }
+
+    /// Puts the resolution back to Native when the control no longer offers it (zoom off, or a
+    /// holder whose native dpi is higher), with a note saying so: a selected value is never
+    /// hidden.
+    fn keep_resolution_offered(&mut self) {
+        let native = self.native_dpi();
+        let r = batch::offered_resolution(self.resolution, native, self.zoom);
+        if r == self.resolution {
+            return;
+        }
+        if let Resolution::Dpi(d) = self.resolution
+            && d > native + 1.0
+        {
+            self.resolution_note = Some(format!(
+                "{d:.0} dpi needs zoom: back to Native {native:.0} dpi"
+            ));
+        }
+        self.resolution = r;
     }
 
     fn can_scan(&self) -> bool {

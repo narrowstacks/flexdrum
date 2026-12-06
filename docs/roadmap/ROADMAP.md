@@ -9,6 +9,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 - **Size**: S (days), M (one to two weeks), L (several weeks), rough.
 - UI statuses were updated on 2026-12-05 from the implemented app (`crates/flexdrum/src/`).
 - Evidence labels in the item files: "confirmed" from code or decompile, "inferred" when guessed.
+- Feature-by-feature comparison with FlexColor, and the gaps not yet on this list:
+  [../flexcolor-feature-parity.md](../flexcolor-feature-parity.md).
 
 ## Suggested order
 

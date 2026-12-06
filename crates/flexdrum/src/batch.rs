@@ -235,6 +235,52 @@ pub enum Resolution {
     Dpi(f32),
 }
 
+/// The fixed resolutions offered next to Native, in dpi.
+pub const DPI_STEPS: [f32; 6] = [1600.0, 2400.0, 3200.0, 4000.0, 6300.0, 8000.0];
+
+/// Highest resolution the lens reaches when it zooms in on a crop.
+pub const MAX_DPI: f32 = flextight::model::f848::MAX_DPI;
+
+/// One choice of the resolution control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolutionChoice {
+    pub resolution: Resolution,
+    /// The dpi it asks for (the frame's native dpi for Native).
+    pub dpi: f32,
+    /// False for values above native while the lens does not zoom: shown, but not selectable.
+    pub enabled: bool,
+}
+
+/// Native first, then every step that is not native itself. Steps above `native` need the lens
+/// to zoom in on a crop, so they are only enabled with `zoom`.
+pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
+    let mut out = vec![ResolutionChoice {
+        resolution: Resolution::Native,
+        dpi: native,
+        enabled: true,
+    }];
+    for d in DPI_STEPS {
+        if (d - native).abs() <= 1.0 {
+            continue;
+        }
+        out.push(ResolutionChoice {
+            resolution: Resolution::Dpi(d),
+            dpi: d,
+            enabled: d < native || zoom,
+        });
+    }
+    out
+}
+
+/// `r` when the control offers it enabled for this frame and zoom setting, else Native: a
+/// resolution the control cannot show as selected is never kept.
+pub fn offered_resolution(r: Resolution, native: f32, zoom: bool) -> Resolution {
+    let ok = resolution_choices(native, zoom)
+        .iter()
+        .any(|c| c.enabled && c.resolution == r);
+    if ok { r } else { Resolution::Native }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScanOptions {
     pub resolution: Resolution,
@@ -983,6 +1029,46 @@ mod tests {
         for o in all_orients() {
             assert_eq!(exact.to_view(o).from_view(o), exact, "{o:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod resolution_tests {
+    use super::*;
+
+    #[test]
+    fn native_first_and_never_twice() {
+        let c = resolution_choices(3200.0, false);
+        assert_eq!(c[0].resolution, Resolution::Native);
+        assert_eq!(c[0].dpi, 3200.0);
+        assert!(!c.iter().any(|c| c.resolution == Resolution::Dpi(3200.0)));
+        assert_eq!(c.len(), DPI_STEPS.len());
+    }
+
+    #[test]
+    fn steps_above_native_need_zoom() {
+        let off = resolution_choices(3200.0, false);
+        let on = resolution_choices(3200.0, true);
+        for (a, b) in off.iter().zip(&on) {
+            assert_eq!(a.enabled, a.dpi <= 3200.0, "{a:?}");
+            assert!(b.enabled, "{b:?}");
+        }
+    }
+
+    #[test]
+    fn hidden_values_fall_back_to_native() {
+        let r = Resolution::Dpi(8000.0);
+        assert_eq!(offered_resolution(r, 3200.0, true), r);
+        assert_eq!(offered_resolution(r, 3200.0, false), Resolution::Native);
+        // A step equal to native is shown as Native.
+        assert_eq!(
+            offered_resolution(Resolution::Dpi(3200.0), 3200.0, false),
+            Resolution::Native
+        );
+        assert_eq!(
+            offered_resolution(Resolution::Dpi(1600.0), 3200.0, false),
+            Resolution::Dpi(1600.0)
+        );
     }
 }
 

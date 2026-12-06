@@ -1,6 +1,16 @@
 //! The app's look: neutral grays so the UI never tints how a picture is judged, one accent color,
 //! and a few custom controls (segmented buttons, panel headers, tool buttons) drawn the same way
-//! everywhere. The user picks the UI brightness, accent and text size in Preferences.
+//! everywhere. The user picks the theme, accent, text size and viewer surround in Settings.
+//!
+//! Themes are plain data (`model`): the built-in ones (`builtin`) and the user's files
+//! (`user_themes`, docs/theming.md).
+
+pub mod accent;
+pub mod builtin;
+pub mod model;
+pub mod surround;
+pub mod type_scale;
+pub mod user_themes;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Icon, Sizable, StyledExt, Theme, ThemeMode};
@@ -10,80 +20,18 @@ use gpui_kit::*;
 use crate::icons::IconName;
 use crate::workspace::testid::{Tagged, tid};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Brightness {
-    Black,
-    Dark,
-    Medium,
-    Light,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum Accent {
-    /// Darkroom safelight amber.
-    Amber,
-    Blue,
-    Green,
-    Magenta,
-    Graphite,
-}
+pub use accent::Accent;
+pub use builtin::Brightness;
+pub use model::{Color, ThemeSpec};
+pub use surround::ViewerSurround;
+pub use type_scale::{TextRole, TextRoleExt, TypeScale};
+pub use user_themes::UserThemes;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TextSize {
     Small,
     Normal,
     Large,
-}
-
-impl Brightness {
-    pub const ALL: [Brightness; 4] = [
-        Brightness::Black,
-        Brightness::Dark,
-        Brightness::Medium,
-        Brightness::Light,
-    ];
-    pub fn label(self) -> &'static str {
-        match self {
-            Brightness::Black => "Black",
-            Brightness::Dark => "Dark",
-            Brightness::Medium => "Medium",
-            Brightness::Light => "Light",
-        }
-    }
-}
-
-impl Accent {
-    pub const ALL: [Accent; 5] = [
-        Accent::Amber,
-        Accent::Blue,
-        Accent::Green,
-        Accent::Magenta,
-        Accent::Graphite,
-    ];
-    pub fn label(self) -> &'static str {
-        match self {
-            Accent::Amber => "Amber",
-            Accent::Blue => "Blue",
-            Accent::Green => "Green",
-            Accent::Magenta => "Magenta",
-            Accent::Graphite => "Graphite",
-        }
-    }
-    pub fn rgb(self) -> u32 {
-        match self {
-            Accent::Amber => 0xf2a93b,
-            Accent::Blue => 0x4a90e2,
-            Accent::Green => 0x3fb27f,
-            Accent::Magenta => 0xd9508a,
-            Accent::Graphite => 0xa3a3aa,
-        }
-    }
-    fn foreground(self) -> u32 {
-        match self {
-            Accent::Blue | Accent::Magenta => 0xffffff,
-            _ => 0x17171a,
-        }
-    }
 }
 
 impl TextSize {
@@ -104,7 +52,8 @@ impl TextSize {
     }
 }
 
-/// The colors the app's own drawing uses; the component theme is set from the same values.
+/// The colors and sizes the app's own drawing uses; the component theme is set from the same
+/// values.
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     pub app: Hsla,
@@ -112,9 +61,16 @@ pub struct Palette {
     pub raised: Hsla,
     pub hover: Hsla,
     pub border: Hsla,
+    /// Behind thumbnails and the loupe.
     pub viewer: Hsla,
+    /// Around the picture in the viewer (Settings > Appearance > Viewer surround).
+    pub surround: Hsla,
     pub fg: Hsla,
     pub muted: Hsla,
+    pub disabled: Hsla,
+    /// Neutral fill of checked boxes and slider tracks.
+    pub control: Hsla,
+    pub control_fg: Hsla,
     pub accent: Hsla,
     pub accent_fg: Hsla,
     pub accent_soft: Hsla,
@@ -122,6 +78,9 @@ pub struct Palette {
     pub ok: Hsla,
     pub warn: Hsla,
     pub dark: bool,
+    pub radius: model::Radii,
+    /// Text role sizes at the chosen text size.
+    pub type_scale: TypeScale,
 }
 
 impl Global for Palette {}
@@ -131,46 +90,62 @@ fn c(hex: u32) -> Hsla {
 }
 
 impl Palette {
-    pub fn new(b: Brightness, a: Accent) -> Palette {
-        //          app       panel     raised    hover     border    viewer    fg        muted
-        let g = match b {
-            Brightness::Black => [
-                0x0e0e0f, 0x161618, 0x202023, 0x2a2a2e, 0x2a2a2e, 0x09090a, 0xe4e4e6, 0x8a8a91,
-            ],
-            Brightness::Dark => [
-                0x1b1b1d, 0x232326, 0x2e2e32, 0x38383d, 0x37373c, 0x141415, 0xe8e8ea, 0x9b9ba2,
-            ],
-            Brightness::Medium => [
-                0x383838, 0x424242, 0x4e4e4e, 0x5a5a5a, 0x2c2c2c, 0x303030, 0xf0f0f0, 0xb8b8b8,
-            ],
-            Brightness::Light => [
-                0xd4d4d6, 0xe6e6e8, 0xf6f6f7, 0xdcdcdf, 0xb9b9be, 0xbdbdc0, 0x1c1c1f, 0x5c5c63,
-            ],
-        };
-        let accent = c(a.rgb());
+    pub fn new(spec: &ThemeSpec, a: Accent, t: TextSize, surround: ViewerSurround) -> Palette {
+        let (s, tx, sem) = (&spec.surfaces, &spec.text, &spec.semantic);
+        let (accent, accent_fg) =
+            model::accent_pair(spec.accent.unwrap_or(Color(a.rgb())), spec.on_accent);
+        let accent = accent.hsla();
         Palette {
-            app: c(g[0]),
-            panel: c(g[1]),
-            raised: c(g[2]),
-            hover: c(g[3]),
-            border: c(g[4]),
-            viewer: c(g[5]),
-            fg: c(g[6]),
-            muted: c(g[7]),
+            app: s.app.hsla(),
+            panel: s.panel.hsla(),
+            raised: s.raised.hsla(),
+            hover: s.hover.hsla(),
+            border: s.border.hsla(),
+            viewer: s.viewer.hsla(),
+            surround: c(surround.rgb()),
+            fg: tx.fg.hsla(),
+            muted: tx.muted.hsla(),
+            disabled: tx.disabled.hsla(),
+            control: s.control.hsla(),
+            control_fg: tx.on_control.hsla(),
             accent,
-            accent_fg: c(a.foreground()),
+            accent_fg: accent_fg.hsla(),
             accent_soft: accent.opacity(0.18),
-            danger: c(0xe5484d),
-            ok: c(0x46a758),
-            warn: c(0xf5b83d),
-            dark: b != Brightness::Light,
+            danger: sem.danger.hsla(),
+            ok: sem.ok.hsla(),
+            warn: sem.warn.hsla(),
+            dark: spec.dark,
+            radius: spec.radius,
+            type_scale: spec.type_scale.scaled(t.px() / TextSize::Normal.px()),
         }
     }
 }
 
+/// Everything the user chose about the look (kept in settings).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    pub brightness: Brightness,
+    /// A user theme by name; the built-in `brightness` is used when it is None or not found.
+    pub user_theme: Option<String>,
+    pub accent: Accent,
+    pub text_size: TextSize,
+    pub surround: ViewerSurround,
+}
+
+/// The theme `look` names: its user theme when that loaded, else the built-in one.
+pub fn spec_for(look: &Look, cx: &App) -> ThemeSpec {
+    look.user_theme
+        .as_deref()
+        .and_then(|name| cx.try_global::<UserThemes>()?.find(name))
+        .map(|t| t.spec.clone())
+        .unwrap_or_else(|| look.brightness.spec())
+}
+
 /// Applies a look to the component theme and stores the palette for the app's own drawing.
-pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
-    let p = Palette::new(b, a);
+/// User themes come from the [`UserThemes`] global (`load_user_themes`).
+pub fn apply(look: &Look, cx: &mut App) {
+    let spec = spec_for(look, cx);
+    let p = Palette::new(&spec, look.accent, look.text_size, look.surround);
     Theme::change(
         if p.dark {
             ThemeMode::Dark
@@ -181,9 +156,9 @@ pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
         cx,
     );
     Theme::update(cx, |th| {
-        th.font_size = px(t.px());
-        th.radius = px(5.);
-        th.radius_lg = px(8.);
+        th.font_size = px(look.text_size.px());
+        th.radius = px(p.radius.control);
+        th.radius_lg = px(p.radius.card);
         th.shadow = false;
         let k = &mut th.colors;
         k.background = p.app;
@@ -196,14 +171,21 @@ pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
         k.sidebar_foreground = p.fg;
         k.accent = p.accent_soft;
         k.accent_foreground = p.fg;
-        k.primary = p.accent;
-        k.primary_hover = p.accent.opacity(0.88);
-        k.primary_active = p.accent.opacity(0.75);
-        k.primary_foreground = p.accent_fg;
+        // `primary` colors checkboxes (and switches): neutral, like the slider tracks.
+        k.primary = p.control;
+        k.primary_hover = p.control.opacity(0.88);
+        k.primary_active = p.control.opacity(0.75);
+        k.primary_foreground = p.control_fg;
         k.secondary = p.raised;
         k.secondary_hover = p.hover;
         k.secondary_active = p.hover;
         k.secondary_foreground = p.fg;
+        // Default buttons: a raised surface that reads against the panel, a clear hover, and
+        // the accent's soft tint while pressed or selected.
+        k.button = p.raised;
+        k.button_hover = p.hover;
+        k.button_active = p.accent_soft;
+        k.button_foreground = p.fg;
         k.button_primary = p.accent;
         k.button_primary_hover = p.accent.opacity(0.88);
         k.button_primary_active = p.accent.opacity(0.75);
@@ -211,9 +193,9 @@ pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
         k.ring = p.accent;
         k.selection = p.accent.opacity(0.35);
         k.caret = p.accent;
-        k.slider_bar = p.accent;
+        k.slider_bar = p.control;
         k.slider_thumb = p.fg;
-        k.switch = p.accent;
+        k.switch = p.control;
         k.input = p.border;
         k.popover = p.raised;
         k.popover_foreground = p.fg;
@@ -232,6 +214,15 @@ pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
         k.overlay = c(0x000000).opacity(0.55);
     });
     cx.set_global(p);
+}
+
+/// Reads the user themes from `dir` (`$FLEXDRUM_THEMES_DIR` instead when set) into the
+/// [`UserThemes`] global; call [`apply`] after it.
+pub fn load_user_themes(dir: std::path::PathBuf, cx: &mut App) {
+    let dir = std::env::var_os(user_themes::THEMES_DIR_ENV)
+        .map(std::path::PathBuf::from)
+        .unwrap_or(dir);
+    cx.set_global(user_themes::load(&dir));
 }
 
 pub fn palette(cx: &App) -> Palette {
@@ -292,9 +283,7 @@ pub fn segment(
             .when(!selected && !disabled, |d| {
                 d.text_color(p.fg).cursor_pointer().hover(|d| d.bg(p.hover))
             })
-            .when(disabled && !selected, |d| {
-                d.text_color(p.muted.opacity(0.5))
-            })
+            .when(disabled && !selected, |d| d.text_color(p.disabled))
             .when_some(icon_name, |d, n| d.child(icon(n).xsmall()))
             .child(label.to_string()),
     )
