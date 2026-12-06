@@ -3,7 +3,7 @@ name = "flextight-transport"
 description = "Per-OS SCSI pass-through shim for Flextight scanners (macOS SCSITask, Linux SG_IO, Windows scsiscan)"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license = "MIT"
 
 [dependencies]
 thiserror.workspace = true

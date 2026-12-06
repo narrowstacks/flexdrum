@@ -101,7 +101,12 @@ folders (`vendor/`, `re/`). They are never committed.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+The Flexdrum app and its image, library and command-line crates are licensed under the GNU
+General Public License, version 3 or later: see [LICENSE](LICENSE).
+
+The scanner crates, `flextight` (Flextight protocol, calibration, firmware import) and
+`flextight-transport` (SCSI and FireWire transports), are MIT licensed so other tools can reuse
+them: see [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
 
 ## Trademarks
 

@@ -1723,6 +1723,14 @@ impl Workspace {
                     .text_color(p.muted)
                     .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
             )
+            // GPL-3.0 section 0 "Appropriate Legal Notices" for an interactive program.
+            .child(
+                div()
+                    .text_xs()
+                    .text_center()
+                    .text_color(p.muted)
+                    .child("Free software under the GNU General Public License, version 3 or later. It comes with no warranty."),
+            )
             // jpeg-encoder's IJG license asks for this notice.
             .child(
                 div()
