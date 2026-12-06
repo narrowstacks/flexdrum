@@ -1,5 +1,6 @@
-# Batch progress: the Scan button counts jobs and percent, each crop's filmstrip card gets a
-# ring while queued or scanning, then a done (or canceled) mark.
+# Batch progress: the Scan button shows the percent, the caption under it the job and the time
+# left, and each crop's filmstrip card gets a ring while queued or scanning, then a done (or
+# canceled) mark.
 sim
 idle 60
 drag 400 120 650 370
@@ -8,8 +9,9 @@ expect scan button: Scan 2 crops
 sim-hold 0.21
 keys secondary-r
 wait-for live: Job(1) partial
-expect scan button: Scanning 1/2 ·
-expect-not scan button: Scanning 1/2 · 0%
+expect scan button: Scanning 
+expect-not scan button: Scanning 0%
+expect scan caption: 1/2 ·
 expect job phase 2: Queued
 expect-visible job-ring-1
 expect-visible job-ring-2
@@ -17,6 +19,8 @@ shot scan-progress-mid.png
 sim-release
 idle 300
 expect scan button: Scan 2 crops
+# Idle again, the caption says what a scan makes.
+expect scan caption: 60x60 / 60x45 · 3200 dpi ·
 expect job phase 1: Done
 expect job phase 2: Done
 expect-visible job-ring-1
@@ -35,11 +39,12 @@ shot scan-progress-canceled.png
 # A whole-frame scan (no crops) puts its ring on the preview card.
 keys secondary-p
 idle 60
-expect scan button: Scan whole
+expect scan button: Scan frame
 sim-hold 0.3
 keys secondary-r
 wait-for live: Job(5) partial
-expect scan button: Scanning ·
+expect scan button: Scanning 
+expect-not scan caption: 1/1
 expect-visible job-ring-5
 shot scan-progress-whole-frame.png
 sim-release

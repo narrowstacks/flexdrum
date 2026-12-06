@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::panels::GAP;
+use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, OutputFormat, PlannedJob};
@@ -43,15 +44,7 @@ pub(in crate::workspace) fn job_line(job: &PlannedJob, out: OutputFormat) -> Str
     line
 }
 
-/// Where a queued job is. After #31: `job_phase()` replaces this.
-fn phase(q: &QueueItem) -> Phase {
-    match q.state {
-        JobState::Waiting => Phase::Queued,
-        JobState::Scanning | JobState::Saving => Phase::Running,
-        _ => Phase::Done,
-    }
-}
-
+/// The popover's groups.
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     Running,
@@ -60,17 +53,30 @@ enum Phase {
 }
 
 impl Workspace {
+    /// The popover group of a queued job, from its `job_phase` (a removed job counts as done).
+    fn phase(&self, q: &QueueItem) -> Phase {
+        match self.job_phase(q.id) {
+            Some(JobPhase::Queued) => Phase::Queued,
+            Some(JobPhase::Scanning(_) | JobPhase::Saving) => Phase::Running,
+            _ => Phase::Done,
+        }
+    }
+
+    /// One running job's own progress, 0..1: full while it saves.
+    fn job_fraction_shown(&self, q: &QueueItem) -> Option<f32> {
+        match self.job_phase(q.id)? {
+            JobPhase::Scanning(f) => Some(f),
+            JobPhase::Saving => Some(1.0),
+            _ => None,
+        }
+    }
+
     /// Queued, running and unfinished jobs.
     fn active_jobs(&self) -> usize {
         self.queue
             .iter()
-            .filter(|q| phase(q) != Phase::Done)
+            .filter(|q| self.phase(q) != Phase::Done)
             .count()
-    }
-
-    /// The batch's overall progress, 0..1, while scanning. After #31: `batch_progress()`.
-    fn overall_progress(&self) -> Option<f32> {
-        self.progress.as_ref().map(|(f, _)| f.clamp(0.0, 1.0))
     }
 
     /// The popover: running, queued, ready-to-scan and finished jobs, one line each.
@@ -86,7 +92,7 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        let finished = self.queue.iter().any(|q| phase(q) == Phase::Done);
+        let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done);
         let header = div()
             .h_flex()
             .gap_2()
@@ -94,7 +100,7 @@ impl Workspace {
             .py_2()
             .text_xs()
             .child(div().flex_1().font_semibold().child({
-                let n = |ph| self.queue.iter().filter(|q| phase(q) == ph).count();
+                let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
                 let parts: Vec<String> = [
                     (n(Phase::Running), "running"),
                     (n(Phase::Queued), "queued"),
@@ -155,9 +161,9 @@ impl Workspace {
             .min_h_0()
             .pb_2()
             .overflow_y_scroll();
-        let progress = self.overall_progress();
         for (ph, title) in [(Phase::Running, "Running"), (Phase::Queued, "Queued")] {
-            let items: Vec<&QueueItem> = self.queue.iter().filter(|q| phase(q) == ph).collect();
+            let items: Vec<&QueueItem> =
+                self.queue.iter().filter(|q| self.phase(q) == ph).collect();
             if items.is_empty() {
                 continue;
             }
@@ -171,7 +177,7 @@ impl Workspace {
                 };
                 let mut r = row(key.clone(), ic, color, q.name.clone(), q.line.clone());
                 if ph == Phase::Running
-                    && let Some(f) = progress
+                    && let Some(f) = self.job_fraction_shown(q)
                 {
                     r = r.child(
                         div()
@@ -222,7 +228,7 @@ impl Workspace {
         let done: Vec<&QueueItem> = self
             .queue
             .iter()
-            .filter(|q| phase(q) == Phase::Done)
+            .filter(|q| self.phase(q) == Phase::Done)
             .collect();
         if !done.is_empty() {
             list = list.child(group("Done"));
@@ -337,10 +343,14 @@ impl Workspace {
             0
         };
         let active = self.active_jobs();
-        let label = if active > 0 {
-            format!("Batch {jobs} \u{b7} Queue {active} to go")
-        } else {
-            format!("Batch {jobs} \u{b7} Queue {}", self.queue.len())
+        let run = self.batch_progress();
+        // While a batch runs the chip says which job, not what the next batch would be; the
+        // percentage is on the Scan button.
+        let label = match run {
+            Some(b) if b.total > 1 => format!("Scanning {}/{}", b.index, b.total),
+            Some(_) => "Scanning".to_string(),
+            None if active > 0 => format!("Batch {jobs} \u{b7} Queue {active} to go"),
+            None => format!("Batch {jobs} \u{b7} Queue {}", self.queue.len()),
         };
         tid(
             "drawer-toggle",
@@ -355,7 +365,10 @@ impl Workspace {
                 .text_color(if active > 0 { p.fg } else { p.muted })
                 .when(self.drawer_open, |d| d.bg(p.raised))
                 .hover(|d| d.bg(p.hover))
-                .child(icon(IconName::ListOrdered).xsmall())
+                .child(match run {
+                    Some(_) => icon(IconName::LoaderCircle).xsmall().text_color(p.accent),
+                    None => icon(IconName::ListOrdered).xsmall(),
+                })
                 .child(label)
                 .child(
                     icon(if self.drawer_open {

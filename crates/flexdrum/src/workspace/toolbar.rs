@@ -250,9 +250,11 @@ impl Workspace {
                     .child(self.status.clone()),
             );
         if let Some((f, msg)) = &self.progress {
-            bar = bar
-                .child(div().child(format!("{msg} {:.0}%", f * 100.0)))
-                .child(
+            // A batch's percentage is on the Scan button; previews only show it here.
+            if self.batch_progress().is_none() {
+                bar = bar.child(div().child(format!("{msg} {:.0}%", f * 100.0)));
+            }
+            bar = bar.child(
                     div()
                         .w(px(160.))
                         .h(px(6.))

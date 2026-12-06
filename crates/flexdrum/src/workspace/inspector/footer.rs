@@ -50,7 +50,7 @@ impl Workspace {
             big(Button::new("scan")
                 .primary()
                 .icon(icon(IconName::ScanLine))
-                .child(self.scan_button_content(self.footer_scan_label()))
+                .child(self.scan_button_content())
                 .tooltip("Scan (Cmd/Ctrl R)")
                 .loading(self.scan_running())
                 .disabled(!can_scan && !self.scan_running())
@@ -68,12 +68,12 @@ impl Workspace {
                     .text_xs()
                     .text_color(p.muted)
                     .truncate()
-                    .child(self.footer_caption()),
+                    .child(self.scan_footer_caption()),
             ))
     }
 
     /// "Scan 2 crops", or "Scan frame" with no crops (the caption names the frame).
-    fn footer_scan_label(&self) -> String {
+    pub(in crate::workspace) fn footer_scan_label(&self) -> String {
         let crops = self
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
@@ -84,8 +84,12 @@ impl Workspace {
         }
     }
 
-    /// "60x60 / 60x45 · 3200 dpi · 689 MB".
-    fn footer_caption(&self) -> String {
+    /// Under the buttons: how far the running batch is ("1/2 · under 1 min left"), or what a
+    /// scan makes ("60x60 / 60x45 · 3200 dpi · 689 MB").
+    pub(in crate::workspace) fn scan_footer_caption(&self) -> String {
+        if let Some(run) = self.batch_progress() {
+            return run.caption();
+        }
         let jobs = self.jobs();
         let total = batch::estimate_batch(&jobs, self.output_format());
         if total.jobs == 0 {
