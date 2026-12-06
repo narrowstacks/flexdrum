@@ -1,23 +1,28 @@
-//! The header of the sheets over the window (Settings, Keyboard Shortcuts, Scanner Firmware,
-//! About): an icon and the title on the left, the caller's close button on the right, padded like
-//! the panels' sections.
+//! The sheets over the window (Settings, Keyboard Shortcuts, Scanner Firmware, About): their
+//! surface, and their header with an icon and the title on the left, the caller's close button on
+//! the right, padded like the panels' sections.
 
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
-use super::Sheet;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
 
-/// The header for `sheet`; add the close button as its last child.
-pub(super) fn sheet_header(sheet: Sheet, title: &'static str, cx: &App) -> Div {
+/// The sheet's card: a rounded, bordered panel with a shadow. Size it and add the header and body.
+pub fn sheet_surface(cx: &App) -> Div {
     let p = palette(cx);
-    let name = match sheet {
-        Sheet::Preferences => IconName::Settings,
-        Sheet::Shortcuts => IconName::Keyboard,
-        Sheet::Firmware => IconName::Cpu,
-        Sheet::About => IconName::Info,
-    };
+    div()
+        .rounded(px(10.))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.border)
+        .shadow_lg()
+        .overflow_hidden()
+}
+
+/// The header of a sheet titled `title`; add the close button as its last child.
+pub fn sheet_header(name: IconName, title: &'static str, cx: &App) -> Div {
+    let p = palette(cx);
     div()
         .h_flex()
         .flex_shrink_0()

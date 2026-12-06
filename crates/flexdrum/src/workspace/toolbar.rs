@@ -1,8 +1,7 @@
 //! The toolbar above the workspace and the status bar below it.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::DropdownMenu;
-use gpui_kit::component::{Disableable, Selectable, Sizable, StyledExt, TitleBar};
+use gpui_kit::component::{Disableable, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -11,20 +10,8 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{icon, palette, segment, segmented, tool_button};
-
-/// The on state of a view toggle: the selected background and an accent icon.
-pub(in crate::workspace) trait ToggleOn {
-    fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self;
-}
-
-impl ToggleOn for Button {
-    fn toggle_on(self, on: bool, name: IconName, cx: &App) -> Self {
-        let accent = palette(cx).accent;
-        self.selected(on)
-            .when(on, |b| b.icon(icon(name).text_color(accent)))
-    }
-}
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, ToggleOn, button, tab, tabs, tool_button};
 
 impl Workspace {
     /// Save 3F, with Open and Save for FlexColor in the menu next to it.
@@ -40,9 +27,7 @@ impl Workspace {
             ))
             .child(tid(
                 "save-menu",
-                Button::new("save-menu")
-                    .ghost()
-                    .xsmall()
+                button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall)
                     .icon(icon(IconName::ChevronDown))
                     .tooltip("Open and save")
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
@@ -69,26 +54,24 @@ impl Workspace {
         let in_library = self.library.open;
         bar = bar
             .child(
-                segmented(cx)
+                tabs(cx)
                     .child(
-                        segment(
+                        tab(
                             "mode-scan",
                             "Scan",
                             Some(IconName::ScanLine),
                             !in_library,
-                            false,
                             cx,
                         )
                         .px_3()
                         .on_click(cx.listener(|this, _, _, cx| this.set_library_open(false, cx))),
                     )
                     .child(
-                        segment(
+                        tab(
                             "library",
                             "Library",
                             Some(IconName::LibraryBig),
                             in_library,
-                            false,
                             cx,
                         )
                         .px_3()
@@ -130,9 +113,7 @@ impl Workspace {
                     let info = d.clone();
                     bar = bar.child(tid(
                         format_args!("dev-{i}"),
-                        Button::new(("dev", i))
-                            .small()
-                            .primary()
+                        button(("dev", i), ButtonKind::Primary, ButtonSize::Small)
                             .icon(icon(IconName::Cable))
                             .label(format!("Connect {} {}", d.vendor, d.product))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -145,8 +126,7 @@ impl Workspace {
                     .when(!self.shows_start_card(), |b| {
                         b.child(tid(
                             "sim",
-                            Button::new("sim")
-                                .small()
+                            button("sim", ButtonKind::Secondary, ButtonSize::Small)
                                 .icon(icon(IconName::Cpu))
                                 .label("Use simulator")
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -168,8 +148,7 @@ impl Workspace {
             .child(self.save_split(doc, cx))
             .child(tid(
                 "export",
-                Button::new("export")
-                    .small()
+                button("export", ButtonKind::Secondary, ButtonSize::Small)
                     .icon(icon(IconName::ImageDown))
                     .label("Export")
                     .tooltip("Export... (Cmd/Ctrl E)")

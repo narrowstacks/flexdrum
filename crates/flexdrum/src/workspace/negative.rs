@@ -16,18 +16,17 @@ use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::EngineKind;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
-use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::toolbar::ToggleOn;
 use super::{Workspace, slider};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
+use crate::widgets::ToggleOn;
+use crate::widgets::{ButtonKind, ButtonSize, Fill, button, checkbox};
 
 /// Side of the area the white balance picker averages, as a share of the image's shorter side.
 const PICK_SIDE: f32 = 0.01;
@@ -318,9 +317,7 @@ impl Workspace {
     pub(super) fn wb_pick_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "wb-pick",
-            Button::new("wb-pick")
-                .xsmall()
-                .ghost()
+            button("wb-pick", ButtonKind::Ghost, ButtonSize::XSmall)
                 .icon(icon(IconName::Pipette))
                 .label("Pick neutral")
                 .tooltip("Click a gray or white in the picture to balance on it")
@@ -357,6 +354,7 @@ impl Workspace {
                 format!("{:.0}%", self.neg_ui.crosstalk.read(cx).value().start()),
                 &self.neg_ui.crosstalk,
                 flexdrum_imaging::negative::DEFAULT_CROSSTALK * 100.0,
+                Fill::Left,
                 cx,
             ));
         }
@@ -371,9 +369,7 @@ impl Workspace {
         let preview = self.docs[i].is_preview();
         let mut row = div().h_flex().gap_1().pt_1().child(tid(
             "roll-fit",
-            Button::new("roll-fit")
-                .xsmall()
-                .ghost()
+            button("roll-fit", ButtonKind::Ghost, ButtonSize::XSmall)
                 .icon(icon(IconName::Film))
                 .label("Fit roll")
                 .tooltip(if preview {
@@ -387,7 +383,7 @@ impl Workspace {
             let follow = r.follow;
             row = row.child(tid(
                 "roll-follow",
-                Checkbox::new("roll-follow")
+                checkbox("roll-follow")
                     .label("Use roll fit")
                     .checked(follow)
                     .disabled(preview)

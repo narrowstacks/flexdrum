@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, StoredRoll, When};
 use flexdrum_imaging::stocks::{self, Stock, StockDb};
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
@@ -22,7 +21,8 @@ use super::prefs::config_dir;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 use flexdrum_imaging::ScanDocumentExt;
 
 /// One text field of the section.
@@ -590,9 +590,7 @@ impl Workspace {
             let value = v.clone();
             row = row.child(tid(
                 &id,
-                Button::new(id.clone())
-                    .xsmall()
-                    .ghost()
+                button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall)
                     .label(v)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(input) = this.roll_ui.inputs.get(&f).cloned() {
@@ -627,9 +625,7 @@ impl Workspace {
                 )));
                 out = out.child(tid(
                     "roll-stock-defaults",
-                    Button::new("roll-stock-defaults")
-                        .xsmall()
-                        .ghost()
+                    button("roll-stock-defaults", ButtonKind::Ghost, ButtonSize::XSmall)
                         .icon(icon(IconName::WandSparkles))
                         .label("Use film defaults")
                         .tooltip("Film type and engine for this stock, on the selected document")
@@ -647,9 +643,7 @@ impl Workspace {
                     let name = s.name.clone();
                     chips = chips.child(tid(
                         &id,
-                        Button::new(id.clone())
-                            .xsmall()
-                            .ghost()
+                        button(id.clone(), ButtonKind::Ghost, ButtonSize::XSmall)
                             .label(s.name.clone())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(input) = this.roll_ui.inputs.get(&Field::Stock).cloned()
@@ -713,9 +707,7 @@ impl Workspace {
             ))
             .child(tid(
                 "roll-new",
-                Button::new("roll-new")
-                    .xsmall()
-                    .ghost()
+                button("roll-new", ButtonKind::Ghost, ButtonSize::XSmall)
                     .icon(icon(IconName::Plus))
                     .label("New")
                     .tooltip("Start a roll; scans join it until you end it")
@@ -753,9 +745,7 @@ impl Workspace {
                 let more = self.roll_ui.more;
                 panel = panel.child(tid(
                     "roll-more",
-                    Button::new("roll-more")
-                        .xsmall()
-                        .ghost()
+                    button("roll-more", ButtonKind::Ghost, ButtonSize::XSmall)
                         .icon(icon(if more {
                             IconName::ChevronDown
                         } else {
@@ -817,9 +807,7 @@ impl Workspace {
                 }
                 row = row.child(tid(
                     "roll-remove",
-                    Button::new("roll-remove")
-                        .xsmall()
-                        .ghost()
+                    button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall)
                         .label("Take off roll")
                         .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
                 ));
@@ -838,9 +826,7 @@ impl Workspace {
     fn assign_button(&self, marked: usize, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             "roll-assign",
-            Button::new("roll-assign")
-                .xsmall()
-                .ghost()
+            button("roll-assign", ButtonKind::Ghost, ButtonSize::XSmall)
                 .icon(icon(IconName::Film))
                 .label(if marked > 1 {
                     format!("Put {marked} scans on this roll")

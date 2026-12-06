@@ -3,8 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{ActiveTheme, Sizable, StyledExt};
+use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
@@ -14,7 +13,8 @@ use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
-use crate::theme::{icon, palette, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button, float, popover_surface, tool_button};
 
 /// Width of the queue popover.
 const POPOVER_W: Pixels = px(420.);
@@ -116,9 +116,7 @@ impl Workspace {
             .when(finished, |d| {
                 d.child(tid(
                     "queue-clear",
-                    Button::new("queue-clear")
-                        .xsmall()
-                        .ghost()
+                    button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall)
                         .label("Clear finished")
                         .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
                 ))
@@ -281,16 +279,10 @@ impl Workspace {
             .min(window.viewport_size().height - bottom - px(34.) - GAP * 2.);
         let card = tid(
             "drawer",
-            div()
+            popover_surface(cx)
                 .v_flex()
                 .w(POPOVER_W)
                 .max_h(max_h)
-                .rounded(cx.theme().radius_lg)
-                .overflow_hidden()
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.border)
-                .shadow_lg()
                 .occlude()
                 .map(|d| {
                     if empty {
@@ -303,9 +295,7 @@ impl Workspace {
                 }),
         );
         // In the viewer's bottom right corner: clear of the scan footer and the filmstrip.
-        deferred(div().absolute().bottom(bottom).right(right).child(card))
-            .with_priority(1)
-            .into_any_element()
+        float(div().absolute().bottom(bottom).right(right).child(card))
     }
 
     pub(in crate::workspace) fn toggle_drawer(&mut self, cx: &mut Context<Self>) {

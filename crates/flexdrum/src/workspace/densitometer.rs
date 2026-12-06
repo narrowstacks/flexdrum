@@ -10,18 +10,17 @@ use flexdrum_imaging::density::{AreaStats, Bound, Densitometer, PixelRect, Readi
 use flexdrum_imaging::develop::{self, Adjustments};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::toolbar::ToggleOn;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
-use crate::theme::{icon, palette, segment, segmented, tool_button};
+use crate::theme::{icon, palette};
+use crate::widgets::ToggleOn;
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented, tool_button};
 use flexdrum_imaging::ScanDocumentExt;
 
 /// Pinned points at most.
@@ -575,7 +574,7 @@ impl Workspace {
             .child(
                 div().py_0p5().child(tid(
                     "dens-relative",
-                    Checkbox::new("dens-relative")
+                    checkbox("dens-relative")
                         .label("Over film base (net density)")
                         .checked(self.dens.relative)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
@@ -699,15 +698,13 @@ impl Workspace {
                         .pt_1()
                         .child(tid(
                             "dens-set-base",
-                            Button::new("dens-set-base")
-                                .xsmall()
+                            button("dens-set-base", ButtonKind::Secondary, ButtonSize::XSmall)
                                 .label("Use as film base")
                                 .on_click(cx.listener(|this, _, _, cx| this.base_from_area(cx))),
                         ))
                         .child(tid(
                             "dens-neutralize",
-                            Button::new("dens-neutralize")
-                                .xsmall()
+                            button("dens-neutralize", ButtonKind::Secondary, ButtonSize::XSmall)
                                 .label("Neutral gray")
                                 .tooltip(
                                     "Balance the Print or Flat engine so this area comes out neutral",
@@ -721,9 +718,7 @@ impl Workspace {
             panel = panel.child(
                 div().pt_1().child(tid(
                     "dens-auto-base",
-                    Button::new("dens-auto-base")
-                        .xsmall()
-                        .ghost()
+                    button("dens-auto-base", ButtonKind::Ghost, ButtonSize::XSmall)
                         .icon(icon(IconName::RefreshCw))
                         .label("Estimate film base again")
                         .on_click(cx.listener(|this, _, _, cx| {

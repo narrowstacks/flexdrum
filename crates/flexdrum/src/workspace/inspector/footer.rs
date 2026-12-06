@@ -1,17 +1,15 @@
 //! The footer under the inspector: Preview and Scan, always in the same place.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use crate::batch;
 use crate::icons::IconName;
 use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
-
-/// Height of the footer's buttons.
-const BUTTON_H: Pixels = px(38.);
 
 impl Workspace {
     /// Preview and Scan side by side, with what a scan makes under them. While a scan runs,
@@ -19,12 +17,11 @@ impl Workspace {
     pub(in crate::workspace) fn scan_footer(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let can_scan = self.can_scan();
-        let big = |b: Button| b.flex_1().h(BUTTON_H).text_size(px(13.)).font_semibold();
+        let big = |b: Button| b.flex_1();
         let left = if self.busy {
             tid(
                 "cancel",
-                big(Button::new("cancel")
-                    .danger()
+                big(button("cancel", ButtonKind::Danger, ButtonSize::Large)
                     .icon(icon(IconName::X))
                     .label("Cancel")
                     .tooltip("Cancel (Esc)")
@@ -37,7 +34,7 @@ impl Workspace {
         } else {
             tid(
                 "preview",
-                big(Button::new("preview")
+                big(button("preview", ButtonKind::Secondary, ButtonSize::Large)
                     .icon(icon(IconName::Eye))
                     .label("Preview")
                     .tooltip("Preview (Cmd/Ctrl P)")
@@ -47,8 +44,7 @@ impl Workspace {
         };
         let scan = tid(
             "scan",
-            big(Button::new("scan")
-                .primary()
+            big(button("scan", ButtonKind::Primary, ButtonSize::Large)
                 .icon(icon(IconName::ScanLine))
                 .child(self.scan_button_content())
                 .tooltip("Scan (Cmd/Ctrl R)")

@@ -4,7 +4,6 @@ mod develop;
 mod footer;
 mod scan;
 
-use gpui_kit::component::button::Button;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
@@ -14,8 +13,9 @@ use super::Workspace;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
-use crate::theme::{
-    TextRole, TextRoleExt, icon, palette, section_header, segment, segmented, tool_button,
+use crate::theme::{icon, palette};
+use crate::widgets::{
+    self, ButtonKind, ButtonSize, Fill, button, section_header, slider_row, tabs, tool_button,
 };
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
@@ -109,6 +109,8 @@ impl Workspace {
         )
     }
 
+    /// A labelled slider whose Reset button puts it back at `neutral`.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::workspace) fn slider_row(
         &self,
         id: &'static str,
@@ -116,65 +118,26 @@ impl Workspace {
         value: String,
         s: &Entity<SliderState>,
         neutral: f32,
+        fill: Fill,
         cx: &mut Context<Self>,
     ) -> Div {
-        let p = palette(cx);
         let entity = s.clone();
-        div()
-            .v_flex()
-            .gap_1()
-            .py_1()
-            .child(
-                div()
-                    .h_flex()
-                    .justify_between()
-                    .text_xs()
-                    .child(label.to_string())
-                    .child(
-                        div()
-                            .h_flex()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_role(TextRole::Caption, cx)
-                                    .numeric()
-                                    .text_color(p.muted)
-                                    .child(value),
-                            )
-                            .child(tid(
-                                format_args!("reset-{id}"),
-                                tool_button(
-                                    SharedString::from(format!("reset-{id}")),
-                                    IconName::RefreshCw,
-                                    "Reset",
-                                )
-                                .xsmall()
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.reset_slider(&entity, neutral, window, cx)
-                                    },
-                                )),
-                            )),
-                    ),
-            )
-            .child(tid(
-                format_args!("slider-{id}"),
-                crate::workspace::sliders::slider(s, None, cx),
-            ))
+        let reset =
+            cx.listener(move |this, _, window, cx| this.reset_slider(&entity, neutral, window, cx));
+        slider_row(id, label, value, s, neutral, fill, reset, cx)
     }
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let tab = self.settings.inspector_tab;
-        let mut tabs = segmented(cx);
+        let mut row = tabs(cx);
         for t in InspectorTab::ALL {
-            tabs = tabs.child(
-                segment(
+            row = row.child(
+                widgets::tab(
                     SharedString::from(format!("tab-{}", t.label())),
                     t.label(),
                     None,
                     tab == t,
-                    false,
                     cx,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.set_inspector_tab(t, cx))),
@@ -211,8 +174,7 @@ impl Workspace {
                             .gap_1()
                             .child(tid(
                                 "sync",
-                                Button::new("sync")
-                                    .xsmall()
+                                button("sync", ButtonKind::Secondary, ButtonSize::XSmall)
                                     .icon(icon(IconName::Copy))
                                     .label("Apply these adjustments to all")
                                     .on_click(cx.listener(|this, _, _, cx| this.sync_marked(cx))),
@@ -259,7 +221,7 @@ impl Workspace {
             .flex_shrink_0()
             .h_full()
             .bg(p.panel)
-            .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(tabs))
+            .child(div().flex_shrink_0().px_3().pt_3().pb_1().child(row))
             .child(panel)
     }
 

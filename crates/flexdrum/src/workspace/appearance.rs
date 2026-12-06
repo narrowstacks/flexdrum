@@ -13,8 +13,9 @@ use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{
     self, Accent, Brightness, Look, TextRole, TextRoleExt, TextSize, UserThemes, ViewerSurround,
-    palette, segment, segmented, tool_button,
+    palette,
 };
+use crate::widgets::{segment, segmented, tool_button};
 
 /// Where user theme files live (`$FLEXDRUM_THEMES_DIR` overrides it, see `theme`).
 pub fn themes_dir() -> PathBuf {

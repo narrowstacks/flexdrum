@@ -2,7 +2,6 @@
 //! noise filter, stored in FlexColor's own setting keys.
 
 use flexdrum_imaging::develop::{self, Adjustments, Sharpening};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
 
@@ -10,6 +9,7 @@ use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::palette;
+use crate::widgets::{Fill, switch};
 
 impl Workspace {
     /// Collapsed by default. The modern engines have no sharpener yet, so they only get a note.
@@ -46,7 +46,7 @@ impl Workspace {
                       cx: &mut Context<Self>| {
             tid(
                 id,
-                Checkbox::new(id)
+                switch(id)
                     .label(label)
                     .checked(on)
                     .on_click(cx.listener(move |this, _: &bool, _, cx| this.set_sharpening(f, cx))),
@@ -66,6 +66,7 @@ impl Workspace {
                 format!("{:.0}%", val(&s.usm_amount, cx)),
                 &s.usm_amount,
                 0.0,
+                Fill::Left,
                 cx,
             ))
             .child(self.slider_row(
@@ -74,6 +75,7 @@ impl Workspace {
                 tenths(val(&s.usm_radius, cx)),
                 &s.usm_radius,
                 10.0,
+                Fill::Left,
                 cx,
             ))
             .child(self.slider_row(
@@ -82,6 +84,7 @@ impl Workspace {
                 format!("{:.0}", val(&s.usm_threshold, cx)),
                 &s.usm_threshold,
                 0.0,
+                Fill::Left,
                 cx,
             ))
             .child(div().py_1().child(toggle(
@@ -97,6 +100,7 @@ impl Workspace {
                 tenths(val(&s.color_noise, cx)),
                 &s.color_noise,
                 0.0,
+                Fill::Left,
                 cx,
             ))
             .child(

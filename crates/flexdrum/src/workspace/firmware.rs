@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 
 use flextight::firmware::import::{self, Installed};
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -16,6 +15,7 @@ use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::theme::{icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, button};
 
 /// Where the imported firmware is kept (Firmware in the config folder).
 pub(super) fn firmware_root() -> PathBuf {
@@ -258,8 +258,7 @@ impl Workspace {
     fn download_button(id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             id,
-            Button::new(id)
-                .small()
+            button(id, ButtonKind::Secondary, ButtonSize::Small)
                 .icon(icon(IconName::HardDriveDownload))
                 .label("Open Hasselblad downloads")
                 .tooltip(import::DOWNLOAD_PAGE)
@@ -324,9 +323,7 @@ impl Workspace {
                 "Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed FlexColor.app or FlexColor folder.",
                 tid(
                     "fw-choose",
-                    Button::new("fw-choose")
-                        .small()
-                        .primary()
+                    button("fw-choose", ButtonKind::Primary, ButtonSize::Small)
                         .icon(icon(IconName::FolderOpen))
                         .label(if ready { "Import again..." } else { "Choose installer..." })
                         .disabled(busy)
@@ -361,8 +358,7 @@ impl Workspace {
                             .when(!ready, |d| {
                                 d.child(tid(
                                     "fw-sim",
-                                    Button::new("fw-sim")
-                                        .small()
+                                    button("fw-sim", ButtonKind::Secondary, ButtonSize::Small)
                                         .icon(icon(IconName::Cpu))
                                         .label("Use simulator")
                                         .on_click(cx.listener(|this, _, window, cx| {
@@ -373,9 +369,15 @@ impl Workspace {
                             })
                             .child(tid(
                                 "fw-done",
-                                Button::new("fw-done")
-                                    .small()
-                                    .when(ready, |b| b.primary())
+                                button(
+                                    "fw-done",
+                                    if ready {
+                                        ButtonKind::Primary
+                                    } else {
+                                        ButtonKind::Secondary
+                                    },
+                                    ButtonSize::Small,
+                                )
                                     .label(if ready { "Done" } else { "Later" })
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
@@ -393,8 +395,7 @@ impl Workspace {
             .gap_2()
             .child(tid(
                 "pref-fw-import",
-                Button::new("pref-fw-import")
-                    .small()
+                button("pref-fw-import", ButtonKind::Secondary, ButtonSize::Small)
                     .icon(icon(IconName::FolderOpen))
                     .label(if self.fw.ready() {
                         "Re-import..."
@@ -408,8 +409,7 @@ impl Workspace {
             .when_some(dir, |d, dir| {
                 d.child(tid(
                     "pref-fw-reveal",
-                    Button::new("pref-fw-reveal")
-                        .small()
+                    button("pref-fw-reveal", ButtonKind::Secondary, ButtonSize::Small)
                         .label(if cfg!(target_os = "macos") {
                             "Show in Finder"
                         } else {

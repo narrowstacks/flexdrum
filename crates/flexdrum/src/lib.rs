@@ -7,4 +7,5 @@ pub mod naming;
 pub mod render;
 pub mod session;
 pub mod theme;
+pub mod widgets;
 pub mod workspace;

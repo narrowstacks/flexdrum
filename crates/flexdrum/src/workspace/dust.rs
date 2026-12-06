@@ -4,7 +4,6 @@
 
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
 use gpui_kit::component::Disableable;
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
@@ -12,7 +11,8 @@ use super::testid::tid;
 use super::{Doc, Workspace, slider};
 use crate::doc::Step;
 use crate::icons::IconName;
-use crate::theme::{palette, segment, segmented};
+use crate::theme::palette;
+use crate::widgets::{Fill, checkbox, segment, segmented, switch};
 
 pub(super) struct DustUi {
     pub level: Entity<SliderState>,
@@ -154,7 +154,7 @@ impl Workspace {
         panel
             .child(div().py_1().child(tid(
                 "dust-on",
-                Checkbox::new("dust-on").label("Remove dust").checked(on).on_click(cx.listener(
+                switch("dust-on").label("Remove dust").checked(on).on_click(cx.listener(
                     |this, _: &bool, _, cx| this.set_dust(|d| d.on = !d.on, Step::New, cx),
                 )),
             )))
@@ -165,11 +165,12 @@ impl Workspace {
                 format!("{}", d.level),
                 &self.dust_ui.level,
                 50.0,
+                Fill::Left,
                 cx,
             ))
             .child(div().py_1().child(tid(
                 "dust-grain",
-                Checkbox::new("dust-grain")
+                checkbox("dust-grain")
                     .label("Grain filter")
                     .checked(d.grain)
                     .disabled(!on)
@@ -179,7 +180,7 @@ impl Workspace {
             )))
             .child(div().py_1().child(tid(
                 "dust-show",
-                Checkbox::new("dust-show")
+                checkbox("dust-show")
                     .label("Show dust mask")
                     .checked(self.dust_ui.show)
                     .disabled(!on)

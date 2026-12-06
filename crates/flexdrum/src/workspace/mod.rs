@@ -31,10 +31,8 @@ mod roll;
 mod scan_progress;
 mod settings_links;
 mod sharpening;
-mod sheet_header;
 mod shortcut_editor;
 mod shortcuts;
-mod sliders;
 pub mod testid;
 mod toolbar;
 mod viewer;
@@ -247,6 +245,19 @@ enum Sheet {
     Shortcuts,
     /// Scanner firmware onboarding and import.
     Firmware,
+}
+
+impl Sheet {
+    /// The icon in the sheet's header.
+    fn icon(self) -> crate::icons::IconName {
+        use crate::icons::IconName;
+        match self {
+            Sheet::Preferences => IconName::Settings,
+            Sheet::Shortcuts => IconName::Keyboard,
+            Sheet::Firmware => IconName::Cpu,
+            Sheet::About => IconName::Info,
+        }
+    }
 }
 
 pub struct Workspace {
