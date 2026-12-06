@@ -6,6 +6,9 @@ idle 60
 expect roll: none
 drag 400 120 650 370
 drag 700 418 980 708
+click-id tab-info
+# Roll starts collapsed.
+click-id section-roll
 click-id roll-new
 expect roll: R
 click-id roll-label

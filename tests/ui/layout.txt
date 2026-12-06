@@ -1,0 +1,36 @@
+# The layout: a tabbed inspector, the holder list as a popover from the toolbar's holder pill,
+# the batch and queue in a bottom drawer, and section help behind info icons.
+sim
+idle 60
+expect layout: tab=Scan holder=closed drawer=closed
+expect-visible section-scan
+expect-visible help-crops
+# Tabs show their own sections and are remembered.
+click-id tab-develop
+expect layout: tab=Develop
+expect-visible section-adjust
+scroll-to section-sharpening
+expect-visible section-sharpening
+click-id tab-info
+expect-visible section-info
+click-id tab-scan
+# The holder pill opens the frame list; picking a frame closes it.
+click-id holder-pill
+expect holder=open
+expect-visible auto-holder
+click-id frame-0
+expect holder=closed
+expect frame: 24x36
+# Esc closes it too, and so does a click outside.
+click-id holder-pill
+keys escape
+expect holder=closed
+click-id holder-pill
+click 700 450
+expect holder=closed
+# The drawer opens from the status bar and shows the batch.
+click-id drawer-toggle
+expect drawer=open
+expect-visible section-batch
+click-id drawer-toggle
+expect drawer=closed

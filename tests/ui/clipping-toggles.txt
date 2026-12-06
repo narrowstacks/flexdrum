@@ -5,6 +5,7 @@ idle 60
 keys j
 expect clipping: shadows=true highlights=true
 # Histogram corner: shadows off, highlights stay.
+click-id tab-develop
 click-id hist-lo
 expect clipping: shadows=false highlights=true
 # Viewer control: highlights off.

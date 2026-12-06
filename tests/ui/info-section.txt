@@ -11,6 +11,7 @@ expect info Take: 4
 expect info Calibration: Measured for this scan
 expect info Software: Flexdrum
 # Open it.
+click-id tab-info
 click-id section-info
 expect info_section: open
 scroll 1290 400 3000

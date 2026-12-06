@@ -4,8 +4,8 @@
 sim
 wait-for sim: simulated=true speed=16x
 idle 60
-drag 500 300 545 390
-drag 700 300 760 380
+drag 382.3 298.4 427 387.8
+drag 580.9 298.4 640.5 377.9
 expect crops=[(0.010,0.367 0.119x0.132) (0.537,0.367 0.158x0.117)]
 keys alt-secondary-]
 expect crops=[(0.010,0.367 0.119x0.132 r1) (0.537,0.367 0.158x0.117 r1)]

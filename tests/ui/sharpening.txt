@@ -2,11 +2,9 @@
 open tests/ui/fixtures/imported.tif
 idle 30
 expect engine: Classic
-expect sharpening_section: collapsed
-# Open it.
-click-id section-sharpening
-wait 300
+# It starts open, in the Develop tab.
 expect sharpening_section: open
+click-id tab-develop
 scroll 1290 400 3000
 expect usm: on=true amount=0 radius=10 threshold=0 color_noise=true color_noise_radius=0
 shot sharpen-open.png

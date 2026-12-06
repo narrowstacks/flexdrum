@@ -1,14 +1,14 @@
 # Crops can be selected, moved, resized, nudged, deleted and undone; slips don't make crops.
 sim
 idle 60
-drag 520 80 820 330
-drag 520 400 820 700
+drag 402.2 80 700 328.2
+drag 402.2 397.7 700 695.6
 # A tiny slip of the mouse is not a crop.
-drag 600 360 604 362
+drag 481.6 358 485.6 360
 expect Crops must be at least
 # Drag inside crop 2 moves it, its corner resizes it.
-drag 650 550 680 560
-drag 850 710 860 690
+drag 531.3 546.7 561 556.6
+drag 729.8 705.6 739.8 685.7
 expect crop_sel: Some(1)
 keys right shift-down
 # Delete removes it, undo brings it back, redo removes it again.
@@ -19,6 +19,6 @@ expect (0.062,0.044 0.791x0.367) (
 keys secondary-shift-z
 expect crops=[(0.062,0.044 0.791x0.367)]
 # Pick 4:3 for crop 1 (selecting the crop is a canvas click, the preset is a control).
-click 650 200
+click 531.3 199.1
 click-id aspect-4-3
 expect aspect: Ratio(4.0, 3.0)
