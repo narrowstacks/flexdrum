@@ -204,6 +204,12 @@ pub fn apply(b: Brightness, a: Accent, t: TextSize, cx: &mut App) {
         k.secondary_hover = p.hover;
         k.secondary_active = p.hover;
         k.secondary_foreground = p.fg;
+        // Default buttons: a raised surface that reads against the panel, a clear hover, and
+        // the accent's soft tint while pressed or selected.
+        k.button = p.raised;
+        k.button_hover = p.hover;
+        k.button_active = p.accent_soft;
+        k.button_foreground = p.fg;
         k.button_primary = p.accent;
         k.button_primary_hover = p.accent.opacity(0.88);
         k.button_primary_active = p.accent.opacity(0.75);

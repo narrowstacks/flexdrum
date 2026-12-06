@@ -618,14 +618,13 @@ impl Render for HolderEditor {
             .child(div().pt_1().text_xs().text_color(theme.muted_foreground).child("LIST UNDER"))
             .child({
                 let current = p.group();
-                let mut row = div().h_flex().flex_wrap().gap_1();
-                for (i, g) in flextight::frames::FORMAT_GROUPS.iter().enumerate() {
-                    let g = *g;
-                    row = row.child(tid(format_args!("category-{g}"), Button::new(("category", i))
-                            .xsmall()
-                            .label(g)
-                            .when(g == current, |b| b.primary())
-                            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),));
+                let mut row = crate::theme::segmented(cx).flex_wrap();
+                for g in flextight::frames::FORMAT_GROUPS {
+                    row = row.child(
+                        crate::theme::segment(SharedString::from(format!("category-{g}")), g, None, g == current, false, cx)
+                            .min_w(px(90.))
+                            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),
+                    );
                 }
                 row
             })
