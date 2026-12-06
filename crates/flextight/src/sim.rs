@@ -302,24 +302,54 @@ fn hash2(x: f32, y: f32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
+/// Per-picture constants of `scene`: the disc centers and the channel tints.
+struct SceneConsts {
+    k: f32,
+    discs: [(f32, f32); 3],
+    tint: [f32; 3],
+}
+
+impl SceneConsts {
+    fn new(i: usize) -> SceneConsts {
+        let k = i as f32 * 1.7 + 0.3;
+        SceneConsts {
+            k,
+            discs: std::array::from_fn(|j| {
+                (
+                    0.5 + 0.35 * (k * 2.1 + j as f32 * 2.3).sin(),
+                    0.5 + 0.35 * (k * 1.3 + j as f32 * 1.9).cos(),
+                )
+            }),
+            tint: std::array::from_fn(|c| 0.05 * (k + c as f32 * 1.1).sin()),
+        }
+    }
+}
+
 /// Scene brightness 0..1 of picture `i` at (u, v) in 0..1 of the picture: a sky-to-ground
 /// gradient, a few soft discs and some stripes, different for every picture and channel.
 fn scene(i: usize, u: f32, v: f32, c: usize) -> f32 {
-    let k = i as f32 * 1.7 + 0.3;
+    // Every pixel of every channel asks: compute the per-picture trig once.
+    static CACHED: std::sync::LazyLock<Vec<SceneConsts>> =
+        std::sync::LazyLock::new(|| (0..32).map(SceneConsts::new).collect());
+    let owned;
+    let sc = match CACHED.get(i) {
+        Some(sc) => sc,
+        None => {
+            owned = SceneConsts::new(i);
+            &owned
+        }
+    };
+    let k = sc.k;
     let tau = std::f32::consts::TAU;
     let mut b = 0.65 - 0.35 * v + 0.08 * (tau * (u * 1.3 + k)).sin();
-    for j in 0..3 {
-        let (px, py) = (
-            0.5 + 0.35 * (k * 2.1 + j as f32 * 2.3).sin(),
-            0.5 + 0.35 * (k * 1.3 + j as f32 * 1.9).cos(),
-        );
+    for (j, &(px, py)) in sc.discs.iter().enumerate() {
         let d2 = (u - px).powi(2) + (v - py).powi(2);
         b += if j == 1 { -0.3 } else { 0.25 } * (-d2 / 0.02).exp();
     }
     if v > 0.7 {
         b += 0.06 * (tau * u * 12.0 + k).sin();
     }
-    b + 0.05 * (k + c as f32 * 1.1).sin()
+    b + sc.tint[c]
 }
 
 /// Timing model of the simulated scanner. Every number here is **inferred, calibrate on hardware**:
