@@ -1,6 +1,7 @@
 //! The inspector on the right: the selected document's scan, develop and info sections.
 
 mod develop;
+mod footer;
 mod scan;
 
 use gpui_kit::component::button::Button;

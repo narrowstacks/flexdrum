@@ -60,7 +60,33 @@ impl Render for Workspace {
             // The holder editor has its own sidebar; adjustments don't apply to it.
             .when(
                 !self.library.open && self.settings.show_right && self.editor.is_none(),
-                |d| d.child(card(r.right()).flex_shrink_0().h_full()),
+                |d| {
+                    d.child(
+                        div()
+                            .v_flex()
+                            .w(px(300.))
+                            .flex_shrink_0()
+                            .h_full()
+                            .gap(GAP)
+                            .child(card(r.right()).flex_1().min_h_0())
+                            .child(card(self.scan_footer(cx).into_any_element()).flex_shrink_0()),
+                    )
+                },
+            )
+            // Hiding the inspector keeps Preview and Scan.
+            .when(
+                !self.library.open && !self.settings.show_right && self.editor.is_none(),
+                |d| {
+                    d.child(
+                        div()
+                            .v_flex()
+                            .w(px(300.))
+                            .flex_shrink_0()
+                            .h_full()
+                            .justify_end()
+                            .child(card(self.scan_footer(cx).into_any_element())),
+                    )
+                },
             );
         let in_library = self.library.open;
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));

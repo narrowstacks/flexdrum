@@ -19,7 +19,6 @@ impl Workspace {
 
     pub(in crate::workspace) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        let can_scan = self.can_scan();
         let doc = self.selected.is_some();
         let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
         let in_library = self.library.open;
@@ -105,43 +104,6 @@ impl Workspace {
         }
         bar = bar.child(self.holder_pill(cx));
         bar = bar
-            .child(Self::divider(cx))
-            .child(tid(
-                "preview",
-                Button::new("preview")
-                    .small()
-                    .icon(icon(IconName::Eye))
-                    .label("Preview")
-                    .tooltip("Preview (Cmd/Ctrl P)")
-                    .disabled(!can_scan)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
-            ))
-            .child(tid(
-                "scan",
-                Button::new("scan")
-                    .small()
-                    .primary()
-                    .icon(icon(IconName::ScanLine))
-                    .label(self.scan_label())
-                    .tooltip("Scan (Cmd/Ctrl R)")
-                    .disabled(!can_scan)
-                    .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
-            ))
-            .when(self.busy, |b| {
-                b.child(tid(
-                    "cancel",
-                    Button::new("cancel")
-                        .small()
-                        .danger()
-                        .label("Cancel")
-                        .tooltip("Cancel (Esc)")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.session.cancel();
-                            this.status = "Canceling...".into();
-                            cx.notify();
-                        })),
-                ))
-            })
             .child(div().flex_1())
             .child(tid(
                 "open",
