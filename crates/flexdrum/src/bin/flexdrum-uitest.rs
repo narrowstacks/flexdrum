@@ -79,6 +79,7 @@
 //!   click-id ID [MODS]     click the center of element ID; scrolls its panel first when needed
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
+//!   expect-hidden ID       fail when ID is drawn
 //!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
@@ -507,6 +508,12 @@ impl Harness {
                         "{id} is drawn at {:?} but clipped to {:?}",
                         placed.bounds, placed.clip
                     ));
+                }
+            }
+            "expect-hidden" => {
+                let id = rest.trim();
+                if self.placed(id).is_ok() {
+                    return Err(format!("{id} is drawn"));
                 }
             }
             "drag-id" => {

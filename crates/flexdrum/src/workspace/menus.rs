@@ -45,6 +45,7 @@ actions!(
         NudgeRightBig,
         NudgeUpBig,
         NudgeDownBig,
+        CycleAspect,
         UseSimulator,
         FindScanners,
         Disconnect,
@@ -52,6 +53,8 @@ actions!(
         Scan,
         Cancel,
         ToggleAutoDetect,
+        ResolutionUp,
+        ResolutionDown,
         NewHolder,
         ImportHolders,
         FilmPositive,
@@ -80,6 +83,8 @@ actions!(
         ToggleLeftPanel,
         ToggleRightPanel,
         ToggleFilmstrip,
+        NextDocument,
+        PreviousDocument,
         Minimize,
         ZoomWindow,
         ToggleFullScreen,
@@ -194,6 +199,7 @@ impl Workspace {
                 item("Remove All Crops", ClearCrops).disabled(!preview),
                 item("Detect Frames", DetectFrames).disabled(!preview),
                 item("Add Detected Frames", AddDetectedFrames).disabled(!preview),
+                item("Next Crop Aspect", CycleAspect),
             ],
             disabled: false,
         };
@@ -207,6 +213,9 @@ impl Workspace {
                 item("Preview", Preview).disabled(!self.can_scan()),
                 item(&self.scan_label(), Scan).disabled(!self.can_scan()),
                 item("Cancel", Cancel).disabled(!self.busy),
+                MenuItem::separator(),
+                item("Higher Resolution", ResolutionUp),
+                item("Lower Resolution", ResolutionDown),
                 MenuItem::separator(),
                 item("Detect Holder Automatically", ToggleAutoDetect).checked(s.auto_detect_holder),
                 MenuItem::separator(),
@@ -270,6 +279,9 @@ impl Workspace {
                 item("Frames Panel", ToggleLeftPanel).checked(s.show_left),
                 item("Adjustments Panel", ToggleRightPanel).checked(s.show_right),
                 item("Filmstrip", ToggleFilmstrip).checked(s.show_filmstrip),
+                MenuItem::separator(),
+                item("Next Document", NextDocument).disabled(self.docs.is_empty()),
+                item("Previous Document", PreviousDocument).disabled(self.docs.is_empty()),
             ],
             disabled: false,
         };
@@ -411,6 +423,14 @@ impl Workspace {
         ));
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
+        let d = on!(d, ResolutionUp, |this, window, cx| this.step_resolution(true, cx));
+        let d = on!(d, ResolutionDown, |this, window, cx| this
+            .step_resolution(false, cx));
+        let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
+        let d = on!(d, NextDocument, |this, window, cx| this
+            .step_document(true, window, cx));
+        let d = on!(d, PreviousDocument, |this, window, cx| this
+            .step_document(false, window, cx));
         let d = on!(d, ToggleCompare, |this, window, cx| this.toggle_compare(cx));
         let d = on!(d, ToggleHistogram, |this, window, cx| {
             this.settings.show_histogram = !this.settings.show_histogram;

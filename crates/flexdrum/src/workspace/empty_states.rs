@@ -1,0 +1,77 @@
+//! Empty states outside the viewer's own: the library with no scans in it yet, and when the
+//! viewer's start card is showing (so the toolbar need not repeat its actions).
+
+use gpui_kit::component::Sizable;
+use gpui_kit::component::StyledExt;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::*;
+
+use super::Workspace;
+use super::testid::tid;
+use crate::icons::IconName;
+use crate::theme::{icon, palette};
+
+impl Workspace {
+    /// The viewer shows its start card (no document, nothing scanning), which has its own
+    /// "Use simulator".
+    pub(super) fn shows_start_card(&self) -> bool {
+        !self.library.open
+            && self.editor.is_none()
+            && self.live.is_none()
+            && self.selected.is_none()
+    }
+
+    /// The library grid while the library has no scans at all: what it is for, and an Import
+    /// button in the middle.
+    pub(super) fn library_empty(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let busy = self.library.busy.clone();
+        div()
+            .id("lib-grid")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(p.app)
+            .child(
+                div()
+                    .v_flex()
+                    .items_center()
+                    .gap_1()
+                    .max_w(px(420.))
+                    .child(
+                        icon(IconName::LibraryBig)
+                            .size(px(40.))
+                            .text_color(p.muted.opacity(0.6)),
+                    )
+                    .child(
+                        div()
+                            .pt_2()
+                            .text_base()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("No scans in the library yet"),
+                    )
+                    .child(div().text_sm().text_center().text_color(p.muted).child(
+                        "Import folders of 3F or TIFF scans. Every scan you make or open \
+                         joins the library too.",
+                    ))
+                    .child(
+                        div().pt_2().child(tid(
+                            "lib-empty-import",
+                            Button::new("lib-empty-import")
+                                .small()
+                                .primary()
+                                .icon(icon(IconName::FolderInput))
+                                .label("Import scans...")
+                                .loading(busy.is_some())
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.choose_library_import(cx)),
+                                ),
+                        )),
+                    )
+                    .children(busy.map(|b| div().text_xs().text_color(p.muted).pt_1().child(b))),
+            )
+    }
+}
