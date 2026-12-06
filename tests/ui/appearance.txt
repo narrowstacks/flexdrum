@@ -1,0 +1,34 @@
+# Settings > Appearance: built-in themes, a user theme from a file (a broken file is listed with
+# its reason), accents, text size and the viewer surround, all kept after a restart.
+# env: FLEXDRUM_THEMES_DIR=tests/ui/fixtures/themes
+sim
+idle 60
+keys secondary-,
+expect settings pane: Appearance
+expect look: Dark Amber Normal theme=None surround=DarkGray
+click-id pref-bright-light
+expect look: Light Amber Normal theme=None
+shot appearance-light.png
+click-id pref-accent-blue
+expect look: Light Blue Normal
+click-id pref-accent-teal
+expect look: Light Teal Normal
+click-id pref-theme-darkroom-red
+expect theme=Some("Darkroom Red")
+shot appearance-user-theme.png
+click-id pref-surround-gray18
+expect surround=Gray18
+click-id pref-surround-black
+expect surround=Black
+click-id pref-accent-system
+expect look: Light System Normal
+# A built-in theme replaces the user theme.
+click-id pref-bright-dark
+expect look: Dark System Normal theme=None
+click-id pref-theme-darkroom-red
+click-id pref-themes-reload
+expect theme=Some("Darkroom Red")
+keys escape
+shot main-user-theme.png
+restart
+expect look: Dark System Normal theme=Some("Darkroom Red") surround=Black

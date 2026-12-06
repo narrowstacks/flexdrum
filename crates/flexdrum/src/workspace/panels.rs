@@ -18,7 +18,9 @@ use super::{Aspect, JobState, Kind, SaveState, Sheet, Workspace};
 use crate::batch::{self, OutputFormat, Resolution};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
-use crate::theme::{badge, icon, palette, section_header, segment, segmented, tool_button};
+use crate::theme::{
+    TextRole, TextRoleExt, badge, icon, palette, section_header, segment, segmented, tool_button,
+};
 
 impl Workspace {
     fn toggle_section(&mut self, name: &str, cx: &mut Context<Self>) {
@@ -495,7 +497,13 @@ impl Workspace {
                         div()
                             .h_flex()
                             .gap_1()
-                            .child(div().font_family("Menlo").text_color(p.muted).child(value))
+                            .child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .numeric()
+                                    .text_color(p.muted)
+                                    .child(value),
+                            )
                             .child(tid(
                                 format_args!("reset-{id}"),
                                 tool_button(
@@ -715,7 +723,7 @@ impl Workspace {
                             cx,
                         ));
                 } else {
-                    panel = panel.child(self.slider_row(
+                    panel = panel.child(self.bipolar_slider_row(
                         "exp",
                         "Exposure",
                         format!("{:+.2} EV", val(&s.exposure, cx)),
@@ -758,7 +766,7 @@ impl Workspace {
                             .child(seg);
                     } else {
                         panel = panel
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "red",
                                 "Cyan / Red",
                                 format!("{:+.3}", val(&s.red, cx)),
@@ -766,7 +774,7 @@ impl Workspace {
                                 0.0,
                                 cx,
                             ))
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "green",
                                 "Magenta / Green",
                                 format!("{:+.3}", val(&s.green, cx)),
@@ -774,7 +782,7 @@ impl Workspace {
                                 0.0,
                                 cx,
                             ))
-                            .child(self.slider_row(
+                            .child(self.bipolar_slider_row(
                                 "blue",
                                 "Yellow / Blue",
                                 format!("{:+.3}", val(&s.blue, cx)),
