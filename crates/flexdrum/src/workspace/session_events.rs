@@ -8,6 +8,7 @@ use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::{self, EngineKind, FitHints};
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow;
+use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
@@ -17,33 +18,39 @@ use crate::render::VIEW_SIDE;
 use crate::session::{Event, LiveTarget};
 
 impl Workspace {
-    pub(super) fn set_devices(
-        &mut self,
-        devices: Vec<flextight_transport::DeviceInfo>,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn set_devices(&mut self, found: Discovery, cx: &mut Context<Self>) {
+        for e in &found.errors {
+            log::warn!("finding scanners: {e}");
+        }
         if self.connected.is_none() {
-            self.status = if devices.is_empty() {
-                "No scanner found. Use the simulator to try things out.".into()
-            } else {
-                format!("{} SCSI device(s) found.", devices.len())
+            self.status = match (found.candidates.len(), found.errors.first()) {
+                (0, None) => "No scanner found. Use the simulator to try things out.".into(),
+                (0, Some(e)) => {
+                    format!("No scanner found ({e}). Use the simulator to try things out.")
+                }
+                (n, _) => format!("{n} scanner(s) found."),
             };
         }
-        self.devices = devices;
+        self.devices = found.candidates;
         cx.notify();
     }
 
     pub(super) fn find_scanners(&mut self, cx: &mut Context<Self>) {
         self.status = "Looking for scanners...".into();
+        Self::discover_devices(cx);
+        cx.notify();
+    }
+
+    /// Looks for scanners in the background: probing SCSI targets can take a moment.
+    pub(super) fn discover_devices(cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let devices = cx
+            let found = cx
                 .background_executor()
-                .spawn(async { flextight_transport::enumerate().unwrap_or_default() })
+                .spawn(async { flextight::discover(&[&ScsiSource]) })
                 .await;
-            let _ = this.update(cx, |w, cx| w.set_devices(devices, cx));
+            let _ = this.update(cx, |w, cx| w.set_devices(found, cx));
         })
         .detach();
-        cx.notify();
     }
 
     // ---- scanner events -------------------------------------------------------------------
@@ -68,6 +75,10 @@ impl Workspace {
                 self.detected = None;
                 self.status = "Disconnected".into();
                 self.refresh_menus(cx);
+                // A connected scanner cannot be probed; look again now that it is free.
+                if !self.simulated {
+                    Self::discover_devices(cx);
+                }
             }
             Event::Progress { fraction, message } => self.progress = Some((fraction, message)),
             Event::Rows(band) => self.on_rows(band, cx),

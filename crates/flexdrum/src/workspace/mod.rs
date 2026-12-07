@@ -274,7 +274,7 @@ pub struct Workspace {
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
-    devices: Vec<flextight_transport::DeviceInfo>,
+    devices: Vec<flextight::Candidate>,
     frame: Frame,
     profiles: Entity<Profiles>,
     settings: AppSettings,
@@ -477,15 +477,7 @@ impl Workspace {
                 }
             }
         });
-        // Looking for SCSI devices can take a moment; don't hold up the window for it.
-        cx.spawn(async move |this, cx| {
-            let devices = cx
-                .background_executor()
-                .spawn(async { flextight_transport::enumerate().unwrap_or_default() })
-                .await;
-            let _ = this.update(cx, |w, cx| w.set_devices(devices, cx));
-        })
-        .detach();
+        Self::discover_devices(cx);
         let (film, engine) = (
             settings.default_film.film(),
             settings.default_engine.engine(),

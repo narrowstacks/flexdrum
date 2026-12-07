@@ -31,6 +31,8 @@ use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
 use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
+use flextight::sim::{SimConfig, SimImage};
+use flextight::{ScsiSource, SimSource};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -352,53 +354,48 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
     Ok(req)
 }
 
-/// The image `FLEXDRUM_SIM_IMAGE` names (a 3F or TIFF) for the simulator to scan; a warning and
-/// None when unset or unreadable.
-fn sim_image() -> Option<flextight::sim::SimImage> {
-    let path = PathBuf::from(std::env::var_os("FLEXDRUM_SIM_IMAGE")?);
-    let doc = match workflow::open_scan_file(&path) {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!(
+/// The simulator as the environment sets it up, scanning the image `FLEXDRUM_SIM_IMAGE` names
+/// (a 3F or TIFF) when set; a warning and the test chart when that is unreadable.
+fn sim_source() -> SimSource {
+    let mut config = SimConfig::from_env();
+    if let Some(path) = SimConfig::image_path_from_env() {
+        match workflow::open_film_pixels(&path) {
+            Ok((image, positive)) => {
+                config.image = SimImage::new(image.width, image.height, Arc::new(image.data))
+                    .map(|i| i.with_positive(positive));
+            }
+            Err(e) => eprintln!(
                 "warning: FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
                 path.display()
-            );
-            return None;
+            ),
         }
-    };
-    let positive = flexdrum_imaging::develop::film(&doc.current()).is_positive();
-    let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
-    flextight::sim::SimImage::new(image.width, image.height, std::sync::Arc::new(image.data))
-        .map(|i| i.with_positive(positive))
+    }
+    SimSource::new(config)
 }
 
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if dev.sim {
-        let mut sim = flextight::sim::Sim848::new(flextight::sim::test_chart);
-        if let Some(image) = sim_image() {
-            sim = sim.with_image(image);
-        }
-        return Ok(Scanner::open(Box::new(sim))?);
+        return Ok(sim_source().candidate().open()?);
     }
-    let devices = flextight_transport::enumerate()?;
+    let found = flextight::discover(&[&ScsiSource]);
     let candidates: Vec<_> = match &dev.device {
-        Some(id) => devices.into_iter().filter(|d| &d.id == id).collect(),
-        None => devices,
+        Some(id) => found.candidates.iter().filter(|c| &c.id == id).collect(),
+        None => found.candidates.iter().collect(),
     };
+    let errors: Vec<_> = found.errors.iter().map(ToString::to_string).collect();
     if candidates.is_empty() {
-        return Err(
-            "no SCSI devices found (is the scanner on, and ASFireWire installed on macOS 26+?)"
-                .into(),
-        );
+        let why = if errors.is_empty() {
+            "is the scanner on, and ASFireWire installed on macOS 26+?".to_string()
+        } else {
+            errors.join("; ")
+        };
+        return Err(format!("no Flextight found ({why})").into());
     }
     let mut last_err = None;
-    for info in &candidates {
-        match flextight_transport::open(info)
-            .map_err(flextight::Error::from)
-            .and_then(Scanner::open)
-        {
+    for c in candidates {
+        match c.open() {
             Ok(s) => return Ok(s),
-            Err(e) => last_err = Some(format!("{} {}: {e}", info.vendor, info.product)),
+            Err(e) => last_err = Some(format!("{}: {e}", c.name)),
         }
     }
     Err(format!(

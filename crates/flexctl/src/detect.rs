@@ -9,9 +9,10 @@ use flexdrum_imaging::detect::{self, DetectOptions, Detection};
 use flexdrum_imaging::develop;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::workflow;
+use flextight::SimSource;
 use flextight::holders::{self, Detection as Holder};
-use flextight::scanner::{ScanRequest, Scanner};
-use flextight::sim::{Sim848, SimStrip, test_chart};
+use flextight::scanner::ScanRequest;
+use flextight::sim::{SimConfig, SimStrip};
 
 use crate::Result;
 
@@ -71,9 +72,12 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
     let (strip, code) = SimStrip::parse(spec).ok_or_else(|| format!("bad strip {spec:?}"))?;
     let positive = strip.positive;
     let frame = holders::resolve(&Holder::Code(code), &[]).ok_or("strip holder unknown")?;
-    let mut sim = Sim848::new(test_chart).with_strip(strip);
-    sim.holder = Some(code);
-    let mut scanner = Scanner::open(Box::new(sim))?;
+    let config = SimConfig {
+        strip: Some(strip),
+        holder: Some(code),
+        ..SimConfig::default()
+    };
+    let mut scanner = SimSource::new(config).candidate().open()?;
     let mut req = ScanRequest::whole_frame(frame);
     req.preview = true;
     let acq = scanner.acquire(&req, &mut ())?;

@@ -19,6 +19,15 @@ pub fn open_scan_file(path: &std::path::Path) -> crate::Result<ScanDocument> {
     })
 }
 
+/// A scan file's linear pixels and whether its film is positive: what the scanner simulator
+/// needs to scan it again.
+pub fn open_film_pixels(path: &std::path::Path) -> crate::Result<(Image, bool)> {
+    let doc = open_scan_file(path)?;
+    let positive = crate::develop::film(&doc.current()).is_positive();
+    let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
+    Ok((image, positive))
+}
+
 pub fn default_setting(film: Film) -> ImageSetting {
     let (name, mut c) = match film {
         Film::Positive => ("Positive", ImageCorrection::positive()),

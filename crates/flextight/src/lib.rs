@@ -6,6 +6,7 @@
 pub mod calib_cache;
 pub mod calibration;
 pub mod cdb;
+pub mod discovery;
 pub mod firmware;
 pub mod frames;
 pub mod holders;
@@ -17,6 +18,7 @@ pub mod profiles;
 pub mod scanner;
 pub mod sim;
 
+pub use discovery::{Candidate, Discovery, ScannerSource, ScsiSource, SimSource, discover};
 pub use flextight_transport as transport;
 
 #[derive(Debug, thiserror::Error)]

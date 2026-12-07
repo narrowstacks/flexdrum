@@ -23,7 +23,7 @@ use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
 use crate::{Error, Result};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Progress and cancellation hooks for long operations.

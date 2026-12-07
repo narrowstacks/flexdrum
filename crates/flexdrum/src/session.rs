@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 
 use flexdrum_imaging::image::Image;
 use flextight::calib_cache::CalPolicy;
+use flextight::discovery::{Candidate, SimSource};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
-use flextight::sim::SimSpeed;
-use flextight_transport::DeviceInfo;
+use flextight::sim::{SimConfig, SimImage, SimSpeed};
 
 #[derive(Clone, Debug)]
 pub enum Source {
     Simulator,
-    Device(DeviceInfo),
+    Device(Candidate),
 }
 
 pub struct ScanJob {
@@ -327,14 +327,13 @@ impl Session {
 
 /// The image `FLEXDRUM_SIM_IMAGE` names (a 3F or TIFF), loaded once per process; None when unset
 /// or unreadable (a warning is logged and the simulator keeps its test chart).
-fn sim_image() -> Option<flextight::sim::SimImage> {
-    static IMAGE: std::sync::OnceLock<Option<flextight::sim::SimImage>> =
-        std::sync::OnceLock::new();
+fn sim_image() -> Option<SimImage> {
+    static IMAGE: std::sync::OnceLock<Option<SimImage>> = std::sync::OnceLock::new();
     IMAGE
         .get_or_init(|| {
-            let path = std::path::PathBuf::from(std::env::var_os("FLEXDRUM_SIM_IMAGE")?);
-            let doc = match flexdrum_imaging::workflow::open_scan_file(&path) {
-                Ok(d) => d,
+            let path = SimConfig::image_path_from_env()?;
+            let (image, positive) = match flexdrum_imaging::workflow::open_film_pixels(&path) {
+                Ok(p) => p,
                 Err(e) => {
                     log::warn!(
                         "FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
@@ -343,9 +342,7 @@ fn sim_image() -> Option<flextight::sim::SimImage> {
                     return None;
                 }
             };
-            let positive = flexdrum_imaging::develop::film(&doc.current()).is_positive();
-            let image = Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
-            flextight::sim::SimImage::new(image.width, image.height, Arc::new(image.data))
+            SimImage::new(image.width, image.height, Arc::new(image.data))
                 .map(|i| i.with_positive(positive))
         })
         .clone()
@@ -353,31 +350,14 @@ fn sim_image() -> Option<flextight::sim::SimImage> {
 
 fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
     match source {
-        Source::Simulator => {
-            let mut sim = flextight::sim::Sim848::new(flextight::sim::test_chart);
-            if let Some(image) = sim_image() {
-                sim = sim.with_image(image);
-            }
-            // FLEXDRUM_SIM_STRIP=35mm,skew=1.5 scans a synthetic strip in its own holder.
-            if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
-                .ok()
-                .and_then(|v| flextight::sim::SimStrip::parse(&v))
-            {
-                sim = sim.with_strip(strip);
-                sim.holder = Some(holder);
-            }
-            sim.speed = speed.clone();
-            // FLEXDRUM_SIM_HOLDER=7707 (hex code) or "none" picks the simulated holder.
-            if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {
-                sim.holder = if v == "none" {
-                    None
-                } else {
-                    u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()
-                };
-            }
-            Scanner::open(Box::new(sim))
-        }
-        Source::Device(info) => Scanner::open(flextight_transport::open(info)?),
+        Source::Simulator => SimSource::new(SimConfig {
+            image: sim_image(),
+            speed: speed.clone(),
+            ..SimConfig::from_env()
+        })
+        .candidate()
+        .open(),
+        Source::Device(candidate) => candidate.open(),
     }
 }
 
