@@ -187,6 +187,14 @@ impl Workspace {
                 .unwrap_or_else(|| "hidden".into()),
             self.past_preview_resolution(),
         );
+        if let Some(t) = self.selected.and_then(|i| self.docs[i].nav_thumb.as_ref()) {
+            let size = t.size(0);
+            out += &format!(
+                "navigator picture: {}x{}\n",
+                i32::from(size.width),
+                i32::from(size.height)
+            );
+        }
         let p = crate::theme::palette(cx);
         let hex = |c: Hsla| {
             let c = Rgba::from(c);

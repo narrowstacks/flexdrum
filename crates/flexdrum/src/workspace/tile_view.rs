@@ -13,6 +13,8 @@ use flexdrum_imaging::tile;
 
 /// Longest side of the navigator, points.
 const NAV_SIDE: f32 = 150.0;
+/// Longest side of the navigator's picture, pixels: enough for a 2x screen.
+pub(super) const NAV_THUMB_SIDE: u32 = 300;
 /// Room under the navigator for the view controls docked at the viewer's bottom left, points.
 const NAV_BOTTOM: f32 = 52.0;
 
@@ -198,7 +200,7 @@ impl Workspace {
         let part = self.navigator_part()?;
         let (x, y, w, h) = self.navigator_at()?;
         let d = &self.docs[self.selected?];
-        let rendered = d.rendered.clone()?;
+        let thumb = d.nav_thumb.clone()?;
         let p = palette(cx);
         let (light, dark) = super::viewer::crop_ink();
         let (rx, ry, rw, rh) = (
@@ -230,7 +232,7 @@ impl Workspace {
                         this.center_on(local, cx);
                     }),
                 )
-                .child(img(ImageSource::Render(rendered)).size_full())
+                .child(img(ImageSource::Render(thumb)).size_full())
                 // The part in view, two-toned like a crop so it reads on any picture.
                 .child(
                     div()

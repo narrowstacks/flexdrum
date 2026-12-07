@@ -18,6 +18,8 @@ idle 60
 expect view_percent: 100
 expect tiles: all
 expect-not navigator: hidden
+# The navigator shows this scan (4771 x 5384), box-filtered down, not the preview or a crop.
+expect navigator picture: 266x300
 expect preview hint: false
 shot zoom-100.png
 expect navigator: (0.30,0.39)-(0.53,0.52)

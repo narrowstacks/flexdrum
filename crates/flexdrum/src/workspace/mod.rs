@@ -123,6 +123,8 @@ struct Doc {
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
     /// Full-resolution tiles for zoom past the view's resolution.
     tiles: crate::tiles::Tiles,
+    /// `rendered` box-filtered down for the navigator.
+    nav_thumb: Option<Arc<RenderImage>>,
 }
 
 /// A crop thumbnail and what it was cut from.
@@ -165,6 +167,7 @@ impl Doc {
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
             tiles: crate::tiles::Tiles::default(),
+            nav_thumb: None,
         }
     }
 
