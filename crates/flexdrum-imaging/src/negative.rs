@@ -439,14 +439,26 @@ impl Path {
     /// The tables for `params`, from a small cache of recent ones: every view render, export
     /// and thumbnail of a frame uses the same few.
     fn cached(params: &NegativeParams) -> Arc<Path> {
-        type Cache = Mutex<Vec<(PathKey, Arc<Path>)>>;
-        static CACHE: Cache = Mutex::new(Vec::new());
+        static CACHE: PathCache = PathCache::new();
+        CACHE.get(params)
+    }
+}
+
+/// A small cache of recent [`Path`] tables, newest last.
+struct PathCache(Mutex<Vec<(PathKey, Arc<Path>)>>);
+
+impl PathCache {
+    const fn new() -> PathCache {
+        PathCache(Mutex::new(Vec::new()))
+    }
+
+    fn get(&self, params: &NegativeParams) -> Arc<Path> {
         let key = PathKey::of(params);
-        if let Some(p) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
+        if let Some(p) = self.0.lock().unwrap().iter().find(|(k, _)| *k == key) {
             return p.1.clone();
         }
         let path = Arc::new(Path::build(params));
-        let mut cache = CACHE.lock().unwrap();
+        let mut cache = self.0.lock().unwrap();
         if cache.len() >= CACHED_PATHS {
             cache.remove(0);
         }
@@ -455,7 +467,7 @@ impl Path {
     }
 }
 
-/// Tables kept by [`Path::cached`] (each 100 to 220 KB).
+/// Tables kept by a [`PathCache`] (each 100 to 220 KB).
 const CACHED_PATHS: usize = 16;
 
 /// Every parameter the tables depend on, as exact bits.
@@ -822,14 +834,13 @@ mod tests {
                 assert!(same_tables(&e.path, &Path::build(p)), "{p:?}");
             }
         }
-        // Settings that do not feed the tables share them.
+        // Settings that do not feed the tables share them. A private cache, so tests running in
+        // parallel cannot evict the entry between the two lookups.
         let mut on_roll = fit.clone();
         on_roll.join_roll("roll", 3, &fit);
         on_roll.rebate_base = true;
-        assert!(Arc::ptr_eq(
-            &Modern::new(fit.clone(), None).path,
-            &Modern::new(on_roll, Some(GrayMix::Green)).path
-        ));
+        let cache = PathCache::new();
+        assert!(Arc::ptr_eq(&cache.get(&fit), &cache.get(&on_roll)));
     }
 
     /// Run with `cargo test --release -p flexdrum-imaging modern_tables_time -- --ignored
