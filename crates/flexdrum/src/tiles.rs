@@ -591,6 +591,7 @@ mod tests {
             },
             format: flexdrum_imaging::export::Format::Tiff,
             display: Some(Arc::new(DisplayProfile::from_icc(p3.to_vec()).unwrap())),
+            accuracy: Default::default(),
         };
         let all = Overlays {
             shadows: true,
@@ -815,6 +816,7 @@ mod tests {
             },
             format: flexdrum_imaging::export::Format::Tiff,
             display: Some(Arc::new(DisplayProfile::from_icc(p3.to_vec()).unwrap())),
+            accuracy: Default::default(),
         };
         let size = (linear.width, linear.height);
         let maker = TileMaker {

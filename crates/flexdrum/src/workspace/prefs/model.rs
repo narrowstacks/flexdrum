@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::ExportSpec;
-use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace};
+use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace, ViewAccuracy};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use flexdrum_library::ConfigDir;
 use flextight::calib_cache::CalPolicy;
@@ -188,6 +188,8 @@ pub struct AppSettings {
     /// Show images through the export's conversion, matched to the display's profile. Off shows
     /// developed pixels unconverted, as before color management (for comparison).
     pub manage_display: bool,
+    /// Table size of the viewer's one-pass transform to the display (exports are unaffected).
+    pub view_accuracy: ViewAccuracy,
     /// A display profile file chosen in Settings; None uses the screen's (sRGB off macOS).
     pub display_profile: Option<PathBuf>,
     /// Paint clipped shadows blue over the image.
@@ -418,6 +420,7 @@ impl Default for AppSettings {
             show_histogram: true,
             show_crop_labels: true,
             manage_display: true,
+            view_accuracy: ViewAccuracy::default(),
             display_profile: None,
             clip_shadows: false,
             clip_highlights: false,

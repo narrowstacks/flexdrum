@@ -1,6 +1,6 @@
 //! The Viewer pane of Settings, with the display profile it offers.
 
-use flexdrum_imaging::icc;
+use flexdrum_imaging::icc::{self, ViewAccuracy};
 use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -114,6 +114,24 @@ impl Workspace {
             self.native_fps
         );
 
+        let mut accuracy = segmented(cx);
+        for a in ViewAccuracy::ALL {
+            accuracy = accuracy.child(
+                segment(
+                    SharedString::from(format!("pref-accuracy-{}", a.label().to_lowercase())),
+                    a.label(),
+                    None,
+                    s.view_accuracy == a,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.view_accuracy = a;
+                    this.save_settings(cx);
+                })),
+            );
+        }
+
         let p = palette(cx);
         let chosen = s.display_profile.is_some();
         let display_row = div()
@@ -179,6 +197,17 @@ impl Workspace {
                     "Through the export's color space (Settings > Output) and the display \
                      profile. Off shows the developed pixels unconverted, for comparison. The \
                      histogram always shows the export's values.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Preview color accuracy",
+                accuracy,
+                Some(Self::note(
+                    "How finely the preview's color conversion is sampled. High is closer to \
+                     the export (mostly in saturated shadows) but takes about 3 times longer \
+                     to set up when the color settings change. Exports are not affected.",
                     cx,
                 )),
                 cx,
