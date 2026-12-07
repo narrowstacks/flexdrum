@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::develop;
 use flexdrum_imaging::export::Format;
-use flexdrum_imaging::icc::{ColorOptions, Conversion, DisplayProfile, DisplayTransform, Source};
+use flexdrum_imaging::icc::{ColorOptions, Conversion, DisplayProfile, Source, ViewTransform};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::repair::{Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
@@ -70,10 +70,10 @@ pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
 }
 
 /// How the viewer shows developed pixels. With a display profile, through the export's
-/// conversion (scanner or sRGB source to the output space, as `format` applies `color`) and then
-/// to the display, so the screen shows what exports. Without one, developed pixels go to the
-/// screen as they are (unmanaged, as before color management). The histogram and clipping
-/// overlays count output-space values either way: what the export holds.
+/// conversion (scanner or sRGB source to the output space, as `format` applies `color`) and on
+/// to the display in one pass ([`ViewTransform`]), so the screen shows what exports. Without one,
+/// developed pixels go to the screen as they are (unmanaged, as before color management). The
+/// histogram and clipping overlays count output-space values either way: what the export holds.
 #[derive(Clone, Debug)]
 pub struct ViewColor {
     pub color: ColorOptions,
@@ -114,48 +114,92 @@ impl ViewColor {
             .ok()
     }
 
-    /// Developed pixels from `source` on screen, and the same pixels in the output space (for
-    /// the histogram and clipping).
-    pub fn show(&self, mut img: Image, source: Source, gray: bool) -> (Arc<RenderImage>, Image) {
+    /// The viewer's transform for developed pixels converted by `conv`; None when the display
+    /// is not color managed (or its transform cannot be made).
+    fn transform(&self, conv: Option<&Arc<Conversion>>) -> Option<Arc<ViewTransform>> {
+        let (d, c) = self.display.as_ref().zip(conv)?;
+        ViewTransform::new(c, d)
+            .map_err(|e| log::warn!("display profile {}: {e}", d.name()))
+            .ok()
+    }
+
+    /// Developed pixels from `source` on screen, and what the histogram and clipping overlays
+    /// need of them in the output space.
+    pub fn show(&self, img: Image, source: Source, gray: bool) -> (Arc<RenderImage>, Output) {
         let conv = self.conversion(source, gray);
-        let transform = self.display.as_ref().zip(conv.as_ref()).and_then(|(d, c)| {
-            DisplayTransform::new(c.icc(), d)
-                .map_err(|e| log::warn!("display profile {}: {e}", d.name()))
-                .ok()
-        });
-        let apply = |img: &mut Image| {
-            if let Some(c) = &conv {
-                c.apply(img);
-            }
+        let shown = match self.transform(conv.as_ref()) {
+            Some(t) => view_image(&img, &t),
+            None => to_render_image(&img),
         };
-        let shown = match transform {
-            Some(t) => {
-                apply(&mut img);
-                display_image(&img, &t)
-            }
-            None => {
-                let shown = to_render_image(&img);
-                apply(&mut img);
-                shown
-            }
-        };
-        (shown, img)
+        (
+            shown,
+            Output {
+                developed: img,
+                conv,
+            },
+        )
     }
 
     /// Developed pixels from `source` as the viewer shows them.
     pub fn to_screen(&self, img: Image, source: Source, gray: bool) -> Arc<RenderImage> {
-        if self.display.is_none() {
-            return to_render_image(&img);
+        match self.transform(self.conversion(source, gray).as_ref()) {
+            Some(t) => view_image(&img, &t),
+            None => to_render_image(&img),
         }
-        self.show(img, source, gray).0
     }
 }
 
-/// A 14-bit image in some profile through a display transform, as a GPUI BGRA image.
-pub fn display_image(img: &Image, t: &DisplayTransform) -> Arc<RenderImage> {
+/// A developed 14-bit image through the viewer's transform, as a GPUI BGRA image.
+pub fn view_image(img: &Image, t: &ViewTransform) -> Arc<RenderImage> {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
     t.to_bgra(img, &mut buf);
     new_image(buf)
+}
+
+/// Pixels apart, each way, of the output-space sample the histogram counts: a 2400 px view
+/// gives 240K pixels, plenty for [`BINS`] bins and a fraction of a full conversion's time.
+pub const SAMPLE_STEP: usize = 4;
+
+/// Every [`SAMPLE_STEP`]th pixel of `img` each way, from near the middle of each block.
+pub fn subsample(img: &Image) -> Image {
+    let (w, h) = (
+        img.width.div_ceil(SAMPLE_STEP),
+        img.height.div_ceil(SAMPLE_STEP),
+    );
+    let at = |i: usize, size: usize| (i * SAMPLE_STEP + 1).min(size - 1);
+    let mut out = Image::new(w, h);
+    for (y, row) in out.data.chunks_mut(w * 3).enumerate() {
+        let sy = at(y, img.height);
+        for (x, px) in row.chunks_mut(3).enumerate() {
+            let i = (sy * img.width + at(x, img.width)) * 3;
+            px.copy_from_slice(&img.data[i..i + 3]);
+        }
+    }
+    out
+}
+
+/// Developed pixels and the conversion that takes them to the output space (what exports),
+/// for the histogram and the clipping overlays to convert what they read.
+pub struct Output {
+    developed: Image,
+    /// None: the pixels are in the output space already.
+    conv: Option<Arc<Conversion>>,
+}
+
+impl Output {
+    /// A [`subsample`] in the output space, for the histogram.
+    pub fn sample(&self) -> Image {
+        let mut sample = subsample(&self.developed);
+        if let Some(c) = &self.conv {
+            c.apply(&mut sample);
+        }
+        sample
+    }
+
+    /// Every pixel's clipping, converted when it is first asked for.
+    pub fn clip(self) -> Arc<LazyClipMap> {
+        Arc::new(LazyClipMap::new(self.developed, self.conv))
+    }
 }
 
 /// Counts of the rendered (output-space) image, in [`BINS`] bins: one channel for a gray
@@ -231,7 +275,7 @@ impl Histogram {
 pub struct Rendered {
     pub image: Arc<RenderImage>,
     pub histogram: Arc<Histogram>,
-    /// The picture in the output space, for the histogram of a crop.
+    /// The picture's [`subsample`] in the output space, for the histogram of a crop.
     pub output: Arc<Image>,
     pub clipping: Clipping,
     pub dust: Option<DustOverlay>,
@@ -482,20 +526,23 @@ pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay
 /// black, red where any channel is blown, transparent elsewhere.
 ///
 /// Each overlay is a view-sized RGBA image, so only the ones switched on are made; the others
-/// come from `map` when they are switched on.
+/// come from `map` when they are switched on. The map itself (a full conversion to the output
+/// space) is made with the first overlay.
 #[derive(Clone)]
 pub struct Clipping {
-    pub map: Arc<ClipMap>,
+    pub map: Arc<LazyClipMap>,
     pub shadows: Option<Arc<RenderImage>>,
     pub highlights: Option<Arc<RenderImage>>,
 }
 
 impl Clipping {
     /// The overlays `want` (shadows, highlights) asks for, made from `map`.
-    pub fn new(map: Arc<ClipMap>, want: (bool, bool)) -> Clipping {
+    pub fn new(map: Arc<LazyClipMap>, want: (bool, bool)) -> Clipping {
+        let made = (want.0 || want.1).then(|| map.get());
+        let overlay = |on: bool, hi: bool| made.as_ref().filter(|_| on).map(|m| m.overlay(hi));
         Clipping {
-            shadows: want.0.then(|| map.overlay(false)),
-            highlights: want.1.then(|| map.overlay(true)),
+            shadows: overlay(want.0, false),
+            highlights: overlay(want.1, true),
             map,
         }
     }
@@ -503,6 +550,41 @@ impl Clipping {
     /// Whether an overlay `want` asks for has not been made yet.
     pub fn missing(&self, want: (bool, bool)) -> bool {
         (want.0 && self.shadows.is_none()) || (want.1 && self.highlights.is_none())
+    }
+}
+
+/// A [`ClipMap`] of developed pixels, made on first use: it needs every pixel's exact
+/// output-space value, a full conversion the viewer otherwise skips.
+pub struct LazyClipMap {
+    pending: std::sync::Mutex<Option<(Image, Option<Arc<Conversion>>)>>,
+    map: std::sync::OnceLock<Arc<ClipMap>>,
+}
+
+impl LazyClipMap {
+    /// Of developed pixels that `conv` takes to the output space (None: they are in it).
+    pub fn new(developed: Image, conv: Option<Arc<Conversion>>) -> LazyClipMap {
+        LazyClipMap {
+            pending: std::sync::Mutex::new(Some((developed, conv))),
+            map: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The map, made now if it has not been; the developed pixels go once it is.
+    pub fn get(&self) -> Arc<ClipMap> {
+        self.map
+            .get_or_init(|| {
+                let (mut img, conv) = self
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .expect("pixels kept until the map is made");
+                if let Some(c) = conv {
+                    c.apply(&mut img);
+                }
+                Arc::new(ClipMap::of(&img))
+            })
+            .clone()
     }
 }
 
@@ -578,9 +660,9 @@ const CLIP_HI: u16 = 16383 - 48;
 const RED: [u8; 4] = [0x30, 0x30, 0xff, 0xff]; // BGRA
 const BLUE: [u8; 4] = [0xff, 0x70, 0x20, 0xff];
 
-/// Both clipping overlays of a rendered image.
+/// Both clipping overlays of a rendered image in the output space.
 pub fn clipping_masks(img: &Image) -> Clipping {
-    Clipping::new(Arc::new(ClipMap::of(img)), (true, true))
+    Clipping::new(Arc::new(LazyClipMap::new(img.clone(), None)), (true, true))
 }
 
 /// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
@@ -618,11 +700,12 @@ pub fn render_view(
         scale,
     );
     let (image, out) = color.show(d.image, develop::color_source(setting), d.gray);
+    let sample = out.sample();
     Rendered {
         image,
-        histogram: Arc::new(Histogram::of(&out, d.gray)),
-        clipping: Clipping::new(Arc::new(ClipMap::of(&out)), clip),
-        output: Arc::new(out),
+        histogram: Arc::new(Histogram::of(&sample, d.gray)),
+        clipping: Clipping::new(out.clip(), clip),
+        output: Arc::new(sample),
         dust: d.dust.as_ref().map(dust_overlay),
         dust_cache: repaired.map(|repaired| DustCache {
             view: view.clone(),
@@ -956,7 +1039,9 @@ mod tests {
     }
 
     use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
-    use flexdrum_imaging::icc::{GrayOutput, InputProfile, OutputSpace};
+    use flexdrum_imaging::icc::{
+        DisplayTransform, GrayOutput, InputProfile, OutputSpace, exact_display_rgb,
+    };
     use flexdrum_imaging::settings::ImageSetting;
     use flexdrum_imaging::workflow::{EngineKind, Film, default_setting};
 
@@ -1009,7 +1094,10 @@ mod tests {
 
     /// What you see is what exports: the viewer's pixels are the 16-bit TIFF export's pixels,
     /// read back with their embedded profile and converted to the display, for the classic
-    /// engine (scanner source), the Print engine (sRGB source) and gray.
+    /// engine (scanner source), the Print engine (sRGB source) and gray. Where the viewer joins
+    /// the conversions into one pass (RGB exports converted to another space), within one 8-bit
+    /// level of an exact conversion of the export; elsewhere exactly what the display transform
+    /// makes of it.
     #[test]
     fn viewer_pixels_are_the_export_converted_to_the_display() {
         let dir = std::env::temp_dir().join(format!("fd-viewcolor-{}", std::process::id()));
@@ -1057,16 +1145,29 @@ mod tests {
                     1 => px.data.iter().map(|&v| [v; 3]).collect(),
                     _ => px.data.as_chunks::<3>().0.to_vec(),
                 };
-                let mut want = vec![[0u8; 3]; samples.len()];
-                DisplayTransform::new(&icc, &display)
-                    .unwrap()
-                    .convert16(&samples, &mut want);
-
+                let gray = px.samples == 1;
                 let view_color = ViewColor {
                     color,
                     format: Format::Tiff,
                     display: Some(display.clone()),
                 };
+                let conv = view_color
+                    .conversion(develop::color_source(&doc.current()), gray)
+                    .unwrap();
+                let joined = !gray && ViewTransform::new(&conv, &display).unwrap().is_joined();
+                let mut want = vec![[0u8; 3]; samples.len()];
+                if joined {
+                    let export = Image::from_interleaved(
+                        samples.len(),
+                        samples.iter().flat_map(|p| p.map(|v| v >> 2)).collect(),
+                    );
+                    want = exact_display_rgb(&icc, &display, &export).unwrap();
+                } else {
+                    DisplayTransform::new(&icc, &display)
+                        .unwrap()
+                        .convert16(&samples, &mut want);
+                }
+
                 let r = render_view(
                     &doc.image,
                     &doc.current(),
@@ -1079,8 +1180,17 @@ mod tests {
                 );
                 let got = r.image.as_bytes(0).unwrap();
                 assert_eq!(got.len(), want.len() * 4);
+                let tolerance = u8::from(joined);
                 for (i, (g, w)) in got.chunks(4).zip(&want).enumerate() {
-                    assert_eq!([g[2], g[1], g[0]], *w, "{name} {rgb:?} pixel {i}");
+                    let off = [g[2], g[1], g[0]]
+                        .into_iter()
+                        .zip(*w)
+                        .map(|(a, b)| a.abs_diff(b))
+                        .max();
+                    assert!(
+                        off.unwrap() <= tolerance,
+                        "{name} {rgb:?} pixel {i}: {g:?} for {w:?}"
+                    );
                 }
             }
         }
@@ -1115,10 +1225,13 @@ mod tests {
             .conversion(develop::color_source(&s), false)
             .unwrap()
             .apply(&mut out);
-        assert_eq!(r.histogram.channels, Histogram::of(&out, false).channels);
+        assert_eq!(
+            r.histogram.channels,
+            Histogram::of(&subsample(&out), false).channels
+        );
         assert_ne!(
             r.histogram.channels,
-            Histogram::of(&developed, false).channels
+            Histogram::of(&subsample(&developed), false).channels
         );
         // The key tells managed from unmanaged and one display from another.
         let mut managed = color.clone();
@@ -1140,17 +1253,18 @@ mod tests {
         let s = doc.current();
         let input = InputProfile::default_848();
         eprintln!("input profile: {}", input.name());
+        // Median and fastest of 15 runs: other work on the machine skews a mean.
         let time = |label: &str, f: &dyn Fn()| {
             f();
-            let n = 5;
-            let t = Instant::now();
-            for _ in 0..n {
-                f();
-            }
-            eprintln!(
-                "{label}: {:.1} ms",
-                t.elapsed().as_secs_f64() * 1000.0 / n as f64
-            );
+            let mut ms: Vec<f64> = (0..15)
+                .map(|_| {
+                    let t = Instant::now();
+                    f();
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            eprintln!("{label}: median {:.1} ms, min {:.1} ms", ms[7], ms[0]);
         };
         time("develop only", &|| {
             develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);
@@ -1181,6 +1295,10 @@ mod tests {
                 render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (false, false), None);
             });
         }
+        let c = with(Some(p3_display()));
+        time("after, P3 display, clipping overlays on", &|| {
+            render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (true, true), None);
+        });
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         let c = with(Some(p3_display()));
         let conv = c.conversion(develop::color_source(&s), false).unwrap();
@@ -1189,7 +1307,17 @@ mod tests {
         });
         let t = DisplayTransform::new(conv.icc(), &p3_display()).unwrap();
         time("  display transform alone", &|| {
-            display_image(&developed, &t);
+            let mut buf = image::RgbaImage::new(developed.width as u32, developed.height as u32);
+            t.to_bgra(&developed, &mut buf);
+        });
+        let t = ViewTransform::new(&conv, &p3_display()).unwrap();
+        time("  joined view transform", &|| {
+            view_image(&developed, &t);
+        });
+        time("  histogram sample", &|| {
+            let mut sample = subsample(&developed);
+            conv.apply(&mut sample);
+            Histogram::of(&sample, false);
         });
     }
 
@@ -1380,9 +1508,10 @@ mod tests {
     fn gray_renders_have_one_histogram_channel_and_clip_on_gray() {
         use flexdrum_imaging::develop::Film;
         use flexdrum_imaging::workflow::default_setting;
+        // Flat at both ends, so the histogram's subsample sees them.
         let mut view = Image::new(64, 4);
         for (i, v) in view.data.iter_mut().enumerate() {
-            *v = ((i / 3 % 64) * 260) as u16;
+            *v = ((i / 3 % 64) * 300).saturating_sub(1000).min(16383) as u16;
         }
         let view = Arc::new(view);
         let gray = render_view(
@@ -1486,5 +1615,39 @@ mod tests {
         assert_eq!(whole.channels, r.histogram.channels);
         let half = Histogram::of_region(&r.output, false, (0.0, 0.0, 0.5, 1.0));
         assert_eq!(half.total(), whole.total() / 2);
+    }
+
+    /// The histogram counts a subsample of the output; its share of pixels in each bin stays
+    /// within 0.2% of the whole picture's, and at the clipped ends within 0.1% (on real scans:
+    /// 0.13% and 0.08% at most, against the 0.5% that raises a clipping warning).
+    #[test]
+    fn the_histogram_sample_follows_the_whole_picture() {
+        let doc = scan(480, 320, |_| default_setting(Film::Positive));
+        let s = doc.current();
+        let mut out = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        ViewColor::unmanaged()
+            .conversion(develop::color_source(&s), false)
+            .unwrap()
+            .apply(&mut out);
+        let (whole, sample) = (
+            Histogram::of(&out, false),
+            Histogram::of(&subsample(&out), false),
+        );
+        assert_eq!(sample.total(), 120 * 80);
+        let share =
+            |h: &Histogram, c: usize, b: usize| f64::from(h.channels[c][b]) / h.total() as f64;
+        for c in 0..3 {
+            for b in 0..BINS {
+                let d = (share(&whole, c, b) - share(&sample, c, b)).abs();
+                assert!(d < 0.002, "channel {c} bin {b}: {d}");
+            }
+        }
+        let ends = |h: &Histogram| {
+            let (lo, hi) = h.clipped();
+            [lo, hi].concat()
+        };
+        for (a, b) in ends(&whole).into_iter().zip(ends(&sample)) {
+            assert!((a - b).abs() < 0.001, "{a} {b}");
+        }
     }
 }

@@ -113,6 +113,11 @@ viewer shows that cast, so a neutral on screen is neutral in the export.
   linear data.
 - Histogram and clipping overlays count output-space values (what the export holds), whether or
   not the display is managed.
+- One pass (issue #19): the viewer now joins the export's conversion and the display transform
+  into one Little CMS transform (`icc::ViewTransform`, the export's leg as a device link), counts
+  the histogram from an output-space subsample and makes the clipping map only when an overlay
+  asks. Exports are unchanged. See `docs/perf/view-render-one-pass.md` for accuracy against an
+  exact conversion of the export and timings.
 - Settings > Viewer > Color: "Show images as they export, matched to the display" (default on;
   off shows developed pixels unconverted, as before, for comparison) and the display profile row
   (name, origin, choose a file, back to the screen's). `debug_state` prints a `view color:` line.

@@ -36,7 +36,8 @@ sharpness, grain and dust, and a loupe for focus checks.
   orientation, skewed, sharpened and dust-repaired (unit tests). The dust repair and its mask are
   found once on the whole scan (`tile::shared_repair`, the mask kept as its marked pixels) and
   shared by every tile, and by the "before" tiles when their repair is the same.
-- Overlays per tile: each tile keeps the clipping map of its own output-space pixels and makes
+- Overlays per tile: each tile keeps the clipping map of its own output-space pixels (made only
+  once a clipping overlay is on; a tile rendered before that develops again for it) and makes
   the shadows and highlights overlays from it; its dust mask overlay is the whole-scan mask
   through orientation and skew (`tile::mask_rect`), read a pixel past the tile for the overlay's
   growing. Overlays are made on the worker with the tile, or added to a tile already rendered

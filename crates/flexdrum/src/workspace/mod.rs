@@ -102,7 +102,7 @@ struct Doc {
     open: OpenDoc,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
-    /// The rendered picture in the output space, for the histogram of a crop.
+    /// The rendered picture's subsample in the output space, for the histogram of a crop.
     output: Option<Arc<Image>>,
     /// The last histogram of a crop or of raw data, with what it was counted from.
     hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
