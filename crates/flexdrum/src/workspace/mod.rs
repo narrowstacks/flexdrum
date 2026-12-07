@@ -91,6 +91,8 @@ struct Doc {
     histogram: Option<Arc<Histogram>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
+    /// The last render's dust repair of the view, for the next render to reuse.
+    dust_cache: Option<render::DustCache>,
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
@@ -126,6 +128,7 @@ impl Doc {
             histogram: None,
             clipping: None,
             dust: None,
+            dust_cache: None,
             rendered_key: 0,
             rendering: false,
             before: None,

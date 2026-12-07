@@ -78,6 +78,7 @@ impl Workspace {
             return;
         }
         let color = self.view_color();
+        let clip = self.clip_overlays();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
         let key = render::setting_key(&setting) ^ color.key();
@@ -89,12 +90,13 @@ impl Workspace {
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let doc_id = d.id;
-        let clip = self.clip_overlays();
+        let dust = d.dust_cache.clone();
         cx.spawn(async move |this, cx| {
             let r = cx
                 .background_executor()
                 .spawn(async move {
-                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip)
+                    let dust = dust.as_ref();
+                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip, dust)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -105,6 +107,7 @@ impl Workspace {
                     d.histogram = Some(r.histogram);
                     d.clipping = Some(r.clipping);
                     d.dust = r.dust;
+                    d.dust_cache = r.dust_cache;
                     d.rendered_key = key;
                     // Settings may have moved on while this rendered.
                     w.ensure_render(i, cx);
@@ -168,11 +171,13 @@ impl Workspace {
         let (view, setting, doc_id) = (d.view().clone(), d.render_original(), d.id);
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
+        let dust = d.dust_cache.clone();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
                 .spawn(async move {
-                    render::render_view(&view, &setting, dark, dpi, scale, &color, (false, false))
+                    let (dust, clip) = (dust.as_ref(), (false, false));
+                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip, dust)
                 })
                 .await
                 .image;

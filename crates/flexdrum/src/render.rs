@@ -192,6 +192,32 @@ pub struct Rendered {
     pub histogram: Arc<Histogram>,
     pub clipping: Clipping,
     pub dust: Option<DustOverlay>,
+    /// The dust repair this render used, to hand to the next render of the same view; None
+    /// when the setting repairs nothing.
+    pub dust_cache: Option<DustCache>,
+}
+
+/// A view's dust repair, kept between renders of one open document so a change to a later
+/// stage (Exposure, color, curves, orientation) does not find and repair dust again. Only the
+/// viewer uses it: batch and export renders at full size repair dust themselves.
+#[derive(Clone)]
+pub struct DustCache {
+    /// The working copy repaired; held so its identity cannot be reused by another image.
+    view: Arc<Image>,
+    repaired: Arc<develop::Repaired>,
+}
+
+impl DustCache {
+    /// The cached repair when it is the one `key` asks of `view`.
+    fn get(&self, view: &Arc<Image>, key: &develop::RepairKey) -> Option<&Arc<develop::Repaired>> {
+        (Arc::ptr_eq(&self.view, view) && self.repaired.key == *key).then_some(&self.repaired)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Dust repairs run by [`render_view`] on this thread.
+    static DUST_REPAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What the dust repair marked, drawn as FlexColor's `ShowDamage` did: dust green, scratches
@@ -334,22 +360,44 @@ pub fn clipping_masks(img: &Image) -> Clipping {
 /// on-screen preview does, and with the scan's `dpi` sizes the dust repair.
 /// `color` says how the picture reaches the screen; the histogram and clipping overlays are of
 /// the output space. `clip` (shadows, highlights) says which clipping overlays to make now.
+/// `dust` is the previous render's [`DustCache`], reused when the dust repair would be the same.
+#[allow(clippy::too_many_arguments)]
 pub fn render_view(
-    view: &Image,
+    view: &Arc<Image>,
     setting: &ImageSetting,
     dark_std_dev: f32,
     dpi: f64,
     scale: f32,
     color: &ViewColor,
     clip: (bool, bool),
+    dust: Option<&DustCache>,
 ) -> Rendered {
-    let d = develop::develop_scaled(view, setting, dark_std_dev, dpi, true, scale);
+    let repaired = develop::repair_key(setting, dpi * f64::from(scale)).and_then(|key| {
+        if let Some(r) = dust.and_then(|c| c.get(view, &key)) {
+            return Some(r.clone());
+        }
+        #[cfg(test)]
+        DUST_REPAIRS.with(|n| n.set(n.get() + 1));
+        develop::repair(view, setting, key.dpi).map(Arc::new)
+    });
+    let d = develop::develop_repaired(
+        view,
+        repaired.as_deref(),
+        setting,
+        dark_std_dev,
+        true,
+        scale,
+    );
     let (image, out) = color.show(d.image, develop::color_source(setting), d.gray);
     Rendered {
         image,
         histogram: Arc::new(Histogram::of(&out, d.gray)),
         clipping: Clipping::new(Arc::new(ClipMap::of(&out)), clip),
         dust: d.dust.as_ref().map(dust_overlay),
+        dust_cache: repaired.map(|repaired| DustCache {
+            view: view.clone(),
+            repaired,
+        }),
     }
 }
 
@@ -595,6 +643,7 @@ mod tests {
                     1.0,
                     &view_color,
                     (false, false),
+                    None,
                 );
                 let got = r.image.as_bytes(0).unwrap();
                 assert_eq!(got.len(), want.len() * 4);
@@ -614,7 +663,16 @@ mod tests {
         let mut color = ViewColor::unmanaged();
         color.color.rgb = OutputSpace::ProPhoto;
         let s = doc.current();
-        let r = render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &color, (false, false));
+        let r = render_view(
+            &doc.image,
+            &s,
+            2.0,
+            doc.dpi,
+            1.0,
+            &color,
+            (false, false),
+            None,
+        );
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         assert_eq!(
             r.image.as_bytes(0).unwrap(),
@@ -688,7 +746,7 @@ mod tests {
             ("after, Adobe RGB to a P3 display", with(Some(p3_display()))),
         ] {
             time(label, &|| {
-                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (false, false));
+                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (false, false), None);
             });
         }
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
@@ -703,6 +761,118 @@ mod tests {
         });
     }
 
+    /// With dust on, a change after the repair (Exposure, a turn) reuses the cached repair and
+    /// renders exactly what an uncached render does, dust overlay included. A change to what the
+    /// repair reads repairs again.
+    #[test]
+    fn dust_cache_skips_the_repair_and_renders_the_same() {
+        use flexdrum_imaging::develop::{Adjustments, Dust, DustDetector, EngineKind, Film};
+        use flexdrum_imaging::workflow::default_setting;
+        let doc = scan(160, 120, |img| {
+            let s = default_setting(Film::ColorNegative);
+            develop::fit(s, EngineKind::Print, img, false).unwrap()
+        });
+        let mut img = (*doc.image).clone();
+        for (x, y) in [(20, 30), (80, 60), (130, 100), (50, 90)] {
+            for c in 0..3 {
+                img.data[(y * img.width + x) * 3 + c] /= 4;
+            }
+        }
+        let view = Arc::new(img);
+        let color = ViewColor::unmanaged();
+        let repairs = || DUST_REPAIRS.with(|n| n.get());
+        let render = |s: &ImageSetting, cache: Option<&DustCache>| {
+            render_view(&view, s, 2.0, doc.dpi, 0.5, &color, (false, false), cache)
+        };
+        let same = |a: &Rendered, b: &Rendered| {
+            assert_eq!(a.image.as_bytes(0), b.image.as_bytes(0));
+            let (da, db) = (a.dust.as_ref().unwrap(), b.dust.as_ref().unwrap());
+            assert_eq!(da.marked, db.marked);
+            assert_eq!(da.image.as_bytes(0), db.image.as_bytes(0));
+        };
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            let mut s = doc.current();
+            let dust = Dust {
+                on: true,
+                level: 50,
+                grain: false,
+                detector,
+            };
+            develop::set_dust(&mut s, &dust);
+            let n = repairs();
+            let first = render(&s, None);
+            assert_eq!(repairs(), n + 1);
+            assert!(first.dust.as_ref().unwrap().marked > 0, "{detector:?}");
+            let cache = first.dust_cache.clone().unwrap();
+
+            let Adjustments::Negative {
+                exposure,
+                balance,
+                print_contrast,
+            } = develop::adjustments(&s)
+            else {
+                panic!("a color negative develops with a negative engine");
+            };
+            develop::set_adjustments(
+                &mut s,
+                &Adjustments::Negative {
+                    exposure: exposure + 0.7,
+                    balance,
+                    print_contrast,
+                },
+            );
+            s.description.get_or_insert_default().rotation = Some(1);
+            let cached = render(&s, Some(&cache));
+            assert_eq!(
+                repairs(),
+                n + 1,
+                "{detector:?}: Exposure and a turn do not repair again"
+            );
+            assert!(Arc::ptr_eq(
+                &cached.dust_cache.as_ref().unwrap().repaired,
+                &cache.repaired
+            ));
+            let uncached = render(&s, None);
+            assert_eq!(repairs(), n + 2);
+            same(&cached, &uncached);
+            assert_ne!(cached.image.as_bytes(0), first.image.as_bytes(0));
+
+            // What the repair reads: its settings, its dpi, the view itself.
+            develop::set_dust(&mut s, &Dust { level: 70, ..dust });
+            render(&s, Some(&cache));
+            assert_eq!(repairs(), n + 3);
+            develop::set_dust(&mut s, &dust);
+            render_view(
+                &view,
+                &s,
+                2.0,
+                doc.dpi,
+                0.25,
+                &color,
+                (false, false),
+                Some(&cache),
+            );
+            assert_eq!(repairs(), n + 4);
+            let other = Arc::new((*view).clone());
+            render_view(
+                &other,
+                &s,
+                2.0,
+                doc.dpi,
+                0.5,
+                &color,
+                (false, false),
+                Some(&cache),
+            );
+            assert_eq!(repairs(), n + 5);
+
+            develop::set_dust(&mut s, &Dust { on: false, ..dust });
+            let off = render(&s, Some(&cache));
+            assert!(off.dust.is_none() && off.dust_cache.is_none());
+            assert_eq!(repairs(), n + 5);
+        }
+    }
+
     #[test]
     fn gray_renders_have_one_histogram_channel_and_clip_on_gray() {
         use flexdrum_imaging::develop::Film;
@@ -711,6 +881,7 @@ mod tests {
         for (i, v) in view.data.iter_mut().enumerate() {
             *v = ((i / 3 % 64) * 260) as u16;
         }
+        let view = Arc::new(view);
         let gray = render_view(
             &view,
             &default_setting(Film::BwPositive),
@@ -719,6 +890,7 @@ mod tests {
             1.0,
             &ViewColor::unmanaged(),
             (true, true),
+            None,
         );
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
@@ -748,6 +920,7 @@ mod tests {
             1.0,
             &ViewColor::unmanaged(),
             (false, false),
+            None,
         );
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
