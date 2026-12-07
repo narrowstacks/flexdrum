@@ -22,6 +22,7 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 - Several PRs land together: keep edits to shared files (`menus.rs`, `shortcuts.rs`, `prefs/model.rs`, `workspace/mod.rs`) small and additive. Do not hand-edit the parity doc's Summary counts beyond your own rows; they are recounted when PRs land.
 - Never `git stash` (stashes are shared across worktrees); commit WIP instead.
+- Claim your work and check for an existing or planned equivalent before building anything new: see `docs/agents/parallel-work.md`.
 
 ## Agent skills
 
