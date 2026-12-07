@@ -794,7 +794,7 @@ impl Sim848 {
         self.log.push(cdb[0]);
         match (cdb[0], data) {
             (0x12, DataPhase::In(buf)) => {
-                let mut inq = vec![0u8; 96];
+                let mut inq = [0u8; 96];
                 inq[0] = 6;
                 inq[8..16].copy_from_slice(&self.vendor);
                 inq[16..32].copy_from_slice(b"Flextight 848   ");

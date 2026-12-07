@@ -380,11 +380,11 @@ impl Workspace {
             });
             return cx.notify();
         }
-        if let Some(split) = self.compare {
-            if (local.0 - (x + split * w)).abs() < GRAB {
-                self.gesture = Some(Gesture::Split);
-                return cx.notify();
-            }
+        if let Some(split) = self.compare
+            && (local.0 - (x + split * w)).abs() < GRAB
+        {
+            self.gesture = Some(Gesture::Split);
+            return cx.notify();
         }
         let Some(p) = self.to_image_coords(ev.position) else {
             return;

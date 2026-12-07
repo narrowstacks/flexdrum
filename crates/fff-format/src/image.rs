@@ -139,7 +139,7 @@ impl Image {
             0 => self.clone(),
             2 => {
                 let mut data = Vec::with_capacity(self.data.len());
-                for px in self.data.chunks_exact(3).rev() {
+                for px in self.data.as_chunks::<3>().0.iter().rev() {
                     data.extend_from_slice(px);
                 }
                 Image {

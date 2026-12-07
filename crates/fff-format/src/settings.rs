@@ -528,17 +528,17 @@ fn rename_legacy_keys(v: &mut plist::Value) {
     let Some(d) = v.as_dictionary_mut() else {
         return;
     };
-    if let Some(m) = d.remove("FlexRebuild") {
-        if !d.contains_key("Flexdrum") {
-            d.insert("Flexdrum".into(), m);
-        }
+    if let Some(m) = d.remove("FlexRebuild")
+        && !d.contains_key("Flexdrum")
+    {
+        d.insert("Flexdrum".into(), m);
     }
     if let Some(list) = d.get_mut("ImageSettings").and_then(|l| l.as_array_mut()) {
         for s in list.iter_mut().filter_map(|s| s.as_dictionary_mut()) {
-            if let Some(e) = s.remove("FlexRebuildEngine") {
-                if !s.contains_key("FlexdrumEngine") {
-                    s.insert("FlexdrumEngine".into(), e);
-                }
+            if let Some(e) = s.remove("FlexRebuildEngine")
+                && !s.contains_key("FlexdrumEngine")
+            {
+                s.insert("FlexdrumEngine".into(), e);
             }
         }
     }

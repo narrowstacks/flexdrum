@@ -127,10 +127,11 @@ impl Workspace {
                     .spawn(async move { doc.save_with(&p, flavor, opts) })
                     .await;
                 let _ = this.update(cx, |w, cx| {
-                    if result.is_ok() && flavor == Flavor::Flexdrum {
-                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                            d.mark_saved();
-                        }
+                    if result.is_ok()
+                        && flavor == Flavor::Flexdrum
+                        && let Some(d) = w.docs.iter_mut().find(|d| d.id == id)
+                    {
+                        d.mark_saved();
                     }
                     w.status = match result {
                         Ok(()) => format!("Saved {}", path.display()),

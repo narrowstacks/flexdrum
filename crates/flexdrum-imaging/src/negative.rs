@@ -456,7 +456,11 @@ impl Modern {
         };
         par_bands(&mut out, rows, |y0, band| {
             let src = &linear.data[y0 * line..y0 * line + band.len()];
-            let pixels = src.chunks_exact(3).zip(band.chunks_exact_mut(3));
+            let pixels = src
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(band.as_chunks_mut::<3>().0.iter_mut());
             // One loop per path, so the path is chosen once rather than for every pixel.
             match &*self.path {
                 Path::Lut(luts) => {

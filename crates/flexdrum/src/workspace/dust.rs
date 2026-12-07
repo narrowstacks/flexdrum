@@ -112,39 +112,57 @@ impl Workspace {
         }
         let marked = self.docs[i].dust.as_ref().map(|o| o.marked);
         panel
-            .child(div().py_1().child(tid(
-                "dust-on",
-                switch("dust-on", cx).label("Remove dust").checked(on).on_click(cx.listener(
-                    |this, _: &bool, _, cx| this.set_dust(|d| d.on = !d.on, Step::New, cx),
+            .child(
+                div().py_1().child(tid(
+                    "dust-on",
+                    switch("dust-on", cx)
+                        .label("Remove dust")
+                        .checked(on)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                            this.set_dust(|d| d.on = !d.on, Step::New, cx)
+                        })),
                 )),
-            )))
+            )
             .child(seg)
             .children(self.knob_row(KnobId::DustLevel, &setting, cx))
-            .child(div().py_1().child(tid(
-                "dust-grain",
-                checkbox("dust-grain")
-                    .label("Grain filter")
-                    .checked(d.grain)
-                    .disabled(!on)
-                    .on_click(cx.listener(|this, _: &bool, _, cx| {
-                        this.set_dust(|d| d.grain = !d.grain, Step::New, cx)
-                    })),
-            )))
-            .child(div().py_1().child(tid(
-                "dust-show",
-                checkbox("dust-show")
-                    .label("Show dust mask")
-                    .checked(self.dust_ui.show)
-                    .disabled(!on)
-                    .on_click(cx.listener(|this, _: &bool, _, cx| {
-                        this.dust_ui.show = !this.dust_ui.show;
-                        cx.notify();
-                    })),
-            )))
-            .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).pt_1().child(match (on, marked) {
-                (false, _) => "Off.".to_string(),
-                (true, Some(n)) => format!("{n} pixels marked in this view: dust green, scratches yellow."),
-                (true, None) => "Marks show once the view renders.".to_string(),
-            }))
+            .child(
+                div().py_1().child(tid(
+                    "dust-grain",
+                    checkbox("dust-grain")
+                        .label("Grain filter")
+                        .checked(d.grain)
+                        .disabled(!on)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                            this.set_dust(|d| d.grain = !d.grain, Step::New, cx)
+                        })),
+                )),
+            )
+            .child(
+                div().py_1().child(tid(
+                    "dust-show",
+                    checkbox("dust-show")
+                        .label("Show dust mask")
+                        .checked(self.dust_ui.show)
+                        .disabled(!on)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                            this.dust_ui.show = !this.dust_ui.show;
+                            cx.notify();
+                        })),
+                )),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(p.muted)
+                    .pt_1()
+                    .child(match (on, marked) {
+                        (false, _) => "Off.".to_string(),
+                        (true, Some(n)) => {
+                            format!("{n} pixels marked in this view: dust green, scratches yellow.")
+                        }
+                        (true, None) => "Marks show once the view renders.".to_string(),
+                    }),
+            )
     }
 }

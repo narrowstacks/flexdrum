@@ -53,7 +53,12 @@ pub fn free_unused_images(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App)
 pub fn to_render_image(img: &Image) -> Arc<RenderImage> {
     let mut buf = image::RgbaImage::new(img.width as u32, img.height as u32);
     let raw: &mut [u8] = &mut buf;
-    for (dst, src) in raw.chunks_exact_mut(4).zip(img.data.chunks_exact(3)) {
+    for (dst, src) in raw
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(img.data.as_chunks::<3>().0.iter())
+    {
         dst[0] = (src[2].min(16383) >> 6) as u8;
         dst[1] = (src[1].min(16383) >> 6) as u8;
         dst[2] = (src[0].min(16383) >> 6) as u8;
@@ -165,7 +170,7 @@ impl Histogram {
     pub fn of(img: &Image, gray: bool) -> Histogram {
         let n = if gray { 1 } else { 3 };
         let mut channels = vec![[0u32; BINS]; n];
-        for px in img.data.chunks_exact(3) {
+        for px in img.data.as_chunks::<3>().0 {
             for (c, bins) in channels.iter_mut().enumerate() {
                 bins[(usize::from(px[c].min(16383)) * BINS) >> 14] += 1;
             }
@@ -305,7 +310,9 @@ impl ClipMap {
     pub fn of(img: &Image) -> ClipMap {
         let data = img
             .data
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|src| {
                 if src.iter().any(|&v| v >= CLIP_HI) {
                     CLIPPED_HI
@@ -333,7 +340,7 @@ impl ClipMap {
         };
         let mut buf = image::RgbaImage::new(self.width, self.height);
         let raw: &mut [u8] = &mut buf;
-        for (px, &m) in raw.chunks_exact_mut(4).zip(&self.data) {
+        for (px, &m) in raw.as_chunks_mut::<4>().0.iter_mut().zip(&self.data) {
             if m == mark {
                 px.copy_from_slice(&color);
             }

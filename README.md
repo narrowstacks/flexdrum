@@ -77,7 +77,11 @@ tools/build-universal.sh
 ```sh
 cargo test --workspace      # unit tests
 tools/ui-test.sh            # scripted UI tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check
 ```
+
+All four must pass before a change lands; clippy warnings and fmt diffs are treated as failures.
 
 The UI tests run against the real app window offscreen, so they work headless or with the screen
 locked. Scripts are in `tests/ui/`, and the commands they use are documented in

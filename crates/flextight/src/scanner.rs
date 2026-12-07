@@ -655,11 +655,11 @@ impl Scanner {
             0,
             obs,
             |_, raw| {
-                if let Some(line) = asm.push(&raw) {
-                    if emitted < total {
-                        on_line(&line)?;
-                        emitted += 1;
-                    }
+                if let Some(line) = asm.push(&raw)
+                    && emitted < total
+                {
+                    on_line(&line)?;
+                    emitted += 1;
                 }
                 Ok(())
             },
@@ -835,7 +835,9 @@ impl Scanner {
                 Ok(())
             })?;
             let green: Vec<u16> = line
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .skip(special as usize)
                 .map(|p| p[1])
                 .collect();

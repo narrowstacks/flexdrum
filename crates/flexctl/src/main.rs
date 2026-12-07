@@ -819,7 +819,13 @@ fn run(cli: Cli) -> Result<()> {
                     develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
                 let mut sum = [0f64; 3];
                 let mut hist = [0usize; 5];
-                for (a, b) in ours.data.chunks_exact(3).zip(theirs.data.chunks_exact(3)) {
+                for (a, b) in ours
+                    .data
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .zip(theirs.data.as_chunks::<3>().0.iter())
+                {
                     for c in 0..3 {
                         let d = (i32::from(a[c] >> 6) - i32::from(b[c] >> 6)).abs();
                         sum[c] += f64::from(d);

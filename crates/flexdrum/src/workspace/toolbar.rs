@@ -272,19 +272,19 @@ impl Workspace {
                 bar = bar.child(div().child(format!("{msg} {:.0}%", f * 100.0)));
             }
             bar = bar.child(
-                    div()
-                        .w(px(160.))
-                        .h(px(6.))
-                        .rounded_full()
-                        .bg(p.raised)
-                        .child(
-                            div()
-                                .h_full()
-                                .rounded_full()
-                                .bg(p.accent)
-                                .w(px(160. * f.clamp(0.0, 1.0))),
-                        ),
-                );
+                div()
+                    .w(px(160.))
+                    .h(px(6.))
+                    .rounded_full()
+                    .bg(p.raised)
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded_full()
+                            .bg(p.accent)
+                            .w(px(160. * f.clamp(0.0, 1.0))),
+                    ),
+            );
         }
         bar.child(self.drawer_toggle(cx))
     }

@@ -242,16 +242,14 @@ impl Harness {
             return Ok(());
         }
         let grab = |h: &mut Self, refresh: bool| {
-            h.cx
-                .update_window(h.window, |_, window, cx| {
-                    if refresh {
-                        window.refresh();
-                    }
-                    window.draw(cx).clear(cx);
-                })
-                .map_err(|e| format!("check-stale: {e}"))?;
-            h.cx
-                .capture_screenshot(h.window)
+            h.cx.update_window(h.window, |_, window, cx| {
+                if refresh {
+                    window.refresh();
+                }
+                window.draw(cx).clear(cx);
+            })
+            .map_err(|e| format!("check-stale: {e}"))?;
+            h.cx.capture_screenshot(h.window)
                 .map_err(|e| format!("check-stale: {e}"))
         };
         let kept = grab(self, false)?;
@@ -708,7 +706,8 @@ impl Harness {
                     "still" => self.bench(&name, frames, |_, _| {})?,
                     "scroll" => {
                         let (pos, dy) = (Self::point(num(0)?, num(1)?), num(2)?);
-                        self.cx.simulate_mouse_move(w, pos, None, Modifiers::default());
+                        self.cx
+                            .simulate_mouse_move(w, pos, None, Modifiers::default());
                         self.bench(&name, frames, |h, i| {
                             let dir = if (i / 60) % 2 == 0 { -1.0 } else { 1.0 };
                             h.cx.simulate_event(
@@ -737,7 +736,8 @@ impl Harness {
                         let id = args.first().ok_or(usage)?;
                         let dx = num(1)?;
                         let c = self.reveal(id)?.bounds.center();
-                        self.cx.simulate_mouse_move(w, c, None, Modifiers::default());
+                        self.cx
+                            .simulate_mouse_move(w, c, None, Modifiers::default());
                         self.cx
                             .simulate_mouse_down(w, c, MouseButton::Left, Modifiers::default());
                         self.bench(&name, frames, |h, i| {
@@ -1056,7 +1056,11 @@ fn main() {
             }
         });
         if times {
-            eprintln!("{:7.0} ms  line {}: {line}", started.elapsed().as_secs_f64() * 1e3, n + 1);
+            eprintln!(
+                "{:7.0} ms  line {}: {line}",
+                started.elapsed().as_secs_f64() * 1e3,
+                n + 1
+            );
         }
         if let Err(e) = checked {
             eprintln!("line {}: {line}: {e}", n + 1);
