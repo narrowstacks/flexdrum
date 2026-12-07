@@ -54,6 +54,11 @@ impl ConfigDir {
         self.root.join("settings.json")
     }
 
+    /// The name presets in `settings.json`, as the app sees them (see [`crate::settings`]).
+    pub fn name_presets(&self) -> flexdrum_imaging::naming::NamePresets {
+        crate::settings::name_presets(&std::fs::read(self.settings()).unwrap_or_default())
+    }
+
     pub fn holders(&self) -> PathBuf {
         self.root.join("holders.json")
     }

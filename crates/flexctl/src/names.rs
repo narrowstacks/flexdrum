@@ -44,8 +44,7 @@ pub struct NameArgs {
 }
 
 fn load_presets() -> NamePresets {
-    let bytes = std::fs::read(ConfigDir::resolve().settings()).unwrap_or_default();
-    NamePresets::from_settings_json(&bytes)
+    ConfigDir::resolve().name_presets()
 }
 
 /// Names outputs from a preset or template.

@@ -1009,21 +1009,6 @@ impl NamePresets {
         }
     }
 
-    /// Reads the presets from the app's settings file (`settings.json`), migrating an old one.
-    pub fn from_settings_json(bytes: &[u8]) -> NamePresets {
-        let v: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
-        let mut p = v
-            .get("name_presets")
-            .and_then(|p| serde_json::from_value::<NamePresets>(p.clone()).ok())
-            .unwrap_or_else(NamePresets::unmigrated);
-        let old = v
-            .get("name_template")
-            .and_then(|t| t.as_str())
-            .unwrap_or(FLEXCOLOR_TEMPLATE);
-        p.migrate(old);
-        p
-    }
-
     /// Built-ins first, then the user's.
     pub fn all(&self) -> Vec<NamePreset> {
         let mut v = built_in();
@@ -1458,27 +1443,6 @@ mod tests {
 
     #[test]
     fn presets_migrate_and_can_be_created_renamed_duplicated_and_deleted() {
-        // A settings file from before presets: its template becomes "Default".
-        let old = br#"{"name_template":"scan-{n}/{dpi}","output_dir":null}"#;
-        let p = NamePresets::from_settings_json(old);
-        assert_eq!(p.version, NamePresets::VERSION);
-        assert_eq!(p.scan_preset().name, MIGRATED);
-        assert_eq!(p.scan_preset().template, "scan-{n}_{dpi}");
-        assert_eq!(p.export_preset().name, "Document name");
-        // No settings file at all: FlexColor's template.
-        assert_eq!(
-            NamePresets::from_settings_json(b"").scan_preset().template,
-            "{frame} {n}"
-        );
-        // A current file round-trips.
-        let mut q = p.clone();
-        q.scans = "Roll and frame".into();
-        let json = serde_json::json!({ "name_presets": q, "name_template": "ignored" });
-        assert_eq!(
-            NamePresets::from_settings_json(json.to_string().as_bytes()),
-            q
-        );
-
         let mut p = NamePresets::default();
         let a = p.create("Mine", "{roll}-{seq:3}");
         assert_eq!(a, "Mine");
