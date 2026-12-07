@@ -5,8 +5,13 @@
 //!
 //! Works on the linear scan, in the units of `negative.rs` (values over full scale).
 
+use crate::density::DensityScale;
 use crate::detect::{self, DetectOptions};
 use crate::image::Image;
+
+/// The engines' scale (`negative.rs`). The densitometer's scanner density reads the same base
+/// about 0.026 D denser, more with the pedestal; switching is a separate, measured change (#25).
+const SCALE: DensityScale = DensityScale::full_scale();
 
 /// Long side of the work copy, pixels.
 const WORK_SIDE: usize = 1000;
@@ -128,16 +133,12 @@ fn region(img: &Image, b: [f32; 4]) -> Vec<[u16; 3]> {
     out
 }
 
-fn density(v: u16) -> f32 {
-    -(f32::from(v.max(1)) / 16383.0).log10()
-}
-
 /// Summed density of a pixel when it can be film base: unclipped, not open light, not opaque.
-fn film_density(p: [u16; 3]) -> Option<f32> {
+fn film_density(p: [u16; 3], scale: DensityScale) -> Option<f32> {
     if p.iter().any(|&v| v >= 16000) {
         return None;
     }
-    let d = p.map(density);
+    let d = p.map(|v| scale.density(f32::from(v)));
     if d.iter().all(|&x| x < OPEN_D) || d.iter().any(|&x| x > MAX_D) {
         return None;
     }
@@ -148,6 +149,11 @@ fn film_density(p: [u16; 3]) -> Option<f32> {
 /// little rebate shows or what shows does not look like base: it must be one clear, even
 /// population, and no denser than the clearest picture areas.
 pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
+    rebate_base_on(img, pictures, SCALE)
+}
+
+/// [`rebate_base`] with densities and the returned transmittance on `scale`.
+fn rebate_base_on(img: &Image, pictures: &[Picture], scale: DensityScale) -> Option<[f32; 3]> {
     if pictures.is_empty() {
         return None;
     }
@@ -161,7 +167,7 @@ pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
                 continue;
             }
             let p = img.pixel(x, y);
-            if let Some(s) = film_density(p) {
+            if let Some(s) = film_density(p, scale) {
                 film.push((s, p));
             }
         }
@@ -187,7 +193,7 @@ pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
         v.sort_unstable();
         v[v.len() / 2]
     });
-    let base_sum: f32 = base.map(density).iter().sum();
+    let base_sum: f32 = base.map(|v| scale.density(f32::from(v))).iter().sum();
     // Base is the clearest film there is: pictures may only reach it in their deepest shadows.
     let mut clearer = 0usize;
     let mut picture = 0usize;
@@ -195,7 +201,7 @@ pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
         let (x0, y0, x1, y1) = px_bounds(img, inset(p.bounds(), 0.03));
         for y in y0..y1 {
             for x in x0..x1 {
-                if let Some(s) = film_density(img.pixel(x, y)) {
+                if let Some(s) = film_density(img.pixel(x, y), scale) {
                     picture += 1;
                     clearer += usize::from(s < base_sum - 0.06);
                 }
@@ -205,7 +211,7 @@ pub fn rebate_base(img: &Image, pictures: &[Picture]) -> Option<[f32; 3]> {
     if picture > 0 && clearer * 100 > picture {
         return None;
     }
-    Some(base.map(|v| f32::from(v) / 16383.0))
+    Some(base.map(|v| scale.transmittance(f32::from(v))))
 }
 
 #[cfg(test)]
@@ -265,6 +271,24 @@ mod tests {
         let base = rebate_base(&img, &pics.map(picture)).expect("rebate");
         for c in 0..3 {
             assert!((base[c] - BASE[c]).abs() < 0.005, "{base:?}");
+        }
+    }
+
+    #[test]
+    fn densitometer_and_rebate_agree_on_the_scanner_scale() {
+        use crate::density::Densitometer;
+        let (img, pics) = strip();
+        let base =
+            rebate_base_on(&img, &pics.map(picture), DensityScale::scanner()).expect("rebate");
+        // A plain stretch of rebate between the two pictures.
+        let reading = Densitometer::default().point(&img, 150, 440, 3);
+        for c in 0..3 {
+            let d = crate::density::from_transmittance(base[c]);
+            assert!(
+                (d - reading[c].d).abs() < 1e-4,
+                "{c}: {d} vs {:?}",
+                reading[c]
+            );
         }
     }
 

@@ -12,8 +12,12 @@
 //! Limitation, like FlexColor's test: small dense details of the picture (on a negative,
 //! specular highlights) look like dust.
 
+use crate::density::DensityScale;
 use crate::image::Image;
 use crate::repair::{Mask, state};
+
+/// Speck densities are relative, so full scale serves.
+const SCALE: DensityScale = DensityScale::full_scale();
 
 /// Smallest and largest speck diameter looked for, in micrometres.
 const SPECK_MIN_UM: f64 = 10.0;
@@ -116,9 +120,7 @@ impl Levels {
 
 /// Mean density of the three channels, rows `y0..y1`.
 fn density(linear: &Image, y0: usize, y1: usize) -> Vec<f32> {
-    let lut: Vec<f32> = (0..16384)
-        .map(|v: u32| -((v.max(1) as f32) / 16383.0).log10())
-        .collect();
+    let lut = SCALE.lut();
     let d = |v: u16| lut[usize::from(v.min(16383))];
     linear.data[y0 * linear.width * 3..y1 * linear.width * 3]
         .as_chunks::<3>()
@@ -355,7 +357,7 @@ fn isolated(
         return false;
     }
     // Per channel: the speck's densest pixel against the mean of the eight spots.
-    let dens = |i: usize, c: usize| -((f32::from(rgb[i * 3 + c].max(1))) / 16383.0).log10();
+    let dens = |i: usize, c: usize| SCALE.density(f32::from(rgb[i * 3 + c]));
     let at = |dx: isize, dy: isize| {
         let x = (cx + dx).clamp(0, w as isize - 1) as usize;
         let y = (cy + dy).clamp(0, h as isize - 1) as usize;

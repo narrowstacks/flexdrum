@@ -18,7 +18,7 @@
 //! Film and frames run along the image's y axis, as the scanner reads them (the drum direction).
 //! Skew is degrees, positive when the picture is turned clockwise as shown (y down).
 
-use crate::density::Densitometer;
+use crate::density::{self, DensityScale};
 use crate::image::Image;
 
 /// Long side of the work copy, pixels.
@@ -106,14 +106,14 @@ impl Map {
         let w = ((image.width as f32 * k).round() as usize).max(1);
         let h = ((image.height as f32 * k).round() as usize).max(1);
         let lin = area_resample(image, w, h);
-        let dens = Densitometer::default();
+        let scale = DensityScale::scanner();
         let t: Vec<[f32; 3]> = lin
             .iter()
-            .map(|v| v.map(|x| dens.transmittance(x).min(1.2)))
+            .map(|v| v.map(|x| scale.transmittance(x).min(1.2)))
             .collect();
         let d: Vec<[f32; 3]> = t
             .iter()
-            .map(|v| v.map(|x| (-x.log10()).clamp(0.0, 4.0)))
+            .map(|v| v.map(|x| density::from_transmittance(x).clamp(0.0, 4.0)))
             .collect();
         let mean = |p: &[f32; 3]| (p[0] + p[1] + p[2]) / 3.0;
         let open = |p: &[f32; 3]| p.iter().all(|&x| x < OPEN_D);

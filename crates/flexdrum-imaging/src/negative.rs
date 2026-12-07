@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
+use crate::density::DensityScale;
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
 
@@ -128,8 +129,7 @@ const LOG2_10: f32 = std::f32::consts::LOG2_10;
 pub const FILM_GAMMA: f32 = 0.6;
 
 fn density(v: u16, base: f32) -> f32 {
-    let t = (f32::from(v).max(1.0) / 16383.0).min(base);
-    (base / t).log10()
+    DensityScale::full_scale().net_density(f32::from(v), base)
 }
 
 /// The pixels of a linear image.
