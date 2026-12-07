@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
+use flexdrum_acquisition::scan_details;
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::{self, EngineKind, FitHints};
 use flexdrum_imaging::document::Flavor;
-use flexdrum_imaging::provenance::CropCm;
-use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
+use flexdrum_imaging::workflow;
 use flextight::holders::Detection;
 use gpui_kit::*;
 
@@ -15,38 +15,6 @@ use super::{Doc, JobState, SaveState, Workspace, fit_for, size_cm};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
 use crate::session::{Event, LiveTarget};
-
-/// Everything a scan's metadata needs, straight from the acquisition (preview or batch alike).
-fn scan_details(info: &flextight::scanner::ScanInfo, include_serial: bool) -> ScanDetails {
-    let serial = if include_serial { &info.serial } else { "" };
-    ScanDetails::new(
-        f64::from(info.plan.dpi),
-        info.frame.name,
-        info.frame.id as i16,
-        i64::from(info.plan.take),
-        f64::from(info.plan.field_width_cm),
-        i64::from(info.integration_time),
-        f64::from(info.white_target),
-        &info.scanner,
-        serial,
-    )
-    .with_driver(DriverFacts {
-        shutter: Some(i64::from(info.shutter)),
-        take_one_dpi: Some(f64::from(info.plan.take_one_dpi)),
-        firmware: Some(info.firmware.clone()).filter(|f| !f.is_empty()),
-        calibration_reused: Some(info.calibration.reused),
-        calibration_age_secs: Some(info.calibration.age.as_secs() as i64),
-        calibration_taken: Some(info.calibration.taken),
-        crop_cm: Some(CropCm {
-            left: f64::from(info.crop_cm.left),
-            top: f64::from(info.crop_cm.top),
-            width: f64::from(info.crop_cm.width),
-            height: f64::from(info.crop_cm.height),
-        }),
-        scan_time: Some(info.scan_time),
-        focus_offset: None,
-    })
-}
 
 impl Workspace {
     pub(super) fn set_devices(
