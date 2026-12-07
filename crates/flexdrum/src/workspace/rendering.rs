@@ -101,14 +101,19 @@ impl Workspace {
             let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    cache.render(&view, draft, &setting, dark, dpi, scale, &color, clip)
+                    let (r, cache) =
+                        cache.render(&view, draft, &setting, dark, dpi, scale, &color, clip);
+                    let thumb = render::box_thumbnail(&r.image, super::tile_view::NAV_THUMB_SIDE);
+                    ((r, thumb), cache)
                 })
                 .await;
+            let (r, thumb) = r;
             let _ = this.update(cx, |w, cx| {
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering = false;
                     d.rendered = Some(r.image);
+                    d.nav_thumb = thumb;
                     d.histogram = Some(r.histogram);
                     d.clipping = Some(r.clipping);
                     d.dust = r.dust;

@@ -13,9 +13,14 @@
 //!
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
+//!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   drag X1 Y1 X2 Y2       left-button drag in 12 steps
 //!   move X Y               mouse move
-//!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up)
+//!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
+//!                          trackpad does (pixel deltas)
+//!   wheel X Y LINES        a mouse wheel over X Y, LINES line steps as the platform reports
+//!                          them (in the viewer, positive zooms in)
+//!   pinch X Y DELTA        trackpad pinch about X Y (0.1: zoom in 10 %, negative: out)
 //!   keys KEYSTROKES        e.g. `keys secondary-z escape` (secondary = cmd on macOS, ctrl elsewhere)
 //!   type TEXT              typed characters
 //!   wait MS                let the app run for MS milliseconds
@@ -642,6 +647,60 @@ impl Harness {
             "drag" => {
                 let n = nums()?;
                 self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]));
+            }
+            "double-click" => {
+                let n = nums()?;
+                let at = Self::point(n[0], n[1]);
+                self.cx
+                    .simulate_mouse_move(w, at, None, Modifiers::default());
+                for click_count in [1, 2] {
+                    self.cx.simulate_event(
+                        w,
+                        MouseDownEvent {
+                            button: MouseButton::Left,
+                            position: at,
+                            modifiers: Modifiers::default(),
+                            click_count,
+                            first_mouse: false,
+                        },
+                    );
+                    self.cx.simulate_event(
+                        w,
+                        MouseUpEvent {
+                            button: MouseButton::Left,
+                            position: at,
+                            modifiers: Modifiers::default(),
+                            click_count,
+                        },
+                    );
+                }
+                self.pump(50);
+            }
+            "wheel" | "pinch" => {
+                let n = nums()?;
+                let pos = Self::point(n[0], n[1]);
+                self.cx
+                    .simulate_mouse_move(w, pos, None, Modifiers::default());
+                if cmd == "wheel" {
+                    self.cx.simulate_event(
+                        w,
+                        ScrollEvent {
+                            position: pos,
+                            delta: ScrollDelta::Lines(point(0.0, n[2])),
+                            ..Default::default()
+                        },
+                    );
+                } else {
+                    self.cx.simulate_event(
+                        w,
+                        PinchEvent {
+                            position: pos,
+                            delta: n[2],
+                            ..Default::default()
+                        },
+                    );
+                }
+                self.pump(50);
             }
             "scroll" => {
                 let n = nums()?;

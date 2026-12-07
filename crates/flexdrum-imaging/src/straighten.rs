@@ -77,7 +77,7 @@ pub fn straighten(img: &Image, deg: f32) -> Image {
                         // The upright point (u, v) sits turned by deg in the source.
                         let sx = cx + u * c - v * s - 0.5;
                         let sy = cy + u * s + v * c - 0.5;
-                        let v3 = bicubic(img, sx, sy);
+                        let v3 = bicubic(img, sx, sy, (0, 0), (img.width, img.height));
                         px.copy_from_slice(&v3);
                     }
                 }
@@ -98,18 +98,84 @@ fn weights(t: f32) -> [f32; 4] {
     ]
 }
 
-/// The image at a fractional pixel position (pixel centers at integers), edges repeated.
-fn bicubic(img: &Image, x: f32, y: f32) -> [u16; 3] {
+/// Pixels `rect` (x, y, w, h) of [`straighten`]'s output for a `full` (width, height) image,
+/// from `part`: the pixels of that image starting at `origin`, covering every source pixel
+/// [`source_rect`] names for `rect`. Equal to cutting `rect` out of the whole output.
+pub fn straighten_part(
+    part: &Image,
+    origin: (usize, usize),
+    full: (usize, usize),
+    deg: f32,
+    rect: (usize, usize, usize, usize),
+) -> Image {
+    let (x0, y0, w, h) = rect;
+    let deg = deg.clamp(-MAX_SKEW_DEG, MAX_SKEW_DEG);
+    let (ow, oh) = straightened_size(full.0, full.1, deg);
+    let (s, c) = deg.to_radians().sin_cos();
+    let (cx, cy) = (full.0 as f32 / 2.0, full.1 as f32 / 2.0);
+    let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
+    let mut out = Image::new(w, h);
+    for y in 0..h {
+        let v = (y0 + y) as f32 + 0.5 - ocy;
+        for x in 0..w {
+            let u = (x0 + x) as f32 + 0.5 - ocx;
+            let sx = cx + u * c - v * s - 0.5;
+            let sy = cy + u * s + v * c - 0.5;
+            let i = (y * w + x) * 3;
+            out.data[i..i + 3].copy_from_slice(&bicubic(part, sx, sy, origin, full));
+        }
+    }
+    out
+}
+
+/// The source pixels (x, y, w, h) that output pixels `rect` of [`straighten`] on a `full`
+/// image read: the bicubic taps around each one's position, within the image.
+pub fn source_rect(
+    full: (usize, usize),
+    deg: f32,
+    rect: (usize, usize, usize, usize),
+) -> (usize, usize, usize, usize) {
+    let (x0, y0, w, h) = rect;
+    let deg = deg.clamp(-MAX_SKEW_DEG, MAX_SKEW_DEG);
+    let (ow, oh) = straightened_size(full.0, full.1, deg);
+    let (s, c) = deg.to_radians().sin_cos();
+    let (cx, cy) = (full.0 as f32 / 2.0, full.1 as f32 / 2.0);
+    let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
+    let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+    for (px, py) in [(x0, y0), (x0 + w, y0), (x0, y0 + h), (x0 + w, y0 + h)] {
+        // Corners of the pixel centers' span (the last center is half a pixel in).
+        let u = px as f32 + if px == x0 { 0.5 } else { -0.5 } - ocx;
+        let v = py as f32 + if py == y0 { 0.5 } else { -0.5 } - ocy;
+        let (sx, sy) = (cx + u * c - v * s - 0.5, cy + u * s + v * c - 0.5);
+        lo = (lo.0.min(sx), lo.1.min(sy));
+        hi = (hi.0.max(sx), hi.1.max(sy));
+    }
+    // Taps run from floor - 1 to floor + 2; one more each way absorbs rounding.
+    let clamp = |v: f32, n: usize| (v.max(0.0) as usize).min(n.saturating_sub(1));
+    let (l, t) = (
+        clamp(lo.0.floor() - 2.0, full.0),
+        clamp(lo.1.floor() - 2.0, full.1),
+    );
+    let (r, b) = (
+        clamp(hi.0.floor() + 3.0, full.0),
+        clamp(hi.1.floor() + 3.0, full.1),
+    );
+    (l, t, r - l + 1, b - t + 1)
+}
+
+/// A `full`-size image at a fractional pixel position (pixel centers at integers), edges
+/// repeated, read from `img`: the part of it starting at `origin`.
+fn bicubic(img: &Image, x: f32, y: f32, origin: (usize, usize), full: (usize, usize)) -> [u16; 3] {
     let (xf, yf) = (x.floor(), y.floor());
     let (wx, wy) = (weights(x - xf), weights(y - yf));
     let (x0, y0) = (xf as i64 - 1, yf as i64 - 1);
-    let (w, h) = (img.width as i64, img.height as i64);
+    let (w, h) = (full.0 as i64, full.1 as i64);
     let mut acc = [0f32; 3];
     for (j, wyj) in wy.iter().enumerate() {
-        let yy = (y0 + j as i64).clamp(0, h - 1) as usize;
+        let yy = (y0 + j as i64).clamp(0, h - 1) as usize - origin.1;
         let row = img.row(yy);
         for (i, wxi) in wx.iter().enumerate() {
-            let xx = (x0 + i as i64).clamp(0, w - 1) as usize;
+            let xx = (x0 + i as i64).clamp(0, w - 1) as usize - origin.0;
             let k = wyj * wxi;
             for c in 0..3 {
                 acc[c] += k * f32::from(row[xx * 3 + c]);

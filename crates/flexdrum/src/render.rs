@@ -685,6 +685,49 @@ pub fn crop_thumbnail(
     Some(new_image(buf))
 }
 
+/// `src` shrunk to at most `max_side` pixels on the long side, each pixel the average of the
+/// source pixels it covers, so fine detail (a 1 px grid line) shows faint instead of aliasing
+/// into a coarser false pattern, as sampling a large image down on the GPU does.
+pub fn box_thumbnail(src: &RenderImage, max_side: u32) -> Option<Arc<RenderImage>> {
+    let bytes = src.as_bytes(0)?;
+    let size = src.size(0);
+    let (sw, sh) = (
+        i32::from(size.width) as usize,
+        i32::from(size.height) as usize,
+    );
+    if sw == 0 || sh == 0 {
+        return None;
+    }
+    let k = (max_side as f64 / sw.max(sh) as f64).min(1.0);
+    let (ow, oh) = (
+        ((sw as f64 * k).round() as usize).max(1),
+        ((sh as f64 * k).round() as usize).max(1),
+    );
+    let mut buf = image::RgbaImage::new(ow as u32, oh as u32);
+    for (ox, oy, px) in buf.enumerate_pixels_mut() {
+        let (x0, x1) = (
+            ox as usize * sw / ow,
+            ((ox as usize + 1) * sw / ow).max(ox as usize * sw / ow + 1),
+        );
+        let (y0, y1) = (
+            oy as usize * sh / oh,
+            ((oy as usize + 1) * sh / oh).max(oy as usize * sh / oh + 1),
+        );
+        let mut acc = [0u64; 4];
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let at = (y * sw + x) * 4;
+                for c in 0..4 {
+                    acc[c] += u64::from(bytes[at + c]);
+                }
+            }
+        }
+        let n = ((x1 - x0) * (y1 - y0)) as u64;
+        px.0 = acc.map(|v| ((v + n / 2) / n) as u8);
+    }
+    Some(new_image(buf))
+}
+
 /// Cache key for a rendered setting: the setting's serialized form.
 pub fn setting_key(setting: &ImageSetting) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -699,6 +742,26 @@ pub fn setting_key(setting: &ImageSetting) -> u64 {
 mod tests {
     use super::*;
     use flexdrum_imaging::ScanDocumentExt;
+
+    #[test]
+    fn box_thumbnail_averages_fine_lines_instead_of_aliasing() {
+        // A white 1 px line every 16 px on black, shrunk 16x: every output pixel is the same
+        // faint gray, not some black and some white.
+        let mut src = image::RgbaImage::new(320, 160);
+        for (x, _, px) in src.enumerate_pixels_mut() {
+            let v = if x % 16 == 0 { 255 } else { 0 };
+            px.0 = [v, v, v, 255];
+        }
+        let t = box_thumbnail(&RenderImage::new(vec![image::Frame::new(src)]), 20).unwrap();
+        let size = t.size(0);
+        assert_eq!((i32::from(size.width), i32::from(size.height)), (20, 10));
+        let px = t.as_bytes(0).unwrap();
+        assert!(
+            px.chunks(4).all(|p| p == [16, 16, 16, 255]),
+            "{:?}",
+            &px[..8]
+        );
+    }
 
     #[test]
     fn dust_overlay_grows_marks_and_colors_scratches() {

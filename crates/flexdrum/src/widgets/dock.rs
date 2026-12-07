@@ -7,7 +7,7 @@ use gpui_kit::*;
 use crate::theme::palette;
 
 /// Inset of the bar from the viewer's bottom-left corner.
-const INSET: Pixels = px(12.);
+pub const INSET: Pixels = px(12.);
 
 /// The bar, placed in its corner; add the buttons.
 pub fn docked_bar(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {

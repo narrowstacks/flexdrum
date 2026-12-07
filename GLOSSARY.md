@@ -132,3 +132,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   line names the job it retries.
 - **Stall**: a running batch that has made no progress (no rows, progress step or job change) for
   the stall time in Settings. Judged from time alone; the scanner reports no stall state.
+- **View**: the downscaled linear copy of a document (at most 2400 px on the long side) that every
+  edit re-renders on screen.
+- **Tile**: a 512 px square of a document's full-resolution render, drawn over the view when the
+  viewer zooms past the view's resolution; tiles are kept until the setting or display changes.
+- **Navigator**: the small picture of the whole image the viewer shows while zoomed in, with the
+  part in view outlined; clicking or dragging on it moves the view.
+- **100 %** (Actual Pixels): one of the scan's own pixels per screen point.

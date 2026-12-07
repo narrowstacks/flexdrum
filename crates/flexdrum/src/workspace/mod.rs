@@ -49,6 +49,7 @@ mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
 pub mod testid;
+mod tile_view;
 mod toolbar;
 mod viewer;
 
@@ -120,6 +121,10 @@ struct Doc {
     /// Pictures of a preview's crops for the filmstrip, cut from `rendered`: per crop, what
     /// it was cut from and how, and the picture.
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
+    /// Full-resolution tiles for zoom past the view's resolution.
+    tiles: crate::tiles::Tiles,
+    /// `rendered` box-filtered down for the navigator.
+    nav_thumb: Option<Arc<RenderImage>>,
 }
 
 /// A crop thumbnail and what it was cut from.
@@ -161,6 +166,8 @@ impl Doc {
             save: SaveState::None,
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
+            tiles: crate::tiles::Tiles::default(),
+            nav_thumb: None,
         }
     }
 
@@ -281,6 +288,8 @@ enum Gesture {
     Split,
     /// Densitometer: a click pins a point, a drag measures an area (image coordinates, 0..1).
     Sample { anchor: (f32, f32), to: (f32, f32) },
+    /// Dragging on the navigator: the view follows the pointer.
+    Navigate,
 }
 
 /// An overlay sheet over the window.
@@ -417,6 +426,8 @@ pub struct Workspace {
     /// Before/after: the share of the image (from the left) showing the original setting.
     compare: Option<f32>,
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
+    /// Screen pixels per point where the window is.
+    screen_scale: f32,
     dens: densitometer::Densi,
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
@@ -467,6 +478,7 @@ impl Workspace {
                     && !d.rendering_before
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
+                    && !d.tiles.busy
             })
     }
 
@@ -630,6 +642,7 @@ impl Workspace {
             pan: (0.0, 0.0),
             compare: None,
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
+            screen_scale: 1.0,
             dens: Default::default(),
             dust_ui: Default::default(),
             focus_ui: Default::default(),

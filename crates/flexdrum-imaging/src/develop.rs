@@ -502,7 +502,7 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
 }
 
 /// The repair a setting asks for on an image of `dpi`, None when it changes nothing.
-fn repair_params(s: &ImageSetting, dpi: f64) -> Option<(repair::Params, DustDetector)> {
+pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<(repair::Params, DustDetector)> {
     let d = dust(s);
     let p = repair::Params {
         level: d.level as f64 / 100.0,
@@ -861,7 +861,7 @@ fn bands(
     Ok(())
 }
 
-fn choice(s: &ImageSetting) -> EngineChoice {
+pub(crate) fn choice(s: &ImageSetting) -> EngineChoice {
     s.extra
         .get(ENGINE_KEY)
         .and_then(|v| plist::from_value(v).ok())
