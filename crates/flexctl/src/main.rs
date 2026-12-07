@@ -13,6 +13,7 @@ mod negative;
 mod reference;
 mod roll;
 mod roundtrip;
+mod stats;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -352,6 +353,10 @@ enum Cmd {
     Names(names::NamesArgs),
     /// The scan library: import folders, list and search scans, find moved files, history.
     Library(library::LibraryArgs),
+    /// Scanner usage statistics the app records: scanning time, previews, scans and frames,
+    /// megapixels and bytes written, failures, calibrations, by resolution, film, holder, stock,
+    /// format or scanner.
+    Stats(stats::StatsArgs),
     /// Show where an export came from: its source scan, setting and export choices, and whether
     /// the source is available and the file is still as Flexdrum wrote it.
     ExportInfo(roundtrip::InfoArgs),
@@ -982,6 +987,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Roll(args) => roll::run(args)?,
         Cmd::Names(args) => names::run(args)?,
         Cmd::Library(args) => library::run(args)?,
+        Cmd::Stats(args) => stats::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
         Cmd::ExportInfo(args) => roundtrip::info(args)?,
         Cmd::UpdateExport(args) => roundtrip::update(args)?,

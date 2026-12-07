@@ -128,6 +128,7 @@ impl Render for Workspace {
                         d.child(picture_card(r.filmstrip(), &p).w_full().flex_shrink_0())
                     }),
             )
+            .children(self.cleaning_notice(cx))
             .child(self.status_bar(cx))
             .children(self.perf_overlay_layer())
             // Sheets draw under deferred popovers, so the queue steps aside for them.

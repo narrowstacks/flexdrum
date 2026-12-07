@@ -24,7 +24,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
-- [Library commands](#library-commands): `library`, `contact-sheet`
+- [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
 - [Output options](#output-options-for-scan-and-convert)
 
 ## Scanner or simulator
@@ -72,7 +72,7 @@ The default output is plain text. The tab-separated and table outputs below are 
 
 ## JSON output
 
-`--json` is on `info`, `inspect`, `detect`, `focus`, `library list` and `roll report`. It prints
+`--json` is on `info`, `inspect`, `detect`, `focus`, `library list`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -108,6 +108,15 @@ null, or an object with `message` and `ratio`.
 `engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,
 each `id`, `label`, `scans` (a count).
 
+`stats`: `file`, `period`, `since` (or null for all time), `simulator`, the counts `previews`,
+`scans`, `frames`, `failed`, `retries`, `canceled`, `exports`, the sums `preview_seconds`,
+`scan_seconds`, `megapixels`, `bytes`, `scan_bytes`, `export_bytes`, the averages
+`seconds_per_frame` and `bytes_per_frame` (null without frames), the event counts
+`calibrations`, `lost_connections`, `errors`, `focus_warnings`, `last_cleaned`, `by`, and
+`breakdown`: one object per group with `label`, `scans`, `frames`, `failed`, `exports`,
+`seconds`, `seconds_per_frame`, `bytes`, `bytes_per_frame`. Durations here are seconds, as the
+names say.
+
 `roll report --json` predates this and keeps its own shape (see `roll report`).
 
 ```sh
@@ -124,7 +133,7 @@ flexctl focus scan.fff --json | jq '.warning.message'
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
 | `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1`, `4x`, `16x`. |
-| `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
+| `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
 | `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
 
 ## Scanner commands
@@ -536,6 +545,49 @@ numbers and the roll's details. The scans must be in the library: run `library i
 | `--library DB` | Another library file. |
 
 It prints `N frame(s) on M PDF file(s)` on success.
+
+### stats
+
+```sh
+flexctl stats [--period day|week|month|all] [--by DIMENSION] [--simulator] [--json | --csv]
+```
+
+Prints the scanner usage statistics the app records in `stats.sqlite` (Settings > Scanner):
+scanning time, previews, scans, frames saved, exports, megapixels, bytes written, the time and
+size per frame, calibrations and problems for the period, then a tab-separated breakdown. It only
+reads, and a missing file reads as empty. Scans made with `flexctl scan` are not recorded. The
+first line on stderr is `stats PATH`.
+
+| Flag | Meaning |
+|---|---|
+| `--period P` | `day` (since midnight), `week` and `month` (the last 7 or 30 days, counting today), or `all`. Default `month`. |
+| `--by D` | Breakdown by `resolution` (default), `film`, `holder`, `stock`, `format` (counts exports too) or `scanner`. |
+| `--simulator` | Count the simulator's passes too; left out by default, as in the app. |
+| `--json` | One JSON object (see [JSON output](#json-output)). |
+| `--csv` | The period's passes, one line each, as the app's Export CSV writes them. |
+| `--stats FILE` | Another statistics file. |
+
+Serial numbers are shown in full only when the app's Settings > Scanning > 3F files includes them;
+otherwise all but the last four characters are hidden.
+
+```sh
+$ flexctl stats --by stock
+30 days
+scanning time	4 min 40 s (previews 30 s, scans 4 min 10 s)
+previews	1
+scans	3 (1 failed, 1 retried, 0 canceled)
+frames saved	2
+exports	0
+megapixels	80
+written	480 MB (scans 480 MB, exports 0 bytes)
+per frame	1 min 55 s, 240 MB
+calibrations	1
+problems	0 lost connections, 0 errors, 0 focus warnings
+last cleaned	never
+
+stock	scans	frames	per frame	MB/frame
+Portra 400	3	2	1 min 55 s	240
+```
 
 ## Output options for scan and convert
 

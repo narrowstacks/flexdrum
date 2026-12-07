@@ -37,6 +37,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Measure a max-dpi test strip, find where detail ends and only grain remains, suggest and save a dpi per stock | Proposed | M | bring-up, autofocus |
 | [Focus map and focus peaking](focus-map.md) | Sharpness heatmap overlay, peaking in the loupe, warning when one side of the frame is softer (bowed film) | done-partly | M | zoom-and-pan |
+| [Scanner info, maintenance and statistics](scanner-stats.md) | Settings > Scanner: model, serial, firmware, calibration age; calibration history, problems, cleaning reminders; scanning time, passes, frames, megapixels and bytes by period and breakdown; CSV/JSON export, `flexctl stats` | done | M | robust transport, calibration reuse |
 | [Scanner health dashboard](scanner-health.md) | Track integration time, gains, dark noise, defect columns and focus per calibration; trends and warnings from the unit's own baseline | Proposed | M | provenance, library, bring-up |
 
 ## Holders and frames

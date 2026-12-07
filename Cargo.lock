@@ -1894,6 +1894,7 @@ dependencies = [
 name = "flexctl"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "clap",
  "env_logger",
  "flexdrum-acquisition",

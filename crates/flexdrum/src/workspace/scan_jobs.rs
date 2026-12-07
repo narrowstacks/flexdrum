@@ -138,6 +138,7 @@ impl Workspace {
                 .filter_map(|h| Some((h.code?, h.overview_frame()?)))
                 .collect::<Vec<_>>()
         });
+        self.stats_preview_started();
         self.session.send(Command::Preview {
             frame: self.frame,
             detect: custom,

@@ -213,3 +213,17 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Diagnostics**: a text report for bug reports (version, commit, system, scanner, settings,
   recent log); a **diagnostics bundle** is a folder with it, the settings file and the logs.
   Never any image data.
+- **Pass** (statistics): one preview, batch scan or export that ended, as Settings > Scanner and
+  `flexctl stats` count it. A batch job removed or canceled before the scanner started it is not
+  a pass.
+- **Frames saved** (statistics): scans saved to a file. **Scans** are batch jobs the scanner ran
+  to the end, saved or failed.
+- **Scanning time**: scanner seconds of previews and scans, from the scanner starting a pass to
+  its end.
+- **Simulator usage**: passes and events of the simulated 848, recorded with a flag and left out
+  of the statistics unless "Include the simulator" is on.
+- **Cleaning reminder**: an opt-in strip over the status bar when the drum and glass are due for
+  cleaning (every N scans or days, whichever first); Mark cleaned records a cleaning and starts
+  the count again, Later hides it until the next launch.
+- **Backfill** (statistics): reading the output folder's batch log into new statistics once, so
+  earlier batch jobs count.

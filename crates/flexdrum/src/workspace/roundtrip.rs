@@ -119,6 +119,7 @@ impl Workspace {
         let source = self.export_source(i).filter(|_| self.settings.link_exports);
         let lib = self.library.lib.clone();
         self.status = format!("Exporting {}...", spec.format.label());
+        let format = spec.format.label();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let p = path.clone();
@@ -150,6 +151,9 @@ impl Workspace {
                     Ok(_) => format!("Exported {}", path.display()),
                     Err(e) => format!("Export failed: {e}"),
                 };
+                if result.is_ok() {
+                    w.stats_export(&path, format, None);
+                }
                 if let Ok(Some((hash, render))) = result {
                     w.round.targets.insert(
                         id,

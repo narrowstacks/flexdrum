@@ -67,6 +67,7 @@ impl Workspace {
                 simulated,
             } => {
                 self.simulated = simulated;
+                self.stats_connected(&name, &serial, &firmware, simulated);
                 self.firmware_revision = firmware;
                 if simulated {
                     self.simulator_connected();
@@ -76,6 +77,7 @@ impl Workspace {
                 self.refresh_menus(cx);
             }
             Event::Disconnected { reason } => {
+                self.stats_disconnected(reason.as_deref());
                 self.connected = None;
                 self.detected = None;
                 self.detected_holder = None;
@@ -122,6 +124,7 @@ impl Workspace {
                 self.notify_holder_changed(left, cx);
             }
             Event::Preview { image, info } => {
+                self.stats_preview(&info, image.width, image.height);
                 let frame = info.frame;
                 let details = scan_details(&info, self.settings.include_serial);
                 let hints = FitHints {
@@ -183,6 +186,7 @@ impl Workspace {
                 info,
             } => {
                 self.end_live(LiveTarget::Job(job));
+                self.stats_scanned(&info);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
                     && !info.calibration.reused
                 {
@@ -342,12 +346,14 @@ impl Workspace {
                 self.set_job(job, state);
             }
             Event::Idle => {
+                self.stats_idle();
                 self.live = None;
                 self.busy = false;
                 self.progress = None;
                 self.refresh_menus(cx);
             }
             Event::Error(e) => {
+                self.stats_error(&e);
                 self.live = None;
                 self.busy = false;
                 self.progress = None;

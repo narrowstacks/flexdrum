@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-06, at commit `04da111` (main).
+- Last reviewed: 2026-12-07, at commit `2ebeff6` (main).
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -66,21 +66,21 @@ needs, and to spot where Flexdrum should do better than FlexColor instead of cop
 
 ## Summary
 
-Counts over the 128 rows below (the "Beyond FlexColor" list is not counted).
+Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 56 |
+| done | 59 |
 | partial | 32 |
 | planned | 2 |
-| not started | 19 |
+| not started | 17 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 44 | 13 | 1 | 0 | 0 |
-| Should | 51 | 12 | 19 | 1 | 19 | 0 |
-| Not needed | 19 | 0 | 0 | 0 | 0 | 19 |
+| Should | 51 | 14 | 19 | 1 | 17 | 0 |
+| Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
 ([roadmap/hardware-bring-up-848.md](roadmap/hardware-bring-up-848.md)) is the precondition for
@@ -153,10 +153,10 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-MNT-01 | Focus calibration with the focus sheet | rsrc CMNU 4; STR# 1014 "Mount transmission focus sheet…"; msg Scanner "Unable to detect calibration bar"; [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.8 | not started | Factory Focus page is read only (`ft/scanner.rs:466-476`) | Should | Re-focus an aged 848 whose optics drifted | FlexColor writes the result to flash; Flexdrum should measure host-side and keep the offset in its config, never writing flash by default | [autofocus](roadmap/autofocus.md), [scanner-state-backup](roadmap/scanner-state-backup.md) |
 | FC-MNT-02 | External white calibration (reflective) | rsrc CMNU 4; msg ScannerErrors "You must perform external white calibration before scanning reflectives"; `FixedWhiteCalibration` 0x3afa9c ([re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.6) | not started | `ft/scanner.rs:599` only sets the transmissive flag from the frame | Should | Scan prints up to A4 on the 848 | Needed only if reflective scanning is supported; low priority for a film workflow | none |
 | FC-MNT-03 | CCD calibration of sensor pixel irregularities | rsrc View 1036, View 1039 "Selective whitecal"; STR# 1014 procedure (two full scans of a uniform original), STR# 1010 "Use calibration" | not started | none | Should | Remove faint streaks in dense slide shadows | A host-side flat field, stored per scanner serial, would do this better and reversibly | none |
-| FC-MNT-04 | Preventive maintenance reminder and usage log | rsrc View 1074, `TPreventiveMaintenanceWindow`; msg Confirm "Service is recommended at least once a year"; STR# 1014 "Power on time / Power ups / Transm. scans / Last service date" | not started | none | Should | See the scanner's hours and scan counts; plan service | Read-only health information; useful for an old used unit | none |
+| FC-MNT-04 | Preventive maintenance reminder and usage log | rsrc View 1074, `TPreventiveMaintenanceWindow`; msg Confirm "Service is recommended at least once a year"; STR# 1014 "Power on time / Power ups / Transm. scans / Last service date" | partial | Flexdrum's own usage log and cleaning reminders in Settings > Scanner and `flexctl stats` (`app/workspace/stats.rs`, `lib/stats/`); the scanner's own counters are not read (page unknown) | Should | See the scanner's hours and scan counts; plan service | Read-only health information; useful for an old used unit | [scanner-stats](roadmap/scanner-stats.md) |
 | FC-MNT-05 | Secure for transportation (park drum, power off) | rsrc CMNU 4; msg Confirm "Secure the scanner for transport? The drum moves to a secure position..." | not started | none | Should | Park the drum before moving or shipping the scanner | Prevents mechanical damage; the command sequence still needs RE | none |
 | FC-MNT-06 | Calibration rail cleaning procedure | rsrc STR# 1014 cleaning steps and "Position" button; View 1030 Cleaning | not started | none | Should | Clean the white calibration rail (dust there makes streaks) | A guided procedure plus one motor move | none |
-| FC-MNT-07 | Scanner info (serials, firmware, FPGA ids) | rsrc View 1062, `TScannerInfoWindow`; STR# 1014 "MB S/N / CCD S/N" | partial | `flexctl info` (`ctl/main.rs:649-690`); per-scan provenance in the Info section (`app/workspace/info.rs:65-100`); no scanner page in the app | Should | Support requests, bug reports, firmware checks | Cheap and helpful | [preferences](roadmap/preferences.md) (scanner section follow-up) |
+| FC-MNT-07 | Scanner info (serials, firmware, FPGA ids) | rsrc View 1062, `TScannerInfoWindow`; STR# 1014 "MB S/N / CCD S/N" | done | Settings > Scanner shows model, serial (masked unless 3F files include it), firmware, connection, holders, resolutions and calibration age (`app/workspace/prefs/scanner.rs`); `flexctl info` adds FPGA ids | Should | Support requests, bug reports, firmware checks | Cheap and helpful | [scanner-stats](roadmap/scanner-stats.md) |
 | FC-MNT-08 | Lamp-off and power-down timers | rsrc STR# 7000 "Power down after / Light off after", STR# 7600; Timing page 0x28 `UpdatePowerTiming` ([re/scsi-commands.md](re/scsi-commands.md) §3.2) | not started | Lamp CDB exists but is unused (`ft/cdb.rs:119-121`) | Should | Save lamp life between sessions | The lamp is hard to replace; page semantics need hardware checks | none |
 | FC-MNT-09 | Lamp warm-up wait | msg ScannerProgress "Waiting for light warmup" | partial | Calibration cache dropped after idle because a cold lamp is not trusted (`ft/calib_cache.rs:65`); Settings "Recalibrate after idle" (`app/workspace/prefs/scanning.rs:122`) | Should | Stable color from the first scan of a session | Exposure drifts while the lamp warms | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
 | FC-MNT-10 | Feeder mount, align, unmount, test, slot range, film spooling | rsrc CMNU 4 Feeder…, View 1044, 1045, 1064; msg Scanner feeder steps; STR# 2300 "Rewind one frame / Spool forward" | won't do | none | Not needed | none for the 848 | Feeders belong to other models (msg ModelSpec "No feeder / Batch Feeder / Mounted Slide Feeder"); see Open questions | none |
@@ -420,3 +420,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 ## Changelog
 
 - 2026-12-06: First version, 128 rows across 16 areas, reviewed at `04da111`.
+- 2026-12-07: FC-MNT-07 done and FC-MNT-04 partial (Settings > Scanner, `flexctl stats`); Summary
+  recounted from the rows (129, earlier changes had not updated it).

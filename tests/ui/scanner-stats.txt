@@ -1,0 +1,103 @@
+# Settings > Scanner: the scanner's details, maintenance and usage statistics, recorded as the
+# simulator previews and scans. Simulator passes are recorded but stay out of the counts until
+# included; a cleaning reminder appears after N scans and goes away when marked; the statistics
+# export as CSV and JSON and reset; the choices are kept across a restart.
+expect stats real: previews=0 scans=0 frames=0
+expect stats all: previews=0 scans=0 frames=0
+expect stats shown: period=month by=resolution simulator=false
+expect cleaning: none
+sim
+idle 60
+expect preview 60x60
+expect stats all: previews=1 scans=0 frames=0 failed=0 retries=0 exports=0 calibrations=1
+expect stats real: previews=0 scans=0 frames=0
+drag 410 90 720 240
+drag 410 290 720 440
+drag 410 490 720 640
+expect 3 jobs
+# Job 2 fails, then its retry saves: a failed pass, a retry and three frames.
+sim-fail 2
+keys secondary-r
+idle 300
+expect stats all: previews=1 scans=3 frames=2 failed=1 retries=0
+click-id queue-retry-failed
+idle 300
+expect stats all: previews=1 scans=4 frames=3 failed=1 retries=1
+expect stats real: previews=0 scans=0 frames=0 failed=0
+expect cleaning: scans=4 days=0 cleaned=false due=false shown=false
+# The pane: the connected scanner, then nothing counted while the simulator is left out.
+keys secondary-,
+click-id pref-pane-scanner
+expect settings pane: Scanner
+expect-visible pref-scanner-serial
+expect-visible pref-stats-calibrations
+shot scanner-info.png
+scroll-to pref-stats-sim
+expect-visible pref-stats-empty
+click-id pref-stats-sim
+expect stats shown: period=month by=resolution simulator=true
+scroll-to pref-stats-problems
+expect-visible pref-stats-problems
+shot scanner-maintenance.png
+scroll-to pref-stats-counts
+expect-visible pref-stats-counts
+scroll-to pref-stats-row-0
+expect-visible pref-stats-chart
+expect-visible pref-stats-row-0
+shot scanner-statistics.png
+click-id pref-stats-by-holder
+expect stats shown: period=month by=holder simulator=true
+click-id pref-stats-all
+expect stats shown: period=all by=holder simulator=true
+scroll-to pref-stats-row-0
+expect-visible pref-stats-row-0
+shot scanner-statistics-by-holder.png
+# A reminder every 5 scans: due after the next batch.
+scroll-to pref-clean-scans-more
+click-id pref-clean-scans-more
+expect cleaning: scans=4 days=0 cleaned=false due=false shown=false
+keys escape
+click-id queue-clear
+keys secondary-r
+idle 300
+expect stats all: previews=1 scans=7 frames=6
+expect cleaning: scans=7 days=0 cleaned=false due=true shown=true
+expect-visible cleaning-notice
+shot cleaning-reminder.png
+# Later hides it for now; marking the drum cleaned starts the count again.
+click-id cleaning-dismiss
+expect cleaning: scans=7 days=0 cleaned=false due=true shown=false
+expect-hidden cleaning-notice
+keys secondary-,
+scroll-to pref-stats-cleaned
+click-id pref-stats-cleaned
+expect cleaning: scans=0 days=0 cleaned=true due=false shown=false
+expect status: Marked the drum and glass cleaned
+# Export: one CSV line per pass, and JSON with the summary and the passes.
+answer out:stats.csv
+scroll-to pref-stats-csv
+click-id pref-stats-csv
+wait-for status: Statistics exported
+expect-file-has stats.csv time,kind,outcome,retry,scanner,serial,simulated
+expect-file-has stats.csv ,scan,failed,false,
+expect-file-has stats.csv ,preview,saved,
+answer out:stats.json
+click-id pref-stats-json
+wait-for status: Statistics exported
+expect-file-has stats.json "simulator_included": true
+expect-file-has stats.json "frames": 6
+expect-file-has stats.json "kind": "calibration"
+# The choices are kept; the statistics too.
+restart
+expect stats shown: period=all by=holder simulator=true
+expect stats all: previews=1 scans=7 frames=6
+# Reset asks twice and keeps the cleaning.
+keys secondary-,
+expect settings pane: Scanner
+scroll-to pref-stats-reset
+click-id pref-stats-reset
+expect stats all: previews=1 scans=7
+click-id pref-stats-reset
+expect status: Statistics reset
+expect stats all: previews=0 scans=0 frames=0 failed=0 retries=0 exports=0 calibrations=0
+expect-visible pref-stats-empty
