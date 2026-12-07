@@ -1,0 +1,106 @@
+//! The Flexdrum config folder: where it is, and the names of the files and folders in it.
+//!
+//! Every entry point (app, `flexctl`, library, firmware) resolves it here, so the old-folder
+//! move runs whichever starts first.
+
+use std::path::{Path, PathBuf};
+use std::sync::Once;
+
+use flexdrum_imaging::{naming::COUNTERS_FILE, stocks::USER_FILE};
+
+/// The environment variable that points the config folder somewhere else (tests, the UI harness).
+pub const ENV_VAR: &str = "FLEXDRUM_CONFIG_DIR";
+
+const FOLDER: &str = "Flexdrum";
+const OLD_FOLDER: &str = "FlexColor Rebuild";
+const FIRMWARE_DIR: &str = "Firmware";
+
+/// The config folder and the paths inside it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigDir {
+    root: PathBuf,
+}
+
+impl ConfigDir {
+    /// `$FLEXDRUM_CONFIG_DIR`, else `Flexdrum` in the platform's config folder
+    /// (`~/Library/Application Support/Flexdrum` on macOS). In the second case a folder left by
+    /// the old name moves over once, if the new one does not exist yet.
+    pub fn resolve() -> ConfigDir {
+        if let Some(dir) = std::env::var_os(ENV_VAR) {
+            return ConfigDir::at(dir);
+        }
+        let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        let dir = base.join(FOLDER);
+        static MIGRATE: Once = Once::new();
+        MIGRATE.call_once(|| {
+            let old = base.join(OLD_FOLDER);
+            if !dir.exists() && old.is_dir() {
+                let _ = std::fs::rename(&old, &dir);
+            }
+        });
+        ConfigDir { root: dir }
+    }
+
+    /// A config folder at a known place, without looking at the environment.
+    pub fn at(root: impl Into<PathBuf>) -> ConfigDir {
+        ConfigDir { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
+
+    pub fn holders(&self) -> PathBuf {
+        self.root.join("holders.json")
+    }
+
+    /// Where imported firmware is kept.
+    pub fn firmware_root(&self) -> PathBuf {
+        self.root.join(FIRMWARE_DIR)
+    }
+
+    /// The user's own film stocks.
+    pub fn stocks(&self) -> PathBuf {
+        self.root.join(USER_FILE)
+    }
+
+    pub fn counters(&self) -> PathBuf {
+        self.root.join(COUNTERS_FILE)
+    }
+
+    /// The folder of roll files kept before rolls moved into the library.
+    pub fn rolls(&self) -> PathBuf {
+        self.root.join("Rolls")
+    }
+
+    pub fn library(&self) -> PathBuf {
+        self.root.join(crate::FILE_NAME)
+    }
+
+    pub fn themes(&self) -> PathBuf {
+        self.root.join("Themes")
+    }
+
+    /// The scanner input profile the user chose in Settings.
+    pub fn input_profile(&self) -> PathBuf {
+        self.root.join("Profiles").join("Scanner input.icc")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paths_sit_in_the_root() {
+        let c = ConfigDir::at("/x");
+        assert_eq!(c.settings(), Path::new("/x/settings.json"));
+        assert_eq!(c.firmware_root(), Path::new("/x/Firmware"));
+        assert_eq!(c.stocks(), Path::new("/x/stocks.toml"));
+        assert_eq!(c.library(), Path::new("/x/library.sqlite"));
+    }
+}

@@ -11,6 +11,7 @@
 //! (hashing, reading tags) runs outside the lock. WAL mode lets the app and `flexctl` share the
 //! file.
 
+pub mod config;
 pub mod fixtures;
 mod history;
 mod import;
@@ -24,6 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub use config::ConfigDir;
 pub use history::{History, HistoryStep, Snapshot, decode_setting, describe, encode_setting};
 pub use import::{
     ImportReport, RelinkReport, ScanInfo, THUMB_SIDE, Thumb, content_hash, is_scan_file, scan_info,
@@ -54,21 +56,9 @@ pub enum Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// The config folder: `$FLEXDRUM_CONFIG_DIR`, else `Flexdrum` in the platform's config folder
-/// (`~/Library/Application Support/Flexdrum` on macOS), as the app uses.
-pub fn config_dir() -> PathBuf {
-    std::env::var_os("FLEXDRUM_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::config_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("Flexdrum")
-        })
-}
-
 /// Where the library is unless told otherwise.
 pub fn default_path() -> PathBuf {
-    config_dir().join(FILE_NAME)
+    ConfigDir::resolve().library()
 }
 
 /// Seconds since 1970.

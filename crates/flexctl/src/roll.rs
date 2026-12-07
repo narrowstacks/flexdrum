@@ -10,6 +10,8 @@ use flexdrum_imaging::catalog::{
 use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::stocks::{self, StockDb};
 
+use flexdrum_library::ConfigDir;
+
 use crate::Result;
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -17,7 +19,7 @@ use flexdrum_imaging::ScanDocumentExt;
 pub struct RollArgs {
     #[command(subcommand)]
     cmd: RollCmd,
-    /// A stocks.toml with your own stocks (default: $FLEXDRUM_CONFIG_DIR/stocks.toml).
+    /// A stocks.toml with your own stocks (default: stocks.toml in the config folder).
     #[arg(long, global = true)]
     stocks: Option<PathBuf>,
 }
@@ -299,10 +301,11 @@ fn open(path: &Path) -> Result<(ScanDocument, bool)> {
 }
 
 pub fn run(args: RollArgs) -> Result<()> {
-    let user = args.stocks.clone().or_else(|| {
-        std::env::var_os("FLEXDRUM_CONFIG_DIR").map(|d| PathBuf::from(d).join(stocks::USER_FILE))
-    });
-    if let Some(e) = stocks::use_user_file(user.as_deref()) {
+    let user = args
+        .stocks
+        .clone()
+        .unwrap_or_else(|| ConfigDir::resolve().stocks());
+    if let Some(e) = stocks::use_user_file(Some(&user)) {
         eprintln!("note: {e}");
     }
     let db = stocks::shared();

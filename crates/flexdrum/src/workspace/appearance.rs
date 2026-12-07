@@ -19,7 +19,7 @@ use crate::widgets::{segment, segmented, tool_button};
 
 /// Where user theme files live (`$FLEXDRUM_THEMES_DIR` overrides it, see `theme`).
 pub fn themes_dir() -> PathBuf {
-    config_dir().join("Themes")
+    config_dir().themes()
 }
 
 impl AppSettings {

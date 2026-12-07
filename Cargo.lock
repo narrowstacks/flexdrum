@@ -1895,7 +1895,6 @@ name = "flexctl"
 version = "0.1.0"
 dependencies = [
  "clap",
- "dirs 6.0.0",
  "env_logger",
  "flexdrum-imaging",
  "flexdrum-library",
@@ -1974,7 +1973,6 @@ name = "flextight"
 version = "0.1.0"
 dependencies = [
  "cab",
- "dirs 6.0.0",
  "flate2",
  "flextight-transport",
  "log",

@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use clap::Subcommand;
 use flextight::firmware::import::{self, Manifest};
 
+use flexdrum_library::ConfigDir;
+
 use crate::Result;
 
 #[derive(Subcommand)]
@@ -54,7 +56,7 @@ pub fn run(cmd: FirmwareCmd) -> Result<()> {
             root,
             check,
         } => {
-            let root = root.unwrap_or_else(import::default_root);
+            let root = root.unwrap_or_else(|| ConfigDir::resolve().firmware_root());
             let mut progress = |m: &str| eprintln!("{m}");
             if check {
                 print(&import::inspect(&source, &mut progress)?.manifest);
@@ -65,7 +67,7 @@ pub fn run(cmd: FirmwareCmd) -> Result<()> {
             }
         }
         FirmwareCmd::Show { root } => {
-            let root = root.unwrap_or_else(import::default_root);
+            let root = root.unwrap_or_else(|| ConfigDir::resolve().firmware_root());
             match import::installed(&root)? {
                 Some(inst) => {
                     print(&inst.manifest);

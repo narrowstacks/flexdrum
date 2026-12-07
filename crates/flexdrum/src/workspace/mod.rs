@@ -443,7 +443,7 @@ impl Workspace {
         }
         let (session, events) = Session::start();
         session.send(Command::SetCalPolicy(settings.cal_policy()));
-        let profiles = cx.new(|_| Profiles::load(config_dir().join("holders.json")));
+        let profiles = cx.new(|_| Profiles::load(config_dir().holders()));
         let profiles_watch = cx.observe(&profiles, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);

@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
-    COUNTERS_FILE, Conflict, Counters, NameFields, NamePreset, NamePresets, Target, Template, VARS,
-    reserve,
+    Conflict, Counters, NameFields, NamePreset, NamePresets, Target, Template, VARS, reserve,
 };
+
+use flexdrum_library::ConfigDir;
 
 use crate::Result;
 
@@ -42,19 +43,8 @@ pub struct NameArgs {
     pub conflict: Option<ConflictArg>,
 }
 
-/// The app's config folder: `$FLEXDRUM_CONFIG_DIR`, else the platform's config folder.
-fn config_dir() -> PathBuf {
-    std::env::var_os("FLEXDRUM_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::config_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("Flexdrum")
-        })
-}
-
 fn load_presets() -> NamePresets {
-    let bytes = std::fs::read(config_dir().join("settings.json")).unwrap_or_default();
+    let bytes = std::fs::read(ConfigDir::resolve().settings()).unwrap_or_default();
     NamePresets::from_settings_json(&bytes)
 }
 
@@ -112,7 +102,7 @@ impl Namer {
         let mut f = NameFields::of_document(doc, &doc.current(), name, None);
         let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
         let none = |_: &Path| false;
-        let t = Counters::update(&config_dir().join(COUNTERS_FILE), |c| {
+        let t = Counters::update(&ConfigDir::resolve().counters(), |c| {
             f.counters = c.values(roll.as_deref(), f.now.date(), 0);
             let e = self.template.expand(&f);
             if !e.missing.is_empty() {
@@ -225,7 +215,7 @@ pub fn run(args: NamesArgs) -> Result<()> {
             let Some(namer) = Namer::new(&naming)? else {
                 return Ok(());
             };
-            let counters = Counters::load(&config_dir().join(COUNTERS_FILE));
+            let counters = Counters::load(&ConfigDir::resolve().counters());
             for (i, f) in files.iter().enumerate() {
                 let doc = ScanDocument::open(f)?;
                 let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned());
