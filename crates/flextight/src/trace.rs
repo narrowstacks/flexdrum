@@ -572,7 +572,7 @@ mod tests {
         )
         .unwrap();
         // An unknown opcode fails with sense in the simulator.
-        let bad = [0x4D, 0, 0x30, 0, 0, 0, 0, 0, 0x34, 0];
+        let bad = [0x5E, 0, 0, 0, 0, 0, 0, 0, 0x34, 0];
         let mut log = [0u8; 0x34];
         let err = dev
             .execute(&bad, DataPhase::In(&mut log), Duration::from_secs(1))

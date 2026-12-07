@@ -32,11 +32,11 @@ use serde_json::{Value, json};
 
 use crate::calib_cache::Clock;
 use crate::cdb;
-use crate::usage::{self, ServiceRecord, UsageLog};
 use crate::holders::{self, Detection};
 use crate::scanner::{Acquired, ScanRequest, Scanner, TIMEOUT};
 use crate::state;
 use crate::trace::{Recorder, Replay, hex, unhex};
+use crate::usage::{self, ServiceRecord, UsageLog};
 use crate::{Error, Result};
 
 pub const MANIFEST: &str = "manifest.json";
