@@ -9,7 +9,8 @@ use crate::batch::{self, Resolution};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, button, checkbox, segment, segmented, tool_button,
+    ButtonKind, ButtonSize, SelectionExt, button, checkbox, segment, segmented, select_chrome,
+    select_content, tool_button,
 };
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
@@ -59,71 +60,69 @@ impl Workspace {
     /// choice in the menu with what it means. Above native needs zoom, so those are disabled
     /// without it.
     fn resolution_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = palette(cx);
         let native = self.native_dpi();
-        let choices = batch::resolution_choices(native, self.zoom);
+        let mut choices = batch::resolution_choices(native, self.zoom);
+        choices.sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
         let current = self.resolution;
         let label = match current {
             Resolution::Native => format!("{native:.0} dpi (native)"),
             Resolution::Dpi(d) => format!("{d:.0} dpi"),
         };
         let this = cx.entity().downgrade();
-        let trigger = button("res-dropdown", ButtonKind::Secondary, ButtonSize::Small, cx)
-            .w_full()
-            .child(
-                div()
-                    .h_flex()
-                    .w_full()
-                    .gap_1()
-                    .child(icon(IconName::ScanLine).xsmall().text_color(p.muted))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_left()
-                            .truncate()
-                            .child(format!("Resolution: {label}")),
-                    )
-                    .child(icon(IconName::ChevronDown).xsmall().text_color(p.muted)),
-            )
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
-                menu = menu.min_w(px(220.));
-                for c in &choices {
-                    let (id, meaning) = match c.resolution {
-                        Resolution::Native => ("res-Native".to_string(), "native"),
-                        Resolution::Dpi(d) if d > native && !c.enabled => {
-                            (format!("res-{d:.0}"), "needs Zoom lens")
-                        }
-                        Resolution::Dpi(d) if d > native => (format!("res-{d:.0}"), "optical zoom"),
-                        Resolution::Dpi(d) => (format!("res-{d:.0}"), "lower"),
-                    };
-                    let name = format!("{:.0} dpi", c.dpi);
-                    let r = c.resolution;
-                    let this = this.clone();
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            let p = palette(cx);
-                            tid(
-                                id.clone(),
-                                div()
-                                    .h_flex()
-                                    .w_full()
-                                    .justify_between()
-                                    .gap_3()
-                                    .numeric()
-                                    .child(name.clone())
-                                    .child(div().text_color(p.muted).child(meaning)),
-                            )
-                        })
-                        .checked(current == r)
-                        .disabled(!c.enabled)
-                        .on_click(move |_, _, cx| {
-                            this.update(cx, |this, cx| this.set_resolution(r, cx)).ok();
-                        }),
-                    );
-                }
-                menu
-            });
+        let trigger = select_chrome(
+            button("res-dropdown", ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(
+            IconName::ScanLine,
+            false,
+            format!("Resolution: {label}"),
+            cx,
+        ))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(220.));
+            for c in &choices {
+                let (id, meaning) = match c.resolution {
+                    Resolution::Native => ("res-Native".to_string(), "native"),
+                    Resolution::Dpi(d) if d > native && !c.enabled => {
+                        (format!("res-{d:.0}"), "needs Zoom lens")
+                    }
+                    Resolution::Dpi(d) if d > native => (format!("res-{d:.0}"), "optical zoom"),
+                    Resolution::Dpi(d) => (format!("res-{d:.0}"), "lower"),
+                };
+                let name = format!("{:.0} dpi", c.dpi);
+                let r = c.resolution;
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        let p = palette(cx);
+                        tid(
+                            id.clone(),
+                            div()
+                                .h_flex()
+                                .w_full()
+                                .justify_between()
+                                .gap_3()
+                                .numeric()
+                                .child(div().text_role_with(TextRole::Body, &p).child(name.clone()))
+                                .child(
+                                    div()
+                                        .text_role_with(TextRole::Caption, &p)
+                                        .text_color(p.muted)
+                                        .child(meaning),
+                                ),
+                        )
+                    })
+                    .checked(current == r)
+                    .disabled(!c.enabled)
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| this.set_resolution(r, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
         tid("res-dropdown", div().child(trigger)).into_any_element()
     }
 

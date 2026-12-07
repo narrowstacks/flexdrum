@@ -15,7 +15,7 @@ use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, button, checkbox, float, popover_surface, section_header,
-    tool_button,
+    select_chrome, select_content, tool_button,
 };
 
 impl Workspace {
@@ -253,30 +253,20 @@ impl Workspace {
                 .is_some_and(|d| !d.starts_with("Holder:"));
         tid(
             "holder-pill",
-            div()
-                .id("holder-pill")
+            select_chrome(div().id("holder-pill"), self.holder_open, cx)
                 .relative()
-                .h_flex()
-                .w_full()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(6.))
-                .text_role(TextRole::Caption, cx)
                 .cursor_pointer()
-                .bg(if self.holder_open { p.hover } else { p.raised })
                 .hover(|d| d.bg(p.hover))
-                .child(icon(IconName::Frame).xsmall().text_color(if warn {
-                    p.warn
-                } else {
-                    p.muted
-                }))
-                .child(div().flex_1().min_w_0().truncate().child(format!(
-                    "Holder: {}{}",
-                    self.frame.name,
-                    if auto { " (auto)" } else { "" }
-                )))
-                .child(icon(IconName::ChevronDown).xsmall().text_color(p.muted))
+                .child(select_content(
+                    IconName::Frame,
+                    warn,
+                    format!(
+                        "Holder: {}{}",
+                        self.frame.name,
+                        if auto { " (auto)" } else { "" }
+                    ),
+                    cx,
+                ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_holder_list(cx)))
                 .when(self.holder_open && !self.library.open, |d| {
                     d.children(self.holder_popover(cx))

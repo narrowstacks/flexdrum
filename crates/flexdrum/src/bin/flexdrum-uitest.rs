@@ -120,6 +120,7 @@
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
+//!   expect-same-size A B   fail unless A and B are drawn at the same width and height
 //!   save-bounds ID...      remember where these ids are drawn
 //!   expect-bounds-same ID...
 //!                          fail unless each id is drawn exactly where `save-bounds` saw it
@@ -619,6 +620,15 @@ impl Harness {
                             gap.as_f32()
                         ));
                     }
+                }
+            }
+            "expect-same-size" => {
+                let usage = "expect-same-size A B";
+                let mut ids = rest.split_whitespace();
+                let (a, b) = (ids.next().ok_or(usage)?, ids.next().ok_or(usage)?);
+                let (pa, pb) = (self.placed(a)?.bounds.size, self.placed(b)?.bounds.size);
+                if pa != pb {
+                    return Err(format!("{a} is {pa:?} but {b} is {pb:?}"));
                 }
             }
             "save-bounds" => {
