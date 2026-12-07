@@ -19,6 +19,7 @@ pub mod icc;
 pub mod metadata;
 pub mod naming;
 pub mod negative;
+pub mod orient;
 pub mod pipeline;
 pub mod provenance;
 pub mod rebate;

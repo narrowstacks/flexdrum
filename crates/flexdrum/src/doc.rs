@@ -232,14 +232,7 @@ impl OpenDoc {
 
     fn oriented(&self, s: ImageSetting) -> ImageSetting {
         match &self.kind {
-            Kind::Preview { display, .. } => {
-                let mut s = s;
-                let mut d = s.description.take().unwrap_or_default();
-                d.rotation = Some(i64::from(display.turns));
-                d.mirror = Some(display.mirror);
-                s.description = Some(d);
-                s
-            }
+            Kind::Preview { display, .. } => display.apply_to(s),
             Kind::Scan { .. } => s,
         }
     }

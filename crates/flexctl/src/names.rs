@@ -10,7 +10,9 @@ use clap::{Args, Subcommand, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
     Conflict, Counters, NameFields, NamePreset, NamePresets, Target, Template, VARS, reserve,
+    rotation_code,
 };
+use flexdrum_imaging::orient::Orient;
 
 use flexdrum_library::ConfigDir;
 
@@ -99,7 +101,7 @@ impl Namer {
         dir: &Path,
         ext: &str,
     ) -> Result<Option<PathBuf>> {
-        let mut f = NameFields::of_document(doc, &doc.current(), name, None);
+        let mut f = fields(doc, name);
         let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
         let none = |_: &Path| false;
         let t = Counters::update(&ConfigDir::resolve().counters(), |c| {
@@ -134,6 +136,15 @@ impl Namer {
             }
             Target::New(p) => Some(p),
         })
+    }
+}
+
+/// What `doc` is named from, `{rotation}` included: the orientation its setting asks for.
+fn fields(doc: &ScanDocument, name: &str) -> NameFields {
+    let s = doc.current();
+    NameFields {
+        rotation: Some(rotation_code(Orient::of_setting(&s))),
+        ..NameFields::of_document(doc, &s, name, None)
     }
 }
 
@@ -219,8 +230,7 @@ pub fn run(args: NamesArgs) -> Result<()> {
             for (i, f) in files.iter().enumerate() {
                 let doc = ScanDocument::open(f)?;
                 let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned());
-                let mut nf =
-                    NameFields::of_document(&doc, &doc.current(), &stem.unwrap_or_default(), None);
+                let mut nf = fields(&doc, &stem.unwrap_or_default());
                 let roll = nf.catalog.as_ref().map(|c| c.roll_id.clone());
                 let ahead = if namer.template.uses_counters() {
                     i as u64

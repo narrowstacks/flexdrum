@@ -260,9 +260,18 @@ pub struct NRect {
 /// `develop::orient_image`). Scanner rows run top to bottom before the mapping.
 pub type Orientation = crate::batch::Orient;
 
-impl Orientation {
+/// The live view's use of an [`Orientation`] (it is defined in `flexdrum_imaging`).
+pub trait LiveOrient {
+    fn rect(self, r: NRect) -> NRect;
+    fn to_view(self, img: Image) -> Image;
+    fn scanned(self, f: f32) -> NRect;
+    fn unscanned(self, f: f32) -> NRect;
+    fn advance_angle(self) -> f32;
+}
+
+impl LiveOrient for Orientation {
     /// A scanner-space rectangle in viewer space.
-    pub fn rect(self, r: NRect) -> NRect {
+    fn rect(self, r: NRect) -> NRect {
         let (ax, ay) = self.point((r.x, r.y));
         let (bx, by) = self.point((r.x + r.w, r.y + r.h));
         NRect {
@@ -274,12 +283,12 @@ impl Orientation {
     }
 
     /// The developed rows received so far, as the viewer shows them.
-    pub fn to_view(self, img: Image) -> Image {
+    fn to_view(self, img: Image) -> Image {
         self.image(img)
     }
 
     /// Where rows `0..f` (a fraction of the scan) appear.
-    pub fn scanned(self, f: f32) -> NRect {
+    fn scanned(self, f: f32) -> NRect {
         self.rect(NRect {
             x: 0.0,
             y: 0.0,
@@ -289,7 +298,7 @@ impl Orientation {
     }
 
     /// Where the rows still to come appear.
-    pub fn unscanned(self, f: f32) -> NRect {
+    fn unscanned(self, f: f32) -> NRect {
         self.rect(NRect {
             x: 0.0,
             y: f,
@@ -300,7 +309,7 @@ impl Orientation {
 
     /// The direction the scan advances in the viewer, as a CSS-style gradient angle (180 is
     /// downwards).
-    pub fn advance_angle(self) -> f32 {
+    fn advance_angle(self) -> f32 {
         let (_, y0) = self.point((0.5, 0.0));
         let (x1, y1) = self.point((0.5, 1.0));
         let (x0, _) = self.point((0.5, 0.0));
@@ -1136,8 +1145,8 @@ fn glow_canvas(
 #[cfg(test)]
 mod tests {
     use super::{
-        EffectsRate, LAG_FRAMES, LAG_LIMIT, LiveBuffer, LiveLook, NRect, Orientation, TICK,
-        TICK_FULL, develop_live, lag_step,
+        EffectsRate, LAG_FRAMES, LAG_LIMIT, LiveBuffer, LiveLook, LiveOrient, NRect, Orientation,
+        TICK, TICK_FULL, develop_live, lag_step,
     };
     use std::time::Duration;
 
