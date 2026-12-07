@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
-use flexdrum_imaging::repair::Mask;
+use flexdrum_imaging::repair::Patch;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tile::{self, Rect};
 use gpui_kit::RenderImage;
@@ -34,8 +34,9 @@ pub struct Tiles {
     tiles: HashMap<TileId, Arc<RenderImage>>,
     /// A worker job is rendering tiles.
     pub busy: bool,
-    /// The dust mask every tile of the scan shares under a repair key (Auto detector).
-    mask: Option<(RepairKey, Arc<Mask>)>,
+    /// The dust repair every tile of the scan shares under a repair key, found on the whole
+    /// scan.
+    patch: Option<(RepairKey, Arc<Patch>)>,
 }
 
 impl Tiles {
@@ -79,8 +80,8 @@ impl Tiles {
     /// when there are too many.
     pub fn land(&mut self, done: TileJobDone, keep: &[TileId]) {
         self.busy = false;
-        if let Some(m) = done.mask {
-            self.mask = Some(m);
+        if let Some(p) = done.patch {
+            self.patch = Some(p);
         }
         if done.key != self.key {
             return;
@@ -100,11 +101,11 @@ impl Tiles {
         ids: Vec<TileId>,
     ) -> TileJob {
         let repair = develop::repair_key(&setting, doc.dpi);
-        let mask = self
-            .mask
+        let patch = self
+            .patch
             .as_ref()
             .filter(|(k, _)| Some(*k) == repair)
-            .map(|(_, m)| m.clone());
+            .map(|(_, p)| p.clone());
         TileJob {
             key: self.key,
             size: self.size,
@@ -113,7 +114,7 @@ impl Tiles {
             color,
             ids,
             repair,
-            mask,
+            patch,
         }
     }
 }
@@ -127,15 +128,15 @@ pub struct TileJob {
     color: ViewColor,
     ids: Vec<TileId>,
     repair: Option<RepairKey>,
-    mask: Option<Arc<Mask>>,
+    patch: Option<Arc<Patch>>,
 }
 
 /// What a [`TileJob`] made.
 pub struct TileJobDone {
     key: u64,
     tiles: Vec<(TileId, Arc<RenderImage>)>,
-    /// A shared dust mask it found, to keep for the next jobs.
-    mask: Option<(RepairKey, Arc<Mask>)>,
+    /// A shared dust repair it found, to keep for the next jobs.
+    patch: Option<(RepairKey, Arc<Patch>)>,
 }
 
 impl TileJob {
@@ -144,12 +145,12 @@ impl TileJob {
         let linear = &self.doc.image;
         let (dark, dpi) = (self.doc.dark_std_dev(), self.doc.dpi);
         let mut found = None;
-        let mask = match (&self.mask, self.repair) {
-            (Some(m), _) => Some(m.clone()),
-            (None, Some(k)) => tile::shared_mask(linear, &self.setting, dpi).map(|m| {
-                let m = Arc::new(m);
-                found = Some((k, m.clone()));
-                m
+        let patch = match (&self.patch, self.repair) {
+            (Some(p), _) => Some(p.clone()),
+            (None, Some(k)) => tile::shared_patch(linear, &self.setting, dpi).map(|p| {
+                let p = Arc::new(p);
+                found = Some((k, p.clone()));
+                p
             }),
             (None, None) => None,
         };
@@ -160,7 +161,7 @@ impl TileJob {
                 &self.setting,
                 dark,
                 dpi,
-                mask.as_deref(),
+                patch.as_deref(),
                 tile_rect(self.size, id),
             );
             (id, self.color.to_screen(img, source, gray))
@@ -176,7 +177,7 @@ impl TileJob {
         TileJobDone {
             key: self.key,
             tiles,
-            mask: found,
+            patch: found,
         }
     }
 }

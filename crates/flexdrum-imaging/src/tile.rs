@@ -2,11 +2,11 @@
 //! output holds, rendered from only the scan pixels they depend on. The viewer's tiles when it
 //! zooms past the working copy's resolution.
 
-use crate::develop::{self, DustDetector};
+use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
 use crate::pipeline;
-use crate::repair::{self, Mask};
+use crate::repair::Patch;
 use crate::settings::ImageSetting;
 use crate::straighten;
 
@@ -18,23 +18,22 @@ pub fn output_size(linear: &Image, s: &ImageSetting) -> (usize, usize) {
     develop::oriented_size(linear.width, linear.height, s)
 }
 
-/// The dust mask every rect of `linear` under `s` shares: Flexdrum's Auto detector looks at the
-/// whole scan, so it is found once up front. None when the setting finds no dust that way.
-pub fn shared_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
-    match develop::repair_params(s, dpi)? {
-        (p, DustDetector::Auto) => Some(crate::dust::detect(linear, p.dpi, p.level)),
-        (_, DustDetector::Classic) => None,
-    }
+/// The dust repair every rect of `linear` under `s` shares, None when the setting repairs
+/// nothing. A repair's marks reach arbitrarily far (see [`crate::repair`]), so it is found on
+/// the whole scan once, keeping only the pixels it writes.
+pub fn shared_patch(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Patch> {
+    let (p, detector) = develop::repair_params(s, dpi)?;
+    Some(Patch::find(linear, &p, develop::detector_mask(linear, &p, detector)).0)
 }
 
 /// Pixels `rect` of `develop(linear, s, dark_std_dev, dpi, true).image`, and whether the
-/// setting is a gray mode. `mask` is [`shared_mask`] (found here when it is needed and None).
+/// setting is a gray mode. `patch` is [`shared_patch`] (found here when it is needed and None).
 pub fn develop_rect(
     linear: &Image,
     s: &ImageSetting,
     dark_std_dev: f32,
     dpi: f64,
-    mask: Option<&Mask>,
+    patch: Option<&Patch>,
     rect: Rect,
 ) -> (Image, bool) {
     let full = (linear.width, linear.height);
@@ -59,23 +58,20 @@ pub fn develop_rect(
         1.0,
     );
     let repair = develop::repair_params(s, dpi);
-    // Context the repair and the engine's filters read around each pixel.
+    // Context the engine's filters and the grain filter read around each pixel.
     let margin = engine.margin() + repair.map_or(0, |(p, _)| p.margin());
     let ctx = grow(src, margin, full);
     let mut part = crop(linear, ctx);
-    if let Some((p, detector)) = repair {
-        let m = (detector == DustDetector::Auto).then(|| {
-            let found;
-            let m = match mask {
-                Some(m) => m,
-                None => {
-                    found = crate::dust::detect(linear, p.dpi, p.level);
-                    &found
-                }
-            };
-            crop_mask(m, ctx)
-        });
-        part = repair::apply(&part, &p, m).0;
+    if let Some((p, _)) = repair {
+        let found;
+        let patch = match patch {
+            Some(patch) => patch,
+            None => {
+                found = shared_patch(linear, s, dpi).expect("the setting repairs");
+                &found
+            }
+        };
+        part = patch.apply_part(&part, (ctx.0, ctx.1), &p);
     }
     let dev = engine.render(&part);
     let dev = crop(&dev, (src.0 - ctx.0, src.1 - ctx.1, src.2, src.3));
@@ -121,23 +117,11 @@ fn crop(img: &Image, (x, y, w, h): Rect) -> Image {
     }
 }
 
-fn crop_mask(m: &Mask, (x, y, w, h): Rect) -> Mask {
-    let mut data = Vec::with_capacity(w * h);
-    for row in y..y + h {
-        data.extend_from_slice(&m.data[row * m.width + x..row * m.width + x + w]);
-    }
-    Mask {
-        width: w,
-        height: h,
-        data,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::develop::{Adjustments, Dust, Film, Sharpening, develop};
-    use crate::repair::tests::{add_specks, grainy};
+    use crate::develop::{Adjustments, Dust, DustDetector, Film, Sharpening, develop};
+    use crate::repair::tests::{add_specks, grainy, twin_scratches};
     use crate::settings::ImageDescription;
     use crate::workflow::default_setting;
 
@@ -186,9 +170,9 @@ mod tests {
         let whole = develop(scan, s, 2.0, dpi, true).image;
         let size = output_size(scan, s);
         assert_eq!((whole.width, whole.height), size, "{what}");
-        let mask = shared_mask(scan, s, dpi);
+        let patch = shared_patch(scan, s, dpi);
         for r in tiling(size, side) {
-            let (tile, _) = develop_rect(scan, s, 2.0, dpi, mask.as_ref(), r);
+            let (tile, _) = develop_rect(scan, s, 2.0, dpi, patch.as_ref(), r);
             assert_eq!(tile, crop(&whole, r), "{what}: rect {r:?}");
         }
     }
@@ -214,6 +198,19 @@ mod tests {
         }
     }
 
+    fn dusty(mut s: ImageSetting, detector: DustDetector, grain: bool) -> ImageSetting {
+        develop::set_dust(
+            &mut s,
+            &Dust {
+                on: true,
+                level: 60,
+                grain,
+                detector,
+            },
+        );
+        s
+    }
+
     #[test]
     fn rects_equal_the_whole_render_with_dust_repair() {
         let mut scan = grainy(120, 110, 5);
@@ -222,22 +219,56 @@ mod tests {
             .collect();
         add_specks(&mut scan, &specks);
         for detector in [DustDetector::Classic, DustDetector::Auto] {
-            let mut s = oriented(sharp(), 1, false);
-            develop::set_dust(
-                &mut s,
-                &Dust {
-                    on: true,
-                    level: 60,
-                    grain: true,
-                    detector,
-                },
+            for grain in [false, true] {
+                let s = dusty(oriented(sharp(), 1, false), detector, grain);
+                let marked = develop(&scan, &s, 2.0, 2400.0, false)
+                    .dust
+                    .unwrap()
+                    .marked();
+                assert!(marked > 20, "{detector:?}: {marked} marked");
+                let what = format!("{detector:?} grain {grain}");
+                check(&scan, &s, 2400.0, 40, &what);
+                for rotation in 0..4 {
+                    for mirror in [false, true] {
+                        let s = dusty(oriented(sharp(), rotation, mirror), detector, grain);
+                        check(
+                            &scan,
+                            &s,
+                            2400.0,
+                            32,
+                            &format!("{what} r{rotation} m{mirror}"),
+                        );
+                    }
+                }
+                for (deg, rotation) in [(3.5f32, 0), (-6.0, 1)] {
+                    let mut s = dusty(oriented(sharp(), rotation, rotation == 1), detector, grain);
+                    develop::set_skew(&mut s, deg);
+                    check(
+                        &scan,
+                        &s,
+                        2400.0,
+                        24,
+                        &format!("{what} skew {deg} r{rotation}"),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The case no fixed context repairs (see `repair::tests::marks_reach_past_any_fixed_context`):
+    /// a scratch the growth pass closes row by row from its top, tiles far below the top.
+    #[test]
+    fn rects_far_from_where_a_scratch_starts_equal_the_whole_render() {
+        let scan = twin_scratches(80, 420);
+        for grain in [false, true] {
+            let s = dusty(sharp(), DustDetector::Classic, grain);
+            check(
+                &scan,
+                &s,
+                2400.0,
+                48,
+                &format!("twin scratches grain {grain}"),
             );
-            let marked = develop(&scan, &s, 2.0, 2400.0, false)
-                .dust
-                .unwrap()
-                .marked();
-            assert!(marked > 20, "{detector:?}: {marked} marked");
-            check(&scan, &s, 2400.0, 40, &format!("{detector:?}"));
         }
     }
 }

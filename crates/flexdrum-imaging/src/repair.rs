@@ -188,6 +188,8 @@ fn find_mask(linear: &Image, p: &Params, mask: Option<Mask>) -> Mask {
 /// The pixels a dust repair writes, in the 16-bit working scale, in raster order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Patch {
+    /// Width of the scan the patch was found on.
+    width: usize,
     at: Vec<usize>,
     px: Vec<[u16; 3]>,
 }
@@ -218,7 +220,14 @@ impl Patch {
             .zip(px)
             .filter(|&(i, _)| done[i / 64] >> (i % 64) & 1 != 0)
             .unzip();
-        (Patch { at, px }, mask)
+        (
+            Patch {
+                width: linear.width,
+                at,
+                px,
+            },
+            mask,
+        )
     }
 
     /// Number of pixels the patch writes.
@@ -235,34 +244,46 @@ impl Patch {
     /// last row of `rows` alone, as at the edges of the scan: give [`Params::margin`] rows of
     /// context. The conversions and the grain filter run on every core.
     pub fn apply(&self, rows: &Image, y0: usize, p: &Params) -> Image {
-        let (w, h) = (rows.width, rows.height);
-        let (lo, hi) = (y0 * w, (y0 + h) * w);
-        let span = self.at.partition_point(|&i| i < lo)..self.at.partition_point(|&i| i < hi);
-        let written = self.at[span.clone()].iter().zip(&self.px[span]);
-        if !p.grain {
-            let mut out = rows.clone();
-            for (&i, px) in written {
-                let o = (i - lo) * 3;
-                out.data[o..o + 3].copy_from_slice(&px.map(from_work));
+        self.apply_part(rows, (0, y0), p)
+    }
+
+    /// [`Patch::apply`] on `part`, the pixels of the scan from column `x0` and row `y0`. The
+    /// grain filter leaves the edges of `part` alone or filters them only vertically, as at the
+    /// edges of the scan: give [`Params::margin`] pixels of context on every side.
+    pub fn apply_part(&self, part: &Image, (x0, y0): (usize, usize), p: &Params) -> Image {
+        let (w, h) = (part.width, part.height);
+        let mut buf = if p.grain {
+            par_fill(w * 3, h, |y, row| {
+                for (o, &v) in row.iter_mut().zip(part.row(y)) {
+                    *o = to_work(v);
+                }
+            })
+        } else {
+            part.data.clone()
+        };
+        for y in 0..h {
+            let lo = (y0 + y) * self.width + x0;
+            let span =
+                self.at.partition_point(|&i| i < lo)..self.at.partition_point(|&i| i < lo + w);
+            for (&i, px) in self.at[span.clone()].iter().zip(&self.px[span]) {
+                let o = (y * w + i - lo) * 3;
+                let px = if p.grain { *px } else { px.map(from_work) };
+                buf[o..o + 3].copy_from_slice(&px);
             }
-            return out;
         }
-        let mut buf = par_fill(w * 3, h, |y, row| {
-            for (o, &v) in row.iter_mut().zip(rows.row(y)) {
-                *o = to_work(v);
-            }
-        });
-        for (&i, px) in written {
-            let o = (i - lo) * 3;
-            buf[o..o + 3].copy_from_slice(px);
+        if p.grain {
+            let filtered = grain_filter(&buf, w, h);
+            buf = par_fill(w * 3, h, |y, row| {
+                for (o, &v) in row.iter_mut().zip(&filtered[y * w * 3..(y + 1) * w * 3]) {
+                    *o = from_work(v);
+                }
+            });
         }
-        let buf = grain_filter(&buf, w, h);
-        let out = par_fill(w * 3, h, |y, row| {
-            for (o, &v) in row.iter_mut().zip(&buf[y * w * 3..(y + 1) * w * 3]) {
-                *o = from_work(v);
-            }
-        });
-        Image::from_interleaved(w, out)
+        Image {
+            width: w,
+            height: h,
+            data: buf,
+        }
     }
 }
 
@@ -1109,7 +1130,7 @@ pub(crate) mod tests {
 
     /// Two dark scratches one bright column apart, joined at the top: the fill-in pass closes
     /// the gap row by row from the join down.
-    fn twin_scratches(w: usize, h: usize) -> Image {
+    pub(crate) fn twin_scratches(w: usize, h: usize) -> Image {
         let mut img = grainy(w, h, 9);
         for y in 4..h - 4 {
             for (x, num, den) in [
@@ -1190,6 +1211,56 @@ pub(crate) mod tests {
                         banded.extend_from_slice(&out.data[(y0 - c0) * w * 3..(y1 - c0) * w * 3]);
                     }
                     assert!(banded == whole.data, "{w}x{h} {p:?} rows {rows}");
+                }
+            }
+        }
+    }
+
+    /// A patch applied to rects of the scan, each with [`Params::margin`] pixels of context on
+    /// every side, gives the whole image's repair.
+    #[test]
+    fn a_patch_applies_rect_by_rect() {
+        let (w, h) = (80, 300);
+        let cases = [
+            (twin_scratches(w, h), None),
+            (grainy(w, h, 3), Some(blot_ladder(w, h, 4, h - 4))),
+        ];
+        for (img, mask) in cases {
+            for grain in [false, true] {
+                let p = Params {
+                    level: 0.6,
+                    dpi: 2400.0,
+                    grain,
+                };
+                let (whole, _) = apply(&img, &p, mask.clone());
+                let (patch, _) = Patch::find(&img, &p, mask.clone());
+                for side in [1, 13, 64] {
+                    for y0 in (0..h).step_by(side) {
+                        for x0 in (0..w).step_by(side) {
+                            let (x1, y1) = ((x0 + side).min(w), (y0 + side).min(h));
+                            let m = p.margin();
+                            let (cx, cy) = (x0.saturating_sub(m), y0.saturating_sub(m));
+                            let (cx1, cy1) = ((x1 + m).min(w), (y1 + m).min(h));
+                            let mut data = Vec::new();
+                            for y in cy..cy1 {
+                                data.extend_from_slice(&img.row(y)[cx * 3..cx1 * 3]);
+                            }
+                            let ctx = Image {
+                                width: cx1 - cx,
+                                height: cy1 - cy,
+                                data,
+                            };
+                            let out = patch.apply_part(&ctx, (cx, cy), &p);
+                            for y in y0..y1 {
+                                let o = ((y - cy) * ctx.width + x0 - cx) * 3;
+                                assert_eq!(
+                                    out.data[o..o + (x1 - x0) * 3],
+                                    whole.row(y)[x0 * 3..x1 * 3],
+                                    "grain {grain} side {side} at ({x0}, {y})"
+                                );
+                            }
+                        }
+                    }
                 }
             }
         }

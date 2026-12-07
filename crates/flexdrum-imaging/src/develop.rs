@@ -518,7 +518,11 @@ fn run_repair(linear: &Image, p: &repair::Params, detector: DustDetector) -> (Im
 }
 
 /// The mask Flexdrum's detector finds, or None for FlexColor's test (which the repair runs).
-fn detector_mask(linear: &Image, p: &repair::Params, detector: DustDetector) -> Option<Mask> {
+pub(crate) fn detector_mask(
+    linear: &Image,
+    p: &repair::Params,
+    detector: DustDetector,
+) -> Option<Mask> {
     match detector {
         DustDetector::Classic => None,
         DustDetector::Auto => Some(crate::dust::detect(linear, p.dpi, p.level)),
