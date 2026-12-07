@@ -431,11 +431,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label(if cfg!(target_os = "macos") {
-                        "Show in Finder"
-                    } else {
-                        "Show in folder"
-                    })
+                    .label(crate::platform::reveal_label())
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&dir))),
                 ))
             })

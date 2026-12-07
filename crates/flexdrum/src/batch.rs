@@ -405,25 +405,6 @@ impl LimitWarning {
 /// TIFF exports above about this size are written as BigTIFF (`flexdrum_imaging::tiff::write`).
 const BIGTIFF_ABOVE: u64 = u32::MAX as u64;
 
-/// Physical memory of this machine in bytes, when the OS reports it.
-pub fn physical_memory() -> Option<u64> {
-    #[cfg(unix)]
-    {
-        // SAFETY: sysconf only reads system configuration.
-        let (pages, size) = unsafe {
-            (
-                libc::sysconf(libc::_SC_PHYS_PAGES),
-                libc::sysconf(libc::_SC_PAGESIZE),
-            )
-        };
-        (pages > 0 && size > 0).then(|| pages as u64 * size as u64)
-    }
-    #[cfg(not(unix))]
-    {
-        None
-    }
-}
-
 /// What one planned job will cost.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Estimate {
@@ -1099,7 +1080,7 @@ mod estimate_tests {
         job.plan = Ok(p);
         let e = job.estimate(OutputFormat::RGB16).unwrap();
         assert!(e.warnings.contains(&LimitWarning::BigTiff));
-        assert!(physical_memory().is_none_or(|m| m > 1 << 30));
+        assert!(crate::platform::physical_memory().is_none_or(|m| m > 1 << 30));
     }
 
     #[test]

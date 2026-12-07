@@ -189,25 +189,14 @@ impl Harness {
         frames: usize,
         mut input: impl FnMut(&mut Self, usize),
     ) -> Result<(), String> {
-        fn thread_cpu() -> Duration {
-            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-            unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
-            Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
-        }
-        fn process_cpu() -> Duration {
-            let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-            unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) };
-            let tv = |t: libc::timeval| Duration::new(t.tv_sec as u64, t.tv_usec as u32 * 1000);
-            tv(ru.ru_utime) + tv(ru.ru_stime)
-        }
         let period = Duration::from_micros(16_667);
         // Leave drawing to the platform's frame callback (draws only when the window is dirty).
         let natural = std::env::var_os("FLEXDRUM_BENCH_NATURAL").is_some();
         let mut per_frame = Vec::with_capacity(frames);
-        let (wall0, cpu0) = (Instant::now(), process_cpu());
+        let (wall0, cpu0) = (Instant::now(), flexdrum_app::platform::process_cpu_time());
         let mut next = Instant::now();
         for i in 0..frames {
-            let t0 = thread_cpu();
+            let t0 = flexdrum_app::platform::thread_cpu_time();
             input(self, i);
             self.animation_frame();
             self.cx.run_until_parked();
@@ -216,14 +205,16 @@ impl Harness {
                     .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx))
                     .map_err(|e| format!("bench: {e}"))?;
             }
-            per_frame.push(thread_cpu() - t0);
+            per_frame.push(flexdrum_app::platform::thread_cpu_time() - t0);
             next += period;
             if let Some(d) = next.checked_duration_since(Instant::now()) {
                 std::thread::sleep(d);
             }
         }
         let wall = wall0.elapsed();
-        let proc_pct = (process_cpu() - cpu0).as_secs_f64() / wall.as_secs_f64() * 100.0;
+        let proc_pct = (flexdrum_app::platform::process_cpu_time() - cpu0).as_secs_f64()
+            / wall.as_secs_f64()
+            * 100.0;
         per_frame.sort();
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         let pick = |q: f64| per_frame[((per_frame.len() - 1) as f64 * q).round() as usize];

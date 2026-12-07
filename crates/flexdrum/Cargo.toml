@@ -33,8 +33,6 @@ flextight.workspace = true
 flexdrum-imaging.workspace = true
 flexdrum-library.workspace = true
 log.workspace = true
-# Physical memory for the pre-scan memory estimate; already in the lockfile via the transport.
-libc = "0.2"
 env_logger = "0.11"
 gpui-kit = "0.10"
 async-channel = "2"
@@ -46,6 +44,17 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # (which builds PNG support already).
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+# Physical memory and CPU clocks (src/platform/posix.rs); already in the lockfile via the transport.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Physical memory and CPU clocks (src/platform/windows.rs); same version as the transport.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
 
 # The window's display profile (NSWindow colorSpace ICC data) and the system accent color;
 # versions match what GPUI uses, so nothing new is built.
