@@ -35,6 +35,9 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY) | Proposed | M | bring-up |
 | [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
+| [Grain-limited dpi finder](grain-limited-dpi.md) | Measure a max-dpi test strip, find where detail ends and only grain remains, suggest and save a dpi per stock | Proposed | M | bring-up, autofocus |
+| [Focus map and focus peaking](focus-map.md) | Sharpness heatmap overlay, peaking in the loupe, warning when one side of the frame is softer (bowed film) | Proposed | M | zoom-and-pan |
+| [Scanner health dashboard](scanner-health.md) | Track integration time, gains, dark noise, defect columns and focus per calibration; trends and warnings from the unit's own baseline | Proposed | M | provenance, library, bring-up |
 
 ## Holders and frames
 
@@ -44,6 +47,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Aperture probing](aperture-probing.md) | Find which opening of holders 55/41/40/33 has film, like FlexColor | planned | M | holder verification |
 | [Scan holder measurement](scan-holder-measurement.md) | Create custom holder profiles by scanning the empty holder | planned | M | bring-up, holder verification |
 | [Holder detection verification](holder-detection-verification.md) | Confirm code reading and drum-move retries on hardware, record fixtures | planned | S | bring-up |
+| [DX barcode reading](dx-barcode-reading.md) | Decode the 35 mm rebate DX code to identify the stock and frame numbers, and suggest the stock for the roll | Proposed | M | auto-frame-detection, roll cataloging |
 
 ## Image processing and color
 
@@ -57,6 +61,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Densitometer](densitometer.md) | Point/area log density per channel, film base, Dmin/Dmax/range, loupe, gray balance; clipped and noisy readings shown as bounds; follow-ups: step wedge, roll report, headroom | done-partly | M | zoom, headroom |
 | [Black-and-white film](black-and-white.md) | B&W positive and negative develop to true gray (1-sample TIFF), gray mix for Print/Flat, gray UI; follow-ups: gray ICC, Gray 16 encoding | done | S | none |
 | [Channel registration](channel-registration.md) | Measure and correct sub-pixel R/B offsets from the trilinear line gap | Proposed | M | bring-up |
+| [Custom input profile](custom-input-profile.md) | Build a per-unit ICC input profile from an IT8 target scan, with dE report | Proposed | L | ICC, highlight headroom, bring-up |
+| [Match to a reference](reference-matching.md) | Fit the negative engine to a lab scan or print photo of the same frame; apply to the roll | Proposed | M | modern negative engines |
 
 ## Files and formats
 
@@ -69,6 +75,9 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done-partly | M | batch queue, auto detection |
 | [Non-TIFF export](non-tiff-export.md) | Export format choice: TIFF, JPEG, PNG 8/16, WebP, AVIF (sRGB), DNG, with embedded profiles, long-edge resize and output sharpening; follow-ups: JPEG XL, HEIF, presets, batch, metadata | done-partly | M | ICC, name presets, roll metadata |
 | [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | done-partly | S | bring-up |
+| [Contact sheet export](contact-sheet-export.md) | Roll or selection as a print-ready PDF or JPEG grid with frame numbers and roll details | Proposed | M | library, roll cataloging |
+| [Look as 3D LUT](lut-export.md) | Export a develop's color and tone as a `.cube` LUT with a declared input encoding, for Resolve, darktable and others | Proposed | M | modern negative engines, DNG or flat output |
+| [Round-trip editing](round-trip-editing.md) | Exports remember their source scan and setting; "Edit in Flexdrum" from Lightroom and "Update export" in place | Proposed | M | library, non-TIFF export |
 
 ## UI and workflow
 
@@ -88,6 +97,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
 | [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
 | [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |
+| [Job notifications](job-notifications.md) | System notifications for batch done, job failed, stalled or disconnected; optional webhook to a phone | Proposed | S | batch queue, robust transport |
 
 ## Library and workflow
 
@@ -97,6 +107,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Library management](library-management.md) | SQLite library of rolls, scans, thumbnails and edit history (done: import, Library view with search and filters, history across relaunches, snapshots, virtual copies, relinking by content hash, `flexctl library`); follow-ups: history inside the 3F, live preview cache, folder watching | done-partly | L | roll metadata; absorbs the disk side of preview cache |
 | [File name presets](file-name-presets.md) | Named presets (built-in and user), roll/frame variables, padded counters, live preview, conflict policies (number, skip, replace) for scans and exports; `flexctl --name-preset` | done | S | roll metadata |
 | [Custom keyboard shortcuts](custom-keyboard-shortcuts.md) | Shortcut editor in Settings, conflicts, reset, import/export; applied live to keymap and menus | done | M | native menu bar, preferences |
+| [Archive fixity checks](archive-fixity.md) | Periodic re-hash of library files, damage versus outside edits, verified backup copies and restore | Proposed | S | library |
+| [Roll exposure report](roll-exposure-report.md) | Per-frame density chart for a roll with thin/normal/dense bands and plain verdicts (underexposed, pushed, metering varied) | Proposed | M | densitometer, library |
 
 ## Platform and distribution
 

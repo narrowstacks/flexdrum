@@ -49,7 +49,8 @@ Implemented (2026-12-05): the hardware-independent core.
 - Thin/normal/dense guidance per stock (needs the stock database in roll cataloging).
 - Step wedge: enter a tablet's published densities and fit a per-channel correction to true
   density; fit the engine's curve to a wedge.
-- Roll report: per-frame Dmin/Dmax/range table with CSV export.
+- Roll report: per-frame Dmin/Dmax/range table with CSV export. Expanded in
+  [roll-exposure-report](roll-exposure-report.md).
 - Persist sample size and pins per session; a keyboard shortcut for the tool (left out to keep
   out of the shortcut editor work); clicking a pin in the viewer to select or drag it.
 - Readings on 100 % tiles once tiled rendering exists (readings already use the full-resolution
