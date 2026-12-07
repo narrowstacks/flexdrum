@@ -20,8 +20,9 @@
 //! specular highlights, stars) can still look like dust, only less often.
 
 use crate::density::DensityScale;
+use crate::helpers::{box_pass, box_row, gaussian_blur, median_and_robust_sigma};
 use crate::image::Image;
-use crate::pipeline::{band_rows, par_fill};
+use crate::pipeline::par_fill;
 use crate::repair::{Marks, Mask, state};
 
 mod lines;
@@ -260,7 +261,13 @@ impl Levels {
         let d = cropped(linear, (x0, x0 + w), (y0, y0 + h), |p| px_density(lut, p));
         let (smin, smax) = speck_sigmas(dpi);
         let dog = dog_scales(smin, smax)
-            .map(|(fine, coarse)| noise(&sub(&gauss(&d, w, h, fine), &gauss(&d, w, h, coarse), w)))
+            .map(|(fine, coarse)| {
+                noise(&sub(
+                    &gaussian_blur(&d, w, h, fine),
+                    &gaussian_blur(&d, w, h, coarse),
+                    w,
+                ))
+            })
             .collect();
         let excess = noise(&excess(&d, w, h, smax));
         let raw = [true, false].map(|vertical| ridge(&d, w, h, vertical));
@@ -390,7 +397,7 @@ fn background_sigma(smax: f32) -> f32 {
 
 /// Density above a background wider than the largest speck.
 fn excess(d: &[f32], w: usize, h: usize, smax: f32) -> Vec<f32> {
-    sub(d, &gauss(d, w, h, background_sigma(smax)), w)
+    sub(d, &gaussian_blur(d, w, h, background_sigma(smax)), w)
 }
 
 /// Half the largest speck, in pixels, plus one.
@@ -407,88 +414,7 @@ fn line_len(dpi: f64) -> usize {
 fn noise(v: &[f32]) -> f32 {
     let step = (v.len() / 200_000).max(1);
     let mut s: Vec<f32> = v.iter().step_by(step).copied().collect();
-    if s.is_empty() {
-        return 1e-4;
-    }
-    let mid = s.len() / 2;
-    let med = *s.select_nth_unstable_by(mid, f32::total_cmp).1;
-    let mut dev: Vec<f32> = s.iter().map(|x| (x - med).abs()).collect();
-    let mad = *dev.select_nth_unstable_by(mid, f32::total_cmp).1;
-    (mad * 1.4826).max(1e-4)
-}
-
-/// Widths of three box blurs that together approximate a Gaussian of `sigma`.
-fn boxes(sigma: f32) -> [usize; 3] {
-    let n = 3.0;
-    let ideal = (12.0 * sigma * sigma / n + 1.0).sqrt();
-    let mut wl = ideal.floor() as usize;
-    if wl.is_multiple_of(2) {
-        wl = wl.saturating_sub(1).max(1);
-    }
-    let wu = wl + 2;
-    let wlf = wl as f32;
-    let m = ((12.0 * sigma * sigma - n * wlf * wlf - 4.0 * n * wlf - 3.0 * n) / (-4.0 * wlf - 4.0))
-        .round()
-        .clamp(0.0, 3.0) as usize;
-    [0, 1, 2].map(|i| if i < m { wl } else { wu })
-}
-
-/// Box blur of width `2r + 1` along rows (`horizontal`) or columns, edges clamped. Rows (or
-/// columns) are split across cores; each is summed in the same order as on one.
-fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Vec<f32> {
-    if r == 0 {
-        return src.to_vec();
-    }
-    if horizontal {
-        return par_fill(w, h, |y, out| {
-            stream::box_row(&src[y * w..(y + 1) * w], out, r)
-        });
-    }
-    let norm = 1.0 / (2 * r + 1) as f32;
-    let r = r as isize;
-    // Columns, in strips of `cols` (bands of the transposed image), each strip running down the
-    // rows with one sum per column.
-    let mut out = vec![0f32; src.len()];
-    let cols = band_rows(h, w).max(1);
-    let mut strips: Vec<Vec<&mut [f32]>> = (0..w.div_ceil(cols)).map(|_| Vec::new()).collect();
-    for row in out.chunks_exact_mut(w) {
-        for (strip, part) in strips.iter_mut().zip(row.chunks_mut(cols)) {
-            strip.push(part);
-        }
-    }
-    let column = |x0: usize, rows: Vec<&mut [f32]>| {
-        let get = |x: usize, i: isize| src[i.clamp(0, h as isize - 1) as usize * w + x];
-        let mut acc: Vec<f32> = (x0..(x0 + cols).min(w))
-            .map(|x| (-r..=r).map(|i| get(x, i)).sum())
-            .collect();
-        for (i, row) in rows.into_iter().enumerate() {
-            for ((x, o), acc) in (x0..).zip(row).zip(&mut acc) {
-                *o = *acc * norm;
-                *acc += get(x, i as isize + r + 1) - get(x, i as isize - r);
-            }
-        }
-    };
-    if strips.len() == 1 {
-        column(0, strips.pop().unwrap_or_default());
-    } else {
-        std::thread::scope(|s| {
-            for (k, rows) in strips.into_iter().enumerate() {
-                let column = &column;
-                s.spawn(move || column(k * cols, rows));
-            }
-        });
-    }
-    out
-}
-
-fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
-    let mut v = src.to_vec();
-    for b in boxes(sigma) {
-        let r = (b - 1) / 2;
-        v = box_pass(&v, w, h, r, true);
-        v = box_pass(&v, w, h, r, false);
-    }
-    v
+    median_and_robust_sigma(&mut s).map_or(1e-4, |(_, sigma)| sigma)
 }
 
 /// A connected region the speck search found in a band, and its cues when it passed the size and
@@ -552,7 +478,7 @@ fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Leve
                     0.0
                 };
             }
-            stream::box_row(&ridge_col, row, r);
+            box_row(&ridge_col, row, r);
         },
     )));
     // Specks: the blurs of the differences of Gaussians, finest first, then the background.
@@ -1011,13 +937,11 @@ impl Silver {
         }
         let stats = |k: usize| {
             let mut v: Vec<f32> = cands.iter().map(|c| c.chroma[k]).collect();
-            let mid = v.len() / 2;
-            let med = *v.select_nth_unstable_by(mid, f32::total_cmp).1;
-            let mut dev: Vec<f32> = v.iter().map(|x| (x - med).abs()).collect();
-            let mad = *dev.select_nth_unstable_by(mid, f32::total_cmp).1;
-            (med, (mad * 1.4826).max(1e-4))
+            median_and_robust_sigma(&mut v)
         };
-        let (r, b) = (stats(0), stats(1));
+        let (Some(r), Some(b)) = (stats(0), stats(1)) else {
+            return None;
+        };
         Some(Silver {
             chroma: [r.0, b.0],
             spread: [r.1, b.1],
@@ -1298,15 +1222,6 @@ mod tests {
     use super::*;
     use crate::repair::tests::{add_specks, grainy, speck_layout};
     use crate::repair::{self, Params};
-
-    #[test]
-    fn box_widths_approximate_the_gaussian() {
-        for sigma in [0.6f32, 1.0, 2.5, 8.0] {
-            let b = boxes(sigma);
-            let var: f32 = b.iter().map(|&w| ((w * w) as f32 - 1.0) / 12.0).sum();
-            assert!((var.sqrt() - sigma).abs() < 0.6, "sigma {sigma}: {b:?}");
-        }
-    }
 
     #[test]
     fn a_smooth_grainy_scan_has_no_dust() {

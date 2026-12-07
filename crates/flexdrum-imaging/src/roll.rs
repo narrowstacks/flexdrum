@@ -7,6 +7,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::helpers::median_high;
 use crate::image::Image;
 use crate::negative::{NegOutput, NegativeParams, pixels};
 use crate::rebate;
@@ -81,8 +82,7 @@ fn median_base(bases: &[[f32; 3]]) -> Option<[f32; 3]> {
     }
     Some(std::array::from_fn(|c| {
         let mut v: Vec<f32> = bases.iter().map(|b| b[c]).collect();
-        v.sort_by(f32::total_cmp);
-        v[v.len() / 2]
+        median_high(&mut v).unwrap_or_default()
     }))
 }
 

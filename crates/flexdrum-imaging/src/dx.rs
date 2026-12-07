@@ -36,6 +36,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::density::{self, DensityScale};
+use crate::helpers::median_high;
 use crate::image::Image;
 
 /// Modules in the code with a frame number, and in the older code without one.
@@ -352,11 +353,7 @@ impl DxReading {
                 Some(idx + dir * (center - m.center.1) / CODE_PITCH_CM)
             })
             .collect();
-        if est.is_empty() {
-            return None;
-        }
-        est.sort_by(f32::total_cmp);
-        index_label(est[est.len() / 2].round() as i32)
+        index_label(median_high(&mut est)?.round() as i32)
     }
 }
 
@@ -950,7 +947,7 @@ pub(crate) mod synth {
                     t[y * w + x] = acc / 4.0;
                 }
             }
-            let t = blur(&t, w, h, self.blur_mm * px_mm);
+            let t = crate::helpers::gaussian_blur(&t, w, h, self.blur_mm * px_mm);
             let mut rng = self.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
             let scale = DensityScale::scanner();
             let mut img = Image::new(w, h);
@@ -981,38 +978,6 @@ pub(crate) mod synth {
         };
         let (a, b) = (next(), next());
         ((-2.0 * a.ln()).sqrt() * (std::f64::consts::TAU * b).cos()) as f32
-    }
-
-    /// Separable Gaussian blur, sigma in pixels.
-    fn blur(t: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
-        if sigma < 0.3 {
-            return t.to_vec();
-        }
-        let r = (sigma * 3.0).ceil() as isize;
-        let k: Vec<f32> = (-r..=r)
-            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
-            .collect();
-        let sum: f32 = k.iter().sum();
-        let pass = |src: &[f32], horizontal: bool| {
-            let mut out = vec![0f32; w * h];
-            for y in 0..h as isize {
-                for x in 0..w as isize {
-                    let mut acc = 0.0;
-                    for (j, kv) in k.iter().enumerate() {
-                        let o = j as isize - r;
-                        let (xx, yy) = if horizontal {
-                            ((x + o).clamp(0, w as isize - 1), y)
-                        } else {
-                            (x, (y + o).clamp(0, h as isize - 1))
-                        };
-                        acc += kv * src[yy as usize * w + xx as usize];
-                    }
-                    out[y as usize * w + x as usize] = acc / sum;
-                }
-            }
-            out
-        };
-        pass(&pass(t, true), false)
     }
 }
 

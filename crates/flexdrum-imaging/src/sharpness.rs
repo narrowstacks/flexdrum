@@ -12,6 +12,7 @@
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::helpers::{luma_fast, percentile};
 use crate::image::Image;
 use crate::orient::Orient;
 
@@ -46,10 +47,6 @@ const MIN_PEAK: f32 = 0.3;
 /// and thin parts of the film weigh alike.
 static SQRT: LazyLock<Vec<f32>> = LazyLock::new(|| (0..16384).map(|v| (v as f32).sqrt()).collect());
 
-fn luma(px: &[u16]) -> usize {
-    ((u32::from(px[0]) + 2 * u32::from(px[1]) + u32::from(px[2])) / 4).min(16383) as usize
-}
-
 /// The frame's tonal range in square-root levels: 1st to 99th percentile of luma (from at most
 /// about a million pixels), at least 1.
 fn tonal_range(img: &Image) -> f32 {
@@ -61,7 +58,7 @@ fn tonal_range(img: &Image) -> f32 {
     let mut hist = vec![0u32; 16384];
     let mut count = 0u32;
     for px in img.data.as_chunks::<3>().0.iter().step_by(stride) {
-        hist[luma(px)] += 1;
+        hist[usize::from(luma_fast(px))] += 1;
         count += 1;
     }
     let at = |q: f32| {
@@ -409,15 +406,6 @@ impl FocusMap {
     }
 }
 
-fn percentile(v: &mut [f32], q: f32) -> Option<f32> {
-    if v.is_empty() {
-        return None;
-    }
-    let i = ((v.len() - 1) as f32 * q).round() as usize;
-    let (_, x, _) = v.select_nth_unstable_by(i, f32::total_cmp);
-    Some(*x)
-}
-
 /// What a block of [`BLOCK`] x [`BLOCK`] pixels holds.
 #[derive(Clone, Copy, Default)]
 struct Block {
@@ -434,7 +422,7 @@ fn tile_blocks(img: &Image, x0: usize, y0: usize, t: usize, l: &mut [f32], out: 
     for y in 0..t {
         let row = &img.row(y0 + y)[x0 * 3..(x0 + t) * 3];
         for (dst, px) in l[y * t..(y + 1) * t].iter_mut().zip(row.as_chunks::<3>().0) {
-            *dst = SQRT[luma(px)];
+            *dst = SQRT[usize::from(luma_fast(px))];
         }
     }
     let n = t / BLOCK;

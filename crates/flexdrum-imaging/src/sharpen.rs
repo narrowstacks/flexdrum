@@ -9,6 +9,7 @@
 //! same edge replication.
 
 use crate::color::Lightness;
+use crate::helpers::luma_601;
 use crate::image::Image;
 use crate::settings::ImageCorrection;
 
@@ -273,11 +274,6 @@ pub fn noise_table(noise_limit: u16) -> Vec<u8> {
         .collect()
 }
 
-/// `CColorManager::RGBToY` with CCIR 601 weights.
-fn luma(px: &[u16]) -> u16 {
-    ((u32::from(px[0]) * 299 + u32::from(px[1]) * 587 + u32::from(px[2]) * 114) / 1000) as u16
-}
-
 /// The square and square-root tables of `CColorManager`'s constructor, for the gamma-2
 /// linearisation of the color noise filter.
 struct GammaTables {
@@ -320,7 +316,7 @@ fn to_yrb(t: &GammaTables, row: &[u16], yrb: &mut [[i32; 3]], intensity: &mut [u
         );
         let s = r2 + g2 + b2;
         *i = (s / 3).clamp(0, MAX) as u16;
-        o[0] = i32::from(luma(px) as i16);
+        o[0] = i32::from(luma_601(px) as i16);
         if s == 0 {
             o[1] = 0x1555;
             o[2] = 0x1555;
@@ -419,7 +415,7 @@ impl ClassicSharpen {
                 Some(t) => to_yrb(t, row, body, &mut intensity),
                 None => {
                     for (px, o) in row.as_chunks::<3>().0.iter().zip(body.iter_mut()) {
-                        o[0] = i32::from(luma(px));
+                        o[0] = i32::from(luma_601(px));
                     }
                 }
             }
@@ -461,7 +457,7 @@ impl ClassicSharpen {
                         let d = if self.params.amount == 0 {
                             0
                         } else {
-                            self.delta(luma(px), yb)
+                            self.delta(luma_601(px), yb)
                         };
                         for c in 0..3 {
                             dst[x * 3 + c] = (d + i32::from(px[c])).clamp(0, MAX) as u16;

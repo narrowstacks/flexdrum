@@ -11,6 +11,7 @@
 use serde::Serialize;
 
 use crate::density::{DensityScale, FULL_SCALE};
+use crate::helpers::median;
 use crate::image::Image;
 use crate::rebate;
 
@@ -258,17 +259,10 @@ fn mean3(v: [f32; 3]) -> f32 {
     (v[0] + v[1] + v[2]) / 3.0
 }
 
-fn median(v: &mut [f32]) -> f32 {
-    if v.is_empty() {
-        return 0.0;
-    }
-    v.sort_by(f32::total_cmp);
-    let m = v.len() / 2;
-    if v.len().is_multiple_of(2) {
-        (v[m - 1] + v[m]) / 2.0
-    } else {
-        v[m]
-    }
+/// The median of `v` (the mean of the middle pair when even), 0 when empty: the roll verdict's
+/// base, shadow and range compare against it.
+fn median_or_zero(mut v: Vec<f32>) -> f32 {
+    median(&mut v).unwrap_or(0.0)
 }
 
 /// Log exposure (relative) at which the nominal curve reaches net density `d`; the curve is a
@@ -320,7 +314,7 @@ pub fn report(
         })
         .map(|v| if v.is_finite() { v } else { 0.0 })
     } else {
-        std::array::from_fn(|c| median(&mut rebate.iter().map(|b| b[c]).collect::<Vec<_>>()))
+        std::array::from_fn(|c| median_or_zero(rebate.iter().map(|b| b[c]).collect()))
     };
     let net = |v: [f32; 3]| -> [f32; 3] { std::array::from_fn(|c| (v[c] - base[c]).max(0.0)) };
     let rows: Vec<FrameRow> = frames
@@ -348,8 +342,8 @@ pub fn report(
     let thin = rows.iter().filter(|r| r.band == Some(Band::Thin)).count();
     let dense = rows.iter().filter(|r| r.band == Some(Band::Dense)).count();
     let majority = |k: usize| k as f32 >= MAJORITY * n as f32;
-    let shadow = median(&mut rows.iter().map(|r| r.shadow).collect::<Vec<_>>());
-    let range = median(&mut rows.iter().map(FrameRow::range).collect::<Vec<_>>());
+    let shadow = median_or_zero(rows.iter().map(|r| r.shadow).collect());
+    let range = median_or_zero(rows.iter().map(FrameRow::range).collect());
 
     let exposure = if !enough {
         Exposure::Unknown {

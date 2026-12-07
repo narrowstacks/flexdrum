@@ -23,6 +23,7 @@ use lcms2::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::helpers::to8_from16_lcms;
 use crate::host;
 
 use crate::image::Image;
@@ -874,11 +875,6 @@ fn per_thread(px: usize) -> usize {
     px.div_ceil(threads).max(1 << 14)
 }
 
-/// Little CMS's 16 to 8-bit rounding (`FROM_16_TO_8`), so the identity matches the CMM.
-fn to8(v: u16) -> u8 {
-    ((u32::from(v) * 65281 + 8388608) >> 24) as u8
-}
-
 impl DisplayTransform {
     /// From the RGB or gray profile `source` to `display`, cached per pair.
     pub fn new(source: &[u8], display: &DisplayProfile) -> Result<Arc<DisplayTransform>> {
@@ -954,7 +950,7 @@ impl DisplayTransform {
         match &self.op {
             DisplayOp::Identity => {
                 for (d, s) in dst.iter_mut().zip(src) {
-                    *d = [to8(s[0]), to8(s[1]), to8(s[2])];
+                    *d = s.map(to8_from16_lcms);
                 }
             }
             DisplayOp::Gray(lut) => {
