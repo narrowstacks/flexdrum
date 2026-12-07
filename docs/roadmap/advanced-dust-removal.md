@@ -2,7 +2,7 @@
 
 Status: Proposed | Size: L | Group: Image processing and color
 Depends on: dust-and-scratch-removal (detectors, repair), #107 (whole-scan repair, `repair::Patch`),
-#111 (editable dust masks with a brush); channel-registration for the B&W chromatic experiment
+#111 (editable dust masks with a brush); channel-registration only if the B&W validation needs it
 
 Research: [../research/dust-removal-without-ir.md](../research/dust-removal-without-ir.md).
 Builds on: [dust-and-scratch-removal.md](dust-and-scratch-removal.md).
@@ -38,9 +38,16 @@ ICE-style cleaning is not possible on them, and this item does not try.
     best fill of eight. Diffusion fills are too slow and unreliable (Ivanova et al., CGF 2023).
   - Emulsion scratches on color negatives can be *less* dense and colored. Both detectors look
     only for denser defects.
-  - B&W: the 848 always scans RGB, and B&W 3F files keep all three channels. Silver and opaque
-    dust are both near neutral, so color will not find ordinary dust. It might find dyed lint,
-    stains, and base-side dust through chromatic aberration. Untested; no prior art found.
+  - B&W: the 848 always scans RGB, and B&W 3F files keep all three channels. No prior art uses
+    this for dust. Pilot on seven of the owner's silver B&W 3F scans: four 35 mm frames at
+    3222 dpi, three on infrared film at 3200 dpi; research §6.5, numbers only, no images.
+    - Dust is slightly warmer than the silver (AUC 0.69 alone).
+    - Adding the RGB cues to luminance cues raised AUC from 0.84 to 0.88. False positives at
+      90 % recall fell from 103 to 81 of 247.
+    - Channel shifts showed nothing (channels registered within 0.06 px).
+    - Dust never reached the noise floor (D 0.8 to 2.1), so the opacity cue failed.
+    - Auto at level 50 marked 0.1 to 1.3 % of these frames, mostly grain clumps, picture
+      highlights and frame edges.
 
 ## Implementation ideas
 
@@ -53,9 +60,14 @@ Auto and the Flexdrum repair path.
      a sharp edge, e.g. the frame edge or holder);
    - interior variance over the grain variance expected at that density;
    - opacity: fraction of pixels at or below the dark-noise limit (a bounded reading, as the
-     densitometer defines it);
+     densitometer defines it). Useful only for large specks: in the B&W pilot no dust reached
+     it;
    - neutrality (exists), with each channel weighted by its own noise;
-   - shape: area, elongation, curvature, orientation relative to the transport direction.
+   - shape: area, elongation, curvature, orientation relative to the transport direction;
+   - on B&W, deviation of the excess density's R/G and B/G ratios from the frame's own silver
+     color (the median over all candidates), in units of grain chroma noise.
+   Drop candidates on the frame or film edge (frame detection knows where they are); they were
+   15 of Auto's 168 strongest candidates in the B&W pilot.
    Combine them into a score (start with a hand-weighted logistic model); Level sets the score
    threshold. Store nothing new: the score is recomputed from the scan.
 2. **Lighter colored scratches on color negatives:** a ridge detector of the opposite sign on
@@ -74,27 +86,32 @@ Auto and the Flexdrum repair path.
    runtime choice open). Never for specks, never on the whole image.
 6. **Performance:** measure Auto's full-resolution detection on a 100+ Mpx scan after #84; if it
    is the bottleneck, compute the coarse DoG scales on a downsampled pyramid.
-7. **B&W chromatic experiment (before any B&W-specific code):**
-   - Data: real B&W silver negatives scanned as raw 3F (RGB kept), at 3200 dpi and the
-     highest dpi available; a chromogenic B&W (XP2) and the owner's color negative as controls.
-     The simulator cannot validate this: it has no dust physics. It can only test the plumbing.
-   - Labels: on two to four frames, mark about 200 dust, lint and hair candidates and about 200
-     picture-detail candidates (stars, highlights, hair in the picture) with the #111 brush, or a
-     small label file.
-   - Correct the global R/B offset first (channel registration), or the trilinear line gap will
-     look like chromatic aberration.
+7. **B&W RGB-cue validation (the pilot is done; this is the larger run):**
+   - Data:
+     - the owner's silver B&W 3F scans: the pilot's 35 mm frames at 3222 dpi and the
+       infrared-film frames at 3200 dpi, plus new ones at 6000 dpi or more if possible (the
+       chromatic cue may only show at high dpi);
+     - a chromogenic B&W (XP2), and the owner's color negative as a control.
+     Files stay on the owner's machine; the report gets numbers only. The simulator cannot
+     validate this (it has no dust physics); it only tests the plumbing.
+   - Labels: at least 150 dust, lint and hair candidates and 300 picture-detail candidates (stars,
+     highlights, hair in the picture, grain clumps), marked with the #111 brush on full-size
+     views rather than small crops. The pilot had 26 dust examples, labeled on crops.
+   - Candidates: Auto's components, and also brush-added dust Auto missed, so recall is
+     measured too.
    - Features per candidate:
-     - chroma of the excess density (`D_R - D_G`, `D_B - D_G` over the surround), in units of
-       the grain's own chroma noise;
-     - edge width per channel and its R vs B difference;
-     - per-channel centroid shift;
-     - plus the luminance cues of idea 1.
-   - Measure: ROC AUC per feature, and false positives at 95 % recall for luminance cues alone
-     vs luminance plus RGB cues. A `flexctl` subcommand or an ignored test that writes a CSV is
-     enough.
-   - Decision: build RGB cues for B&W only if they cut false positives at 95 % recall by a
-     third or more, or find lint the luminance cues miss. Otherwise record the negative result
-     here and stop.
+     - chroma deviation of the excess density from the frame's silver color, in grain chroma
+       noise units;
+     - per-channel size and centroid shift (after checking registration, which was within
+       0.06 px in the pilot);
+     - the luminance cues of idea 1.
+   - Tool: an ignored test or a `flexctl` subcommand that writes the features as CSV. The pilot
+     used throwaway scripts outside the repo.
+   - Measure: leave-one-frame-out AUC, and false positives at 90 % and 95 % recall, for
+     luminance cues alone vs luminance plus RGB cues.
+   - Decision: keep the RGB term only if it cuts false positives at 90 % recall by at least a
+     fifth on the larger set, as in the pilot (103 to 81). Build no separate RGB detector for
+     B&W either way, and record the result here.
 
 ## Open questions and risks
 
@@ -107,8 +124,12 @@ Auto and the Flexdrum repair path.
 - LaMa: weight size (about 200 MB, unverified), training-data terms (unverified), runtime
   dependency weight, and the universal (arm64 + x86_64) build. Could ship as an optional
   download.
-- B&W RGB cues may be too weak to matter (research §6.4 rates them low to moderate). The
-  chromatic-aberration cue for base-side dust is untested and may sit below grain noise.
+- B&W RGB cues are weak. The pilot's gain (a fifth fewer false positives) rests on 26 dust
+  examples labeled by one reviewer on small crops, and may not hold. The
+  chromatic-aberration cue showed nothing at 3200 dpi. It is untested at 6000 dpi and up.
+- Why is dust on these B&W negatives slightly warmer than silver (organic dust, or the
+  scanner's blue channel seeing the halo differently)? It matters for whether the cue
+  carries over to other stocks and scanners.
 - Does the 848 have a diffusing light condenser like the X5? It changes how visible dust and
   base scratches are. Check on hardware or with the owner.
 - Is a two-mount rescan (dust moves, picture does not) worth offering for valuable frames? It
@@ -136,5 +157,10 @@ Auto and the Flexdrum repair path.
   surround, and no visible smear in a blind comparison against the run fill.
 - A remove stroke on a false mark changes the classifier so that the same kind of detail is no
   longer marked on the next frame of that roll (with learning on).
-- The B&W experiment's result (positive or negative) is recorded in this file with its numbers.
+- On the owner's silver B&W scans at level 50, Auto with scoring marks under 0.2 % of each
+  frame (0.1 to 1.3 % today) while keeping every dust speck in the pilot's labeled set.
+- Frame and film edges are never marked.
+- The B&W validation's result is recorded in this file with its numbers: AUC with and without
+  RGB cues, and false positives at 90 % recall. The RGB term ships only if it meets the rule in
+  idea 7.
 - FlexColor detector output and golden tests unchanged.

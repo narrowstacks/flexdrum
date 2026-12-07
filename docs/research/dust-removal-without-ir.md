@@ -26,7 +26,8 @@ Recommendations, in order of value for effort:
      steeper at high dpi;
    - **no grain inside:** an opaque speck has no grain texture inside it;
    - **opacity:** a speck at the dark-noise floor (a bounded reading) is denser than the film
-     can render. That is strong evidence on negatives and weaker on slides;
+     can render. This only works for large specks: on the owner's B&W negatives at 3200 dpi,
+     dust never reached the floor (section 6.5);
    - **shape:** fibers are long and curved, scratches are straight and follow the transport
      direction, and stars and highlights are round and shaped like the lens blur.
    Combine them into one score with a threshold the Level slider sets. Cheap and deterministic.
@@ -43,11 +44,14 @@ Recommendations, in order of value for effort:
    run on crops around each defect, was the best of eight methods on 4K film scans (section 4.4).
    Opt-in, local, never for specks. Do not use diffusion inpainting: too slow (over 12 minutes
    per 256 px patch for RePaint) and prone to inventing content.
-5. **B&W from RGB scans:** the 848 always scans RGB, and a 3F keeps all three channels for B&W
-   film too (**confirmed**). Silver image and opaque dust are both nearly neutral, so color will
-   not find most dust. It may find dyed lint fibers, stains and dust off the focal plane.
-   Promising only for those; run the experiment in the roadmap item (see section 6.4) before building
-   anything.
+5. **B&W from RGB scans: a small help, not a detector.** The 848 always scans RGB, and a 3F
+   keeps all three channels for B&W film too (**confirmed**). A pilot on seven of the owner's
+   silver B&W 3F scans (section 6.5) showed dust slightly warmer than the silver: AUC 0.69
+   alone. Added to luminance cues, it raised AUC from 0.84 to 0.88 and cut false positives at
+   90 % recall from 103 to 81 of 247. Channel shifts (a focal-plane sign) showed nothing at
+   3200 dpi. Use it as one extra term in the score, and confirm it on more labeled data first.
+   The same pilot showed that Auto marks 0.1 to 1.3 % of these B&W frames, mostly grain,
+   highlights and frame edges, so candidate scoring matters more on B&W than any color cue.
 6. **Emulsion scratches can be less dense, not more.** A scratch that removes dye from a color
    negative transmits more light in some channels. Both current detectors only look for
    denser-than-surround defects. Add a colored, lighter-line detector for color negatives.
@@ -112,7 +116,7 @@ Cues available without IR (strength is **inferred** from the physics unless a so
 | Size range (10 to 300 microns) | Dust and lint have physical sizes | Always, as a gate | Picture detail of the same size |
 | Denser than all directions | Picture lines continue somewhere | Specks inside smooth areas | Dust touching dense picture edges |
 | Neutrality across channels (Auto) | Opaque dust attenuates all channels equally; dye detail does not | Color film | B&W (silver and the dye image are near neutral too) |
-| **Opacity** (reading at the dark-noise floor, a bounded reading) | Dust is opaque; film has a finite Dmax | Negatives (image Dmax well under the noise floor) | Slides with deep shadows; very small specks blurred by the scanner |
+| **Opacity** (reading at the dark-noise floor, a bounded reading) | Dust is opaque; film has a finite Dmax | Large specks, high dpi | Measured to fail on the owner's B&W negatives at 3200 dpi: dust reached only D 0.8 to 2.1 (section 6.5). Slides with deep shadows |
 | **Edge sharpness** (edge width compared with the scanner's own edge spread) | Picture detail passed through the camera lens and emulsion blur; dust only through the scanner | High dpi (3200 and up), dust on the emulsion side | Low dpi; dust on the base side, slightly out of focus |
 | **Flat interior** (variance inside the blob vs grain variance) | An opaque blob has no grain in it | Specks larger than about 5 px | Small specks |
 | **Shape** (elongation, curvature, orientation) | Fibers curve; scratches run along the transport; stars are round and shaped like the lens blur | Fibers, long scratches | Round dust vs round stars (use other cues) |
@@ -202,7 +206,10 @@ density. That gives correct structure and texture at the cost of a fast fill, an
 deterministic. [I2] notes that methods that leave pixels away from the defect untouched score
 better, which also argues for mask-and-fill.
 
-Cost on 100+ Mpx scans: fills scale with the masked area, not the image. Dust masks are about
+Cost on 100+ Mpx scans: fills scale with the masked area, not the image. For the detection
+side, Auto took 1.2 to 2.8 s and Classic 0.1 to 0.7 s on the 15 to 40 Mpx scans of section 6.5
+(release build, all cores, the owner's Mac), so roughly 7 s per 100 Mpx for Auto (**inferred**
+by scaling). Dust masks are about
 0.1 % of pixels on the owner's scan (dust roadmap), roughly 100,000 pixels for 100 Mpx, split
 into thousands of independent components that run in parallel. Detection is the full-image cost.
 
@@ -266,7 +273,7 @@ dust detection, see below):
 
 | Effect | Expected signal | Expected strength |
 |---|---|---|
-| Opaque dust, hair | Black in all channels: as neutral as the silver | None from color; use opacity and edges |
+| Opaque dust, hair | Black in all channels: as neutral as the silver | Little from color. Measured: a small warm tint, AUC 0.69 (section 6.5) |
 | Dyed lint fibers (cotton, synthetics, 10 to 20 microns, partly transparent) | Colored attenuation: one channel less dense | Useful for colored lint; clear fibers show nothing |
 | Fine silver is not perfectly neutral (fine grain looks warmer; toning; residual antihalation dye on T-grain film) | Picture density has a smooth, density-dependent tint | Gives a per-frame "silver color line" that dust off it can be measured against |
 | Dust on the base side (film base about 100 to 200 microns thick) | Slightly defocused, and the lens's longitudinal chromatic aberration defocuses R and B differently: edge width differs per channel more than for picture edges | Unknown; only at high dpi, and only after correcting the trilinear R/B offset ([channel registration](../roadmap/channel-registration.md)) |
@@ -279,10 +286,77 @@ regression on scanners that have IR [U1] (**unverified** forum). Using the blue 
 a "pseudo-IR" does not work: silver absorbs every visible band, so no visible channel sees
 through the image (**inferred** from [W1] and [P1]).
 
-**Honest assessment:** low to moderate promise. Color will not find ordinary opaque dust on
-silver film, which is most of it. It may add a useful cue for colored lint and for telling stains
-from dust. The chromatic-aberration cue for base-side dust is the only new geometric signal, and
-it is untested. Worth a measurement before any code; the experiment is in the roadmap item.
+**Assessment before measuring:** low to moderate promise. Color should not find ordinary opaque
+dust on silver film, which is most of it. It may help with colored lint and with telling stains
+from dust. The chromatic-aberration cue for base-side dust is the only new geometric signal.
+Section 6.5 measures these cues.
+
+### 6.5 Pilot measurement on the owner's B&W scans
+
+**Test set:** seven of the owner's silver B&W negatives, all raw 3F from an 848 (FlexColor
+4.8.13, film type B&W negative), all 16-bit RGB:
+- four 35 mm frames at 3222 dpi (about 3150 x 4800 px);
+- three frames on infrared B&W film at 3200 dpi (about 7200 x 5450 px), saved as `.tif`.
+"IR" here is the film's sensitivity when the picture was taken (the name is **inferred** from the
+file names). The developed negative is ordinary silver, so infrared cleaning would fail on it
+like any silver film.
+
+The files are private. No pixels, crops or derived images leave the owner's machine or enter
+the repo; only the numbers below do. The scripts and outputs are scratch work, not committed.
+
+**Method:**
+- Ran Flexdrum's two detectors at level 50 on the linear scans (a throwaway binary linking
+  `flexdrum-imaging`).
+- Took Auto's connected components as candidates (10,775 in total).
+- Per candidate, measured the following in true density (the 3F's gamma 2 removed), against a
+  ring of background around it:
+  - excess density summed per channel, as R/G and B/G ratios, compared with the file's median
+    candidate (the "silver color");
+  - the R and B centroid shift from G;
+  - per-channel size (radius of gyration);
+  - peak excess over the grain;
+  - darkest raw value.
+- Labeled 336 candidates by eye on downscaled positive crops: per file, the 24 strongest and 24
+  at random. Result: 26 clear dust specks or fibers, 23 frame or film edges, 247 picture detail
+  or grain, and 40 left out as unsure. Labels are one reviewer's judgment on small crops.
+
+**Results:**
+
+| Measurement | Result |
+|---|---|
+| Channel registration (phase correlation, central 1024 px) | R and B within 0.06 px of G on all seven files |
+| Grain neutrality (high-pass, flat areas) | Luminance grain sd 0.040 to 0.065 D; chroma (R-G, B-G) sd 0.012 to 0.019 D; channel correlation 0.95 to 0.97 |
+| Silver color line (R-G and B-G vs density) | Slopes -0.026 to +0.013 per unit D, residual sd 0.004 to 0.008 D: very neutral. The IR-film frames run slightly less dense in blue (slope -0.018 to -0.026) |
+| Auto marks at level 50 | 0.09 to 1.3 % of pixels (Classic: 0.40 to 0.83 %), against 0.07 to 0.08 % on the owner's color negative |
+| What Auto's 168 strongest candidates were | 21 dust or fiber, 15 frame or film edges, about 120 picture detail (window highlights, foliage and water texture) or grain clumps |
+| Chroma deviation from the file's silver color (max of R, B) | Dust median 0.058, detail median 0.030; AUC 0.69 (B alone 0.74). Only 5 of 26 dust exceed the detail's 95th percentile |
+| Direction of the dust chroma | Mostly more density in blue than the silver (up to +0.15 of the excess): dust is slightly yellowish in transmission |
+| Centroid shift R or B vs G | Dust 0.19 to 0.22 px median, detail 0.17 to 0.21 px; AUC 0.54 to 0.57: no signal |
+| Per-channel size difference | Dust 0.9 to 1.1 %, detail 0.4 to 0.6 %; AUC 0.64 to 0.72, but too small to use alone |
+| Peak excess over grain (a luminance cue) | AUC 0.75 |
+| Darkest raw value (opacity) | Reversed: picture highlights were denser than dust (AUC 0.31). Dust reached D 0.8 to 2.1, never the noise floor |
+| Leave-one-out logistic regression | Luminance cues: AUC 0.84, 103 of 247 details wrongly kept at 90 % dust recall. With RGB cues: AUC 0.88, 81 of 247. RGB cues alone: AUC 0.68 |
+
+**What this says:**
+- On silver B&W, dust does carry a small color signature: it is slightly warmer than the silver.
+  The signature separates dust from picture detail only weakly. Adding the RGB cues to the
+  luminance cues cut false positives at 90 % recall by about a fifth (103 to 81). That is real
+  but modest, below the one-third bar set in the roadmap experiment.
+- The geometric cues (a focal-plane or chromatic-aberration shift) showed nothing at 3200 dpi.
+  The 848's channels are registered to a few hundredths of a pixel, and particle edges move no
+  more than picture edges.
+- Opacity, rated strong for negatives in section 3, fails at this resolution on these films:
+  specks are not black. Scattered light and the scanner's blur fill them in, and dense picture
+  highlights on a B&W negative reach the same densities. The cue table is corrected below.
+- The larger finding: on silver B&W at level 50, Auto over-marks badly. It marks 0.1 to 1.3 % of
+  the frame, mostly grain clumps and picture highlights, and it marks frame edges. Candidate
+  scoring (recommendation 1) and ignoring the frame border matter more on B&W than any color cue.
+- **Caveats:**
+  - one scanner and two film types;
+  - 26 dust examples;
+  - labels from one reviewer;
+  - candidates come only from Auto, so dust Auto missed is not counted;
+  - 3200 dpi only (the chromatic cue might appear at 6000 dpi and up).
 
 ## 7. Hardware and capture tricks without IR (brief)
 
@@ -336,7 +410,7 @@ it is untested. Worth a measurement before any code; the experiment is in the ro
 | Per-candidate classifier trained on user brush edits (proposed) | No | Yes | Improves per user and stock | Milliseconds per candidate | Own code |
 | Whole-image U-Net segmentation | No | Yes | IoU 0.26 at best [I2] | GPU-heavy, tiles | MIT (simulator); weights to train |
 | Neutrality test | No | Weak (image is neutral too) | Strong on color | Free | Own code |
-| RGB cues on B&W (6.4) | No | That is the point | Unproven | Cheap | Own code |
+| RGB cues on B&W (6.4, 6.5) | No | That is the point | Weak alone (AUC 0.68); a fifth fewer false positives combined | Cheap | Own code |
 | Telea / coherence transport fill | No | Yes | Clean, no grain | Very fast | Apache-2.0 (OpenCV) or own |
 | Grain-aware two-layer fill (proposed) | No | Yes | Clean with grain | Fast | Own code |
 | PatchMatch / exemplar fill | No | Yes | Good texture, can copy wrong content | Moderate, local windows | Own code (algorithm published) |
@@ -349,8 +423,10 @@ it is untested. Worth a measurement before any code; the experiment is in the ro
   from other scanners' files stays out of scope unless users ask.
 - **Keep FlexColor's detector exactly as it is** (parity and golden tests).
 - **Grow Auto into "candidates plus score":** keep its DoG candidates and scratch filter, and add
-  edge sharpness, flat interior, opacity (bounded reading), shape, and the lighter colored
+  edge sharpness, flat interior, opacity (only for large specks), shape, and the lighter colored
   scratch detector for color negatives. Score each candidate and threshold the score with Level.
+  Ignore the frame and film edges (frame detection already finds them): on the B&W pilot they
+  were 15 of Auto's 168 strongest candidates.
 - **Use #111's brush edits** as training labels for a small per-candidate classifier, stored
   with the user's settings, off by default until it measurably helps.
 - **Replace the run fill for wider components** with the grain-aware two-layer fill. It plugs
@@ -358,7 +434,8 @@ it is untested. Worth a measurement before any code; the experiment is in the ro
   per-component fill fits without changing banded export.
 - **Optional LaMa** for components above a size threshold, behind a setting, run locally on
   crops (ONNX or Core ML; runtime choice open).
-- **B&W:** run the RGB-cue experiment on real B&W 3F files before writing any detector code.
+- **B&W:** add the silver-color deviation as one term of the score, once a larger labeled set
+  confirms the pilot (section 6.5). Do not build a separate RGB detector for B&W.
 
 ## 11. Not verified
 
@@ -369,7 +446,8 @@ it is untested. Worth a measurement before any code; the experiment is in the ro
 - Lightroom Dust Removal running locally or in the cloud.
 - LaMa weight size and training-data license terms; MAT's license (GitHub reports no standard
   license).
-- The physical cue strengths in sections 3 and 6.4, the lighter-scratch behavior of emulsion
+- The pilot labels in section 6.5 (one reviewer, small crops, 26 dust examples).
+- The physical cue strengths in sections 3 and 6.4 not measured in 6.5, the lighter-scratch behavior of emulsion
   scratches, and the Callier effect statement; all **inferred** or secondary until measured.
 - The Wikipedia statements on silver, chromogenic and Kodachrome film; they are uncited there,
   but consistent with the ICE patent's dye-transparency argument.
