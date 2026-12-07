@@ -173,6 +173,14 @@ impl Workspace {
             .filter(|(_, job)| !self.skip_existing(job))
             .collect();
         let skipped = total - planned.len();
+        let out = self.output_format();
+        let need: u64 = planned
+            .iter()
+            .filter_map(|(_, job)| job.estimate(out).map(|e| e.bytes_3f))
+            .sum();
+        if !self.disk_room_for(super::disk_space::DiskWhat::Scan, need, cx) {
+            return;
+        }
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;

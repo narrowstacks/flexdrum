@@ -1,6 +1,6 @@
 # Batch scanning of multiple crops as raws
 
-Status: done-partly (Scan 3F options and per-crop film type and conversion landed; free disk space check next) | Size: M | Group: Files and formats
+Status: done in the simulator, not yet verified on the 848 (Scan 3F options, per-crop film type and conversion, free disk space check) | Size: M | Group: Files and formats
 Depends on: batch-queue (UI), auto-frame-detection (crops), calibration-reuse-and-black-offset
 
 ## Goal
@@ -58,6 +58,9 @@ export them later in a batch.
 - Per-crop film type and conversion (FC-SCN-07, #193): `batch.rs` `CropLook` on each crop, set
   under the crop list; `scan_jobs.rs` `job_look` picks what each scan starts with. Test:
   `tests/ui/crop-look.txt`.
+- Free disk space check (FC-SCN-13, #193): `workspace/disk_space.rs` asks before a scan, batch or
+  batch export the output disk has no room for, and the Scan readout warns; free space comes
+  from `platform/disk.rs` (`statvfs`, `GetDiskFreeSpaceExW`). Test: `tests/ui/disk-space.txt`.
 
 ## Decisions
 
@@ -82,3 +85,8 @@ export them later in a batch.
   the preview's setting as before. Per-crop tone adjustments before the scan would need a
   setting per crop on the preview; adjusting the scans afterwards (and Paste Adjustments)
   covers that.
+- The disk check keeps a margin of a tenth of what is written, at least 1 GB, and asks rather
+  than refuses: "Anyway" goes ahead once. Unknown free space (an unreadable folder) never
+  blocks. Exports count uncompressed sizes for TIFF, PNG and DNG and a generous bound for the
+  lossy formats; moving sources to the Trash frees nothing on the same disk, so it is not
+  counted.

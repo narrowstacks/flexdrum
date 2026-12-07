@@ -12,6 +12,9 @@
 //! - `reveal_label()`: the file manager's name in the "Show in ..." button.
 //! - `move_to_trash(path)`: moves a file to the Trash (Finder's on macOS, `gio trash` on Linux),
 //!   where the user can put it back; never deletes. Windows has no Trash code yet and refuses.
+//! - `free_bytes(dir)`: space free to the user on the volume holding a folder (`statvfs` on
+//!   Unix, `GetDiskFreeSpaceExW` on Windows), for the disk space check. One file for every OS
+//!   (`disk.rs`), so it can be checked for Windows on its own.
 //! - `thread_cpu_time()` / `process_cpu_time()`: CPU clocks for the UI test bench.
 //! - Job notifications (see `crate::notify`): `prepare_notifications()` asks for permission when
 //!   the first batch starts, `post_notification(..)` shows one and says how it went
@@ -42,8 +45,11 @@ pub enum NotificationEvent {
     Problem(String),
 }
 
+mod disk;
 #[cfg(unix)]
 mod posix;
+
+pub use disk::free_bytes;
 
 #[cfg(target_os = "linux")]
 mod linux;

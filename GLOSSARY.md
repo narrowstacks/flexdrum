@@ -27,6 +27,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   the take at or above it.
 - **Preview and scan**: one action that previews and, once the preview lands, scans its crops (or
   the frames found after the preview, or the whole frame): for holder after holder.
+- **Disk space check**: before a scan, batch or batch export, its estimated bytes plus a margin (a
+  tenth, at least 1 GB) are compared with the space free on the output folder's disk; short of
+  room, a sheet asks first.
 - **Batch export**: File > Export Marked: the filmstrip's marked scans exported one after another
   as Normal (the export settings), Preview (a 2048 px JPEG) or DNG, beside the scanner queue.
 - **Checked export**: an export read back after writing: its header parses, it names a picture,

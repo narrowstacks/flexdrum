@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 70 |
+| done | 71 |
 | partial | 22 |
 | planned | 2 |
-| not started | 16 |
+| not started | 15 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 52 | 5 | 1 | 0 | 0 |
-| Should | 51 | 17 | 17 | 1 | 16 | 0 |
+| Should | 51 | 18 | 17 | 1 | 15 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -207,7 +207,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-SCN-10 | Scan time and file size estimate | rsrc STR# 1014 "Est. time"; STR# 2300 "Size of saved file" | done | `app/batch.rs` (`estimate`, `estimate_batch_measured`); the Scan section readout (`app/workspace/inspector/scan.rs` `resolution_readout`) | Must | Plan an overnight batch | Drum scans are slow | [small-ideas](roadmap/small-ideas.md) item 14 |
 | FC-SCN-11 | Scan 3F window: unattended raw scans with film type Auto, crop Auto/Current/Full, size limit, resolution % | rsrc CMNU 5 "3F Scan", CMNU 1043, 1044, 1050, 1052; `TScan3fWindow`, `CScan3fPreferences`; STR# 2300 3F help tags | done | Folded into the normal flow, deliberately no separate Scan 3F window (one window, one Scan button, the same queue and log): raw 3F batch from crops; Settings > Scanning "Detect frames after each preview" (`app/workspace/frames.rs` `detect_after_preview`, unsure detection leaves the preview uncropped); film type Auto from the preview (`img/film_guess.rs`, Film section checkbox); resolution % of native and a per-file size limit in the Scan section (`app/batch.rs` `Resolution::Percent`, `ScanOptions::max_bytes`; scans snap to the scanner's takes instead of resampling); Scanner > Preview and Scan; `tests/ui/scan-options.txt` | Must | Scan rolls to raws, decide the look later | The owner's goal: batch scanning to raws | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-12 | 3F scan log and batch error list | rsrc CMNU 5 "3F Scan Log"; View 1065 3FBatchErrors, View 1073 LogProgress; `CLogList` | done | Per-job state and failures, the queue's Log tab and `flexcolor-log.jsonl` in the output folder (`joblog.rs`, `workspace/job_log.rs`); `tests/ui/batch-log.txt` | Should | Check what failed overnight | Needed once batches run unattended | [batch-queue](roadmap/batch-queue.md) |
-| FC-SCN-13 | Free disk space check before scanning or saving | msg ScannerErrors "Not enough disk space"; rsrc STR# 807 "Not enough free space on '#'" | not started | No free-space check found in `crates/` | Should | Don't fail at the end of a multi-GB scan | Cheap insurance | none |
+| FC-SCN-13 | Free disk space check before scanning or saving | msg ScannerErrors "Not enough disk space"; rsrc STR# 807 "Not enough free space on '#'" | done | Before a scan, batch or batch export, what it writes (3F estimate; export size by format) is compared with the space free on the output folder's disk plus a margin (a tenth, at least 1 GB): short of room, a sheet asks (Scan Anyway / Export Anyway), and the Scan readout warns ahead (`app/workspace/disk_space.rs`, `app/batch.rs` `disk_short`). Free space from `statvfs` on macOS and Linux, `GetDiskFreeSpaceExW` on Windows (`app/platform/disk.rs`); `tests/ui/disk-space.txt` | Should | Don't fail at the end of a multi-GB scan | Cheap insurance | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-14 | Detail view: rescan a small area at higher resolution | rsrc CMNU 5 "Detail"; `TDetailWindow`, `TDetailView`; msg ScannerProgress "Detail view"; STR# 2300 "Add detail view" | not started | Zoom works on the preview only ([zoom-and-pan](roadmap/zoom-and-pan.md)) | Should | Check focus, grain and dust at final dpi before a long scan | Better than FlexColor: keep the detail in the preview cache and show it in place | none |
 
 ### Resolution and sharpening (FC-RES)
@@ -439,3 +439,4 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-07: FC-OUT-09 done: batch export of marked documents (Normal, Preview, DNG) with a checked,
   opt-in move of the source 3F to the Trash.
 - 2026-12-07: FC-SCN-07 done: film type and conversion per crop in a batch.
+- 2026-12-07: FC-SCN-13 done: free disk space check before scans, batches and batch exports.
