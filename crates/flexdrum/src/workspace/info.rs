@@ -113,17 +113,18 @@ mod tests {
 
     fn doc(serial: &str) -> ScanDocument {
         let image = flexdrum_imaging::image::Image::new(4, 4);
-        let d = ScanDetails::new(
-            3200.0,
-            "60x60",
-            55,
-            1,
-            5.6,
-            6000,
-            16000.0,
-            "Flextight",
-            serial,
-        );
+        let d = ScanDetails {
+            dpi: 3200.0,
+            frame_name: "60x60".into(),
+            frame_id: 55,
+            take: 1,
+            field_width_cm: 5.6,
+            integration_time: 6000,
+            white_target: 16000.0,
+            scanner: "Flextight".into(),
+            serial: serial.into(),
+            ..Default::default()
+        };
         document_from_scan(image, &d, default_setting(Film::ColorNegative))
     }
 

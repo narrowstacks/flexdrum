@@ -25,9 +25,8 @@ use flexdrum_imaging::document::{
 use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow::{self, DriverFacts, ScanDetails};
+use flexdrum_imaging::workflow;
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -280,6 +279,9 @@ enum Cmd {
         /// Output .fff file.
         #[arg(short, long)]
         output: PathBuf,
+        /// Leave the scanner serial number out of the file's metadata.
+        #[arg(long)]
+        no_serial: bool,
     },
     /// Print the ICC profile embedded in a TIFF (or say there is none).
     Profile { input: PathBuf },
@@ -712,39 +714,14 @@ fn run(cli: Cli) -> Result<()> {
             geo,
             out,
             output,
+            no_serial,
         } => {
             let req = request(&geo)?;
             let mut s = open_scanner(&dev)?;
             let acq = s.acquire(&req, &mut Progress)?;
             eprintln!();
             let info = &acq.info;
-            let details = ScanDetails::new(
-                f64::from(info.plan.dpi),
-                info.frame.name,
-                info.frame.id as i16,
-                i64::from(info.plan.take),
-                f64::from(info.plan.field_width_cm),
-                i64::from(info.integration_time),
-                f64::from(info.white_target),
-                &info.scanner,
-                &info.serial,
-            )
-            .with_driver(DriverFacts {
-                shutter: Some(i64::from(info.shutter)),
-                take_one_dpi: Some(f64::from(info.plan.take_one_dpi)),
-                firmware: Some(info.firmware.clone()).filter(|f| !f.is_empty()),
-                calibration_reused: Some(info.calibration.reused),
-                calibration_age_secs: Some(info.calibration.age.as_secs() as i64),
-                calibration_taken: Some(info.calibration.taken),
-                crop_cm: Some(CropCm {
-                    left: f64::from(info.crop_cm.left),
-                    top: f64::from(info.crop_cm.top),
-                    width: f64::from(info.crop_cm.width),
-                    height: f64::from(info.crop_cm.height),
-                }),
-                scan_time: Some(info.scan_time),
-                focus_offset: None,
-            });
+            let details = flexdrum_acquisition::scan_details(info, !no_serial);
             let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
             let doc = workflow::document_from_scan(image, &details, setting);

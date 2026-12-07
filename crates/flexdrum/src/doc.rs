@@ -553,7 +553,18 @@ mod tests {
 
     fn scan_document() -> ScanDocument {
         let image = Image::new(40, 30);
-        let details = ScanDetails::new(400.0, "Test", 1, 4, 3.0, 1000, 0.9, "Flextight 848", "000");
+        let details = ScanDetails {
+            dpi: 400.0,
+            frame_name: "Test".into(),
+            frame_id: 1,
+            take: 4,
+            field_width_cm: 3.0,
+            integration_time: 1000,
+            white_target: 0.9,
+            scanner: "Flextight 848".into(),
+            serial: "000".into(),
+            ..Default::default()
+        };
         workflow::document_from_scan(
             image,
             &details,

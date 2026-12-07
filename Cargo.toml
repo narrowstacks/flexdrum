@@ -13,6 +13,7 @@ flextight = { path = "crates/flextight" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }
 fff-format = { path = "crates/fff-format" }
 flexdrum-library = { path = "crates/flexdrum-library" }
+flexdrum-acquisition = { path = "crates/flexdrum-acquisition" }
 thiserror = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
