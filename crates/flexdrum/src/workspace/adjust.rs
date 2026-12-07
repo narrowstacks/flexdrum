@@ -98,9 +98,22 @@ impl Workspace {
         self.apply_knob(id, Step::New, cx);
     }
 
+    /// Picks a film type by hand: this also ends film type Auto.
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {
+        let was_auto = self.film_auto;
+        self.film_auto = false;
+        self.film_guess = None;
+        if self.switch_film(f) {
+            self.refit(cx);
+        } else if was_auto {
+            cx.notify();
+        }
+    }
+
+    /// Makes `f` the film type, with the engine it last had; false when it already was.
+    fn switch_film(&mut self, f: Film) -> bool {
         if self.film == f {
-            return;
+            return false;
         }
         if !self.film.is_positive() {
             self.negative_engine = self.engine;
@@ -109,7 +122,43 @@ impl Workspace {
         if !f.is_positive() {
             self.engine = self.negative_engine;
         }
-        self.refit(cx);
+        true
+    }
+
+    /// Film type Auto: guesses the film of `image` (a preview) and takes it, unless the guess
+    /// was not sure. Does not refit anything.
+    pub(super) fn guess_film(&mut self, image: &flexdrum_imaging::image::Image) {
+        let g = flexdrum_imaging::film_guess::guess(image, self.film);
+        self.take_guess(g);
+    }
+
+    fn take_guess(&mut self, g: flexdrum_imaging::film_guess::FilmGuess) {
+        if g.sure {
+            self.switch_film(g.film);
+        }
+        self.film_guess = Some(g);
+    }
+
+    /// Turns film type Auto on or off. On, the selected preview's film is guessed now, later
+    /// previews' as they land; off keeps the film type it last picked.
+    pub(super) fn set_film_auto(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.film_auto = on;
+        self.film_guess = None;
+        if !on {
+            self.refresh_menus(cx);
+            cx.notify();
+            return;
+        }
+        let before = self.film;
+        if let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) {
+            let g = flexdrum_imaging::film_guess::guess(&self.docs[i].doc().image, self.film);
+            self.take_guess(g);
+        }
+        if self.film != before {
+            self.refit(cx);
+        } else {
+            cx.notify();
+        }
     }
 
     /// How the modern engines make gray for the selected document.

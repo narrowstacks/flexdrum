@@ -443,6 +443,12 @@ pub struct Workspace {
     /// Collapsed frame groups and panel sections (by title).
     collapsed: BTreeSet<String>,
     film: Film,
+    /// Film type Auto: each preview picks `film` by its colors (`film_guess`).
+    film_auto: bool,
+    /// What Auto picked for the last preview.
+    film_guess: Option<flexdrum_imaging::film_guess::FilmGuess>,
+    /// "Preview and scan": scan as soon as a preview with an id from this one on has landed.
+    scan_after_preview: Option<u64>,
     engine: EngineKind,
     /// The engine last used for negatives, restored when going back from Positive.
     negative_engine: EngineKind,
@@ -686,6 +692,9 @@ impl Workspace {
             making_clip_overlays: false,
             collapsed,
             film,
+            film_auto: false,
+            film_guess: None,
+            scan_after_preview: None,
             engine: if film.is_positive() {
                 EngineKind::Classic
             } else {
@@ -791,4 +800,14 @@ fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image, hints: FitHints) 
 fn size_cm(image: &Image, dpi: f32) -> (f32, f32) {
     let k = 2.54 / dpi.max(1.0);
     (image.width as f32 * k, image.height as f32 * k)
+}
+
+/// "Color negative": a film type as the app names it in sentences.
+pub(crate) fn film_name(f: Film) -> &'static str {
+    match f {
+        Film::Positive => "Positive",
+        Film::ColorNegative => "Color negative",
+        Film::BwNegative => "B&W negative",
+        Film::BwPositive => "B&W positive",
+    }
 }

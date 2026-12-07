@@ -151,10 +151,27 @@ impl Crop {
 pub enum Resolution {
     Native,
     Dpi(f32),
+    /// A share of what Native scans at, in percent: FlexColor's Scan 3F resolution
+    /// (`TScan3fWindow::Calc3fResolution`: take-one dpi x pct / 100).
+    Percent(u8),
+}
+
+impl Resolution {
+    /// The dpi it asks for, `native` being what Native scans at.
+    pub fn dpi(self, native: f32) -> f32 {
+        match self {
+            Resolution::Native => native,
+            Resolution::Dpi(d) => d,
+            Resolution::Percent(p) => native * f32::from(p) / 100.0,
+        }
+    }
 }
 
 /// The fixed resolutions offered next to Native, in dpi.
 pub const DPI_STEPS: [f32; 6] = [1600.0, 2400.0, 3200.0, 4000.0, 6300.0, 8000.0];
+
+/// The shares of native offered, in percent.
+pub const PERCENT_STEPS: [u8; 3] = [75, 50, 25];
 
 /// Highest resolution the lens reaches when it zooms in on a crop.
 pub const MAX_DPI: f32 = flextight::model::f848::MAX_DPI;
@@ -187,6 +204,13 @@ pub fn resolution_choices(native: f32, zoom: bool) -> Vec<ResolutionChoice> {
             enabled: d < native || zoom,
         });
     }
+    for p in PERCENT_STEPS {
+        out.push(ResolutionChoice {
+            resolution: Resolution::Percent(p),
+            dpi: Resolution::Percent(p).dpi(native),
+            enabled: true,
+        });
+    }
     out
 }
 
@@ -204,6 +228,9 @@ pub struct ScanOptions {
     pub resolution: Resolution,
     /// Zoom the optics to the crop. Falls back to no zoom for a crop that is not centered.
     pub zoom: bool,
+    /// Largest 3F a job may write, bytes: a job above it scans at a lower dpi (FlexColor's
+    /// Scan 3F size limit).
+    pub max_bytes: Option<u64>,
 }
 
 /// One planned scan: the request to send and what it will deliver.
@@ -217,6 +244,8 @@ pub struct PlannedJob {
     pub orient: Orient,
     /// Fine rotation the finished scan is straightened by (the crop's skew).
     pub skew: f32,
+    /// The dpi was lowered so the 3F stays under the size limit.
+    pub limited: bool,
 }
 
 impl PlannedJob {
@@ -304,7 +333,7 @@ pub fn plan_crop(
     req.crop_width = (mm.width() / 10.0).max(MIN_CROP_CM);
     req.crop_height = (mm.height() / 10.0).max(MIN_CROP_CM);
     req.dpi = match opts.resolution {
-        Resolution::Native => None,
+        Resolution::Native | Resolution::Percent(_) => None,
         Resolution::Dpi(d) => Some(d),
     };
     req.zoom_to_crop = opts.zoom;
@@ -312,6 +341,25 @@ pub fn plan_crop(
     if req.zoom_to_crop && plan_scan(&req, cal).is_err() {
         req.zoom_to_crop = false;
         note = Some("not centered, scanned without zoom");
+    }
+    // A share of native: of what this crop scans at natively, zoomed or not.
+    if let Resolution::Percent(_) = opts.resolution
+        && let Ok(native) = plan_scan(&req, cal)
+    {
+        req.dpi = Some(opts.resolution.dpi(native.dpi));
+    }
+    let mut limited = false;
+    if let Some(max) = opts.max_bytes {
+        // FlexColor scales the dpi by the square root of the overshoot and resamples; scans
+        // here are taken at the scanner's own steps (takes), so step to coarser takes until the
+        // file fits, or the coarsest is reached.
+        while let Ok(p) = plan_scan(&req, cal)
+            && bytes_3f(p.width, p.lines) > max
+            && let Some(&next) = f848::TAKES.iter().find(|&&t| t > p.take)
+        {
+            req.dpi = Some(p.take_one_dpi / f32::from(next));
+            limited = true;
+        }
     }
     let plan = plan_scan(&req, cal).map_err(|e| e.to_string());
     PlannedJob {
@@ -321,7 +369,13 @@ pub fn plan_crop(
         note,
         orient: crop.orient,
         skew: crop.skew,
+        limited,
     }
+}
+
+/// About how many bytes a 3F of `width` x `lines` scanner pixels takes on disk.
+pub fn bytes_3f(width: u32, lines: u32) -> u64 {
+    u64::from(width) * u64::from(lines) * BYTES_3F_PER_PIXEL + BYTES_3F_OVERHEAD
 }
 
 /// Plans every crop, or the whole frame when there are none. `size_cm` is the preview size,
@@ -651,6 +705,7 @@ mod tests {
         ScanOptions {
             resolution: Resolution::Native,
             zoom,
+            max_bytes: None,
         }
     }
 
@@ -807,6 +862,7 @@ mod tests {
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
             zoom: true,
+            max_bytes: None,
         };
         let jobs = plan_batch(
             frame(),
@@ -848,6 +904,7 @@ mod tests {
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
             zoom: false,
+            max_bytes: None,
         };
         let flat = plan_crop(frame(), size(), rect(), &o, &Calibration::DEFAULT);
         let (fw, fh) = flat.output_px().unwrap();
@@ -956,7 +1013,7 @@ mod resolution_tests {
         assert_eq!(c[0].resolution, Resolution::Native);
         assert_eq!(c[0].dpi, 3200.0);
         assert!(!c.iter().any(|c| c.resolution == Resolution::Dpi(3200.0)));
-        assert_eq!(c.len(), DPI_STEPS.len());
+        assert_eq!(c.len(), DPI_STEPS.len() + PERCENT_STEPS.len());
     }
 
     #[test]
@@ -984,6 +1041,20 @@ mod resolution_tests {
             Resolution::Dpi(1600.0)
         );
     }
+
+    /// FlexColor's `Calc3fResolution`: take-one dpi x pct / 100, always selectable.
+    #[test]
+    fn percent_is_a_share_of_native() {
+        let c = resolution_choices(3200.0, false);
+        let half = c
+            .iter()
+            .find(|c| c.resolution == Resolution::Percent(50))
+            .unwrap();
+        assert_eq!((half.dpi, half.enabled), (1600.0, true));
+        assert_eq!(Resolution::Percent(25).dpi(4000.0), 1000.0);
+        let r = Resolution::Percent(75);
+        assert_eq!(offered_resolution(r, 3200.0, false), r);
+    }
 }
 
 #[cfg(test)]
@@ -995,6 +1066,7 @@ mod estimate_tests {
         let o = ScanOptions {
             resolution: film_dpi,
             zoom: false,
+            max_bytes: None,
         };
         plan_crop(
             FRAMES_848[0],
@@ -1005,6 +1077,53 @@ mod estimate_tests {
         )
     }
 
+    #[test]
+    fn percent_plans_a_share_of_the_native_dpi() {
+        let native = whole(Resolution::Native);
+        let half = whole(Resolution::Percent(50));
+        let (n, h) = (native.plan.unwrap(), half.plan.unwrap());
+        assert!((h.dpi - n.dpi / 2.0).abs() < 1.0, "{} vs {}", h.dpi, n.dpi);
+        assert!(!half.limited);
+    }
+
+    /// FlexColor's size limit: a job over it scans at a lower dpi, and the 3F fits.
+    #[test]
+    fn a_size_limit_lowers_the_dpi_until_the_3f_fits() {
+        let free = whole(Resolution::Native);
+        let big = free.estimate(OutputFormat::RGB16).unwrap().bytes_3f;
+        let max = big / 3;
+        let o = ScanOptions {
+            resolution: Resolution::Native,
+            zoom: false,
+            max_bytes: Some(max),
+        };
+        let job = plan_crop(
+            FRAMES_848[0],
+            (FRAMES_848[0].width_mode1, FRAMES_848[0].height),
+            Crop::WHOLE,
+            &o,
+            &Calibration::DEFAULT,
+        );
+        assert!(job.limited);
+        let e = job.estimate(OutputFormat::RGB16).unwrap();
+        assert!(e.bytes_3f <= max, "{} > {max}", e.bytes_3f);
+        // One take coarser is enough here: half the dpi, a quarter of the bytes.
+        assert_eq!(job.plan.as_ref().unwrap().take, 2);
+        // A limit the scan fits under changes nothing.
+        let roomy = plan_crop(
+            FRAMES_848[0],
+            (FRAMES_848[0].width_mode1, FRAMES_848[0].height),
+            Crop::WHOLE,
+            &ScanOptions {
+                max_bytes: Some(big * 2),
+                ..o
+            },
+            &Calibration::DEFAULT,
+        );
+        assert!(!roomy.limited);
+        assert_eq!(roomy.plan.unwrap().dpi, free.plan.unwrap().dpi);
+    }
+
     /// A skewed crop scans its whole box (same request) and comes out the size of the
     /// straightened picture inside it.
     #[test]
@@ -1012,6 +1131,7 @@ mod estimate_tests {
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
             zoom: false,
+            max_bytes: None,
         };
         let size = (FRAMES_848[0].width_mode1, FRAMES_848[0].height);
         let crop = Crop {

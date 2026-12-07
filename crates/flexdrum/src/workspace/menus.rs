@@ -55,6 +55,7 @@ actions!(
         Disconnect,
         Preview,
         Scan,
+        PreviewAndScan,
         Cancel,
         ToggleAutoDetect,
         ResolutionUp,
@@ -65,6 +66,7 @@ actions!(
         FilmColorNeg,
         FilmBw,
         FilmBwPositive,
+        FilmAuto,
         EngineClassic,
         EnginePrint,
         EngineFlat,
@@ -223,6 +225,7 @@ impl Workspace {
                 MenuItem::separator(),
                 item("Preview", Preview).disabled(!self.can_scan()),
                 item(&self.scan_label(), Scan).disabled(!self.can_scan()),
+                item("Preview and Scan", PreviewAndScan).disabled(!self.can_scan()),
                 item("Cancel", Cancel).disabled(!self.busy),
                 MenuItem::separator(),
                 item("Higher Resolution", ResolutionUp),
@@ -249,6 +252,9 @@ impl Workspace {
                     .disabled(!doc),
                 item("B&W Positive", FilmBwPositive)
                     .checked(self.film == Film::BwPositive)
+                    .disabled(!doc),
+                item("Film Type Auto", FilmAuto)
+                    .checked(self.film_auto)
                     .disabled(!doc),
                 MenuItem::separator(),
                 item("FlexColor Conversion", EngineClassic)
@@ -400,6 +406,8 @@ impl Workspace {
         let d = on!(d, Scan, |this, window, cx| if this.can_scan() {
             this.start_scan(cx)
         });
+        let d = on!(d, PreviewAndScan, |this, window, cx| this
+            .preview_and_scan(cx));
         let d = on!(d, Cancel, |this, window, cx| {
             // Esc closes the holder list first, before it cancels anything else.
             if this.holder_open {
@@ -425,6 +433,8 @@ impl Workspace {
             .set_film(Film::BwNegative, cx));
         let d = on!(d, FilmBwPositive, |this, window, cx| this
             .set_film(Film::BwPositive, cx));
+        let d = on!(d, FilmAuto, |this, window, cx| this
+            .set_film_auto(!this.film_auto, cx));
         let d = on!(d, EngineClassic, |this, window, cx| this
             .set_engine(EngineKind::Classic, cx));
         let d = on!(d, EnginePrint, |this, window, cx| this

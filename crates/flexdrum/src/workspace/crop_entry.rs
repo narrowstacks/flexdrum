@@ -65,10 +65,12 @@ pub(super) struct CropEntry {
 }
 
 impl Workspace {
-    fn scan_options(&self) -> ScanOptions {
+    /// The Scan section's choices, as every plan of a crop takes them.
+    pub(super) fn scan_options(&self) -> ScanOptions {
         ScanOptions {
             resolution: self.resolution,
             zoom: self.zoom,
+            max_bytes: self.settings.batch.max_bytes(),
         }
     }
 

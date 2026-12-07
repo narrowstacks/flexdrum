@@ -262,6 +262,9 @@ pub struct AppSettings {
     /// Settings > Scanner: what the statistics show, and cleaning reminders.
     #[serde(default)]
     pub stats: StatsSettings,
+    /// Unattended raw scanning and batch export (Scan 3F and Batch Save in FlexColor).
+    #[serde(default)]
+    pub batch: BatchSettings,
 }
 
 /// Settings > Scanner. Reminders are off until the user sets one.
@@ -299,6 +302,24 @@ pub struct NeutralPreset {
     /// Made with the classic engine (a neutral point) rather than Print or Flat (a balance).
     pub classic: bool,
     pub values: [f32; 3],
+}
+
+
+/// Scan 3F and batch export choices, kept between sessions.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct BatchSettings {
+    /// Run Detect Frames on every new preview (Settings > Scanning).
+    pub detect_after_preview: bool,
+    /// Largest 3F a scan may write, MB (decimal); None for no limit.
+    pub size_limit_mb: Option<u32>,
+}
+
+impl BatchSettings {
+    /// The size limit in bytes.
+    pub fn max_bytes(&self) -> Option<u64> {
+        self.size_limit_mb.map(|mb| u64::from(mb) * 1_000_000)
+    }
 }
 
 /// How much the performance overlay shows.
@@ -504,6 +525,7 @@ impl Default for AppSettings {
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
             stats: StatsSettings::default(),
+            batch: BatchSettings::default(),
         }
     }
 }

@@ -127,6 +127,9 @@ impl Workspace {
             Event::Preview { image, info } => {
                 self.stats_preview(&info, image.width, image.height);
                 let frame = info.frame;
+                if self.film_auto {
+                    self.guess_film(&image);
+                }
                 let details = scan_details(&info, self.settings.include_serial);
                 let hints = FitHints {
                     size_cm: Some(size_cm(&image, info.plan.dpi)),
@@ -173,6 +176,12 @@ impl Workspace {
                 self.select(Some(0), cx);
                 self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
                 self.read_dx(id, None, cx);
+                if self.settings.batch.detect_after_preview {
+                    self.detect_after_preview(0, cx);
+                }
+                if let Some(g) = self.film_guess.filter(|_| self.film_auto) {
+                    self.status += &format!(" {}", film_auto_note(&g));
+                }
             }
             Event::JobStarted { job } => {
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
@@ -352,9 +361,20 @@ impl Workspace {
                 self.busy = false;
                 self.progress = None;
                 self.refresh_menus(cx);
+                // Preview and scan: only once the asked-for preview is in.
+                if let Some(from) = self.scan_after_preview.take()
+                    && self
+                        .docs
+                        .first()
+                        .is_some_and(|d| d.is_preview() && d.id >= from)
+                    && self.can_scan()
+                {
+                    self.start_scan(cx);
+                }
             }
             Event::Error(e) => {
                 self.stats_error(&e);
+                self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;
                 self.progress = None;
@@ -364,6 +384,16 @@ impl Workspace {
         }
         self.drain_notifications(cx);
         cx.notify();
+    }
+
+    /// Starts a preview and scans its crops (or whole frame) as soon as it lands, for feeding
+    /// holder after holder. With "Detect frames after each preview" on, the detected frames.
+    pub(super) fn preview_and_scan(&mut self, cx: &mut Context<Self>) {
+        if !self.can_scan() {
+            return;
+        }
+        self.scan_after_preview = Some(self.next_doc);
+        self.start_preview(cx);
     }
 
     pub(super) fn end_live(&mut self, target: LiveTarget) {
@@ -410,5 +440,22 @@ impl Workspace {
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.state = state;
         }
+    }
+}
+
+/// "Film: Auto picked Color negative (orange film base)." for the status line.
+pub(super) fn film_auto_note(g: &flexdrum_imaging::film_guess::FilmGuess) -> String {
+    if g.sure {
+        format!(
+            "Film: Auto picked {} ({}).",
+            crate::workspace::film_name(g.film),
+            g.why
+        )
+    } else {
+        format!(
+            "Film: Auto could not tell ({}), kept {}.",
+            g.why,
+            crate::workspace::film_name(g.film)
+        )
     }
 }

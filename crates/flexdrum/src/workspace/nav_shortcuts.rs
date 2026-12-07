@@ -13,7 +13,8 @@ impl Workspace {
         let mut steps: Vec<(f32, Resolution)> =
             batch::resolution_choices(self.native_dpi(), self.zoom)
                 .into_iter()
-                .filter(|c| c.enabled)
+                // The dpi steps only: a percent choice repeats or undercuts them.
+                .filter(|c| c.enabled && !matches!(c.resolution, Resolution::Percent(_)))
                 .map(|c| (c.dpi, c.resolution))
                 .collect();
         steps.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -22,10 +23,7 @@ impl Workspace {
 
     /// Picks the next higher (`up`) or lower offered resolution; stays at the end.
     pub(super) fn step_resolution(&mut self, up: bool, cx: &mut Context<Self>) {
-        let current = match self.resolution {
-            Resolution::Native => self.native_dpi(),
-            Resolution::Dpi(d) => d,
-        };
+        let current = self.resolution.dpi(self.native_dpi());
         let steps = self.resolution_steps();
         let next = if up {
             steps.iter().find(|(d, _)| *d > current + 1.0)
@@ -37,7 +35,7 @@ impl Workspace {
             self.set_resolution(r, cx);
             self.status = match r {
                 Resolution::Native => format!("Resolution: native ({d:.0} dpi)"),
-                Resolution::Dpi(_) => format!("Resolution: {d:.0} dpi"),
+                Resolution::Dpi(_) | Resolution::Percent(_) => format!("Resolution: {d:.0} dpi"),
             };
         }
     }

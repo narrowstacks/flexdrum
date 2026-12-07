@@ -1,6 +1,6 @@
 # Batch scanning of multiple crops as raws
 
-Status: done-partly | Size: M | Group: Files and formats
+Status: done-partly (Scan 3F options in the normal flow landed; per-crop settings next) | Size: M | Group: Files and formats
 Depends on: batch-queue (UI), auto-frame-detection (crops), calibration-reuse-and-black-offset
 
 ## Goal
@@ -47,3 +47,30 @@ export them later in a batch.
 
 - A 6-frame 35 mm strip scans unattended to six raw 3F files; a failed job does not stop the rest;
   rendering never delays the next scan.
+
+## Done
+
+- FlexColor's Scan 3F options, folded into the normal flow (#193): Settings > Scanning
+  "Detect frames after each preview" (`workspace/frames.rs` `detect_after_preview`); film type
+  Auto (`flexdrum_imaging::film_guess`, Film section); resolution % of native and a per-file
+  size limit (`batch.rs` `Resolution::Percent`, `ScanOptions::max_bytes`, Scan section);
+  Scanner > Preview and Scan (Shift+Cmd+R). Test: `tests/ui/scan-options.txt`.
+
+## Decisions
+
+- No separate Scan 3F window or mode: every scan already writes a raw 3F, so its options join
+  the Scan section and Settings, with the same queue, log and notifications (owner's call).
+- "Crop Auto" is Detect Frames run after each preview (opt-in, off by default). When detection
+  finds nothing or is unsure of a frame (confidence under 0.5) the preview stays uncropped and the
+  status line says so, rather than scanning frames it may have got wrong.
+- Film type Auto guesses from the preview's colors only (median blue/red of film pixels under
+  0.55: color negative; median chroma under 0.06: B&W negative; else positive). B&W positive is
+  never guessed (rare, and colors cannot tell it from a negative). FlexColor's own rule is not
+  reverse-engineered; the guess only picks the starting setting, so a wrong one costs nothing.
+- Resolution % and the size limit snap to the scanner's takes (100, 50, 33, 25 % of take-one
+  dpi) instead of resampling to the exact dpi as FlexColor does: Flexdrum scans never resample,
+  and the readout shows the dpi a scan really gets.
+- Preview and Scan scans only once the preview it asked for has landed; an error or a missing
+  holder cancels it.
+- The size limit is kept between sessions (Settings file, `batch` section); resolution % is like
+  the other resolution choices, per session.

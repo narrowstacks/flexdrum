@@ -5,7 +5,7 @@ use flextight::optics::{self, Calibration};
 use gpui_kit::*;
 
 use super::{JobState, QueueItem, Workspace};
-use crate::batch::{self, Crop, Resolution, ScanOptions};
+use crate::batch::{self, Crop, Resolution};
 use crate::doc::Kind;
 use crate::session::{Command, ScanJob};
 
@@ -101,10 +101,7 @@ impl Workspace {
             (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
             _ => (Vec::new(), None),
         };
-        let opts = ScanOptions {
-            resolution: self.resolution,
-            zoom: self.zoom,
-        };
+        let opts = self.scan_options();
         let mut jobs = batch::plan_batch(
             self.frame,
             size,

@@ -87,13 +87,12 @@ pub(crate) fn add_new(existing: &[Crop], found: Vec<Crop>) -> Vec<Crop> {
 impl Workspace {
     /// Finds the frames on the selected preview and puts crops on them: in place of its crops,
     /// or with `add` next to those already there. One undo step.
-    pub(super) fn detect_frames(&mut self, add: bool, cx: &mut Context<Self>) {
-        let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) else {
-            return;
-        };
+    /// Runs frame detection on preview `i`: the crops it makes (film base margin, skew and the
+    /// preview's turn from Settings and the view) and what it found.
+    fn detect_on(&self, i: usize) -> Option<(Vec<Crop>, detect::Detection)> {
         let d = &self.docs[i];
         let Kind::Preview { frame, .. } = d.kind() else {
-            return;
+            return None;
         };
         let size_cm = d.size_cm();
         // A DX code on the film means 35 mm pictures, whatever holder carries the strip.
@@ -119,6 +118,52 @@ impl Workspace {
             self.settings.straighten_frames,
             d.orientation(),
         );
+        Some((crops, found))
+    }
+
+    /// Settings > Scanning "Detect frames after each preview": crops the new preview `i` when
+    /// detection is sure of every frame it found; otherwise leaves it uncropped and says why.
+    pub(super) fn detect_after_preview(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some((crops, found)) = self.detect_on(i) else {
+            return;
+        };
+        let unsure: Vec<String> = found
+            .pictures()
+            .enumerate()
+            .filter(|(_, f)| f.confidence < LOW_CONFIDENCE)
+            .map(|(n, _)| (n + 1).to_string())
+            .collect();
+        self.status = if crops.is_empty() {
+            "Preview ready. No frames found: left uncropped, draw crops or Scan the whole frame."
+                .to_string()
+        } else if !unsure.is_empty() {
+            format!(
+                "Preview ready. Frame detection unsure of frame {}: left uncropped, check and \
+                 use Detect frames or draw crops.",
+                unsure.join(", ")
+            )
+        } else {
+            self.docs[i].replace_crops(crops.clone());
+            let skew = found.pictures().next().map(|f| f.skew_deg);
+            self.read_dx(self.docs[i].id, skew, cx);
+            format!(
+                "Preview ready. Found {} frame{}, cropped each.",
+                crops.len(),
+                plural(crops.len())
+            )
+        };
+        self.refresh_menus(cx);
+    }
+
+    /// Finds the frames on the selected preview and puts crops on them: in place of its crops,
+    /// or with `add` next to those already there. One undo step.
+    pub(super) fn detect_frames(&mut self, add: bool, cx: &mut Context<Self>) {
+        let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) else {
+            return;
+        };
+        let Some((crops, found)) = self.detect_on(i) else {
+            return;
+        };
         let blank = found.frames.iter().filter(|f| f.blank).count();
         let unsure: Vec<String> = found
             .pictures()
