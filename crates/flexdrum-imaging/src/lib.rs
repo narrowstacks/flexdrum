@@ -15,6 +15,7 @@ pub mod develop;
 pub mod dng;
 pub mod document;
 pub mod dust;
+pub mod dust_edits;
 pub mod export;
 pub mod exposure;
 mod host;

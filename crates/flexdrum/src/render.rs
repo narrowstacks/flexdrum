@@ -227,7 +227,7 @@ thread_local! {
 }
 
 /// What the dust repair marked, drawn as FlexColor's `ShowDamage` did: dust green, scratches
-/// yellow, transparent elsewhere. Marks are grown by a pixel so single-pixel specks show.
+/// yellow (and brushed marks magenta), transparent elsewhere. Marks are grown by a pixel so single-pixel specks show.
 #[derive(Clone)]
 pub struct DustOverlay {
     pub image: Arc<RenderImage>,
@@ -237,6 +237,7 @@ pub struct DustOverlay {
 
 const GREEN: [u8; 4] = [0x20, 0xff, 0x20, 0xff]; // BGRA
 const YELLOW: [u8; 4] = [0x00, 0xe6, 0xff, 0xff];
+const MAGENTA: [u8; 4] = [0xff, 0x30, 0xf0, 0xff];
 
 pub fn dust_overlay(m: &Mask) -> DustOverlay {
     let (w, h) = (m.width, m.height);
@@ -251,6 +252,7 @@ pub fn dust_overlay(m: &Mask) -> DustOverlay {
                         match m.get(xx, yy) {
                             state::CLEAN => {}
                             state::DUST | state::GROWN => color = Some(GREEN),
+                            state::BRUSH => color = color.or(Some(MAGENTA)),
                             _ => color = color.or(Some(YELLOW)),
                         }
                     }
@@ -768,8 +770,9 @@ mod tests {
         let mut m = Mask::new(5, 5);
         m.data[12] = state::DUST;
         m.data[0] = state::SCRATCH;
+        m.data[24] = state::BRUSH;
         let o = dust_overlay(&m);
-        assert_eq!(o.marked, 2);
+        assert_eq!(o.marked, 3);
         let px = o.image.as_bytes(0).unwrap();
         let at = |x: usize, y: usize| &px[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
         assert_eq!(
@@ -777,6 +780,7 @@ mod tests {
             (&GREEN[..], &GREEN[..], &GREEN[..])
         );
         assert_eq!(at(0, 0), &YELLOW[..]);
+        assert_eq!(at(4, 4), &MAGENTA[..]);
         assert_eq!(at(4, 0)[3], 0);
     }
 

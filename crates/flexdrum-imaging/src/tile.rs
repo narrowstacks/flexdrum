@@ -20,10 +20,11 @@ pub fn output_size(linear: &Image, s: &ImageSetting) -> (usize, usize) {
 
 /// The dust repair every rect of `linear` under `s` shares, None when the setting repairs
 /// nothing. A repair's marks reach arbitrarily far (see [`crate::repair`]), so it is found on
-/// the whole scan once, keeping only the pixels it writes.
+/// the whole scan once, keeping only the pixels it writes. Brush edits are in scan pixels, so
+/// they apply to the whole scan's mask as they are.
 pub fn shared_patch(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Patch> {
-    let (p, detector) = develop::repair_params(s, dpi)?;
-    Some(Patch::find(linear, &p, develop::detector_mask(linear, &p, detector)).0)
+    let plan = develop::repair_params(s, dpi)?;
+    Some(Patch::find(linear, &plan.p, develop::plan_mask(linear, &plan)).0)
 }
 
 /// Pixels `rect` of `develop(linear, s, dark_std_dev, dpi, true).image`, and whether the
@@ -59,10 +60,10 @@ pub fn develop_rect(
     );
     let repair = develop::repair_params(s, dpi);
     // Context the engine's filters and the grain filter read around each pixel.
-    let margin = engine.margin() + repair.map_or(0, |(p, _)| p.margin());
+    let margin = engine.margin() + repair.as_ref().map_or(0, |plan| plan.p.margin());
     let ctx = grow(src, margin, full);
     let mut part = crop(linear, ctx);
-    if let Some((p, _)) = repair {
+    if let Some(plan) = repair {
         let found;
         let patch = match patch {
             Some(patch) => patch,
@@ -71,7 +72,7 @@ pub fn develop_rect(
                 &found
             }
         };
-        part = patch.apply_part(&part, (ctx.0, ctx.1), &p);
+        part = patch.apply_part(&part, (ctx.0, ctx.1), &plan.p);
     }
     let dev = engine.render(&part);
     let dev = crop(&dev, (src.0 - ctx.0, src.1 - ctx.1, src.2, src.3));
@@ -269,6 +270,56 @@ mod tests {
                 48,
                 &format!("twin scratches grain {grain}"),
             );
+        }
+    }
+
+    /// Brush edits, in scan pixels, reach every tile as they reach the whole render.
+    #[test]
+    fn rects_equal_the_whole_render_with_brush_edits() {
+        use crate::dust_edits::{DustEdits, Stroke};
+        let (w, h) = (96, 120);
+        let mut scan = grainy(w, h, 7);
+        add_specks(&mut scan, &[(30, 40, 2), (70, 90, 2)]);
+        // A dim smudge no detector calls dust, for the brush to add.
+        for y in 55..65 {
+            for x in 40..50 {
+                let i = (y * w + x) * 3;
+                scan.data[i..i + 3].iter_mut().for_each(|v| *v -= *v / 10);
+            }
+        }
+        let stroke = |add, points: &[(f32, f32)]| Stroke {
+            add,
+            radius: 6.0,
+            points: points.to_vec(),
+        };
+        let edits = DustEdits {
+            width: w,
+            height: h,
+            strokes: vec![
+                stroke(true, &[(42.0, 60.0), (48.0, 60.0)]),
+                stroke(false, &[(30.5, 40.5)]),
+            ],
+        };
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for grain in [false, true] {
+                let what = format!("{detector:?} grain {grain}");
+                for (rotation, mirror, deg) in [(0, false, 0.0f32), (1, true, 0.0), (2, false, 3.5)]
+                {
+                    let mut s = dusty(oriented(sharp(), rotation, mirror), detector, grain);
+                    develop::set_skew(&mut s, deg);
+                    let plain = develop(&scan, &s, 2.0, 2400.0, true).image;
+                    develop::set_dust_edits(&mut s, Some(&edits));
+                    let edited = develop(&scan, &s, 2.0, 2400.0, true).image;
+                    assert_ne!(plain, edited, "{what}: the edits change nothing");
+                    check(
+                        &scan,
+                        &s,
+                        2400.0,
+                        32,
+                        &format!("{what} r{rotation} m{mirror} skew {deg}"),
+                    );
+                }
+            }
         }
     }
 }

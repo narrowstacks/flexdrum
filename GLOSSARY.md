@@ -132,6 +132,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   line names the job it retries.
 - **Stall**: a running batch that has made no progress (no rows, progress step or job change) for
   the stall time in Settings. Judged from time alone; the scanner reports no stall state.
+- **Dust mask**: the pixels the dust repair treats as damaged: what the detector (FlexColor's
+  test or Auto) marks, with the dust edits applied.
+- **Dust edits**: brush strokes over the dust mask that add marks the detector missed or clear
+  ones it got wrong; one undo step per stroke. Flexdrum state in the setting
+  (`FlexdrumDustEdits`), in scan pixels, never written to FlexColor's keys.
 - **View**: the downscaled linear copy of a document (at most 2400 px on the long side) that every
   edit re-renders on screen.
 - **Tile**: a 512 px square of a document's full-resolution render, drawn over the view when the

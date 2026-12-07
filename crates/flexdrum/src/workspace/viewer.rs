@@ -393,6 +393,13 @@ impl Workspace {
             }
             return cx.notify();
         }
+        if !pan && self.brushing() {
+            if let Some(p) = self.to_image_coords(ev.position) {
+                self.brush_down(p);
+                self.gesture = Some(Gesture::Brush);
+            }
+            return cx.notify();
+        }
         if !pan && self.dens.on {
             if let Some(p) = self.to_image_coords(ev.position) {
                 let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
@@ -453,6 +460,12 @@ impl Workspace {
 
     fn on_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
         let local = self.local(ev.position);
+        if self.brushing() {
+            self.dust_ui.hover = Some(local);
+            if self.gesture.is_none() {
+                return cx.notify();
+            }
+        }
         if self.dens.on {
             self.dens_hover(self.to_image_coords(ev.position), local);
             if self.gesture.is_none() {
@@ -512,12 +525,20 @@ impl Workspace {
                 })
             }
             Gesture::Navigate => {}
+            Gesture::Brush => {
+                if let Some((_, _, w, h)) = self.selected_rect() {
+                    self.brush_move(p, w, h);
+                }
+            }
         }
         cx.notify();
     }
 
     fn on_up(&mut self, cx: &mut Context<Self>) {
         let Some(g) = self.gesture.take() else { return };
+        if let (Gesture::Brush, Some((_, _, w, _))) = (g, self.selected_rect()) {
+            self.brush_up(w, cx);
+        }
         if let (Gesture::Sample { anchor, to }, Some((_, _, w, h))) = (g, self.selected_rect()) {
             // Under 4 points of travel is a click.
             let click = ((to.0 - anchor.0) * w).abs() < 4.0 && ((to.1 - anchor.1) * h).abs() < 4.0;
@@ -1000,6 +1021,9 @@ impl Workspace {
         v = v
             .children(self.preview_resolution_hint(cx))
             .children(self.navigator(cx));
+        if self.brushing() {
+            v = self.brush_layer(v, (x, y, w, h), cx).cursor_crosshair();
+        }
         if d.rendering && d.rendered.is_none() {
             v = v.child(
                 div()
@@ -1041,7 +1065,9 @@ impl Workspace {
                 this.zoom_by((1.0 + ev.delta).max(0.1), Some(anchor), cx);
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered && this.dens.hover.take().is_some() {
+                if !*hovered
+                    && (this.dens.hover.take().is_some() || this.dust_ui.hover.take().is_some())
+                {
                     cx.notify();
                 }
             }));

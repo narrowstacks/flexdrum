@@ -42,6 +42,8 @@ pub mod state {
     pub const DUST: u8 = 8;
     /// Added by the growth passes.
     pub const GROWN: u8 = 9;
+    /// Marked with the brush (`dust_edits`); repaired like scratches, across runs.
+    pub const BRUSH: u8 = 16;
 }
 
 /// Which pixels the repair treats as damaged, one state per pixel (see [`state`]).
@@ -176,12 +178,18 @@ pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
     (Image::from_interleaved(w, out), mask)
 }
 
-/// The mask a repair uses: `mask` when given, else the dust FlexColor's test finds.
+/// The mask a repair uses: `mask` when given, else [`detect`].
 fn find_mask(linear: &Image, p: &Params, mask: Option<Mask>) -> Mask {
-    match mask {
-        Some(m) => m,
-        None if p.finds_dust() => find_dust(linear, radius(p.dpi), p.level),
-        None => Mask::new(linear.width, linear.height),
+    mask.unwrap_or_else(|| detect(linear, p))
+}
+
+/// The mask the repair finds itself: the dust FlexColor's test finds, or none when `p` finds no
+/// dust.
+pub fn detect(linear: &Image, p: &Params) -> Mask {
+    if p.finds_dust() {
+        find_dust(linear, radius(p.dpi), p.level)
+    } else {
+        Mask::new(linear.width, linear.height)
     }
 }
 
