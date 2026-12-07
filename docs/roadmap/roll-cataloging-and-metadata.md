@@ -67,8 +67,12 @@ Implemented (2026-12-05), first phase:
 - XMP in AVIF (needs an `mime`-typed item; ravif cannot).
 - Check Lightroom, Capture One, Photo Mechanic and exiftool and document which fields each shows.
 - Roll and frame edits are not undo steps.
-- Per-frame lens, aperture, shutter, date, keywords and rating exist in the model and flexctl but
-  not yet in the app; a title field.
+- Per-frame lens, aperture, shutter, date and rating exist in the model and flexctl but not yet in
+  the app; a title field. Roll and frame keywords are edited on the Info tab (2026-12-07).
+- Done (2026-12-07): Settings > Output > Credit holds a default byline, copyright and keywords for
+  every export (`ExportSpec.credit`, `flexctl --byline --copyright --keywords`). The roll's own
+  byline and copyright win; the defaults fill in what it leaves empty, and the keywords are added
+  to the roll's and frame's. A scan without a roll still gets them (and so the metadata blocks).
 - Done (library-management): rolls live in the library; the JSON files are copied in at start and
   stay the fallback when the library cannot be opened; `flexctl library list --rolls` lists them.
 - Map stocks to FlexColor's film presets; per-stock modern-engine parameters beyond contrast.

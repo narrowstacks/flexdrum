@@ -30,7 +30,7 @@ use crate::document::{
 };
 use crate::icc::{self, ColorOptions, Conversion, GrayOutput, OutputSpace, Tone};
 use crate::image::Image;
-use crate::metadata::{self, ExportMeta};
+use crate::metadata::{self, Credit, ExportMeta};
 use crate::settings::ImageSetting;
 use crate::{Error, Result};
 
@@ -220,6 +220,8 @@ pub struct ExportSpec {
     pub dng_content: DngContent,
     /// Write the roll's GPS coordinates (opt-in; place names are always written).
     pub gps: bool,
+    /// Default byline, copyright and keywords for every export.
+    pub credit: Credit,
 }
 
 impl Default for ExportSpec {
@@ -234,6 +236,7 @@ impl Default for ExportSpec {
             sharpening: OutputSharpening::Off,
             dng_content: DngContent::Scan,
             gps: false,
+            credit: Credit::default(),
         }
     }
 }
@@ -321,13 +324,19 @@ pub(crate) fn export_linked(
             content: spec.dng_content,
             input: opts.color.as_ref().and_then(|c| c.input.clone()),
             gps: spec.gps,
+            credit: spec.credit.clone(),
         };
         for note in doc.export_dng(path, &dng)?.notes {
             log::info!("{}: {note}", path.display());
         }
         return Ok(());
     }
-    let export_meta = ExportMeta::for_export(doc, spec.gps, link);
+    let export_meta = ExportMeta::credited(
+        ExportMeta::for_export(doc, spec.gps, link),
+        doc,
+        spec.gps,
+        &spec.credit,
+    );
     if format == Format::Tiff && !spec.processes(width, height) {
         return crate::document::export_tiff_meta(
             doc,
@@ -1264,6 +1273,7 @@ mod tests {
             content: DngContent::LinearPositive,
             input: o.color.as_ref().unwrap().input.clone(),
             gps: false,
+            credit: Credit::default(),
         };
         doc.export_dng(&d.join("b.dng"), &direct).unwrap();
         assert_eq!(

@@ -672,8 +672,13 @@ fn write_sidecar(doc: &ScanDocument, spec: &ExportSpec, link: &Link, target: &Pa
     if spec.format != Format::Avif {
         return Ok(());
     }
-    let meta = crate::metadata::ExportMeta::for_export(doc, spec.gps, Some(link))
-        .ok_or_else(|| Error::Format("no metadata for the sidecar".into()))?;
+    let meta = crate::metadata::ExportMeta::credited(
+        crate::metadata::ExportMeta::for_export(doc, spec.gps, Some(link)),
+        doc,
+        spec.gps,
+        &spec.credit,
+    )
+    .ok_or_else(|| Error::Format("no metadata for the sidecar".into()))?;
     std::fs::write(sidecar_path(target), meta.xmp(false))?;
     Ok(())
 }

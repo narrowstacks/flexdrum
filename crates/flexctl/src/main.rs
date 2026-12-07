@@ -31,6 +31,7 @@ use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::lut::{self, LutOptions};
+use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flextight::firmware::FirmwareSet;
@@ -230,6 +231,21 @@ struct Output {
     /// Gray space of gray TIFF exports. Default: gamma22, or none with --flexcolor.
     #[arg(long, value_enum)]
     gray_output: Option<GrayArg>,
+    /// RGB output profile (.icc) to convert to and embed, instead of --output-space.
+    #[arg(long, conflicts_with = "output_space")]
+    output_profile: Option<PathBuf>,
+    /// Gray output profile (.icc) to convert to and embed, instead of --gray-output.
+    #[arg(long, conflicts_with = "gray_output")]
+    gray_profile: Option<PathBuf>,
+    /// Byline (photographer) written into exports whose roll has none.
+    #[arg(long)]
+    byline: Option<String>,
+    /// Copyright notice written into exports whose roll has none.
+    #[arg(long)]
+    copyright: Option<String>,
+    /// Keywords added to every export, comma separated.
+    #[arg(long)]
+    keywords: Option<String>,
     /// Scanner input profile (.icc). Default: the 848 profile from $FLEXDRUM_INPUT_PROFILE or
     /// a FlexColor install, else Flexdrum's approximate one.
     #[arg(long)]
@@ -634,6 +650,7 @@ fn write_outputs(
         let p = p.as_path();
         let opts = DngOptions {
             gps: out.gps,
+            credit: credit(out),
             content: match out.dng_content {
                 DngContentArg::Scan => DngContent::Scan,
                 DngContentArg::Positive => DngContent::LinearPositive,
@@ -694,6 +711,12 @@ fn export_options(out: &Output) -> Result<ExportOptions> {
             SpaceArg::None => OutputSpace::Unconverted,
         };
     }
+    if let Some(path) = &out.output_profile {
+        color.rgb = OutputSpace::custom(path)?;
+    }
+    if let Some(path) = &out.gray_profile {
+        color.gray = GrayOutput::custom(path)?;
+    }
     if let Some(g) = out.gray_output {
         color.gray = match g {
             GrayArg::Gamma22 => GrayOutput::Gamma22,
@@ -748,7 +771,26 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
             DngContentArg::Positive => DngContent::LinearPositive,
         },
         gps: out.gps,
+        credit: credit(out),
     })
+}
+
+/// The default byline, copyright and keywords of the export.
+fn credit(out: &Output) -> Credit {
+    let text = |v: &Option<String>| {
+        v.clone()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    Credit {
+        byline: text(&out.byline),
+        copyright: text(&out.copyright),
+        keywords: out
+            .keywords
+            .as_deref()
+            .map(parse_keywords)
+            .unwrap_or_default(),
+    }
 }
 
 /// Our classic render against FlexColor's own preview stored in the file, with both written

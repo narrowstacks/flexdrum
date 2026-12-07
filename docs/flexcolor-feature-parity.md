@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 81 |
-| partial | 17 |
+| done | 85 |
+| partial | 13 |
 | planned | 2 |
 | not started | 10 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 53 | 4 | 1 | 0 | 0 |
-| Should | 51 | 27 | 13 | 1 | 10 | 0 |
+| Must | 58 | 54 | 3 | 1 | 0 | 0 |
+| Should | 51 | 30 | 10 | 1 | 10 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -113,7 +113,7 @@ every scanner row marked "(sim)".
    the whole frame today.
 10. ~~**Actionable scanner error messages** (FC-DEV-05)~~: done (sim), see the row.
 
-Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (FC-PLT-01).
+Also open on Must rows: Windows build (FC-PLT-01).
 
 ### Surprises found during this review
 
@@ -293,8 +293,8 @@ one of their settings; the gaps below are mostly missing UI.
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
 | FC-ICC-01 | Scanner input profile | `vendor/profiles/Flextight X1 848 & 646.icc`; rsrc View 7203; STR# 811 | done | Settings > Output "Scanner profile" (`prefs/output.rs:112, 501`); `img/icc.rs` | Must | Correct color from the 848 | Required for managed output | [icc-color-management](roadmap/icc-color-management.md) |
-| FC-ICC-02 | Convert to an RGB output profile and embed it | rsrc STR# 1010 "Embed profile / Convert"; `Hasselblad RGB.icc` | partial | sRGB, Adobe RGB, ProPhoto, Display P3 (`img/icc.rs:236-245`); no custom output profile | Must | Deliver in the working space the editor expects | Standard practice | [icc-color-management](roadmap/icc-color-management.md) |
-| FC-ICC-03 | Gray output profile | `Hasselblad Gray.icc`; [re/image-pipeline.md](re/image-pipeline.md) §II.5.4 | partial | Gamma 2.2 gray (`prefs/output.rs:161`); no gray ICC choice | Should | Tagged B&W files | Follow-up listed | [black-and-white](roadmap/black-and-white.md) |
+| FC-ICC-02 | Convert to an RGB output profile and embed it | rsrc STR# 1010 "Embed profile / Convert"; `Hasselblad RGB.icc` | done | sRGB, Adobe RGB, ProPhoto, Display P3 or any RGB ICC file, copied into the config folder (`OutputSpace::Custom`, `img/icc.rs`; Settings > Output "Custom", `app/workspace/prefs/profiles.rs`; `flexctl --output-profile`); converted with Little CMS and embedded in TIFF, JPEG, PNG and WebP (AVIF is always sRGB, DNG is not converted); round trips in `img/tests/output_profiles.rs` | Must | Deliver in the working space the editor expects | Standard practice | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-ICC-03 | Gray output profile | `Hasselblad Gray.icc`; [re/image-pipeline.md](re/image-pipeline.md) §II.5.4 | done | Gamma 1.8, gamma 2.2 or any gray ICC file (`GrayOutput::Custom`, `img/icc.rs`; Settings > Output "Gray profile"; `flexctl --gray-profile`), embedded in gray TIFF, JPEG and PNG | Should | Tagged B&W files | Follow-up listed | [black-and-white](roadmap/black-and-white.md) |
 | FC-ICC-04 | Embed without converting | rsrc STR# 811 "To use embedding you must select an Input profile" | done | `OutputSpace::Unconverted` (`img/icc.rs:239`) | Should | Convert later in the editor | Parity | [icc-color-management](roadmap/icc-color-management.md) |
 | FC-ICC-05 | Display profile for the preview | rsrc STR# 7000 "Use ColorSync default profiles"; `CColorSyncManager` | done | Color-managed viewer (`prefs/viewer.rs:182-218`), with a preview color accuracy choice (Standard or High) | Must | See what the export will look like | Basic | [icc-color-management](roadmap/icc-color-management.md) |
 
@@ -305,7 +305,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-LIB-01 | Thumbnails browser: folders, favorites, sorting, icon size | rsrc CMNU 5 Thumbnails, CMNU 13, 1020, 1021; `TIconViewer` | done | Library view with search and filters (`app/workspace/library.rs`); `lib/` SQLite catalog | Should | Find past scans | Better: catalog across folders | [library-management](roadmap/library-management.md) |
 | FC-LIB-02 | Get Info: general info, history, settings | rsrc CMNU 2 Get Info, CMNU 9000, View 9000-9002; `TInfoWindow` | done | Info section (`app/workspace/info.rs:24-100`); edit history and snapshots in the library | Should | What, when, how it was scanned | Provenance | [scan-provenance-metadata](roadmap/scan-provenance-metadata.md) |
 | FC-LIB-03 | Approval levels | rsrc CMNU 11 Approve, MENU 7008 | done | Star ratings (`app/workspace/library.rs:440, 1158`) | Should | Cull a roll | Ratings are the modern form | [library-management](roadmap/library-management.md) |
-| FC-LIB-04 | Keyword editing | rsrc View 9003 "Add keyword"; STR# 1010 "Add to existing keywords" | partial | Keywords written to XMP and IPTC (`img/metadata.rs:204`); no keyword field in the app | Should | Tag scans for search | Library search would use them | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
+| FC-LIB-04 | Keyword editing | rsrc View 9003 "Add keyword"; STR# 1010 "Add to existing keywords" | done | Roll and frame keyword fields on the Info tab (`app/workspace/roll.rs`), default keywords added to every export (Settings > Output > Credit, `img/metadata.rs` `Credit`; `flexctl --keywords`); written to XMP, IPTC and the library search reads them | Should | Tag scans for search | Library search would use them | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 
 ### Preferences (FC-PRF)
 
@@ -314,7 +314,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-PRF-01 | Preferences window (scanner, 3F, output profiles) | rsrc CMNU 2, View 7001, 7200-7203 | done | Settings sheet panes (`prefs/model.rs:63`) | Must | Configure the app | Basic | [preferences](roadmap/preferences.md) |
 | FC-PRF-02 | Mark overexposed areas in the preview | rsrc STR# 7000 "Mark overexposed in preview" | done | Clipping overlays (`prefs/viewer.rs:219-239`; View menu `menus.rs:266-267`) | Must | See clipped areas | Basic | [histogram-and-before-after](roadmap/histogram-and-before-after.md) |
 | FC-PRF-03 | Units: cm, inch, pixels | rsrc CMNU 1048; STR# 7000 "Show units in cm"; STR# 803 | done | Settings > Viewer > Units: mm, cm, inch, pixels; used by the crop fields, the grid and print sizes; `app/units.rs` | Should | Inch users | Low priority | none |
-| FC-PRF-04 | Default byline and copyright | rsrc STR# 7001 "Default IPTC Info / Byline / Copyright" | partial | Per-roll copyright (`app/workspace/roll.rs:107`); no app-wide default found | Should | Credit every file | Saves typing | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
+| FC-PRF-04 | Default byline and copyright | rsrc STR# 7001 "Default IPTC Info / Byline / Copyright" | done | Default byline and copyright (Settings > Output > Credit, `img/metadata.rs` `Credit`; `flexctl --byline --copyright`) fill in what the roll leaves empty, written to EXIF Artist and Copyright, XMP and IPTC of every format, scans without a roll too | Should | Credit every file | Saves typing | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 | FC-PRF-05 | Setup menu customization | rsrc View 7006 "SetupMenu Preferences" | won't do | none | Not needed | none | A preset list does not need its own editor | none |
 | FC-PRF-06 | Translation tools, debug commands, memory configuration | rsrc STR# 7002 "Translation / Debug Commands"; View 1058 | won't do | none | Not needed | none | Developer and classic Mac OS memory tools. Flexdrum has its own Developer pane (overlay, log, diagnostics) | [developer-options](developer-options.md) |
 
@@ -443,3 +443,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   (units, grid, next/previous, export size by percent and print size, open in app, finish sound).
   FC-UI-10's FlexColor evidence corrected: `CAudioFeedbackMac` is the focus meter's tone.
 - 2026-12-07: FC-DEV-05 and FC-DEV-06 done (sim), FC-DEV-08 done (#199).
+- 2026-12-07: FC-ICC-02, FC-ICC-03, FC-PRF-04 and FC-LIB-04 done (custom RGB and gray output
+  profiles, default byline, copyright and keywords, keyword fields); Summary adjusted by those rows.

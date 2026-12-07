@@ -609,6 +609,8 @@ impl AppSettings {
             .unwrap_or_default();
         // The presets (and the migration of a pre-preset file) come from the shared reader.
         s.name_presets = flexdrum_library::settings::name_presets(bytes.as_deref().unwrap_or(&[]));
+        (s.output_space, s.gray_output) =
+            super::profiles::resolve_output_profiles(s.output_space, s.gray_output);
         s
     }
 

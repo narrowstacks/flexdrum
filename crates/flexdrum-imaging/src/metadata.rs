@@ -37,6 +37,50 @@ mod exif_tag {
     pub const LENS_MODEL: u16 = 0xA434;
 }
 
+/// What every export is credited with, from Settings: the roll's own values win, these fill in
+/// what it leaves out (FlexColor's "Default IPTC Info"), and the keywords are added to the
+/// roll's and frame's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Credit {
+    pub byline: Option<String>,
+    pub copyright: Option<String>,
+    pub keywords: Vec<String>,
+}
+
+impl Credit {
+    pub fn is_empty(&self) -> bool {
+        self.byline.is_none() && self.copyright.is_none() && self.keywords.is_empty()
+    }
+
+    fn apply(&self, f: &mut Resolved) {
+        let fill = |slot: &mut Option<String>, v: &Option<String>| {
+            if slot.is_none() {
+                slot.clone_from(v);
+            }
+        };
+        fill(&mut f.photographer, &self.byline);
+        fill(&mut f.copyright, &self.copyright);
+        for k in &self.keywords {
+            if !f.keywords.iter().any(|x| x.eq_ignore_ascii_case(k)) {
+                f.keywords.push(k.clone());
+            }
+        }
+    }
+}
+
+/// Splits typed keywords at commas, semicolons and line breaks, dropping blanks and repeats.
+pub fn parse_keywords(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for k in text.split([',', ';', '\n']) {
+        let k = k.trim();
+        if !k.is_empty() && !out.iter().any(|x| x.eq_ignore_ascii_case(k)) {
+            out.push(k.to_string());
+        }
+    }
+    out
+}
+
 /// Everything an export writes about the picture besides pixels and color.
 #[derive(Clone, Debug)]
 pub struct ExportMeta {
@@ -87,6 +131,28 @@ impl ExportMeta {
             round: Vec::new(),
             merge_into: None,
         })
+    }
+
+    /// `meta` with `credit` applied; a scan without a roll gets metadata when there is a credit.
+    pub fn credited(
+        meta: Option<ExportMeta>,
+        doc: &ScanDocument,
+        gps: bool,
+        credit: &Credit,
+    ) -> Option<ExportMeta> {
+        if credit.is_empty() {
+            return meta;
+        }
+        let mut m = meta.unwrap_or_else(|| ExportMeta {
+            frame: Resolved::default(),
+            gps,
+            scanner: scanner_make_model(doc),
+            provenance: doc.provenance().map(|p| p.export_json()),
+            round: Vec::new(),
+            merge_into: None,
+        });
+        credit.apply(&mut m.frame);
+        Some(m)
     }
 
     /// [`ExportMeta::of`] for an export that may be linked to its source: a linked export has

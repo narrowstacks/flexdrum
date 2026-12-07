@@ -279,3 +279,116 @@ fn exports_without_a_roll_are_unchanged_and_strict_3f_drops_the_roll() {
     std::fs::remove_file(&a).ok();
     std::fs::remove_file(&b).ok();
 }
+
+fn bare_doc() -> ScanDocument {
+    let mut d = doc(false);
+    d.set_catalog(None);
+    d
+}
+
+fn credit() -> flexdrum_imaging::metadata::Credit {
+    flexdrum_imaging::metadata::Credit {
+        byline: Some("D. Default".into()),
+        copyright: Some("(c) Default".into()),
+        keywords: vec!["scan".into(), "Street".into()],
+    }
+}
+
+#[test]
+fn the_default_credit_goes_into_exports_of_scans_without_a_roll() {
+    let d = bare_doc();
+    for (format, name) in [
+        (Format::Tiff, "c.tif"),
+        (Format::Jpeg, "c.jpg"),
+        (Format::Png, "c.png"),
+        (Format::WebP, "c.webp"),
+    ] {
+        let path = temp(name);
+        let spec = ExportSpec {
+            format,
+            bits: 8,
+            credit: credit(),
+            ..ExportSpec::default()
+        };
+        d.export(&path, &spec, &ExportOptions::default()).unwrap();
+        let e = read_exif(&path);
+        assert_eq!(
+            text(&e, Tag::Artist).as_deref(),
+            Some("D. Default"),
+            "{name}"
+        );
+        assert_eq!(
+            text(&e, Tag::Copyright).as_deref(),
+            Some("(c) Default"),
+            "{name}"
+        );
+        let bytes = std::fs::read(&path).unwrap();
+        for want in [
+            "<rdf:li>D. Default</rdf:li>",
+            "(c) Default</rdf:li>",
+            "<rdf:li>scan</rdf:li>",
+        ] {
+            assert!(contains(&bytes, want), "{name}: {want}");
+        }
+        if matches!(format, Format::Tiff | Format::Jpeg) {
+            // IPTC 2:80 by-line, 2:116 copyright, 2:25 keyword.
+            assert!(contains(&bytes, "\x1c\x02\x50\x00\x0aD. Default"), "{name}");
+            assert!(
+                contains(&bytes, "\x1c\x02\x74\x00\x0b(c) Default"),
+                "{name}"
+            );
+            assert!(contains(&bytes, "\x1c\x02\x19\x00\x04scan"), "{name}");
+        }
+        std::fs::remove_file(&path).ok();
+    }
+}
+
+#[test]
+fn the_roll_wins_over_the_default_credit_and_keywords_add_up() {
+    let d = doc(false);
+    let path = temp("w.jpg");
+    let spec = ExportSpec {
+        format: Format::Jpeg,
+        credit: credit(),
+        ..ExportSpec::default()
+    };
+    d.export(&path, &spec, &ExportOptions::default()).unwrap();
+    let e = read_exif(&path);
+    assert_eq!(text(&e, Tag::Artist).as_deref(), Some("A. Photographer"));
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(!contains(&bytes, "D. Default"));
+    // The roll's keyword stays, the defaults follow, a repeat in another case is dropped.
+    assert!(contains(&bytes, "\x1c\x02\x19\x00\x06street"));
+    assert!(contains(&bytes, "\x1c\x02\x19\x00\x04scan"));
+    assert!(!contains(&bytes, "\x1c\x02\x19\x00\x06Street"));
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn the_default_credit_goes_into_a_dng() {
+    let d = bare_doc();
+    let path = temp("c.dng");
+    let spec = ExportSpec {
+        format: Format::Dng,
+        credit: credit(),
+        ..ExportSpec::default()
+    };
+    d.export(&path, &spec, &ExportOptions::default()).unwrap();
+    let e = read_exif(&path);
+    assert_eq!(text(&e, Tag::Artist).as_deref(), Some("D. Default"));
+    assert!(contains(
+        &std::fs::read(&path).unwrap(),
+        "<rdf:li>scan</rdf:li>"
+    ));
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn keywords_are_split_at_commas_and_deduplicated() {
+    use flexdrum_imaging::metadata::parse_keywords;
+    assert_eq!(
+        parse_keywords(" street, Tram;night\n street ,, "),
+        vec!["street", "Tram", "night"]
+    );
+    assert!(parse_keywords(" , ").is_empty());
+}
