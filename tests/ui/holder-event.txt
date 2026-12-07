@@ -22,18 +22,22 @@ expect job 1: 60x60-60x45 1 Done(
 expect notify 1: holder | Holder changed | 2 frames were not scanned. Put the right holder back and retry.
 expect notify 2: done | Scan batch finished | 1 saved, 2 failed
 expect notifications: 2
+# Job 1 finished saving after the event, and the status still says what happened.
+expect status: The holder changed. expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the right holder back
+expect-not status: Scan 1 saved
 expect drawer=open
 shot holder-changed.png
 # Retrying with the wrong holder still in stops again, before any scan.
 click-id queue-retry-failed
 idle 120
-expect status: Scan 5 failed: not scanned: the holder changed
-expect-not Scan 2 saved
-expect-not Scan 3 saved
+expect status: The holder changed. expected the 60x60 / 60x45 holder, found the 24x36x4 holder.
+expect-not Scan 4 saved
+expect-not Scan 5 saved
 # The right holder back: the failed jobs scan.
 sim-fault holder=760a
 click-id queue-retry-failed
 idle 300
 expect-not Failed(
 expect save=Saved
+expect-not The holder changed.
 shot holder-restored.png

@@ -107,13 +107,16 @@ impl Workspace {
                     ),
                 };
                 self.detected = Some(what);
+                self.holder_note = None;
                 self.detected_holder = match (detection, frame) {
                     (Detection::Code(c), Some(f)) => Some((c, f.id)),
                     _ => None,
                 };
             }
             Event::HolderChanged { message, left } => {
-                self.status = format!("The holder changed. {message}");
+                let note = format!("The holder changed. {message}");
+                self.status = note.clone();
+                self.holder_note = Some(note);
                 self.notify_holder_changed(left, cx);
             }
             Event::Preview { image, info } => {
@@ -302,13 +305,15 @@ impl Workspace {
                                 Err(e) => JobState::Failed(format!("not saved: {e}")),
                             },
                         );
-                        w.status = match result {
+                        let mut status = match result {
                             Ok(()) => format!("Scan {job} saved to {}", path.display()),
                             Err(e) => format!("Scan {job} NOT saved ({}): {e}", path.display()),
                         };
                         if let Some(warn) = &focus_warning {
-                            w.status += &format!("; {warn}");
+                            status += &format!("; {warn}");
                         }
+                        // A holder change stays in view; the job row has the save result.
+                        w.status = w.holder_note.clone().unwrap_or(status);
                         w.drain_notifications(cx);
                         cx.notify();
                     });
@@ -323,7 +328,10 @@ impl Workspace {
                     _ => JobState::Failed(error.clone()),
                 };
                 // Jobs a lost connection never started keep the connection message in view.
-                if !matches!(state, JobState::Removed) && error != crate::session::NOT_SCANNED {
+                if !matches!(state, JobState::Removed)
+                    && error != crate::session::NOT_SCANNED
+                    && !error.starts_with(crate::session::HOLDER_CHANGED)
+                {
                     self.status = match &state {
                         JobState::Canceled => format!("Scan {job} canceled"),
                         _ => format!("Scan {job} failed: {error}"),

@@ -266,6 +266,7 @@ impl Workspace {
 
     /// Starts the batch of `jobs` (queued from `first` on) on the scanner.
     pub(super) fn launch_batch(&mut self, first: u64, jobs: Vec<ScanJob>, cx: &mut Context<Self>) {
+        self.holder_note = None;
         self.scan_run = Some(scan_progress::ScanRun::new(first..self.next_job));
         self.notify_batch_started(first, cx);
         self.busy = true;
