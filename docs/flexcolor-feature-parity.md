@@ -349,8 +349,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
-| FC-PLT-01 | Mac (PowerPC and Intel) and Windows builds | `re/FlexColor.ppc`, `re/FlexColor.i386`; `vendor/win` | partial | Universal arm64 + x86_64 macOS; Windows in progress; Linux transport exists | Must | Run on current Macs, later Windows and Linux | FlexColor does not run on current macOS | [universal-macos-build](roadmap/universal-macos-build.md), [windows-backend](roadmap/windows-backend.md), [linux-support](roadmap/linux-support.md) |
-| FC-PLT-02 | SCSI and FireWire transport | `CHWInterfaceSCSITaskMac` | done | `crates/flextight-transport/src/{macos,linux}.rs`; Windows stub (`windows.rs`) | Must | Talk to the 848 | Nothing works without it | [robust-transport](roadmap/robust-transport.md) |
+| FC-PLT-01 | Mac (PowerPC and Intel) and Windows builds | `re/FlexColor.ppc`, `re/FlexColor.i386`; `vendor/win` | partial | Universal arm64 + x86_64 macOS; Windows: flexctl scanned with an 848 on Windows 10 x86_64 (800 dpi), app builds there, FlexColor's page 0x20 reads and dark-retry drum move added, hardware checklist in windows-backend; Linux transport exists | Must | Run on current Macs, later Windows and Linux | FlexColor does not run on current macOS | [universal-macos-build](roadmap/universal-macos-build.md), [windows-backend](roadmap/windows-backend.md), [linux-support](roadmap/linux-support.md) |
+| FC-PLT-02 | SCSI and FireWire transport | `CHWInterfaceSCSITaskMac` | done | `crates/flextight-transport/src/{macos,linux,windows}.rs` (Windows through scsiscan) | Must | Talk to the 848 | Nothing works without it | [robust-transport](roadmap/robust-transport.md) |
 
 ## Beyond FlexColor: what Flexdrum has that FlexColor never had
 

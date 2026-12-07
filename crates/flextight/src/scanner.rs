@@ -192,6 +192,9 @@ pub struct Scanner {
     clock: Box<dyn Clock>,
     scanner_name: String,
     serial: String,
+    /// The Mainboard page's buffer-lines counter did not behave as lines scanned since SCAN, so
+    /// image READs no longer wait on it (for the rest of this connection).
+    pub(crate) line_counter_ignored: bool,
 }
 
 impl Scanner {
@@ -228,6 +231,7 @@ impl Scanner {
             clock: Box::new(SystemClock::new()),
             scanner_name,
             serial: String::new(),
+            line_counter_ignored: false,
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
         s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
@@ -643,6 +647,8 @@ impl Scanner {
 
     /// Reads `count` raw lines of `samples` 16-bit values each, in blocks. `line_us` is the
     /// expected time per line in microseconds, which scales how long a busy READ may wait.
+    /// `stream` is the SET WINDOW line count for the image stream, whose READs first wait until
+    /// the scanner has the lines ([`Scanner::wait_scanned`]); None for calibration reads.
     #[allow(clippy::too_many_arguments)] // one call per read kind; a struct would only rename them
     fn read_raw(
         &mut self,
@@ -651,6 +657,7 @@ impl Scanner {
         per_read: u16,
         flag: u8,
         line_us: u32,
+        stream: Option<u32>,
         obs: &dyn Observer,
         mut sink: impl FnMut(&mut Self, Vec<u16>) -> Result<()>,
     ) -> Result<()> {
@@ -663,6 +670,9 @@ impl Scanner {
             let n = left.min(u32::from(per_read)) as u16;
             let bytes = u32::from(n) * samples as u32 * 2;
             let deadline = retry::read_deadline(u32::from(n), line_us, samples);
+            if let Some(window) = stream {
+                self.wait_scanned(count - left, u32::from(n), window, deadline, obs)?;
+            }
             let data = match self.exec_busy(
                 &cdb::read_lines(1, n, flag, bytes),
                 obs,
@@ -680,6 +690,88 @@ impl Scanner {
             left -= u32::from(n);
         }
         Ok(())
+    }
+
+    /// Before each image READ FlexColor reads the Mainboard page (`ReadData` 0x390ca4), whose
+    /// buffer lines (`BufferFreeSpace` 0x396ae8) count the lines scanned since SCAN. This reads
+    /// it too and holds the READ until the scanner has the `want` lines after the `read`
+    /// already transferred, so a READ is not left waiting on the scanner (on Windows scsiscan
+    /// cannot cancel one that never completes). The counter's meaning is inferred: when it
+    /// looks wrong, the page is refused, or it does not get there by `deadline`, the READ goes
+    /// out anyway and its "line not ready" retry covers it, as before.
+    fn wait_scanned(
+        &mut self,
+        read: u32,
+        want: u32,
+        window: u32,
+        deadline: Duration,
+        obs: &dyn Observer,
+    ) -> Result<()> {
+        if self.line_counter_ignored {
+            return Ok(());
+        }
+        let policy = RetryPolicy::busy(deadline);
+        let page = cdb::mode_sense(pages::MAINBOARD, Select::Live as u8, 0x21);
+        self.with_clock(|s, clock| {
+            let start = clock.now();
+            let mut n = 0u32;
+            loop {
+                if obs.canceled() {
+                    return Err(Error::Canceled);
+                }
+                let refused = |s: &mut Scanner, e: Error| {
+                    warn!("Mainboard page before READ: {e}; reading without it");
+                    s.line_counter_ignored = true;
+                };
+                // None: the scanner answered BUSY, so wait as for a short count.
+                let lines = match s.exec(&page, None, TIMEOUT) {
+                    Ok(b) => match pages::Mainboard::parse(&b) {
+                        Ok(m) => Some(m.buffer_lines),
+                        Err(e) => {
+                            refused(s, e);
+                            return Ok(());
+                        }
+                    },
+                    Err(Error::Transport(TransportError::Busy)) => None,
+                    // Gone, or not answering at all: a READ would not fare better.
+                    Err(e) if e.is_disconnect() || matches!(e, Error::NotResponding(_)) => {
+                        return Err(e);
+                    }
+                    Err(e) => {
+                        refused(s, e);
+                        return Ok(());
+                    }
+                };
+                if let Some(lines) = lines {
+                    debug!(target: SCSI_TARGET, "buffer lines {lines} (read {read}, want {want})");
+                    match scanned(lines, read, want, window) {
+                        Scanned::Ready => return Ok(()),
+                        Scanned::Inconsistent => {
+                            warn!(
+                                "buffer lines {lines} do not fit {read} lines read of {window}; \
+                                 not waiting on them"
+                            );
+                            s.line_counter_ignored = true;
+                            return Ok(());
+                        }
+                        Scanned::Short => {}
+                    }
+                }
+                let waited = clock.now().saturating_sub(start);
+                if waited >= deadline {
+                    warn!(
+                        "buffer lines short of {} after {:.1} s (read {read}, want {want}); \
+                         not waiting on them",
+                        read + want,
+                        waited.as_secs_f32()
+                    );
+                    s.line_counter_ignored = true;
+                    return Ok(());
+                }
+                clock.sleep(policy.delay(n).min(deadline - waited));
+                n = n.saturating_add(1);
+            }
+        })
     }
 
     /// Full scan: calibrate, scan and deliver corrected 14-bit linear RGB lines.
@@ -817,6 +909,7 @@ impl Scanner {
             f848::MAX_LINES_PER_READ,
             0,
             line_us(integration, take),
+            Some(win.lines),
             obs,
             |_, raw| {
                 if let Some(line) = asm.push(&raw)
@@ -873,6 +966,7 @@ impl Scanner {
             10,
             1,
             line,
+            None,
             obs,
             |_, l| {
                 white.push(l);
@@ -889,6 +983,7 @@ impl Scanner {
             10,
             1,
             line,
+            None,
             obs,
             |_, l| {
                 dark_lines.push(l);
@@ -909,6 +1004,16 @@ impl Scanner {
                 tail.iter().min().unwrap_or(&0),
                 tail.iter().max().unwrap_or(&0)
             );
+            if dark_flag == 2 {
+                // Too bright: FlexColor first moves the drum home, `MoveMotor(1, 0, 5)` (motor
+                // 1 is 8 on the 848), and waits for it (`StartScanCalibrate` 0x3b1bd6).
+                self.exec(
+                    &cdb::move_motor(8, 5, 0),
+                    Some(&0u32.to_le_bytes()),
+                    TIMEOUT,
+                )?;
+                self.wait_ready(obs, Duration::from_secs(30))?;
+            }
             self.scan_mode(0, 3, obs)?;
             dark_lines.clear();
             self.read_raw(
@@ -917,6 +1022,7 @@ impl Scanner {
                 10,
                 1,
                 line,
+                None,
                 obs,
                 |_, l| {
                     dark_lines.push(l);
@@ -1001,7 +1107,7 @@ impl Scanner {
             self.scan_mode(2, 0, obs)?;
             self.wait_ready(obs, Duration::from_secs(30))?;
             let mut line = Vec::new();
-            self.read_raw(1, samples, 1, 1, line_us(0, take), obs, |_, l| {
+            self.read_raw(1, samples, 1, 1, line_us(0, take), None, obs, |_, l| {
                 line = l;
                 Ok(())
             })?;
@@ -1070,16 +1176,49 @@ impl Scanner {
             self.set_shutter(shutter, min_int, take)?;
             self.scan_mode(1, 2, obs)?;
             let mut peak = 0;
-            self.read_raw(1, samples, 1, 0, line_us(min_int, take), obs, |_, l| {
-                peak = calibration::central_peak(&l);
-                Ok(())
-            })?;
+            self.read_raw(
+                1,
+                samples,
+                1,
+                0,
+                line_us(min_int, take),
+                None,
+                obs,
+                |_, l| {
+                    peak = calibration::central_peak(&l);
+                    Ok(())
+                },
+            )?;
             if let Some(s) = calibration::next_shutter(shutter, peak) {
                 shutter = s;
                 self.set_shutter(shutter, min_int, take)?;
                 return Ok((min_int, shutter));
             }
         }
+    }
+}
+
+/// What the Mainboard page's buffer lines say about the next image READ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scanned {
+    /// The scanner has the lines.
+    Ready,
+    /// Not yet.
+    Short,
+    /// The count cannot be lines scanned since SCAN (more than the window has left).
+    Inconsistent,
+}
+
+/// Reads `buffer_lines` as lines scanned since SCAN, kept in 16 bits, against `read` lines
+/// already transferred, `want` more and a `window` of SET WINDOW lines.
+fn scanned(buffer_lines: u16, read: u32, want: u32, window: u32) -> Scanned {
+    let ahead = u32::from(buffer_lines.wrapping_sub(read as u16));
+    if ahead > window.saturating_sub(read) {
+        Scanned::Inconsistent
+    } else if ahead >= want {
+        Scanned::Ready
+    } else {
+        Scanned::Short
     }
 }
 
@@ -1168,6 +1307,20 @@ mod tests {
 
     fn frame(name: &str) -> Frame {
         *FRAMES_848.iter().find(|f| f.name == name).unwrap()
+    }
+
+    #[test]
+    fn buffer_lines_read_as_lines_scanned_since_scan() {
+        // 20 lines wanted after 40 read, of a 200-line window.
+        assert_eq!(scanned(60, 40, 20, 200), Scanned::Ready);
+        assert_eq!(scanned(59, 40, 20, 200), Scanned::Short);
+        assert_eq!(scanned(40, 40, 20, 200), Scanned::Short);
+        // Fewer than already read, or more than the window holds: not that counter.
+        assert_eq!(scanned(30, 40, 20, 200), Scanned::Inconsistent);
+        assert_eq!(scanned(241, 40, 20, 200), Scanned::Inconsistent);
+        // The 16-bit counter wraps on windows of more than 65535 lines.
+        assert_eq!(scanned(4, 65530, 10, 70000), Scanned::Ready);
+        assert_eq!(scanned(3, 65530, 10, 70000), Scanned::Short);
     }
 
     #[test]
