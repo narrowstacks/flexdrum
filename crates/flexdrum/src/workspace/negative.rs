@@ -11,59 +11,32 @@ use flexdrum_imaging::density::PixelRect;
 use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::negative::{MAX_CROSSTALK, NegOutput};
+use flexdrum_imaging::knobs::{KnobId, knob};
+use flexdrum_imaging::negative::NegOutput;
 use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::EngineKind;
-use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
+use super::Workspace;
 use super::testid::tid;
-use super::{Workspace, slider};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::{ButtonKind, ButtonSize, Fill, button, checkbox};
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
 
 /// Side of the area the white balance picker averages, as a share of the image's shorter side.
 const PICK_SIDE: f32 = 0.01;
 
+#[derive(Default)]
 pub(super) struct NegUi {
-    pub crosstalk: Entity<SliderState>,
     /// The next click in the viewer picks white balance.
     pub picking: bool,
     /// What rebate sampling found per document (by id and view), so refits stay quick.
     samples: RefCell<HashMap<u64, (usize, Arc<FilmSample>)>>,
-}
-
-impl NegUi {
-    pub fn new(
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-        subs: &mut Vec<Subscription>,
-    ) -> Self {
-        let crosstalk = slider(0.0, MAX_CROSSTALK * 100.0, 5.0, 100.0, cx);
-        subs.push(cx.subscribe_in(
-            &crosstalk,
-            window,
-            |this: &mut Workspace, _, ev: &SliderEvent, _, cx| match ev {
-                SliderEvent::Change(_) => this.apply_crosstalk(Step::Continue, cx),
-                SliderEvent::Release(_) => {
-                    if let Some(i) = this.selected {
-                        this.docs[i].end_step();
-                    }
-                }
-            },
-        ));
-        NegUi {
-            crosstalk,
-            picking: false,
-            samples: RefCell::default(),
-        }
-    }
 }
 
 impl Workspace {
@@ -131,8 +104,11 @@ impl Workspace {
         else {
             return;
         };
-        // The balance sliders reach 0.3 either way.
-        let clamped = balance.map(|b| b.clamp(-0.3, 0.3));
+        // As far as the balance sliders reach.
+        let clamped: [f32; 3] = std::array::from_fn(|c| {
+            let k = knob([KnobId::Red, KnobId::Green, KnobId::Blue][c]);
+            balance[c].clamp(k.min, k.max)
+        });
         self.edit_docs(&[i], Step::New, cx, |s| {
             develop::set_adjustments(
                 s,
@@ -182,30 +158,6 @@ impl Workspace {
             (r.y1 - r.y0) as f32 / img.height as f32,
         );
         self.neutralize(i, rect, "the picked area", cx);
-    }
-
-    /// Puts the Crosstalk slider's value into the setting.
-    pub(super) fn apply_crosstalk(&mut self, step: Step, cx: &mut Context<Self>) {
-        let v = self.neg_ui.crosstalk.read(cx).value().start() / 100.0;
-        self.edit_selected(step, cx, |s| {
-            if develop::crosstalk(s).is_none_or(|c| (c - v).abs() < 1e-4) {
-                return false;
-            }
-            develop::set_crosstalk(s, v);
-            true
-        });
-    }
-
-    pub(super) fn sync_negative(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(c) = self
-            .selected
-            .and_then(|i| develop::crosstalk(&self.docs[i].setting()))
-        else {
-            return;
-        };
-        self.neg_ui
-            .crosstalk
-            .update(cx, |st, cx| st.set_value(c * 100.0, window, cx));
     }
 
     /// Roll fit: over the crops of the selected preview, or over the marked scans. Every frame
@@ -345,17 +297,7 @@ impl Workspace {
                 .pt_1()
                 .child(t)
         };
-        if !develop::is_gray(&setting) {
-            panel = panel.child(self.slider_row(
-                "crosstalk",
-                "Crosstalk",
-                format!("{:.0}%", self.neg_ui.crosstalk.read(cx).value().start()),
-                &self.neg_ui.crosstalk,
-                flexdrum_imaging::negative::DEFAULT_CROSSTALK * 100.0,
-                Fill::Left,
-                cx,
-            ));
-        }
+        panel = panel.children(self.knob_row(KnobId::Crosstalk, &setting, cx));
         panel = panel.child(note(format!(
             "Film base {}.",
             if params.rebate_base {

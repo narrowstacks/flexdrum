@@ -1,14 +1,14 @@
 //! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
+use flexdrum_imaging::knobs::{KNOBS, Section};
 use flexdrum_imaging::workflow::{EngineKind, Film};
-use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Fill, button, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
@@ -101,63 +101,15 @@ impl Workspace {
             );
             panel = panel.child(head);
             if open {
-                let s = &self.sliders;
-                let val = |e: &Entity<SliderState>, cx: &App| e.read(cx).value().start();
                 // Gray documents have no color to adjust: saturation and balance are hidden.
                 let setting = self.selected.map(|i| self.docs[i].setting());
                 let gray = setting.as_ref().is_some_and(develop::is_gray);
-                if self.engine == EngineKind::Classic {
-                    if !gray {
-                        panel = panel.child(self.slider_row(
-                            "sat",
-                            "Saturation",
-                            format!("{:.0}", val(&s.saturation, cx)),
-                            &s.saturation,
-                            0.0,
-                            Fill::Left,
-                            cx,
-                        ));
+                if let Some(setting) = &setting {
+                    for k in KNOBS.iter().filter(|k| k.section == Section::Adjust) {
+                        panel = panel.children(self.knob_row(k.id, setting, cx));
                     }
-                    panel = panel
-                        .child(self.slider_row(
-                            "con",
-                            "Contrast",
-                            format!("{:.0}", val(&s.contrast, cx)),
-                            &s.contrast,
-                            0.0,
-                            Fill::Left,
-                            cx,
-                        ))
-                        .child(self.slider_row(
-                            "bri",
-                            "Brightness",
-                            format!("{:.0}", val(&s.brightness, cx)),
-                            &s.brightness,
-                            0.0,
-                            Fill::Left,
-                            cx,
-                        ));
-                } else {
-                    panel = panel.child(self.slider_row(
-                        "exp",
-                        "Exposure",
-                        format!("{:+.2} EV", val(&s.exposure, cx)),
-                        &s.exposure,
-                        0.0,
-                        Fill::Neutral,
-                        cx,
-                    ));
-                    if self.engine == EngineKind::Print {
-                        panel = panel.child(self.slider_row(
-                            "pcon",
-                            "Contrast",
-                            format!("{:.2}", val(&s.print_contrast, cx)),
-                            &s.print_contrast,
-                            1.0,
-                            Fill::Left,
-                            cx,
-                        ));
-                    }
+                }
+                if self.engine != EngineKind::Classic {
                     if gray {
                         let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
                         let mut seg = segmented(cx);
@@ -182,35 +134,7 @@ impl Workspace {
                             )
                             .child(seg);
                     } else {
-                        panel = panel
-                            .child(self.slider_row(
-                                "red",
-                                "Cyan / Red",
-                                format!("{:+.3}", val(&s.red, cx)),
-                                &s.red,
-                                0.0,
-                                Fill::Neutral,
-                                cx,
-                            ))
-                            .child(self.slider_row(
-                                "green",
-                                "Magenta / Green",
-                                format!("{:+.3}", val(&s.green, cx)),
-                                &s.green,
-                                0.0,
-                                Fill::Neutral,
-                                cx,
-                            ))
-                            .child(self.slider_row(
-                                "blue",
-                                "Yellow / Blue",
-                                format!("{:+.3}", val(&s.blue, cx)),
-                                &s.blue,
-                                0.0,
-                                Fill::Neutral,
-                                cx,
-                            ))
-                            .child(div().pt_1().child(self.wb_pick_button(cx)));
+                        panel = panel.child(div().pt_1().child(self.wb_pick_button(cx)));
                     }
                 }
                 let copy = self.selected.is_some();

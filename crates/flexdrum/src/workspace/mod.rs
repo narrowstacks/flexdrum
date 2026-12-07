@@ -55,6 +55,7 @@ use std::sync::Arc;
 use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::{FRAMES_848, Frame};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -173,24 +174,6 @@ impl std::ops::DerefMut for Doc {
     fn deref_mut(&mut self) -> &mut OpenDoc {
         &mut self.open
     }
-}
-
-struct SliderSet {
-    // Classic engine.
-    saturation: Entity<SliderState>,
-    contrast: Entity<SliderState>,
-    brightness: Entity<SliderState>,
-    // Classic engine sharpening.
-    usm_amount: Entity<SliderState>,
-    usm_radius: Entity<SliderState>,
-    usm_threshold: Entity<SliderState>,
-    color_noise: Entity<SliderState>,
-    // Modern engine.
-    exposure: Entity<SliderState>,
-    red: Entity<SliderState>,
-    green: Entity<SliderState>,
-    blue: Entity<SliderState>,
-    print_contrast: Entity<SliderState>,
 }
 
 /// Where a batch job is.
@@ -372,20 +355,21 @@ pub struct Workspace {
     names: names::NameEditor,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
-    sliders: SliderSet,
+    /// A slider per adjustment knob (`flexdrum_imaging::knobs`).
+    sliders: HashMap<KnobId, Entity<SliderState>>,
     syncing_sliders: bool,
     pending_slider_sync: bool,
     _subscriptions: Vec<Subscription>,
     _events: Task<()>,
 }
 
-fn slider(min: f32, max: f32, step: f32, value: f32, cx: &mut App) -> Entity<SliderState> {
+fn knob_slider(k: &Knob, cx: &mut App) -> Entity<SliderState> {
     cx.new(|_| {
         SliderState::new()
-            .min(min)
-            .max(max)
-            .step(step)
-            .default_value(value)
+            .min(k.min)
+            .max(k.max)
+            .step(k.step)
+            .default_value(k.neutral)
     })
 }
 
@@ -449,40 +433,16 @@ impl Workspace {
         let profiles_watch = cx.observe(&profiles, |_, _, cx| cx.notify());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let sliders = SliderSet {
-            saturation: slider(-50.0, 50.0, 1.0, 0.0, cx),
-            contrast: slider(-50.0, 50.0, 1.0, 0.0, cx),
-            brightness: slider(-50.0, 50.0, 1.0, 0.0, cx),
-            usm_amount: slider(-100.0, 500.0, 5.0, 0.0, cx),
-            usm_radius: slider(1.0, 50.0, 1.0, 10.0, cx),
-            usm_threshold: slider(0.0, 255.0, 1.0, 0.0, cx),
-            color_noise: slider(0.0, 40.0, 1.0, 0.0, cx),
-            exposure: slider(-2.0, 2.0, 0.05, 0.0, cx),
-            red: slider(-0.3, 0.3, 0.005, 0.0, cx),
-            green: slider(-0.3, 0.3, 0.005, 0.0, cx),
-            blue: slider(-0.3, 0.3, 0.005, 0.0, cx),
-            print_contrast: slider(0.4, 2.5, 0.05, 1.0, cx),
-        };
+        let mut sliders = HashMap::new();
         let mut subs = Vec::new();
-        for s in [
-            &sliders.saturation,
-            &sliders.contrast,
-            &sliders.brightness,
-            &sliders.usm_amount,
-            &sliders.usm_radius,
-            &sliders.usm_threshold,
-            &sliders.color_noise,
-            &sliders.exposure,
-            &sliders.red,
-            &sliders.green,
-            &sliders.blue,
-            &sliders.print_contrast,
-        ] {
+        for k in KNOBS {
+            let id = k.id;
+            let s = knob_slider(k, cx);
             subs.push(cx.subscribe_in(
-                s,
+                &s,
                 window,
-                |this: &mut Workspace, _, ev: &SliderEvent, window, cx| match ev {
-                    SliderEvent::Change(_) => this.apply_sliders(Step::Continue, window, cx),
+                move |this: &mut Workspace, _, ev: &SliderEvent, _, cx| match ev {
+                    SliderEvent::Change(_) => this.apply_knob(id, Step::Continue, cx),
                     SliderEvent::Release(_) => {
                         if let Some(i) = this.selected {
                             this.docs[i].end_step();
@@ -490,6 +450,7 @@ impl Workspace {
                     }
                 },
             ));
+            sliders.insert(id, s);
         }
         subs.push(profiles_watch);
         // The display profile follows the window to another screen.
@@ -500,8 +461,6 @@ impl Workspace {
             this.refresh_display(window, cx);
             this.follow_system_accent(cx);
         }));
-        let dust_ui = dust::DustUi::new(window, cx, &mut subs);
-        let neg_ui = negative::NegUi::new(window, cx, &mut subs);
         // While the shortcut editor records, keys go to it instead of running their actions.
         let weak = cx.weak_entity();
         subs.push(cx.intercept_keystrokes(move |ev, _, cx| {
@@ -603,8 +562,8 @@ impl Workspace {
             compare: None,
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             dens: Default::default(),
-            dust_ui,
-            neg_ui,
+            dust_ui: Default::default(),
+            neg_ui: Default::default(),
             roll_ui,
             library,
             fw: firmware::FirmwareUi::load(),

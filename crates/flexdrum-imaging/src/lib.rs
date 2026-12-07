@@ -16,6 +16,7 @@ pub mod document;
 pub mod dust;
 pub mod export;
 pub mod icc;
+pub mod knobs;
 pub mod metadata;
 pub mod naming;
 pub mod negative;

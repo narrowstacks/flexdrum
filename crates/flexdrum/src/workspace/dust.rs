@@ -3,44 +3,21 @@
 //! repair marked.
 
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
+use flexdrum_imaging::knobs::KnobId;
 use gpui_kit::component::Disableable;
-use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 
 use super::testid::tid;
-use super::{Doc, Workspace, slider};
+use super::{Doc, Workspace};
 use crate::doc::Step;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{Fill, checkbox, segment, segmented, switch};
+use crate::widgets::{checkbox, segment, segmented, switch};
 
+#[derive(Default)]
 pub(super) struct DustUi {
-    pub level: Entity<SliderState>,
     /// The viewer shows the dust mask over the picture.
     pub show: bool,
-}
-
-impl DustUi {
-    pub fn new(
-        window: &mut Window,
-        cx: &mut Context<Workspace>,
-        subs: &mut Vec<Subscription>,
-    ) -> Self {
-        let level = slider(0.0, 100.0, 1.0, 50.0, cx);
-        subs.push(cx.subscribe_in(
-            &level,
-            window,
-            |this: &mut Workspace, _, ev: &SliderEvent, _, cx| match ev {
-                SliderEvent::Change(_) => this.apply_dust_level(Step::Continue, cx),
-                SliderEvent::Release(_) => {
-                    if let Some(i) = this.selected {
-                        this.docs[i].end_step();
-                    }
-                }
-            },
-        ));
-        DustUi { level, show: false }
-    }
 }
 
 impl Workspace {
@@ -55,20 +32,6 @@ impl Workspace {
             develop::set_dust(s, &d);
             true
         });
-    }
-
-    /// Puts the Level slider's value into the setting.
-    pub(super) fn apply_dust_level(&mut self, step: Step, cx: &mut Context<Self>) {
-        let level = self.dust_ui.level.read(cx).value().start().round() as i64;
-        self.set_dust(|d| d.level = level, step, cx);
-    }
-
-    pub(super) fn sync_dust(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let level = develop::dust(&self.docs[i].setting()).level as f32;
-        self.dust_ui
-            .level
-            .update(cx, |st, cx| st.set_value(level, window, cx));
     }
 
     pub(super) fn dust_state(&self) -> String {
@@ -133,7 +96,8 @@ impl Workspace {
         if !open {
             return panel;
         }
-        let d = develop::dust(&self.docs[i].setting());
+        let setting = self.docs[i].setting();
+        let d = develop::dust(&setting);
         let on = d.on;
         let mut seg = segmented(cx);
         for (id, label, det) in [
@@ -155,15 +119,7 @@ impl Workspace {
                 )),
             )))
             .child(seg)
-            .child(self.slider_row(
-                "dust-level",
-                "Level",
-                format!("{}", d.level),
-                &self.dust_ui.level,
-                50.0,
-                Fill::Left,
-                cx,
-            ))
+            .children(self.knob_row(KnobId::DustLevel, &setting, cx))
             .child(div().py_1().child(tid(
                 "dust-grain",
                 checkbox("dust-grain")

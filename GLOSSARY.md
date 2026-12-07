@@ -38,6 +38,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   output curve).
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
+- **Knob**: one adjustment slider as `flexdrum_imaging::knobs` describes it: label, range, step,
+  neutral value, number format, and how it reads and writes a setting. The app builds its
+  sliders from that list.
 - **Edit history**: one document's undo/redo stack, where one user gesture is one step. For a
   scan in the library each finished step is also a **history step** kept in the library, so undo
   and redo work across closing and relaunching.
