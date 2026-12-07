@@ -1,6 +1,6 @@
 //! Capture: resolution, crops and where scans go.
 
-use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -8,7 +8,10 @@ use gpui_kit::*;
 use crate::batch::{self, Resolution};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{SelectionExt, checkbox, segment, segmented, tool_button};
+use crate::widgets::{
+    ButtonKind, ButtonSize, SelectionExt, button, checkbox, segment, segmented, select_chrome,
+    select_content, tool_button,
+};
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
@@ -37,37 +40,7 @@ impl Workspace {
         panel = panel.child(head);
         if open {
             panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
-            let native = self.native_dpi();
-            let mut res = segmented(cx);
-            for c in batch::resolution_choices(native, self.zoom) {
-                let (id, label) = match c.resolution {
-                    Resolution::Native => ("res-Native".to_string(), format!("Native {native:.0}")),
-                    Resolution::Dpi(d) => (format!("res-{d:.0}"), format!("{d:.0}")),
-                };
-                let selected = self.resolution == c.resolution;
-                let r = c.resolution;
-                let dpi = c.dpi;
-                let seg = segment(
-                    SharedString::from(id),
-                    &label,
-                    None,
-                    selected,
-                    !c.enabled,
-                    cx,
-                )
-                .px_1();
-                res = res.child(if c.enabled {
-                    seg.on_click(cx.listener(move |this, _, _, cx| this.set_resolution(r, cx)))
-                } else {
-                    // Above native the lens has to zoom in on a crop: shown, not selectable.
-                    seg.tooltip(move |window, cx| {
-                        Tooltip::new(format!(
-                            "{dpi:.0} dpi needs Zoom lens to crop, above this holder's native {native:.0} dpi"
-                        ))
-                        .build(window, cx)
-                    })
-                });
-            }
+            let res = self.resolution_dropdown(cx);
             panel = panel.child(res).child(self.scan_readout(cx)).child(
                 div().pt_1p5().child(tid(
                     "zoom",
@@ -81,6 +54,76 @@ impl Workspace {
             );
         }
         panel
+    }
+
+    /// The resolution as a dropdown like the holder's: the current dpi on the button, every
+    /// choice in the menu with what it means. Above native needs zoom, so those are disabled
+    /// without it.
+    fn resolution_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
+        let native = self.native_dpi();
+        let mut choices = batch::resolution_choices(native, self.zoom);
+        choices.sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
+        let current = self.resolution;
+        let label = match current {
+            Resolution::Native => format!("{native:.0} dpi (native)"),
+            Resolution::Dpi(d) => format!("{d:.0} dpi"),
+        };
+        let this = cx.entity().downgrade();
+        let trigger = select_chrome(
+            button("res-dropdown", ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(
+            IconName::ScanLine,
+            false,
+            format!("Resolution: {label}"),
+            cx,
+        ))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(220.));
+            for c in &choices {
+                let (id, meaning) = match c.resolution {
+                    Resolution::Native => ("res-Native".to_string(), "native"),
+                    Resolution::Dpi(d) if d > native && !c.enabled => {
+                        (format!("res-{d:.0}"), "needs Zoom lens")
+                    }
+                    Resolution::Dpi(d) if d > native => (format!("res-{d:.0}"), "optical zoom"),
+                    Resolution::Dpi(d) => (format!("res-{d:.0}"), "lower"),
+                };
+                let name = format!("{:.0} dpi", c.dpi);
+                let r = c.resolution;
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        let p = palette(cx);
+                        tid(
+                            id.clone(),
+                            div()
+                                .h_flex()
+                                .w_full()
+                                .justify_between()
+                                .gap_3()
+                                .numeric()
+                                .child(div().text_role_with(TextRole::Body, &p).child(name.clone()))
+                                .child(
+                                    div()
+                                        .text_role_with(TextRole::Caption, &p)
+                                        .text_color(p.muted)
+                                        .child(meaning),
+                                ),
+                        )
+                    })
+                    .checked(current == r)
+                    .disabled(!c.enabled)
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| this.set_resolution(r, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        tid("res-dropdown", div().child(trigger)).into_any_element()
     }
 
     /// What the Scan button would scan now, in one line, with why the dpi differs from the one

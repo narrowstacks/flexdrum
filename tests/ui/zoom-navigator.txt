@@ -3,7 +3,7 @@
 # trackpad pinch zoom about the pointer, and a preview past its own pixels says so.
 sim
 idle 60
-drag 520 80 820 330
+drag 530 80 830 330
 keys secondary-r
 idle 300
 click-id doc-1
@@ -13,7 +13,7 @@ click-id drawer-toggle
 expect tiles: none
 expect navigator: hidden
 # Double-click: 100 % about the point clicked; the tiles in view render from the whole scan.
-double-click 500 350
+double-click 510 350
 idle 60
 expect view_percent: 100
 expect tiles: all
@@ -40,13 +40,13 @@ expect before tiles: none
 # Dragging pans; the tiles now in view follow.
 drag 700 400 500 300
 idle 60
-expect navigator: (0.34,0.41)-(0.57,0.54)
+expect navigator: (0.34,0.41)-(0.58,0.54)
 expect tiles: all
 # A click on the navigator's middle centers the view.
 click-id navigator
-expect navigator: (0.39,0.44)-(0.62,0.56)
+expect navigator: (0.38,0.44)-(0.62,0.56)
 # Double-click again: back to fit, no navigator.
-double-click 500 350
+double-click 510 350
 expect view_zoom: 1.00
 expect navigator: hidden
 expect tiles: none
@@ -55,7 +55,7 @@ scroll 500 350 200
 expect view_zoom: 1.00
 wheel 500 350 5
 expect-not view_zoom: 1.00
-double-click 500 350
+double-click 510 350
 pinch 500 350 0.5
 expect view_zoom: 1.50
 keys secondary-0

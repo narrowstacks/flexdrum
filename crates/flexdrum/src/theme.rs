@@ -17,6 +17,8 @@ pub mod user_themes;
 use gpui_kit::component::{Icon, Theme, ThemeMode};
 use gpui_kit::*;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::icons::IconName;
 
 pub use accent::Accent;
@@ -125,7 +127,7 @@ impl Palette {
             ok: sem.ok.hsla(),
             warn: sem.warn.hsla(),
             dark: spec.dark,
-            style: spec.style.unwrap_or(look.style),
+            style: shown(spec.style.unwrap_or(look.style)),
             inspector_alpha: (1., 1.),
             radius: spec.radius,
             type_scale: spec
@@ -240,4 +242,22 @@ pub fn palette(cx: &App) -> Palette {
 
 pub fn icon(name: IconName) -> Icon {
     Icon::new(name)
+}
+
+/// Rich is hidden for now: the app draws Flat whatever the setting or a theme file says (a saved
+/// Rich loads as Flat, and the file is left alone). The Rich code stays, and unit tests and the
+/// UI harness switch it back on.
+static RICH_ENABLED: AtomicBool = AtomicBool::new(cfg!(test));
+
+/// Lets [`Style::Rich`] through (tests and the UI harness only).
+pub fn enable_rich(on: bool) {
+    RICH_ENABLED.store(on, Ordering::Relaxed);
+}
+
+fn shown(style: Style) -> Style {
+    if RICH_ENABLED.load(Ordering::Relaxed) {
+        style
+    } else {
+        Style::Flat
+    }
 }

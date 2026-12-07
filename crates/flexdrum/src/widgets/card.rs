@@ -1,4 +1,4 @@
-//! Cards: the window's regions on the ground, and the cards inside the floating inspector.
+//! Cards: the window's regions on the ground, and the cards of Rich's translucent inspector.
 
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -75,30 +75,27 @@ fn corner_mask(p: Palette, r: Pixels) -> impl IntoElement {
     .size_full()
 }
 
-/// A card inside the floating inspector (see `effects::inspector_floats`): the raised color at
-/// the style's card opacity, with a faint top highlight and grain. Rounded by its own fill, so
-/// nothing behind it needs masking.
+/// A card of the inspector in Rich: `panel` and `raised` at the style's opacities over the window
+/// ground, with the card shadow and grain. Its fill is rounded by itself, so nothing behind it
+/// needs masking; it takes the same room as a [`card`].
 pub fn inspector_card(content: AnyElement, p: &Palette) -> Div {
     let r = px(p.radius.card);
-    let (_, card) = effects::inspector_opacity(p);
+    let (panel, card) = effects::inspector_opacity(p);
     div()
         .relative()
         .rounded(r)
         .overflow_hidden()
-        .bg(p.raised.opacity(card))
-        .shadow(effects::chip_highlight(p))
+        .bg(p.panel.opacity(panel))
+        .shadow(effects::card_shadow(p))
+        .child(div().absolute().inset_0().bg(p.raised.opacity(card)))
         .children(texture::grain(p, 1, r))
         .child(content)
-}
-
-/// The floating inspector: a translucent panel with a faint light edge and the popover shadow;
-/// add its cards.
-pub fn floating_panel(p: &Palette) -> Div {
-    let (panel, _) = effects::inspector_opacity(p);
-    div()
-        .rounded(px(p.radius.card))
-        .bg(p.panel.opacity(panel))
-        .border_1()
-        .border_color(white().opacity(0.07))
-        .shadow(effects::popover_shadow(p))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(r)
+                .border_1()
+                .border_color(white().opacity(0.07)),
+        )
 }

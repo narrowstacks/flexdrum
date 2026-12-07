@@ -1,0 +1,17 @@
+# Rich is hidden in the app for now; the harness turns it on with `style rich`. Rich only adds
+# depth and texture: switching Style between Rich and Flat moves and resizes
+# nothing. Checked in the default and a large text size, with the inspector open.
+style rich
+sim
+idle 60
+expect style: setting=Rich drawn=Rich
+keys secondary-,
+click-id pref-text-large
+keys escape
+save-bounds inspector viewer-card viewer-image tab-scan tab-develop tab-info section-scan holder-pill res-dropdown res-readout zoom preview scan
+style flat
+expect style: setting=Flat drawn=Flat
+expect-bounds-same inspector viewer-card viewer-image tab-scan tab-develop tab-info section-scan holder-pill res-dropdown res-readout zoom preview scan
+style rich
+expect style: setting=Rich drawn=Rich
+expect-bounds-same inspector viewer-card viewer-image tab-scan tab-develop tab-info section-scan holder-pill res-dropdown res-readout zoom preview scan

@@ -1,9 +1,6 @@
 # Crop handles on all eight points, Shift (keep aspect) and Alt (from the center), aspect
 # presets that follow the crop's orientation (X swaps it), the Frame preset, numeric entry in
 # mm and output pixels, and handles at a zoom past 100 % (tiles).
-keys secondary-,
-click-id pref-style-flat
-keys escape
 sim
 idle 60
 drag 403.9 80 696.6 324.1

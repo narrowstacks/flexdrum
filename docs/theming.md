@@ -103,13 +103,17 @@ themes) or darkened until it reads at 4.5:1 there, which a unit test checks in e
 
 ## Style
 
-Settings > Appearance > Style picks Rich (the default) or Flat, whatever the theme and accent. A
-theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
+Rich is hidden for now: the app always draws Flat (Settings has no Style choice, a saved or theme-file Rich is drawn as Flat, and `theme::enable_rich` is how tests and the UI harness turn it back on). The rest of this section describes Rich as built.
+
+The Style setting picks Rich or Flat, whatever the theme and accent. A theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
 one module, `crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget
 checks the style itself.
 
-Flat draws solid fills from the palette, 1 px `surfaces.border` lines and an opaque inspector
-docked beside the viewer: no shadows, glows, gradients, grain, translucency or pulsing.
+Flat draws solid fills from the palette, 1 px `surfaces.border` lines and an opaque inspector: no
+shadows, glows, gradients, grain, translucency or pulsing. Both styles take exactly the same room:
+Rich only adds paint (shadows, gradients, grain, outlines drawn over the edge), never padding,
+insets or borders that take space, so switching the style moves and resizes nothing
+(`tests/ui/style-geometry.txt`).
 
 Rich adds depth, all derived from the theme's own colors:
 
@@ -117,7 +121,7 @@ Rich adds depth, all derived from the theme's own colors:
 | --- | --- |
 | Window ground | Gradient from `app` 3% lighter at the top to 14% darker at the bottom, with grain. |
 | Cards on the ground (viewer, filmstrip, library, the holder editor) | Shadows (0,1) blur 2 at 35% and (0,6) blur 18 at 30%, a 1 px top highlight of white at 7%, and a fill from `panel` 4% lighter at the top to `panel`. |
-| Inspector | Floats over the viewer's surround 8 points from its edges: `panel` at 80%, a 1 px edge of white at 7% and the popover shadow. Its two cards are `raised` at 45% with grain. The picture is fitted, zoomed and centered in the part of the viewer the inspector leaves free. |
+| Inspector | Docked beside the viewer like Flat's. Its two cards are `panel` at 80% with `raised` at 45% over it, translucent over the window ground, with the card shadow, a 1 px edge of white at 7% and grain. |
 | Primary buttons | Gradient from the accent 18% lighter to 8% darker, a top highlight of white at 30% and a (0,2) blur 8 shadow at 30%. Scan alone also glows: the accent at 35%, blur 16, with grain at twice the ground's. |
 | Other buttons | Gradient from `raised` 5% lighter to `raised`, a top highlight at 6% and a (0,1) blur 2 shadow at 30%. Danger buttons get the control shadow, (0,1) blur 2 at 40% and (0,2) blur 5 at 20%. |
 | Popovers and sheets | Shadows (0,10) blur 30 at 45% and (0,2) blur 6 at 30%. Sheets (Settings) take the card fill too. |
@@ -130,17 +134,20 @@ Rich never puts a glow, gradient, tint or grain on pictures: not in the viewer a
 on thumbnails, the histogram or color readouts. The empty viewer (no picture yet) and the empty
 library do get grain.
 
-The inspector's 80% and 45% are where they start: over a viewer surround that would pull its
+The inspector's 80% and 45% are where they start: over a ground that would pull its
 text (text, muted, disabled, status and accent colors) below 4.5:1, the panel is made more opaque
 and the cards fainter until it all reads; the accent text is taken further from the ground if it
 still needs to. A unit test checks every built-in theme, accent and surround.
 
-The grain is a tileable grayscale noise tile around mean gray with its 3.5% opacity baked in,
-`crates/flexdrum/assets/textures/grain.png` (256 px) and `grain@2x.png` (512 px), written by
+The grain is a tileable grayscale white-noise tile around mean gray with its 3.5% opacity baked
+in: one independent grey value per device pixel, so each grain is 1 pixel and crisp.
+`crates/flexdrum/assets/textures/grain.png` (256 px, for 1x displays) and `grain@2x.png` (512 px,
+for 2x), each generated at its own resolution (never scaled from the other) by
 `tools/gen-grain.py` with a fixed seed. GPUI cannot tile images, so the tile is repeated into a
-1024 point sheet when first drawn.
+1024 point sheet when first drawn and painted at natural size, so one image pixel is one device
+pixel at the window's scale factor.
 
-GPUI has no backdrop blur and no blend modes, so the floating inspector is translucent without
+GPUI has no backdrop blur and no blend modes, so the translucent inspector has no
 blur, and the grain is laid over with normal alpha. GPUI also draws a drop shadow under the
 whole element, so the inspector's shadow darkens its own fill a little; the contrast check counts
 it.

@@ -227,7 +227,7 @@ pub fn grain(p: &Palette) -> Option<u8> {
     }
 }
 
-/// The floating inspector's fill opacity (the panel color) and its cards' (the raised color);
+/// The translucent inspector's fill opacity (the panel color) and its cards' (the raised color);
 /// 1 is the docked opaque inspector. See [`settle`].
 pub fn inspector_opacity(p: &Palette) -> (f32, f32) {
     match p.style {
@@ -236,31 +236,32 @@ pub fn inspector_opacity(p: &Palette) -> (f32, f32) {
     }
 }
 
-/// Whether the inspector floats over the viewer instead of standing beside it.
-pub fn inspector_floats(p: &Palette) -> bool {
-    inspector_opacity(p).0 < 1.
-}
-
-/// The opaque color the inspector's cards come out as over the viewer surround.
-pub fn inspector_ground(p: &Palette) -> Hsla {
+/// The opaque colors the inspector's cards come out as over the window ground, at its top and at
+/// its bottom (the ground is a gradient in Rich).
+pub fn inspector_grounds(p: &Palette) -> [Hsla; 2] {
     let (panel, card) = inspector_opacity(p);
-    composite(p, panel, card)
+    let (top, bottom) = ground_stops(p);
+    match p.style {
+        Style::Rich => [top, bottom],
+        Style::Flat => [p.app, p.app],
+    }
+    .map(|base| composite(p, base, panel, card))
 }
 
-/// The surround under the inspector's own shadow (GPUI draws a drop shadow under the whole
+/// `base` (the ground) under the card's own shadow (GPUI draws a drop shadow under the whole
 /// element, so a translucent one shows it), then the panel and a card at these opacities.
-fn composite(p: &Palette, panel: f32, card: f32) -> Hsla {
-    let shade = popover_shadow(p)
+fn composite(p: &Palette, base: Hsla, panel: f32, card: f32) -> Hsla {
+    let shade = card_shadow(p)
         .iter()
+        .filter(|s| !s.inset)
         .fold(1., |clear, s| clear * (1. - s.color.a));
-    p.surround
-        .blend(black().opacity(1. - shade))
+    base.blend(black().opacity(1. - shade))
         .blend(p.panel.opacity(panel))
         .blend(p.raised.opacity(card))
 }
 
 /// Fits a new palette to its style. Rich: the inspector's panel at 80% and cards at 45%; where
-/// the viewer surround would pull the text colors under 4.5:1 on them, the cards fainter and the
+/// the window ground would pull the text colors under 4.5:1 on them, the cards fainter and the
 /// panel more opaque until they read. Then the accent text (and a selected chip's) is taken
 /// further from the ground until it reads on both that and the opaque panel.
 pub(super) fn settle(p: &mut Palette) {
@@ -276,19 +277,21 @@ pub(super) fn settle(p: &mut Palette) {
         .into_iter()
         .flat_map(|panel| cards.map(|card| (panel, card)))
         .find(|&(panel, card)| {
-            let ground = composite(p, panel, card);
-            plain_texts(p).iter().all(|&t| contrast(t, ground) >= 4.5)
+            let (top, bottom) = ground_stops(p);
+            [top, bottom].into_iter().all(|base| {
+                let ground = composite(p, base, panel, card);
+                plain_texts(p).iter().all(|&t| contrast(t, ground) >= 4.5)
+            })
         })
         // Opaque, as docked, with the cards in the panel color.
         .unwrap_or((1., 0.));
-    let ground = inspector_ground(p);
-    p.accent_text = readable(p.accent_text, &[ground, p.panel], p.dark);
+    let grounds = inspector_grounds(p);
     let chip = |bg: Hsla| bg.blend(p.accent.opacity(SELECTED_TINT));
-    p.accent_selected_text = readable(
-        p.accent_selected_text,
-        &[chip(ground), chip(p.panel)],
-        p.dark,
-    );
+    let mut texts: Vec<Hsla> = grounds.to_vec();
+    texts.push(p.panel);
+    p.accent_text = readable(p.accent_text, &texts, p.dark);
+    let chips: Vec<Hsla> = texts.iter().map(|&g| chip(g)).collect();
+    p.accent_selected_text = readable(p.accent_selected_text, &chips, p.dark);
 }
 
 /// The text colors drawn on the inspector's cards, the accent's aside.
@@ -370,7 +373,6 @@ mod tests {
         }
         assert!(grain(&p).is_none());
         assert_eq!(inspector_opacity(&p), (1.0, 1.0));
-        assert!(!inspector_floats(&p));
         assert!(!scan_pulse(&p));
         assert_eq!(ground_at(&p, 0.7), p.app);
     }
@@ -421,23 +423,23 @@ mod tests {
                         ..look(Style::Rich)
                     };
                     let p = Palette::new(&b.spec(), &l);
-                    let ground = inspector_ground(&p);
                     let chip = |bg: Hsla| bg.blend(p.accent.opacity(SELECTED_TINT));
                     let what = format!("{b:?} {surround:?} {accent:?}");
-                    for (t, bg) in plain_texts(&p)
-                        .into_iter()
-                        .chain([p.accent_text])
-                        .map(|t| (t, ground))
-                        .chain([
-                            (p.accent_text, p.panel),
-                            (p.accent_selected_text, chip(ground)),
-                            (p.accent_selected_text, chip(p.panel)),
-                        ])
-                    {
-                        let r = contrast(t, bg);
-                        assert!(r >= 4.5, "{what}: {r:.2}:1");
+                    for ground in inspector_grounds(&p) {
+                        for (t, bg) in plain_texts(&p)
+                            .into_iter()
+                            .chain([p.accent_text])
+                            .map(|t| (t, ground))
+                            .chain([
+                                (p.accent_text, p.panel),
+                                (p.accent_selected_text, chip(ground)),
+                                (p.accent_selected_text, chip(p.panel)),
+                            ])
+                        {
+                            let r = contrast(t, bg);
+                            assert!(r >= 4.5, "{what}: {r:.2}:1");
+                        }
                     }
-                    assert!(inspector_floats(&p), "{what}");
                 }
             }
         }
@@ -461,7 +463,8 @@ mod tests {
                 for (bg, on) in [
                     (p.raised, "raised"),
                     (tint(p.panel, 0.04), "the card fill's top"),
-                    (inspector_ground(&p), "an inspector card"),
+                    (inspector_grounds(&p)[0], "an inspector card at the top"),
+                    (inspector_grounds(&p)[1], "an inspector card at the bottom"),
                 ] {
                     let r = contrast(p.muted, bg);
                     assert!(r >= 4.5, "{b:?} {style:?}: muted on {on} is {r:.2}:1");

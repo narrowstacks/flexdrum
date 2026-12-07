@@ -24,12 +24,12 @@ pub mod tone;
 
 pub use badge::badge;
 pub use button::{ButtonKind, ButtonSize, ToggleOn, Unavailable, button, tool_button};
-pub use card::{card, floating_panel, inspector_card, picture_card};
+pub use card::{card, inspector_card, picture_card};
 pub use checkbox::checkbox;
 pub use density::{Density, density};
 pub use dock::docked_bar;
 pub use glow::{Glow, ScanGlow};
-pub use popover::{float, popover_surface};
+pub use popover::{float, popover_surface, select_chrome, select_content};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};
 pub use selection::SelectionExt;

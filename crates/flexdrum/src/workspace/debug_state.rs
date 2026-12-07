@@ -223,10 +223,9 @@ impl Workspace {
             format!("#{:02x}{:02x}{:02x}", ch(c.r), ch(c.g), ch(c.b))
         };
         out += &format!(
-            "style: setting={:?} drawn={:?}\ninspector: floats={} panel={:.2} cards={:.2}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
+            "style: setting={:?} drawn={:?}\ninspector: panel={:.2} cards={:.2}\ncolors: accent={} on_accent={} accent_text={} crop={}/{}\n",
             self.settings.style,
             p.style,
-            crate::theme::effects::inspector_floats(&p),
             crate::theme::effects::inspector_opacity(&p).0,
             crate::theme::effects::inspector_opacity(&p).1,
             hex(p.accent),

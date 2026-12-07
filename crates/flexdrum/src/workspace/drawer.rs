@@ -386,7 +386,7 @@ impl Workspace {
                 px(0.)
             };
         let right = if self.editor.is_none() {
-            inspector_reach(&p) + GAP
+            inspector_reach() + GAP
         } else {
             GAP * 2.
         };

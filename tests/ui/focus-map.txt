@@ -28,6 +28,7 @@ shot focus-peaking.png
 # A scan across the whole field checks the full-resolution scan and warns in the queue.
 click-id densitometer
 click-id tab-scan
+click-id res-dropdown
 click-id res-1600
 drag 372 300 738 360
 keys secondary-r

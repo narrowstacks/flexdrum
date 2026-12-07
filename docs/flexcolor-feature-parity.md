@@ -379,7 +379,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Filmstrip multi-select** with copy, paste (all, or chosen groups) and apply adjustments,
   filmstrip badges, one unsaved-changes prompt for a closed selection; per-crop rotation.
 - **Custom keyboard shortcuts**, themes (JSON files), accent color with dark and light values,
-  Rich (shadows, gradients, grain, a floating translucent inspector, a glowing scan progress) or
+  Rich (shadows, gradients, grain, a translucent inspector, a glowing scan progress; hidden for now) or
   Flat style, text size.
 - **Firmware import** from the official installer (Mac or Windows), verified.
 - **Import FlexColor custom holders** (`ft/profiles.rs:300`).
