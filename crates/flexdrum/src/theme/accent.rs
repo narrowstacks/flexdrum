@@ -72,7 +72,7 @@ impl Accent {
         if let Some((d, l)) = self.fixed_rgb() {
             return Color(if dark { d } else { l });
         }
-        let os = Color(system_accent().unwrap_or(0xf2a93b));
+        let os = Color(crate::platform::system_accent().unwrap_or(0xf2a93b));
         if dark { os } else { deepen(os, panel) }
     }
 
@@ -80,21 +80,6 @@ impl Accent {
     pub fn available(self) -> bool {
         self != Accent::System || cfg!(target_os = "macos")
     }
-}
-
-/// macOS's `NSColor.controlAccentColor` in sRGB.
-#[cfg(target_os = "macos")]
-pub fn system_accent() -> Option<u32> {
-    use objc2_app_kit::{NSColor, NSColorSpace};
-    let c = NSColor::controlAccentColor();
-    let c = c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())?;
-    let ch = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
-    Some(ch(c.redComponent()) << 16 | ch(c.greenComponent()) << 8 | ch(c.blueComponent()))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn system_accent() -> Option<u32> {
-    None
 }
 
 /// Darkens `c` until white reads on it and it reads as text on `panel` (both 4.5:1).

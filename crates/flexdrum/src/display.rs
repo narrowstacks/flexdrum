@@ -57,7 +57,7 @@ pub fn resolve(window: &Window, chosen: Option<&Path>) -> (Arc<DisplayProfile>, 
 fn system(window: &Window) -> Option<Arc<DisplayProfile>> {
     use std::hash::{Hash, Hasher};
     use std::sync::Mutex;
-    let icc = window_icc(window)?;
+    let icc = crate::platform::display_icc(window)?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     icc.hash(&mut h);
     let id = h.finish();
@@ -77,47 +77,9 @@ fn system(window: &Window) -> Option<Arc<DisplayProfile>> {
     Some(p)
 }
 
-/// ICC data of the window's color space (that of the screen it is on).
-#[cfg(target_os = "macos")]
-fn window_icc(window: &Window) -> Option<Vec<u8>> {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let handle = HasWindowHandle::window_handle(window).ok()?;
-    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
-        return None;
-    };
-    // SAFETY: GPUI hands out its live NSView, and window callbacks run on the main thread.
-    let view: &NSView = unsafe { h.ns_view.cast::<NSView>().as_ref() };
-    let ns_window = view.window()?;
-    let data = ns_window.colorSpace()?.ICCProfileData()?;
-    Some(data.to_vec())
-}
-
-#[cfg(not(target_os = "macos"))]
-fn window_icc(_window: &Window) -> Option<Vec<u8>> {
-    None
-}
-
 /// Refresh rate of the screen the window is on, in frames per second (60 when unknown).
 pub fn refresh_rate(window: &Window) -> u32 {
-    screen_fps(window).filter(|&f| f > 0).unwrap_or(60)
-}
-
-#[cfg(target_os = "macos")]
-fn screen_fps(window: &Window) -> Option<u32> {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let handle = HasWindowHandle::window_handle(window).ok()?;
-    let RawWindowHandle::AppKit(h) = handle.as_raw() else {
-        return None;
-    };
-    // SAFETY: as in `window_icc`.
-    let view: &NSView = unsafe { h.ns_view.cast::<NSView>().as_ref() };
-    let screen = view.window()?.screen()?;
-    u32::try_from(screen.maximumFramesPerSecond()).ok()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn screen_fps(_window: &Window) -> Option<u32> {
-    None
+    crate::platform::screen_fps(window)
+        .filter(|&f| f > 0)
+        .unwrap_or(60)
 }
