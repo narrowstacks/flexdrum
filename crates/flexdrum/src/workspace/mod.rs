@@ -25,6 +25,7 @@ mod focus;
 mod frames;
 mod fx;
 mod grid;
+mod help_panel;
 mod holder_popover;
 mod holders;
 mod info;
@@ -478,6 +479,8 @@ pub struct Workspace {
     resolution_note: Option<String>,
     /// The holder and frame list is open over the window (from the toolbar's holder pill).
     holder_open: bool,
+    /// The help panel beside the inspector.
+    help: help_panel::HelpState,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
     /// The popover opened itself for a scan and closes again unless the user takes it.
@@ -737,6 +740,7 @@ impl Workspace {
             zoom: false,
             resolution_note: None,
             holder_open: false,
+            help: Default::default(),
             drawer_open: false,
             drawer_auto: false,
             docs: Vec::new(),

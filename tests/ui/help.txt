@@ -1,0 +1,25 @@
+# The help framework: F1 over a tagged element opens its topic in the panel docked beside the
+# inspector, links and the topic list navigate, and F1 again closes it.
+expect help: open=false topic=None
+hover-id viewer-card
+keys f1
+expect help: open=true topic=Some("viewer")
+expect-visible help-panel
+shot help-viewer.png
+click-id help-topic-welcome
+expect help: open=true topic=Some("welcome")
+expect-visible help-link-4
+shot help-welcome.png
+click-id help-topics
+expect help: open=true topic=None
+expect-visible help-topic-shortcuts
+click-id help-topic-shortcuts
+expect topic=Some("shortcuts")
+click-id help-close
+expect help: open=false topic=Some("shortcuts")
+# Over the inspector F1 opens its topic; pressing it again over the same topic closes the panel.
+hover-id inspector
+keys f1
+expect help: open=true topic=Some("shortcuts")
+keys f1
+expect help: open=false topic=Some("shortcuts")

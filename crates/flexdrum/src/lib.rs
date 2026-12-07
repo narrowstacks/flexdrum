@@ -2,6 +2,7 @@ pub mod batch;
 pub mod diagnostics;
 pub mod display;
 pub mod doc;
+pub mod help;
 pub mod holder_editor;
 pub mod icons;
 pub mod joblog;

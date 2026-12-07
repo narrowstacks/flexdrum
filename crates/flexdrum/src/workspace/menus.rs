@@ -14,6 +14,7 @@ actions!(
         About,
         Preferences,
         ShowShortcuts,
+        ToggleHelp,
         HideApp,
         HideOthers,
         ShowAll,
@@ -325,7 +326,10 @@ impl Workspace {
         };
         let help = Menu {
             name: "Help".into(),
-            items: vec![item("Keyboard Shortcuts", ShowShortcuts)],
+            items: vec![
+                item("Flexdrum Help", ToggleHelp).checked(self.help.is_open()),
+                item("Keyboard Shortcuts", ShowShortcuts),
+            ],
             disabled: false,
         };
         cx.set_menus(vec![app, file, edit, scanner, image, view, window, help]);
@@ -356,6 +360,7 @@ impl Workspace {
             window,
             cx
         ));
+        let d = on!(d, ToggleHelp, |this, window, cx| this.toggle_help(cx));
         let d = on!(d, Open, |this, window, cx| this.open_files(cx));
         let d = on!(d, Save, |this, window, cx| this.save(cx));
         let d = on!(d, SaveAs, |this, window, cx| this
