@@ -4,15 +4,17 @@ sim
 idle 60
 expect preview 60x60
 expect resolution: Native zoom=false readout=3200 dpi · 7992 x 14364 px
-expect-visible res-native
+expect-visible res-dropdown
 expect-visible res-readout
 # 8000 is shown but disabled without zoom: clicking it changes nothing.
+click-id res-dropdown
 click-id res-8000
 expect resolution: Native zoom=false
 click-id res-1600
 expect resolution: Dpi(1600.0) zoom=false readout=1600 dpi
 # With zoom on and no crop, 8000 falls back to native: the readout warns.
 click-id zoom
+click-id res-dropdown
 click-id res-8000
 expect resolution: Dpi(8000.0) zoom=true readout=3200 dpi
 expect (warning)
@@ -21,6 +23,7 @@ click-id zoom
 expect resolution: Native zoom=false
 expect resolution note: 8000 dpi needs zoom: back to Native 3200 dpi
 # Picking a resolution clears the note.
+click-id res-dropdown
 click-id res-native
 expect-not resolution note:
 # Aspect presets are one segmented control with a visible selection.

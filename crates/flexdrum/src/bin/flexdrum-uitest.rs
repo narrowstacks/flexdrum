@@ -120,6 +120,9 @@
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
+//!   save-bounds ID...      remember where these ids are drawn
+//!   expect-bounds-same ID...
+//!                          fail unless each id is drawn exactly where `save-bounds` saw it
 //!   expect-left-of A B     fail unless A's right edge is at or left of B's left edge
 //!   expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT
 //!                          fail unless INNER's edges are these many points inside OUTER's
@@ -159,6 +162,8 @@ struct Harness {
     animate: Option<Instant>,
     /// Where `hold-id` left the pressed pointer, for `release`.
     held: Option<Point<Pixels>>,
+    /// Bounds `save-bounds` recorded, for `expect-bounds-same`.
+    saved: std::collections::HashMap<String, Bounds<Pixels>>,
 }
 
 /// Opens the app's window offscreen at `size` (points).
@@ -613,6 +618,24 @@ impl Harness {
                             "{inner} is {:.1} from {outer}'s {edge} edge, not {want}",
                             gap.as_f32()
                         ));
+                    }
+                }
+            }
+            "save-bounds" => {
+                for id in rest.split_whitespace() {
+                    let b = self.placed(id)?.bounds;
+                    self.saved.insert(id.to_string(), b);
+                }
+            }
+            "expect-bounds-same" => {
+                for id in rest.split_whitespace() {
+                    let was = *self
+                        .saved
+                        .get(id)
+                        .ok_or(format!("{id} was not saved with save-bounds"))?;
+                    let now = self.placed(id)?.bounds;
+                    if was != now {
+                        return Err(format!("{id} moved from {was:?} to {now:?}"));
                     }
                 }
             }
@@ -1344,6 +1367,7 @@ fn main() {
         size: size_arg,
         animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
         held: None,
+        saved: Default::default(),
     };
     h.instant_sim();
     let e = h.entity.clone();

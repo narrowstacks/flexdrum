@@ -624,14 +624,14 @@ impl Workspace {
 
     // ---- drawing -------------------------------------------------------------------------
 
-    /// The viewer region: the surround all across, and the picture laid out in the part the
-    /// floating inspector leaves free, so fitting, zoom and centering all use that part.
+    /// The viewer region: the surround all across, with the picture laid out in it.
     pub(super) fn viewer(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
-        div().flex().size_full().bg(p.surround).child(
-            self.viewer_area(cx)
-                .mr(super::panels::inspector_overlap(&p)),
-        )
+        div()
+            .flex()
+            .size_full()
+            .bg(p.surround)
+            .child(self.viewer_area(cx))
     }
 
     fn viewer_area(&self, cx: &mut Context<Self>) -> Stateful<Div> {

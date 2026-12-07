@@ -24,7 +24,7 @@ pub mod tone;
 
 pub use badge::badge;
 pub use button::{ButtonKind, ButtonSize, ToggleOn, Unavailable, button, tool_button};
-pub use card::{card, floating_panel, inspector_card, picture_card};
+pub use card::{card, inspector_card, picture_card};
 pub use checkbox::checkbox;
 pub use density::{Density, density};
 pub use dock::docked_bar;
