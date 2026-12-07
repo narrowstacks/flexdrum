@@ -74,9 +74,11 @@ impl Workspace {
             JobState::Removed => Status::Removed,
             _ => return,
         };
-        let Some(q) = self.queue.iter().find(|q| q.id == job) else {
+        let Some(q) = self.queue.iter_mut().find(|q| q.id == job) else {
             return;
         };
+        let took = q.started.map(|t| t.elapsed().as_secs_f64());
+        q.took = took;
         let record = Record {
             time: joblog::now(),
             job,
@@ -89,7 +91,7 @@ impl Workspace {
                 JobState::Done(p) => Some(p.display().to_string()),
                 _ => None,
             },
-            duration_s: q.started.map(|t| t.elapsed().as_secs_f64()),
+            duration_s: took,
             warnings: q.warnings.clone(),
             error: match state {
                 JobState::Failed(e) => Some(plain_cause(e)),
@@ -119,6 +121,18 @@ impl Workspace {
         let dpi = job.plan.as_ref().ok()?.dpi;
         let (secs, _) = self.measured_for(dpi)?;
         Some(format!("~{}", batch::format_duration(secs as f32)))
+    }
+
+    /// The batch total for `jobs`: the model's, with the jobs that earlier jobs at the same dpi
+    /// have measured counted at the measured time.
+    pub(super) fn batch_estimate(
+        &self,
+        jobs: &[batch::PlannedJob],
+        out: batch::OutputFormat,
+    ) -> batch::BatchEstimate {
+        batch::estimate_batch_measured(jobs, out, |dpi| {
+            self.measured_for(dpi).map(|(s, _)| s as f32)
+        })
     }
 
     // ---- retry ---------------------------------------------------------------------------
@@ -185,6 +199,7 @@ impl Workspace {
                     id,
                     state: JobState::Waiting,
                     started: None,
+                    took: None,
                     warnings: Vec::new(),
                     retry_of: Some(o.id),
                     ..o
@@ -276,6 +291,13 @@ impl Workspace {
             ids(self.queue.iter().map(|q| q.id).collect()),
             ids(self.joblog.records.iter().map(|r| r.job).collect()),
         );
+        for q in self
+            .queue
+            .iter()
+            .filter(|q| matches!(q.state, JobState::Done(_)))
+        {
+            out += &format!("done line {}: {}\n", q.id, self.done_line(q));
+        }
         if let Some(dpi) = self
             .jobs()
             .first()
