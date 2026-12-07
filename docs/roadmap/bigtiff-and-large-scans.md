@@ -22,10 +22,16 @@ Implemented (2026-12-05):
 - Dust repair in banded exports (#85): the repair's growth and fill passes carry a mark's effect
   down a scratch or a column of blots without bound, so no fixed context makes a band repair like
   the whole scan. Exports find the repair's patch (`repair::Patch`, only the pixels it writes) on
-  the whole scan, then patch and grain-filter each band. Measured with Classic dust and grain on
-  (`export_with_dust_repair_stays_near_the_scan_size`): an 80 Mpx scan adds about 49 % to peak
-  RSS (per-band repair added 34 %), a 160 Mpx scan about 33 % (was 17 %). The difference is the
-  whole-scan mask, a byte per pixel, which macOS keeps resident after it is freed.
+  the whole scan, then patch and grain-filter each band.
+- Whole-scan dust mask at a bit per pixel (#115): the repair holds its marks as `repair::Marks`
+  (one bit per pixel plus the state of each marked pixel), FlexColor's detector writes them
+  without a full-size mask, and brush edits apply to them directly. The grain filter runs in
+  place, and every band but the last has the same size (the first takes its spare context rows
+  below), so macOS's allocator reuses one band's freed buffers for the next instead of keeping
+  both resident. Measured with Classic dust and grain on
+  (`export_with_dust_repair_stays_near_the_scan_size`, now held to 25 %): an 80 Mpx scan adds
+  16 % to peak RSS (was 49 to 53 %), a 160 Mpx scan 10 to 11 % (was 34 %); export time is
+  unchanged or slightly shorter. Output pixels are bit-identical.
 - Pre-scan estimate (`crates/flexdrum/src/batch.rs`): the scan estimate panel warns when a TIFF
   will be BigTIFF and when the batch needs more than half the machine's memory (every finished
   scan stays open, the largest one counted twice).
@@ -37,9 +43,8 @@ Implemented (2026-12-05):
 
 ## Follow-ups
 
-- Exports with dust repair exceed the 25 % budget (see above). A bit-packed mask (one bit per
-  pixel marked, states kept for the marked pixels only) would bring the whole-scan repair to a
-  few percent of the scan.
+- The Auto detector still builds a full-size mask (and its own working images) before the
+  repair converts it to `Marks`; measure Auto exports on large scans.
 
 - Quarter-turn exports still hold one full-size output image (the turned rows are only known once
   every input band is rendered), so they peak at about twice the scan. Fix with tiled TIFF output

@@ -17,7 +17,7 @@ use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::rebate::{self, FilmSample};
 use crate::reference;
-use crate::repair::{self, Mask};
+use crate::repair::{self, Marks, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::straighten;
@@ -597,6 +597,19 @@ pub(crate) fn plan_mask(linear: &Image, plan: &RepairPlan) -> Option<Mask> {
     Some(m)
 }
 
+/// [`plan_mask`] for a whole-scan [`repair::Patch`], held as [`Marks`]: FlexColor's detector
+/// never makes a full-size mask.
+pub(crate) fn plan_marks(linear: &Image, plan: &RepairPlan) -> Marks {
+    let mut m = match plan.detector {
+        DustDetector::Classic => repair::detect_marks(linear, &plan.p),
+        DustDetector::Auto => Marks::of(&crate::dust::detect(linear, plan.p.dpi, plan.p.level)),
+    };
+    if let Some(e) = &plan.edits {
+        e.apply_marks(&mut m);
+    }
+    m
+}
+
 /// Everything a dust repair reads besides the pixels: the setting's dust settings, its brush
 /// edits and the resolution it runs at. A repair of the same pixels under an equal key is the
 /// same.
@@ -854,7 +867,7 @@ fn develop_bands_of(
     match repair_params(s, dpi) {
         Some(plan) => {
             let p = plan.p;
-            let (patch, _) = repair::Patch::find(linear, &p, plan_mask(linear, &plan));
+            let (patch, _) = repair::Patch::find(linear, &p, Some(plan_marks(linear, &plan)));
             bands(
                 linear,
                 s,
@@ -922,7 +935,10 @@ fn bands(
     // Input rows y0..y0 + rows, rendered and mirrored.
     let band = |y0: usize| {
         let y1 = (y0 + rows).min(h);
-        let (c0, c1) = (y0.saturating_sub(margin), (y1 + margin).min(h));
+        // Every band but the last gets the same size, the first one its spare context below,
+        // so the allocator reuses one band's buffers for the next.
+        let c0 = y0.saturating_sub(margin);
+        let c1 = (c0 + rows + 2 * margin).max(y1 + margin).min(h);
         let ctx = Image {
             width: w,
             height: c1 - c0,

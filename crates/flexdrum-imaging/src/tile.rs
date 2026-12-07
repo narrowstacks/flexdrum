@@ -6,7 +6,7 @@ use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
 use crate::pipeline;
-use crate::repair::{Mask, Patch, state};
+use crate::repair::{Mask, Patch};
 use crate::settings::ImageSetting;
 use crate::straighten;
 
@@ -56,14 +56,9 @@ impl SharedRepair {
 /// pixels, so they apply to the whole scan's mask as they are.
 pub fn shared_repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<SharedRepair> {
     let plan = develop::repair_params(s, dpi)?;
-    let (patch, mask) = Patch::find(linear, &plan.p, develop::plan_mask(linear, &plan));
-    let (at, states) = mask
-        .data
-        .iter()
-        .enumerate()
-        .filter(|&(_, &v)| v != state::CLEAN)
-        .map(|(i, &v)| (i, v))
-        .unzip();
+    let marks = develop::plan_marks(linear, &plan);
+    let (patch, marks) = Patch::find(linear, &plan.p, Some(marks));
+    let (at, states) = marks.into_marked();
     Some(SharedRepair {
         patch,
         size: (linear.width, linear.height),
