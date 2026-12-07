@@ -87,9 +87,9 @@ impl LibraryUi {
     /// stay in the JSON files.
     pub fn open() -> LibraryUi {
         let config = config_dir();
-        let (lib, error) = match Library::open(&config.join(flexdrum_library::FILE_NAME)) {
+        let (lib, error) = match Library::open(&config.library()) {
             Ok(l) => {
-                match l.migrate_roll_files(&config.join("Rolls")) {
+                match l.migrate_roll_files(&config.rolls()) {
                     Ok(r) if r.imported > 0 => {
                         log::info!("{} roll(s) moved into the library", r.imported)
                     }
@@ -133,7 +133,7 @@ impl LibraryUi {
     pub fn rolls_store(&self) -> Rolls {
         match &self.lib {
             Some(l) => Rolls::Library(l.clone()),
-            None => Rolls::Files(RollStore::new(config_dir().join("Rolls"))),
+            None => Rolls::Files(RollStore::new(config_dir().rolls())),
         }
     }
 

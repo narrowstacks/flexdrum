@@ -232,8 +232,7 @@ pub(super) struct RollUi {
 
 impl RollUi {
     pub fn new(current: Option<&str>, store: flexdrum_library::Rolls) -> RollUi {
-        let config = config_dir();
-        if let Some(e) = stocks::use_user_file(Some(&config.join(stocks::USER_FILE))) {
+        if let Some(e) = stocks::use_user_file(Some(&config_dir().stocks())) {
             log::warn!("{e}");
         }
         let rolls = store.list();

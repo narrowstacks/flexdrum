@@ -7,6 +7,7 @@ use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::ExportSpec;
 use flexdrum_imaging::icc::{self, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::workflow::{EngineKind, Film};
+use flexdrum_library::ConfigDir;
 use flextight::calib_cache::CalPolicy;
 
 use crate::icons::IconName;
@@ -15,24 +16,13 @@ use crate::theme::{Accent, Brightness, Style, TextSize, ViewerSurround};
 use crate::workspace::{EffectsQuality, EffectsRate, LiveEffect};
 
 /// Where per-user files live: holder profiles and app settings.
-pub(in crate::workspace) fn config_dir() -> PathBuf {
-    std::env::var_os("FLEXDRUM_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-            let dir = base.join("Flexdrum");
-            // Settings and holder profiles from before the rename move over once.
-            let old = base.join("FlexColor Rebuild");
-            if !dir.exists() && old.is_dir() {
-                let _ = std::fs::rename(&old, &dir);
-            }
-            dir
-        })
+pub(in crate::workspace) fn config_dir() -> ConfigDir {
+    ConfigDir::resolve()
 }
 
 /// The scanner input profile the user chose in Settings, copied into the config folder.
 pub(in crate::workspace) fn user_profile_path() -> PathBuf {
-    config_dir().join("Profiles").join("Scanner input.icc")
+    config_dir().input_profile()
 }
 
 /// The scanner profile for exports: `$FLEXDRUM_INPUT_PROFILE`, else the user's chosen copy,
@@ -321,7 +311,7 @@ impl Default for AppSettings {
 
 impl AppSettings {
     fn path() -> PathBuf {
-        config_dir().join("settings.json")
+        config_dir().settings()
     }
 
     pub fn load() -> AppSettings {
@@ -335,7 +325,7 @@ impl AppSettings {
     }
 
     pub fn save(&self) {
-        let _ = std::fs::create_dir_all(config_dir());
+        let _ = std::fs::create_dir_all(config_dir().root());
         if let Ok(j) = serde_json::to_vec_pretty(self) {
             let _ = std::fs::write(Self::path(), j);
         }

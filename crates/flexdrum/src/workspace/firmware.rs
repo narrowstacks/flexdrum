@@ -19,7 +19,7 @@ use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 
 /// Where the imported firmware is kept (Firmware in the config folder).
 pub(super) fn firmware_root() -> PathBuf {
-    config_dir().join(import::FIRMWARE_DIR)
+    config_dir().firmware_root()
 }
 
 /// `FLEXDRUM_SKIP_ONBOARDING` (any value but 0) keeps the first-run sheet closed; the UI test

@@ -19,7 +19,7 @@ use crate::batch::PlannedJob;
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
-    COUNTERS_FILE, Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target,
+    Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target,
     Template, VARS, engine_code, film_code, reserve, rotation_code,
 };
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -44,7 +44,7 @@ pub(super) struct NameEditor {
 }
 
 fn counters_path() -> PathBuf {
-    config_dir().join(COUNTERS_FILE)
+    config_dir().counters()
 }
 
 impl Workspace {

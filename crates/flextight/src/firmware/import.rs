@@ -37,23 +37,6 @@ use crate::{Error, Result};
 /// check this at release time.
 pub const DOWNLOAD_PAGE: &str = "https://www.hasselblad.com/my-hasselblad/downloads/";
 
-/// The firmware root's folder name in the app's config folder.
-pub const FIRMWARE_DIR: &str = "Firmware";
-
-/// Where Flexdrum keeps imported firmware: `Firmware` in its config folder
-/// (`$FLEXDRUM_CONFIG_DIR`, else `Flexdrum` in the platform's config folder, which on macOS is
-/// Application Support).
-pub fn default_root() -> PathBuf {
-    std::env::var_os("FLEXDRUM_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            dirs::config_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("Flexdrum")
-        })
-        .join(FIRMWARE_DIR)
-}
-
 /// The folder (under the firmware root) and manifest of the 848 set.
 pub const MODEL_848: &str = "848";
 const MANIFEST: &str = "manifest.json";
