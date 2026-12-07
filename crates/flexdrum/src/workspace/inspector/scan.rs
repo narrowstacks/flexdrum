@@ -9,12 +9,23 @@ use crate::batch::{self, Resolution};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, button, checkbox, segment, segmented, select_chrome,
-    select_content, tool_button,
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox, segment, segmented,
+    select_chrome, select_content, tool_button,
 };
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
+
+/// Size limits offered for one 3F, MB; None for no limit.
+const SIZE_LIMITS_MB: [Option<u32>; 7] = [
+    None,
+    Some(100),
+    Some(250),
+    Some(500),
+    Some(1000),
+    Some(2000),
+    Some(4000),
+];
 
 /// The line under the resolution control: what a scan makes now, and a hint or warning.
 pub(in crate::workspace) struct Readout {
@@ -41,19 +52,95 @@ impl Workspace {
         if open {
             panel = panel.child(div().pb_1p5().child(self.holder_pill(cx)));
             let res = self.resolution_dropdown(cx);
-            panel = panel.child(res).child(self.scan_readout(cx)).child(
+            panel = panel
+                .child(res)
+                .child(self.size_limit_dropdown(cx))
+                .child(self.scan_readout(cx))
+                .child(
+                    div().pt_1p5().child(tid(
+                        "zoom",
+                        checkbox("zoom")
+                            .label("Zoom lens to crop (true resolution)")
+                            .checked(self.zoom)
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.set_zoom(*checked, cx)
+                            })),
+                    )),
+                );
+            panel = panel.child(
                 div().pt_1p5().child(tid(
-                    "zoom",
-                    checkbox("zoom")
-                        .label("Zoom lens to crop (true resolution)")
-                        .checked(self.zoom)
-                        .on_click(
-                            cx.listener(|this, checked: &bool, _, cx| this.set_zoom(*checked, cx)),
-                        ),
+                    "preview-and-scan",
+                    button("preview-and-scan", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .icon(icon(IconName::ScanLine))
+                        .label("Preview and scan")
+                        .tooltip(shortcuts::with_hint(
+                            "Preview, then scan the crops at once: for holder after holder",
+                            "PreviewAndScan",
+                            cx,
+                        ))
+                        .unavailable(!self.can_scan())
+                        .on_click(cx.listener(|this, _, _, cx| this.preview_and_scan(cx))),
                 )),
             );
         }
         panel
+    }
+
+    /// The largest 3F a scan may write: Off or a size in MB (FlexColor's Scan 3F size limit).
+    fn size_limit_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
+        let current = self.settings.batch.size_limit_mb;
+        let label = match current {
+            None => "No size limit".to_string(),
+            Some(mb) => format!(
+                "Size limit: {}",
+                batch::format_bytes(u64::from(mb) * 1_000_000)
+            ),
+        };
+        let this = cx.entity().downgrade();
+        let trigger = select_chrome(
+            button("size-limit", ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(
+            IconName::HardDriveDownload,
+            false,
+            label,
+            cx,
+        ))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(200.));
+            for limit in SIZE_LIMITS_MB {
+                let name = match limit {
+                    None => "No limit".to_string(),
+                    Some(mb) => batch::format_bytes(u64::from(mb) * 1_000_000),
+                };
+                let id = format!("size-limit-{}", limit.unwrap_or(0));
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        let p = palette(cx);
+                        tid(
+                            id.clone(),
+                            div()
+                                .text_role_with(TextRole::Body, &p)
+                                .numeric()
+                                .child(name.clone()),
+                        )
+                    })
+                    .checked(current == limit)
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.settings.batch.size_limit_mb = limit;
+                            this.save_settings(cx);
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        tid("size-limit", div().child(trigger)).into_any_element()
     }
 
     /// The resolution as a dropdown like the holder's: the current dpi on the button, every
@@ -67,6 +154,7 @@ impl Workspace {
         let label = match current {
             Resolution::Native => format!("{native:.0} dpi (native)"),
             Resolution::Dpi(d) => format!("{d:.0} dpi"),
+            Resolution::Percent(p) => format!("{p} % of native"),
         };
         let this = cx.entity().downgrade();
         let trigger = select_chrome(
@@ -90,8 +178,12 @@ impl Workspace {
                     }
                     Resolution::Dpi(d) if d > native => (format!("res-{d:.0}"), "optical zoom"),
                     Resolution::Dpi(d) => (format!("res-{d:.0}"), "lower"),
+                    Resolution::Percent(p) => (format!("res-pct-{p}"), "of native"),
                 };
-                let name = format!("{:.0} dpi", c.dpi);
+                let name = match c.resolution {
+                    Resolution::Percent(p) => format!("{p} %  ({:.0} dpi)", c.dpi),
+                    _ => format!("{:.0} dpi", c.dpi),
+                };
                 let r = c.resolution;
                 let this = this.clone();
                 menu = menu.item(
@@ -171,9 +263,15 @@ impl Workspace {
             batch::format_duration(total.seconds)
         );
         let asked = match self.resolution {
-            Resolution::Native => None,
+            Resolution::Native | Resolution::Percent(_) => None,
             Resolution::Dpi(d) => Some(d),
         };
+        let limited = jobs.iter().filter(|j| j.limited).count();
+        let over = self.settings.batch.max_bytes().map_or(0, |max| {
+            jobs.iter()
+                .filter(|j| j.estimate(out).is_some_and(|e| e.bytes_3f > max))
+                .count()
+        });
         let fallbacks = jobs.iter().filter(|j| j.note.is_some()).count();
         let mut warn = false;
         if fallbacks > 0 {
@@ -186,6 +284,25 @@ impl Workspace {
                     format!("{fallbacks} crops off center: scanned without zoom")
                 },
                 true,
+            ));
+        } else if over > 0 {
+            warn = true;
+            hint = Some((
+                if jobs.len() == 1 {
+                    format!("Over the size limit even at {lo:.0} dpi, the lowest step")
+                } else {
+                    format!("{over} crops over the size limit even at the lowest step")
+                },
+                true,
+            ));
+        } else if limited > 0 {
+            hint = Some((
+                if jobs.len() == 1 {
+                    format!("Lowered to {lo:.0} dpi to fit the size limit")
+                } else {
+                    format!("{limited} crops lowered to fit the size limit")
+                },
+                false,
             ));
         } else if let Some(d) = asked.filter(|&d| lo < d - 1.0) {
             warn = true;

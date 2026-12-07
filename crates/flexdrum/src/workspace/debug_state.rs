@@ -35,6 +35,13 @@ impl Workspace {
         if let Some(n) = &self.resolution_note {
             out += &format!("resolution note: {n}\n");
         }
+        out += &format!(
+            "scan options: size_limit={:?} hint={}\nfilm auto: {} guess={:?}\n",
+            self.settings.batch.size_limit_mb,
+            readout.hint.as_ref().map_or("", |h| h.0.as_str()),
+            self.film_auto,
+            self.film_guess.map(|g| (g.film, g.why, g.sure)),
+        );
         let jobs = self.jobs();
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
@@ -275,8 +282,10 @@ impl Workspace {
             self.editor.is_some()
         );
         out += &format!(
-            "frame detection: margin={:+.1}mm straighten={}\n",
-            self.settings.frame_margin_mm, self.settings.straighten_frames
+            "frame detection: margin={:+.1}mm straighten={} after_preview={}\n",
+            self.settings.frame_margin_mm,
+            self.settings.straighten_frames,
+            self.settings.batch.detect_after_preview
         );
         out += &format!(
             "color: rgb={:?} gray={:?} input={:?} approximate={}\n",

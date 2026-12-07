@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-07, at commit `6e1f6ab` (main) plus the tone tools branch.
+- Last reviewed: 2026-12-07, at commit `e66765b` (main).
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -70,15 +70,15 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 67 |
-| partial | 25 |
+| done | 68 |
+| partial | 24 |
 | planned | 2 |
 | not started | 16 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 49 | 8 | 1 | 0 | 0 |
+| Must | 58 | 50 | 7 | 1 | 0 | 0 |
 | Should | 51 | 17 | 17 | 1 | 16 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
@@ -100,6 +100,12 @@ every scanner row marked "(sim)".
    (FC-SCN-11): mixed holders need different film types per frame.
 5. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+8. **Per-crop settings in batch scans** (FC-SCN-07): mixed holders need different film types
+   per frame.
+9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
+   the whole frame today.
+10. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
+    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
 
 Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (FC-PLT-01).
 
@@ -187,12 +193,12 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-SCN-03 | Crop tool and crop mask | rsrc CMNU 14 "Crop Mask"; `TCropToolHandler`, `TCropTracker` | done | `app/doc.rs`, `app/workspace/viewer.rs` | Must | Crop one or many frames on the preview | Core flow | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-04 | Lock crop proportions; show cropped size | rsrc STR# 2300 "Lock crop proportions", "Cropped width", "Cropped height" | done | Aspect presets incl. Frame, orientation follows the crop, X swaps (`app/doc.rs`); Shift on a handle keeps a free crop's aspect; View > Crop Details (`menus.rs:268`) | Must | Exact aspect crops | Common need | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-05 | Numeric crop entry in cm, inch or pixels | rsrc STR# 1014 "Width / Height"; CMNU 1048 Units | partial | Crops section: place and size in mm, output size in px (`app/workspace/crop_entry.rs`); no inch or cm units | Should | Repeatable crops (full gate, fixed margins) | Precision beyond dragging | [crop-editing](roadmap/crop-editing.md) |
-| FC-SCN-06 | Batch scan of several crops | rsrc CMNU 5 "Batch Scan"; `TBatchWindow`, `CBatchItem`; msg ScannerProgress "Batch Scan - #" | done | `app/batch.rs`; Batch panel (`panels.rs:1001-1105`); `tests/ui/batch-scan.txt` | Must | Scan a whole holder unattended | The owner's core workflow | [batch-queue](roadmap/batch-queue.md) |
-| FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | partial | Per-crop rotation goes into jobs (`app/batch.rs:35`); one setting per preview | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
-| FC-SCN-08 | Cancel the current scan or the rest of a batch | rsrc View 1025 "All Remaining / Current" | done | Scanner > Cancel (`menus.rs:209`); remove from queue (`panels.rs:1093`) | Must | Stop a wrong scan | Basic control | [batch-queue](roadmap/batch-queue.md) |
+| FC-SCN-06 | Batch scan of several crops | rsrc CMNU 5 "Batch Scan"; `TBatchWindow`, `CBatchItem`; msg ScannerProgress "Batch Scan - #" | done | `app/batch.rs` (`plan_batch`), `app/workspace/scan_jobs.rs` (`start_scan`), the queue popover (`app/workspace/drawer.rs`); `tests/ui/batch-scan.txt` | Must | Scan a whole holder unattended | The owner's core workflow | [batch-queue](roadmap/batch-queue.md) |
+| FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | partial | Per-crop rotation and skew go into jobs (`app/batch.rs` `Crop`); one develop setting and film type per preview (`batch_setting` in `app/workspace/mod.rs`) | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
+| FC-SCN-08 | Cancel the current scan or the rest of a batch | rsrc View 1025 "All Remaining / Current" | done | Scanner > Cancel (`menus.rs`); remove from queue (`app/workspace/drawer.rs`, `job-remove-N`) | Must | Stop a wrong scan | Basic control | [batch-queue](roadmap/batch-queue.md) |
 | FC-SCN-09 | Scan progress in the preview | `CProgressInPreviewMac` | done | Rows fill in live (`app/workspace/live.rs`) | Must | See the scan arrive | Flexdrum shows real rows, not a bar | [live-scan-preview](roadmap/live-scan-preview.md) |
-| FC-SCN-10 | Scan time and file size estimate | rsrc STR# 1014 "Est. time"; STR# 2300 "Size of saved file" | done | `app/batch.rs:570-631`; `panels.rs:1162` | Must | Plan an overnight batch | Drum scans are slow | [small-ideas](roadmap/small-ideas.md) item 14 |
-| FC-SCN-11 | Scan 3F window: unattended raw scans with film type Auto, crop Auto/Current/Full, size limit, resolution % | rsrc CMNU 5 "3F Scan", CMNU 1043, 1044, 1050, 1052; `TScan3fWindow`, `CScan3fPreferences`; STR# 2300 3F help tags | partial | Raw 3F batch from crops; Detect Frames for crops (`menus.rs:195`); name presets; no film type Auto, no "3F Auto" mode | Must | Scan rolls to raws, decide the look later | The owner's goal: batch scanning to raws | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
+| FC-SCN-10 | Scan time and file size estimate | rsrc STR# 1014 "Est. time"; STR# 2300 "Size of saved file" | done | `app/batch.rs` (`estimate`, `estimate_batch_measured`); the Scan section readout (`app/workspace/inspector/scan.rs` `resolution_readout`) | Must | Plan an overnight batch | Drum scans are slow | [small-ideas](roadmap/small-ideas.md) item 14 |
+| FC-SCN-11 | Scan 3F window: unattended raw scans with film type Auto, crop Auto/Current/Full, size limit, resolution % | rsrc CMNU 5 "3F Scan", CMNU 1043, 1044, 1050, 1052; `TScan3fWindow`, `CScan3fPreferences`; STR# 2300 3F help tags | done | Folded into the normal flow, deliberately no separate Scan 3F window (one window, one Scan button, the same queue and log): raw 3F batch from crops; Settings > Scanning "Detect frames after each preview" (`app/workspace/frames.rs` `detect_after_preview`, unsure detection leaves the preview uncropped); film type Auto from the preview (`img/film_guess.rs`, Film section checkbox); resolution % of native and a per-file size limit in the Scan section (`app/batch.rs` `Resolution::Percent`, `ScanOptions::max_bytes`; scans snap to the scanner's takes instead of resampling); Scanner > Preview and Scan; `tests/ui/scan-options.txt` | Must | Scan rolls to raws, decide the look later | The owner's goal: batch scanning to raws | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-12 | 3F scan log and batch error list | rsrc CMNU 5 "3F Scan Log"; View 1065 3FBatchErrors, View 1073 LogProgress; `CLogList` | done | Per-job state and failures, the queue's Log tab and `flexcolor-log.jsonl` in the output folder (`joblog.rs`, `workspace/job_log.rs`); `tests/ui/batch-log.txt` | Should | Check what failed overnight | Needed once batches run unattended | [batch-queue](roadmap/batch-queue.md) |
 | FC-SCN-13 | Free disk space check before scanning or saving | msg ScannerErrors "Not enough disk space"; rsrc STR# 807 "Not enough free space on '#'" | not started | No free-space check found in `crates/` | Should | Don't fail at the end of a multi-GB scan | Cheap insurance | none |
 | FC-SCN-14 | Detail view: rescan a small area at higher resolution | rsrc CMNU 5 "Detail"; `TDetailWindow`, `TDetailView`; msg ScannerProgress "Detail view"; STR# 2300 "Add detail view" | not started | Zoom works on the preview only ([zoom-and-pan](roadmap/zoom-and-pan.md)) | Should | Check focus, grain and dust at final dpi before a long scan | Better than FlexColor: keep the detail in the preview cache and show it in place | none |
@@ -263,7 +269,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-OUT-06 | Save JPEG with quality | rsrc CMNU 1201, CMNU 1202, View 1070 | done | `img/export.rs`; Quality setting (`prefs/output.rs:421`) | Should | Quick shares | Convenience | [non-tiff-export](roadmap/non-tiff-export.md) |
 | FC-OUT-07 | Lineart mode | rsrc CMNU 1003 "Lineart"; `CLineArtLineHandler` | won't do | none | Not needed | none | 1-bit output is obsolete for film | none |
 | FC-OUT-08 | CMYK mode with CMYK profiles | rsrc CMNU 1003 "CMYK"; `Settings/Flextight/Standard/CMYK *.xml`; STR# 811 | won't do | CMYK profile keys preserved (`fff/settings.rs:907`) | Not needed | none | Separation happens at print time from RGB | [icc-color-management](roadmap/icc-color-management.md) |
-| FC-OUT-09 | Batch save from 3F: Normal, Preview, Layers, DNG; save final TIFFs; delete 3F after export | rsrc CMNU 1032; `TBatchSaveWindow`; STR# 1010 "Save final TIFF's", "Delete 3F files after export" | partial | `flexctl convert` (`ctl/main.rs:309`); the app exports the selected document only (`app/workspace/save_export.rs:27`) | Must | Render a roll of raws in one step | The scan-raw-then-render workflow depends on it | [non-tiff-export](roadmap/non-tiff-export.md) (batch export follow-up) |
+| FC-OUT-09 | Batch save from 3F: Normal, Preview, Layers, DNG; save final TIFFs; delete 3F after export | rsrc CMNU 1032; `TBatchSaveWindow`; STR# 1010 "Save final TIFF's", "Delete 3F files after export" | partial | `flexctl convert`, one file per call (`ctl/main.rs` `Cmd::Convert`); the app exports the selected document only (`app/workspace/save_export.rs` `export_selected`), in every format including DNG and a long-edge resize (`img/export.rs`) | Must | Render a roll of raws in one step | The scan-raw-then-render workflow depends on it | [non-tiff-export](roadmap/non-tiff-export.md) (batch export follow-up) |
 | FC-OUT-10 | Export DNG | rsrc CMNU 1032 "DNG"; STR# 1000 "Exp. DNG"; `DNGstamp.icns` | done | `img/dng.rs`; export format and `flexctl --dng` | Must | Raw editors (Lightroom, NLP) | Better: linear DNG with matrices from the profile | [dng-output](roadmap/dng-output.md) |
 | FC-OUT-11 | Photoshop layers output | rsrc CMNU 1032 "Layers"; `CPhotoShopLayers` | won't do | none | Not needed | none | DNG, flat TIFF and XMP cover non-destructive hand-off; content unverified | none |
 | FC-OUT-12 | Destination folder and job folders | msg Labels "3F Job Folder Destination"; STR# 1010 "Add job folder"; STR# 807 "Select new destination" | done | Output folder (`prefs/output.rs:355-378`); subfolders in name presets (`img/naming.rs:1-12`, built-in "Roll folders") | Must | One folder per roll | Organization | [output-folder-and-naming](roadmap/output-folder-and-naming.md) |
@@ -403,7 +409,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   `TDetailWindow`.
 - **"Layers" batch save** (FC-OUT-11): what `CPhotoShopLayers` writes.
 - **"3F Auto Preferences"** (rsrc CMNU 1052) and "Film type Auto" (CMNU 1043): how FlexColor
-  decides film type and crop without the user.
+  decides film type and crop without the user. Flexdrum's own Auto (FC-SCN-11) guesses from the
+  preview's colors and uses Detect Frames; it does not copy FlexColor's rule.
 - **"Adaptive Light"** and **"Film Response"** labels in rsrc STR# 1014: meaning not found.
 - **Reflective scanning** on the 848: FlexColor's frame table has A4 and 4"x6" reflective frames;
   confirm the owner's unit has the reflective holder before investing in FC-MNT-02.
@@ -420,3 +427,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   pickers, cast switches, curves editor for every engine, Midtone and Shadow depth, classic gray
   picker and neutral presets, Auto on the crop and after a new crop). Removed them from the top
   gaps.
+- 2026-12-07: FC-SCN-11 done: Scan 3F's options folded into the normal flow (detect frames after
+  each preview, film type Auto, resolution %, size limit, Preview and Scan); no separate window.

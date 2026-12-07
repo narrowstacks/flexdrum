@@ -1,0 +1,75 @@
+# What FlexColor's Scan 3F window offered, folded into the normal flow: resolution as a % of
+# native, a size limit per file, film type Auto from the preview, detect frames after each
+# preview, and Preview and scan for feeding holder after holder.
+# env: FLEXDRUM_SIM_STRIP=35mm,skew=1.2
+sim
+idle 60
+expect preview 24x36x6
+# Film type Auto: start from Positive, Auto picks the color negative by its orange base.
+click-id tab-develop
+click-id film-pos
+expect film: Positive
+click-id film-auto
+idle 30
+expect film auto: true guess=Some((ColorNegative, "orange film base", true))
+expect film: ColorNegative
+expect-visible film-auto-pick
+shot film-auto.png
+# Picking a film type by hand ends Auto; so does unchecking it.
+click-id film-bw
+expect film auto: false guess=None
+expect film: BwNegative
+click-id film-auto
+expect film: ColorNegative
+click-id film-auto
+expect film auto: false guess=None
+expect film: ColorNegative
+# Resolution as a share of native: 50 % is take 2.
+click-id tab-scan
+click-id res-dropdown
+click-id res-pct-50
+expect resolution: Percent(50) zoom=false readout=3150 dpi
+# A 1 GB limit fits at 50 %: nothing lowered. 500 MB steps down a take (FlexColor resamples
+# to the exact dpi; Flexdrum scans at the scanner's own steps).
+click-id size-limit
+click-id size-limit-1000
+expect scan options: size_limit=Some(1000) hint=Up to 8000 dpi
+click-id size-limit
+click-id size-limit-500
+expect readout=2100 dpi
+expect hint=Lowered to 2100 dpi to fit the size limit
+# A 100 MB limit steps down to the coarsest take and still does not fit: the readout warns.
+click-id size-limit
+click-id size-limit-100
+expect readout=1575 dpi
+expect hint=Over the size limit even at 1575 dpi
+expect (warning)
+# One crop at native under a 250 MB limit is lowered to fit.
+click-id res-dropdown
+click-id res-native
+drag 520 120 610 300
+idle 30
+click-id size-limit
+click-id size-limit-250
+expect hint=Lowered to
+shot scan-options.png
+click-id size-limit
+click-id size-limit-0
+expect size_limit=None
+# Detect frames after each preview: the next preview comes in cropped, frame by frame.
+keys secondary-,
+click-id pref-pane-scanning
+click-id pref-detect-after-preview
+expect after_preview=true
+keys escape
+click-id preview
+idle 120
+expect status: Preview ready. Found 6 frames, cropped each.
+shot detect-after-preview.png
+expect crops=[(0.178,0.012 0.768x0.157 skew=+1.20)
+# Preview and scan: a new preview, then its six detected frames scan unattended.
+click-id preview-and-scan
+idle 600
+expect save=Saved
+expect Preview 24x36x6 (3)
+expect job 6: 24x36x6 6 Done

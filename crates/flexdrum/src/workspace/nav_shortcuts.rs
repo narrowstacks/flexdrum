@@ -22,10 +22,7 @@ impl Workspace {
 
     /// Picks the next higher (`up`) or lower offered resolution; stays at the end.
     pub(super) fn step_resolution(&mut self, up: bool, cx: &mut Context<Self>) {
-        let current = match self.resolution {
-            Resolution::Native => self.native_dpi(),
-            Resolution::Dpi(d) => d,
-        };
+        let current = self.resolution.dpi(self.native_dpi());
         let steps = self.resolution_steps();
         let next = if up {
             steps.iter().find(|(d, _)| *d > current + 1.0)
@@ -38,6 +35,7 @@ impl Workspace {
             self.status = match r {
                 Resolution::Native => format!("Resolution: native ({d:.0} dpi)"),
                 Resolution::Dpi(_) => format!("Resolution: {d:.0} dpi"),
+                Resolution::Percent(p) => format!("Resolution: {p} % of native ({d:.0} dpi)"),
             };
         }
     }

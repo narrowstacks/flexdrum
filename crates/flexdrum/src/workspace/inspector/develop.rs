@@ -8,7 +8,7 @@ use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented};
 use crate::workspace::Workspace;
 use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
@@ -35,7 +35,48 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx))),
                 );
             }
-            panel = panel.child(seg);
+            panel = panel.child(seg).child(
+                div().pt_1p5().child(tid(
+                    "film-auto",
+                    checkbox("film-auto")
+                        .label("Auto: pick from each preview")
+                        .checked(self.film_auto)
+                        .on_click(
+                            cx.listener(|this, on: &bool, _, cx| this.set_film_auto(*on, cx)),
+                        ),
+                )),
+            );
+            if self.film_auto {
+                let p = palette(cx);
+                // What Auto picked, and that a film type picks by hand.
+                let (text, warn) = match self.film_guess {
+                    Some(g) if g.sure => (
+                        format!(
+                            "Picked {} ({}). Pick another film type to override.",
+                            crate::workspace::film_name(g.film),
+                            g.why
+                        ),
+                        false,
+                    ),
+                    Some(g) => (
+                        format!(
+                            "Could not tell ({}): {} kept.",
+                            g.why,
+                            crate::workspace::film_name(g.film)
+                        ),
+                        true,
+                    ),
+                    None => ("The next preview picks the film type.".into(), false),
+                };
+                panel = panel.child(tid(
+                    "film-auto-pick",
+                    div()
+                        .pt_1()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(if warn { p.warn } else { p.muted })
+                        .child(text),
+                ));
+            }
         }
         panel
     }

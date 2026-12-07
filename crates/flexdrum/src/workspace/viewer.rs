@@ -9,7 +9,7 @@ use gpui_kit::*;
 use super::shortcuts;
 use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace};
-use crate::batch::{self, Crop, Orient, ScanOptions};
+use crate::batch::{self, Crop, Orient};
 use crate::doc::{self, BeforeKind, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, HistSource, Histogram};
@@ -645,10 +645,7 @@ impl Workspace {
             frame,
             d.size_cm(),
             c,
-            &ScanOptions {
-                resolution: self.resolution,
-                zoom: self.zoom,
-            },
+            &self.scan_options(),
             &Calibration::DEFAULT,
         );
         let num = n.map(|n| format!("#{}", n + 1));

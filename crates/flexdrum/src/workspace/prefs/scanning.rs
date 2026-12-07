@@ -159,6 +159,21 @@ impl Workspace {
             })
             .child(Self::pref_group("Frame detection", cx))
             .child(Self::pref_row(
+                "After preview",
+                Self::pref_check(
+                    "pref-detect-after-preview",
+                    "Detect frames after each preview",
+                    s.batch.detect_after_preview,
+                    |s| s.batch.detect_after_preview = !s.batch.detect_after_preview,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Crops every frame found, ready to Scan. When detection is unsure the preview stays uncropped and the status line says so.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
                 "Keep film base",
                 self.margin_stepper(cx),
                 Some(Self::note(

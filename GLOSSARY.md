@@ -16,6 +16,15 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Skew**: a crop's fine angle in degrees (clockwise as shown), measured by frame detection.
   The crop's rectangle is the box holding the turned picture; development straightens it.
   Flexdrum state (`FlexdrumSkew`), never written to FlexColor's keys.
+- **Film type Auto**: a film choice that guesses each preview's film from its colors (orange base:
+  color negative; neutral: B&W negative; else positive) and shows what it picked. Picking a film
+  type by hand ends it. The 3F's pixels are the same either way.
+- **Size limit**: the largest 3F one scan may write (Scan section). A scan over it is taken at a
+  coarser take until it fits, or the coarsest.
+- **Resolution %**: a share of native (75, 50 or 25 %), FlexColor's Scan 3F resolution; scanned at
+  the take at or above it.
+- **Preview and scan**: one action that previews and, once the preview lands, scans its crops (or
+  the frames found after the preview, or the whole frame): for holder after holder.
 - **Film base margin**: how much film base (rebate) Detect Frames keeps around each picture, mm;
   below zero trims into the picture.
 - **Display orientation**: how a preview is turned on screen only; Flexdrum state, never written
