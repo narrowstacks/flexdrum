@@ -131,6 +131,25 @@ impl Workspace {
                     ));
             }
             None => {
+                // A lost connection: connect again now (after a power cycle, or without waiting).
+                if let Some(watching) = self.lost {
+                    bar = bar.child(tid(
+                        "reconnect",
+                        button("reconnect", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .icon(icon(IconName::RefreshCw))
+                            .label("Reconnect")
+                            .tooltip(if watching {
+                                "Waiting for the scanner to come back. Connect again now"
+                            } else {
+                                "Turn the scanner off and on, wait until it is ready, then connect again"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.status = "Reconnecting...".into();
+                                this.session.send(Command::Reconnect);
+                                cx.notify();
+                            })),
+                    ));
+                }
                 for (i, d) in self.devices.iter().enumerate() {
                     let scanner = d.clone();
                     bar = bar.child(tid(

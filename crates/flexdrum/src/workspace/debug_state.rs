@@ -24,6 +24,7 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
+        out += &self.tasks_debug();
         let readout = self.resolution_readout();
         out += &format!(
             "resolution: {:?} zoom={} readout={}{}\n",

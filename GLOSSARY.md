@@ -195,6 +195,15 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Lost connection**: the scanner went away (cable, power) or stopped answering mid-command.
   Flexdrum closes the connection, fails the running job with the reason and the queued jobs as
   "not scanned", so Retry picks them up after reconnecting.
+- **Reconnect**: connecting again to the scanner of a lost connection. After it went away, or
+  after a sense error that needs a power cycle, Flexdrum waits for it to come back and reconnects
+  by itself; after it stopped answering, the toolbar's Reconnect does it once it has been turned
+  off and on.
+- **Sense error**: an error code the scanner returns with a failed command (sense key and ASC,
+  written like FlexColor as e.g. 0931). Flexdrum shows FlexColor's name for it and what to do.
+- **Background task**: work going on besides the window (the scanner, saves, exports, imports,
+  waiting for a lost scanner), listed in the queue popover's Tasks tab. Quitting while one that
+  would be cut short runs asks first.
 - **Simulator fault**: misbehavior the simulator plays on request (busy, sense error, stall,
   unplug, replug) to test the driver and the app without hardware (`SimFaults`).
 - **Retry**: queueing a failed job again as a new job with the same plan, name and crop; its log

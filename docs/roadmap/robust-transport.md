@@ -114,6 +114,12 @@ FlexColor retries MODE SELECT, flash commands and FPGA downloads up to 3 times; 
 sends the first two and does not retry downloads. A timeout is never retried for any command:
 the scanner may have carried it out.
 
+- Sense errors (#199): `flextight::sense` maps FlexColor's 16 known codes to its message and what
+  to do (table in `docs/re/scsi-commands.md`); `Error::Scanner` shows them, unknown codes read
+  "key/ASC" like FlexColor. Codes that need a power cycle (0400, 0401, 0921) close the connection
+  like a loss; the others fail only their job. Reconnecting after the power cycle is automatic
+  (`device-enumeration.md`).
+
 ## Decisions
 
 - Busy READ deadline: 20 times the expected read time, at least 10 s, from the integration time
@@ -142,7 +148,7 @@ the scanner may have carried it out.
 - Home the drum on reconnect after a failed scan: needs the drum home command confirmed on
   hardware (bring-up); a fresh connection already re-reads firmware state and recalibrates.
 - Partial scan salvage ("Save partial scan" from the lines received before a failure).
-- Device list showing a lost scanner grayed (device-enumeration hot-plug follow-up).
+- Device list showing a lost scanner grayed: the toolbar shows Reconnect instead (#199).
 - A stall takes about 20 s at 1x to report (the 10 s command timeout plus one STOP attempt);
   only the unplug case is held to 15 s.
 
