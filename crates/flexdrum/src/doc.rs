@@ -118,6 +118,16 @@ pub enum Step {
     Continue,
 }
 
+/// What the "before" half of before/after shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BeforeKind {
+    /// The setting the document opened with or was last saved with.
+    #[default]
+    Saved,
+    /// The defaults for the document's film type (the orientation is kept).
+    Defaults,
+}
+
 /// One undo step: the setting, and the crops and display orientation when the document is a
 /// preview.
 #[derive(Clone, PartialEq)]
@@ -133,7 +143,7 @@ pub struct OpenDoc {
     pub name: String,
     kind: Kind,
     doc: Arc<ScanDocument>,
-    /// The setting the document opened with, for before/after.
+    /// The setting the document opened with or was last saved with, for before/after.
     original: ImageSetting,
     /// Downscaled linear copy that every edit re-renders.
     view: Arc<Image>,
@@ -188,6 +198,7 @@ impl OpenDoc {
     /// The document was written with its current setting.
     pub fn mark_saved(&mut self) {
         self.dirty = false;
+        self.original = self.setting();
     }
 
     /// Stores the scan's roll and frame. Not an undo step: it is metadata, not a setting. False
@@ -341,9 +352,18 @@ impl OpenDoc {
         self.oriented(self.setting())
     }
 
-    /// The opening setting, rendered for before/after.
-    pub fn render_original(&self) -> ImageSetting {
-        self.oriented(self.original.clone())
+    /// The "before" of before/after, as `kind` asks, to render.
+    pub fn render_before(&self, kind: BeforeKind) -> ImageSetting {
+        match kind {
+            BeforeKind::Saved => self.oriented(self.original.clone()),
+            BeforeKind::Defaults => {
+                let film = develop::film(&self.setting());
+                self.oriented(develop::keep_orientation(
+                    &self.setting(),
+                    flexdrum_imaging::workflow::default_setting(film),
+                ))
+            }
+        }
     }
 
     fn oriented(&self, s: ImageSetting) -> ImageSetting {
@@ -1581,5 +1601,24 @@ mod tests {
         d.rotate(0, true);
         let t = flexdrum_imaging::naming::Template::parse("{name}_{rotation}").unwrap();
         assert_eq!(t.expand(&d.name_fields(None)).display(""), "test_r270m");
+    }
+
+    #[test]
+    fn before_is_the_saved_setting_or_the_film_defaults_with_the_orientation_kept() {
+        let mut d = scan();
+        d.rotate(1, false);
+        d.edit(Step::New, |s| {
+            s.correction.usm_amount = Some(77);
+            true
+        });
+        let saved = d.render_before(BeforeKind::Saved);
+        assert_ne!(saved, d.setting(), "the opening setting, before the edit");
+        let defaults = d.render_before(BeforeKind::Defaults);
+        let film = workflow::default_setting(develop::film(&d.setting()));
+        assert_eq!(defaults.correction, film.correction);
+        assert_eq!(Orient::of_setting(&defaults), d.orientation());
+        // Saving makes the current setting the one to compare with.
+        d.mark_saved();
+        assert_eq!(d.render_before(BeforeKind::Saved), d.setting());
     }
 }

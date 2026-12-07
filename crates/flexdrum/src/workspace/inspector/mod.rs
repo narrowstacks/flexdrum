@@ -244,7 +244,7 @@ impl Workspace {
         if !self.settings.show_histogram {
             return None;
         }
-        let hist = self.selected.and_then(|i| self.docs[i].histogram.clone())?;
+        let hist = self.histogram_data()?;
         let (head, open) = self.header("Histogram", IconName::ChartColumn, None, cx);
         Some(div().flex_shrink_0().px_3().child(head).when(open, |d| {
             d.child(tid(

@@ -44,6 +44,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   **roll look** is one made from a frame that follows its roll fit.
 - **Log TIFF**: a look LUT's input: the uncorrected scan as a 16-bit TIFF with each linear
   sample v stored as `ln(v) / ln(16383)`.
+- **Raw histogram**: the histogram of the linear scan data before development (shown beside the
+  default Output histogram), to judge exposure and the film base. Like the output histogram it
+  counts only the selected crop when there is one.
+- **Before**: the left half of before/after: the setting as last saved (or opened), or the
+  defaults for the document's film type with its orientation kept.
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
 - **Paste group**: one of the parts of copied adjustments that Paste Adjustments Selectively moves

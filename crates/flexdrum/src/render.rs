@@ -167,16 +167,50 @@ pub struct Histogram {
 
 pub const BINS: usize = 128;
 
+/// What the histogram counts: the rendered image in the output space (what exports), or the
+/// linear scan data before develop, to judge exposure and the film base.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistSource {
+    #[default]
+    Output,
+    Raw,
+}
+
 impl Histogram {
     pub fn of(img: &Image, gray: bool) -> Histogram {
+        Histogram::of_region(img, gray, (0.0, 0.0, 1.0, 1.0))
+    }
+
+    /// Counts of the part of `img` inside `rect` (x, y, width, height, each 0..1 of the image),
+    /// at least one pixel.
+    pub fn of_region(img: &Image, gray: bool, rect: (f32, f32, f32, f32)) -> Histogram {
         let n = if gray { 1 } else { 3 };
         let mut channels = vec![[0u32; BINS]; n];
-        for px in img.data.as_chunks::<3>().0 {
-            for (c, bins) in channels.iter_mut().enumerate() {
-                bins[(usize::from(px[c].min(16383)) * BINS) >> 14] += 1;
+        let span = |start: f32, len: f32, size: usize| {
+            let a = ((start * size as f32).floor().max(0.0) as usize).min(size.saturating_sub(1));
+            let b = (((start + len) * size as f32).ceil().max(0.0) as usize).clamp(a + 1, size);
+            a..b
+        };
+        let (xs, ys) = (
+            span(rect.0, rect.2, img.width),
+            span(rect.1, rect.3, img.height),
+        );
+        for y in ys {
+            let row = &img.data[(y * img.width + xs.start) * 3..(y * img.width + xs.end) * 3];
+            for px in row.as_chunks::<3>().0 {
+                for (c, bins) in channels.iter_mut().enumerate() {
+                    bins[(usize::from(px[c].min(16383)) * BINS) >> 14] += 1;
+                }
             }
         }
         Histogram { channels, gray }
+    }
+
+    /// Pixels counted (per channel).
+    pub fn total(&self) -> u64 {
+        self.channels
+            .first()
+            .map_or(0, |c| c.iter().map(|&n| u64::from(n)).sum())
     }
 
     /// Share of pixels at the very ends, per channel: (shadows, highlights).
@@ -196,6 +230,8 @@ impl Histogram {
 pub struct Rendered {
     pub image: Arc<RenderImage>,
     pub histogram: Arc<Histogram>,
+    /// The picture in the output space, for the histogram of a crop.
+    pub output: Arc<Image>,
     pub clipping: Clipping,
     pub dust: Option<DustOverlay>,
     /// The dust repair this render used, to hand to the next render of the same view; None
@@ -569,6 +605,7 @@ pub fn render_view(
         image,
         histogram: Arc::new(Histogram::of(&out, d.gray)),
         clipping: Clipping::new(Arc::new(ClipMap::of(&out)), clip),
+        output: Arc::new(out),
         dust: d.dust.as_ref().map(dust_overlay),
         dust_cache: repaired.map(|repaired| DustCache {
             view: view.clone(),
@@ -1373,5 +1410,64 @@ mod tests {
         );
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
+    }
+
+    /// Left half black, right half full scale.
+    fn halves() -> Image {
+        let mut img = Image::new(8, 4);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            *v = if i / 3 % 8 < 4 { 0 } else { 16383 };
+        }
+        img
+    }
+
+    #[test]
+    fn a_crop_counts_only_its_own_pixels() {
+        let img = halves();
+        let all = Histogram::of(&img, false);
+        assert_eq!(all.total(), 32);
+        assert_eq!(all.channels[0][0], 16);
+        assert_eq!(all.channels[0][BINS - 1], 16);
+        let right = Histogram::of_region(&img, false, (0.5, 0.0, 0.5, 1.0));
+        assert_eq!(right.total(), 16);
+        assert_eq!(right.channels[0][0], 0);
+        assert_eq!(right.channels[0][BINS - 1], 16);
+        let (lo, hi) = right.clipped();
+        assert_eq!((lo[0], hi[0]), (0.0, 1.0));
+        let left = Histogram::of_region(&img, true, (0.0, 0.0, 0.5, 0.5));
+        assert_eq!((left.total(), left.channels.len()), (8, 1));
+        assert_eq!(left.channels[0][0], 8);
+    }
+
+    #[test]
+    fn a_crop_region_is_held_to_the_image_and_at_least_a_pixel() {
+        let img = halves();
+        let tiny = Histogram::of_region(&img, false, (0.99, 0.99, 0.0, 0.0));
+        assert_eq!(tiny.total(), 1);
+        let over = Histogram::of_region(&img, false, (0.75, 0.5, 2.0, 2.0));
+        assert_eq!(over.total(), 2 * 2);
+        assert_eq!(over.channels[0][BINS - 1], 4);
+    }
+
+    #[test]
+    fn a_render_keeps_its_output_for_a_crop_histogram() {
+        let mut view = Image::new(64, 48);
+        for (i, v) in view.data.iter_mut().enumerate() {
+            *v = ((i / 3 % 64) * 250) as u16;
+        }
+        let r = render_view(
+            &Arc::new(view),
+            &default_setting(Film::Positive),
+            2.0,
+            0.0,
+            1.0,
+            &ViewColor::unmanaged(),
+            (false, false),
+            None,
+        );
+        let whole = Histogram::of(&r.output, false);
+        assert_eq!(whole.channels, r.histogram.channels);
+        let half = Histogram::of_region(&r.output, false, (0.0, 0.0, 0.5, 1.0));
+        assert_eq!(half.total(), whole.total() / 2);
     }
 }
