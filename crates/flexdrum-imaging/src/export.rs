@@ -285,6 +285,18 @@ pub(crate) fn export(
     spec: &ExportSpec,
     opts: &ExportOptions,
 ) -> Result<()> {
+    export_linked(doc, path, spec, opts, None)
+}
+
+/// [`export`], recording the source and setting in the file's XMP when `link` is given
+/// (round-trip editing); DNG is never linked.
+pub(crate) fn export_linked(
+    doc: &ScanDocument,
+    path: &Path,
+    spec: &ExportSpec,
+    opts: &ExportOptions,
+    link: Option<&crate::roundtrip::Link>,
+) -> Result<()> {
     let setting = doc.current();
     let (width, height) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
     let format = spec.format;
@@ -299,7 +311,7 @@ pub(crate) fn export(
         }
         return Ok(());
     }
-    let export_meta = ExportMeta::of(doc, spec.gps);
+    let export_meta = ExportMeta::for_export(doc, spec.gps, link);
     if format == Format::Tiff && !spec.processes(width, height) {
         return crate::document::export_tiff_meta(
             doc,

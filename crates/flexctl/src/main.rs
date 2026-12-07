@@ -11,6 +11,7 @@ mod library;
 mod names;
 mod negative;
 mod roll;
+mod roundtrip;
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -325,6 +326,12 @@ enum Cmd {
     Names(names::NamesArgs),
     /// The scan library: import folders, list and search scans, find moved files, history.
     Library(library::LibraryArgs),
+    /// Show where an export came from: its source scan, setting and export choices, and whether
+    /// the source is available and the file is still as Flexdrum wrote it.
+    ExportInfo(roundtrip::InfoArgs),
+    /// Re-render an export in place from its source scan (round-trip editing), keeping the
+    /// keywords, ratings and other metadata other programs added.
+    UpdateExport(roundtrip::UpdateArgs),
     /// A roll (or other library scans) as a contact sheet: a PDF or JPEG pages of frames with
     /// their numbers and the roll's details.
     ContactSheet(contact_sheet::ContactSheetArgs),
@@ -474,13 +481,22 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
 
 /// Writes the 3F and the exports asked for. With --name-preset or --name-template, every path
 /// is a folder and the file in it is named from `name` and the document.
-fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>, name: &str) -> Result<()> {
+fn write_outputs(
+    doc: &ScanDocument,
+    out: &Output,
+    path: Option<&Path>,
+    name: &str,
+    source: Option<&Path>,
+) -> Result<()> {
     let namer = names::Namer::new(&out.naming)?;
     let place = |p: &Path, ext: &str| names::place(namer.as_ref(), doc, name, p, ext);
+    // The scan the exports are made from: the file converted, else the 3F written here.
+    let mut source = source.map(Path::to_path_buf);
     if let Some(p) = path
         && let Some(p) = place(p, "fff")?
     {
         let p = p.as_path();
+        source.get_or_insert_with(|| p.to_path_buf());
         doc.save_with(
             p,
             if out.flexcolor {
@@ -505,7 +521,17 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>, name: &s
         if let Some(p) = &out.export {
             let spec = export_spec(out, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
-                doc.export(&p, &spec, &opts)?;
+                match source.as_deref().filter(|s| s.is_file()) {
+                    Some(src) => {
+                        let (sref, lib) = roundtrip::source_ref(src, None);
+                        let done = flexdrum_imaging::roundtrip::export_with_origin(
+                            doc, &p, &spec, &opts, &sref,
+                        )?;
+                        let render = flexdrum_imaging::roundtrip::Render::of(&spec, &opts);
+                        roundtrip::record(lib.as_ref(), &p, sref.scan, &done, &render);
+                    }
+                    None => doc.export(&p, &spec, &opts)?,
+                }
                 eprintln!("wrote {}", p.display());
             }
         }
@@ -768,7 +794,7 @@ fn run(cli: Cli) -> Result<()> {
                 "{} x {} px at {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
             );
-            write_outputs(&doc, &out, Some(&output), info.frame.name)?;
+            write_outputs(&doc, &out, Some(&output), info.frame.name, None)?;
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Focus(args) => focus::run(args)?,
@@ -778,6 +804,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Names(args) => names::run(args)?,
         Cmd::Library(args) => library::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
+        Cmd::ExportInfo(args) => roundtrip::info(args)?,
+        Cmd::UpdateExport(args) => roundtrip::update(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
@@ -945,7 +973,13 @@ fn run(cli: Cli) -> Result<()> {
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }
             let name = input.file_stem().map(|s| s.to_string_lossy().into_owned());
-            write_outputs(&doc, &out, output.as_deref(), &name.unwrap_or_default())?;
+            write_outputs(
+                &doc,
+                &out,
+                output.as_deref(),
+                &name.unwrap_or_default(),
+                Some(&input),
+            )?;
         }
     }
     Ok(())

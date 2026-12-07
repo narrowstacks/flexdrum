@@ -78,7 +78,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | done-partly | S | bring-up |
 | [Contact sheet export](contact-sheet-export.md) | Roll or the Library's filtered scans as a print-ready PDF or JPEG grid with frame numbers and roll details (Library view, `flexctl contact-sheet`); follow-ups: film look, multi-select | done-partly | M | library, roll cataloging |
 | [Look as 3D LUT](lut-export.md) | A develop's color and tone as a 65-point `.cube` (File menu, Negative section, `flexctl --lut`) on the scan's log TIFF, checked against Flexdrum's render (mean Delta E 0.1 to 0.3); open: manual check in Resolve and darktable; follow-ups: Rec.709, Lightroom profile | done-partly | M | modern negative engines, DNG or flat output |
-| [Round-trip editing](round-trip-editing.md) | Exports remember their source scan and setting; "Edit in Flexdrum" from Lightroom and "Update export" in place | Proposed | M | library, non-TIFF export |
+| [Round-trip editing](round-trip-editing.md) | Exports remember their source scan and setting; opening one (Open With, Lightroom Edit In) opens the scan with the setting, and Update Export rewrites the file in place keeping other apps' metadata (File menu, `flexctl export-info`/`update-export`); follow-ups: Lightroom plugin, IPTC/EXIF merge, folder update | done-partly | M | library, non-TIFF export |
 
 ## UI and workflow
 

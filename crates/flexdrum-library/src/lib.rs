@@ -19,6 +19,7 @@ pub mod fixtures;
 mod history;
 mod import;
 mod rolls;
+mod roundtrip;
 mod scans;
 mod schema;
 pub mod settings;
@@ -39,6 +40,7 @@ pub use import::{
     ImportReport, RelinkReport, ScanInfo, THUMB_SIDE, Thumb, content_hash, is_scan_file, scan_info,
 };
 pub use rolls::{RollMigration, Rolls};
+pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
 pub use scans::{Filter, ScanRow};
 pub use schema::SCHEMA_VERSION;
 

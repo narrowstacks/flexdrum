@@ -212,6 +212,7 @@ impl Workspace {
             InspectorTab::Scan => {
                 let panel = self.scan_section(panel, cx);
                 let panel = self.crops_section(panel, cx);
+                let panel = self.linked_export_section(panel, cx);
                 self.output_section(panel, cx)
             }
             InspectorTab::Develop => {

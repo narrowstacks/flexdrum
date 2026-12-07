@@ -44,6 +44,24 @@ case " $packages " in
     <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key><true/>
+    <!-- Editor, not the default handler (Alternate rank): Open With and Lightroom's Edit In list
+         Flexdrum for exports it wrote, which open their source scan (round-trip editing). -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Image</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.tiff</string>
+                <string>public.jpeg</string>
+                <string>public.png</string>
+                <string>org.webmproject.webp</string>
+                <string>public.avif</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

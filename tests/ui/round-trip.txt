@@ -1,0 +1,87 @@
+# Round-trip editing: an export remembers its source scan and setting. Opening the export brings
+# the scan back with that setting, Update Export rewrites the file in place keeping what another
+# program added, and it asks first when the picture itself was changed elsewhere.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id lib-scan-2
+click-id lib-open
+wait-for linked doc
+idle 30
+expect linked export: none
+expect-not Update Export
+# Export a JPEG: it is linked to the scan it came from.
+keys secondary-,
+click-id pref-pane-output
+click-id pref-format-jpeg
+keys escape
+export photo.jpg
+wait-for Exported
+expect-file photo.jpg JFIF
+expect-file-has photo.jpg flexdrum:RoundTrip
+expect-file-has photo.jpg flexdrum:SourceHash
+expect-file-has photo.jpg flexdrum:Setting
+expect linked export: photo.jpg format=Jpeg hashed=true
+click-id tab-scan
+scroll-to update-export
+shot round-trip-linked.png
+# Another program adds a keyword and a rating to the file's XMP.
+plant-keyword photo.jpg tram28
+expect-file-has photo.jpg tram28
+# Change the look, then update: the file takes the new setting and keeps the keyword.
+click-id tab-develop
+click-id film-bw
+expect film: BwNegative
+click-id tab-scan
+click-id update-export
+wait-for status: Updated photo.jpg
+expect sheet: None
+expect-file-has photo.jpg tram28
+expect-file-has photo.jpg xmp:Rating
+expect-file-has photo.jpg flexdrum:Setting
+# Edit in Flexdrum: opening the export (after a relaunch, from the file alone) brings the scan
+# back with the setting the export was made with, not the one the library holds now.
+click-id tab-develop
+click-id film-pos
+expect film: Positive
+wait-for step="Film: Positive"
+restart
+expect-not linked doc
+open out:photo.jpg
+wait-for its setting is loaded
+wait-for linked doc
+expect film: BwNegative
+wait-for step="From export photo.jpg"
+expect linked export: photo.jpg format=Jpeg hashed=true
+# The picture is retouched elsewhere: an update asks before replacing it.
+flip-byte photo.jpg -30
+click-id tab-scan
+click-id update-export
+wait-for sheet: Some(UpdateExport)
+shot round-trip-edited-elsewhere.png
+click-id update-cancel
+expect sheet: None
+wait-for Update paused
+click-id update-export
+wait-for sheet: Some(UpdateExport)
+click-id update-replace
+wait-for status: Updated photo.jpg
+expect sheet: None
+# Updated, it is the file Flexdrum wrote again: no question the next time.
+click-id update-export
+wait-for status: Updated photo.jpg
+expect sheet: None
+# Unlinking stops offering the update.
+click-id export-unlink
+expect linked export: none
+# A source that is gone: the export says which scan it needs and offers to look for it.
+export gone.jpg
+wait-for Exported
+expect-file-has gone.jpg flexdrum:SourcePath
+delete "scans/2026-041/2026-041 01.fff"
+open out:gone.jpg
+wait-for sheet: Some(SourceMissing)
+shot round-trip-missing.png
+click-id source-cancel
+expect sheet: None

@@ -344,6 +344,7 @@ impl Workspace {
             );
         }
         out += &self.library_state();
+        out += &self.roundtrip_state();
         out
     }
 }

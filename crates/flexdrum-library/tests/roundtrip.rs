@@ -1,0 +1,124 @@
+//! Round-trip editing in the library: finding an export's source scan (by id, hash, then path)
+//! and telling an export Flexdrum wrote from one retouched elsewhere.
+
+use std::path::PathBuf;
+
+use flexdrum_imaging::document::ExportOptions;
+use flexdrum_imaging::export::{ExportSpec, Format};
+use flexdrum_imaging::roundtrip::{Render, SourceRef, export_with_origin, read_origin};
+use flexdrum_library::{ExportState, Filter, Library, SourceLookup, fixtures};
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("flexdrum-library-rt-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn setup(tag: &str) -> (PathBuf, Library, PathBuf) {
+    let dir = temp_dir(tag);
+    let scans = dir.join("scans");
+    fixtures::write_folder(&scans).unwrap();
+    let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+    lib.import_paths(std::slice::from_ref(&scans), &mut |_, _, _| {})
+        .unwrap();
+    (dir, lib, scans)
+}
+
+#[test]
+fn a_source_is_found_by_id_then_hash_then_path() {
+    let (dir, lib, scans) = setup("find");
+    let row = lib.scans(&Filter::default()).unwrap().remove(0);
+    let src = lib.source_ref(row.id).unwrap().unwrap();
+    assert_eq!(src.scan, Some(row.id));
+    assert_eq!(src.hash.as_ref().map(String::len), Some(64));
+    let found = |s: &SourceRef| match lib.find_source(s).unwrap() {
+        SourceLookup::Found(r) => Some(r.id),
+        _ => None,
+    };
+    assert_eq!(found(&src), Some(row.id));
+
+    // Another library's ids: the id points at a different file, so the hash decides.
+    let other = lib.scans(&Filter::default()).unwrap().remove(1);
+    let stale_id = SourceRef {
+        scan: Some(other.id),
+        ..src.clone()
+    };
+    assert_eq!(found(&stale_id), Some(row.id));
+    // No id: the hash alone, even with the path gone.
+    let by_hash = SourceRef {
+        scan: None,
+        path: dir.join("nowhere.fff"),
+        ..src.clone()
+    };
+    assert_eq!(found(&by_hash), Some(row.id));
+    // No id, no hash (the file was saved since): the path.
+    let by_path = SourceRef {
+        scan: None,
+        hash: None,
+        ..src.clone()
+    };
+    assert_eq!(found(&by_path), Some(row.id));
+    // Unknown to the library but on disk, then gone altogether.
+    let loose = dir.join("loose.fff");
+    std::fs::copy(&row.path, &loose).unwrap();
+    let nothing = SourceRef {
+        scan: None,
+        hash: Some("00".repeat(32)),
+        path: loose.clone(),
+    };
+    assert_eq!(
+        lib.find_source(&nothing).unwrap(),
+        SourceLookup::Unregistered(loose.clone())
+    );
+    std::fs::remove_file(&loose).unwrap();
+    assert_eq!(lib.find_source(&nothing).unwrap(), SourceLookup::Missing);
+    let _ = scans;
+}
+
+#[test]
+fn an_export_is_unchanged_until_its_pixels_change() {
+    let (dir, lib, _) = setup("state");
+    let row = lib.scans(&Filter::default()).unwrap().remove(0);
+    let src = lib.source_ref(row.id).unwrap().unwrap();
+    let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
+    let out = dir.join("export.jpg");
+    assert_eq!(lib.export_state(&out).unwrap(), ExportState::Missing);
+
+    let spec = ExportSpec {
+        format: Format::Jpeg,
+        long_edge: Some(200),
+        ..ExportSpec::default()
+    };
+    let opts = ExportOptions::default();
+    let done = export_with_origin(&doc, &out, &spec, &opts, &src).unwrap();
+    assert_eq!(lib.export_state(&out).unwrap(), ExportState::Unknown);
+    lib.record_export(
+        &out,
+        Some(row.id),
+        &done.pixel_hash,
+        &Render::of(&spec, &opts),
+    )
+    .unwrap();
+    assert_eq!(lib.export_state(&out).unwrap(), ExportState::Unchanged);
+    assert_eq!(lib.exports_of(row.id).unwrap().len(), 1);
+
+    // A metadata-only rewrite (the XMP changes, the scan data does not) is still unchanged.
+    let o = read_origin(&out).unwrap();
+    assert_eq!(o.source, src);
+    let mut bytes = std::fs::read(&out).unwrap();
+    let at = bytes
+        .windows(10)
+        .position(|w| w == b"Flexdrum 0")
+        .expect("Software text in the packet");
+    bytes[at] = b'f';
+    std::fs::write(&out, &bytes).unwrap();
+    assert_eq!(lib.export_state(&out).unwrap(), ExportState::Unchanged);
+
+    // A retouch changes the entropy-coded data.
+    let n = bytes.len();
+    bytes[n - 20] ^= 0x55;
+    std::fs::write(&out, &bytes).unwrap();
+    assert_eq!(lib.export_state(&out).unwrap(), ExportState::EditedOutside);
+}

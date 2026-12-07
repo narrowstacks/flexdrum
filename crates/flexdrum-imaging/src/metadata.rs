@@ -47,6 +47,10 @@ pub struct ExportMeta {
     pub scanner: (String, String),
     /// Provenance JSON, written to ImageDescription when there is no caption.
     pub provenance: Option<String>,
+    /// Round-trip properties for Flexdrum's XMP namespace (source scan, setting, choices).
+    pub round: Vec<(&'static str, String)>,
+    /// An existing XMP packet to keep: only the `flexdrum:` properties of it are replaced.
+    pub merge_into: Option<String>,
 }
 
 /// The scanner's maker and model from the scan's metadata, with any "Hasselblad "/"Imacon "
@@ -80,7 +84,32 @@ impl ExportMeta {
             gps,
             scanner: scanner_make_model(doc),
             provenance: doc.provenance().map(|p| p.export_json()),
+            round: Vec::new(),
+            merge_into: None,
         })
+    }
+
+    /// [`ExportMeta::of`] for an export that may be linked to its source: a linked export has
+    /// metadata (its XMP carries the link) even when the scan has no roll.
+    pub(crate) fn for_export(
+        doc: &ScanDocument,
+        gps: bool,
+        link: Option<&crate::roundtrip::Link>,
+    ) -> Option<ExportMeta> {
+        let mut m = ExportMeta::of(doc, gps);
+        if let Some(l) = link {
+            let m = m.get_or_insert_with(|| ExportMeta {
+                frame: Resolved::default(),
+                gps,
+                scanner: scanner_make_model(doc),
+                provenance: doc.provenance().map(|p| p.export_json()),
+                round: Vec::new(),
+                merge_into: None,
+            });
+            m.round = l.origin.props();
+            m.merge_into = l.existing_xmp.clone();
+        }
+        m
     }
 
     fn coordinates(&self) -> Option<(f64, f64)> {
@@ -348,7 +377,16 @@ impl ExportMeta {
         {
             x.prop("flexdrum:Provenance", p);
         }
-        x.packet()
+        for (k, v) in &self.round {
+            x.prop(&format!("flexdrum:{k}"), v);
+        }
+        let packet = x.packet();
+        match &self.merge_into {
+            Some(old) => crate::roundtrip::flexdrum_props(&packet)
+                .and_then(|props| crate::roundtrip::merge_xmp(old, &props))
+                .unwrap_or(packet),
+            None => packet,
+        }
     }
 
     /// IPTC-IIM records (UTF-8): caption, keywords, by-line, copyright, date created. `None`
@@ -522,7 +560,7 @@ impl Xmp {
     }
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
