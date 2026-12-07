@@ -118,7 +118,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let s = self.dens.stats(&self.docs[i], rect);
-        let mut setting = self.docs[i].setting();
+        let setting = self.docs[i].setting();
         let Some(balance) = develop::neutral_balance(&setting, s.channels.map(|c| c.mean_linear))
         else {
             return;
@@ -133,22 +133,23 @@ impl Workspace {
         };
         // The balance sliders reach 0.3 either way.
         let clamped = balance.map(|b| b.clamp(-0.3, 0.3));
-        develop::set_adjustments(
-            &mut setting,
-            &Adjustments::Negative {
-                exposure,
-                balance: clamped,
-                print_contrast,
-            },
-        );
-        self.docs[i].set_setting(setting, Step::New);
+        self.edit_docs(&[i], Step::New, cx, |s| {
+            develop::set_adjustments(
+                s,
+                &Adjustments::Negative {
+                    exposure,
+                    balance: clamped,
+                    print_contrast,
+                },
+            );
+            true
+        });
         self.status = if clamped == balance {
             format!("Balanced on {what}.")
         } else {
             format!("Balanced on {what} as far as the balance sliders reach.")
         };
         self.pending_slider_sync = true;
-        self.ensure_render(i, cx);
         cx.notify();
     }
 
@@ -185,19 +186,14 @@ impl Workspace {
 
     /// Puts the Crosstalk slider's value into the setting.
     pub(super) fn apply_crosstalk(&mut self, step: Step, cx: &mut Context<Self>) {
-        if self.syncing_sliders {
-            return;
-        }
-        let Some(i) = self.selected else { return };
         let v = self.neg_ui.crosstalk.read(cx).value().start() / 100.0;
-        let mut s = self.docs[i].setting();
-        if develop::crosstalk(&s).is_none_or(|c| (c - v).abs() < 1e-4) {
-            return;
-        }
-        develop::set_crosstalk(&mut s, v);
-        self.docs[i].set_setting(s, step);
-        self.ensure_render(i, cx);
-        cx.notify();
+        self.edit_selected(step, cx, |s| {
+            if develop::crosstalk(s).is_none_or(|c| (c - v).abs() < 1e-4) {
+                return false;
+            }
+            develop::set_crosstalk(s, v);
+            true
+        });
     }
 
     pub(super) fn sync_negative(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -276,13 +272,9 @@ impl Workspace {
         } else {
             members.len()
         } as u32;
-        for &i in &members {
-            let mut s = self.docs[i].setting();
-            if develop::join_roll(&mut s, &id, n, &fit) {
-                self.docs[i].set_setting(s, Step::New);
-                self.ensure_render(i, cx);
-            }
-        }
+        self.edit_docs(&members, Step::New, cx, |s| {
+            develop::join_roll(s, &id, n, &fit)
+        });
         self.status = format!(
             "Roll {id}: {n} frames share one fit (film base {}).",
             if fit.rebate_base {
@@ -297,20 +289,20 @@ impl Workspace {
     /// Opts the selected frame in or out of its roll's fit.
     fn follow_roll(&mut self, follow: bool, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let mut s = self.docs[i].setting();
         let (cm, nominal) = self.film_size(i);
         let hints = FitHints {
             size_cm: Some(cm),
             nominal_cm: nominal,
             sample: None,
         };
-        let Some(own) = develop::fit_own(&s, self.docs[i].view(), hints) else {
+        let Some(own) = develop::fit_own(&self.docs[i].setting(), self.docs[i].view(), hints)
+        else {
             return;
         };
-        develop::follow_roll(&mut s, follow, &own);
-        self.docs[i].set_setting(s, Step::New);
-        self.ensure_render(i, cx);
-        cx.notify();
+        self.edit_selected(Step::New, cx, |s| {
+            develop::follow_roll(s, follow, &own);
+            true
+        });
     }
 
     /// The white balance picker button, for the Adjust section's balance rows.
