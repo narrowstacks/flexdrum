@@ -30,7 +30,9 @@ Linux versions can follow.
   Also uncompressed TIFF export, and file names built from templates.
 - **Interface:** a native macOS menu bar, keyboard shortcuts, and themes with a choice of
   brightness, accent color and text size.
-- **Command line:** `flexctl` lists devices, plans, scans, inspects and converts files.
+- **Command line:** `flexctl` lists devices, plans, scans, inspects and converts files, and
+  manages rolls and the library. See [docs/cli.md](docs/cli.md) and
+  [scripting examples](docs/cli-examples.md).
 
 See [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) for what is planned: hardware bring-up,
 automatic frame detection, roll metadata and a library, more export formats, and Windows and
@@ -63,7 +65,7 @@ Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK
 
 ```sh
 cargo run -p flexdrum -- --simulator    # the app, connected to the built-in 848 simulator
-cargo run -p flexctl -- --help          # the command line tool
+cargo run -p flexctl -- --help          # the command line tool, see docs/cli.md
 ```
 
 Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Flexdrum.app`:
@@ -96,9 +98,10 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | `crates/fff-format` | 3F files (MIT): TIFF/BigTIFF I/O, the 3F container, FlexColor settings |
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
 | `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
-| `crates/flexctl` | Command line tool |
+| `crates/flexctl` | Command line tool ([docs](docs/cli.md)) |
 | `docs/re` | Notes on how FlexColor and the scanners work, from reverse engineering for interoperability |
 | `docs/roadmap` | Planned work, one file per item |
+| `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
 | `tools` | Build, test and local analysis scripts |
 
 The original FlexColor installers and anything extracted from them stay local in git-ignored

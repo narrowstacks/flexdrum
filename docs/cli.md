@@ -1,0 +1,537 @@
+# flexctl: the command line tool
+
+`flexctl` scans with a Flextight, converts and inspects 3F files, manages rolls and the scan
+library, and finds frames and focus problems. It does what the app does, without a window, so it
+fits shell scripts and cron jobs. For worked scripts see [cli-examples.md](cli-examples.md).
+
+```sh
+cargo run -p flexctl -- --help      # from a checkout
+flexctl --help                      # once built or installed
+flexctl <command> --help            # every command and flag
+flexctl --version
+```
+
+Every example here was run against the simulator. Output shown is from `flexctl 0.1.0` and may
+differ slightly as the tool changes: `--help` is the authority on flags.
+
+## Contents
+
+- [Scanner or simulator](#scanner-or-simulator)
+- [Exit codes and output streams](#exit-codes-and-output-streams)
+- [Environment variables](#environment-variables)
+- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`
+- [File commands](#file-commands): `convert`, `inspect`, `profile`
+- [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
+- [Rolls and names](#rolls-and-names): `roll`, `names`
+- [Library commands](#library-commands): `library`, `contact-sheet`
+- [Output options](#output-options-for-scan-and-convert)
+
+## Scanner or simulator
+
+Only four commands touch a scanner: `list`, `info`, `load-fpga` and `scan`. Everything else reads
+files, the library or tables built into the program, and works on any machine.
+
+The built-in Flextight 848 simulator stands in for hardware. Give `--sim` to `info`, `load-fpga`
+and `scan`:
+
+```sh
+flexctl info --sim
+flexctl scan --sim --frame 24x36 --dpi 800 -o test.fff
+```
+
+By default the simulator scans a test chart. Steer it with environment variables (see below):
+`FLEXDRUM_SIM_IMAGE` scans an image you give it, `FLEXDRUM_SIM_STRIP` scans a synthetic film
+strip, and `FLEXDRUM_SIM_FOCUS_TILT` tilts the film to test focus checks. Scans take a fraction of
+a second; set `FLEXDRUM_SIM_SPEED=1` for realistic timing.
+
+Without `--sim`, `scan` and `info` use the first Flextight found. `--device ID` picks one when
+several are connected (ids come from `flexctl list`). The driver has not been run against real
+hardware yet, so treat the hardware path as unverified.
+
+## Exit codes and output streams
+
+| Code | Meaning |
+|---|---|
+| 0 | Success. |
+| 1 | The command failed. A line `error: ...` is printed to stderr. |
+| 2 | A usage error (unknown flag, missing argument), reported by the argument parser. Also `library verify` when it finds a problem. |
+
+Streams: results go to stdout, so you can pipe them. Progress, `wrote PATH` lines, notes and
+warnings go to stderr. Two exceptions: `focus` prints its warning to stdout, and every `library`
+command prints a first line `library PATH` to stderr. Set `RUST_LOG=debug` for more log output
+(the default is `warn`).
+
+`flexctl` has no `--json` flag except on `roll report`. Other commands print plain text; the
+tab-separated and table outputs below are stable enough for `awk` and `cut`.
+
+## Environment variables
+
+| Variable | Used by | Effect |
+|---|---|---|
+| `FLEXDRUM_SIM_IMAGE` | `scan --sim` | A 3F or TIFF file the simulator scans instead of its test chart. A warning and the chart are used if it cannot be read. |
+| `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. |
+| `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
+| `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
+| `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1`, `4x`, `16x`. |
+| `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
+| `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
+
+## Scanner commands
+
+### list
+
+```sh
+flexctl list
+```
+
+Lists SCSI devices the transport can see, one per line: id, vendor, product and revision, and
+peripheral type, tab separated. Prints nothing when no device is attached. No `--sim`: the
+simulator is not a device. Needs a scanner (or any SCSI device) to show anything.
+
+### info
+
+```sh
+flexctl info [--sim] [--device ID] [--firmware DIR]
+```
+
+Identifies the scanner and reads its configuration: model, firmware revision, serial number,
+FPGA versions and whether the optics use factory calibration.
+
+```
+scanner   Imacon Flextight 848 (F848)
+firmware  R185
+serial    SIM0000848
+FPGAs     main 10 ccd 3
+optics    defaults (no usable factory data)
+```
+
+`--firmware DIR` points at a folder with `OSCode.BIN`, `P3Main.bit` and `P3CCD.bit` and adds
+`files` and `needs` lines comparing them with the scanner. Exits 1 with `no Flextight found` when
+nothing is connected.
+
+### load-fpga
+
+```sh
+flexctl load-fpga [--sim] [--device ID] --firmware DIR
+```
+
+Loads the FPGAs from the firmware files in `DIR` (your own FlexColor copy). Volatile: nothing is
+written to scanner flash. The scanner needs this after every power-on. See
+`flexctl firmware import` for getting the files.
+
+### frames
+
+```sh
+flexctl frames
+```
+
+Lists the 848's frames (holder apertures) with width, height and native resolution. Needs no
+scanner. Names are matched case-insensitively; names with spaces or slashes need quoting, for
+example `--frame "35 mm Slide"`.
+
+### plan
+
+```sh
+flexctl plan [--frame NAME] [--dpi N] [--crop L,T,W,H] [--zoom]
+```
+
+Shows what a scan would do without scanning: optical resolution, binning, pixel size and file
+size. Needs no scanner.
+
+```
+$ flexctl plan --frame 24x36 --dpi 1000
+field width   3.222 cm
+optical dpi   6300 (binning x4 -> 1575 dpi delivered)
+pixels        1998 x 2480
+size          29.7 MB as 16-bit RGB
+```
+
+The scanner can only deliver certain resolutions, so the delivered dpi can differ from `--dpi`.
+
+Geometry options, shared with `scan`:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--frame NAME` | `60x60` | Holder aperture, from `flexctl frames`. |
+| `--dpi N` | native for the frame | Output resolution. Rounded to what the optics can do. |
+| `--crop L,T,W,H` | whole frame | Crop in cm from the frame's top-left corner. |
+| `--zoom` | off | Zoom the lens to the crop for more real resolution. The crop must be centered. |
+
+### scan
+
+```sh
+flexctl scan [--sim] [--device ID] [geometry] [output options] -o FILE.fff [--no-serial]
+```
+
+Scans to a 3F file and, with the output options below, to TIFF, JPEG, PNG, WebP, AVIF, DNG, LUT
+and other exports in the same run. `-o` is required. The file is the lossless Flexdrum 3F
+variant unless you give `--flexcolor`.
+
+| Flag | Meaning |
+|---|---|
+| `-o, --output FILE` | The `.fff` to write. A folder when `--name-preset` or `--name-template` is used. |
+| `--no-serial` | Leave the scanner serial number out of the file's metadata. |
+| `--sim`, `--device` | See above. |
+
+The scan fits levels (or negative parameters) from the scan itself, so the 3F opens already
+corrected. Set `--film` to match what is in the holder, and add `--engine print` or `flat` for
+color negatives.
+
+```sh
+flexctl scan --sim --frame 60x60 --dpi 800 --film negative --engine print \
+  -o neg.fff --export neg.jpg --long-edge 2000
+```
+
+### firmware
+
+```sh
+flexctl firmware import SOURCE [--root DIR] [--check]
+flexctl firmware show [--root DIR]
+```
+
+`import` copies the 848 firmware out of a FlexColor download (Mac or Windows, a `.zip`, an
+`.exe`, an installed `FlexColor.app` or program folder) after checking it. `--check` finds and
+verifies the files and writes nothing. `show` prints the imported set and its folder, or where
+to download FlexColor when there is none. `--root` overrides the firmware folder
+(default: `Firmware` in the config folder). Both print status, source, and for each file its
+name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
+
+## File commands
+
+### convert
+
+```sh
+flexctl convert INPUT [output options] [-o OUT.fff] [--keep-settings] [--import flexcolor|linear]
+```
+
+Re-renders or converts a 3F file (from FlexColor or Flexdrum). Every export is optional: with no
+output options it only reads the file and reports its size.
+
+| Flag | Meaning |
+|---|---|
+| `-o, --output FILE` | Write the document again as a 3F (for example with `--flexcolor`, or a new engine or preset). |
+| `--keep-settings` | Keep the file's own correction. Without it, `convert` derives a new correction from `--film`, `--engine` and `--preset`. |
+| `--import flexcolor` | Read a plain TIFF whose pixels are scan data: a 3F that Photoshop re-saved. |
+| `--import linear` | Read a TIFF made by `--linear`. |
+
+Caution: without `--keep-settings` the film defaults to `positive`. Converting a negative scan
+without `--film negative` (or `--keep-settings`) develops it as a positive. Scripts that convert
+existing files usually want `--keep-settings`.
+
+### inspect
+
+```sh
+flexctl inspect INPUT [--compare DIR]
+```
+
+Prints what a 3F contains: size and dpi, source device and scan time, each stored setting (the
+current one is marked `*`) with film, levels and engine, Flexdrum metadata, the roll and frame,
+and provenance. Lines start with a keyword (`image`, `source`, `roll`, `provenance`), so `awk`
+can pick them out.
+
+`--compare DIR` also compares the classic engine with FlexColor's own corrected preview stored
+in the file, prints the mean difference per channel and a histogram of differences, and writes
+`preview-flexcolor.tif` and `preview-ours-classic.tif` to `DIR`.
+
+### profile
+
+```sh
+flexctl profile FILE.tif
+```
+
+Prints the description and size of the ICC profile embedded in a TIFF, or `no embedded profile`.
+
+## Analysis commands
+
+### detect
+
+```sh
+flexctl detect [INPUT] [--sim-strip SPEC] [--margin MM] [--nominal WxH | --no-nominal]
+               [--positive true|false] [--dpi N] [--overlay OUT.tif]
+```
+
+Finds the frames on a preview or scan (3F or TIFF) and prints a crop for each, with skew. Crops
+are in cm from the top-left and can be passed straight to `scan --crop`.
+
+```
+1998 x 14386 px, 3.22 x 23.20 cm at 1575 dpi, frame 24x36x6, negative film, nominal 24x36 mm
+6 frames (0 blank) in 97 ms; crops with +0.0 mm of film base, cm from top-left:
+  #    left     top   width  height         picture    skew  conf
+  1   0.411   0.302   2.401   3.599    2.401x3.599   +0.00°  1.00
+  ...
+```
+
+| Flag | Meaning |
+|---|---|
+| `--sim-strip SPEC` | With no `INPUT`, preview a synthetic strip in the simulator, for example `35mm,skew=1.5,blank=2`. Same syntax as `FLEXDRUM_SIM_STRIP`. |
+| `--margin MM` | Keep this much film base around each picture. Negative values trim into the picture. |
+| `--nominal WxH` | Nominal picture size across x along the film, mm (for example `24x36`). Default: from the frame name. |
+| `--no-nominal` | Detect from pixels only. |
+| `--positive true\|false` | Slide film (dense rebate). Default: from the file's setting. |
+| `--dpi N` | Resolution of the input when its own is missing or wrong. |
+| `--overlay FILE` | Write an 8-bit TIFF with pictures (green) and crops (yellow) drawn on. |
+
+### focus
+
+```sh
+flexctl focus [INPUT] [--sim-tilt MM] [--tile PX]
+```
+
+Measures sharpness across a scan and warns when one side of the frame is softer than the rest,
+which suggests bowed film. Prints a map with one digit per tile (0 softest, 9 sharpest, `.` for
+tiles with no detail to judge), then a summary and a verdict:
+
+```
+position explains 0.57 of the spread across, 0.01 along
+warning: right edge softer than left edge: film may be bowed (ratio 0.66)
+```
+
+or `uniform: no side of the frame is softer than the rest`. Everything goes to stdout and the exit
+code is 0 either way: script on the `warning:` line (see the examples). With no `INPUT` it
+measures the simulator's chart, and `--sim-tilt MM` previews a tilted film. `--tile` sets the tile
+side in pixels (default 64; use less for small images).
+
+### negative
+
+```sh
+flexctl negative INPUT... --out-dir DIR [--flat] [--long-edge PX] [--crosstalk X] [--wb X,Y]
+```
+
+Renders color negatives with the Print engine (or `--flat` for Flat) in several fits for
+comparison, as JPEGs named `NAME-plain.jpg`, `-rebate`, `-crosstalk`, `-roll` and `-wb`. Giving
+several inputs treats them as one roll. It prints the film base and density range it found for
+each fit. `--wb X,Y` picks a white-balance point as fractions of the image and adds the `-wb`
+render. `--long-edge` defaults to 1000. `--out-dir` must exist. The `-rebate` fit works best on scans with some
+unexposed film base (rebate) in them.
+
+## Rolls and names
+
+### roll
+
+`flexctl roll` reads and writes roll and frame metadata stored in scans (camera, stock, dates,
+captions, ratings). All subcommands accept `--stocks FILE`, a `stocks.toml` with your own film
+stocks (default: `stocks.toml` in the config folder).
+
+| Subcommand | Does |
+|---|---|
+| `roll show [FILES]...` | Prints the roll and frame stored in each file, and what exports will write. |
+| `roll set FILE [fields] [-o OUT] [--new-roll] [--clear]` | Sets roll and frame fields. |
+| `roll sheet [FILES]... -o SHEET` | Writes a roll sheet, `.csv` or `.json` by extension. |
+| `roll apply SHEET [FILES]... [-o DIR]` | Gives scans the roll of a sheet and its frame rows. |
+| `roll stocks [QUERY]` | Lists film stocks, optionally those matching a name. |
+| `roll report [FILES]... [--library-roll ROLL]` | Exposure report of a roll's negatives. |
+
+**roll set** fields. Empty text clears a field.
+
+| Roll fields | |
+|---|---|
+| `--label`, `--camera`, `--lens` | Roll number or name, camera, lens. |
+| `--format` | Film format: `135`, `120`, `4x5`. |
+| `--stock` | A name, abbreviation or alias; see `roll stocks`. |
+| `--iso`, `--ei` | Box speed; exposure index shot at. |
+| `--process`, `--developer`, `--dilution`, `--dev-time`, `--dev-temp`, `--push-pull`, `--lab` | Development. `--push-pull` is stops, `+` pushed and `-` pulled. |
+| `--shot-from`, `--shot-to`, `--developed` | Dates, `YYYY-MM-DD`. |
+| `--location`, `--lat`, `--lon` | Place name and coordinates. Coordinates go into exports only with `--gps`. |
+| `--photographer`, `--copyright`, `--keywords`, `--notes` | Keywords are comma separated. |
+
+| Frame fields | |
+|---|---|
+| `--frame N` | Frame (edge) number. |
+| `--date` | `YYYY-MM-DD[ HH:MM[:SS]]`. |
+| `--frame-lens`, `--aperture`, `--shutter` | Shutter as `1/125` or `2`. |
+| `--caption`, `--frame-keywords`, `--rating 0..5` | |
+
+`-o FILE` writes the result elsewhere. Flexdrum 3F files are rewritten in place; a FlexColor
+file needs `-o` because it is never overwritten in Flexdrum's format. `--new-roll` starts a
+fresh roll id instead of editing the scan's own. `--clear` removes roll and frame.
+
+Roll ids: each file you `roll set` with no roll yet gets its own new roll id, even with the same
+`--label`. To put many scans on one roll, set them, run `roll sheet` over all of them, then
+`roll apply` the sheet to all of them (see the scan-a-roll example).
+
+**roll sheet and roll apply.** A sheet is a CSV or JSON file with the roll's fields and one row
+per frame. `roll sheet` skips scans with no roll and warns when files are on different rolls.
+`roll apply` gives each scan the sheet's roll. A scan whose frame number appears in the sheet
+takes that row; the others take the rows in order. `-o DIR` writes results to a folder
+(required for FlexColor files); by default files are changed in place.
+
+**roll report** reads the density of each negative over the film base and gives a verdict:
+underexposed, overexposed, possibly pushed, metering that varied, or fog. Give the roll's scans
+(in frame order), or `--library-roll ROLL` (a label or id) with optional `--library DB`.
+`--csv FILE` also writes the frame table. `--json` prints JSON:
+
+```json
+{
+  "frames": [
+    { "label": "1", "shadow": 0.4366, "mid": 0.8886, "highlight": 1.2766,
+      "channels": [[r, g, b], [r, g, b], [r, g, b]],
+      "base": null, "clipped": 0.0, "band": null }
+  ],
+  "base": [0.311, 0.519, 0.776],
+  "base_frames": 0,
+  "exposure": { "kind": "unknown", "reason": "..." },
+  "pushed": false,
+  "warnings": [],
+  "skipped": [],
+  "lines": [ { "kind": "verdict", "text": "..." } ]
+}
+```
+
+`channels` holds shadow, mid and highlight density as `[r, g, b]` each. `base` is the frame's
+film base density, or `null` when no rebate shows. `exposure.kind` is `unknown` when no frame
+shows unexposed film base. The scan needs rebate around the frames for a real verdict. `lines` is
+the text report, split by kind (`verdict`, `detail`, `note`). Without `--json` the same report is
+printed as text.
+
+### names
+
+```sh
+flexctl names list
+flexctl names vars
+flexctl names show [FILES]... [--name-preset NAME | --name-template T] [--conflict P] [--ext E]
+```
+
+File naming templates, as used by `--name-preset` and `--name-template` on `scan` and `convert`.
+`list` prints the built-in and app presets with templates and conflict policies. `vars` lists
+the variables (`{roll}`, `{frame_no:2}`, `{date:%Y%m%d}`, `{seq:4}` and so on). `show` prints
+the names the files would get, without writing anything, as `INPUT<TAB>NAME`. `--ext` sets the
+extension to show (default `tif`). `--conflict` is `counter` (add a number), `skip` or
+`overwrite`.
+
+When `--name-preset` or `--name-template` is given to `scan` or `convert`, every output path
+(`-o`, `--tiff`, `--export`...) is a folder, and the file name comes from the template.
+
+## Library commands
+
+The library is a database of your scans (`library.sqlite` in the config folder). The app and
+`flexctl` share it. All `library` subcommands take `--library DB` to use another file, and print
+`library PATH` to stderr first.
+
+| Subcommand | Does |
+|---|---|
+| `library import PATHS...` | Adds 3F and TIFF scans and folders (all depths). Unchanged known files are skipped, moved ones are recognized by content and relinked. Prints `N added, N updated, N unchanged, N relinked, N skipped`. |
+| `library list [filters]` | Lists scans, newest roll first. |
+| `library relink [FOLDERS]...` | Finds missing files near where they were, and under the folders given. |
+| `library history SCAN` | Shows a scan's edit history and snapshots (by id from `list`). |
+| `library verify` | Re-hashes files and reports ones that changed without Flexdrum writing them. Reads only. |
+| `library accept SCAN` | Accepts a file as it is now after a reported change. |
+| `library backups` | Manages backup folders and counts verified copies. |
+
+**library list** prints one scan per line, tab separated: id, title (`ROLL #FRAME`), stock, film,
+stars (`*` per star), path. A missing file gets a seventh field, `MISSING`. The summary
+(`6 of 6 scans (1 rolls, 0 missing)`) goes to stderr. Filters:
+
+| Flag | Meaning |
+|---|---|
+| `-s, --search WORDS` | Roll, stock, camera, caption, file name... |
+| `--roll R`, `--stock S` | Roll (label or id), film stock. |
+| `--film F` | `positive`, `color-negative`, `bw-negative`, `bw-positive`. |
+| `--rating N` | At least this many stars. |
+| `--from DATE`, `--to DATE` | Shot (or scanned) in `YYYY-MM-DD` range. |
+| `--missing` | Only scans whose file is missing (checks every file first). |
+| `--rolls` | Print rolls instead: id, label, scan count. |
+
+**library verify** is for archives and cron. Flags: `--all` (check everything now, not only files
+due), `--days N` (due after N days, default the library's setting, 90), `--budget-gb N` (stop after
+about N GB, so a large archive spreads over several runs), `--backups` (look for copies in the
+backup folders first). A file with different bytes but the same size and modification time is
+reported `Possibly damaged`. Files changed or missing since import are reported too. Files saved in
+the last 30 seconds are left for later. Exit code 0 when everything is fine, 2 when any file has
+a problem. Use `library accept SCAN` after you have looked at a reported file and want to keep it.
+
+**library backups**: `--add DIR` registers a folder of copies, `--remove DIR` forgets one,
+`--no-scan` only shows counts without hashing. It then reports how many scans have no verified
+backup copy, one, or more.
+
+### contact-sheet
+
+```sh
+flexctl contact-sheet -o OUT.pdf [--roll R] [filters] [layout options]
+```
+
+Makes a contact sheet of a roll (or any set of library scans): a PDF, or JPEG pages, with frame
+numbers and the roll's details. The scans must be in the library: run `library import` first.
+
+| Flag | Meaning |
+|---|---|
+| `-o, --output FILE` | `.pdf`, or `.jpg` (one file per page, numbered when several). `--format pdf\|jpeg` overrides the extension. |
+| `--roll R` | The roll (label or id). Without it, every scan matching the other filters. |
+| `--scans IDS` | Only these scans, in this order. |
+| `-s, --search`, `--stock`, `--film`, `--rating` | Same filters as `library list`. |
+| `--masters` | Leave out virtual copies. |
+| `--paper` | `a4` (default), `letter`, `a3`, or `fit` (one page as large as the grid). |
+| `--landscape` | Landscape pages. |
+| `--layout` | `35mm` (6 x 6 frames of 3:2, default) or `120` (4 x 3 square frames). |
+| `--columns N`, `--rows N` | A custom grid, 1 to 20 across. Rows default to as many 3:2 rows as fit. |
+| `--ppi N` | Resolution of frames and JPEG pages (default 300). |
+| `--space` | `srgb` (default), `adobe-rgb`, `prophoto`, `display-p3`. |
+| `--quality N` | JPEG quality 1 to 100 (default 90). |
+| `--no-captions` | Frame numbers only. |
+| `--input-profile FILE` | The scanner's ICC profile. |
+| `--library DB` | Another library file. |
+
+It prints `N frame(s) on M PDF file(s)` on success.
+
+## Output options for scan and convert
+
+These options belong to `scan` and `convert`. Every export is written from the same corrected
+image, and each one is optional.
+
+**Film and development**
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--film` | `positive` | `positive`, `negative` (color), `bw` (B&W negative, alias `bw-negative`), `bw-positive`. Picks default settings. |
+| `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). Positives always use classic. |
+| `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
+| `--preset FILE` | | Start from a FlexColor preset `.xml` instead of the defaults. |
+
+**The 3F file**
+
+| Flag | Meaning |
+|---|---|
+| `--flexcolor` | Strict FlexColor 3F, opens in FlexColor 4.8 exactly as its own files. Without it the lossless Flexdrum format is written. |
+| `--max-compat` | With `--flexcolor`: also write the binary settings tag older FlexColor versions read. |
+
+**Exports**
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--tiff FILE` | | TIFF export. |
+| `--bits N` | 16 | Bit depth of `--tiff`. |
+| `--export FILE` | | JPEG, PNG, WebP, AVIF, TIFF or DNG, from `--export-format` or the extension. |
+| `--export-format` | from extension | `tiff`, `jpeg`, `png`, `webp`, `avif`, `dng`. |
+| `--export-bits N` | 16 | Bit depth for TIFF and PNG; other formats write 8. |
+| `--quality N` | 90 | Lossy quality 1 to 100 (JPEG, WebP, AVIF). |
+| `--long-edge PX` | | Longest side of `--export`; never enlarges. |
+| `--output-sharpening` | `off` | `off`, `low`, `standard`, `high`, applied after resizing. |
+| `--linear FILE` | | The uncorrected linear scan as a 16-bit TIFF. |
+| `--log FILE` | | The uncorrected scan in the log encoding a LUT takes, 16-bit TIFF. |
+| `--lut FILE` | | The color and tone as a 3D LUT (`.cube`) for Resolve, Photoshop, darktable. Sharpening and dust repair are not in it. |
+| `--lut-size N` | 65 | Grid points per channel, 2 to 256. 65 is the most Resolve reads. |
+| `--dng FILE` | | A linear DNG for raw editors. |
+| `--dng-content` | `scan` | `scan` (as calibrated: a raw negative stays a negative) or `positive` (the Flat/Print scene-linear positive, for negatives). |
+| `--gps` | off | Write the roll's coordinates to exports. Place names always go. |
+
+`--export out.jpg` writes a JPEG; `--export-format` is needed only when the extension does not
+say. Exports are written in addition to `--tiff`, so one run can make several files.
+
+**Color and file details**
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--output-space` | `adobe-rgb` (`none` with `--flexcolor`) | RGB export space: `srgb`, `adobe-rgb`, `prophoto`, `display-p3`, `none`. |
+| `--gray-output` | `gamma22` (`none` with `--flexcolor`) | Gray export space: `gamma22`, `gamma18`, `none`. |
+| `--input-profile FILE` | auto | Scanner ICC profile. |
+| `--rounding` | `round` (`truncate` with `--flexcolor`) | How 8-bit samples are made from 14-bit: `truncate`, `round`, `dither`. |
+| `--no-compress` | off | TIFF without Deflate (compressed unless `--flexcolor`). |
+
+**File names**
+
+| Flag | Meaning |
+|---|---|
+| `--name-preset NAME` | Name outputs with a preset from the app's Settings (see `names list`). |
+| `--name-template T` | Name outputs with a template, for example `"{roll}_{frame_no:2}"`. |
+| `--conflict P` | When the file exists: `counter` (default), `skip`, `overwrite`. A preset's `overwrite` only applies when given here too. |
+
+With either name option, every output path you give is a folder.
