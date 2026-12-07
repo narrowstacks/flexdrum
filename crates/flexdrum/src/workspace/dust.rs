@@ -45,20 +45,16 @@ impl DustUi {
 
 impl Workspace {
     fn set_dust(&mut self, f: impl FnOnce(&mut Dust), step: Step, cx: &mut Context<Self>) {
-        if self.syncing_sliders {
-            return;
-        }
-        let Some(i) = self.selected else { return };
-        let mut s = self.docs[i].setting();
-        let mut d = develop::dust(&s);
-        f(&mut d);
-        if d == develop::dust(&s) {
-            return;
-        }
-        develop::set_dust(&mut s, &d);
-        self.docs[i].set_setting(s, step);
-        self.ensure_render(i, cx);
-        cx.notify();
+        self.edit_selected(step, cx, |s| {
+            let old = develop::dust(s);
+            let mut d = old;
+            f(&mut d);
+            if d == old {
+                return false;
+            }
+            develop::set_dust(s, &d);
+            true
+        });
     }
 
     /// Puts the Level slider's value into the setting.

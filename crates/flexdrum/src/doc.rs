@@ -188,6 +188,18 @@ impl OpenDoc {
         self.write_setting(s);
     }
 
+    /// Lets `f` change a copy of the setting and stores the result as `step`. False, with no
+    /// undo step, when `f` returns false or leaves the setting as it was.
+    pub fn edit(&mut self, step: Step, f: impl FnOnce(&mut ImageSetting) -> bool) -> bool {
+        let old = self.setting();
+        let mut s = old.clone();
+        if !f(&mut s) || s == old {
+            return false;
+        }
+        self.set_setting(s, step);
+        true
+    }
+
     /// Gives the document another's adjustments, keeping its own orientation. False when that
     /// changes nothing.
     pub fn paste_adjustments(&mut self, s: &ImageSetting) -> bool {
@@ -644,6 +656,40 @@ mod tests {
         // The next drag is a step of its own.
         d.edit_crop(0, crop(0.5), Step::Continue);
         d.edit_crop(0, crop(0.6), Step::Continue);
+        d.end_step();
+        assert_eq!(d.history_len(), (2, 0));
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_adds_no_step() {
+        let mut d = scan();
+        let before = d.setting();
+        // Declined, and accepted but unchanged: neither is a step.
+        assert!(!d.edit(Step::New, |s| {
+            s.correction.apply_usm = Some(false);
+            false
+        }));
+        assert!(!d.edit(Step::New, |_| true));
+        assert!(!d.edit(Step::New, |s| {
+            s.correction.usm_amount = before.correction.usm_amount;
+            true
+        }));
+        assert_eq!(d.history_len(), (0, 0));
+        assert!(!d.is_dirty());
+        assert!(d.setting() == before);
+        // A real change is one step; a drag of them is still one.
+        let set_usm = |d: &mut OpenDoc, amount, step| {
+            d.edit(step, |s| {
+                s.correction.usm_amount = Some(amount);
+                true
+            })
+        };
+        assert!(set_usm(&mut d, 40, Step::New));
+        assert_eq!(d.history_len(), (1, 0));
+        for k in 1..=3 {
+            assert!(set_usm(&mut d, 40 + k, Step::Continue));
+        }
+        assert!(!set_usm(&mut d, 43, Step::Continue));
         d.end_step();
         assert_eq!(d.history_len(), (2, 0));
     }

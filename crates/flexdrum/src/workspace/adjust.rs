@@ -14,6 +14,61 @@ use crate::doc::{Kind, Step};
 impl Workspace {
     // ---- adjustments ---------------------------------------------------------------------
 
+    /// Edits the selected document's setting as `step` and renders it (see [`OpenDoc::edit`]).
+    /// Nothing happens while the sliders are being synced to a document. True when the
+    /// setting changed.
+    ///
+    /// [`OpenDoc::edit`]: crate::doc::OpenDoc::edit
+    pub(super) fn edit_selected(
+        &mut self,
+        step: Step,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut ImageSetting) -> bool,
+    ) -> bool {
+        if self.syncing_sliders {
+            return false;
+        }
+        let Some(i) = self.selected else { return false };
+        let changed = self.edit_doc(i, step, cx, f);
+        if changed {
+            cx.notify();
+        }
+        changed
+    }
+
+    /// [`Self::edit_selected`] for each of `docs`, each edit an undo step of that document's.
+    /// True when any setting changed.
+    pub(super) fn edit_docs(
+        &mut self,
+        docs: &[usize],
+        step: Step,
+        cx: &mut Context<Self>,
+        mut f: impl FnMut(&mut ImageSetting) -> bool,
+    ) -> bool {
+        let mut changed = false;
+        for &i in docs {
+            changed |= self.edit_doc(i, step, cx, &mut f);
+        }
+        if changed {
+            cx.notify();
+        }
+        changed
+    }
+
+    fn edit_doc(
+        &mut self,
+        i: usize,
+        step: Step,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut ImageSetting) -> bool,
+    ) -> bool {
+        let changed = self.docs[i].edit(step, f);
+        if changed {
+            self.ensure_render(i, cx);
+        }
+        changed
+    }
+
     pub(super) fn sync_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let a = develop::adjustments(&self.docs[i].setting());
@@ -75,40 +130,44 @@ impl Workspace {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.syncing_sliders {
-            return;
-        }
-        let Some(i) = self.selected else { return };
-        let v = |e: &Entity<SliderState>, cx: &Context<Self>| e.read(cx).value().start();
-        let mut s = self.docs[i].setting();
-        let a = match develop::adjustments(&s) {
-            Adjustments::Classic { sharpen, .. } => Adjustments::Classic {
-                saturation: v(&self.sliders.saturation, cx).round() as i64,
-                contrast: v(&self.sliders.contrast, cx).round() as i64,
-                brightness: v(&self.sliders.brightness, cx).round() as i64,
-                // The toggles live in the setting; the sliders carry the numbers.
-                sharpen: Sharpening {
-                    amount: v(&self.sliders.usm_amount, cx).round() as i64,
-                    radius: v(&self.sliders.usm_radius, cx).round() as i64,
-                    threshold: v(&self.sliders.usm_threshold, cx).round() as i64,
-                    color_noise_radius: v(&self.sliders.color_noise, cx).round() as i64,
-                    ..sharpen
+        let v = |e: &Entity<SliderState>| e.read(cx).value().start();
+        let sl = &self.sliders;
+        let int = |e: &Entity<SliderState>| v(e).round() as i64;
+        let (saturation, contrast, brightness) =
+            (int(&sl.saturation), int(&sl.contrast), int(&sl.brightness));
+        let usm = [
+            int(&sl.usm_amount),
+            int(&sl.usm_radius),
+            int(&sl.usm_threshold),
+            int(&sl.color_noise),
+        ];
+        let exposure = v(&sl.exposure);
+        let balance = [v(&sl.red), v(&sl.green), v(&sl.blue)];
+        let contrast_value = v(&sl.print_contrast);
+        self.edit_selected(step, cx, |s| {
+            let a = match develop::adjustments(s) {
+                Adjustments::Classic { sharpen, .. } => Adjustments::Classic {
+                    saturation,
+                    contrast,
+                    brightness,
+                    // The toggles live in the setting; the sliders carry the numbers.
+                    sharpen: Sharpening {
+                        amount: usm[0],
+                        radius: usm[1],
+                        threshold: usm[2],
+                        color_noise_radius: usm[3],
+                        ..sharpen
+                    },
                 },
-            },
-            Adjustments::Negative { print_contrast, .. } => Adjustments::Negative {
-                exposure: v(&self.sliders.exposure, cx),
-                balance: [
-                    v(&self.sliders.red, cx),
-                    v(&self.sliders.green, cx),
-                    v(&self.sliders.blue, cx),
-                ],
-                print_contrast: print_contrast.map(|_| v(&self.sliders.print_contrast, cx)),
-            },
-        };
-        develop::set_adjustments(&mut s, &a);
-        self.docs[i].set_setting(s, step);
-        self.ensure_render(i, cx);
-        cx.notify();
+                Adjustments::Negative { print_contrast, .. } => Adjustments::Negative {
+                    exposure,
+                    balance,
+                    print_contrast: print_contrast.map(|_| contrast_value),
+                },
+            };
+            develop::set_adjustments(s, &a);
+            true
+        });
     }
 
     /// Sets one slider back to its neutral value.
@@ -146,42 +205,38 @@ impl Workspace {
     /// How the modern engines make gray for the selected document.
     /// Flips one of the sharpening toggles on the selected document, as one undo step.
     pub(super) fn set_sharpening(&mut self, f: fn(&mut Sharpening), cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let mut s = self.docs[i].setting();
-        let Adjustments::Classic {
-            saturation,
-            contrast,
-            brightness,
-            mut sharpen,
-        } = develop::adjustments(&s)
-        else {
-            return;
-        };
-        f(&mut sharpen);
-        develop::set_adjustments(
-            &mut s,
-            &Adjustments::Classic {
+        self.edit_selected(Step::New, cx, |s| {
+            let Adjustments::Classic {
                 saturation,
                 contrast,
                 brightness,
-                sharpen,
-            },
-        );
-        self.docs[i].set_setting(s, Step::New);
-        self.ensure_render(i, cx);
-        cx.notify();
+                mut sharpen,
+            } = develop::adjustments(s)
+            else {
+                return false;
+            };
+            f(&mut sharpen);
+            develop::set_adjustments(
+                s,
+                &Adjustments::Classic {
+                    saturation,
+                    contrast,
+                    brightness,
+                    sharpen,
+                },
+            );
+            true
+        });
     }
 
     pub(super) fn set_gray_mix(&mut self, mix: GrayMix, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let mut s = self.docs[i].setting();
-        if develop::gray_mix(&s) == mix {
-            return;
-        }
-        develop::set_gray_mix(&mut s, mix);
-        self.docs[i].set_setting(s, Step::New);
-        self.ensure_render(i, cx);
-        cx.notify();
+        self.edit_selected(Step::New, cx, |s| {
+            if develop::gray_mix(s) == mix {
+                return false;
+            }
+            develop::set_gray_mix(s, mix);
+            true
+        });
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
@@ -209,9 +264,11 @@ impl Workspace {
         develop::set_gray_mix(&mut s, develop::gray_mix(&old));
         // Positives always use the classic engine; keep the panel in step with what was applied.
         self.engine = develop::engine(&s);
-        self.docs[i].set_setting(s, Step::New);
+        self.edit_selected(Step::New, cx, |cur| {
+            *cur = s;
+            true
+        });
         self.pending_slider_sync = true;
-        self.ensure_render(i, cx);
         self.refresh_menus(cx);
         cx.notify();
     }
