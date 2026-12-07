@@ -24,7 +24,8 @@ fn roll_library(tag: &str, frames: u32) -> (PathBuf, Library, Vec<ScanRow>) {
     let scans = dir.join("scans");
     fixtures::write_roll(&scans, frames).unwrap();
     let lib = Library::open(&dir.join("library.sqlite")).unwrap();
-    lib.import_paths(&[scans], &mut |_, _, _| {}).unwrap();
+    lib.import_paths(&[scans], 1_796_600_000, &mut |_, _, _| {})
+        .unwrap();
     let rows = lib
         .scans(&Filter {
             roll: Some("R0000A050".into()),
@@ -230,7 +231,8 @@ fn a_selection_across_rolls_is_titled_by_its_rolls() {
     let scans = dir.join("scans");
     fixtures::write_folder(&scans).unwrap();
     let lib = Library::open(&dir.join("library.sqlite")).unwrap();
-    lib.import_paths(&[scans], &mut |_, _, _| {}).unwrap();
+    lib.import_paths(&[scans], 1_796_600_000, &mut |_, _, _| {})
+        .unwrap();
     let rows = lib.scans(&Filter::default()).unwrap();
     let h = lib.sheet_header(&rows).unwrap();
     assert_eq!(h.title, "Contact sheet");

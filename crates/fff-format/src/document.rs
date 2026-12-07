@@ -160,7 +160,7 @@ pub struct DateTime {
 }
 
 impl DateTime {
-    /// Current UTC time.
+    /// Current UTC time. Only for synthetic documents; real scans pass their event time down.
     pub fn now() -> DateTime {
         DateTime::from_system(SystemTime::now())
     }
@@ -171,6 +171,12 @@ impl DateTime {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
+        DateTime::from_unix(secs as i64)
+    }
+
+    /// Seconds since 1970 as UTC (negative counts as 1970).
+    pub fn from_unix(secs: i64) -> DateTime {
+        let secs = secs.max(0) as u64;
         let days = (secs / 86400) as i64;
         let rem = secs % 86400;
         // Civil-from-days (Howard Hinnant).
@@ -229,12 +235,23 @@ pub struct SourceInfo {
 
 impl SourceInfo {
     pub fn scanner_848(dpi: f64, frame: i16, dark_std_dev: f32, scanner: &str) -> SourceInfo {
+        SourceInfo::scanner_848_at(dpi, frame, dark_std_dev, scanner, DateTime::now())
+    }
+
+    /// As [`SourceInfo::scanner_848`], created at `created`.
+    pub fn scanner_848_at(
+        dpi: f64,
+        frame: i16,
+        dark_std_dev: f32,
+        scanner: &str,
+        created: DateTime,
+    ) -> SourceInfo {
         SourceInfo {
             approved: true,
             device_type: 0,
             scanner_model: 5,
             dark_std_dev,
-            created: DateTime::now(),
+            created,
             scan_ppi: dpi.round().clamp(0.0, 65535.0) as u16,
             frame,
             flag: false,
@@ -390,6 +407,7 @@ pub struct ScanDocument {
 }
 
 impl ScanDocument {
+    /// A document whose Created and Modified dates are the source's creation time.
     pub fn new(
         image: Image,
         dpi: f64,
@@ -397,13 +415,26 @@ impl ScanDocument {
         metadata: ScanMetadata,
         source: SourceInfo,
     ) -> ScanDocument {
+        let now = source.created;
+        ScanDocument::new_at(image, dpi, setting, metadata, source, now)
+    }
+
+    /// As [`ScanDocument::new`], with Created and Modified set to `now`.
+    pub fn new_at(
+        image: Image,
+        dpi: f64,
+        setting: ImageSetting,
+        metadata: ScanMetadata,
+        source: SourceInfo,
+        now: DateTime,
+    ) -> ScanDocument {
         let mut settings = SettingsList {
             current_ix: 0,
             settings: vec![setting],
             metadata: Some(metadata),
             extra: Default::default(),
         };
-        let now = DateTime::now().to_plist();
+        let now = now.to_plist();
         if let Some(s) = settings.current_mut() {
             s.extra
                 .entry("Created".into())
@@ -861,6 +892,29 @@ pub fn resolution(o: ByteOrder, dpi: f64) -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn documents_are_created_at_the_time_given() {
+        let t = DateTime::from_unix(1_796_600_000);
+        assert_eq!(
+            (t.year, t.month, t.day, t.hour, t.minute, t.second),
+            (2026, 12, 6, 23, 33, 20)
+        );
+        let source = SourceInfo::scanner_848_at(1600.0, 3, 2.0, "SIM", t);
+        assert_eq!(source.created, t);
+        let doc = ScanDocument::new(
+            Image::new(2, 2),
+            1600.0,
+            ImageSetting::new("Default", ImageCorrection::positive()),
+            ScanMetadata::default(),
+            source,
+        );
+        assert_eq!(doc.source.created, t);
+        assert_eq!(
+            doc.settings.current().unwrap().extra["Created"],
+            t.to_plist()
+        );
+    }
+
     use super::*;
 
     /// Settings key of Flexdrum's engine choice, as the app writes it.

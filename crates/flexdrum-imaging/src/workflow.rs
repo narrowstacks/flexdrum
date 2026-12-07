@@ -1,7 +1,7 @@
 //! Shared steps between the CLI and the app: default settings per film and turning a finished
 //! scan into a document. Fitting and rendering a setting live in `develop`.
 
-use crate::document::{ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
+use crate::document::{DateTime, ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
 use crate::image::Image;
 use crate::provenance::{CropCm, Provenance};
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata};
@@ -72,7 +72,13 @@ pub struct DriverFacts {
     pub focus_offset: Option<f64>,
 }
 
-pub fn document_from_scan(image: Image, d: &ScanDetails, setting: ImageSetting) -> ScanDocument {
+/// The document of a finished scan, created (and last modified) at `now`.
+pub fn document_from_scan(
+    image: Image,
+    d: &ScanDetails,
+    setting: ImageSetting,
+    now: DateTime,
+) -> ScanDocument {
     let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     let mut meta = ScanMetadata {
         format_version: 1,
@@ -111,6 +117,6 @@ pub fn document_from_scan(image: Image, d: &ScanDetails, setting: ImageSetting) 
         ..Provenance::new(SOFTWARE, d.dpi)
     }
     .store(&mut meta);
-    let source = SourceInfo::scanner_848(d.dpi, d.frame_id, 2.0, &d.serial);
-    ScanDocument::new(image, d.dpi, setting, meta, source)
+    let source = SourceInfo::scanner_848_at(d.dpi, d.frame_id, 2.0, &d.serial, now);
+    ScanDocument::new_at(image, d.dpi, setting, meta, source, now)
 }

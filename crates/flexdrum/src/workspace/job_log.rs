@@ -75,7 +75,7 @@ impl Workspace {
     }
 
     /// A job ended: one line in the log, and in the list the estimates and the log pane read.
-    pub(super) fn log_job_end(&mut self, job: u64, state: &JobState) {
+    pub(super) fn log_job_end(&mut self, job: u64, state: &JobState, now: crate::clock::Now) {
         let status = match state {
             JobState::Done(_) => Status::Saved,
             JobState::Failed(_) => Status::Failed,
@@ -90,7 +90,7 @@ impl Workspace {
         q.took = took;
         let ended = q.clone();
         let record = Record {
-            time: joblog::now(),
+            time: joblog::stamp(now),
             job,
             retry_of: q.retry_of,
             name: q.name.clone(),
@@ -114,7 +114,7 @@ impl Workspace {
             .catalog
             .as_ref()
             .and_then(|c| c.roll.stock.clone());
-        self.stats_job_end(&ended, state, film, stock);
+        self.stats_job_end(&ended, state, film, stock, now);
         self.append_log(record);
     }
 

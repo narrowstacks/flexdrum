@@ -13,6 +13,7 @@ use flextight::holders::Detection;
 use gpui_kit::*;
 
 use super::{Doc, JobState, SaveState, Workspace, fit_for, notifications, size_cm};
+use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
 use crate::session::{Event, LiveTarget};
@@ -59,6 +60,8 @@ impl Workspace {
         if matches!(ev, Event::Progress { .. } | Event::Rows(_)) {
             self.notify_progress();
         }
+        // One reading for everything this event records (the log, statistics, names, the 3F).
+        let now = crate::clock::now();
         match ev {
             Event::Connected {
                 name,
@@ -68,7 +71,7 @@ impl Workspace {
                 reconnected,
             } => {
                 self.simulated = simulated;
-                self.stats_connected(&name, &serial, &firmware, simulated);
+                self.stats_connected(&name, &serial, &firmware, simulated, now);
                 self.firmware_revision = firmware;
                 if simulated {
                     self.simulator_connected();
@@ -91,7 +94,7 @@ impl Workspace {
                 self.refresh_menus(cx);
             }
             Event::Disconnected { reason, watching } => {
-                self.stats_disconnected(reason.as_deref());
+                self.stats_disconnected(reason.as_deref(), now);
                 self.connected = None;
                 self.detected = None;
                 self.detected_holder = None;
@@ -153,7 +156,7 @@ impl Workspace {
                 self.notify_holder_changed(left, cx);
             }
             Event::Preview { image, info } => {
-                self.stats_preview(&info, image.width, image.height);
+                self.stats_preview(&info, image.width, image.height, now);
                 let frame = info.frame;
                 if self.film_auto {
                     self.guess_film(&image);
@@ -170,7 +173,7 @@ impl Workspace {
                     &image,
                     hints,
                 );
-                let doc = workflow::document_from_scan(image, &details, setting);
+                let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self
                     .docs
@@ -215,7 +218,7 @@ impl Workspace {
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
                     q.started = Some(std::time::Instant::now());
                 }
-                self.set_job(job, JobState::Scanning)
+                self.set_job(job, JobState::Scanning, now)
             }
             Event::Scanned {
                 job,
@@ -224,7 +227,7 @@ impl Workspace {
                 info,
             } => {
                 self.end_live(LiveTarget::Job(job));
-                self.stats_scanned(&info);
+                self.stats_scanned(&info, now);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
                     && !info.calibration.reused
                 {
@@ -243,19 +246,20 @@ impl Workspace {
                 // The roll and frame number the job got when the batch started.
                 let catalog = self.roll_ui.jobs.remove(&job);
                 let dpi = info.plan.dpi;
+                let stamp = header_time(now);
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
-                let path = match self.scan_target(job, &name, catalog.as_ref()) {
+                let path = match self.scan_target(job, &name, catalog.as_ref(), now) {
                     Ok(p) => p,
                     Err(e) => {
                         let msg = format!("cannot write to {}: {e}", dir.display());
                         self.status = format!("Scan {job}: {msg}");
-                        self.set_job(job, JobState::Failed(msg));
+                        self.set_job(job, JobState::Failed(msg), now);
                         cx.notify();
                         return;
                     }
                 };
-                self.set_job(job, JobState::Saving);
+                self.set_job(job, JobState::Saving, now);
                 self.status = format!("Scan {job} received, saving...");
                 cx.spawn(async move |this, cx| {
                     let (doc, view, focus) = cx
@@ -278,7 +282,8 @@ impl Workspace {
                             };
                             let mut setting = orient.apply_to(setting);
                             develop::set_skew(&mut setting, skew);
-                            let mut doc = workflow::document_from_scan(image, &details, setting);
+                            let mut doc =
+                                workflow::document_from_scan(image, &details, setting, stamp);
                             doc.set_catalog(catalog.as_ref());
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                             // Whether the film lay flat: one side softer than the rest warns.
@@ -335,7 +340,7 @@ impl Workspace {
                             }
                         }
                         if result.is_ok() {
-                            w.library_attach(id, path.clone(), cx);
+                            w.library_attach(id, path.clone(), now, cx);
                         }
                         // Before set_job, so the batch log records the focus warning too.
                         if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
@@ -348,6 +353,7 @@ impl Workspace {
                                 Ok(()) => JobState::Done(path.clone()),
                                 Err(e) => JobState::Failed(format!("not saved: {e}")),
                             },
+                            now,
                         );
                         let mut status = match result {
                             Ok(()) => format!("Scan {job} saved to {}", path.display()),
@@ -381,10 +387,10 @@ impl Workspace {
                         _ => format!("Scan {job} failed: {error}"),
                     };
                 }
-                self.set_job(job, state);
+                self.set_job(job, state, now);
             }
             Event::Idle => {
-                self.stats_idle();
+                self.stats_idle(now);
                 self.live = None;
                 self.busy = false;
                 self.progress = None;
@@ -401,7 +407,7 @@ impl Workspace {
                 }
             }
             Event::Error(e) => {
-                self.stats_error(&e);
+                self.stats_error(&e, now);
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;
@@ -451,7 +457,7 @@ impl Workspace {
         self.fx_lag_pinned = true;
     }
 
-    pub(super) fn set_job(&mut self, job: u64, state: JobState) {
+    pub(super) fn set_job(&mut self, job: u64, state: JobState, now: crate::clock::Now) {
         if let Some(e) = notifications::QueueEvent::of(job, &state) {
             self.notify.push(e);
         }
@@ -463,7 +469,7 @@ impl Workspace {
                 )
         });
         if was_open {
-            self.log_job_end(job, &state);
+            self.log_job_end(job, &state, now);
         }
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.state = state;

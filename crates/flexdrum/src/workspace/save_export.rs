@@ -143,7 +143,7 @@ impl Workspace {
                     w.mark_saved(id, cx);
                 }
                 if result.is_ok() {
-                    w.library_file_saved(path.clone(), cx);
+                    w.library_file_saved(path.clone(), crate::clock::now(), cx);
                 }
                 w.status = match result {
                     Ok(()) => format!("Saved {}", path.display()),

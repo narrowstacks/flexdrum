@@ -152,10 +152,11 @@ pub(crate) fn roll_id(lib: &Library, r: &str) -> Result<String> {
 
 pub fn run(args: LibraryArgs) -> Result<()> {
     let lib = open(args.library.as_deref())?;
+    let now = chrono::Local::now().timestamp();
     match args.cmd {
         LibraryCmd::Import { paths } => {
             let tty = std::io::stderr().is_terminal();
-            let rep = lib.import_paths(&paths, &mut |done, total, file| {
+            let rep = lib.import_paths(&paths, now, &mut |done, total, file| {
                 if tty && !file.as_os_str().is_empty() {
                     eprint!("\r{done}/{total} {}\x1b[K", file.display());
                 }
@@ -262,9 +263,9 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             );
         }
         LibraryCmd::Relink { folders } => {
-            let mut rep = lib.relink_nearby()?;
+            let mut rep = lib.relink_nearby(now)?;
             if !folders.is_empty() {
-                let more = lib.relink(&folders)?;
+                let more = lib.relink(&folders, now)?;
                 rep.relinked.extend(more.relinked);
                 rep.still_missing = more.still_missing;
             }

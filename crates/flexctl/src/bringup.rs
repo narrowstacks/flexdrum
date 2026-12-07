@@ -201,7 +201,12 @@ impl PreviewSink for Previews {
         let details = flexdrum_acquisition::scan_details(&acq.info, false);
         let image = Image::from_interleaved(acq.width as usize, acq.data.clone());
         let setting = workflow::default_setting(develop::Film::Positive);
-        let doc = workflow::document_from_scan(image, &details, setting);
+        let doc = workflow::document_from_scan(
+            image,
+            &details,
+            setting,
+            flexdrum_imaging::document::DateTime::now(),
+        );
         let mut names = Vec::new();
         let jpeg = format!("{stem}.jpg");
         let spec = ExportSpec {

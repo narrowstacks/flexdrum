@@ -30,6 +30,7 @@ use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Doc, Workspace};
+use crate::clock::{self, Now};
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
@@ -207,9 +208,9 @@ fn film_label(film: &str) -> &'static str {
     }
 }
 
-/// "3 min ago", "2026-04-12 14:03" for older times (UTC).
-fn when(secs: i64) -> String {
-    let ago = flexdrum_library_now() - secs;
+/// "3 min ago", "2026-04-12 14:03" for older times (UTC), as of `now`.
+fn when(secs: i64, now: Now) -> String {
+    let ago = now.timestamp() - secs;
     match ago {
         i64::MIN..=59 => "just now".into(),
         60..=3599 => format!("{} min ago", ago / 60),
@@ -223,12 +224,6 @@ fn when(secs: i64) -> String {
             )
         }
     }
-}
-
-fn flexdrum_library_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Workspace {
@@ -251,10 +246,11 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        let at = clock::now().timestamp();
         cx.spawn(async move |this, cx| {
             let rep = cx
                 .background_executor()
-                .spawn(async move { lib.relink_nearby() })
+                .spawn(async move { lib.relink_nearby(at) })
                 .await;
             let _ = this.update(cx, |w, cx| match rep {
                 Ok(r) if !r.relinked.is_empty() => {
@@ -352,6 +348,7 @@ impl Workspace {
             return;
         };
         let (tx, rx) = async_channel::unbounded::<String>();
+        let at = clock::now().timestamp();
         self.library.busy = Some("Importing...".into());
         self.status = "Importing into the library...".into();
         cx.notify();
@@ -373,7 +370,7 @@ impl Workspace {
             let rep = cx
                 .background_executor()
                 .spawn(async move {
-                    lib.import_paths(&paths, &mut |done, total, file| {
+                    lib.import_paths(&paths, at, &mut |done, total, file| {
                         let name = file
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
@@ -417,15 +414,16 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        let at = clock::now().timestamp();
         self.library.busy = Some("Looking for moved files...".into());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let rep = cx
                 .background_executor()
                 .spawn(async move {
-                    let mut near = lib.relink_nearby()?;
+                    let mut near = lib.relink_nearby(at)?;
                     if let Some(r) = root {
-                        let more = lib.relink(&[r])?;
+                        let more = lib.relink(&[r], at)?;
                         near.relinked.extend(more.relinked);
                         near.still_missing = more.still_missing;
                     }
@@ -706,7 +704,13 @@ impl Workspace {
 
     /// Puts a document that was opened or scanned into the library (in the background) and
     /// links it, bringing back the library's settings and history when it has some.
-    pub(super) fn library_attach(&mut self, doc: u64, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn library_attach(
+        &mut self,
+        doc: u64,
+        path: PathBuf,
+        now: Now,
+        cx: &mut Context<Self>,
+    ) {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
@@ -714,7 +718,7 @@ impl Workspace {
             let got = cx
                 .background_executor()
                 .spawn(async move {
-                    let id = lib.register_file(&path)?;
+                    let id = lib.register_file(&path, now.timestamp())?;
                     Ok::<_, flexdrum_library::Error>((
                         id,
                         lib.history(id)?,
@@ -748,13 +752,13 @@ impl Workspace {
 
     /// A library file was rewritten in place (a save): its size and hash follow, so it can
     /// still be found by content after a move.
-    pub(super) fn library_file_saved(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn library_file_saved(&mut self, path: PathBuf, now: Now, cx: &mut Context<Self>) {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
         cx.background_executor()
             .spawn(async move {
-                if let Err(e) = lib.refresh_file(&path) {
+                if let Err(e) = lib.refresh_file(&path, now.timestamp()) {
                     log::warn!("library: {e}");
                 }
             })
@@ -860,7 +864,7 @@ impl Workspace {
                         link.steps.push(HistoryStep {
                             seq,
                             label,
-                            created: flexdrum_library_now(),
+                            created: clock::now().timestamp(),
                             setting: s.clone(),
                         });
                         link.current = link.steps.len() - 1;
@@ -1021,7 +1025,11 @@ impl Workspace {
                             .truncate()
                             .child(step.label.clone()),
                     )
-                    .child(div().text_color(row_muted(&p)).child(when(step.created)))
+                    .child(
+                        div()
+                            .text_color(row_muted(&p))
+                            .child(when(step.created, clock::now())),
+                    )
                     // Looks the step up on click: cloning every shown step's setting into its
                     // handler on each render cost more than the click ever does.
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1091,7 +1099,11 @@ impl Workspace {
                     .hover(|d| d.bg(p.hover))
                     .child(icon(IconName::Bookmark).xsmall())
                     .child(div().flex_1().min_w_0().truncate().child(sn.name.clone()))
-                    .child(div().text_color(row_muted(&p)).child(when(sn.created)))
+                    .child(
+                        div()
+                            .text_color(row_muted(&p))
+                            .child(when(sn.created, clock::now())),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let Some(sn) = this.library.snapshots.get(&scan).and_then(|v| v.get(k))
                         else {
@@ -1398,12 +1410,12 @@ impl Workspace {
             Some(t) => format!(
                 "{verified} of {} files checked; the oldest {}.",
                 s.files,
-                when(t)
+                when(t, clock::now())
             ),
             None => format!("{verified} of {} files checked.", s.files),
         }));
         if let Some(t) = s.last_run {
-            sec = sec.child(caption(format!("Last full run {}.", when(t))));
+            sec = sec.child(caption(format!("Last full run {}.", when(t, clock::now()))));
         }
         sec = sec.child(caption(format!(
             "Backup copies: {} none, {} one, {} more.",
@@ -1748,7 +1760,7 @@ impl Workspace {
                 Some(format!("{} x {} px, {:.0} dpi", r.width, r.height, r.dpi)),
             ),
             ("Shot", r.captured.clone()),
-            ("Scanned", r.scanned.map(when)),
+            ("Scanned", r.scanned.map(|t| when(t, clock::now()))),
             ("Edits", Some(format!("{} step(s)", (r.steps - 1).max(0)))),
             ("File", Some(r.path.display().to_string())),
         ];
@@ -1762,7 +1774,7 @@ impl Workspace {
             .child(line(
                 "Verified",
                 match (r.verified_at, status) {
-                    (Some(t), Some(FixityStatus::Ok) | None) => when(t),
+                    (Some(t), Some(FixityStatus::Ok) | None) => when(t, clock::now()),
                     (_, Some(st)) => st.label().to_string(),
                     (None, _) => "not yet".to_string(),
                 },
@@ -1838,7 +1850,11 @@ impl Workspace {
                         .numeric()
                         .child(icon(IconName::Bookmark).xsmall())
                         .child(div().flex_1().min_w_0().truncate().child(s.name.clone()))
-                        .child(div().text_color(p.muted).child(when(s.created))),
+                        .child(
+                            div()
+                                .text_color(p.muted)
+                                .child(when(s.created, clock::now())),
+                        ),
                 );
             }
         }

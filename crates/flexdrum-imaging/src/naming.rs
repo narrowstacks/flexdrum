@@ -456,11 +456,6 @@ impl NameFields {
         }
     }
 
-    /// The local time now.
-    pub fn now() -> NameFields {
-        NameFields::new(chrono::Local::now().naive_local())
-    }
-
     fn value(&self, var: &str) -> Option<Value> {
         let text = |s: &Option<String>| {
             s.as_ref()
@@ -516,12 +511,13 @@ impl NameFields {
 impl NameFields {
     /// What a document is named from for an export or save: its name, holder frame, film,
     /// engine, resolution, roll and frame, its developed size (as `spec` exports it), and the
-    /// orientation `setting` asks for (`{rotation}`).
+    /// orientation `setting` asks for (`{rotation}`). `now` is the local time of the event.
     pub fn of_document(
         doc: &crate::document::ScanDocument,
         setting: &crate::settings::ImageSetting,
         name: &str,
         spec: &crate::export::ExportSpec,
+        now: NaiveDateTime,
     ) -> NameFields {
         use crate::develop;
         let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
@@ -541,7 +537,7 @@ impl NameFields {
             catalog: doc
                 .catalog()
                 .map(|c| c.resolve(Some(&crate::stocks::shared()))),
-            ..NameFields::now()
+            ..NameFields::new(now)
         }
     }
 }
@@ -1189,6 +1185,27 @@ mod tests {
             rotation: Some(String::new()),
             ..NameFields::new(at("2026-12-05 14:25:01"))
         }
+    }
+
+    #[test]
+    fn a_document_is_named_at_the_time_it_is_given() {
+        let mut doc = crate::document::ScanDocument::new(
+            crate::image::Image::new(4, 4),
+            1600.0,
+            crate::workflow::default_setting(crate::develop::Film::Positive),
+            Default::default(),
+            crate::document::SourceInfo::scanner_848(1600.0, 3, 2.0, "SIM"),
+        );
+        doc.source.created = Default::default();
+        let f = NameFields::of_document(
+            &doc,
+            &doc.current(),
+            "a",
+            &Default::default(),
+            at("2026-12-05 14:25:01"),
+        );
+        let t = Template::parse("{name}_{date}").unwrap();
+        assert_eq!(t.expand(&f).stem(), "a_2026-12-05");
     }
 
     fn rolled() -> NameFields {

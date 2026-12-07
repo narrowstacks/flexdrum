@@ -125,7 +125,12 @@ mod tests {
             serial: serial.into(),
             ..Default::default()
         };
-        document_from_scan(image, &d, default_setting(Film::ColorNegative))
+        document_from_scan(
+            image,
+            &d,
+            default_setting(Film::ColorNegative),
+            flexdrum_imaging::document::DateTime::from_unix(0),
+        )
     }
 
     #[test]

@@ -128,7 +128,8 @@ impl Namer {
 
 /// What `doc` is named from (`{rotation}` included).
 fn fields(doc: &ScanDocument, name: &str) -> NameFields {
-    NameFields::of_document(doc, &doc.current(), name, &Default::default())
+    let now = chrono::Local::now().naive_local();
+    NameFields::of_document(doc, &doc.current(), name, &Default::default(), now)
 }
 
 /// `p` as given without a namer, else the named file in folder `p` (None when skipped).
@@ -260,6 +261,7 @@ mod tests {
             Image::new(40, 30),
             &details,
             workflow::default_setting(Film::ColorNegative),
+            flexdrum_imaging::document::DateTime::from_unix(0),
         );
         let t = Template::parse("{name}_{rotation}").unwrap();
         assert_eq!(t.expand(&fields(&doc, "a")).display(""), "a_");

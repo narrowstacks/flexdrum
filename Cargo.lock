@@ -1938,6 +1938,7 @@ dependencies = [
 name = "flexdrum-acquisition"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "flexdrum-imaging",
  "flextight",
 ]

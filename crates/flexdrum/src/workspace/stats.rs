@@ -18,6 +18,7 @@ use gpui_kit::*;
 use super::pick::pick_new_path;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace, config_dir};
+use crate::clock::{self, Now};
 use crate::icons::IconName;
 use crate::joblog::{self, Record, Status};
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -97,10 +98,6 @@ impl StatsUi {
     }
 }
 
-fn now() -> i64 {
-    chrono::Local::now().timestamp()
-}
-
 /// The batch log's line as a backfilled pass; None for jobs that never ran on the scanner.
 /// `facts` is what the saved file says. A line counts as a real scanner's only when its file
 /// names a serial that is not the simulator's, so old simulator runs stay out of real totals.
@@ -158,7 +155,7 @@ impl Workspace {
     /// Reads the output folder's batch log into statistics that have just started.
     pub(super) fn stats_startup(&mut self, cx: &mut Context<Self>) {
         let Some(db) = self.stats.db.clone().filter(|d| d.needs_backfill()) else {
-            self.refresh_cleaning();
+            self.refresh_cleaning(clock::now());
             return;
         };
         let dir = self.output_dir();
@@ -176,7 +173,7 @@ impl Workspace {
                     Ok(_) => {}
                     Err(e) => log::warn!("statistics: batch log not read: {e}"),
                 }
-                w.stats_changed();
+                w.stats_changed(clock::now());
                 cx.notify();
             });
         })
@@ -184,15 +181,15 @@ impl Workspace {
     }
 
     /// Something was recorded: the pane and the reminder look again.
-    fn stats_changed(&mut self) {
+    fn stats_changed(&mut self, now: Now) {
         self.stats.view = None;
-        self.refresh_cleaning();
+        self.refresh_cleaning(now);
     }
 
-    fn pass_for_scanner(&self, kind: PassKind, outcome: Outcome) -> Pass {
+    fn pass_for_scanner(&self, kind: PassKind, outcome: Outcome, now: Now) -> Pass {
         let id = self.stats.scanner.clone().unwrap_or_default();
         Pass {
-            time: now(),
+            time: now.timestamp(),
             kind,
             outcome,
             scanner: id.name,
@@ -202,19 +199,19 @@ impl Workspace {
         }
     }
 
-    fn record_pass(&mut self, p: Pass) {
+    fn record_pass(&mut self, p: Pass, now: Now) {
         if let Some(db) = &self.stats.db
             && let Err(e) = db.add_pass(&p)
         {
             log::warn!("statistics: pass not recorded: {e}");
         }
-        self.stats_changed();
+        self.stats_changed(now);
     }
 
-    fn record_event(&mut self, kind: EventKind, detail: String, time: Option<i64>) {
+    fn record_event(&mut self, kind: EventKind, detail: String, time: Option<i64>, now: Now) {
         let id = self.stats.scanner.clone().unwrap_or_default();
         let e = Event {
-            time: time.unwrap_or_else(now),
+            time: time.unwrap_or_else(|| now.timestamp()),
             kind,
             scanner: id.name,
             serial: id.serial,
@@ -226,7 +223,7 @@ impl Workspace {
         {
             log::warn!("statistics: event not recorded: {err}");
         }
-        self.stats_changed();
+        self.stats_changed(now);
     }
 
     pub(super) fn stats_connected(
@@ -235,6 +232,7 @@ impl Workspace {
         serial: &str,
         firmware: &str,
         simulated: bool,
+        now: Now,
     ) {
         let connection = if simulated {
             "Simulator".to_string()
@@ -253,17 +251,22 @@ impl Workspace {
         });
         self.stats.last_calibration = None;
         self.stats.usage = None;
-        self.record_event(EventKind::Connected, format!("firmware {firmware}"), None);
+        self.record_event(
+            EventKind::Connected,
+            format!("firmware {firmware}"),
+            None,
+            now,
+        );
     }
 
     /// The connection ended; `reason` is set when it was lost rather than asked for.
-    pub(super) fn stats_disconnected(&mut self, reason: Option<&str>) {
+    pub(super) fn stats_disconnected(&mut self, reason: Option<&str>, now: Now) {
         self.stats.usage = None;
         if let Some(r) = reason {
             if self.stats.preview_started.is_some() {
                 self.stats.preview_error = Some(r.to_string());
             }
-            self.record_event(EventKind::Disconnect, r.to_string(), None);
+            self.record_event(EventKind::Disconnect, r.to_string(), None, now);
         }
     }
 
@@ -273,7 +276,7 @@ impl Workspace {
     }
 
     /// The scanner reported an error: a failed preview or holder read is a problem worth keeping.
-    pub(super) fn stats_error(&mut self, error: &str) {
+    pub(super) fn stats_error(&mut self, error: &str, now: Now) {
         let scanner_failed = ["Preview failed", "Reading the holder failed"]
             .iter()
             .any(|p| error.starts_with(p));
@@ -283,26 +286,26 @@ impl Workspace {
         if self.stats.preview_started.is_some() {
             self.stats.preview_error = Some(error.to_string());
         }
-        self.record_event(EventKind::Error, error.to_string(), None);
+        self.record_event(EventKind::Error, error.to_string(), None, now);
     }
 
     /// The session went idle: a preview that never arrived failed if something went wrong (a
     /// holder read that found no holder is not a failure, and is not counted).
-    pub(super) fn stats_idle(&mut self) {
+    pub(super) fn stats_idle(&mut self, now: Now) {
         let Some(started) = self.stats.preview_started.take() else {
             return;
         };
         if let Some(e) = self.stats.preview_error.take() {
-            let mut p = self.pass_for_scanner(PassKind::Preview, Outcome::Failed);
+            let mut p = self.pass_for_scanner(PassKind::Preview, Outcome::Failed, now);
             p.seconds = Some(started.elapsed().as_secs_f64());
             p.holder = Some(self.frame.name.to_string());
             p.error = Some(e);
-            self.record_pass(p);
+            self.record_pass(p, now);
         }
     }
 
     /// A pass's calibration: recorded once when measured, remembered for the scanner info.
-    fn stats_calibration(&mut self, info: &ScanInfo) {
+    fn stats_calibration(&mut self, info: &ScanInfo, now: Now) {
         let c = info.calibration;
         self.stats.last_calibration = Some((c.taken, !c.reused));
         if !c.reused && c.taken > 0 {
@@ -313,25 +316,26 @@ impl Workspace {
                     info.integration_time, info.shutter
                 ),
                 Some(c.taken),
+                now,
             );
         }
     }
 
-    pub(super) fn stats_preview(&mut self, info: &ScanInfo, width: usize, height: usize) {
-        self.stats_calibration(info);
+    pub(super) fn stats_preview(&mut self, info: &ScanInfo, width: usize, height: usize, now: Now) {
+        self.stats_calibration(info, now);
         let started = self.stats.preview_started.take();
         self.stats.preview_error = None;
-        let mut p = self.pass_for_scanner(PassKind::Preview, Outcome::Saved);
+        let mut p = self.pass_for_scanner(PassKind::Preview, Outcome::Saved, now);
         p.seconds = started.map(|s| s.elapsed().as_secs_f64());
         p.dpi = Some(f64::from(info.plan.dpi));
         p.pixels = Some((width * height) as u64);
         p.holder = Some(info.frame.name.to_string());
         p.film = Some(format!("{:?}", self.film));
-        self.record_pass(p);
+        self.record_pass(p, now);
     }
 
-    pub(super) fn stats_scanned(&mut self, info: &ScanInfo) {
-        self.stats_calibration(info);
+    pub(super) fn stats_scanned(&mut self, info: &ScanInfo, now: Now) {
+        self.stats_calibration(info, now);
     }
 
     /// A batch job ended. Jobs that never reached the scanner are not counted.
@@ -341,6 +345,7 @@ impl Workspace {
         state: &JobState,
         film: Option<String>,
         stock: Option<String>,
+        now: Now,
     ) {
         let outcome = match state {
             JobState::Done(_) => Outcome::Saved,
@@ -351,7 +356,7 @@ impl Workspace {
         let Some(took) = q.took else {
             return;
         };
-        let mut p = self.pass_for_scanner(PassKind::Scan, outcome);
+        let mut p = self.pass_for_scanner(PassKind::Scan, outcome, now);
         p.seconds = Some(took);
         p.retry = q.retry_of.is_some();
         p.dpi = q.job.plan.as_ref().ok().map(|pl| f64::from(pl.dpi));
@@ -367,21 +372,27 @@ impl Workspace {
             p.error = Some(e.clone());
         }
         if let Some(w) = &q.focus_warning {
-            self.record_event(EventKind::Focus, format!("{}: {w}", q.name), None);
+            self.record_event(EventKind::Focus, format!("{}: {w}", q.name), None, now);
         }
-        self.record_pass(p);
+        self.record_pass(p, now);
     }
 
     /// An export was written.
-    pub(super) fn stats_export(&mut self, path: &Path, format: &str, pixels: Option<u64>) {
-        let mut p = self.pass_for_scanner(PassKind::Export, Outcome::Saved);
+    pub(super) fn stats_export(
+        &mut self,
+        path: &Path,
+        format: &str,
+        pixels: Option<u64>,
+        now: Now,
+    ) {
+        let mut p = self.pass_for_scanner(PassKind::Export, Outcome::Saved, now);
         // Exports are not scanner time; only the simulator flag carries over.
         p.scanner.clear();
         p.serial.clear();
         p.format = Some(format.to_string());
         p.bytes = std::fs::metadata(path).ok().map(|m| m.len());
         p.pixels = pixels;
-        self.record_pass(p);
+        self.record_pass(p, now);
     }
 
     // ---- cleaning reminder -------------------------------------------------------------------
@@ -392,7 +403,7 @@ impl Workspace {
     }
 
     /// Works out where the cleaning reminder stands for the scanner in use.
-    pub(super) fn refresh_cleaning(&mut self) {
+    pub(super) fn refresh_cleaning(&mut self, now: Now) {
         let s = &self.settings.stats;
         let sim = self.stats_simulated();
         let Some(db) = &self.stats.db else {
@@ -404,7 +415,7 @@ impl Workspace {
             return;
         };
         let scans = db.scans_since(since, !cleaned, sim).unwrap_or(0);
-        let days = (now() - since).max(0) as u64 / 86_400;
+        let days = (now.timestamp() - since).max(0) as u64 / 86_400;
         let due = (s.clean_every_scans > 0 && scans >= u64::from(s.clean_every_scans))
             || (s.clean_every_days > 0 && days >= u64::from(s.clean_every_days));
         self.stats.cleaning = Some(Cleaning {
@@ -431,7 +442,7 @@ impl Workspace {
     }
 
     pub(super) fn mark_cleaned(&mut self, cx: &mut Context<Self>) {
-        self.record_event(EventKind::Cleaned, String::new(), None);
+        self.record_event(EventKind::Cleaned, String::new(), None, clock::now());
         self.stats.dismissed = false;
         self.status = "Marked the drum and glass cleaned".into();
         cx.notify();
@@ -526,7 +537,7 @@ impl Workspace {
             let db = self.stats.db.as_ref()?;
             let passes = db.passes(None, key.1).unwrap_or_default();
             let events = db.events(None, key.1).unwrap_or_default();
-            let summary = Summary::of(key.0, &passes, &events, chrono::Local::now());
+            let summary = Summary::of(key.0, &passes, &events, clock::now());
             self.stats.view = Some(StatsView {
                 key,
                 passes,
@@ -558,7 +569,7 @@ impl Workspace {
             let passes = db.passes(None, sim).unwrap_or_default();
             let text = if json {
                 let events = db.events(None, sim).unwrap_or_default();
-                let v = stats::to_json(&passes, &events, sim, view, chrono::Local::now());
+                let v = stats::to_json(&passes, &events, sim, view, clock::now());
                 serde_json::to_string_pretty(&v).unwrap_or_default()
             } else {
                 stats::to_csv(&passes, view)
@@ -584,7 +595,7 @@ impl Workspace {
                 Err(e) => format!("Statistics not reset: {e}"),
             };
         }
-        self.stats_changed();
+        self.stats_changed(clock::now());
         cx.notify();
     }
 
@@ -599,7 +610,7 @@ impl Workspace {
         let line = |label: &str, sim: bool| {
             let passes = db.passes(None, sim).unwrap_or_default();
             let events = db.events(None, sim).unwrap_or_default();
-            let s = Summary::of(stats::Period::All, &passes, &events, chrono::Local::now());
+            let s = Summary::of(stats::Period::All, &passes, &events, clock::now());
             let t = &s.totals;
             format!(
                 "stats {label}: previews={} scans={} frames={} failed={} retries={} exports={} calibrations={} problems={} backfilled={}\n",
@@ -655,7 +666,10 @@ impl Workspace {
             l.reflective_scans,
             l.frame_feeder_scans + l.slide_feeder_scans,
         );
-        match (u.service.filter(|s| s.valid()), u.maintenance(today())) {
+        match (
+            u.service.filter(|s| s.valid()),
+            u.maintenance(today(clock::now())),
+        ) {
             (Some(s), Some(m)) => {
                 out += &format!(
                     " service={} since={} percent={} state={:?}\n",
@@ -671,15 +685,9 @@ impl Workspace {
     }
 }
 
-/// The local date, for the service interval.
-pub(super) fn today() -> usage::Date {
-    use chrono::Datelike;
-    let d = chrono::Local::now().date_naive();
-    usage::Date {
-        year: d.year() as u16,
-        month: d.month() as u8,
-        day: d.day() as u8,
-    }
+/// The local date of `now`, for the service interval.
+pub(super) fn today(now: Now) -> usage::Date {
+    flexdrum_acquisition::usage_date(now.date_naive())
 }
 
 #[cfg(test)]
