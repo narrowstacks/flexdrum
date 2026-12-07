@@ -770,13 +770,8 @@ impl ScanDocument {
         if c.samples != 3 || u.samples != 3 || c.bits != 8 || u.bits != 16 {
             return Err(Error::Format("unexpected preview layout".into()));
         }
-        // IFD2 holds v*4 + (v >> 12) of the gamma-2 14-bit values (no SMinSampleValue tag).
-        let shifted = t.ifds[2].get(0x0154).is_none();
-        let lin = u
-            .data
-            .iter()
-            .map(|&v| gamma2_to_linear(if shifted { v >> 2 } else { v >> 2 }))
-            .collect();
+        // IFD2 holds v*4 + (v >> 12) of the gamma-2 14-bit values, so v >> 2 recovers them.
+        let lin = u.data.iter().map(|&v| gamma2_to_linear(v >> 2)).collect();
         Ok((
             Image {
                 width: c.width,

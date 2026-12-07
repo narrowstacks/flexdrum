@@ -124,7 +124,12 @@ impl Classic {
     }
 
     fn line(&self, src: &[u16], dst: &mut [u16]) {
-        for (s, d) in src.chunks_exact(3).zip(dst.chunks_exact_mut(3)) {
+        for (s, d) in src
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(dst.as_chunks_mut::<3>().0.iter_mut())
+        {
             let mut px = [0u16; 3];
             for c in 0..3 {
                 px[c] = self.gamma2[usize::from(s[c].min(16383))];
@@ -243,7 +248,7 @@ pub fn auto_levels(c: &mut ImageCorrection, preview_linear: &Image) {
     let g2 = gamma2_lut();
     let gneg = curves::gamma_neg(c.film(), c.enhanced_shadow.unwrap_or(false));
     let mut hist = [[0u64; 256]; 3];
-    for px in preview_linear.data.chunks_exact(3) {
+    for px in preview_linear.data.as_chunks::<3>().0 {
         for ch in 0..3 {
             let v = gneg[usize::from(g2[usize::from(px[ch].min(16383))])].clamp(0, 16383);
             hist[ch][(v >> 6) as usize] += 1;
