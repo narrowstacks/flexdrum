@@ -82,7 +82,10 @@ impl Workspace {
                     |s| s.notify.holder = !s.notify.holder,
                     cx,
                 ),
-                None,
+                Some(Self::note(
+                    "Only happens when Settings > Scanning checks the holder before each batch scan.",
+                    cx,
+                )),
                 cx,
             ))
             .child(Self::pref_group("How", cx))

@@ -266,9 +266,10 @@ impl Workspace {
             prefs::speed_label(self.sim_speed()),
         );
         out += &format!(
-            "detected: {:?}\nauto_detect: {}\neditor: {}\n",
+            "detected: {:?}\nauto_detect: {}\ncheck_holder: {}\neditor: {}\n",
             self.detected,
             self.settings.auto_detect_holder,
+            self.settings.check_holder,
             self.editor.is_some()
         );
         out += &format!(

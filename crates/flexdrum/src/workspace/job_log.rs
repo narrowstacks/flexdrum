@@ -204,6 +204,7 @@ impl Workspace {
                     name: o.job.name.clone(),
                     request: o.job.request.clone(),
                     holder: o.again.holder,
+                    check_holder: false,
                 };
                 self.queue.push(QueueItem {
                     id,
@@ -265,7 +266,15 @@ impl Workspace {
     }
 
     /// Starts the batch of `jobs` (queued from `first` on) on the scanner.
-    pub(super) fn launch_batch(&mut self, first: u64, jobs: Vec<ScanJob>, cx: &mut Context<Self>) {
+    pub(super) fn launch_batch(
+        &mut self,
+        first: u64,
+        mut jobs: Vec<ScanJob>,
+        cx: &mut Context<Self>,
+    ) {
+        for j in &mut jobs {
+            j.check_holder = self.settings.check_holder;
+        }
         self.holder_note = None;
         self.scan_run = Some(scan_progress::ScanRun::new(first..self.next_job));
         self.notify_batch_started(first, cx);

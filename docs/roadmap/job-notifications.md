@@ -105,7 +105,13 @@ Nothing is sent off the machine (no webhook exists yet).
 If the holder is changed or removed while a batch is queued or running, the batch does not scan
 frames meant for another holder.
 
-- Where: the session reads the holder (`Scanner::detect_holder`, FlexColor's `ScanFrameID`, the
+- Opt-in: Settings > Scanning > "Check the holder before each batch scan", off by default. As far
+  as our RE shows, FlexColor's batch (`CBatchItem` -> `DoScanNew`, `docs/re/scan-flow.md`) does not
+  re-identify the holder between items, so the check is a Flexdrum extra and costs a holder read
+  per job. Off: no read between jobs, behaviour as before. The setting is stamped on each job when
+  the batch starts (`ScanJob::check_holder`), so a retry follows the setting at that time. The
+  Notifications > Holder switch only matters when the check is on.
+- Where (when on): the session reads the holder (`Scanner::detect_holder`, FlexColor's `ScanFrameID`, the
   same read the preview uses) before each job starts, never during a scan, and sends no command
   beyond that read. A read costs one full-width line, a few seconds on hardware.
 - What a job expects: the code the app detected for its frame (`ScanJob::holder`, kept for
@@ -122,7 +128,7 @@ frames meant for another holder.
   robust transport already uses.
 - Settings > Notifications has a "Holder" switch. The simulator swaps holders with `sim-fault
   holder=CODE|none` and `holder-after=READS:CODE|none` (`SimFaults`).
-- Tests: `session.rs` (swap and removal, retry after the right holder is back), `notify.rs`,
+- Tests: `session.rs` (swap and removal, retry after the right holder is back, no check when the setting is off), `notify.rs`,
   `sim.rs`, `tests/ui/holder-event.txt`. Hardware check still open (needs hardware): swap a holder
   mid-batch on the 848 and confirm the strip reads on the first try between jobs.
 

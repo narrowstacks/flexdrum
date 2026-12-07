@@ -5,6 +5,17 @@
 sim
 idle 60
 expect preview 60x60
+# The check is a Settings choice, off by default (FlexColor does not re-identify the holder).
+expect check_holder: false
+keys secondary-,
+click-id pref-pane-scanning
+expect-visible pref-check-holder
+shot holder-setting.png
+click-id pref-check-holder
+expect check_holder: true
+keys escape
+idle 30
+expect sheet: None
 expect connected: Imacon Flextight 848
 drag 400 90 710 240
 drag 400 290 710 440
@@ -41,3 +52,16 @@ expect-not Failed(
 expect save=Saved
 expect-not The holder changed.
 shot holder-restored.png
+# With the check off, a swap during the batch does not stop it: every frame is scanned.
+keys secondary-,
+click-id pref-pane-scanning
+click-id pref-check-holder
+expect check_holder: false
+keys escape
+idle 30
+sim-fault holder-after=3:7707
+keys secondary-r
+idle 300
+expect job 8: 60x60-60x45 1 Done(
+expect job 9: 60x60-60x45 2 Done(
+expect job 10: 60x60-60x45 3 Done(

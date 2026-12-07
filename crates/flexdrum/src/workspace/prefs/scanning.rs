@@ -93,6 +93,21 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(Self::pref_row(
+                "Batch",
+                Self::pref_check(
+                    "pref-check-holder",
+                    "Check the holder before each batch scan",
+                    s.check_holder,
+                    |s| s.check_holder = !s.check_holder,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Costs one holder read per job, and stops the batch if the holder was changed or removed. FlexColor does not check.",
+                    cx,
+                )),
+                cx,
+            ))
             .child(Self::pref_row("Film type", film, None, cx))
             .child(Self::pref_row(
                 "Negative conversion",

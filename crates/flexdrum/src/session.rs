@@ -29,6 +29,9 @@ pub struct ScanJob {
     /// Code of the holder the job's frame was queued for. Checked before the job starts; `None`
     /// (holder detection was not used) expects the holder that was in when the batch began.
     pub holder: Option<u16>,
+    /// Read the holder before this job (a Settings choice; off by default, as FlexColor does
+    /// not re-identify the holder between batch items).
+    pub check_holder: bool,
 }
 
 pub enum Command {
@@ -607,7 +610,11 @@ fn worker(
                         base: (i - 1) as f32 / n,
                         span: 0.0,
                     };
-                    match check_holder(s, &job, &mut baseline, &holder_obs) {
+                    match if job.check_holder {
+                        check_holder(s, &job, &mut baseline, &holder_obs)
+                    } else {
+                        Ok(None)
+                    } {
                         Ok(None) => {}
                         Ok(Some(message)) => {
                             send(Event::HolderChanged {
@@ -817,6 +824,7 @@ mod tests {
             name: format!("job {id}"),
             request,
             holder: None,
+            check_holder: false,
         }
     }
 
@@ -1032,7 +1040,11 @@ mod tests {
     }
 
     fn job_for(id: u64, holder: Option<u16>) -> ScanJob {
-        ScanJob { holder, ..job(id) }
+        ScanJob {
+            holder,
+            check_holder: true,
+            ..job(id)
+        }
     }
 
     #[test]
@@ -1074,11 +1086,39 @@ mod tests {
     }
 
     #[test]
+    fn a_swap_does_not_stop_a_batch_that_does_not_check() {
+        let (session, events) = Session::start_with(SimSpeed::new(0.0));
+        session.send(Command::Connect(Source::Simulator));
+        session.sim_faults().swap_holder_after(2, None);
+        session.send(Command::Scan(vec![
+            ScanJob {
+                holder: Some(0x760a),
+                ..job(1)
+            },
+            ScanJob {
+                holder: Some(0x760a),
+                ..job(2)
+            },
+        ]));
+        assert_eq!(
+            until_idle(&events),
+            [
+                "connected",
+                "started 1",
+                "scanned 1",
+                "started 2",
+                "scanned 2",
+                "idle"
+            ]
+        );
+    }
+
+    #[test]
     fn removed_holder_stops_a_batch_that_named_no_holder() {
         let (session, events) = Session::start_with(SimSpeed::new(0.0));
         session.send(Command::Connect(Source::Simulator));
         session.sim_faults().swap_holder_after(2, None);
-        session.send(Command::Scan(vec![job(1), job(2)]));
+        session.send(Command::Scan(vec![job_for(1, None), job_for(2, None)]));
         let got = until_idle(&events);
         assert_eq!(got[..3], ["connected", "started 1", "scanned 1"], "{got:?}");
         assert!(

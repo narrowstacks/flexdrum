@@ -139,6 +139,9 @@ impl EnginePref {
 #[serde(default)]
 pub struct AppSettings {
     pub auto_detect_holder: bool,
+    /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
+    /// not re-identify the holder between batch items.
+    pub check_holder: bool,
     pub brightness: Brightness,
     pub accent: Accent,
     pub text_size: TextSize,
@@ -320,6 +323,7 @@ impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
             auto_detect_holder: true,
+            check_holder: false,
             brightness: Brightness::Dark,
             accent: Accent::Amber,
             text_size: TextSize::Normal,

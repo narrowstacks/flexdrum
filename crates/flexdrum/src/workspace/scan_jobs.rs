@@ -184,6 +184,7 @@ impl Workspace {
                     name: job.name.clone(),
                     request: job.request.clone(),
                     holder: self.holder_for_job(),
+                    check_holder: false,
                 };
                 self.queue.push(QueueItem {
                     id,
