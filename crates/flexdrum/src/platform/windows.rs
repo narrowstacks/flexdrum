@@ -66,6 +66,11 @@ pub fn resident_memory() -> Option<u64> {
     None
 }
 
+/// No Recycle Bin code yet: the file is kept.
+pub fn move_to_trash(_path: &std::path::Path) -> Result<(), String> {
+    Err("moving to the Recycle Bin is not supported on Windows yet".into())
+}
+
 pub fn os_version() -> String {
     "Windows".into()
 }

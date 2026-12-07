@@ -10,6 +10,8 @@
 //! - `resident_memory()`: the app's resident memory in bytes, for the performance overlay.
 //! - `os_version()`: the OS name and version, for diagnostics.
 //! - `reveal_label()`: the file manager's name in the "Show in ..." button.
+//! - `move_to_trash(path)`: moves a file to the Trash (Finder's on macOS, `gio trash` on Linux),
+//!   where the user can put it back; never deletes. Windows has no Trash code yet and refuses.
 //! - `thread_cpu_time()` / `process_cpu_time()`: CPU clocks for the UI test bench.
 //! - Job notifications (see `crate::notify`): `prepare_notifications()` asks for permission when
 //!   the first batch starts, `post_notification(..)` shows one and says how it went

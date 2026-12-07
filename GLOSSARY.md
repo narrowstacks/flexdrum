@@ -25,6 +25,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   the take at or above it.
 - **Preview and scan**: one action that previews and, once the preview lands, scans its crops (or
   the frames found after the preview, or the whole frame): for holder after holder.
+- **Batch export**: File > Export Marked: the filmstrip's marked scans exported one after another
+  as Normal (the export settings), Preview (a 2048 px JPEG) or DNG, beside the scanner queue.
+- **Checked export**: an export read back after writing: its header parses, it names a picture,
+  and its data is all inside the file. Only a checked export lets batch export move its source
+  3F to the Trash (opt-in per batch, never a delete).
 - **Film base margin**: how much film base (rebate) Detect Frames keeps around each picture, mm;
   below zero trims into the picture.
 - **Display orientation**: how a preview is turned on screen only; Flexdrum state, never written

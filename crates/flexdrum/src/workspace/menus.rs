@@ -24,6 +24,7 @@ actions!(
         SaveForFlexColor,
         ExportTiff,
         ExportToOutput,
+        ExportMarked,
         ExportLut,
         UpdateExport,
         RevealOutput,
@@ -183,6 +184,7 @@ impl Workspace {
                 item("Save for FlexColor 4.8...", SaveForFlexColor).disabled(!doc),
                 item("Export...", ExportTiff).disabled(!doc),
                 item("Export to Output Folder", ExportToOutput).disabled(!doc),
+                item("Export Marked...", ExportMarked).disabled(self.export_docs().is_empty()),
                 item("Update Export", UpdateExport).disabled(!self.has_linked_export()),
                 item("Export Look as LUT...", ExportLut).disabled(!doc),
                 MenuItem::separator(),
@@ -357,6 +359,8 @@ impl Workspace {
         let d = on!(d, SaveForFlexColor, |this, window, cx| this
             .save_selected(Flavor::FlexColor, cx));
         let d = on!(d, ExportTiff, |this, window, cx| this.export_selected(cx));
+        let d = on!(d, ExportMarked, |this, window, cx| this
+            .open_batch_export(window, cx));
         let d = on!(d, ExportToOutput, |this, window, cx| this
             .export_to_output(cx));
         let d = on!(d, UpdateExport, |this, window, cx| this.update_export(cx));

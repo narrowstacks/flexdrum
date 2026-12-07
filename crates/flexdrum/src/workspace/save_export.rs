@@ -48,7 +48,7 @@ impl Workspace {
     }
 
     /// The color management of exports, from Settings.
-    fn export_color(&self) -> ColorOptions {
+    pub(super) fn export_color(&self) -> ColorOptions {
         ColorOptions {
             rgb: self.settings.output_space,
             gray: self.settings.gray_output,

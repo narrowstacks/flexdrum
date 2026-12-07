@@ -377,21 +377,9 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let ext = self.settings.export.format.extension();
         let p = self.presets().export_preset();
-        let t = parse_or_default(&p.template);
-        let mut f = self.doc_fields(i);
-        let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
         let dir = self.output_dir();
-        let open = |p: &Path| self.is_open(p);
-        let r = Counters::update(&counters_path(), |c| {
-            f.counters = c.values(roll.as_deref(), f.now.date(), 0);
-            let r = reserve(&dir, &t.expand(&f), ext, p.conflict, &open);
-            if matches!(r, Ok(Target::New(_) | Target::Replace(_))) && t.uses_counters() {
-                c.advance(roll.as_deref(), f.now.date());
-            }
-            r
-        });
-        match r {
-            Ok(Ok(Target::Skipped(path))) => {
+        match self.export_target(i, ext) {
+            Ok(Target::Skipped(path)) => {
                 self.status = format!(
                     "Not exported: {} exists (the preset \"{}\" skips existing files)",
                     path.display(),
@@ -399,15 +387,35 @@ impl Workspace {
                 );
                 cx.notify();
             }
-            Ok(Ok(t)) => {
+            Ok(t) => {
                 let path = t.path().map(Path::to_path_buf).unwrap_or_default();
                 self.export_to(path, cx);
             }
-            Ok(Err(e)) | Err(e) => {
+            Err(e) => {
                 self.status = format!("Export failed: {}: {e}", dir.display());
                 cx.notify();
             }
         }
+    }
+
+    /// Where document `i` exports to in the output folder with extension `ext`: named by the
+    /// exports' preset and its conflict policy, counters advanced.
+    pub(super) fn export_target(&self, i: usize, ext: &str) -> std::io::Result<Target> {
+        let p = self.presets().export_preset();
+        let t = parse_or_default(&p.template);
+        let mut f = self.doc_fields(i);
+        let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
+        let dir = self.output_dir();
+        let open = |p: &Path| self.is_open(p);
+        Counters::update(&counters_path(), |c| {
+            f.counters = c.values(roll.as_deref(), f.now.date(), 0);
+            let r = reserve(&dir, &t.expand(&f), ext, p.conflict, &open);
+            if matches!(r, Ok(Target::New(_) | Target::Replace(_))) && t.uses_counters() {
+                c.advance(roll.as_deref(), f.now.date());
+            }
+            r
+        })
+        .and_then(|r| r)
     }
 
     // -----------------------------------------------------------------------------------------

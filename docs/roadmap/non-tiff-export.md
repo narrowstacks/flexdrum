@@ -87,7 +87,11 @@ export and metadata are follow-ups.
   so the Intel slice gets rav1e's assembly; encode on workers for big images (it is slow).
 - Lossless WebP option (libwebp `WebPEncodeLosslessRGB`), JPEG progressive and chroma choice.
 - Named export presets (`ExportPreset` with built-ins) and several presets per export.
-- Batch export of selected filmstrip documents through the CPU queue (`batch-queue.md`).
+- Batch export of selected filmstrip documents: done (#193) as File > Export Marked with
+  Normal, Preview and DNG (`workspace/batch_export.rs`), one at a time beside the scanner queue,
+  each export read back (`flexdrum_imaging::verify`) before an opt-in move of its source 3F to
+  the Trash. Still open: several presets per run, parallel exports with a memory cap, library
+  selections, and `flexctl export FILES...`.
 - Metadata: EXIF/XMP/IPTC from roll and frame (`roll-cataloging-and-metadata.md`); JPEG has no
   provenance yet (PNG has it as iTXt).
 - Memory: non-TIFF formats hold one output-size image; stream PNG and JPEG rows from the banded
@@ -163,3 +167,22 @@ Formats and crates (all must build for macOS universal, Windows and Linux):
 - Every built-in preset produces files that open in Preview/Photos, Photoshop and a browser (for
   web formats) with correct colors and metadata.
 - A batch export of 36 frames runs in the background without delaying a concurrent scan.
+
+## Decisions (batch export, #193)
+
+- Exports run beside the scanner queue in their own list (the queue popover's Exports group),
+  not as scanner jobs: they are CPU work, and scanner job records stay scanner-only.
+- One export at a time: a full-resolution render already uses every core, and one keeps memory
+  to one output image.
+- Presets map FlexColor's Batch Save: Normal is the export settings as they are (TIFF by
+  default, its "save final TIFFs"); Preview is a 2048 px JPEG; DNG is the linear DNG. Layers
+  (FC-OUT-11) is not offered.
+- Moving the source 3F is opt-in per batch (the box is off every time the sheet opens) and the
+  button names it ("Export 2, then move 2 3F files to the Trash"). A 3F goes only after its
+  export is written and read back whole (header, picture size, data inside the file); it goes
+  to the Trash (Finder's on macOS, `gio trash` on Linux), never unlinked; Windows keeps it until
+  Recycle Bin code exists. Each move or kept source is named in the export's log line.
+- Two documents of one batch that would export to the same name: the second fails instead of
+  replacing the first export, whose source may already be in the Trash.
+- Batch exports are plain files; they are not linked for round-trip editing (Export to Output
+  Folder still is).

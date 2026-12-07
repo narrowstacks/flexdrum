@@ -115,6 +115,11 @@ impl Workspace {
             .as_ref()
             .and_then(|c| c.roll.stock.clone());
         self.stats_job_end(&ended, state, film, stock);
+        self.append_log(record);
+    }
+
+    /// Adds `record` to the output folder's batch log and the log pane.
+    pub(super) fn append_log(&mut self, record: Record) {
         let dir = self.output_dir();
         if let Err(e) = joblog::append(&dir, &record) {
             log::warn!("batch log {}: {e}", joblog::path(&dir).display());
@@ -395,13 +400,15 @@ impl Workspace {
                     .py_2()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("No jobs logged yet. Every scan that ends is added here."),
+                    .child(
+                        "No jobs logged yet. Every scan and batch export that ends is added here.",
+                    ),
             );
         }
         for r in self.joblog.records.iter().rev() {
             let (ic, color) = match r.status {
-                Status::Saved => (IconName::CircleCheck, p.ok),
-                Status::Failed => (IconName::CircleX, p.danger),
+                Status::Saved | Status::Exported => (IconName::CircleCheck, p.ok),
+                Status::Failed | Status::ExportFailed => (IconName::CircleX, p.danger),
                 _ => (IconName::CircleX, p.muted),
             };
             let mut parts: Vec<String> = Vec::new();
@@ -422,7 +429,15 @@ impl Workspace {
             }
             let line = parts.join(" \u{b7} ");
             list = list.child(tid(
-                format_args!("log-row-{}", r.job),
+                format_args!(
+                    "log-{}-{}",
+                    if matches!(r.status, Status::Exported | Status::ExportFailed) {
+                        "export"
+                    } else {
+                        "row"
+                    },
+                    r.job
+                ),
                 div()
                     .h_flex()
                     .gap_2()

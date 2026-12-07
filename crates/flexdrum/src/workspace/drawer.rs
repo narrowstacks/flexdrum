@@ -7,6 +7,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::batch_export::ExportState;
 use super::job_log::{DragGhost, DragJob};
 use super::panels::{GAP, inspector_reach};
 use super::scan_progress::JobPhase;
@@ -109,7 +110,8 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done);
+        let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done)
+            || self.bx.items.len() > self.exports_active();
         let failed = self.failed_jobs().len();
         let show_log = self.joblog.show;
         let tab = |id: &'static str, label: &str, on: bool, log: bool| {
@@ -150,11 +152,13 @@ impl Workspace {
                     }
                 } else {
                     let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
+                    let exports = self.exports_active();
                     let parts: Vec<String> = [
                         (n(Phase::Running), "running"),
                         (n(Phase::Queued), "queued"),
                         (ready.len(), "ready"),
                         (n(Phase::Done), "done"),
+                        (exports, "exporting"),
                     ]
                     .into_iter()
                     .filter(|(c, _)| *c > 0)
@@ -307,6 +311,57 @@ impl Workspace {
                 list = list.child(tid(format_args!("job-row-{id}"), r));
             }
         }
+        if !self.bx.items.is_empty() {
+            list = list.child(group("Exports"));
+            for e in &self.bx.items {
+                let id = e.id;
+                let key: SharedString = format!("export-{id}").into();
+                let file = e
+                    .path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let fmt = e.spec.format.label();
+                let (ic, color, line) = match &e.state {
+                    ExportState::Waiting => {
+                        (IconName::Clock, p.muted, format!("{fmt} \u{b7} waiting"))
+                    }
+                    ExportState::Running => (
+                        IconName::LoaderCircle,
+                        p.accent,
+                        format!("{fmt} \u{b7} exporting"),
+                    ),
+                    ExportState::Done => {
+                        let mut l = format!("{file} \u{b7} checked");
+                        if let Some(n) = &e.source_note {
+                            l += &format!(" \u{b7} {n}");
+                        }
+                        (IconName::CircleCheck, p.ok, l)
+                    }
+                    ExportState::Failed(err) => (IconName::CircleX, p.danger, err.clone()),
+                };
+                let mut r = row(key.clone(), ic, color, e.name.clone(), line);
+                if e.state == ExportState::Done {
+                    let path = e.path.clone();
+                    r = r.child(
+                        div()
+                            .opacity(0.)
+                            .group_hover(key, |s| s.opacity(1.))
+                            .child(tid(
+                                format_args!("export-reveal-{id}"),
+                                tool_button(
+                                    ("export-reveal", id as usize),
+                                    IconName::FolderOpen,
+                                    "Show file",
+                                )
+                                .xsmall()
+                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                            )),
+                    );
+                }
+                list = list.child(tid(format_args!("export-row-{id}"), r));
+            }
+        }
         if !ready.is_empty() {
             list = list.child(group("Ready to scan"));
             let out = self.output_format();
@@ -377,7 +432,8 @@ impl Workspace {
             }
         }
         let list = if show_log { self.log_list(cx) } else { list };
-        let empty = !show_log && self.queue.is_empty() && ready.is_empty();
+        let empty =
+            !show_log && self.queue.is_empty() && ready.is_empty() && self.bx.items.is_empty();
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {
@@ -449,7 +505,7 @@ impl Workspace {
         } else {
             0
         };
-        let active = self.active_jobs();
+        let active = self.active_jobs() + self.exports_active();
         let run = self.batch_progress();
         // While a batch runs the chip says which job, not what the next batch would be; the
         // percentage is on the Scan button.

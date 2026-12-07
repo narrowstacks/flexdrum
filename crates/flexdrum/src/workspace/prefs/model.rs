@@ -313,6 +313,8 @@ pub struct BatchSettings {
     pub detect_after_preview: bool,
     /// Largest 3F a scan may write, MB (decimal); None for no limit.
     pub size_limit_mb: Option<u32>,
+    /// What a batch export writes.
+    pub export_preset: crate::workspace::batch_export::ExportPreset,
 }
 
 impl BatchSettings {

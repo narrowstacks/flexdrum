@@ -1,0 +1,47 @@
+# Batch export (FlexColor's Batch Save): scan two crops, mark both scans, export them as
+# Preview JPEGs, each source 3F moved to the Trash (a folder in the output folder under the
+# harness) only once its export is written and checked; then the same scans as DNG, sources
+# untouched. Every export ends in the batch log.
+sim
+idle 60
+expect preview 60x60
+drag 400 120 650 370
+drag 700 418 980 708
+keys secondary-r
+idle 300
+expect job 2: 60x60-60x45 2 Done
+# Mark every document: the preview is left out.
+keys secondary-a
+expect batch export: preset=normal trash=false docs=2
+keys shift-secondary-e
+expect sheet: Some(BatchExport)
+click-id bx-preview
+expect batch export: preset=preview
+# Opt in to moving the sources: the button says so.
+click-id bx-trash
+expect trash=true
+shot batch-export-sheet.png
+click-id bx-start
+idle 120
+expect sheet: None
+expect export 1: 60x60-60x45 1 Done -> 60x60-60x45 1.jpg source=Some("source moved to the Trash: 
+expect export 2: 60x60-60x45 2 Done -> 60x60-60x45 2.jpg source=Some("source moved to the Trash: 
+expect-file "Trash/60x60-60x45 1.fff"
+expect-file "Trash/60x60-60x45 2.fff"
+expect-no-file "60x60-60x45 1.fff"
+# The queue opened when the exports started.
+expect drawer=open
+expect-visible export-row-1
+shot batch-export-queue.png
+click-id drawer-tab-log
+expect-visible log-export-1
+expect-visible log-export-2
+click-id drawer-toggle
+# DNG without the Trash: the sources stay (they are in the Trash already, the documents are open).
+keys shift-secondary-e
+click-id bx-dng
+expect trash=false
+click-id bx-start
+idle 120
+expect export 3: 60x60-60x45 1 Done -> 60x60-60x45 1.dng source=None
+expect export 4: 60x60-60x45 2 Done -> 60x60-60x45 2.dng source=None

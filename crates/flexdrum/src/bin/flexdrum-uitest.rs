@@ -161,6 +161,8 @@
 //!   release                let go of what `hold-id` holds
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
+//! Batch export's "move to the Trash" moves files to $FLEXDRUM_TRASH_DIR, by default `Trash` in
+//! the output folder (never the user's Trash).
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset; temp
 //! folders the harness makes (output and config) are deleted at exit unless
 //! $FLEXDRUM_UITEST_KEEP is set.
@@ -1635,6 +1637,19 @@ fn main() {
         // SAFETY: single-threaded at this point, before any other thread is started.
         unsafe { std::env::set_var("FLEXDRUM_OUTPUT_DIR", &dir) };
         println!("output dir {}", dir.display());
+    }
+    // Batch export's "move to the Trash" goes to a folder in the output folder, never the
+    // user's Trash.
+    if std::env::var_os("FLEXDRUM_TRASH_DIR").is_none()
+        && let Some(out) = std::env::var_os("FLEXDRUM_OUTPUT_DIR")
+    {
+        // SAFETY: as above.
+        unsafe {
+            std::env::set_var(
+                "FLEXDRUM_TRASH_DIR",
+                std::path::Path::new(&out).join("Trash"),
+            )
+        };
     }
     // Holder profiles and settings too, so tests never touch the user's.
     if std::env::var_os("FLEXDRUM_CONFIG_DIR").is_none() {
