@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
-    Conflict, Counters, NameFields, NamePreset, NamePresets, Target, Template, VARS, reserve,
+    Conflict, Counters, NameFields, NamePreset, NamePresets, Place, Target, Template, VARS,
+    reserve_named,
 };
 
-use flexdrum_library::ConfigDir;
+use flexdrum_library::{ConfigDir, counters_path};
 
 use crate::Result;
 
@@ -98,30 +99,31 @@ impl Namer {
         dir: &Path,
         ext: &str,
     ) -> Result<Option<PathBuf>> {
-        let mut f = fields(doc, name);
-        let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
         let none = |_: &Path| false;
-        let t = Counters::update(&ConfigDir::resolve().counters(), |c| {
-            f.counters = c.values(roll.as_deref(), f.now.date(), 0);
-            let e = self.template.expand(&f);
-            if !e.missing.is_empty() {
-                eprintln!(
-                    "note: no value for {} in {}",
-                    e.missing
-                        .iter()
-                        .map(|m| format!("{{{m}}}"))
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                    self.label
-                );
-            }
-            let r = reserve(dir, &e, ext, self.conflict, &none);
-            if matches!(r, Ok(Target::New(_) | Target::Replace(_))) && self.template.uses_counters()
-            {
-                c.advance(roll.as_deref(), f.now.date());
-            }
-            r
-        })??;
+        let place = Place {
+            dir,
+            ext,
+            policy: self.conflict,
+            protected: &none,
+        };
+        let (t, e) = reserve_named(
+            &counters_path(),
+            &self.template,
+            fields(doc, name),
+            None,
+            &place,
+        )?;
+        if !e.missing.is_empty() {
+            eprintln!(
+                "note: no value for {} in {}",
+                e.missing
+                    .iter()
+                    .map(|m| format!("{{{m}}}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                self.label
+            );
+        }
         Ok(match t {
             Target::Skipped(p) => {
                 eprintln!("skipped {}: it exists", p.display());
@@ -219,7 +221,7 @@ pub fn run(args: NamesArgs) -> Result<()> {
             let Some(namer) = Namer::new(&naming)? else {
                 return Ok(());
             };
-            let counters = Counters::load(&ConfigDir::resolve().counters());
+            let counters = Counters::load(&counters_path());
             for (i, f) in files.iter().enumerate() {
                 let doc = crate::open_doc(f)?;
                 let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned());
