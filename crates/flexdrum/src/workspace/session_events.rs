@@ -270,6 +270,9 @@ impl Workspace {
                                 Ok(()) => SaveState::Saved,
                                 Err(e) => SaveState::Failed(e.to_string()),
                             };
+                            if result.is_ok() {
+                                d.written = Some(Flavor::Flexdrum);
+                            }
                         }
                         if result.is_ok() {
                             w.library_attach(id, path.clone(), cx);

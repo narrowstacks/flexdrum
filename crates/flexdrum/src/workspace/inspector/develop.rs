@@ -168,6 +168,20 @@ impl Workspace {
                                 ))
                                 .disabled(self.clipboard.is_none())
                                 .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
+                        ))
+                        .child(tid(
+                            "paste-some",
+                            button("paste-some", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                                .label("Paste some...")
+                                .tooltip(shortcuts::with_hint(
+                                    "Choose which groups of adjustments to paste",
+                                    "PasteSettingsSelectively",
+                                    cx,
+                                ))
+                                .disabled(self.clipboard.is_none())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_paste_sheet(window, cx)
+                                })),
                         )),
                 );
             }

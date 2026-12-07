@@ -8,7 +8,7 @@ use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_paths};
-use super::{Doc, SaveState, Workspace};
+use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
 
@@ -32,7 +32,6 @@ impl Workspace {
         self.crop_sel = None;
         self.view_zoom = 1.0;
         self.pan = (0.0, 0.0);
-        self.close_armed = false;
         if let Some(i) = self.selected {
             self.marked.insert(self.docs[i].id);
             let s = self.docs[i].setting();
@@ -114,22 +113,34 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Closes documents; unsaved edits need a second close to be discarded.
-    pub(super) fn close_docs(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
-        let unsaved = self
-            .docs
+    /// Closes documents. When some have unsaved changes, one sheet asks about all of them.
+    pub(super) fn close_docs(
+        &mut self,
+        ids: Vec<u64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let unsaved = self.unsaved_among(&ids);
+        if unsaved > 0 {
+            self.close_pending = ids;
+            self.open_sheet(Sheet::CloseUnsaved, window, cx);
+            return;
+        }
+        self.discard_docs(ids, cx);
+    }
+
+    /// How many of `ids` hold changes that closing would lose.
+    pub(super) fn unsaved_among(&self, ids: &[u64]) -> usize {
+        self.docs
             .iter()
             .filter(|d| ids.contains(&d.id) && (d.is_dirty() || d.save == SaveState::Saving))
             // The library keeps a linked scan's edits.
             .filter(|d| d.save == SaveState::Saving || !self.library.is_linked(d.id))
-            .count();
-        if unsaved > 0 && !self.close_armed {
-            self.close_armed = true;
-            self.status =
-                format!("{unsaved} document(s) have unsaved changes. Close again to discard them.");
-            cx.notify();
-            return;
-        }
+            .count()
+    }
+
+    /// Removes the documents from the window without asking.
+    pub(super) fn discard_docs(&mut self, ids: Vec<u64>, cx: &mut Context<Self>) {
         let current = self.selected.map(|i| self.docs[i].id);
         self.docs.retain(|d| !ids.contains(&d.id));
         for id in &ids {
@@ -139,7 +150,6 @@ impl Workspace {
             .and_then(|c| self.docs.iter().position(|d| d.id == c))
             .or(if self.docs.is_empty() { None } else { Some(0) });
         self.selected = next;
-        self.close_armed = false;
         self.status = format!("Closed {} document(s)", ids.len());
         if self.selected.is_some() {
             self.focus_doc(cx);
@@ -149,10 +159,10 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn close_marked(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_marked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ids: Vec<u64> = self.marked.iter().copied().collect();
         if !ids.is_empty() {
-            self.close_docs(ids, cx);
+            self.close_docs(ids, window, cx);
         }
     }
 

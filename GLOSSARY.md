@@ -43,6 +43,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   sample v stored as `ln(v) / ln(16383)`.
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
+- **Paste group**: one of the parts of copied adjustments that Paste Adjustments Selectively moves
+  on its own: tone, color, film and engine, sharpening, dust and grain, crops, orientation.
+  Mirrors FlexColor's grouping of `ImageCorrection` keys.
+- **Filmstrip badge**: a mark on a filmstrip cell: the negative engine, the 3F flavor
+  (FlexColor or Flexdrum) with saved or unsaved, and failed scan jobs.
 - **Knob**: one adjustment slider as `flexdrum_imaging::knobs` describes it: label, range, step,
   neutral value, number format, and how it reads and writes a setting. The app builds its
   sliders from that list.

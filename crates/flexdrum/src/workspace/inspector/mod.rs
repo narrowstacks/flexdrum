@@ -198,7 +198,11 @@ impl Workspace {
                                     shortcuts::with_hint("Close selected", "CloseDocument", cx),
                                 )
                                 .xsmall()
-                                .on_click(cx.listener(|this, _, _, cx| this.close_marked(cx))),
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.close_marked(window, cx)
+                                    }),
+                                ),
                             )),
                     ),
             );

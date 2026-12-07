@@ -313,7 +313,7 @@ impl Workspace {
 
     pub(super) fn copy_settings(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        self.clipboard = Some(self.docs[i].setting());
+        self.clipboard = Some((self.docs[i].name.clone(), self.docs[i].clip()));
         self.status = format!("Copied the adjustments of {}", self.docs[i].name);
         self.refresh_menus(cx);
         cx.notify();
@@ -321,10 +321,10 @@ impl Workspace {
 
     /// Pastes copied adjustments onto every marked document (each keeps its orientation).
     pub(super) fn paste_settings(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.clipboard.clone() else {
+        let Some((_, clip)) = self.clipboard.clone() else {
             return;
         };
-        self.apply_to_marked(s, cx);
+        self.apply_to_marked(clip.setting, cx);
     }
 
     /// Gives the other marked documents the selected one's adjustments.

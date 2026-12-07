@@ -100,7 +100,15 @@ impl LibraryUi {
     /// stay in the JSON files.
     pub fn open() -> LibraryUi {
         let config = config_dir();
-        let (lib, error) = match Library::open(&config.library()) {
+        // FLEXDRUM_NO_LIBRARY: the offscreen tests of what the library would otherwise keep.
+        let opened = if std::env::var_os("FLEXDRUM_NO_LIBRARY").is_some() {
+            Err(flexdrum_library::Error::Other(
+                "FLEXDRUM_NO_LIBRARY is set".into(),
+            ))
+        } else {
+            Library::open(&config.library())
+        };
+        let (lib, error) = match opened {
             Ok(l) => {
                 match l.migrate_roll_files(&config.rolls()) {
                     Ok(r) if r.imported > 0 => {

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use flexdrum_imaging::develop;
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::paste::{self, PasteGroup, PasteGroups};
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::Frame;
 
@@ -65,6 +66,23 @@ pub enum Kind {
     Scan {
         path: Option<PathBuf>,
     },
+}
+
+/// What Copy Adjustments takes from a document: its setting, and a preview's frame, crops and
+/// display orientation.
+#[derive(Clone)]
+pub struct Clip {
+    pub setting: ImageSetting,
+    pub preview: Option<(Frame, Vec<Crop>, Orient)>,
+}
+
+/// What a selective paste did to one document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pasted {
+    /// The document changed.
+    pub changed: bool,
+    /// Crops were to be pasted, but the frames differ and that was not asked for.
+    pub crops_skipped: bool,
 }
 
 /// How an edit joins the edit history.
@@ -219,6 +237,71 @@ impl OpenDoc {
         }
         self.set_setting(new, Step::New);
         true
+    }
+
+    /// What to copy from this document.
+    pub fn clip(&self) -> Clip {
+        Clip {
+            setting: self.setting(),
+            preview: match &self.kind {
+                Kind::Preview {
+                    frame,
+                    crops,
+                    display,
+                } => Some((*frame, crops.clone(), *display)),
+                Kind::Scan { .. } => None,
+            },
+        }
+    }
+
+    /// Pastes the chosen groups of a copied document as one undo step. Crops (a preview's, in
+    /// fractions of the frame) and orientation only move between previews or between scans, and
+    /// crops only between the same frame unless `any_frame`.
+    pub fn paste_groups(&mut self, clip: &Clip, groups: PasteGroups, any_frame: bool) -> Pasted {
+        let mut out = Pasted::default();
+        let before = self.snapshot();
+        // A preview's setting keeps the film's orientation: its display turn is pasted below.
+        let for_setting = if self.is_preview() {
+            groups.with(PasteGroup::Orientation, false)
+        } else {
+            groups
+        };
+        let setting = paste::paste_groups(&clip.setting, &self.setting(), for_setting);
+        let mut crops = None;
+        let mut display = None;
+        if let (Kind::Preview { frame, .. }, Some((from_frame, from_crops, from_display))) =
+            (&self.kind, &clip.preview)
+        {
+            if groups.contains(PasteGroup::Crop) {
+                if frame.id == from_frame.id || any_frame {
+                    crops = Some(from_crops.clone());
+                } else {
+                    out.crops_skipped = true;
+                }
+            }
+            if groups.contains(PasteGroup::Orientation) {
+                display = Some(*from_display);
+            }
+        }
+        let mut new = Snapshot {
+            setting,
+            preview: before.preview.clone(),
+        };
+        if let Some((c, o)) = &mut new.preview {
+            if let Some(from) = crops {
+                *c = from;
+            }
+            if let Some(from) = display {
+                *o = from;
+            }
+        }
+        if new == before {
+            return out;
+        }
+        self.record(Step::New);
+        self.restore(new);
+        out.changed = true;
+        out
     }
 
     /// How the document is shown: a scan as its setting asks, a preview as turned for display.
@@ -613,6 +696,79 @@ mod tests {
 
     fn rotation(d: &OpenDoc) -> Option<i64> {
         d.setting().description.and_then(|x| x.rotation)
+    }
+
+    #[test]
+    fn selective_paste_is_one_undo_step_and_keeps_other_groups() {
+        let mut src = scan();
+        let mut s = src.setting();
+        s.correction.contrast = Some(30);
+        s.correction.usm_amount = Some(200);
+        src.set_setting(s, Step::New);
+        let mut a = scan();
+        a.rotate(1, false);
+        let tone = PasteGroups::NONE.with(PasteGroup::Tone, true);
+        let r = a.paste_groups(&src.clip(), tone, false);
+        assert!(r.changed && !r.crops_skipped);
+        assert_eq!(a.setting().correction.contrast, Some(30));
+        assert_eq!(a.setting().correction.usm_amount, None);
+        assert_eq!(rotation(&a), Some(1));
+        assert_eq!(a.history_len(), (2, 0));
+        assert!(a.undo());
+        assert_eq!(a.setting().correction.contrast, None);
+        // The same paste again changes nothing and adds no step.
+        a.redo();
+        assert!(!a.paste_groups(&src.clip(), tone, false).changed);
+        assert_eq!(a.history_len(), (2, 0));
+    }
+
+    #[test]
+    fn crops_paste_across_equal_frames_only_unless_asked() {
+        let mut src = preview();
+        src.add_crop(crop(0.1));
+        src.add_crop(crop(0.5));
+        let crops = PasteGroups::NONE.with(PasteGroup::Crop, true);
+        let mut same = preview();
+        assert!(same.paste_groups(&src.clip(), crops, false).changed);
+        assert_eq!(same.crops(), src.crops());
+        assert_eq!(same.history_len(), (1, 0));
+        assert!(same.undo());
+        assert!(same.crops().is_empty());
+
+        let mut other = open(Kind::Preview {
+            frame: FRAMES_848[FRAMES_848.len() - 1],
+            crops: Vec::new(),
+            display: Orient::IDENTITY,
+        });
+        assert_ne!(
+            other.clip().preview.unwrap().0.id,
+            src.clip().preview.unwrap().0.id
+        );
+        let r = other.paste_groups(&src.clip(), crops, false);
+        assert!(!r.changed && r.crops_skipped);
+        assert!(other.crops().is_empty());
+        assert!(other.paste_groups(&src.clip(), crops, true).changed);
+        assert_eq!(other.crops().len(), 2);
+    }
+
+    #[test]
+    fn previews_paste_their_display_turn_and_scans_get_no_crops() {
+        let mut src = preview();
+        src.rotate(1, false);
+        let both = PasteGroups::NONE
+            .with(PasteGroup::Orientation, true)
+            .with(PasteGroup::Crop, true);
+        let mut p = preview();
+        assert!(p.paste_groups(&src.clip(), both, false).changed);
+        assert_eq!(p.orientation().turns, 1);
+        assert_eq!(
+            rotation(&p),
+            None,
+            "the preview's setting keeps the film's turn"
+        );
+        let mut sc = scan();
+        assert!(!sc.paste_groups(&src.clip(), both, false).changed);
+        assert!(!sc.is_dirty());
     }
 
     #[test]

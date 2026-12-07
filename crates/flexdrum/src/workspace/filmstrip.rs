@@ -1,17 +1,69 @@
 //! The filmstrip: previews and their crops, then the output files.
 
+use flexdrum_imaging::develop::{self, EngineKind};
+use flexdrum_imaging::document::Flavor;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::scan_progress::JobPhase;
 use super::testid::tid;
-use super::{Kind, SaveState, Workspace};
+use super::{Doc, Kind, SaveState, Workspace};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::SelectionExt;
 use crate::widgets::tone::row_muted;
 
+/// What a filmstrip cell says about its document besides the picture.
+pub(super) struct Badges {
+    /// Changed since the last write.
+    pub unsaved: bool,
+    /// The flavor of the scan's 3F.
+    pub flavor: Option<Flavor>,
+    /// The negative engine, for negative films.
+    pub engine: Option<EngineKind>,
+    /// Scan jobs of a preview that failed, or a scan that was not saved.
+    pub failed: usize,
+}
+
+impl Badges {
+    /// "unsaved flavor=Flexdrum engine=Flat failed=1" for the test state: only what is shown.
+    pub(super) fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if self.unsaved {
+            parts.push("unsaved".to_string());
+        }
+        if let Some(f) = self.flavor {
+            parts.push(format!("flavor={f:?}"));
+        }
+        if let Some(e) = self.engine {
+            parts.push(format!("engine={e:?}"));
+        }
+        if self.failed > 0 {
+            parts.push(format!("failed={}", self.failed));
+        }
+        parts.join(" ")
+    }
+}
+
 impl Workspace {
+    pub(super) fn badges(&self, d: &Doc) -> Badges {
+        let film = develop::film(&d.setting());
+        let jobs = self
+            .job_crops
+            .iter()
+            .filter(|(job, (doc, _))| {
+                *doc == d.id && self.job_phase(**job) == Some(JobPhase::Failed)
+            })
+            .count();
+        Badges {
+            unsaved: d.is_dirty(),
+            flavor: d.flavor(),
+            engine: (!film.is_positive()).then(|| develop::engine(&d.setting())),
+            failed: jobs + usize::from(matches!(d.save, SaveState::Failed(_))),
+        }
+    }
+
     pub(in crate::workspace) fn filmstrip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let mut strip = div()
@@ -39,9 +91,23 @@ impl Workspace {
                 },
                 (_, SaveState::Saving) => ("saving...".into(), row_muted(&p)),
                 (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
-                (Kind::Scan { path: Some(_) }, SaveState::Saved) => ("3F saved".into(), p.ok),
-                _ => ("3F".into(), row_muted(&p)),
+                _ => {
+                    let badges = self.badges(d);
+                    let flavor = match badges.flavor {
+                        Some(Flavor::Flexdrum) => "Flexdrum 3F",
+                        Some(Flavor::FlexColor) => "FlexColor 3F",
+                        None => "File",
+                    };
+                    if badges.unsaved {
+                        (format!("{flavor}, unsaved"), p.warn)
+                    } else if d.save == SaveState::Saved || d.written.is_some() {
+                        (format!("{flavor}, saved"), p.ok)
+                    } else {
+                        (flavor.to_string(), row_muted(&p))
+                    }
+                }
             };
+            let badges = self.badges(d);
             // Inside a tray (a preview with crops) the picture gives up the tray's padding.
             let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
             let thumb = match &d.rendered {
@@ -112,6 +178,41 @@ impl Workspace {
                     .child(icon(badge_icon).xsmall())
                     .child(badge_text),
             );
+            let mut chips = div()
+                .absolute()
+                .left(px(4.))
+                .top(px(4.))
+                .h_flex()
+                .gap_1()
+                .text_role(TextRole::Caption, cx)
+                .font_weight(FontWeight::SEMIBOLD);
+            let chip = || {
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .px_1p5()
+                    .rounded(px(4.))
+                    .bg(gpui_kit::black().opacity(0.7))
+                    .text_color(gpui_kit::white())
+            };
+            if let Some(e) = badges.engine {
+                let name = match e {
+                    EngineKind::Classic => "Classic",
+                    EngineKind::Flat => "Flat",
+                    EngineKind::Print => "Print",
+                };
+                chips = chips.child(tid(format_args!("badge-engine-{i}"), chip().child(name)));
+            }
+            if is_preview && badges.failed > 0 {
+                chips = chips.child(tid(
+                    format_args!("badge-failed-{i}"),
+                    chip()
+                        .bg(p.danger)
+                        .child(icon(IconName::TriangleAlert).xsmall())
+                        .child(format!("{} failed", badges.failed)),
+                ));
+            }
+            let thumb = thumb.child(chips);
             let thumb = thumb.children(if d.crops().is_empty() && is_preview {
                 self.job_ring(id, None, cx)
             } else {
@@ -197,9 +298,15 @@ impl Workspace {
                         .justify_center()
                         .hover(|d| d.bg(p.danger))
                         .child(icon(IconName::X).xsmall().text_color(gpui_kit::white()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.close_docs(vec![id], cx);
+                            // A cell in the selection closes the whole selection.
+                            let ids = if this.marked.contains(&id) && this.marked.len() > 1 {
+                                this.marked.iter().copied().collect()
+                            } else {
+                                vec![id]
+                            };
+                            this.close_docs(ids, window, cx);
                         })),
                 ));
             let cell = tid(format_args!("doc-{i}"), cell);
