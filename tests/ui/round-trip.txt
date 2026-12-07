@@ -103,6 +103,14 @@ click-id pref-pane-output
 scroll-to pref-link-exports
 click-id pref-link-exports
 keys escape
+# A batch export goes the same way as a single one: linked, recorded and read back.
+keys shift-secondary-e
+expect sheet: Some(BatchExport)
+click-id bx-start
+wait-for Done -> 
+# (The file is "2026-041 #1.jpg"; a script line ends at "#", so only its start is matched.)
+expect linked export: 2026-041
+expect .jpg format=Jpeg hashed=true
 export gone.jpg
 wait-for Exported
 expect-file-has gone.jpg flexdrum:SourcePath

@@ -6,10 +6,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::roundtrip::{self, Origin, Render};
 use flexdrum_imaging::workflow;
-use flexdrum_library::{ExportState, Library, SourceLookup, content_hash, source_ref_of};
+use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
+use flexdrum_library::{ExportState, Library, SourceLookup, content_hash};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
@@ -94,7 +94,7 @@ fn export_state(lib: Option<&Library>, t: &ExportTarget) -> ExportState {
 impl Workspace {
     /// The scan file the selected document is rendered from, and its library scan: what an
     /// export records as its source. `None` for previews and scans not yet on disk.
-    fn export_source(&self, i: usize) -> Option<(PathBuf, Option<i64>)> {
+    pub(super) fn export_source(&self, i: usize) -> Option<(PathBuf, Option<i64>)> {
         let d = &self.docs[i];
         let Kind::Scan { path: Some(p) } = d.kind() else {
             return None;
@@ -130,27 +130,21 @@ impl Workspace {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let p = path.clone();
-            let (s, o) = (spec.clone(), opts.clone());
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some((src, scan)) = source else {
-                        doc.export(&p, &s, &o)?;
-                        return Ok::<_, flexdrum_imaging::Error>(None);
+                    let job = ExportJob {
+                        doc: &doc,
+                        path: &p,
+                        write: Write::New {
+                            spec: &spec,
+                            opts: &opts,
+                        },
+                        source: source
+                            .as_ref()
+                            .map(|(path, scan)| Source { path, scan: *scan }),
                     };
-                    let mut sref = source_ref_of(lib.as_deref(), &src);
-                    // A virtual copy exports as itself.
-                    if scan.is_some() {
-                        sref.scan = scan;
-                    }
-                    let done = roundtrip::export_with_origin(&doc, &p, &s, &o, &sref)?;
-                    let render = Render::of(&s, &o);
-                    if let Some(l) = &lib
-                        && let Err(e) = l.record_export(&p, sref.scan, &done.pixel_hash, &render)
-                    {
-                        log::warn!("library: export not recorded: {e}");
-                    }
-                    Ok(Some((done.pixel_hash, render)))
+                    export::run(&job, lib.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -159,24 +153,33 @@ impl Workspace {
                     Ok(_) => format!("Exported {}", path.display()),
                     Err(e) => format!("Export failed: {e}"),
                 };
-                if result.is_ok() {
+                if let Ok(done) = result {
                     w.stats_export(&path, format, None, crate::clock::now());
                     w.exported(id, &path, cx);
-                }
-                if let Ok(Some((hash, render))) = result {
-                    w.round.targets.insert(
-                        id,
-                        ExportTarget {
-                            path,
-                            render,
-                            pixel_hash: Some(hash),
-                        },
-                    );
+                    w.export_written(id, &path, &done);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// After an export of document `id` to `path`: notes go to the log, and a linked export
+    /// becomes the one Update Export rewrites.
+    pub(super) fn export_written(&mut self, id: u64, path: &Path, done: &Exported) {
+        for n in &done.notes {
+            log::warn!("library: {n}");
+        }
+        if let Some(link) = &done.link {
+            self.round.targets.insert(
+                id,
+                ExportTarget {
+                    path: path.to_path_buf(),
+                    render: link.render.clone(),
+                    pixel_hash: Some(link.pixel_hash.clone()),
+                },
+            );
+        }
     }
 
     /// Whether the selected document has an export to update.
@@ -245,22 +248,18 @@ impl Workspace {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let Some((src, scan)) = source else {
-                        return Err(flexdrum_imaging::Error::Format(
-                            "this document has no scan file to render from".into(),
-                        ));
+                    let job = ExportJob {
+                        doc: &doc,
+                        path: &path,
+                        write: Write::Update {
+                            render: &render,
+                            input: Some(input),
+                        },
+                        source: source
+                            .as_ref()
+                            .map(|(path, scan)| Source { path, scan: *scan }),
                     };
-                    let mut sref = source_ref_of(lib.as_deref(), &src);
-                    if scan.is_some() {
-                        sref.scan = scan;
-                    }
-                    let done = roundtrip::update_export(&doc, &path, &sref, &render, Some(input))?;
-                    if let Some(l) = &lib
-                        && let Err(e) = l.record_export(&path, sref.scan, &done.pixel_hash, &render)
-                    {
-                        log::warn!("library: export not recorded: {e}");
-                    }
-                    Ok(done)
+                    export::run(&job, lib.as_deref())
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -272,9 +271,7 @@ impl Workspace {
                             done.size.0,
                             done.size.1
                         );
-                        if let Some(t) = w.round.targets.get_mut(&id) {
-                            t.pixel_hash = Some(done.pixel_hash);
-                        }
+                        w.export_written(id, &t.path, &done);
                     }
                     Err(e) => w.status = format!("Update failed: {e}"),
                 }

@@ -1,15 +1,16 @@
 //! Batch export (FlexColor's Batch Save): the filmstrip's marked documents exported in one go,
-//! one after another in the background, each checked once written (`flexdrum_imaging::verify`).
+//! one after another in the background through the one export path (`flexdrum_library::export`:
+//! linked and recorded when "link exports" is on, each checked once written).
 //! Opt-in, a checked export's source 3F then goes to the Trash. Exports run beside the scanner
 //! queue (CPU work, not scanner jobs), show in the queue popover and end in the batch log.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use flexdrum_imaging::ScanDocumentExt;
-use flexdrum_imaging::document::ExportOptions;
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::naming::Target;
+use flexdrum_library::Library;
+use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
@@ -137,19 +138,15 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
     matches!(ext.as_str(), "fff" | "3f").then(|| p.clone())
 }
 
-/// Writes one export, checks it, and moves `trash` to the Trash when it checked out. The export
-/// result, and what happened to the source.
+/// Writes one export through the one export path (linked and recorded when `job` has a source,
+/// always read back), then moves `trash` to the Trash when it checked out. The export result,
+/// and what happened to the source.
 fn export_one(
-    doc: &flexdrum_imaging::document::ScanDocument,
-    path: &Path,
-    spec: &ExportSpec,
-    opts: &ExportOptions,
+    job: &ExportJob,
+    lib: Option<&Library>,
     trash: Option<&Path>,
-) -> (Result<(u32, u32), String>, Option<String>) {
-    let checked = doc
-        .export(path, spec, opts)
-        .map_err(|e| e.to_string())
-        .and_then(|()| flexdrum_imaging::verify::check_written(path, spec.format));
+) -> (Result<Exported, String>, Option<String>) {
+    let checked = export::run(job, lib).map_err(|e| e.to_string());
     let note = trash.map(|src| match &checked {
         Err(_) => format!("source kept: {}", src.display()),
         Ok(_) => match move_to_trash(src) {
@@ -306,11 +303,10 @@ impl Workspace {
                 continue;
             };
             let doc = self.docs[i].doc().clone();
-            let opts = ExportOptions {
-                rounding: self.settings.export_rounding,
-                compress: self.settings.compress_exports,
-                color: Some(self.export_color()),
-            };
+            let opts = self.export_options();
+            // Linked like a single export: off, the library is not involved.
+            let source = self.export_source(i).filter(|_| self.settings.link_exports);
+            let lib = self.library.lib.clone();
             self.bx.items[k].state = ExportState::Running;
             self.bx.running = true;
             let item = self.bx.items[k].clone();
@@ -320,10 +316,26 @@ impl Workspace {
                     (item.path.clone(), item.spec.clone(), item.trash.clone());
                 let (result, note) = cx
                     .background_executor()
-                    .spawn(async move { export_one(&doc, &path, &spec, &opts, trash.as_deref()) })
+                    .spawn(async move {
+                        let job = ExportJob {
+                            doc: &doc,
+                            path: &path,
+                            write: Write::New {
+                                spec: &spec,
+                                opts: &opts,
+                            },
+                            source: source
+                                .as_ref()
+                                .map(|(path, scan)| Source { path, scan: *scan }),
+                        };
+                        export_one(&job, lib.as_deref(), trash.as_deref())
+                    })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     w.bx.running = false;
+                    if let Ok(done) = &result {
+                        w.export_written(item.doc, &item.path, done);
+                    }
                     if let Some(e) = w.bx.items.iter_mut().find(|e| e.id == item.id) {
                         e.state = match &result {
                             Ok(_) => ExportState::Done,
@@ -574,8 +586,10 @@ fn plural(n: usize) -> &'static str {
 mod tests {
     use std::path::PathBuf;
 
-    use super::{ExportOptions, ExportPreset, ExportSpec, Format, Kind, PREVIEW_EDGE};
-    use super::{export_bytes, export_one, source_3f};
+    use flexdrum_imaging::document::ExportOptions;
+
+    use super::{ExportJob, ExportPreset, ExportSpec, Format, Kind, Library, PREVIEW_EDGE};
+    use super::{Source, Write, export_bytes, export_one, source_3f};
 
     #[test]
     fn presets_keep_the_export_settings_but_their_own_format() {
@@ -628,32 +642,88 @@ mod tests {
         assert_eq!(source_3f(&Kind::Scan { path: None }), None);
     }
 
-    /// A failed export keeps its source; the source is only touched after the check passes.
-    #[test]
-    fn a_failed_export_never_trashes_its_source() {
-        let dir = std::env::temp_dir().join(format!("flexdrum-bx-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("scan.fff");
-        std::fs::write(&src, b"3F").unwrap();
-        let doc = flexdrum_imaging::workflow::document_from_scan(
+    fn doc() -> flexdrum_imaging::document::ScanDocument {
+        flexdrum_imaging::workflow::document_from_scan(
             flexdrum_imaging::image::Image::new(8, 8),
             &Default::default(),
             flexdrum_imaging::workflow::default_setting(flexdrum_imaging::develop::Film::Positive),
             flexdrum_imaging::document::DateTime::from_unix(0),
-        );
+        )
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("flexdrum-bx-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A failed export keeps its source; the source is only touched after the check passes.
+    #[test]
+    fn a_failed_export_never_trashes_its_source() {
+        let dir = temp("fail");
+        let src = dir.join("scan.fff");
+        std::fs::write(&src, b"3F").unwrap();
+        let doc = doc();
         // A folder where the file should go: the export fails.
         let out = dir.join("taken.tif");
         std::fs::create_dir_all(&out).unwrap();
-        let (r, note) = export_one(
-            &doc,
-            &out,
-            &ExportSpec::default(),
-            &ExportOptions::default(),
-            Some(&src),
-        );
+        let (spec, opts) = (ExportSpec::default(), ExportOptions::default());
+        let job = ExportJob {
+            doc: &doc,
+            path: &out,
+            write: Write::New {
+                spec: &spec,
+                opts: &opts,
+            },
+            source: None,
+        };
+        let (r, note) = export_one(&job, None, Some(&src));
         assert!(r.is_err());
         assert!(note.unwrap().starts_with("source kept"));
         assert!(src.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// New with the one export path: with linking on, a batch export names its source scan and
+    /// is recorded in the library, like a single export (before, batch files were plain).
+    #[test]
+    fn a_linked_batch_export_is_linked_and_recorded() {
+        let dir = temp("link");
+        let scans = dir.join("scans");
+        flexdrum_library::fixtures::write_folder(&scans).unwrap();
+        let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+        lib.import_paths(std::slice::from_ref(&scans), 0, &mut |_, _, _| {})
+            .unwrap();
+        let row = lib
+            .scans(&flexdrum_library::Filter::default())
+            .unwrap()
+            .remove(0);
+        let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
+        let out = dir.join("batch.jpg");
+        let spec = ExportPreset::Preview.spec(&ExportSpec::default());
+        let opts = ExportOptions::default();
+        let job = ExportJob {
+            doc: &doc,
+            path: &out,
+            write: Write::New {
+                spec: &spec,
+                opts: &opts,
+            },
+            source: Some(Source {
+                path: &row.path,
+                scan: None,
+            }),
+        };
+        let (r, note) = export_one(&job, Some(&lib), None);
+        assert!(r.unwrap().link.is_some());
+        assert_eq!(note, None);
+        let origin = flexdrum_imaging::roundtrip::read_origin(&out).unwrap();
+        assert_eq!(origin.source.scan, Some(row.id));
+        assert_eq!(
+            lib.export_record(&out).unwrap().map(|r| r.scan),
+            Some(Some(row.id))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

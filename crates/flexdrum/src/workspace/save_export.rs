@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use flexdrum_imaging::ScanDocumentExt;
-use flexdrum_imaging::document::{Flavor, SaveOptions};
+use flexdrum_imaging::document::{ExportOptions, Flavor, SaveOptions};
 use flexdrum_imaging::icc::ColorOptions;
 use flexdrum_imaging::lut::{self, LutOptions};
 use gpui_kit::*;
@@ -39,12 +39,17 @@ impl Workspace {
     pub fn export_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let spec = self.settings.export.clone();
-        let opts = flexdrum_imaging::document::ExportOptions {
+        let opts = self.export_options();
+        self.run_export(i, path, spec, opts, cx);
+    }
+
+    /// The export options from Settings: one place for single and batch exports.
+    pub(super) fn export_options(&self) -> ExportOptions {
+        ExportOptions {
             rounding: self.settings.export_rounding,
             compress: self.settings.compress_exports,
             color: Some(self.export_color()),
-        };
-        self.run_export(i, path, spec, opts, cx);
+        }
     }
 
     /// The color management of exports, from Settings.

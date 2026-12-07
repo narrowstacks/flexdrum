@@ -13,6 +13,7 @@
 
 pub mod config;
 mod contact_sheet;
+pub mod export;
 pub mod exposure;
 mod fixity;
 pub mod fixtures;
@@ -61,6 +62,9 @@ pub enum Error {
          it is left untouched"
     )]
     NewerSchema { found: i64, known: i64 },
+    /// An export was written but does not read back whole (`flexdrum_imaging::verify`).
+    #[error("the written file does not check out: {0}")]
+    Check(String),
     #[error("{0}")]
     Other(String),
 }
