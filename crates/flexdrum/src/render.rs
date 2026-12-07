@@ -1140,17 +1140,18 @@ mod tests {
         let s = doc.current();
         let input = InputProfile::default_848();
         eprintln!("input profile: {}", input.name());
+        // Median and fastest of 15 runs: other work on the machine skews a mean.
         let time = |label: &str, f: &dyn Fn()| {
             f();
-            let n = 5;
-            let t = Instant::now();
-            for _ in 0..n {
-                f();
-            }
-            eprintln!(
-                "{label}: {:.1} ms",
-                t.elapsed().as_secs_f64() * 1000.0 / n as f64
-            );
+            let mut ms: Vec<f64> = (0..15)
+                .map(|_| {
+                    let t = Instant::now();
+                    f();
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            eprintln!("{label}: median {:.1} ms, min {:.1} ms", ms[7], ms[0]);
         };
         time("develop only", &|| {
             develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);

@@ -758,6 +758,80 @@ mod tests {
         );
     }
 
+    /// Time of one tile job (a batch of 512 px tiles, rendered at once as `TileJob::run` does),
+    /// Adobe RGB to a P3 display, without and with the clipping overlays. Run with
+    /// `cargo test --release -p flexdrum tile_batch_time -- --ignored --nocapture`;
+    /// `FLEXDRUM_INPUT_PROFILE` picks the scanner profile.
+    #[test]
+    #[ignore]
+    fn tile_batch_time() {
+        use flexdrum_imaging::icc::{ColorOptions, DisplayProfile, InputProfile, OutputSpace};
+        use std::time::Instant;
+        let linear = scan(4096, 2048);
+        let s = default_setting(Film::Positive);
+        let input = InputProfile::default_848();
+        eprintln!("input profile: {}", input.name());
+        let p3 = flexdrum_imaging::icc::output_profile(OutputSpace::DisplayP3).unwrap();
+        let color = ViewColor {
+            color: ColorOptions {
+                input: Some(input),
+                ..ColorOptions::default()
+            },
+            format: flexdrum_imaging::export::Format::Tiff,
+            display: Some(Arc::new(DisplayProfile::from_icc(p3.to_vec()).unwrap())),
+        };
+        let size = (linear.width, linear.height);
+        let maker = TileMaker {
+            linear: &linear,
+            setting: &s,
+            dark: 2.0,
+            dpi: 2400.0,
+            color: &color,
+            shared: None,
+            size,
+        };
+        let ids: Vec<TileId> = (0..BATCH as u32).map(|i| (i % 8, i / 8)).collect();
+        for (label, want) in [
+            ("no overlays", Overlays::default()),
+            (
+                "clipping overlays on",
+                Overlays {
+                    shadows: true,
+                    highlights: true,
+                    dust: false,
+                },
+            ),
+        ] {
+            let batch = || {
+                std::thread::scope(|sc| {
+                    let hs: Vec<_> = ids
+                        .iter()
+                        .map(|&id| {
+                            let maker = &maker;
+                            sc.spawn(move || maker.make(tile_rect(size, id), None, want))
+                        })
+                        .collect();
+                    for h in hs {
+                        h.join().unwrap();
+                    }
+                })
+            };
+            batch();
+            let mut ms: Vec<f64> = (0..15)
+                .map(|_| {
+                    let t = Instant::now();
+                    batch();
+                    t.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            eprintln!(
+                "{BATCH} tiles, {label}: median {:.1} ms, min {:.1} ms",
+                ms[7], ms[0]
+            );
+        }
+    }
+
     #[test]
     fn tiles_cover_the_image_and_stop_at_its_edges() {
         let size = (1300, 600);
