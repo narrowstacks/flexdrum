@@ -24,6 +24,9 @@ use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
 use crate::repair::{Mask, state};
 
+mod lines;
+pub use lines::Line;
+
 /// Speck densities are relative, so full scale serves.
 const SCALE: DensityScale = DensityScale::full_scale();
 
@@ -79,11 +82,13 @@ pub struct Report {
     pub low_score: usize,
     /// Scratch pieces (a line's part in a band of rows) left out on frame or film edges.
     pub edge_lines: usize,
+    /// Scratches at any angle marked (see [`lines`]), each counted once.
+    pub lines: usize,
 }
 
 /// [`detect`], and what the speck search kept and dropped.
 pub fn detect_report(linear: &Image, dpi: f64, level: f64) -> (Mask, Report) {
-    let (mut mask, cands, report) = search(linear, dpi, level);
+    let (mut mask, cands, report, _) = search(linear, dpi, level);
     let (w, h) = (mask.width, mask.height);
     let mut speck = vec![false; w * h];
     for c in cands.iter().filter(|c| c.kept) {
@@ -112,17 +117,27 @@ pub fn candidates(linear: &Image, dpi: f64, level: f64) -> Vec<Candidate> {
     search(linear, dpi, level).1
 }
 
-/// The scratch mask, the scored speck candidates, and the counts.
-fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report) {
+/// Every scratch at any angle Auto weighed on a scan (see [`Line`]), for measuring the detector.
+pub fn lines(linear: &Image, dpi: f64, level: f64) -> Vec<Line> {
+    search(linear, dpi, level).3
+}
+
+/// The scratch mask, the scored speck candidates, the counts, and the lines weighed.
+fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report, Vec<Line>) {
     let (w, h) = (linear.width, linear.height);
     if w < 8 || h < 8 || dpi <= 0.0 || level <= 0.0 {
-        return (Mask::new(w, h), Vec::new(), Report::default());
+        return (Mask::new(w, h), Vec::new(), Report::default(), Vec::new());
     }
     search_in(linear, dpi, level, &Film::find(linear, dpi))
 }
 
 /// [`search`] with the pictures already found.
-fn search_in(linear: &Image, dpi: f64, level: f64, film: &Film) -> (Mask, Vec<Candidate>, Report) {
+fn search_in(
+    linear: &Image,
+    dpi: f64,
+    level: f64,
+    film: &Film,
+) -> (Mask, Vec<Candidate>, Report, Vec<Line>) {
     let (w, h) = (linear.width, linear.height);
     let mut mask = Mask::new(w, h);
     let mut report = Report::default();
@@ -162,6 +177,17 @@ fn search_in(linear: &Image, dpi: f64, level: f64, film: &Film) -> (Mask, Vec<Ca
         }
         mask.data[y0 * w..y1 * w].copy_from_slice(&band.data[(y0 - c0) * w..(y1 - c0) * w]);
     }
+    let (found, dropped) = lines::search(
+        linear,
+        &levels.geometry,
+        &levels.lines,
+        t,
+        film,
+        dpi,
+        &mut mask,
+    );
+    report.edge_lines += dropped;
+    report.lines = found.iter().filter(|l| l.kept).count();
     let silver = Silver::of(&cands, &levels);
     let cut = score_threshold(level);
     for c in &mut cands {
@@ -176,7 +202,7 @@ fn search_in(linear: &Image, dpi: f64, level: f64, film: &Film) -> (Mask, Vec<Ca
             report.low_score += 1;
         }
     }
-    (mask, cands, report)
+    (mask, cands, report, found)
 }
 
 /// Context rows a band needs: the widest blur, a speck's reach, half a scratch length.
@@ -199,6 +225,9 @@ struct Levels {
     chroma: f32,
     /// Differences of neighboring pixels along rows.
     diff: f32,
+    /// The search for scratches at any angle.
+    geometry: lines::Geometry,
+    lines: lines::Levels,
 }
 
 impl Levels {
@@ -234,6 +263,8 @@ impl Levels {
                 .flat_map(|r| r.windows(2).map(|p| p[1] - p[0]))
                 .collect::<Vec<_>>(),
         );
+        let geometry = lines::Geometry::at(dpi);
+        let lines = lines::Levels::measure(&d, w, h, &geometry);
         Levels {
             dog,
             excess,
@@ -241,6 +272,8 @@ impl Levels {
             along,
             chroma,
             diff,
+            geometry,
+            lines,
         }
     }
 }
@@ -1484,7 +1517,7 @@ mod tests {
     #[test]
     fn dust_inside_a_frame_edge_is_kept() {
         let f = framed();
-        let (_, cands, report) = search_in(&f.img, 3200.0, 0.5, &f.film);
+        let (_, cands, report, _) = search_in(&f.img, 3200.0, 0.5, &f.film);
         let at = |p: &(usize, usize)| {
             cands
                 .iter()
