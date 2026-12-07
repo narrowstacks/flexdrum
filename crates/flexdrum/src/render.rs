@@ -1,8 +1,10 @@
 //! Turning documents into pixels on screen, off the UI thread.
 
-use std::sync::Arc;
+use std::any::Any;
+use std::sync::{Arc, Mutex};
 
-use flexdrum_imaging::develop;
+use flexdrum_imaging::develop::{self, RepairKey};
+use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::export::Format;
 use flexdrum_imaging::icc::{
     ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
@@ -290,25 +292,111 @@ pub struct Rendered {
     pub output: Arc<Image>,
     pub clipping: Clipping,
     pub dust: Option<DustOverlay>,
-    /// The dust repair this render used, to hand to the next render of the same view; None
-    /// when the setting repairs nothing.
-    pub dust_cache: Option<DustCache>,
 }
 
-/// A view's dust repair, kept between renders of one open document so a change to a later
-/// stage (Exposure, color, curves, orientation) does not find and repair dust again. Only the
-/// viewer uses it: batch and export renders at full size repair dust themselves.
+/// What a render of a document reads besides its pixels: the setting, the scan's dark noise
+/// level (`ScanDocument::dark_std_dev`, so the screen matches the export) and dpi, the rendered
+/// pixels' size over the full scan, and how the picture reaches the screen. The working copy
+/// and the full-resolution tiles render from one; it derives the dust repair's key.
 #[derive(Clone)]
-pub struct DustCache {
-    /// The working copy repaired; held so its identity cannot be reused by another image.
-    view: Arc<Image>,
-    repaired: Arc<develop::Repaired>,
+pub struct RenderInput {
+    pub setting: ImageSetting,
+    pub dark: f32,
+    pub dpi: f64,
+    /// Scales the sharpening radius as FlexColor's on-screen preview does, and with `dpi`
+    /// sizes the dust repair. 1 for tiles.
+    pub scale: f32,
+    pub color: ViewColor,
 }
 
-impl DustCache {
-    /// The cached repair when it is the one `key` asks of `view`.
-    fn get(&self, view: &Arc<Image>, key: &develop::RepairKey) -> Option<&Arc<develop::Repaired>> {
-        (Arc::ptr_eq(&self.view, view) && self.repaired.key == *key).then_some(&self.repaired)
+impl RenderInput {
+    /// Of `doc` under `setting`, for pixels `scale` of the scan's size.
+    pub fn new(doc: &ScanDocument, setting: ImageSetting, color: ViewColor, scale: f32) -> Self {
+        RenderInput {
+            setting,
+            dark: doc.dark_std_dev(),
+            dpi: doc.dpi,
+            scale,
+            color,
+        }
+    }
+
+    /// The dust repair this render asks for, at the resolution of the pixels it renders; None
+    /// when the setting repairs nothing.
+    pub fn repair_key(&self) -> Option<RepairKey> {
+        develop::repair_key(&self.setting, self.dpi * f64::from(self.scale))
+    }
+
+    /// The developed picture on screen, and what the histogram and the clipping overlays read
+    /// of it ([`Output`]); the one step from developed pixels that the working copy and its
+    /// tiles share.
+    pub fn picture(&self, developed: Image, gray: bool) -> (Arc<RenderImage>, Output) {
+        self.color
+            .show(developed, develop::color_source(&self.setting), gray)
+    }
+}
+
+/// Dust repairs of one open document, kept between renders so a change to a later stage
+/// (Exposure, color, curves, orientation) does not find and repair dust again: the working
+/// copy's, its draft's and the whole scan's that the tiles share, each by the image repaired and
+/// the [`RepairKey`]. Clones share one cache; it is locked only to look up and keep, never
+/// while a repair runs. Only the viewer uses it: batch and export renders repair dust themselves.
+#[derive(Clone, Default)]
+pub struct RepairCache(Arc<Mutex<Vec<Repair>>>);
+
+struct Repair {
+    /// The image repaired; held so its identity cannot be reused by another image.
+    image: Arc<Image>,
+    key: RepairKey,
+    /// A [`develop::Repaired`] of a working copy or a `tile::SharedRepair` of a scan.
+    repair: Arc<dyn Any + Send + Sync>,
+}
+
+/// Repairs kept per image: the picture's and its "before"'s.
+const REPAIRS_PER_IMAGE: usize = 2;
+/// Repairs kept in all: the working copy, its draft and the scan.
+const REPAIRS: usize = 3 * REPAIRS_PER_IMAGE;
+
+impl RepairCache {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Repair>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The kept repair `key` asks of `image`.
+    pub fn get<T: Any + Send + Sync>(&self, image: &Arc<Image>, key: &RepairKey) -> Option<Arc<T>> {
+        self.lock()
+            .iter()
+            .filter(|r| Arc::ptr_eq(&r.image, image) && r.key == *key)
+            .find_map(|r| r.repair.clone().downcast().ok())
+    }
+
+    /// The repair `key` asks of `image`: the kept one, or `make`'s, then kept.
+    pub fn get_or_make<T: Any + Send + Sync>(
+        &self,
+        image: &Arc<Image>,
+        key: &RepairKey,
+        make: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
+        if let Some(r) = self.get(image, key) {
+            return Some(r);
+        }
+        let made = Arc::new(make()?);
+        let mut kept = self.lock();
+        let same = |r: &Repair| Arc::ptr_eq(&r.image, image);
+        kept.retain(|r| !(same(r) && r.key == *key && r.repair.is::<T>()));
+        kept.push(Repair {
+            image: image.clone(),
+            key: key.clone(),
+            repair: made.clone(),
+        });
+        if kept.iter().filter(|r| same(r)).count() > REPAIRS_PER_IMAGE {
+            let oldest = kept.iter().position(same).expect("one of this image");
+            kept.remove(oldest);
+        }
+        if kept.len() > REPAIRS {
+            kept.remove(0);
+        }
+        Some(made)
     }
 }
 
@@ -567,7 +655,7 @@ impl Clipping {
 /// A [`ClipMap`] of developed pixels, made on first use: it needs every pixel's exact
 /// output-space value, a full conversion the viewer otherwise skips.
 pub struct LazyClipMap {
-    pending: std::sync::Mutex<Option<(Image, Option<Arc<Conversion>>)>>,
+    pending: Mutex<Option<(Image, Option<Arc<Conversion>>)>>,
     map: std::sync::OnceLock<Arc<ClipMap>>,
 }
 
@@ -575,27 +663,39 @@ impl LazyClipMap {
     /// Of developed pixels that `conv` takes to the output space (None: they are in it).
     pub fn new(developed: Image, conv: Option<Arc<Conversion>>) -> LazyClipMap {
         LazyClipMap {
-            pending: std::sync::Mutex::new(Some((developed, conv))),
+            pending: Mutex::new(Some((developed, conv))),
             map: std::sync::OnceLock::new(),
         }
     }
 
     /// The map, made now if it has not been; the developed pixels go once it is.
     pub fn get(&self) -> Arc<ClipMap> {
-        self.map
-            .get_or_init(|| {
-                let (mut img, conv) = self
-                    .pending
-                    .lock()
-                    .unwrap()
-                    .take()
-                    .expect("pixels kept until the map is made");
-                if let Some(c) = conv {
-                    c.apply(&mut img);
-                }
-                Arc::new(ClipMap::of(&img))
-            })
-            .clone()
+        self.try_get().expect("pixels kept until the map is made")
+    }
+
+    /// [`LazyClipMap::get`], or None when the pixels were let go ([`LazyClipMap::forget`])
+    /// before the map was made.
+    pub fn try_get(&self) -> Option<Arc<ClipMap>> {
+        if let Some(m) = self.map.get() {
+            return Some(m.clone());
+        }
+        // Held while the map is made, so a second caller waits for it.
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = self.map.get() {
+            return Some(m.clone());
+        }
+        let (mut img, conv) = pending.take()?;
+        if let Some(c) = conv {
+            c.apply(&mut img);
+        }
+        Some(self.map.get_or_init(|| Arc::new(ClipMap::of(&img))).clone())
+    }
+
+    /// Lets go of the developed pixels if the map has not been made: it cannot be made after.
+    pub fn forget(&self) {
+        if self.map.get().is_none() {
+            *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
     }
 }
 
@@ -676,41 +776,31 @@ pub fn clipping_masks(img: &Image) -> Clipping {
     Clipping::new(Arc::new(LazyClipMap::new(img.clone(), None)), (true, true))
 }
 
-/// Develops the working copy with a setting, oriented as the setting asks. `dark_std_dev` is the
-/// document's (`ScanDocument::dark_std_dev`), so the screen matches the export. `scale` is the
-/// working copy's size over the full scan; it scales the sharpening radius as FlexColor's
-/// on-screen preview does, and with the scan's `dpi` sizes the dust repair.
-/// `color` says how the picture reaches the screen; the histogram and clipping overlays are of
-/// the output space. `clip` (shadows, highlights) says which clipping overlays to make now.
-/// `dust` is the previous render's [`DustCache`], reused when the dust repair would be the same.
-#[allow(clippy::too_many_arguments)]
+/// Develops the working copy `view` under `input`, oriented as its setting asks; the histogram
+/// and clipping overlays are of the output space. `clip` (shadows, highlights) says which
+/// clipping overlays to make now. The dust repair comes from `repairs` when it is kept there.
 pub fn render_view(
     view: &Arc<Image>,
-    setting: &ImageSetting,
-    dark_std_dev: f32,
-    dpi: f64,
-    scale: f32,
-    color: &ViewColor,
+    input: &RenderInput,
     clip: (bool, bool),
-    dust: Option<&DustCache>,
+    repairs: &RepairCache,
 ) -> Rendered {
-    let repaired = develop::repair_key(setting, dpi * f64::from(scale)).and_then(|key| {
-        if let Some(r) = dust.and_then(|c| c.get(view, &key)) {
-            return Some(r.clone());
-        }
-        #[cfg(test)]
-        DUST_REPAIRS.with(|n| n.set(n.get() + 1));
-        develop::repair(view, setting, key.dpi).map(Arc::new)
+    let repaired = input.repair_key().and_then(|key| {
+        repairs.get_or_make(view, &key, || {
+            #[cfg(test)]
+            DUST_REPAIRS.with(|n| n.set(n.get() + 1));
+            develop::repair(view, &input.setting, key.dpi)
+        })
     });
     let d = develop::develop_repaired(
         view,
         repaired.as_deref(),
-        setting,
-        dark_std_dev,
+        &input.setting,
+        input.dark,
         true,
-        scale,
+        input.scale,
     );
-    let (image, out) = color.show(d.image, develop::color_source(setting), d.gray);
+    let (image, out) = input.picture(d.image, d.gray);
     let sample = out.sample();
     Rendered {
         image,
@@ -718,10 +808,6 @@ pub fn render_view(
         clipping: Clipping::new(out.clip(), clip),
         output: Arc::new(sample),
         dust: d.dust.as_ref().map(dust_overlay),
-        dust_cache: repaired.map(|repaired| DustCache {
-            view: view.clone(),
-            repaired,
-        }),
     }
 }
 
@@ -734,58 +820,41 @@ pub fn drafts(view: &Image) -> bool {
     view.width.max(view.height) > DRAFT_SIDE
 }
 
-/// What renders of one open document's view keep for the next: the half-size copy a slider
-/// drag renders (made once per view), and a [`DustCache`] for each size, so the drag renders
-/// and the full-size render on release do not throw out each other's dust repair.
+/// The half-size copy of one open document's view that a slider drag renders, made once per
+/// view.
 #[derive(Clone, Default)]
 pub struct ViewCache {
     /// The view the draft was made from, and the draft.
     draft: Option<(Arc<Image>, Arc<Image>)>,
-    dust: Option<DustCache>,
-    draft_dust: Option<DustCache>,
 }
 
 impl ViewCache {
-    /// [`render_view`] of `view` at `scale` or, with `draft` (and a view that [`drafts`]), of
-    /// its half-size copy at the matching scale. Returns the render and the cache to keep.
-    #[allow(clippy::too_many_arguments)]
+    /// [`render_view`] of `view` under `input` or, with `draft` (and a view that [`drafts`]),
+    /// of its half-size copy at the matching scale. Returns the render and the cache to keep.
     pub fn render(
         mut self,
         view: &Arc<Image>,
         draft: bool,
-        setting: &ImageSetting,
-        dark_std_dev: f32,
-        dpi: f64,
-        scale: f32,
-        color: &ViewColor,
+        input: &RenderInput,
         clip: (bool, bool),
+        repairs: &RepairCache,
     ) -> (Rendered, ViewCache) {
-        let (img, scale, dust) = if draft && drafts(view) {
-            let small = match &self.draft {
-                Some((of, small)) if Arc::ptr_eq(of, view) => small.clone(),
-                _ => {
-                    let small = Arc::new(view.downscale(DRAFT_SIDE));
-                    self.draft = Some((view.clone(), small.clone()));
-                    small
-                }
-            };
-            let s = scale * small.width as f32 / view.width.max(1) as f32;
-            (small, s, &mut self.draft_dust)
-        } else {
-            (view.clone(), scale, &mut self.dust)
+        if !(draft && drafts(view)) {
+            return (render_view(view, input, clip, repairs), self);
+        }
+        let small = match &self.draft {
+            Some((of, small)) if Arc::ptr_eq(of, view) => small.clone(),
+            _ => {
+                let small = Arc::new(view.downscale(DRAFT_SIDE));
+                self.draft = Some((view.clone(), small.clone()));
+                small
+            }
         };
-        let r = render_view(
-            &img,
-            setting,
-            dark_std_dev,
-            dpi,
-            scale,
-            color,
-            clip,
-            dust.as_ref(),
-        );
-        *dust = r.dust_cache.clone();
-        (r, self)
+        let input = RenderInput {
+            scale: input.scale * small.width as f32 / view.width.max(1) as f32,
+            ..input.clone()
+        };
+        (render_view(&small, &input, clip, repairs), self)
     }
 }
 
@@ -1077,6 +1146,23 @@ mod tests {
     use flexdrum_imaging::settings::ImageSetting;
     use flexdrum_imaging::workflow::{EngineKind, Film, default_setting};
 
+    /// What a render of a scan of `dpi` under `setting` reads.
+    fn render_input(
+        setting: &ImageSetting,
+        dark: f32,
+        dpi: f64,
+        scale: f32,
+        color: &ViewColor,
+    ) -> RenderInput {
+        RenderInput {
+            setting: setting.clone(),
+            dark,
+            dpi,
+            scale,
+            color: color.clone(),
+        }
+    }
+
     /// A smooth synthetic scan, small enough that the view is the scan itself.
     fn scan(w: usize, h: usize, setting: impl FnOnce(&Image) -> ImageSetting) -> ScanDocument {
         let mut img = Image::new(w, h);
@@ -1206,13 +1292,15 @@ mod tests {
 
                 let r = render_view(
                     &doc.image,
-                    &doc.current(),
-                    doc.dark_std_dev(),
-                    doc.dpi,
-                    1.0,
-                    &view_color,
+                    &render_input(
+                        &doc.current(),
+                        doc.dark_std_dev(),
+                        doc.dpi,
+                        1.0,
+                        &view_color,
+                    ),
                     (false, false),
-                    None,
+                    &RepairCache::default(),
                 );
                 let got = r.image.as_bytes(0).unwrap();
                 assert_eq!(got.len(), want.len() * 4);
@@ -1243,13 +1331,9 @@ mod tests {
         let s = doc.current();
         let r = render_view(
             &doc.image,
-            &s,
-            2.0,
-            doc.dpi,
-            1.0,
-            &color,
+            &render_input(&s, 2.0, doc.dpi, 1.0, &color),
             (false, false),
-            None,
+            &RepairCache::default(),
         );
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         assert_eq!(
@@ -1329,12 +1413,22 @@ mod tests {
             ("after, Adobe RGB to a P3 display", with(Some(p3_display()))),
         ] {
             time(label, &|| {
-                render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (false, false), None);
+                render_view(
+                    &doc.image,
+                    &render_input(&s, 2.0, doc.dpi, 1.0, &c),
+                    (false, false),
+                    &RepairCache::default(),
+                );
             });
         }
         let c = with(Some(p3_display()));
         time("after, P3 display, clipping overlays on", &|| {
-            render_view(&doc.image, &s, 2.0, doc.dpi, 1.0, &c, (true, true), None);
+            render_view(
+                &doc.image,
+                &render_input(&s, 2.0, doc.dpi, 1.0, &c),
+                (true, true),
+                &RepairCache::default(),
+            );
         });
         let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         let c = with(Some(p3_display()));
@@ -1362,7 +1456,7 @@ mod tests {
     /// renders exactly what an uncached render does, dust overlay included. A change to what the
     /// repair reads repairs again.
     #[test]
-    fn dust_cache_skips_the_repair_and_renders_the_same() {
+    fn repair_cache_skips_the_repair_and_renders_the_same() {
         use flexdrum_imaging::develop::{Adjustments, Dust, DustDetector, EngineKind, Film};
         use flexdrum_imaging::workflow::default_setting;
         let doc = scan(160, 120, |img| {
@@ -1378,9 +1472,15 @@ mod tests {
         let view = Arc::new(img);
         let color = ViewColor::unmanaged();
         let repairs = || DUST_REPAIRS.with(|n| n.get());
-        let render = |s: &ImageSetting, cache: Option<&DustCache>| {
-            render_view(&view, s, 2.0, doc.dpi, 0.5, &color, (false, false), cache)
+        let render = |s: &ImageSetting, cache: &RepairCache| {
+            render_view(
+                &view,
+                &render_input(s, 2.0, doc.dpi, 0.5, &color),
+                (false, false),
+                cache,
+            )
         };
+        let fresh = RepairCache::default;
         let same = |a: &Rendered, b: &Rendered| {
             assert_eq!(a.image.as_bytes(0), b.image.as_bytes(0));
             let (da, db) = (a.dust.as_ref().unwrap(), b.dust.as_ref().unwrap());
@@ -1398,10 +1498,14 @@ mod tests {
             };
             develop::set_dust(&mut s, &dust);
             let n = repairs();
-            let first = render(&s, None);
+            let cache = RepairCache::default();
+            let first = render(&s, &cache);
             assert_eq!(repairs(), n + 1);
             assert!(first.dust.as_ref().unwrap().marked > 0, "{detector:?}");
-            let cache = first.dust_cache.clone().unwrap();
+            let key = render_input(&s, 2.0, doc.dpi, 0.5, &color)
+                .repair_key()
+                .unwrap();
+            let kept = cache.get::<develop::Repaired>(&view, &key).unwrap();
 
             let Adjustments::Negative {
                 exposure,
@@ -1420,54 +1524,50 @@ mod tests {
                 },
             );
             s.description.get_or_insert_default().rotation = Some(1);
-            let cached = render(&s, Some(&cache));
+            let cached = render(&s, &cache);
             assert_eq!(
                 repairs(),
                 n + 1,
                 "{detector:?}: Exposure and a turn do not repair again"
             );
             assert!(Arc::ptr_eq(
-                &cached.dust_cache.as_ref().unwrap().repaired,
-                &cache.repaired
+                &cache.get::<develop::Repaired>(&view, &key).unwrap(),
+                &kept
             ));
-            let uncached = render(&s, None);
+            let uncached = render(&s, &fresh());
             assert_eq!(repairs(), n + 2);
             same(&cached, &uncached);
             assert_ne!(cached.image.as_bytes(0), first.image.as_bytes(0));
 
             // What the repair reads: its settings, its dpi, the view itself.
             develop::set_dust(&mut s, &Dust { level: 70, ..dust });
-            render(&s, Some(&cache));
+            render(&s, &cache);
             assert_eq!(repairs(), n + 3);
             develop::set_dust(&mut s, &dust);
             render_view(
                 &view,
-                &s,
-                2.0,
-                doc.dpi,
-                0.25,
-                &color,
+                &render_input(&s, 2.0, doc.dpi, 0.25, &color),
                 (false, false),
-                Some(&cache),
+                &cache,
             );
             assert_eq!(repairs(), n + 4);
             let other = Arc::new((*view).clone());
             render_view(
                 &other,
-                &s,
-                2.0,
-                doc.dpi,
-                0.5,
-                &color,
+                &render_input(&s, 2.0, doc.dpi, 0.5, &color),
                 (false, false),
-                Some(&cache),
+                &cache,
             );
             assert_eq!(repairs(), n + 5);
 
             develop::set_dust(&mut s, &Dust { on: false, ..dust });
-            let off = render(&s, Some(&cache));
-            assert!(off.dust.is_none() && off.dust_cache.is_none());
+            let off = render(&s, &cache);
+            assert!(off.dust.is_none());
             assert_eq!(repairs(), n + 5);
+            // Kept: the two latest repairs of each image. The first is gone from the view's.
+            develop::set_dust(&mut s, &dust);
+            render(&s, &cache);
+            assert_eq!(repairs(), n + 6);
         }
     }
 
@@ -1490,8 +1590,10 @@ mod tests {
             ..develop::dust(&s)
         };
         develop::set_dust(&mut s, &dust);
+        let repairs_kept = RepairCache::default();
         let render = |cache: ViewCache, draft: bool, s: &ImageSetting| {
-            cache.render(&view, draft, s, 2.0, doc.dpi, 1.0, &color, (false, false))
+            let input = render_input(s, 2.0, doc.dpi, 1.0, &color);
+            cache.render(&view, draft, &input, (false, false), &repairs_kept)
         };
         let size = |r: &Rendered| {
             let s = r.image.size(0);
@@ -1532,7 +1634,12 @@ mod tests {
         assert_eq!(repairs(), n + 2);
         let (released, _) = render(cache, false, &s);
         assert_eq!(repairs(), n + 2);
-        let today = render_view(&view, &s, 2.0, doc.dpi, 1.0, &color, (false, false), None);
+        let today = render_view(
+            &view,
+            &render_input(&s, 2.0, doc.dpi, 1.0, &color),
+            (false, false),
+            &RepairCache::default(),
+        );
         assert_eq!(size(&released), (view.width, view.height));
         assert_eq!(released.image.as_bytes(0), today.image.as_bytes(0));
         assert_eq!(
@@ -1554,13 +1661,15 @@ mod tests {
         let view = Arc::new(view);
         let gray = render_view(
             &view,
-            &default_setting(Film::BwPositive),
-            2.0,
-            0.0,
-            1.0,
-            &ViewColor::unmanaged(),
+            &render_input(
+                &default_setting(Film::BwPositive),
+                2.0,
+                0.0,
+                1.0,
+                &ViewColor::unmanaged(),
+            ),
             (true, true),
-            None,
+            &RepairCache::default(),
         );
         assert!(gray.histogram.gray);
         assert_eq!(gray.histogram.channels.len(), 1);
@@ -1584,13 +1693,15 @@ mod tests {
         assert!(shadows > 0 && highlights > 0);
         let color = render_view(
             &view,
-            &default_setting(Film::Positive),
-            2.0,
-            0.0,
-            1.0,
-            &ViewColor::unmanaged(),
+            &render_input(
+                &default_setting(Film::Positive),
+                2.0,
+                0.0,
+                1.0,
+                &ViewColor::unmanaged(),
+            ),
             (false, false),
-            None,
+            &RepairCache::default(),
         );
         assert!(!color.histogram.gray);
         assert_eq!(color.histogram.channels.len(), 3);
@@ -1641,13 +1752,15 @@ mod tests {
         }
         let r = render_view(
             &Arc::new(view),
-            &default_setting(Film::Positive),
-            2.0,
-            0.0,
-            1.0,
-            &ViewColor::unmanaged(),
+            &render_input(
+                &default_setting(Film::Positive),
+                2.0,
+                0.0,
+                1.0,
+                &ViewColor::unmanaged(),
+            ),
             (false, false),
-            None,
+            &RepairCache::default(),
         );
         let whole = Histogram::of(&r.output, false);
         assert_eq!(whole.channels, r.histogram.channels);

@@ -6,14 +6,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tile::{self, Rect, SharedRepair};
 use gpui_kit::RenderImage;
 
-use crate::render::{self, ClipMap, ViewColor};
+use crate::render::{self, LazyClipMap, RenderInput, RepairCache};
 
 /// Side of a tile, full-resolution pixels.
 pub const TILE: usize = 512;
@@ -21,8 +20,6 @@ pub const TILE: usize = 512;
 const KEEP: usize = 96;
 /// Most tiles one worker job renders, so a pan soon gets the tiles it now needs.
 const BATCH: usize = 8;
-/// Whole-scan dust repairs kept per document: the picture's and the "before"'s.
-const REPAIRS: usize = 2;
 
 /// A tile's column and row.
 pub type TileId = (u32, u32);
@@ -56,36 +53,15 @@ impl Overlays {
 #[derive(Clone)]
 pub struct Tile {
     pub image: Arc<RenderImage>,
-    /// Which of its pixels are clipped, in the output space; made with the first clipping
-    /// overlay.
-    clip: Option<Arc<ClipMap>>,
+    /// Which of its pixels are clipped, in the output space: made with the first clipping
+    /// overlay from the developed pixels kept with the tile while it is in view, so switching
+    /// an overlay on does not develop the tile again. None for tiles drawn without overlays.
+    clip: Option<Arc<LazyClipMap>>,
     pub shadows: Option<Arc<RenderImage>>,
     pub highlights: Option<Arc<RenderImage>>,
     pub dust: Option<Arc<RenderImage>>,
     /// The overlays made (shown or None).
     made: Overlays,
-}
-
-/// A document's whole-scan dust repairs, by repair key, shared by its tiles and its "before"
-/// tiles.
-#[derive(Default)]
-pub struct Repairs(Vec<(RepairKey, Arc<SharedRepair>)>);
-
-impl Repairs {
-    fn get(&self, key: &RepairKey) -> Option<Arc<SharedRepair>> {
-        self.0
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, r)| r.clone())
-    }
-
-    fn keep(&mut self, key: RepairKey, r: Arc<SharedRepair>) {
-        self.0.retain(|(k, _)| *k != key);
-        self.0.push((key, r));
-        if self.0.len() > REPAIRS {
-            self.0.remove(0);
-        }
-    }
 }
 
 /// One document's tiles of one setting.
@@ -98,9 +74,19 @@ pub struct Tiles {
     tiles: HashMap<TileId, Tile>,
     /// A worker job is rendering tiles.
     pub busy: bool,
+    /// Drawn without overlays (a "before"'s): keeps nothing for them.
+    bare: bool,
 }
 
 impl Tiles {
+    /// Tiles drawn without overlays.
+    pub fn bare() -> Tiles {
+        Tiles {
+            bare: true,
+            ..Tiles::default()
+        }
+    }
+
     /// Starts over for render `key` of an image `size` pixels; nothing changes when it is
     /// the key the tiles already are of.
     pub fn reset(&mut self, key: u64, size: (usize, usize)) {
@@ -139,12 +125,9 @@ impl Tiles {
     }
 
     /// Takes in a job's result when it is of the current key; tiles out of `keep` go first
-    /// when there are too many. A dust repair it found goes to `repairs`.
-    pub fn land(&mut self, done: TileJobDone, keep: &[TileId], repairs: &mut Repairs) {
+    /// when there are too many, and let go of the pixels kept for their clip maps.
+    pub fn land(&mut self, done: TileJobDone, keep: &[TileId]) {
         self.busy = false;
-        if let Some((k, r)) = done.repair {
-            repairs.keep(k, r);
-        }
         if done.key != self.key {
             return;
         }
@@ -152,21 +135,24 @@ impl Tiles {
         if self.tiles.len() > KEEP {
             self.tiles.retain(|id, _| keep.contains(id));
         }
+        for (_, t) in self.tiles.iter().filter(|(id, _)| !keep.contains(id)) {
+            if let Some(c) = &t.clip {
+                c.forget();
+            }
+        }
     }
 
-    /// A job rendering `ids` of `doc` under `setting` (or only adding the overlays `want` asks
-    /// for to those already rendered), as of render `key`.
+    /// A job rendering `ids` of `doc` under `input` (at scale 1, or only adding the overlays
+    /// `want` asks for to those already rendered), as of render `key`, with the dust repair
+    /// from `repairs`.
     pub fn job(
         &self,
         doc: Arc<ScanDocument>,
-        setting: ImageSetting,
-        color: ViewColor,
+        input: RenderInput,
         ids: Vec<TileId>,
         want: Overlays,
-        repairs: &Repairs,
+        repairs: &RepairCache,
     ) -> TileJob {
-        let repair = develop::repair_key(&setting, doc.dpi);
-        let shared = repair.as_ref().and_then(|k| repairs.get(k));
         let have = ids
             .into_iter()
             .map(|id| (id, self.tiles.get(&id).cloned()))
@@ -175,12 +161,11 @@ impl Tiles {
             key: self.key,
             size: self.size,
             doc,
-            setting,
-            color,
+            input,
             have,
             want,
-            repair,
-            shared,
+            bare: self.bare,
+            repairs: repairs.clone(),
         }
     }
 }
@@ -190,48 +175,41 @@ pub struct TileJob {
     key: u64,
     size: (usize, usize),
     doc: Arc<ScanDocument>,
-    setting: ImageSetting,
-    color: ViewColor,
+    input: RenderInput,
     /// The tiles to make, with what there is of each.
     have: Vec<(TileId, Option<Tile>)>,
     want: Overlays,
-    repair: Option<RepairKey>,
-    shared: Option<Arc<SharedRepair>>,
+    bare: bool,
+    repairs: RepairCache,
 }
 
 /// What a [`TileJob`] made.
 pub struct TileJobDone {
     key: u64,
     tiles: Vec<(TileId, Tile)>,
-    /// A shared dust repair it found, to keep for the next jobs.
-    repair: Option<(RepairKey, Arc<SharedRepair>)>,
 }
 
 impl TileJob {
     /// Renders the tiles, several at once, through the viewer's display conversion.
     pub fn run(self) -> TileJobDone {
         let linear = &self.doc.image;
-        let dpi = self.doc.dpi;
         // The whole-scan repair, found once, when a tile is rendered or gets the dust overlay.
         let needs = self.want.dust || self.have.iter().any(|(_, t)| t.is_none());
-        let mut found = None;
-        let shared = match (&self.shared, &self.repair) {
-            (Some(r), _) => Some(r.clone()),
-            (None, Some(k)) if needs => tile::shared_repair(linear, &self.setting, dpi).map(|r| {
-                let r = Arc::new(r);
-                found = Some((k.clone(), r.clone()));
-                r
-            }),
-            _ => None,
-        };
+        let shared = self.input.repair_key().and_then(|k| {
+            if needs {
+                self.repairs.get_or_make(linear, &k, || {
+                    tile::shared_repair(linear, &self.input.setting, self.input.dpi)
+                })
+            } else {
+                self.repairs.get(linear, &k)
+            }
+        });
         let maker = TileMaker {
             linear,
-            setting: &self.setting,
-            dark: self.doc.dark_std_dev(),
-            dpi,
-            color: &self.color,
+            input: &self.input,
             shared: shared.as_deref(),
             size: self.size,
+            keep_clip: !self.bare,
         };
         let want = self.want;
         let tiles = std::thread::scope(|s| {
@@ -248,7 +226,6 @@ impl TileJob {
         TileJobDone {
             key: self.key,
             tiles,
-            repair: found,
         }
     }
 }
@@ -307,17 +284,23 @@ fn pad_rgba(img: image::RgbaImage, lack: [usize; 4]) -> image::RgbaImage {
     image::RgbaImage::from_raw(w as u32, h as u32, data).expect("padded size")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tiles developed by [`TileMaker::make`] on this thread.
+    static TILE_DEVELOPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What a tile is made from.
 struct TileMaker<'a> {
     linear: &'a Image,
-    setting: &'a ImageSetting,
-    dark: f32,
-    dpi: f64,
-    color: &'a ViewColor,
+    /// At scale 1.
+    input: &'a RenderInput,
     /// The whole-scan dust repair; None when the setting repairs nothing.
     shared: Option<&'a SharedRepair>,
     /// The full render's size.
     size: (usize, usize),
+    /// Keep a new tile's developed pixels for a clip map made later.
+    keep_clip: bool,
 }
 
 impl TileMaker<'_> {
@@ -328,34 +311,42 @@ impl TileMaker<'_> {
         let (outer, lack) = apron(rect, self.size);
         let clipping = want.shadows || want.highlights;
         let develop = || {
+            crate::perf::count(crate::perf::Work::TileDeveloped);
+            #[cfg(test)]
+            TILE_DEVELOPS.with(|n| n.set(n.get() + 1));
             let (img, gray) = tile::develop_rect(
                 self.linear,
-                self.setting,
-                self.dark,
-                self.dpi,
+                &self.input.setting,
+                self.input.dark,
+                self.input.dpi,
                 self.shared.map(|r| &r.patch),
                 outer,
             );
-            let img = pad_image(img, lack);
-            self.color
-                .show(img, develop::color_source(self.setting), gray)
+            self.input.picture(pad_image(img, lack), gray)
         };
         let mut t = have.unwrap_or_else(|| {
             let (image, out) = develop();
             Tile {
                 image,
-                clip: clipping.then(|| out.clip().get()),
+                clip: (self.keep_clip || clipping).then(|| out.clip()),
                 shadows: None,
                 highlights: None,
                 dust: None,
                 made: Overlays::default(),
             }
         });
-        // A tile rendered before the overlays were on develops again for its clip map.
-        if clipping && t.clip.is_none() {
-            t.clip = Some(develop().1.clip().get());
-        }
-        let map = t.clip.clone();
+        let map = clipping.then(|| {
+            t.clip
+                .as_ref()
+                .and_then(|c| c.try_get())
+                .unwrap_or_else(|| {
+                    // Its developed pixels were let go (it left the view): develop it again.
+                    let lazy = develop().1.clip();
+                    let map = lazy.get();
+                    t.clip = Some(lazy);
+                    map
+                })
+        });
         let clip = |hi: bool| map.as_ref().filter(|m| m.any(hi)).map(|m| m.overlay(hi));
         if want.shadows && !t.made.shadows {
             t.shadows = clip(false);
@@ -366,7 +357,7 @@ impl TileMaker<'_> {
         if want.dust && !t.made.dust {
             t.dust = self
                 .shared
-                .and_then(|r| dust_rgba(r, self.setting, self.size, outer))
+                .and_then(|r| dust_rgba(r, &self.input.setting, self.size, outer))
                 .map(|d| render::new_image(pad_rgba(d, lack)));
         }
         t.made = t.made.or(want);
@@ -498,7 +489,8 @@ pub fn visible_part(size: (f32, f32), rect: (f32, f32, f32, f32)) -> Option<(f32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flexdrum_imaging::develop::{Dust, DustDetector, Film, develop};
+    use crate::render::ViewColor;
+    use flexdrum_imaging::develop::{self, Dust, DustDetector, Film, develop};
     use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
     use flexdrum_imaging::settings::ImageDescription;
     use flexdrum_imaging::workflow::default_setting;
@@ -562,6 +554,17 @@ mod tests {
             ..Default::default()
         });
         s
+    }
+
+    /// What the tests' tiles render from: a scan at 2400 dpi with a dark noise level of 2.
+    fn render_input(s: &ImageSetting, color: &ViewColor) -> RenderInput {
+        RenderInput {
+            setting: s.clone(),
+            dark: 2.0,
+            dpi: 2400.0,
+            scale: 1.0,
+            color: color.clone(),
+        }
     }
 
     fn bytes(img: &RenderImage) -> Vec<u8> {
@@ -629,14 +632,13 @@ mod tests {
                     assert!(px.iter().any(|&b| b != 0), "{what}: no {name} to compare");
                 }
                 let shared = tile::shared_repair(&linear, &s, 2400.0).unwrap();
+                let input = render_input(&s, &color);
                 let maker = TileMaker {
                     linear: &linear,
-                    setting: &s,
-                    dark: 2.0,
-                    dpi: 2400.0,
-                    color: &color,
+                    input: &input,
                     shared: Some(&shared),
                     size,
+                    keep_clip: true,
                 };
                 let side = 48;
                 for ty in (0..size.1).step_by(side) {
@@ -662,6 +664,111 @@ mod tests {
         }
     }
 
+    /// The working copy rendered at full size and the tiles, made from one [`RenderInput`] and
+    /// one [`RepairCache`], are the same pixels: picture, clipping and dust overlays. The tiles'
+    /// first job keeps the whole-scan repair beside the view's, the next ones reuse it, and
+    /// overlays added later keep each tile's picture.
+    #[test]
+    fn the_view_and_its_tiles_render_through_one_assembly() {
+        use flexdrum_imaging::document::SourceInfo;
+        use flexdrum_imaging::settings::ScanMetadata;
+        let s = setting(DustDetector::Classic, 1, false, 0.0);
+        let meta = ScanMetadata {
+            format_version: 1,
+            encoding: flexdrum_imaging::document::ENCODING_SQRT16.into(),
+            dpi: 2400.0,
+            software: flexdrum_imaging::document::SOFTWARE.into(),
+            scanner: None,
+            serial: None,
+            frame_name: None,
+            take: None,
+            field_width_cm: None,
+            integration_time: None,
+            dark_std_dev: Some(2.0),
+            white_target: None,
+            extra: Default::default(),
+        };
+        let source = SourceInfo::scanner_848(2400.0, 3, 2.0, "SIM");
+        let mut linear = scan(160, 120);
+        // Wider than a tile: the ramp again to the right.
+        linear = Image {
+            width: 160 * 4,
+            height: 120,
+            data: (0..120)
+                .flat_map(|y| (0..4).flat_map(move |_| y * 160 * 3..(y + 1) * 160 * 3))
+                .map(|i| linear.data[i])
+                .collect(),
+        };
+        let doc = Arc::new(ScanDocument::new(linear, 2400.0, s.clone(), meta, source));
+        let input = RenderInput::new(&doc, s, ViewColor::unmanaged(), 1.0);
+        let repairs = RepairCache::default();
+        let whole = render::render_view(&doc.image, &input, (true, true), &repairs);
+        let size = {
+            let z = whole.image.size(0);
+            (i32::from(z.width) as usize, i32::from(z.height) as usize)
+        };
+        assert_eq!(size, tile::output_size(&doc.image, &input.setting));
+        let ring =
+            |img: Option<&Arc<RenderImage>>| pad(&bytes(img.expect("made")), size, 4, [1; 4]);
+        let full = [
+            (ring(Some(&whole.image)), "picture"),
+            (ring(whole.clipping.shadows.as_ref()), "shadows"),
+            (ring(whole.clipping.highlights.as_ref()), "highlights"),
+            (ring(whole.dust.as_ref().map(|d| &d.image)), "dust"),
+        ];
+        for (px, name) in &full[1..] {
+            assert!(px.iter().any(|&b| b != 0), "no {name} to compare");
+        }
+
+        let key = input.repair_key().unwrap();
+        let ids = visible_tiles(size, (0.0, 0.0, 1.0, 1.0));
+        assert!(ids.len() > 1);
+        let mut tiles = Tiles::default();
+        tiles.reset(1, size);
+        let none = Overlays::default();
+        let job = tiles.job(doc.clone(), input.clone(), ids.clone(), none, &repairs);
+        assert!(repairs.get::<SharedRepair>(&doc.image, &key).is_none());
+        tiles.land(job.run(), &ids);
+        let shared = repairs.get::<SharedRepair>(&doc.image, &key).unwrap();
+        assert!(repairs.get::<develop::Repaired>(&doc.image, &key).is_some());
+
+        let all = Overlays {
+            shadows: true,
+            highlights: true,
+            dust: true,
+        };
+        let plain: Vec<Tile> = ids
+            .iter()
+            .map(|id| tiles.get(*id).unwrap().clone())
+            .collect();
+        let job = tiles.job(doc.clone(), input.clone(), ids.clone(), all, &repairs);
+        tiles.land(job.run(), &ids);
+        assert!(Arc::ptr_eq(
+            &repairs.get::<SharedRepair>(&doc.image, &key).unwrap(),
+            &shared
+        ));
+        for (id, was) in ids.iter().zip(plain) {
+            let t = tiles.get(*id).unwrap();
+            assert!(Arc::ptr_eq(&t.image, &was.image), "{id:?} kept its picture");
+            let r = tile_rect(size, *id);
+            let outer = (r.0, r.1, r.2 + 2, r.3 + 2);
+            let empty = vec![0; outer.2 * outer.3 * 4];
+            let parts = [
+                Some(bytes(&t.image)),
+                t.shadows.as_deref().map(bytes),
+                t.highlights.as_deref().map(bytes),
+                t.dust.as_deref().map(bytes),
+            ];
+            for (part, (px, name)) in parts.into_iter().zip(&full) {
+                let want = crop(px, size.0 + 2, outer);
+                assert!(
+                    part.unwrap_or_else(|| empty.clone()) == want,
+                    "{name} of {id:?}"
+                );
+            }
+        }
+    }
+
     /// A tile asked for an overlay it lacks keeps its picture and gets the overlay; one with
     /// nothing to show is made once.
     #[test]
@@ -670,14 +777,13 @@ mod tests {
         let color = ViewColor::unmanaged();
         let s = setting(DustDetector::Classic, 0, false, 0.0);
         let shared = tile::shared_repair(&linear, &s, 2400.0).unwrap();
+        let input = render_input(&s, &color);
         let maker = TileMaker {
             linear: &linear,
-            setting: &s,
-            dark: 2.0,
-            dpi: 2400.0,
-            color: &color,
+            input: &input,
             shared: Some(&shared),
             size: (160, 120),
+            keep_clip: true,
         };
         let none = Overlays::default();
         let dust = Overlays { dust: true, ..none };
@@ -694,22 +800,42 @@ mod tests {
         };
         let right = maker.make((112, 0, 48, 48), None, lo);
         assert!(right.shadows.is_none() && right.made.covers(lo));
-        // A tile rendered with no clipping overlay gets its clip map when one is switched on,
-        // the same as a tile rendered with it.
-        assert!(t.clip.is_none() && right.clip.is_some());
+        // A tile rendered with no clipping overlay gets its clip map from the pixels it kept
+        // when one is switched on, without developing again: the same as a tile rendered with
+        // it. Once it lets go of them (out of view), it develops again.
+        let develops = || TILE_DEVELOPS.with(|n| n.get());
         let left = (0, 0, 48, 48);
-        let late = maker.make(left, Some(maker.make(left, None, none)), lo);
+        let plain = maker.make(left, None, none);
+        let n = develops();
+        let late = maker.make(left, Some(plain.clone()), lo);
+        assert_eq!(develops(), n);
         let fresh = maker.make(left, None, lo);
         assert_eq!(
             late.shadows.as_deref().map(bytes),
             fresh.shadows.as_deref().map(bytes)
         );
         assert!(late.shadows.is_some());
+        let gone = maker.make(left, None, none);
+        gone.clip.as_ref().unwrap().forget();
+        let n = develops();
+        let again = maker.make(left, Some(gone), lo);
+        assert_eq!(develops(), n + 1);
+        assert_eq!(
+            again.shadows.as_deref().map(bytes),
+            fresh.shadows.as_deref().map(bytes)
+        );
+        // Tiles drawn without overlays keep nothing for them.
+        let bare = TileMaker {
+            keep_clip: false,
+            ..maker
+        };
+        assert!(bare.make(left, None, none).clip.is_none());
         let tiles = Tiles {
             key: 1,
             size: (160, 120),
             tiles: HashMap::from([((2, 0), right)]),
             busy: false,
+            bare: false,
         };
         assert!(tiles.missing(&[(2, 0)], lo).is_empty());
         assert_eq!(tiles.missing(&[(2, 0)], dust), [(2, 0)]);
@@ -820,14 +946,13 @@ mod tests {
             accuracy: Default::default(),
         };
         let size = (linear.width, linear.height);
+        let input = render_input(&s, &color);
         let maker = TileMaker {
             linear: &linear,
-            setting: &s,
-            dark: 2.0,
-            dpi: 2400.0,
-            color: &color,
+            input: &input,
             shared: None,
             size,
+            keep_clip: true,
         };
         let ids: Vec<TileId> = (0..BATCH as u32).map(|i| (i % 8, i / 8)).collect();
         for (label, want) in [
@@ -869,6 +994,84 @@ mod tests {
                 ms[7], ms[0]
             );
         }
+    }
+
+    /// Time to the first view and to every tile of a 2560 x 1440 px window at 100 %, then of
+    /// switching the clipping overlays on, with the tiles developed for each, on the scan
+    /// `FLEXDRUM_RENDER_BENCH` names, Adobe RGB to a P3 display.
+    /// Run with `cargo test --release -p flexdrum viewer_render_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn viewer_render_time() {
+        use crate::perf::{Work, counts};
+        use flexdrum_imaging::icc::{ColorOptions, DisplayProfile, InputProfile, OutputSpace};
+        use std::time::Instant;
+        let Some(path) = std::env::var_os("FLEXDRUM_RENDER_BENCH") else {
+            eprintln!("FLEXDRUM_RENDER_BENCH is not set; skipping");
+            return;
+        };
+        let doc = Arc::new(
+            flexdrum_imaging::workflow::open_scan_file(std::path::Path::new(&path))
+                .expect("the scan opens"),
+        );
+        let s = doc.current();
+        let p3 = flexdrum_imaging::icc::output_profile(OutputSpace::DisplayP3).unwrap();
+        let color = ViewColor {
+            color: ColorOptions {
+                input: Some(InputProfile::default_848()),
+                ..ColorOptions::default()
+            },
+            format: flexdrum_imaging::export::Format::Tiff,
+            display: Some(Arc::new(DisplayProfile::from_icc(p3.to_vec()).unwrap())),
+            accuracy: Default::default(),
+        };
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let (w, h) = (doc.image.width, doc.image.height);
+        let t = Instant::now();
+        let view = Arc::new(doc.image.downscale(render::VIEW_SIDE));
+        let scale = view.width as f32 / w as f32;
+        let repairs = RepairCache::default();
+        let view_input = RenderInput::new(&doc, s.clone(), color.clone(), scale);
+        let r = render::render_view(&view, &view_input, (false, false), &repairs);
+        let first = ms(t);
+        drop(r);
+        let size = tile::output_size(&doc.image, &s);
+        let (pw, ph) = (2560.0 / size.0 as f32, 1440.0 / size.1 as f32);
+        let part = (
+            0.5 - pw / 2.0,
+            0.5 - ph / 2.0,
+            0.5 + pw / 2.0,
+            0.5 + ph / 2.0,
+        );
+        let wanted = visible_tiles(size, part);
+        let mut tiles = Tiles::default();
+        tiles.reset(1, size);
+        let mut fill = |want: Overlays| {
+            let (t, n0) = (Instant::now(), counts()[Work::TileDeveloped as usize]);
+            loop {
+                let missing = tiles.missing(&wanted, want);
+                if missing.is_empty() {
+                    break;
+                }
+                let input = RenderInput::new(&doc, s.clone(), color.clone(), 1.0);
+                let job = tiles.job(doc.clone(), input, missing, want, &repairs);
+                tiles.land(job.run(), &wanted);
+            }
+            (ms(t), counts()[Work::TileDeveloped as usize] - n0)
+        };
+        let (all, n) = fill(Overlays::default());
+        let clip = Overlays {
+            shadows: true,
+            highlights: true,
+            dust: false,
+        };
+        let (on, m) = fill(clip);
+        eprintln!("scan {w} x {h}: first view {first:.0} ms");
+        eprintln!(
+            "{} tiles at 100 %: {all:.0} ms, {n} developed",
+            wanted.len()
+        );
+        eprintln!("clipping overlays on: {on:.0} ms, {m} developed");
     }
 
     #[test]

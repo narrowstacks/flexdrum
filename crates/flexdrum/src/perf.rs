@@ -24,10 +24,12 @@ pub enum Work {
     Image,
     /// A tile was rendered (a cache miss; the tiles of a job).
     TileRendered,
+    /// A tile's pixels were developed (each costs a develop and a display conversion).
+    TileDeveloped,
 }
 
 /// How many kinds [`Work`] has.
-pub const KINDS: usize = 6;
+pub const KINDS: usize = 7;
 
 static COUNTS: [AtomicU64; KINDS] = [const { AtomicU64::new(0) }; KINDS];
 

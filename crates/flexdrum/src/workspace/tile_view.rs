@@ -8,6 +8,7 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::viewer::display_size;
 use super::{Gesture, Workspace};
+use crate::render::RenderInput;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::tiles::{self, Overlays, TileId};
 use crate::widgets::dock::INSET;
@@ -101,14 +102,8 @@ impl Workspace {
                 d.tiles.busy = true;
                 let n = missing.len();
                 let doc = d.doc().clone();
-                let job = d.tiles.job(
-                    doc,
-                    d.render_setting(),
-                    color,
-                    missing,
-                    want,
-                    &d.tile_repairs,
-                );
+                let input = RenderInput::new(&doc, d.render_setting(), color, 1.0);
+                let job = d.tiles.job(doc, input, missing, want, &d.repairs);
                 self.run_tiles(job, false, n, cx);
                 return;
             }
@@ -138,9 +133,8 @@ impl Workspace {
         d.before_tiles.busy = true;
         let n = missing.len();
         let doc = d.doc().clone();
-        let job = d
-            .before_tiles
-            .job(doc, setting, color, missing, none, &d.tile_repairs);
+        let input = RenderInput::new(&doc, setting, color, 1.0);
+        let job = d.before_tiles.job(doc, input, missing, none, &d.repairs);
         self.run_tiles(job, true, n, cx);
     }
 
@@ -172,7 +166,7 @@ impl Workspace {
                     } else {
                         &mut d.tiles
                     };
-                    tiles.land(done, &keep, &mut d.tile_repairs);
+                    tiles.land(done, &keep);
                 }
                 w.ensure_tiles(cx);
                 w.notify_viewer(cx);
