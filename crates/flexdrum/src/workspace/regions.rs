@@ -24,8 +24,9 @@ enum Part {
 pub(super) struct Region {
     ws: WeakEntity<Workspace>,
     part: Part,
-    /// Renders so far, for the repaint flash's color.
-    renders: u64,
+    /// Times this region was asked to draw again, for the repaint flash's color. Counted on the
+    /// request, not the render, so redrawing the same state keeps the same color.
+    redraws: u64,
     _observe: Subscription,
 }
 
@@ -60,9 +61,8 @@ impl Render for Region {
         if !flash {
             return el;
         }
-        // Settings > Developer: a border whose color changes on every render of this region.
-        self.renders += 1;
-        let hue = (self.renders as f32 * 0.17).fract();
+        // Settings > Developer: a border whose color changes each time this region is redrawn.
+        let hue = (self.redraws as f32 * 0.17).fract();
         div()
             .relative()
             .flex()
@@ -95,8 +95,11 @@ impl Regions {
             cx.new(|cx| Region {
                 ws: ws.downgrade(),
                 part,
-                renders: 0,
-                _observe: cx.observe(ws, |_, _, cx| cx.notify()),
+                redraws: 0,
+                _observe: cx.observe(ws, |r: &mut Region, _, cx| {
+                    r.redraws += 1;
+                    cx.notify()
+                }),
             })
         };
         Self {
@@ -110,7 +113,10 @@ impl Regions {
 
     /// Draws the viewer again without the other regions.
     pub(super) fn notify_viewer(&self, cx: &mut App) {
-        self.viewer.update(cx, |_, cx| cx.notify());
+        self.viewer.update(cx, |r, cx| {
+            r.redraws += 1;
+            cx.notify()
+        });
     }
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.

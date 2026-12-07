@@ -23,18 +23,43 @@ const GRAPH_H: f32 = 36.0;
 const GRAPH_TOP_MS: f32 = 50.0;
 
 pub(super) struct PerfOverlayView {
-    ws: WeakEntity<Workspace>,
     /// Counts at the last refresh, for per-second rates.
     mark: Option<(Instant, [u64; KINDS])>,
     rates: [f64; KINDS],
+    /// What the overlay shows, taken at the last refresh. Rendering only draws it, so drawing the
+    /// overlay again (a full redraw) shows the same numbers until the next refresh.
+    sample: Option<Sample>,
+}
+
+/// What the workspace adds to the overlay's full detail.
+pub(super) struct WorkspaceStats {
+    level: PerfOverlay,
+    tiles: Option<(usize, usize)>,
+    renders: usize,
+    tile_jobs: usize,
+    saves: usize,
+    scanning: bool,
+}
+
+/// One refresh's numbers.
+struct Sample {
+    stats: WorkspaceStats,
+    fps: usize,
+    intervals: Vec<Duration>,
+    build: (Duration, Duration),
+    slow: u64,
+    rates: [f64; KINDS],
+    tile_queue: u64,
+    live_images: usize,
+    memory: Option<u64>,
 }
 
 impl PerfOverlayView {
-    fn new(ws: WeakEntity<Workspace>) -> Self {
+    fn new() -> Self {
         PerfOverlayView {
-            ws,
             mark: None,
             rates: [0.0; KINDS],
+            sample: None,
         }
     }
 
@@ -53,54 +78,35 @@ impl PerfOverlayView {
             None => self.mark = Some((now, counts)),
         }
     }
-}
 
-/// What the workspace adds to the overlay's full detail.
-struct WorkspaceStats {
-    level: PerfOverlay,
-    tiles: Option<(usize, usize)>,
-    renders: usize,
-    tile_jobs: usize,
-    saves: usize,
-    scanning: bool,
+    /// Takes the numbers to show until the next refresh.
+    fn refresh(&mut self, stats: WorkspaceStats) {
+        self.update_rates();
+        let frames = perf::frames();
+        self.sample = Some(Sample {
+            stats,
+            fps: frames.fps(Instant::now()),
+            intervals: frames.intervals(),
+            build: frames.build_times(),
+            slow: frames.slow,
+            rates: self.rates,
+            tile_queue: perf::tile_queue(),
+            live_images: crate::render::live_images(),
+            memory: crate::platform::resident_memory(),
+        });
+    }
 }
 
 impl Render for PerfOverlayView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(ws) = self.ws.upgrade() else {
+        let Some(s) = &self.sample else {
             return div().into_any_element();
         };
-        let w = ws.read(cx);
-        let stats = WorkspaceStats {
-            level: w.settings.dev.perf_overlay,
-            tiles: w.tile_counts(),
-            renders: w
-                .docs
-                .iter()
-                .filter(|d| d.rendering || d.rendering_before)
-                .count(),
-            tile_jobs: w
-                .docs
-                .iter()
-                .map(|d| d.tiles.busy as usize + d.before_tiles.busy as usize)
-                .sum(),
-            saves: w
-                .docs
-                .iter()
-                .filter(|d| d.save == super::SaveState::Saving)
-                .count(),
-            scanning: w.busy,
-        };
+        let stats = &s.stats;
         if stats.level == PerfOverlay::Off {
             return div().into_any_element();
         }
-        self.update_rates();
-        let frames = perf::frames();
-        let now = Instant::now();
-        let fps = frames.fps(now);
-        let intervals = frames.intervals();
-        let last_ms = intervals.last().map_or(0.0, |d| ms(*d));
-        let white = gpui_kit::white();
+        let last_ms = s.intervals.last().map_or(0.0, |d| ms(*d));
         let line = |text: String| div().child(text);
         let mut panel = div()
             .v_flex()
@@ -111,19 +117,18 @@ impl Render for PerfOverlayView {
             .bg(gpui_kit::black().opacity(0.72))
             .text_role(TextRole::Caption, cx)
             .numeric()
-            .text_color(white)
-            .child(line(if fps == 0 {
+            .text_color(gpui_kit::white())
+            .child(line(if s.fps == 0 {
                 "viewer idle".to_string()
             } else {
-                format!("{fps} fps  {last_ms:.1} ms")
+                format!("{} fps  {last_ms:.1} ms", s.fps)
             }));
         if matches!(stats.level, PerfOverlay::Graph | PerfOverlay::Full) {
-            panel = panel.child(tid("perf-graph", graph(intervals)));
+            panel = panel.child(tid("perf-graph", graph(s.intervals.clone())));
         }
         if stats.level == PerfOverlay::Full {
-            let (build, build_max) = frames.build_times();
-            let r = &self.rates;
-            let rate = |w: Work| r[w as usize];
+            let (build, build_max) = s.build;
+            let rate = |w: Work| s.rates[w as usize];
             panel = panel
                 .child(line(format!(
                     "viewer build {:.1} ms (max {:.1})",
@@ -142,16 +147,16 @@ impl Render for PerfOverlayView {
                         .tiles
                         .map_or("none".into(), |(ready, all)| format!("{ready}/{all}")),
                     rate(Work::TileRendered),
-                    perf::tile_queue()
+                    s.tile_queue
                 )))
                 .child(line(format!(
                     "GPU images: {} live  {:.0}/s new",
-                    crate::render::live_images(),
+                    s.live_images,
                     rate(Work::Image)
                 )))
                 .child(line(format!(
                     "memory: {}",
-                    crate::platform::resident_memory()
+                    s.memory
                         .map_or("unknown".into(), |b| format!("{} MB", b / (1024 * 1024)))
                 )))
                 .child(line(format!(
@@ -164,7 +169,7 @@ impl Render for PerfOverlayView {
                 .child(line(format!(
                     "slow frames (> {} ms): {}",
                     perf::SLOW_FRAME.as_millis(),
-                    frames.slow
+                    s.slow
                 )));
         }
         tid("perf-overlay", panel).into_any_element()
@@ -227,22 +232,48 @@ impl Workspace {
             return;
         }
         if self.perf_view.is_none() {
-            let ws = cx.weak_entity();
-            self.perf_view = Some(cx.new(|_| PerfOverlayView::new(ws)));
+            self.perf_view = Some(cx.new(|_| PerfOverlayView::new()));
         }
         if self.perf_ticker.is_none() {
-            let view = self.perf_view.as_ref().expect("made above").downgrade();
-            self.perf_ticker = Some(cx.spawn(async move |_, cx| {
+            self.perf_ticker = Some(cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(REFRESH).await;
-                    if view.update(cx, |_, cx| cx.notify()).is_err() {
+                    if this.update(cx, |w, cx| w.refresh_perf_overlay(cx)).is_err() {
                         break;
                     }
                 }
             }));
         }
+        self.refresh_perf_overlay(cx);
+    }
+
+    /// Takes the overlay's numbers now and draws it again.
+    fn refresh_perf_overlay(&mut self, cx: &mut Context<Self>) {
+        let stats = WorkspaceStats {
+            level: self.settings.dev.perf_overlay,
+            tiles: self.tile_counts(),
+            renders: self
+                .docs
+                .iter()
+                .filter(|d| d.rendering || d.rendering_before)
+                .count(),
+            tile_jobs: self
+                .docs
+                .iter()
+                .map(|d| d.tiles.busy as usize + d.before_tiles.busy as usize)
+                .sum(),
+            saves: self
+                .docs
+                .iter()
+                .filter(|d| d.save == super::SaveState::Saving)
+                .count(),
+            scanning: self.busy,
+        };
         if let Some(v) = &self.perf_view {
-            v.update(cx, |_, cx| cx.notify());
+            v.update(cx, |v, cx| {
+                v.refresh(stats);
+                cx.notify();
+            });
         }
     }
 

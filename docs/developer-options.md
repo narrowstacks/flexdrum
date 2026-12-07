@@ -17,7 +17,9 @@ diagnostics. The choices are kept in `settings.json` under `dev`.
     and still queued, GPU images alive and made per second, the app's resident memory, the
     background jobs (renders, tile jobs, saves, a scan) and the slow frames counted.
   - The overlay is a view of its own over the viewer, refreshed twice a second, so it never
-    draws the viewer itself. A "frame" is a render of the viewer region (`perf::frame`).
+    draws the viewer itself. A "frame" is a render of the viewer region (`perf::frame`). The
+    numbers are taken at each refresh (and when a setting changes), not as it draws, so drawing it
+    again shows the same ones.
 - **Slow frames**: logs a warning for each viewer frame that takes over 50 ms to build.
 
 The counters behind the overlay (`crates/flexdrum/src/perf.rs`) are relaxed atomic adds and
@@ -29,7 +31,7 @@ overlay or the slow-frame log is on; off, the check is one atomic load per viewe
 - **Tiles**: outlines each full-resolution tile in view with its column and row, white once
   ready, red while it renders.
 - **Redraws**: rings each region (viewer, panels, filmstrip, library) in a new color every time
-  it draws again, to see which parts a change redraws.
+  is asked to draw again, to see which parts a change redraws.
 
 ## Log
 
