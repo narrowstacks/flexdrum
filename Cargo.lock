@@ -1903,6 +1903,7 @@ dependencies = [
  "flextight-transport",
  "libc",
  "log",
+ "serde_json",
 ]
 
 [[package]]

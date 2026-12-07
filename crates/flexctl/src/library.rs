@@ -57,6 +57,9 @@ enum LibraryCmd {
         /// Print rolls instead of scans.
         #[arg(long, conflicts_with_all = ["search", "roll", "stock", "film", "rating", "missing"])]
         rolls: bool,
+        /// Print one JSON object instead of text: `scans`, or `rolls` with --rolls.
+        #[arg(long)]
+        json: bool,
     },
     /// Find missing files: near where they were, and under the given folders.
     Relink {
@@ -69,7 +72,7 @@ enum LibraryCmd {
         scan: i64,
     },
     /// Re-hash files and report any that changed without Flexdrum writing them (bit rot, a
-    /// bad copy, a sync tool). Reads only. Exits 2 when something is wrong, for cron.
+    /// bad copy, a sync tool). Reads only. Exits 3 when something is wrong, for cron.
     Verify {
         /// Check every file now, not only those not verified for the interval.
         #[arg(long)]
@@ -182,9 +185,20 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             to,
             missing,
             rolls,
+            json,
         } => {
             if rolls {
-                for (id, label, n) in lib.roll_counts()? {
+                let counts = lib.roll_counts()?;
+                if json {
+                    let rolls: Vec<_> = counts
+                        .iter()
+                        .map(|(id, label, n)| {
+                            serde_json::json!({ "id": id, "label": label, "scans": n })
+                        })
+                        .collect();
+                    return crate::print_json(&serde_json::json!({ "rolls": rolls }));
+                }
+                for (id, label, n) in counts {
                     println!("{id}\t{label}\t{n} scans");
                 }
                 return Ok(());
@@ -205,6 +219,30 @@ pub fn run(args: LibraryArgs) -> Result<()> {
                 ..Default::default()
             };
             let rows = lib.scans(&f)?;
+            if json {
+                let scans: Vec<_> = rows
+                    .iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "id": r.id,
+                            "title": r.title(),
+                            "roll_id": r.roll_id,
+                            "roll": r.roll_label,
+                            "frame": r.frame_no,
+                            "stock": r.stock,
+                            "film": r.film,
+                            "engine": r.engine,
+                            "rating": r.rating.unwrap_or(0),
+                            "width": r.width,
+                            "height": r.height,
+                            "dpi": r.dpi,
+                            "path": r.path.display().to_string(),
+                            "missing": r.missing,
+                        })
+                    })
+                    .collect();
+                return crate::print_json(&serde_json::json!({ "scans": scans }));
+            }
             for r in &rows {
                 println!(
                     "{}\t{}\t{}\t{}\t{}\t{}{}",
@@ -289,7 +327,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             );
             backup_summary(&lib)?;
             if !lib.fixity_problems()?.is_empty() {
-                std::process::exit(2);
+                std::process::exit(i32::from(crate::EXIT_FINDING));
             }
         }
         LibraryCmd::Accept { scan } => {

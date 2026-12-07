@@ -47,6 +47,9 @@ pub struct DetectArgs {
     /// Also read the DX edge code on the rebate: film stock and frame numbers.
     #[arg(long)]
     pub dx: bool,
+    /// Print one JSON object instead of text (`detect` only; not with --dx).
+    #[arg(long, conflicts_with = "dx")]
+    pub json: bool,
 }
 
 fn parse_size(s: &str) -> std::result::Result<(f32, f32), String> {
@@ -92,6 +95,9 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
 
 /// `flexctl dx`: only the DX edge code (and the frames' edge numbers).
 pub fn run_dx(a: DetectArgs) -> Result<()> {
+    if a.json {
+        return Err("dx does not support --json yet".into());
+    }
     let (image, dpi, frame, file_positive) = load(&a)?;
     if dpi <= 0.0 {
         return Err("the input has no resolution; give --dpi".into());
@@ -208,6 +214,45 @@ pub fn run(a: DetectArgs) -> Result<()> {
     let d = detect::detect(&image, &opts);
     let took = start.elapsed();
     let margin = a.margin / 10.0;
+    if a.json {
+        let frames: Vec<_> = d
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let b = f.bounds(margin);
+                serde_json::json!({
+                    "index": i + 1,
+                    "left": crate::num(b[0]),
+                    "top": crate::num(b[1]),
+                    "width": crate::num(b[2]),
+                    "height": crate::num(b[3]),
+                    "picture_width": crate::num(f.size.0),
+                    "picture_height": crate::num(f.size.1),
+                    "skew_deg": crate::num(f.skew_deg),
+                    "confidence": crate::num(f.confidence),
+                    "blank": f.blank,
+                })
+            })
+            .collect();
+        if let Some(path) = &a.overlay {
+            write_overlay(path, &image, &d, size_cm, margin)?;
+        }
+        return crate::print_json(&serde_json::json!({
+            "width_px": image.width,
+            "height_px": image.height,
+            "width_cm": crate::num(size_cm.0),
+            "height_cm": crate::num(size_cm.1),
+            "dpi": crate::num(dpi),
+            "frame_name": frame,
+            "film": if d.positive { "slide" } else { "negative" },
+            "nominal_mm": nominal.map(|n| [crate::num(n.0 * 10.0), crate::num(n.1 * 10.0)]),
+            "margin_mm": crate::num(a.margin),
+            "elapsed_ms": crate::num(took.as_secs_f64() * 1000.0),
+            "overlay": a.overlay.as_ref().map(|p| p.display().to_string()),
+            "frames": frames,
+        }));
+    }
     let mut out = std::io::stdout().lock();
     writeln!(
         out,

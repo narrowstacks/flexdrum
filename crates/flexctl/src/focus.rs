@@ -2,6 +2,7 @@
 //! is softer than the rest (`flexdrum_imaging::sharpness`).
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use clap::Args;
 use flexdrum_imaging::image::Image;
@@ -23,6 +24,12 @@ pub struct FocusArgs {
     /// Tile side in pixels (default: 64, smaller for small images).
     #[arg(long)]
     tile: Option<usize>,
+    /// Print one JSON object instead of text.
+    #[arg(long)]
+    json: bool,
+    /// Exit with code 3 when the scan gets a focus warning (otherwise the exit code is 0).
+    #[arg(long)]
+    fail_on_warning: bool,
 }
 
 fn load(a: &FocusArgs) -> Result<Image> {
@@ -45,45 +52,71 @@ fn load(a: &FocusArgs) -> Result<Image> {
     Ok(Image::from_interleaved(acq.width as usize, acq.data))
 }
 
-pub fn run(a: FocusArgs) -> Result<()> {
+pub fn run(a: FocusArgs) -> Result<ExitCode> {
     let image = load(&a)?;
     let start = std::time::Instant::now();
     let map = match a.tile {
         Some(t) => FocusMap::measure_with(&image, t),
         None => FocusMap::measure(&image),
     };
-    println!(
-        "image {} x {} px, {} x {} tiles of {} px, {} judged, {} ms",
-        image.width,
-        image.height,
-        map.cols,
-        map.rows,
-        map.tile,
-        map.judged(),
-        start.elapsed().as_millis()
-    );
-    // One character per tile: 0 (soft) to 9 (as sharp as the frame gets), '.' no texture.
-    for r in 0..map.rows {
-        let line: String = (0..map.cols)
-            .map(|c| match map.relative(c, r) {
-                Some(v) => char::from(b'0' + (v * 9.0).round().clamp(0.0, 9.0) as u8),
-                None => '.',
-            })
-            .collect();
-        println!("{line}");
+    let rows: Vec<String> = (0..map.rows)
+        .map(|r| {
+            (0..map.cols)
+                .map(|c| match map.relative(c, r) {
+                    // 0 (soft) to 9 (as sharp as the frame gets), '.' no texture.
+                    Some(v) => char::from(b'0' + (v * 9.0).round().clamp(0.0, 9.0) as u8),
+                    None => '.',
+                })
+                .collect()
+        })
+        .collect();
+    let across = map.explained(flexdrum_imaging::sharpness::Axis::Across);
+    let along = map.explained(flexdrum_imaging::sharpness::Axis::Along);
+    let check = map.check();
+    if a.json {
+        crate::print_json(&serde_json::json!({
+            "width_px": image.width,
+            "height_px": image.height,
+            "columns": map.cols,
+            "rows": map.rows,
+            "tile_px": map.tile,
+            "judged": map.judged(),
+            "elapsed_ms": start.elapsed().as_millis(),
+            "map": rows,
+            "explained_across": crate::num(across),
+            "explained_along": crate::num(along),
+            "warning": check.as_ref().map(|s| serde_json::json!({
+                "message": s.message(Orient::IDENTITY),
+                "ratio": crate::num(s.ratio),
+            })),
+        }))?;
+    } else {
+        println!(
+            "image {} x {} px, {} x {} tiles of {} px, {} judged, {} ms",
+            image.width,
+            image.height,
+            map.cols,
+            map.rows,
+            map.tile,
+            map.judged(),
+            start.elapsed().as_millis()
+        );
+        for line in &rows {
+            println!("{line}");
+        }
+        println!("position explains {across:.2} of the spread across, {along:.2} along");
+        match &check {
+            Some(s) => println!(
+                "warning: {} (ratio {:.2})",
+                s.message(Orient::IDENTITY),
+                s.ratio
+            ),
+            None => println!("uniform: no side of the frame is softer than the rest"),
+        }
     }
-    println!(
-        "position explains {:.2} of the spread across, {:.2} along",
-        map.explained(flexdrum_imaging::sharpness::Axis::Across),
-        map.explained(flexdrum_imaging::sharpness::Axis::Along)
-    );
-    match map.check() {
-        Some(s) => println!(
-            "warning: {} (ratio {:.2})",
-            s.message(Orient::IDENTITY),
-            s.ratio
-        ),
-        None => println!("uniform: no side of the frame is softer than the rest"),
-    }
-    Ok(())
+    Ok(if a.fail_on_warning && check.is_some() {
+        ExitCode::from(crate::EXIT_FINDING)
+    } else {
+        ExitCode::SUCCESS
+    })
 }

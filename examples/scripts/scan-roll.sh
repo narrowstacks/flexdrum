@@ -4,7 +4,7 @@
 #   scan-roll.sh OUT_DIR [ROLL_LABEL]
 #
 # Runs against the built-in simulator. For a real scanner, run with SIM= (empty) and a holder
-# in the scanner; FLEXDRUM_SIM_STRIP is then ignored.
+# in the scanner; FLEXDRUM_SIM_STRIP is then ignored. Needs jq.
 set -euo pipefail
 
 FLEXCTL=${FLEXCTL:-flexctl}
@@ -24,10 +24,10 @@ trap 'rm -rf "$tmp"' EXIT
 #    step it can do, so a low value gives the fastest one.
 $FLEXCTL scan $SIM --frame "$frame" --dpi 400 --film negative -o "$tmp/preview.fff" 2>/dev/null
 
-# 2. detect prints one table row per frame: n left top width height picture skew confidence.
-#    Keep only the rows (8 fields, the first a whole number).
-$FLEXCTL detect "$tmp/preview.fff" |
-  awk 'NF == 8 && $1 ~ /^[0-9]+$/ { print $1, $2 "," $3 "," $4 "," $5 }' |
+# 2. detect --json lists the frames with their crops (cm from the top-left, as --crop wants).
+#    Blank frames (no picture) are skipped.
+$FLEXCTL detect "$tmp/preview.fff" --json |
+  jq -r '.frames[] | select(.blank | not) | "\(.index) \(.left),\(.top),\(.width),\(.height)"' |
   while read -r n crop; do
     f=$(printf '%s/frame-%02d.fff' "$out" "$n")
     # 3. Scan each crop at the final resolution with the Print engine.
