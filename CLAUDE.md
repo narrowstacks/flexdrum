@@ -6,6 +6,10 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 `docs/flexcolor-feature-parity.md` lists every FlexColor feature with Flexdrum's status and a Must/Should/Not needed class; update it when a feature lands.
 
+## Checks
+
+`cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason.
+
 ## Agent skills
 
 ### Issue tracker
