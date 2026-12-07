@@ -90,7 +90,7 @@ impl Workspace {
                 develop::oriented_size(iw, ih, &d.setting())
             };
             out += &format!(
-                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={}\n",
+                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={} badges=[{}]\n",
                 d.name,
                 d.doc().image.width,
                 d.doc().image.height,
@@ -110,8 +110,22 @@ impl Workspace {
                     let s = r.size(0);
                     format!("{}x{}", s.width.0, s.height.0)
                 }),
+                self.badges(d).describe(),
             );
         }
+        out += &format!(
+            "clipboard: {}\npaste: groups=[{}] any_frame={}\nclose pending: {}\n",
+            self.clipboard
+                .as_ref()
+                .map_or("empty".to_string(), |(n, _)| n.clone()),
+            self.paste_groups
+                .iter()
+                .map(|g| g.slug())
+                .collect::<Vec<_>>()
+                .join(","),
+            self.paste_any_frame,
+            self.close_pending.len(),
+        );
         out += &self.dust_state();
         out += &self.focus_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self

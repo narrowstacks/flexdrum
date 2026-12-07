@@ -34,6 +34,7 @@ mod nav_shortcuts;
 mod negative;
 mod notifications;
 mod panels;
+mod paste_sheet;
 pub mod pick;
 mod prefs;
 mod regions;
@@ -58,9 +59,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints};
-use flexdrum_imaging::document::ScanDocument;
+use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
+use flexdrum_imaging::paste::PasteGroups;
 use flexdrum_imaging::settings::ImageSetting;
 use flextight::frames::{FRAMES_848, Frame};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
@@ -68,7 +70,7 @@ use gpui_kit::*;
 
 use crate::batch::{Crop, Orient, Resolution};
 pub(crate) use crate::doc::Aspect;
-use crate::doc::{Kind, OpenDoc, Step};
+use crate::doc::{Clip, Kind, OpenDoc, Step};
 use crate::holder_editor::{HolderEditor, Profiles};
 use crate::render::{self, Histogram, VIEW_SIDE};
 use crate::session::{Command, Session, Source};
@@ -113,6 +115,8 @@ struct Doc {
     before: Option<Arc<RenderImage>>,
     rendering_before: bool,
     save: SaveState,
+    /// The flavor of this session's last write of the document (any destination).
+    written: Option<Flavor>,
     /// Pictures of a preview's crops for the filmstrip, cut from `rendered`: per crop, what
     /// it was cut from and how, and the picture.
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
@@ -155,8 +159,29 @@ impl Doc {
             before: None,
             rendering_before: false,
             save: SaveState::None,
+            written: None,
             crop_thumbs: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The flavor of the 3F this scan is in: the last write of this session, else what the file
+    /// opened with (a Flexdrum block means Flexdrum wrote it). None for previews and other files.
+    fn flavor(&self) -> Option<Flavor> {
+        let Kind::Scan { path: Some(p) } = self.kind() else {
+            return None;
+        };
+        let ext = p
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        if !matches!(ext.as_deref(), None | Some("fff" | "3f")) {
+            return None;
+        }
+        self.written
+            .or(Some(if self.doc().settings.metadata.is_some() {
+                Flavor::Flexdrum
+            } else {
+                Flavor::FlexColor
+            }))
     }
 
     /// A picture of crop `n` as its scan will come out, at most `side` pixels across; cut
@@ -266,6 +291,10 @@ enum Sheet {
     Shortcuts,
     /// Scanner firmware onboarding and import.
     Firmware,
+    /// Choosing which groups of the copied adjustments to paste.
+    PasteSelected,
+    /// Closing documents with unsaved changes: keep them open, or discard.
+    CloseUnsaved,
 }
 
 impl Sheet {
@@ -277,6 +306,8 @@ impl Sheet {
             Sheet::Shortcuts => IconName::Keyboard,
             Sheet::Firmware => IconName::Cpu,
             Sheet::About => IconName::Info,
+            Sheet::PasteSelected => IconName::ClipboardPaste,
+            Sheet::CloseUnsaved => IconName::TriangleAlert,
         }
     }
 }
@@ -352,10 +383,14 @@ pub struct Workspace {
     selected: Option<usize>,
     /// Documents picked in the filmstrip (ids), including the selected one.
     marked: BTreeSet<u64>,
-    /// Copied adjustments, for Paste Settings.
-    clipboard: Option<ImageSetting>,
-    /// A close with unsaved documents was refused once; closing again discards them.
-    close_armed: bool,
+    /// Copied adjustments, for Paste Settings, and the name of the document they came from.
+    clipboard: Option<(String, Clip)>,
+    /// The groups the Paste Selected sheet pastes, and whether crops may land on a frame of
+    /// another size. Kept between uses.
+    paste_groups: PasteGroups,
+    paste_any_frame: bool,
+    /// The documents a close is waiting on, while the unsaved-changes sheet is up.
+    close_pending: Vec<u64>,
     /// Setting shared by the running batch (the target preview's); None fits each scan.
     batch_setting: Option<ImageSetting>,
     batch_film: Film,
@@ -574,7 +609,9 @@ impl Workspace {
             selected: None,
             marked: BTreeSet::new(),
             clipboard: None,
-            close_armed: false,
+            paste_groups: PasteGroups::look(),
+            paste_any_frame: false,
+            close_pending: Vec::new(),
             batch_setting: None,
             batch_film: film,
             batch_engine: engine,

@@ -1,0 +1,76 @@
+# Selective paste and filmstrip badges: copy one scan's adjustments, paste only the chosen groups
+# onto the selection as one undo step each, and close the selection with one unsaved-changes prompt.
+# The library is switched off: it keeps a linked scan's edits, so closing would not need to ask.
+# env: FLEXDRUM_NO_LIBRARY=1
+sim
+idle 60
+drag 520 80 820 330
+drag 520 400 820 700
+keys secondary-r
+idle 300
+expect badges=[flavor=Flexdrum engine=Print]
+expect-visible badge-engine-1
+# Scan 1 gets the classic engine and a quarter turn; its badges show it is unsaved.
+click-id doc-1
+keys alt-secondary-1
+keys secondary-]
+idle 30
+expect badges=[unsaved flavor=Flexdrum engine=Classic]
+shot paste-1-badges.png
+keys shift-secondary-c
+expect clipboard: 60x60-60x45 1
+# Paste onto all three documents, but not the engine, and with the orientation.
+keys secondary-a
+expect marked: 3
+keys alt-shift-secondary-v
+expect sheet: Some(PasteSelected)
+expect paste: groups=[tone,color,engine,sharpening,dust] any_frame=false
+click-id paste-group-engine
+click-id paste-group-orientation
+expect paste: groups=[tone,color,sharpening,dust,orientation]
+shot paste-2-sheet.png
+click-id paste-apply
+expect sheet: None
+expect Pasted tone, color, sharpening, dust and grain, orientation onto 2 document(s)
+expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=1 redo=0 orient=r1
+# The paste is one undo step on scan 2: it goes back to unturned.
+click-id doc-2
+keys secondary-z
+expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=0 redo=1 orient=r0
+keys secondary-shift-z
+expect orient=r1
+# Only the engine, from the sheet's button in the Develop tab.
+click-id doc-1
+click-id doc-2 secondary
+click-id tab-develop
+click-id paste-some
+expect sheet: Some(PasteSelected)
+click-id paste-group-tone
+click-id paste-group-color
+click-id paste-group-sharpening
+click-id paste-group-dust
+click-id paste-group-orientation
+click-id paste-group-engine
+expect paste: groups=[engine]
+click-id paste-apply
+expect Pasted film and engine onto 1 document(s)
+expect film=ColorNegative engine=Classic gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=2 redo=0 orient=r1 shown=
+# Nothing checked, nothing to paste.
+click-id paste-some
+click-id paste-group-engine
+expect paste: groups=[]
+click-id paste-cancel
+expect sheet: None
+# Closing the selection asks once for all of it; Keep Open leaves everything.
+keys secondary-a
+keys secondary-w
+expect sheet: Some(CloseUnsaved)
+expect close pending: 3
+shot paste-3-close-prompt.png
+click-id close-cancel
+expect sheet: None
+expect doc 2:
+keys secondary-w
+click-id close-discard
+expect Closed 3 document(s)
+expect-not doc 0:

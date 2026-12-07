@@ -153,6 +153,7 @@ impl Workspace {
                     };
                     if result.is_ok() {
                         d.mark_saved();
+                        d.written = Some(Flavor::Flexdrum);
                     }
                 }
                 if result.is_ok() {
@@ -191,10 +192,12 @@ impl Workspace {
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     if result.is_ok()
-                        && flavor == Flavor::Flexdrum
                         && let Some(d) = w.docs.iter_mut().find(|d| d.id == id)
                     {
-                        d.mark_saved();
+                        if flavor == Flavor::Flexdrum {
+                            d.mark_saved();
+                        }
+                        d.written = Some(flavor);
                     }
                     w.status = match result {
                         Ok(()) => format!("Saved {}", path.display()),

@@ -49,6 +49,7 @@ impl Workspace {
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
+        self.close_pending.clear();
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
@@ -96,6 +97,12 @@ impl Workspace {
                 "Keyboard Shortcuts",
                 scrolled(self.shortcuts_sheet(cx)),
                 600.,
+            ),
+            Sheet::PasteSelected => ("Paste Adjustments", scrolled(self.paste_sheet(cx)), 440.),
+            Sheet::CloseUnsaved => (
+                "Unsaved Changes",
+                scrolled(self.close_unsaved_sheet(cx)),
+                420.,
             ),
         };
         let card = sheet_surface(cx)

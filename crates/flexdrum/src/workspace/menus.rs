@@ -32,6 +32,7 @@ actions!(
         Redo,
         CopySettings,
         PasteSettings,
+        PasteSettingsSelectively,
         SyncSettings,
         SelectAllDocs,
         DeleteCrop,
@@ -196,6 +197,8 @@ impl Workspace {
                 item("Copy Adjustments", CopySettings).disabled(!doc),
                 item("Paste Adjustments", PasteSettings)
                     .disabled(self.clipboard.is_none() || self.marked.is_empty()),
+                item("Paste Adjustments Selectively...", PasteSettingsSelectively)
+                    .disabled(self.clipboard.is_none() || self.marked.is_empty()),
                 item("Apply Adjustments to Selected", SyncSettings).disabled(self.marked.len() < 2),
                 MenuItem::separator(),
                 item("Select All Documents", SelectAllDocs).disabled(self.docs.is_empty()),
@@ -351,11 +354,14 @@ impl Workspace {
         let d = on!(d, RevealOutput, |this, window, cx| this.reveal_output(cx));
         let d = on!(d, ChooseOutput, |this, window, cx| this
             .choose_output_dir(cx));
-        let d = on!(d, CloseDocument, |this, window, cx| this.close_marked(cx));
+        let d = on!(d, CloseDocument, |this, window, cx| this
+            .close_marked(window, cx));
         let d = on!(d, Undo, |this, window, cx| this.undo(cx));
         let d = on!(d, Redo, |this, window, cx| this.redo(cx));
         let d = on!(d, CopySettings, |this, window, cx| this.copy_settings(cx));
         let d = on!(d, PasteSettings, |this, window, cx| this.paste_settings(cx));
+        let d = on!(d, PasteSettingsSelectively, |this, window, cx| this
+            .open_paste_sheet(window, cx));
         let d = on!(d, SyncSettings, |this, window, cx| this.sync_marked(cx));
         let d = on!(d, SelectAllDocs, |this, window, cx| this
             .select_all_docs(cx));
