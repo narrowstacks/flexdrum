@@ -21,6 +21,11 @@ pub struct ConfigDir {
     root: PathBuf,
 }
 
+/// The counters file in the resolved config folder: the one place the app and `flexctl` get it.
+pub fn counters_path() -> PathBuf {
+    ConfigDir::resolve().counters()
+}
+
 impl ConfigDir {
     /// `$FLEXDRUM_CONFIG_DIR`, else `Flexdrum` in the platform's config folder
     /// (`~/Library/Application Support/Flexdrum` on macOS). In the second case a folder left by

@@ -13,17 +13,17 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
-use super::prefs::config_dir;
 use super::testid::tid;
 use crate::batch::PlannedJob;
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
-    Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target, Template, VARS,
-    engine_code, film_code, reserve, rotation_code,
+    Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Place, Target, Template,
+    VARS, engine_code, film_code, peek_name, reserve_named, rotation_code,
 };
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
+use flexdrum_library::counters_path;
 
 /// The editor's state and each queued scan's naming facts.
 #[derive(Default)]
@@ -41,10 +41,6 @@ pub(super) struct NameEditor {
     /// What each batch job's name is made from, kept from when the batch started; the roll,
     /// counters and time are filled in when the scan is saved.
     jobs: HashMap<u64, NameFields>,
-}
-
-fn counters_path() -> PathBuf {
-    config_dir().counters()
 }
 
 impl Workspace {
@@ -326,25 +322,20 @@ impl Workspace {
         let mut f = known.clone().unwrap_or_else(NameFields::now);
         f.now = NameFields::now().now;
         f.catalog = catalog.map(|c| c.resolve(Some(&stocks::shared())));
-        let roll = catalog.map(|c| c.roll.id.clone());
         let dir = self.output_dir();
         let policy = match preset.conflict {
             Conflict::Skip => Conflict::Counter,
             c => c,
         };
         let open = |p: &Path| self.is_open(p);
-        let target = Counters::update(&counters_path(), |c| {
-            f.counters = c.values(roll.as_deref(), f.now.date(), 0);
-            let name = match known {
-                Some(_) => t.expand(&f),
-                None => Expansion::plain(planned),
-            };
-            let r = reserve(&dir, &name, "fff", policy, &open);
-            if r.is_ok() && t.uses_counters() {
-                c.advance(roll.as_deref(), f.now.date());
-            }
-            r
-        })??;
+        let place = Place {
+            dir: &dir,
+            ext: "fff",
+            policy,
+            protected: &open,
+        };
+        let plain = if known.is_some() { None } else { Some(planned) };
+        let (target, _) = reserve_named(&counters_path(), &t, f, plain, &place)?;
         Ok(target.path().map(Path::to_path_buf).unwrap_or_default())
     }
 
@@ -357,10 +348,8 @@ impl Workspace {
     pub(super) fn export_name(&self, i: usize) -> (Expansion, Conflict) {
         let p = self.presets().export_preset();
         let t = parse_or_default(&p.template);
-        let mut f = self.doc_fields(i);
-        let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
-        f.counters = Counters::load(&counters_path()).values(roll.as_deref(), f.now.date(), 0);
-        (t.expand(&f), p.conflict)
+        let e = peek_name(&counters_path(), &t, self.doc_fields(i));
+        (e, p.conflict)
     }
 
     /// The folder and file name the Export and Save As dialogs suggest for document `i`.
@@ -403,19 +392,15 @@ impl Workspace {
     pub(super) fn export_target(&self, i: usize, ext: &str) -> std::io::Result<Target> {
         let p = self.presets().export_preset();
         let t = parse_or_default(&p.template);
-        let mut f = self.doc_fields(i);
-        let roll = f.catalog.as_ref().map(|c| c.roll_id.clone());
         let dir = self.output_dir();
         let open = |p: &Path| self.is_open(p);
-        Counters::update(&counters_path(), |c| {
-            f.counters = c.values(roll.as_deref(), f.now.date(), 0);
-            let r = reserve(&dir, &t.expand(&f), ext, p.conflict, &open);
-            if matches!(r, Ok(Target::New(_) | Target::Replace(_))) && t.uses_counters() {
-                c.advance(roll.as_deref(), f.now.date());
-            }
-            r
-        })
-        .and_then(|r| r)
+        let place = Place {
+            dir: &dir,
+            ext,
+            policy: p.conflict,
+            protected: &open,
+        };
+        reserve_named(&counters_path(), &t, self.doc_fields(i), None, &place).map(|(t, _)| t)
     }
 
     // -----------------------------------------------------------------------------------------

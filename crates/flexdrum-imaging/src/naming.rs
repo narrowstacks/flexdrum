@@ -906,6 +906,54 @@ impl Counters {
     }
 }
 
+/// Where and how a named file is reserved (see [`reserve_named`]).
+pub struct Place<'a> {
+    pub dir: &'a Path,
+    pub ext: &'a str,
+    pub policy: Conflict,
+    /// Files that must not be replaced (see [`reserve`]).
+    pub protected: &'a dyn Fn(&Path) -> bool,
+}
+
+/// The roll the counters count `f` under.
+fn roll_of(f: &NameFields) -> Option<&str> {
+    f.catalog.as_ref().map(|c| c.roll_id.as_str())
+}
+
+/// Expands `template` for `f` with the counters' next values and reserves the file under
+/// `place`, all under the counters' lock. The counters advance only when a file was taken
+/// ([`Target::New`] or [`Target::Replace`]) and the template uses them: a skipped file, or an
+/// error, leaves them alone. `plain` is a ready-made name used in place of the expansion (the
+/// counters still advance for it). Returns the target and the expansion.
+pub fn reserve_named(
+    counters: &Path,
+    template: &Template,
+    mut f: NameFields,
+    plain: Option<&str>,
+    place: &Place,
+) -> std::io::Result<(Target, Expansion)> {
+    Counters::update(counters, |c| {
+        let roll = roll_of(&f).map(str::to_string);
+        let today = f.now.date();
+        f.counters = c.values(roll.as_deref(), today, 0);
+        let name = match plain {
+            Some(p) => Expansion::plain(p),
+            None => template.expand(&f),
+        };
+        let target = reserve(place.dir, &name, place.ext, place.policy, place.protected)?;
+        if matches!(target, Target::New(_) | Target::Replace(_)) && template.uses_counters() {
+            c.advance(roll.as_deref(), today);
+        }
+        Ok((target, name))
+    })?
+}
+
+/// The name [`reserve_named`] would give next, without reserving or advancing anything.
+pub fn peek_name(counters: &Path, template: &Template, mut f: NameFields) -> Expansion {
+    f.counters = Counters::load(counters).values(roll_of(&f), f.now.date(), 0);
+    template.expand(&f)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Presets
 // ---------------------------------------------------------------------------------------------
@@ -1430,6 +1478,54 @@ mod tests {
         let mut got: Vec<u64> = handles.into_iter().map(|h| h.join().unwrap()).collect();
         got.sort();
         assert_eq!(got, (2..10).collect::<Vec<_>>());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reserve_named_advances_counters_only_when_a_file_is_taken() {
+        let dir = temp("reserve-named");
+        let counters = dir.join(COUNTERS_FILE);
+        let t = Template::parse("{seq:3}").unwrap();
+        let none = |_: &Path| false;
+        let go = |policy| {
+            let place = Place {
+                dir: &dir,
+                ext: "tif",
+                policy,
+                protected: &none,
+            };
+            reserve_named(&counters, &t, fields(), None, &place).unwrap()
+        };
+        let peek = || peek_name(&counters, &t, fields()).stem().to_string();
+        assert_eq!(peek(), "001");
+        // New file: 001 taken, counter moves on, and peeking changed nothing.
+        let (target, e) = go(Conflict::Counter);
+        assert_eq!(target.path().unwrap(), dir.join("001.tif"));
+        assert_eq!(e.stem(), "001");
+        assert_eq!(peek(), "002");
+        // Skipped (a file named 002 exists): no file taken, counter stays.
+        std::fs::write(dir.join("002.tif"), b"x").unwrap();
+        let (target, _) = go(Conflict::Skip);
+        assert!(matches!(target, Target::Skipped(_)));
+        assert_eq!(peek(), "002");
+        // Replace takes the file, so the counter advances.
+        let (target, _) = go(Conflict::Overwrite);
+        assert!(matches!(target, Target::Replace(_)));
+        assert_eq!(peek(), "003");
+        // A template without counters never writes them.
+        let plain = Template::parse("{name}").unwrap();
+        let place = Place {
+            dir: &dir,
+            ext: "tif",
+            policy: Conflict::Counter,
+            protected: &none,
+        };
+        reserve_named(&counters, &plain, fields(), None, &place).unwrap();
+        assert_eq!(peek(), "003");
+        // A ready-made name replaces the expansion; the counters still advance.
+        let (target, _) = reserve_named(&counters, &t, fields(), Some("planned"), &place).unwrap();
+        assert_eq!(target.path().unwrap(), dir.join("planned.tif"));
+        assert_eq!(peek(), "004");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
