@@ -37,7 +37,9 @@ const SOFT_BAND: f32 = 0.9;
 /// Share of the spread of sharpness that position across the frame must explain for a warning
 /// (see [`FocusMap::explained`]).
 const MIN_EXPLAINED: f32 = 0.45;
-/// Peaking marks blocks at least as crisp as the frame's sharp level, and at least this crisp.
+/// Peaking marks blocks, in tiles, at least this share of the frame's sharp level, and at
+/// least `MIN_PEAK`.
+const PEAK_SHARE: f32 = 0.75;
 const MIN_PEAK: f32 = 0.3;
 
 /// Square roots of 14-bit levels: steps closer to what the eye sees than linear values, so dense
@@ -197,8 +199,13 @@ impl FocusMap {
         let peaks = grid.map(|(w, h)| {
             let cells: Vec<AtomicBool> = (0..w * h).map(|_| AtomicBool::new(false)).collect();
             let side = t / BLOCK;
-            let crisp = reference.max(MIN_PEAK);
+            let crisp = (PEAK_SHARE * reference).max(MIN_PEAK);
             each_tile(1, &|i, blocks| {
+                // Only in tiles that are sharp as a whole: blur keeps some steep steps (the
+                // flat-topped edges of a blurred thin line).
+                if tiles[i].judged().is_none_or(|s| s < crisp) {
+                    return;
+                }
                 for (k, b) in blocks.iter().enumerate() {
                     if b.range < floor || b.step < crisp * b.range {
                         continue;
@@ -553,7 +560,7 @@ impl SoftRegion {
 }
 
 /// Focus peaking on a grid (usually the size the image is shown at): a cell is set where a block
-/// of the scan under it is about as crisp as the sharpest part of the frame. Measured at the
+/// of the scan under it is nearly as crisp as the sharpest part of the frame. Measured at the
 /// scan's own resolution, so it shows the scan's sharpness, not the view's.
 #[derive(Clone, Debug, Default)]
 pub struct Peaks {

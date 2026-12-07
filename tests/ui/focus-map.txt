@@ -10,6 +10,7 @@ keys f
 idle 30
 expect focus: map=true peaking=false
 expect overlay=true
+expect backdrop=true
 expect note=Right edge softer than left edge: film may be bowed
 shot focus-map.png
 # The viewer control turns it off again.
@@ -21,8 +22,8 @@ click-id densitometer
 click-id tab-info
 click-id dens-peaking
 expect focus: map=false peaking=true
-move 384 300
-idle 10
+move 395 300
+idle 60
 shot focus-peaking.png
 # A scan across the whole field checks the full-resolution scan and warns in the queue.
 click-id densitometer

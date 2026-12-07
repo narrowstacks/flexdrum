@@ -42,6 +42,9 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let d = &mut self.docs[i];
         let id = d.id;
+        if self.focus_ui.map {
+            Self::ensure_backdrop(d, cx);
+        }
         let Some(focus) = d.focus.clone() else {
             if d.measuring_focus {
                 return;
@@ -87,6 +90,37 @@ impl Workspace {
         .detach();
     }
 
+    /// Makes the gray backdrop of the document's current render, in the background.
+    fn ensure_backdrop(d: &mut Doc, cx: &mut Context<Self>) {
+        let Some(shown) = d.rendered.clone() else {
+            return;
+        };
+        if d.drawing_backdrop
+            || d.focus_backdrop
+                .as_ref()
+                .is_some_and(|(of, _)| Arc::ptr_eq(of, &shown))
+        {
+            return;
+        }
+        d.drawing_backdrop = true;
+        let id = d.id;
+        cx.spawn(async move |this, cx| {
+            let from = shown.clone();
+            let gray = cx
+                .background_executor()
+                .spawn(async move { render::focus_backdrop(&shown) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                    d.drawing_backdrop = false;
+                    d.focus_backdrop = gray.map(|g| (from, g));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The document's focus overlay when it was drawn for how the document is shown now.
     pub(super) fn focus_overlay(d: &Doc) -> Option<&FocusOverlay> {
         let focus = d.focus.as_ref()?;
@@ -125,6 +159,23 @@ impl Workspace {
         if !self.focus_ui.map {
             return v;
         }
+        // The picture in dimmed gray, so the map's colors do not mix with its own. A backdrop of
+        // an earlier render stays up while the next is made, if it is the same shape.
+        let backdrop = d
+            .focus_backdrop
+            .as_ref()
+            .filter(|(of, _)| d.rendered.as_ref().is_some_and(|r| r.size(0) == of.size(0)));
+        if let (Some((_, gray)), Some(_)) = (backdrop, Self::focus_overlay(d)) {
+            v = v.child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(w))
+                    .h(px(h))
+                    .child(img(ImageSource::Render(gray.clone())).size_full()),
+            );
+        }
         if let Some(o) = Self::focus_overlay(d) {
             v = v.child(
                 div()
@@ -137,6 +188,30 @@ impl Workspace {
             );
         }
         let warn = d.focus.as_ref().is_some_and(|f| f.soft.is_some());
+        let [soft, mid, sharp] = render::FOCUS_LEGEND.map(rgb);
+        let swatch = |from: Rgba, to: Rgba| {
+            div().w(px(28.)).h(px(8.)).bg(linear_gradient(
+                90.,
+                linear_color_stop(from, 0.0),
+                linear_color_stop(to, 1.0),
+            ))
+        };
+        // Soft to sharp, as the map colors tiles; tiles without texture stay gray.
+        let legend = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .text_color(gpui_kit::white())
+            .child("soft")
+            .child(
+                div()
+                    .flex()
+                    .rounded(px(2.))
+                    .overflow_hidden()
+                    .child(swatch(soft, mid))
+                    .child(swatch(mid, sharp)),
+            )
+            .child("sharp");
         v.child(super::testid::tid(
             "focus-note",
             div()
@@ -144,17 +219,24 @@ impl Workspace {
                 .absolute()
                 .top(px(10.))
                 .left(px(10.))
+                .flex()
+                .flex_col()
+                .gap_0p5()
                 .px_2()
-                .py_0p5()
+                .py_1()
                 .rounded(px(5.))
-                .bg(gpui_kit::black().opacity(0.6))
+                .bg(gpui_kit::black().opacity(0.7))
                 .text_role(TextRole::Caption, cx)
-                .text_color(if warn {
-                    crate::theme::palette(cx).warn
-                } else {
-                    gpui_kit::white()
-                })
-                .child(Self::focus_note(d)),
+                .child(
+                    div()
+                        .text_color(if warn {
+                            crate::theme::palette(cx).warn
+                        } else {
+                            gpui_kit::white()
+                        })
+                        .child(Self::focus_note(d)),
+                )
+                .child(legend),
         ))
     }
 
@@ -169,13 +251,14 @@ impl Workspace {
         };
         if let Some(f) = &d.focus {
             out += &format!(
-                "focus map: {}x{} tiles of {} px, {} judged, peaks={}, overlay={}, note={}\n",
+                "focus map: {}x{} tiles of {} px, {} judged, peaks={}, overlay={}, backdrop={}, note={}\n",
                 f.map.cols,
                 f.map.rows,
                 f.map.tile,
                 f.map.judged(),
                 f.peaks.cells.iter().filter(|p| **p).count(),
                 Self::focus_overlay(d).is_some(),
+                d.focus_backdrop.is_some(),
                 Self::focus_note(d),
             );
         }

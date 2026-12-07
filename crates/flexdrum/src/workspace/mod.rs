@@ -100,6 +100,9 @@ struct Doc {
     /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
     focus_overlay: Option<render::FocusOverlay>,
     drawing_focus: bool,
+    /// `rendered` as dimmed gray under the focus map, with the `rendered` it was made from.
+    focus_backdrop: Option<(Arc<RenderImage>, Arc<RenderImage>)>,
+    drawing_backdrop: bool,
     /// What renders of the view keep for the next: the half-size draft of the view, dust repairs.
     view_cache: render::ViewCache,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
@@ -142,6 +145,8 @@ impl Doc {
             measuring_focus: false,
             focus_overlay: None,
             drawing_focus: false,
+            focus_backdrop: None,
+            drawing_backdrop: false,
             view_cache: render::ViewCache::default(),
             rendered_key: 0,
             rendering: false,

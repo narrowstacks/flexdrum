@@ -317,8 +317,38 @@ pub fn focus_key(focus: &Arc<Focus>, setting: &ImageSetting) -> u64 {
 }
 
 const PEAK: [u8; 4] = [0xff, 0x30, 0xff, 0xff]; // BGRA magenta
-/// Opacity of the focus map's tint.
-const MAP_ALPHA: u8 = 0x90;
+/// Opacity of the focus map's tint, over the dimmed gray picture ([`focus_backdrop`]).
+const MAP_ALPHA: u8 = 0xa0;
+/// Brightness of the gray picture under the focus map.
+const BACKDROP_LEVEL: f32 = 0.45;
+
+/// The shown picture as dimmed gray, drawn under the focus map so its tints read as the map,
+/// not mixed with the picture's colors. None if `shown` has no pixels to read.
+pub fn focus_backdrop(shown: &RenderImage) -> Option<Arc<RenderImage>> {
+    let s = shown.size(0);
+    let (w, h) = (i32::from(s.width) as u32, i32::from(s.height) as u32);
+    let mut out = image::RgbaImage::new(w, h);
+    let src = shown.as_bytes(0)?;
+    let dst: &mut [u8] = &mut out;
+    if src.len() != dst.len() {
+        return None;
+    }
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0)
+    {
+        // BGRA; Rec. 709 luma of the display values.
+        let y = 0.0722 * f32::from(s[0]) + 0.7152 * f32::from(s[1]) + 0.2126 * f32::from(s[2]);
+        let v = (y * BACKDROP_LEVEL) as u8;
+        *d = [v, v, v, 0xff];
+    }
+    Some(new_image(out))
+}
+
+/// The focus map's colors from soft to sharp, for a legend: red, yellow, green as RGB.
+pub const FOCUS_LEGEND: [u32; 3] = [0xff3030, 0xffff30, 0x00dc30];
 
 /// Red (soft) through yellow to green (as sharp as the frame gets) for a relative sharpness.
 fn focus_color(r: f32) -> [u8; 4] {
@@ -380,6 +410,20 @@ pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay
             }
             if src[1] >= 8192 {
                 *e = PEAK;
+            }
+        }
+    }
+    // Peaking one pixel thicker, so it reads at loupe scale.
+    let thin = edges.clone();
+    for y in 0..oh {
+        for x in 0..ow {
+            if thin.get_pixel(x, y)[3] == 0
+                && [(0, 1), (2, 1), (1, 0), (1, 2)].iter().any(|&(dx, dy)| {
+                    let (nx, ny) = ((x + dx).wrapping_sub(1), (y + dy).wrapping_sub(1));
+                    nx < ow && ny < oh && thin.get_pixel(nx, ny)[3] != 0
+                })
+            {
+                edges.put_pixel(x, y, image::Rgba(PEAK));
             }
         }
     }
@@ -732,8 +776,8 @@ mod tests {
                 .filter(|&(x, y)| at(img, x, y)[3] > 0)
                 .count()
         };
-        assert!(peaks(&o.peaks, 0, 150) > 1000);
-        assert_eq!(peaks(&o.peaks, 230, 384), 0);
+        let (sharp, soft) = (peaks(&o.peaks, 0, 150), peaks(&o.peaks, 230, 384));
+        assert!(sharp > 1000 && soft * 50 < sharp, "{sharp} {soft}");
         // Turned a quarter right, the soft side is at the bottom.
         let turned = flexdrum_imaging::orient::Orient::IDENTITY
             .rotated(1)

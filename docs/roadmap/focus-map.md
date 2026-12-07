@@ -20,12 +20,15 @@ Implemented (2026-12-06), from image data alone (no autofocus yet):
   log sharpness (`FocusMap::explained`). Messages name sides as the picture is shown: "right
   edge softer than left edge: film may be bowed", "center softer than ...", "left and right
   edges softer than center".
-- Focus peaking (`FocusMap::measure_peaks`): blocks at least as crisp as the frame's sharp level
-  (and at least 0.3) mark their edge pixels, both sides of the step, measured at the scan's
-  resolution and pooled onto the working copy's grid.
+- Focus peaking (`FocusMap::measure_peaks`): in tiles at least 0.75 of the frame's sharp level,
+  blocks that crisp (and at least 0.3) mark their edge pixels, both sides of the step, measured
+  at the scan's resolution and pooled onto the working copy's grid; drawn a pixel thicker so it
+  reads at loupe scale. The tile gate keeps blur out: a blurred thin line still has steep edges.
 - App: View > Focus Map (F) and the aperture button in the viewer bar draw the map over the
   picture (red soft, yellow, green as sharp as the frame gets, clear where there is no texture)
-  with a note at the top left (the warning, "even across the frame", or "too little texture").
+  over the picture dimmed to gray (`render::focus_backdrop`, made once per render), so the
+  tints do not mix with the picture's colors. A note at the top left gives the warning, "even
+  across the frame" or "too little texture", with a soft-to-sharp legend.
   Focus peaking shows in the densitometer's loupe (Info tab checkbox, View > Focus Peaking in
   the Loupe), tinting crisp edges magenta. The measurement runs once per document in the
   background (`render::Focus`); orientation and skew only redraw the overlay
