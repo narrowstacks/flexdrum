@@ -252,21 +252,6 @@ fn on_unmounted_volume(path: &Path) -> bool {
     }
 }
 
-/// An online-only placeholder of a cloud-synced folder: reading it would download it.
-fn is_cloud_placeholder(meta: &std::fs::Metadata) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::macos::fs::MetadataExt;
-        const SF_DATALESS: u32 = 0x4000_0000;
-        meta.st_flags() & SF_DATALESS != 0
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = meta;
-        false
-    }
-}
-
 struct Row {
     id: i64,
     path: String,
@@ -374,7 +359,7 @@ impl Library {
                 return Ok(Checked::Done);
             }
         };
-        if is_cloud_placeholder(&before) {
+        if flexdrum_imaging::host::is_cloud_placeholder(&before) {
             rep.skipped_cloud.push(path.to_path_buf());
             return Ok(Checked::Done);
         }
@@ -660,7 +645,7 @@ impl Library {
                 continue;
             };
             let (size, mtime) = (meta.len() as i64, mtime_secs(&meta));
-            if !sizes.contains(&size) || is_cloud_placeholder(&meta) {
+            if !sizes.contains(&size) || flexdrum_imaging::host::is_cloud_placeholder(&meta) {
                 continue;
             }
             if known.get(&path_s) == Some(&(size, mtime)) {

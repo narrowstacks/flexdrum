@@ -1,28 +1,12 @@
 //! The app's per-OS code, laid out like `flextight-transport`: this file names the interface,
-//! one file per OS implements it. Nothing outside this module checks the target OS for code
-//! (only for labels and key choices).
+//! one file per OS implements it. Nothing outside this module checks the target OS; labels and
+//! key choices read [`MAC`].
 //!
-//! Each OS file provides:
-//! - `display_icc(window)`: ICC data of the screen the window is on.
-//! - `screen_fps(window)`: refresh rate of that screen.
-//! - `system_accent()`: the OS accent color as 0xRRGGBB.
-//! - `physical_memory()`: installed RAM in bytes.
-//! - `resident_memory()`: the app's resident memory in bytes, for the performance overlay.
-//! - `os_version()`: the OS name and version, for diagnostics.
-//! - `reveal_label()`: the file manager's name in the "Show in ..." button.
-//! - `move_to_trash(path)`: moves a file to the Trash (Finder's on macOS, `gio trash` on Linux),
-//!   where the user can put it back; never deletes. Windows has no Trash code yet and refuses.
-//! - `free_bytes(dir)`: space free to the user on the volume holding a folder (`statvfs` on
-//!   Unix, `GetDiskFreeSpaceExW` on Windows), for the disk space check. One file for every OS
-//!   (`disk.rs`), so it can be checked for Windows on its own.
-//! - `thread_cpu_time()` / `process_cpu_time()`: CPU clocks for the UI test bench.
-//! - Job notifications (see `crate::notify`): `prepare_notifications()` asks for permission when
-//!   the first batch starts, `post_notification(..)` shows one and says how it went
-//!   ([`Delivery`]), `notification_events()` yields clicks and delivery problems, and
-//!   `set_badge(n)` puts the failed-job count on the app icon. macOS posts through
-//!   `UNUserNotificationCenter`; without an app bundle (a dev binary) it bounces the Dock icon
-//!   instead. Linux and Windows have no desktop notification code yet: they report
-//!   [`Delivery::Unavailable`] and the app shows the text in its status line.
+//! The interface is the list of wrappers below, each calling `imp::<name>`, so a function that
+//! is missing from an OS file, or has a different signature there, fails to compile on that OS.
+//! There is no glob re-export: a function an OS file adds is not reachable until it is declared
+//! here. `free_bytes` is one file for every OS (`disk.rs`). `tools/check-platform.sh` type-checks
+//! this module for Windows and Linux from a Mac, where the app crate itself cannot be.
 
 /// How a notification was delivered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,8 +33,6 @@ mod disk;
 #[cfg(unix)]
 mod posix;
 
-pub use disk::free_bytes;
-
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -59,32 +41,108 @@ mod macos;
 mod windows;
 
 #[cfg(target_os = "linux")]
-pub use linux::*;
+use linux as imp;
 #[cfg(target_os = "macos")]
-pub use macos::*;
+use macos as imp;
 #[cfg(target_os = "windows")]
-pub use windows::*;
+use windows as imp;
+
+pub use disk::free_bytes;
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use gpui_kit::Window;
+
+use crate::notify::Notification;
+
+/// True on macOS, false on Windows and Linux. The one place the rest of the app learns which:
+/// Cmd or Ctrl as the command modifier, Mac key symbols, the system's reserved keys, and the
+/// display profile and accent color the OS provides.
+pub const MAC: bool = imp::MAC;
+
+/// ICC data of the screen the window is on.
+pub fn display_icc(window: &Window) -> Option<Vec<u8>> {
+    imp::display_icc(window)
+}
+
+/// Refresh rate of the screen the window is on.
+pub fn screen_fps(window: &Window) -> Option<u32> {
+    imp::screen_fps(window)
+}
+
+/// The OS accent color as 0xRRGGBB.
+pub fn system_accent() -> Option<u32> {
+    imp::system_accent()
+}
+
+/// Installed RAM in bytes.
+pub fn physical_memory() -> Option<u64> {
+    imp::physical_memory()
+}
+
+/// The app's resident memory in bytes, for the performance overlay.
+pub fn resident_memory() -> Option<u64> {
+    imp::resident_memory()
+}
+
+/// The OS name and version, for diagnostics.
+pub fn os_version() -> String {
+    imp::os_version()
+}
+
+/// The file manager's name in the "Show in ..." button.
+pub fn reveal_label() -> &'static str {
+    imp::reveal_label()
+}
+
+/// Moves a file to the Trash (Finder's on macOS, `gio trash` on Linux), where the user can put
+/// it back; never deletes. Windows has no Trash code yet and refuses.
+pub fn move_to_trash(path: &Path) -> Result<(), String> {
+    imp::move_to_trash(path)
+}
+
+/// CPU time of the calling thread, for the UI test bench.
+pub fn thread_cpu_time() -> Duration {
+    imp::thread_cpu_time()
+}
+
+/// CPU time of the whole process, for the UI test bench.
+pub fn process_cpu_time() -> Duration {
+    imp::process_cpu_time()
+}
+
+// Job notifications (see `crate::notify`). macOS posts through `UNUserNotificationCenter`;
+// without an app bundle (a dev binary) it bounces the Dock icon instead. Linux and Windows have
+// no desktop notification code yet: they report [`Delivery::Unavailable`] and the app shows the
+// text in its status line.
+
+/// Asks for permission to notify, when the first batch starts.
+pub fn prepare_notifications() {
+    imp::prepare_notifications()
+}
+
+/// Shows one notification and says how it went.
+pub fn post_notification(n: &Notification, sound: bool) -> Delivery {
+    imp::post_notification(n, sound)
+}
+
+/// Clicks on notifications and delivery problems, where the OS reports them.
+pub fn notification_events() -> Option<async_channel::Receiver<NotificationEvent>> {
+    imp::notification_events()
+}
+
+/// Puts the failed-job count on the app icon; 0 clears it.
+pub fn set_badge(failed: u32) {
+    imp::set_badge(failed)
+}
 
 /// Opens `file` in `app` (an application the user chose in Settings > Output: a bundle on macOS,
 /// a program elsewhere), or in the file's default application when `app` is None. Returns
 /// once the program has been started.
 pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
-    let mut cmd = match (app, cfg!(target_os = "macos"), cfg!(target_os = "windows")) {
-        (Some(app), true, _) => {
-            let mut c = Command::new("open");
-            c.arg("-a").arg(app);
-            c
-        }
-        (Some(app), false, _) => Command::new(app),
-        (None, true, _) => Command::new("open"),
-        // Explorer opens a file in its default app; `cmd /c start` would read `&` or `^` in
-        // an unquoted path as shell syntax.
-        (None, false, true) => Command::new("explorer"),
-        (None, false, false) => Command::new("xdg-open"),
-    };
+    let mut cmd = imp::open_command(app);
     cmd.arg(file)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -106,20 +164,7 @@ pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
 
 /// Plays the system's "done" sound in the background; failures only reach the log.
 pub fn play_done_sound() {
-    let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
-        ("afplay", &["/System/Library/Sounds/Glass.aiff"])
-    } else if cfg!(target_os = "windows") {
-        (
-            "powershell",
-            &[
-                "-NoProfile",
-                "-Command",
-                "[System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 900",
-            ],
-        )
-    } else {
-        ("canberra-gtk-play", &["-i", "complete"])
-    };
+    let (program, args): (&str, &[&str]) = imp::DONE_SOUND;
     std::thread::spawn(move || {
         let status = Command::new(program)
             .args(args)

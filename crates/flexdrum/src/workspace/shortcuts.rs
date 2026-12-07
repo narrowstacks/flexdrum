@@ -252,7 +252,7 @@ fn is_removed(o: &Overrides, d: &Bind) -> bool {
 /// The shipped shortcuts for this platform.
 pub fn defaults() -> Vec<Bind> {
     let mut out: Vec<Bind> = DEFAULTS.iter().map(|(k, a)| Bind::new(k, a)).collect();
-    if cfg!(target_os = "macos") {
+    if crate::platform::MAC {
         out.push(Bind::new("secondary-h", "HideApp"));
         out.push(Bind::new("ctrl-alt-secondary-h", "HideOthers"));
         out.push(Bind::new("ctrl-secondary-f", "ToggleFullScreen"));
@@ -488,7 +488,7 @@ fn split(keys: &str) -> Option<(Vec<&str>, &str)> {
 /// Keys in one canonical spelling: modifiers in the order ctrl, alt, shift, super, secondary, fn;
 /// Cmd on macOS and Ctrl elsewhere become `secondary`. None when the keys cannot be read.
 pub fn normalize(keys: &str) -> Option<String> {
-    let mac = cfg!(target_os = "macos");
+    let mac = crate::platform::MAC;
     let (mods, key) = split(keys)?;
     let (mut ctrl, mut alt, mut shift, mut sup, mut sec, mut func) =
         (false, false, false, false, false, false);
@@ -576,7 +576,7 @@ pub fn context(action: &str, keys: &str) -> Option<&'static str> {
 
 /// Why `keys` may never reach the app, when the system keeps it for itself.
 pub fn reserved(keys: &str) -> Option<&'static str> {
-    let mac = cfg!(target_os = "macos");
+    let mac = crate::platform::MAC;
     if mac {
         match keys {
             "secondary-tab" | "shift-secondary-tab" => Some("macOS switches apps with it"),
@@ -607,7 +607,7 @@ pub fn display(keys: &str) -> String {
     let Some((mods, key)) = split(keys) else {
         return keys.to_string();
     };
-    let mac = cfg!(target_os = "macos");
+    let mac = crate::platform::MAC;
     let key = match key {
         "left" if mac => "\u{2190}".to_string(),
         "right" if mac => "\u{2192}".to_string(),
@@ -708,11 +708,7 @@ struct Hints(Vec<Bind>);
 impl Global for Hints {}
 
 /// The command modifier as named in gesture hints such as "Cmd + scroll".
-pub const MOD_NAME: &str = if cfg!(target_os = "macos") {
-    "Cmd"
-} else {
-    "Ctrl"
-};
+pub const MOD_NAME: &str = if crate::platform::MAC { "Cmd" } else { "Ctrl" };
 
 /// The first shortcut bound to `action` in `binds`, as shown to people.
 fn hint_in(binds: &[Bind], action: &str) -> Option<String> {
@@ -799,9 +795,11 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn hide_others_moved_off_the_histogram_key_and_old_overrides_survive() {
+        if !crate::platform::MAC {
+            return;
+        }
         let binds = defaults();
         assert_eq!(keys_for(&binds, "HideOthers"), vec!["ctrl-alt-secondary-h"]);
         assert_eq!(keys_for(&binds, "ToggleHistogram"), vec!["alt-secondary-h"]);
@@ -849,7 +847,7 @@ mod tests {
         assert_eq!(normalize("secondary-shift"), None);
         assert_eq!(normalize("hyper-x"), None);
         assert_eq!(normalize(""), None);
-        let platform = if cfg!(target_os = "macos") {
+        let platform = if crate::platform::MAC {
             "cmd-o"
         } else {
             "ctrl-o"
@@ -953,7 +951,7 @@ mod tests {
         assert_eq!(context("Open", "secondary-o"), Some("Workspace"));
         assert_eq!(context("ToggleFullScreen", "f11"), Some("Workspace"));
         assert_eq!(context("Quit", "secondary-q"), None);
-        if cfg!(target_os = "macos") {
+        if crate::platform::MAC {
             assert!(reserved("secondary-space").is_some());
             assert!(reserved("secondary-o").is_none());
         } else {
@@ -963,7 +961,7 @@ mod tests {
 
     #[test]
     fn keys_display_with_platform_symbols() {
-        if cfg!(target_os = "macos") {
+        if crate::platform::MAC {
             assert_eq!(display("shift-secondary-s"), "\u{21E7}\u{2318}S");
             assert_eq!(display("alt-secondary-["), "\u{2325}\u{2318}[");
             assert_eq!(display("ctrl-secondary-f"), "\u{2303}\u{2318}F");

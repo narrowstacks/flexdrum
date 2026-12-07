@@ -13,6 +13,23 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetProcessTimes, GetThreadTimes,
 };
 
+pub const MAC: bool = false;
+
+/// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
+/// an unquoted path as shell syntax.
+pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
+    std::process::Command::new(app.map_or(std::ffi::OsStr::new("explorer"), |a| a.as_os_str()))
+}
+
+pub const DONE_SOUND: (&str, &[&str]) = (
+    "powershell",
+    &[
+        "-NoProfile",
+        "-Command",
+        "[System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 900",
+    ],
+);
+
 pub fn display_icc(_window: &Window) -> Option<Vec<u8>> {
     None
 }

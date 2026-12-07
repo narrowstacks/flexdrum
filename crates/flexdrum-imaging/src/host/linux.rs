@@ -16,3 +16,8 @@ pub fn system_profile_dirs() -> Vec<PathBuf> {
     dirs.push("/usr/local/share/color/icc".into());
     dirs
 }
+
+/// No cloud placeholder flag to read here.
+pub fn is_cloud_placeholder(_meta: &std::fs::Metadata) -> bool {
+    false
+}

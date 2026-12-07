@@ -14,3 +14,11 @@ pub fn system_profile_dirs() -> Vec<PathBuf> {
     dirs.push("/Library/ColorSync/Profiles".into());
     dirs
 }
+
+/// An online-only file of iCloud Drive or a File Provider folder (`SF_DATALESS`): reading it
+/// would download it.
+pub fn is_cloud_placeholder(meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    const SF_DATALESS: u32 = 0x4000_0000;
+    meta.st_flags() & SF_DATALESS != 0
+}

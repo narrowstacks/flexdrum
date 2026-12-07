@@ -4,6 +4,15 @@ use gpui_kit::Window;
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub const MAC: bool = false;
+
+/// The chosen program, or `xdg-open` for the default app.
+pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
+    std::process::Command::new(app.map_or(std::ffi::OsStr::new("xdg-open"), |a| a.as_os_str()))
+}
+
+pub const DONE_SOUND: (&str, &[&str]) = ("canberra-gtk-play", &["-i", "complete"]);
+
 pub fn resident_memory() -> Option<u64> {
     // statm: total and resident pages.
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;

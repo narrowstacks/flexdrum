@@ -104,11 +104,7 @@ actions!(
 );
 
 /// The platform's command modifier: Cmd on macOS, Ctrl on Windows and Linux.
-pub const MOD: &str = if cfg!(target_os = "macos") {
-    "cmd"
-} else {
-    "ctrl"
-};
+pub const MOD: &str = if crate::platform::MAC { "cmd" } else { "ctrl" };
 
 /// Installs the shortcuts (the shipped set with the user's changes from settings) and the
 /// app-wide action handlers.

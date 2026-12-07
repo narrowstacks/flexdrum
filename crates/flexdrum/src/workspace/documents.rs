@@ -67,7 +67,7 @@ impl Workspace {
             }
             self.selected = Some(i);
             self.focus_doc(cx);
-        } else if if cfg!(target_os = "macos") {
+        } else if if crate::platform::MAC {
             m.platform
         } else {
             m.control
