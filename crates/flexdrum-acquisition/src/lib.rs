@@ -6,6 +6,18 @@
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
 use flextight::scanner::ScanInfo;
+use flextight::usage::Date;
+
+/// The calendar date of a local time, for the service interval. The one conversion the app and
+/// `flexctl` share.
+pub fn usage_date(date: chrono::NaiveDate) -> Date {
+    use chrono::Datelike;
+    Date {
+        year: date.year() as u16,
+        month: date.month() as u8,
+        day: date.day() as u8,
+    }
+}
 
 /// Everything a scan's metadata needs, straight from the acquisition. The scanner serial is
 /// left empty unless `include_serial` is set.
@@ -47,6 +59,20 @@ pub fn scan_details(info: &ScanInfo, include_serial: bool) -> ScanDetails {
 mod tests {
     use super::*;
     use flextight::frames::FRAMES_848;
+
+    #[test]
+    fn usage_date_is_the_calendar_date() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(
+            usage_date(d),
+            Date {
+                year: 2026,
+                month: 12,
+                day: 7
+            }
+        );
+    }
+
     use flextight::scanner::{CalibrationUse, ScanPlan};
     use std::time::Duration;
 

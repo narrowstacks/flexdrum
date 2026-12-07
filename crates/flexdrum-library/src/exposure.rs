@@ -205,7 +205,7 @@ mod tests {
         let dir = temp_dir("exposure");
         let files = crate::fixtures::write_exposure_roll(&dir).unwrap();
         let lib = Library::open_in_memory().unwrap();
-        lib.import_paths(std::slice::from_ref(&dir), &mut |_, _, _| {})
+        lib.import_paths(std::slice::from_ref(&dir), 1_796_600_000, &mut |_, _, _| {})
             .unwrap();
         let t = std::time::Instant::now();
         let r = lib.exposure_report("R0000A050").unwrap();
@@ -253,7 +253,7 @@ mod tests {
         let dir = temp_dir("exposure-skip");
         crate::fixtures::write_folder(&dir).unwrap();
         let lib = Library::open_in_memory().unwrap();
-        lib.import_paths(std::slice::from_ref(&dir), &mut |_, _, _| {})
+        lib.import_paths(std::slice::from_ref(&dir), 1_796_600_000, &mut |_, _, _| {})
             .unwrap();
         let rows = lib.scans(&Filter::default()).unwrap();
         let loose: Vec<ScanRow> = rows.into_iter().filter(|r| r.roll_id.is_none()).collect();

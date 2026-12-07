@@ -5,6 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+/// A fixed event time (2026-12-07), so imports do not read the clock.
+const NOW: i64 = 1_796_600_000;
+
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::Film;
 use flexdrum_imaging::settings::ImageSetting;
@@ -26,7 +29,7 @@ fn brightness(s: &ImageSetting, v: i64) -> ImageSetting {
 }
 
 fn import(lib: &Library, dir: &Path) -> flexdrum_library::ImportReport {
-    lib.import_paths(&[dir.to_path_buf()], &mut |_, _, _| {})
+    lib.import_paths(&[dir.to_path_buf()], NOW, &mut |_, _, _| {})
         .unwrap()
 }
 
@@ -154,7 +157,7 @@ fn moved_files_are_relinked_by_content_hash() {
     );
 
     // Without being told where: the renamed folder is next to the imported one.
-    let rep = lib.relink_nearby().unwrap();
+    let rep = lib.relink_nearby(NOW).unwrap();
     assert_eq!(rep.relinked.len(), 4, "{rep:?}");
     assert_eq!(rep.still_missing, 0);
     let after = lib.scans(&Filter::default()).unwrap();
@@ -173,9 +176,9 @@ fn moved_files_are_relinked_by_content_hash() {
     doc.settings.current_mut().unwrap().correction.brightness = Some(7);
     doc.save(&resaved, flexdrum_imaging::document::Flavor::Flexdrum)
         .unwrap();
-    lib.refresh_file(&resaved).unwrap();
+    lib.refresh_file(&resaved, NOW).unwrap();
     std::fs::rename(&resaved, scans.join("back.fff")).unwrap();
-    let rep = lib.relink(std::slice::from_ref(&scans)).unwrap();
+    let rep = lib.relink(std::slice::from_ref(&scans), NOW).unwrap();
     assert_eq!(rep.relinked.len(), 1, "{rep:?}");
 
     // Moving again and importing the new folder relinks too, instead of adding.
@@ -187,6 +190,15 @@ fn moved_files_are_relinked_by_content_hash() {
 }
 
 #[test]
+fn a_registered_file_carries_the_time_it_was_given() {
+    let dir = temp_dir("stamp");
+    let files = fixtures::write_folder(&dir.join("scans")).unwrap();
+    let lib = Library::open_in_memory().unwrap();
+    let id = lib.register_file(&files[0], NOW).unwrap();
+    assert_eq!(lib.scan(id).unwrap().unwrap().imported, NOW);
+}
+
+#[test]
 fn edit_history_survives_reopening_and_copies_are_independent() {
     let dir = temp_dir("history");
     let scans = dir.join("scans");
@@ -194,7 +206,7 @@ fn edit_history_survives_reopening_and_copies_are_independent() {
     let db = dir.join("library.sqlite");
     let (id, as_scanned) = {
         let lib = Library::open(&db).unwrap();
-        let id = lib.register_file(&files[0]).unwrap();
+        let id = lib.register_file(&files[0], NOW).unwrap();
         let s0 = lib.current_setting(id).unwrap().unwrap();
         lib.commit(id, &brightness(&s0, 3), "Brightness +3")
             .unwrap();
@@ -462,7 +474,7 @@ mod fixity {
         doc.settings.current_mut().unwrap().correction.brightness = Some(5);
         doc.save(&f, flexdrum_imaging::document::Flavor::Flexdrum)
             .unwrap();
-        lib.refresh_file(&f).unwrap();
+        lib.refresh_file(&f, NOW).unwrap();
         // Checked right after the save and again once the file has settled.
         let rep = check(&lib);
         assert!(rep.problems.is_empty(), "{rep:?}");

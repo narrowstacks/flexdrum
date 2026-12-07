@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::history::encode_setting;
 use crate::scans::{frame_sort, refresh_search};
-use crate::{Error, Library, Result, now};
+use crate::{Error, Library, Result};
 
 /// Long side of stored thumbnails, in pixels.
 pub const THUMB_SIDE: usize = 256;
@@ -345,7 +345,12 @@ fn master_of(db: &Connection, file: i64) -> rusqlite::Result<Option<i64>> {
 
 /// Writes what the file says into a scan's row. The scan's own edits (a library setting) win
 /// over the file's film and engine.
-fn write_scan_fields(db: &Connection, scan: i64, info: &ScanInfo) -> rusqlite::Result<()> {
+fn write_scan_fields(
+    db: &Connection,
+    scan: i64,
+    info: &ScanInfo,
+    now: i64,
+) -> rusqlite::Result<()> {
     let c = info.catalog.as_ref();
     let frame_no = c.and_then(|c| c.frame.frame_no.clone());
     let camera = c.and_then(|c| c.frame.camera.clone().or_else(|| c.roll.camera.clone()));
@@ -371,7 +376,7 @@ fn write_scan_fields(db: &Connection, scan: i64, info: &ScanInfo) -> rusqlite::R
             captured,
             info.scanned,
             c.and_then(|c| c.frame.rating).map(i64::from),
-            now(),
+            now,
             format!("{:?}", develop::film(&info.setting)),
             format!("{:?}", develop::engine(&info.setting)),
         ],
@@ -387,6 +392,7 @@ impl Library {
     pub fn import_paths(
         &self,
         paths: &[PathBuf],
+        now: i64,
         progress: &mut dyn FnMut(usize, usize, &Path),
     ) -> Result<ImportReport> {
         let mut files = Vec::new();
@@ -405,7 +411,7 @@ impl Library {
         let total = files.len();
         for (i, f) in files.iter().enumerate() {
             progress(i, total, f);
-            match self.import_file(f) {
+            match self.import_file(f, now) {
                 Ok(Outcome::Added(id)) => {
                     report.added += 1;
                     report.scans.push(id);
@@ -431,9 +437,9 @@ impl Library {
 
     /// Adds one file (or finds it), returning its scan: what the app does when it opens or
     /// saves a scan.
-    pub fn register_file(&self, path: &Path) -> Result<i64> {
+    pub fn register_file(&self, path: &Path, now: i64) -> Result<i64> {
         let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        match self.import_file(&p)? {
+        match self.import_file(&p, now)? {
             Outcome::Added(id)
             | Outcome::Updated(id)
             | Outcome::Unchanged(id)
@@ -441,7 +447,7 @@ impl Library {
         }
     }
 
-    fn import_file(&self, path: &Path) -> Result<Outcome> {
+    fn import_file(&self, path: &Path, now: i64) -> Result<Outcome> {
         let meta = std::fs::metadata(path)?;
         let (size, mtime) = (meta.len() as i64, mtime_secs(&meta));
         let path_s = path.to_string_lossy().into_owned();
@@ -461,7 +467,7 @@ impl Library {
                 let db = self.db();
                 db.execute(
                     "UPDATE files SET missing = 0, last_seen = ?2 WHERE id = ?1",
-                    params![file, now()],
+                    params![file, now],
                 )?;
                 master_of(&db, file)?
             };
@@ -473,11 +479,11 @@ impl Library {
         let info = scan_info(path)?;
         let (hash, pixel) = crate::fixity::hash_file(path, &|| false)?
             .ok_or_else(|| Error::Other("cancelled".into()))?;
-        let t = now();
+        let t = now;
         let mut db = self.db();
         let tx = db.transaction()?;
         if let Some(c) = &info.catalog {
-            ensure_roll(&tx, c)?;
+            ensure_roll(&tx, c, now)?;
         }
         let outcome = if let Some((file, _, _)) = known {
             tx.execute(
@@ -488,10 +494,10 @@ impl Library {
             )?;
             match master_of(&tx, file)? {
                 Some(scan) => {
-                    write_scan_fields(&tx, scan, &info)?;
+                    write_scan_fields(&tx, scan, &info, now)?;
                     Outcome::Updated(scan)
                 }
-                None => Outcome::Added(insert_scan(&tx, file, path, &info)?),
+                None => Outcome::Added(insert_scan(&tx, file, path, &info, now)?),
             }
         } else if let Some(file) = moved_match(&tx, &hash)? {
             tx.execute(
@@ -506,7 +512,7 @@ impl Library {
                     }
                     Outcome::Relinked(scan)
                 }
-                None => Outcome::Added(insert_scan(&tx, file, path, &info)?),
+                None => Outcome::Added(insert_scan(&tx, file, path, &info, now)?),
             }
         } else {
             tx.execute(
@@ -516,7 +522,7 @@ impl Library {
                 params![path_s, size, mtime, hash, info.kind, t, pixel],
             )?;
             let file = tx.last_insert_rowid();
-            Outcome::Added(insert_scan(&tx, file, path, &info)?)
+            Outcome::Added(insert_scan(&tx, file, path, &info, now)?)
         };
         tx.commit()?;
         drop(db);
@@ -567,7 +573,7 @@ impl Library {
 
     /// Looks for missing files under `roots` (all depths): a scan file with the size of a
     /// missing one is hashed, and a matching hash moves the library's file to the new path.
-    pub fn relink(&self, roots: &[PathBuf]) -> Result<RelinkReport> {
+    pub fn relink(&self, roots: &[PathBuf], now: i64) -> Result<RelinkReport> {
         self.verify()?;
         let missing: Vec<(i64, String, i64, String)> = {
             let db = self.db();
@@ -629,7 +635,7 @@ impl Library {
             tx.execute(
                 "UPDATE files SET path = ?2, mtime = ?3, missing = 0, last_seen = ?4
                  WHERE id = ?1",
-                params![missing[i].0, path_s, mtime_secs(&meta), now()],
+                params![missing[i].0, path_s, mtime_secs(&meta), now],
             )?;
             for id in scans_of_file(&tx, missing[i].0)? {
                 refresh_search(&tx, id)?;
@@ -646,7 +652,7 @@ impl Library {
     /// Relinks without being told where to look: the imported folders, their parents, and the
     /// nearest existing folders above where missing files were (a renamed or moved folder
     /// usually stays close).
-    pub fn relink_nearby(&self) -> Result<RelinkReport> {
+    pub fn relink_nearby(&self, now: i64) -> Result<RelinkReport> {
         if self.verify()? == 0 {
             return Ok(RelinkReport::default());
         }
@@ -675,13 +681,13 @@ impl Library {
         }
         // Never walk a whole disk: skip the root and top-level folders.
         roots.retain(|r| r.components().count() > 3);
-        self.relink(&roots)
+        self.relink(&roots, now)
     }
 
     /// Updates a known file's size, time and hash after Flexdrum rewrote it (a save), without
     /// re-reading its settings into the library. The new content counts as verified, so a
     /// fixity check never takes Flexdrum's own write for damage.
-    pub fn refresh_file(&self, path: &Path) -> Result<()> {
+    pub fn refresh_file(&self, path: &Path, now: i64) -> Result<()> {
         let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let meta = std::fs::metadata(&p)?;
         let (hash, pixel) = crate::fixity::hash_file(&p, &|| false)?
@@ -695,7 +701,7 @@ impl Library {
                 meta.len() as i64,
                 mtime_secs(&meta),
                 hash,
-                now(),
+                now,
                 pixel
             ],
         )?;
@@ -723,7 +729,7 @@ fn moved_match(db: &Connection, hash: &str) -> rusqlite::Result<Option<i64>> {
 
 /// Adds the scan's roll from its own copy when the library does not have it yet (the library's
 /// copy wins otherwise), counting its next frame on past the scan's.
-fn ensure_roll(db: &Connection, c: &Catalog) -> Result<()> {
+fn ensure_roll(db: &Connection, c: &Catalog, now: i64) -> Result<()> {
     if c.roll.id.is_empty() {
         return Ok(());
     }
@@ -743,7 +749,7 @@ fn ensure_roll(db: &Connection, c: &Catalog) -> Result<()> {
             };
             let json =
                 serde_json::to_string(&stored.roll).map_err(|e| Error::Other(e.to_string()))?;
-            let t = now();
+            let t = now;
             db.execute(
                 "INSERT INTO rolls(id, label, stock, camera, lens, shot_from, next_frame, json,
                                    created, modified)
@@ -774,19 +780,19 @@ fn ensure_roll(db: &Connection, c: &Catalog) -> Result<()> {
     Ok(())
 }
 
-fn insert_scan(db: &Connection, file: i64, path: &Path, info: &ScanInfo) -> Result<i64> {
+fn insert_scan(db: &Connection, file: i64, path: &Path, info: &ScanInfo, now: i64) -> Result<i64> {
     let name = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let t = now();
+    let t = now;
     db.execute(
         "INSERT INTO scans(file_id, name, film, engine, width, height, dpi, imported, modified)
          VALUES (?1, ?2, '', '', 0, 0, 0, ?3, ?3)",
         params![file, name, t],
     )?;
     let id = db.last_insert_rowid();
-    write_scan_fields(db, id, info)?;
+    write_scan_fields(db, id, info, now)?;
     // The file's setting is the first step of the history ("As scanned").
     db.execute(
         "INSERT INTO history(scan_id, seq, label, setting, created) VALUES (?1, 1, ?2, ?3, ?4)",

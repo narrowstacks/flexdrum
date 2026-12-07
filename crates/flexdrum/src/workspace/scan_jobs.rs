@@ -99,6 +99,11 @@ impl Workspace {
 
     /// Planned scans for the target preview's crops (or the whole frame without crops).
     pub(super) fn jobs(&self) -> Vec<batch::PlannedJob> {
+        self.jobs_at(crate::clock::now())
+    }
+
+    /// [`Workspace::jobs`], named at `now`.
+    pub(super) fn jobs_at(&self, now: crate::clock::Now) -> Vec<batch::PlannedJob> {
         let (crops, size) = match (self.batch_crops(), self.target_preview()) {
             (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
             _ => (Vec::new(), None),
@@ -112,7 +117,7 @@ impl Workspace {
             &Calibration::DEFAULT,
             |_, _, _| String::new(),
         );
-        self.name_jobs(&mut jobs, None);
+        self.name_jobs(&mut jobs, None, now);
         jobs
     }
 
@@ -165,7 +170,8 @@ impl Workspace {
 
     pub(super) fn start_scan(&mut self, cx: &mut Context<Self>) {
         let target = self.batch_crops();
-        let planned = self.jobs();
+        let now = crate::clock::now();
+        let planned = self.jobs_at(now);
         let total = planned.len();
         let planned: Vec<_> = planned
             .into_iter()
@@ -197,7 +203,7 @@ impl Workspace {
                 self.job_orients.insert(id, job.orient);
                 self.job_skews.insert(id, job.skew);
                 self.roll_for_job(id);
-                self.remember_job_name(id, n + 1, &job);
+                self.remember_job_name(id, n + 1, &job, now);
                 self.next_job += 1;
                 let scan = ScanJob {
                     id,
@@ -245,7 +251,7 @@ impl Workspace {
 
     pub(super) fn remove_job(&mut self, job: u64, cx: &mut Context<Self>) {
         self.session.skip(job);
-        self.set_job(job, JobState::Removed);
+        self.set_job(job, JobState::Removed, crate::clock::now());
         self.drain_notifications(cx);
         cx.notify();
     }

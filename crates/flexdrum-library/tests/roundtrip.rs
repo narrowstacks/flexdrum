@@ -21,8 +21,12 @@ fn setup(tag: &str) -> (PathBuf, Library, PathBuf) {
     let scans = dir.join("scans");
     fixtures::write_folder(&scans).unwrap();
     let lib = Library::open(&dir.join("library.sqlite")).unwrap();
-    lib.import_paths(std::slice::from_ref(&scans), &mut |_, _, _| {})
-        .unwrap();
+    lib.import_paths(
+        std::slice::from_ref(&scans),
+        1_796_600_000,
+        &mut |_, _, _| {},
+    )
+    .unwrap();
     (dir, lib, scans)
 }
 

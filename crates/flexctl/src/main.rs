@@ -1017,7 +1017,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let details = flexdrum_acquisition::scan_details(info, !no_serial);
             let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
-            let doc = workflow::document_from_scan(image, &details, setting);
+            let doc = workflow::document_from_scan(
+                image,
+                &details,
+                setting,
+                flexdrum_imaging::document::DateTime::now(),
+            );
             eprintln!(
                 "{} x {} px at {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
@@ -1277,13 +1282,7 @@ fn main() -> ExitCode {
 
 /// The local date, for the service interval.
 fn today() -> flextight::usage::Date {
-    use chrono::Datelike;
-    let d = chrono::Local::now().date_naive();
-    flextight::usage::Date {
-        year: d.year() as u16,
-        month: d.month() as u8,
-        day: d.day() as u8,
-    }
+    flexdrum_acquisition::usage_date(chrono::Local::now().date_naive())
 }
 
 #[cfg(test)]

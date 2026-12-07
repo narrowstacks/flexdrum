@@ -817,7 +817,7 @@ impl Workspace {
         self.refresh_menus(cx);
         self.view_color_changed(cx);
         self.apply_dev_settings(cx);
-        self.refresh_cleaning();
+        self.refresh_cleaning(crate::clock::now());
         cx.notify();
     }
 }

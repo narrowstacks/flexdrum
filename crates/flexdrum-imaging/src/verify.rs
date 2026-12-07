@@ -284,6 +284,7 @@ mod tests {
             img,
             &Default::default(),
             crate::workflow::default_setting(crate::develop::Film::Positive),
+            crate::document::DateTime::from_unix(0),
         )
     }
 

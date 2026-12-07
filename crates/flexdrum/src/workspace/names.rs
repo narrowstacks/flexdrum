@@ -15,6 +15,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::batch::PlannedJob;
+use crate::clock::{self, Now};
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
@@ -231,7 +232,7 @@ impl Workspace {
     }
 
     /// What a planned job's name is made from (no roll, counters from the start).
-    fn job_fields(&self, n: usize, job: &PlannedJob) -> NameFields {
+    fn job_fields(&self, n: usize, job: &PlannedJob, now: Now) -> NameFields {
         NameFields {
             frame: Some(self.frame.name.to_string()),
             n: Some(n as u64),
@@ -240,13 +241,13 @@ impl Workspace {
             dpi: job.plan.as_ref().ok().map(|p| p.dpi),
             size: job.output_px(),
             rotation: Some(rotation_code(job.orient)),
-            ..NameFields::now()
+            ..NameFields::new(now.naive_local())
         }
     }
 
     /// Names planned jobs with `template` (default: the scans' preset), as they will be saved
     /// if nothing else is written first: the roll's next frame numbers, the next counters.
-    pub(super) fn name_jobs(&self, jobs: &mut [PlannedJob], template: Option<&Template>) {
+    pub(super) fn name_jobs(&self, jobs: &mut [PlannedJob], template: Option<&Template>, now: Now) {
         let own;
         let t = match template {
             Some(t) => t,
@@ -264,7 +265,7 @@ impl Workspace {
         let db = stocks::shared();
         for (i, job) in jobs.iter_mut().enumerate() {
             let catalog = self.predicted_catalog(i);
-            let mut f = self.job_fields(i + 1, job);
+            let mut f = self.job_fields(i + 1, job, now);
             let ahead = if t.uses_counters() { i as u64 } else { 0 };
             let roll = catalog.as_ref().map(|c| c.roll.id.clone());
             f.counters = counters.values(roll.as_deref(), f.now.date(), ahead);
@@ -274,8 +275,8 @@ impl Workspace {
     }
 
     /// Keeps what job `id` (the `n`th of its batch) is named from, for when it is saved.
-    pub(super) fn remember_job_name(&mut self, id: u64, n: usize, job: &PlannedJob) {
-        let f = self.job_fields(n, job);
+    pub(super) fn remember_job_name(&mut self, id: u64, n: usize, job: &PlannedJob, now: Now) {
+        let f = self.job_fields(n, job, now);
         self.names.jobs.insert(id, f);
     }
 
@@ -315,12 +316,15 @@ impl Workspace {
         job: u64,
         planned: &str,
         catalog: Option<&Catalog>,
+        now: Now,
     ) -> std::io::Result<PathBuf> {
         let preset = self.presets().scan_preset();
         let t = parse_or_default(&preset.template);
         let known = self.names.jobs.remove(&job);
-        let mut f = known.clone().unwrap_or_else(NameFields::now);
-        f.now = NameFields::now().now;
+        let mut f = known
+            .clone()
+            .unwrap_or_else(|| NameFields::new(now.naive_local()));
+        f.now = now.naive_local();
         f.catalog = catalog.map(|c| c.resolve(Some(&stocks::shared())));
         let dir = self.output_dir();
         let policy = match preset.conflict {
@@ -340,21 +344,21 @@ impl Workspace {
     }
 
     /// What document `i` is named from for an export or save.
-    fn doc_fields(&self, i: usize) -> NameFields {
-        self.docs[i].name_fields(&self.settings.export)
+    fn doc_fields(&self, i: usize, now: Now) -> NameFields {
+        self.docs[i].name_fields(&self.settings.export, now.naive_local())
     }
 
     /// The name document `i` exports with: the exports' preset, the counters' next values.
-    pub(super) fn export_name(&self, i: usize) -> (Expansion, Conflict) {
+    pub(super) fn export_name(&self, i: usize, now: Now) -> (Expansion, Conflict) {
         let p = self.presets().export_preset();
         let t = parse_or_default(&p.template);
-        let e = peek_name(&counters_path(), &t, self.doc_fields(i));
+        let e = peek_name(&counters_path(), &t, self.doc_fields(i, now));
         (e, p.conflict)
     }
 
     /// The folder and file name the Export and Save As dialogs suggest for document `i`.
     pub(super) fn suggested(&self, i: usize, suffix: &str, ext: &str) -> (PathBuf, String) {
-        let (e, _) = self.export_name(i);
+        let (e, _) = self.export_name(i, clock::now());
         let dir = self.output_dir().join(e.folder());
         let _ = std::fs::create_dir_all(&dir);
         (dir, format!("{}{suffix}.{ext}", e.stem()))
@@ -367,7 +371,7 @@ impl Workspace {
         let ext = self.settings.export.format.extension();
         let p = self.presets().export_preset();
         let dir = self.output_dir();
-        match self.export_target(i, ext) {
+        match self.export_target(i, ext, clock::now()) {
             Ok(Target::Skipped(path)) => {
                 self.status = format!(
                     "Not exported: {} exists (the preset \"{}\" skips existing files)",
@@ -389,7 +393,7 @@ impl Workspace {
 
     /// Where document `i` exports to in the output folder with extension `ext`: named by the
     /// exports' preset and its conflict policy, counters advanced.
-    pub(super) fn export_target(&self, i: usize, ext: &str) -> std::io::Result<Target> {
+    pub(super) fn export_target(&self, i: usize, ext: &str, now: Now) -> std::io::Result<Target> {
         let p = self.presets().export_preset();
         let t = parse_or_default(&p.template);
         let dir = self.output_dir();
@@ -400,7 +404,7 @@ impl Workspace {
             policy: p.conflict,
             protected: &open,
         };
-        reserve_named(&counters_path(), &t, self.doc_fields(i), None, &place).map(|(t, _)| t)
+        reserve_named(&counters_path(), &t, self.doc_fields(i, now), None, &place).map(|(t, _)| t)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -410,7 +414,7 @@ impl Workspace {
     /// A line of the window state for the UI test harness.
     pub(super) fn names_state(&self) -> String {
         let p = self.editing();
-        let (preview, problems) = self.name_preview(&p);
+        let (preview, problems) = self.name_preview(&p, clock::now());
         format!(
             "names: scans={} exports={} editing={} template={} conflict={} confirm={} vars={}\n\
              name preview: {}\nname problems: {}\n",
@@ -432,7 +436,7 @@ impl Workspace {
 
     /// Example names for `p`: the next scans of the selected preview (up to three) and the
     /// selected document's export, each with a note; and the template's problems.
-    fn name_preview(&self, p: &NamePreset) -> (Vec<PreviewLine>, Vec<String>) {
+    fn name_preview(&self, p: &NamePreset, now: Now) -> (Vec<PreviewLine>, Vec<String>) {
         let t = match Template::parse(&p.template) {
             Ok(t) => t,
             Err(errs) => return (Vec::new(), errs.iter().map(|e| e.to_string()).collect()),
@@ -441,9 +445,9 @@ impl Workspace {
         let mut out = Vec::new();
         let mut missing: Vec<&str> = Vec::new();
         let dir = self.output_dir();
-        let mut jobs = self.jobs();
+        let mut jobs = self.jobs_at(now);
         jobs.truncate(3);
-        self.name_jobs(&mut jobs, Some(&t));
+        self.name_jobs(&mut jobs, Some(&t), now);
         let mut seen: Vec<String> = Vec::new();
         for (i, j) in jobs.iter().enumerate() {
             let name = format!("{}.fff", j.name);
@@ -456,7 +460,7 @@ impl Workspace {
             };
             seen.push(name.clone());
             out.push((if i == 0 { "Next scans" } else { "" }, name, note));
-            let mut f = self.job_fields(i + 1, j);
+            let mut f = self.job_fields(i + 1, j, now);
             f.catalog = self
                 .predicted_catalog(i)
                 .map(|c| c.resolve(Some(&stocks::shared())));
@@ -468,7 +472,7 @@ impl Workspace {
         }
         if let Some(i) = self.selected.filter(|&i| !self.docs[i].is_preview()) {
             let ext = self.settings.export.format.extension();
-            let e = t.expand(&self.doc_fields(i));
+            let e = t.expand(&self.doc_fields(i, now));
             let name = e.display(ext);
             let note = dir.join(&name).exists().then(|| exists_note(p.conflict));
             out.push(("Selected document", name, note));
@@ -622,7 +626,7 @@ impl Workspace {
                 ))
             });
 
-        let (preview, problems) = self.name_preview(&editing);
+        let (preview, problems) = self.name_preview(&editing, clock::now());
         let errors = Template::parse(&editing.template).is_err();
         let mut preview_box = div()
             .v_flex()

@@ -304,7 +304,10 @@ impl Workspace {
                 ),
             ))
         };
-        let (Some(svc), Some(m)) = (u.service.filter(|s| s.valid()), u.maintenance(today())) else {
+        let (Some(svc), Some(m)) = (
+            u.service.filter(|s| s.valid()),
+            u.maintenance(today(crate::clock::now())),
+        ) else {
             return Some(row(
                 "Not recorded".into(),
                 "The scanner holds no valid service date. FlexColor would write a fresh one; Flexdrum only reads it.".into(),

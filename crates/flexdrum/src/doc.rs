@@ -236,12 +236,14 @@ impl OpenDoc {
     pub fn name_fields(
         &self,
         spec: &flexdrum_imaging::export::ExportSpec,
+        now: chrono::NaiveDateTime,
     ) -> flexdrum_imaging::naming::NameFields {
         flexdrum_imaging::naming::NameFields::of_document(
             self.doc(),
             &self.setting(),
             &self.name,
             spec,
+            now,
         )
     }
 
@@ -886,6 +888,7 @@ mod tests {
             image,
             &details,
             workflow::default_setting(develop::Film::ColorNegative),
+            flexdrum_imaging::document::DateTime::from_unix(0),
         )
     }
 
@@ -1620,22 +1623,30 @@ mod tests {
         assert_eq!(Aspect::Ratio(4.0, 3.0).ratio(true, None), Some(0.75));
     }
 
+    fn at() -> chrono::NaiveDateTime {
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 7)
+            .unwrap()
+            .and_hms_opt(9, 30, 0)
+            .unwrap()
+    }
+
     #[test]
     fn export_names_carry_the_rotation() {
         let mut d = scan();
         assert_eq!(
-            d.name_fields(&Default::default()).rotation.as_deref(),
+            d.name_fields(&Default::default(), at()).rotation.as_deref(),
             Some("")
         );
         d.rotate(1, false);
         assert_eq!(
-            d.name_fields(&Default::default()).rotation.as_deref(),
+            d.name_fields(&Default::default(), at()).rotation.as_deref(),
             Some("r90")
         );
         d.rotate(0, true);
         let t = flexdrum_imaging::naming::Template::parse("{name}_{rotation}").unwrap();
         assert_eq!(
-            t.expand(&d.name_fields(&Default::default())).display(""),
+            t.expand(&d.name_fields(&Default::default(), at()))
+                .display(""),
             "test_r270m"
         );
     }

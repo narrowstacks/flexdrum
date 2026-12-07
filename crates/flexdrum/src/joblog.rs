@@ -133,9 +133,9 @@ pub fn short_time(time: &str, now: chrono::DateTime<chrono::Local>) -> String {
     }
 }
 
-/// The current time as a log record's `time`.
-pub fn now() -> String {
-    chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
+/// `now` as a log record's `time`.
+pub fn stamp(now: crate::clock::Now) -> String {
+    now.to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 
 #[cfg(test)]
@@ -220,6 +220,22 @@ mod tests {
             log.push(rec(i, 3200.0, Status::Saved, Some(10.0)));
         }
         assert_eq!(measured_seconds(&log, 3200.0), Some((10.0, 5)));
+    }
+
+    #[test]
+    fn a_record_is_stamped_with_the_time_it_is_given() {
+        use chrono::TimeZone;
+        let now = chrono::Local
+            .with_ymd_and_hms(2026, 12, 7, 9, 30, 15)
+            .unwrap();
+        let s = stamp(now);
+        assert!(s.starts_with("2026-12-07T09:30:15"), "{s}");
+        assert_eq!(
+            chrono::DateTime::parse_from_rfc3339(&s)
+                .unwrap()
+                .timestamp(),
+            now.timestamp()
+        );
     }
 
     #[test]

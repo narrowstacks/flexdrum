@@ -160,7 +160,7 @@ impl Workspace {
                     Err(e) => format!("Export failed: {e}"),
                 };
                 if result.is_ok() {
-                    w.stats_export(&path, format, None);
+                    w.stats_export(&path, format, None, crate::clock::now());
                     w.exported(id, &path, cx);
                 }
                 if let Ok(Some((hash, render))) = result {
@@ -360,11 +360,12 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return self.open_plain_source(path, link, cx);
         };
+        let at = crate::clock::now().timestamp();
         cx.spawn(async move |this, cx| {
             let p = path.clone();
             let scan = cx
                 .background_executor()
-                .spawn(async move { lib.register_file(&p) })
+                .spawn(async move { lib.register_file(&p, at) })
                 .await;
             let _ = this.update(cx, |w, cx| match scan {
                 Ok(id) => w.library_open_with(id, Some(link), cx),

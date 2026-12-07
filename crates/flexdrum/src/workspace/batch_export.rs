@@ -228,11 +228,12 @@ impl Workspace {
         let trash = self.bx.trash;
         let mut taken: HashSet<PathBuf> = HashSet::new();
         let mut queued = 0;
+        let now = crate::clock::now();
         for i in self.export_docs() {
             let id = self.bx.next + 1;
             self.bx.next = id;
             let d = &self.docs[i];
-            let (path, state) = match self.export_target(i, ext) {
+            let (path, state) = match self.export_target(i, ext, now) {
                 Ok(Target::Skipped(p)) => (
                     p,
                     ExportState::Failed("the file exists and the export preset skips it".into()),
@@ -268,7 +269,7 @@ impl Workspace {
                 source_note: None,
             };
             if let ExportState::Failed(e) = &item.state {
-                self.log_export(&item, Err(e.clone()));
+                self.log_export(&item, Err(e.clone()), now);
             }
             self.bx.items.push(item);
         }
@@ -297,7 +298,11 @@ impl Workspace {
             let Some(i) = self.docs.iter().position(|d| d.id == self.bx.items[k].doc) else {
                 self.bx.items[k].state = ExportState::Failed("the document was closed".into());
                 let item = self.bx.items[k].clone();
-                self.log_export(&item, Err("the document was closed".into()));
+                self.log_export(
+                    &item,
+                    Err("the document was closed".into()),
+                    crate::clock::now(),
+                );
                 continue;
             };
             let doc = self.docs[i].doc().clone();
@@ -326,7 +331,7 @@ impl Workspace {
                         };
                         e.source_note = note.clone();
                         let done = e.clone();
-                        w.log_export(&done, result.clone().map(|_| ()));
+                        w.log_export(&done, result.clone().map(|_| ()), crate::clock::now());
                     }
                     w.status = match &result {
                         Ok(_) => format!("Exported {}", item.path.display()),
@@ -357,9 +362,9 @@ impl Workspace {
     }
 
     /// One batch log line for an export that ended.
-    fn log_export(&mut self, e: &ExportItem, result: Result<(), String>) {
+    fn log_export(&mut self, e: &ExportItem, result: Result<(), String>, now: crate::clock::Now) {
         let record = Record {
-            time: joblog::now(),
+            time: joblog::stamp(now),
             job: e.id,
             retry_of: None,
             name: e.name.clone(),
@@ -634,6 +639,7 @@ mod tests {
             flexdrum_imaging::image::Image::new(8, 8),
             &Default::default(),
             flexdrum_imaging::workflow::default_setting(flexdrum_imaging::develop::Film::Positive),
+            flexdrum_imaging::document::DateTime::from_unix(0),
         );
         // A folder where the file should go: the export fails.
         let out = dir.join("taken.tif");
