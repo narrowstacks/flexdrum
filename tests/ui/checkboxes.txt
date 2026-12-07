@@ -1,0 +1,27 @@
+# env: FLEXDRUM_UITEST_ANIMATE=1
+# Checked and unchecked checkboxes read differently in every brightness and accent
+# (Info > Densitometer "Over film base" as the sample).
+sim
+idle 60
+click-id densitometer
+click-id tab-info
+click-id dens-relative
+expect relative=true
+wait 500
+shot checkbox-dark-amber-checked.png
+click-id dens-relative
+expect relative=false
+wait 500
+shot checkbox-dark-amber-unchecked.png
+keys secondary-,
+click-id pref-bright-light
+click-id pref-accent-blue
+keys escape
+click-id dens-relative
+expect relative=true
+wait 500
+shot checkbox-light-blue-checked.png
+click-id dens-relative
+expect relative=false
+wait 500
+shot checkbox-light-blue-unchecked.png

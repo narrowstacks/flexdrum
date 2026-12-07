@@ -136,7 +136,6 @@ mod tests {
             check("warn", m.warn, s.panel, "panel");
             check("danger", m.danger, s.panel, "panel");
             check("ok", m.ok, s.panel, "panel");
-            check("check mark", t.on_control, s.control, "control");
             // Disabled still reads as dimmer than muted.
             assert!(
                 contrast(t.disabled, s.panel) < contrast(t.muted, s.panel),
@@ -161,6 +160,9 @@ mod tests {
                 assert!(r >= AA, "{what}: on_accent on accent is {r:.2}:1");
                 let r = contrast(ac.text, th.surfaces.panel);
                 assert!(r >= AA, "{what}: accent text on panel is {r:.2}:1");
+                // A checked checkbox (the accent fill) stands out from the panel (2:1; the check mark carries the state too).
+                let r = contrast(ac.fill, th.surfaces.panel);
+                assert!(r >= 2.0, "{what}: checked box on panel is {r:.2}:1");
                 // A selected chip: the accent at 10% over the panel, under accent text.
                 let chip = th.surfaces.panel.mix(ac.fill, SELECTED_TINT);
                 let r = contrast(ac.selected_text, chip);
