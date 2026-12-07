@@ -73,7 +73,7 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 17. **Virtual holder code overflow** (`GetFreeVirtualHolderID` returns 0x1000 after 2048 virtual
     holders, colliding with physical codes, §3.1, C). Already avoided by `ProfileStore`'s stable
     u32 ids; keep a test that codes never enter the physical range.
-18. **QuickLook thumbnails for .fff on macOS** (M). FlexColor wrote a Finder thumbnail
+18. **QuickLook thumbnails for .fff on macOS** (M). (Done, see `docs/quicklook.md`: thumbnail and preview extensions in the app bundle, ad-hoc signed only.) FlexColor wrote a Finder thumbnail
     (`gWritePlatformThumbnail`, `docs/re/3f-format.md` §5.2, C); a QuickLook thumbnail extension
     reading tag 0xC51A or IFD1 restores that on modern macOS for any 3F, ours or FlexColor's.
 19. **Lossless compression for exports.** (Done: Deflate + predictor 2, 16-bit aware, in

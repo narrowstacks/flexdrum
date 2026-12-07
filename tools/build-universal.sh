@@ -62,10 +62,32 @@ case " $packages " in
             </array>
         </dict>
     </array>
+    <!-- The ".3f" spelling of 3F scan files has no system type (".fff" is already
+         com.hasselblad.fff-raw-image), so declare one for the Quick Look extensions. -->
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.flexdrum.3f-scan</string>
+            <key>UTTypeDescription</key><string>3F scan</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.image</string>
+            </array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array>
+                    <string>3f</string>
+                </array>
+            </dict>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
-        codesign --force --sign - "$app" >/dev/null 2>&1 || true
+        # Finder thumbnails and Quick Look previews for 3F files (app extensions in PlugIns).
+        tools/build-quicklook.sh "$app"
+        codesign --force --sign "${CODESIGN_IDENTITY:--}" "$app" >/dev/null 2>&1 || true
         echo "$app"
         ;;
 esac

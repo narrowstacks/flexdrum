@@ -1,0 +1,14 @@
+[package]
+name = "flexdrum-quicklook"
+description = "Finder thumbnails and Quick Look previews for 3F files: reads the embedded previews and exposes a small C ABI for the macOS Quick Look extensions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# staticlib is linked into the Swift extension executables; rlib is for the tests and flexctl.
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+fff-format.workspace = true
+log.workspace = true
