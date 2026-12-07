@@ -233,12 +233,15 @@ impl OpenDoc {
     }
 
     /// What this document is named from for an export or save (`{rotation}` from its orientation).
-    pub fn name_fields(&self, long_edge: Option<u32>) -> flexdrum_imaging::naming::NameFields {
+    pub fn name_fields(
+        &self,
+        spec: &flexdrum_imaging::export::ExportSpec,
+    ) -> flexdrum_imaging::naming::NameFields {
         flexdrum_imaging::naming::NameFields::of_document(
             self.doc(),
             &self.setting(),
             &self.name,
-            long_edge,
+            spec,
         )
     }
 
@@ -1620,12 +1623,21 @@ mod tests {
     #[test]
     fn export_names_carry_the_rotation() {
         let mut d = scan();
-        assert_eq!(d.name_fields(None).rotation.as_deref(), Some(""));
+        assert_eq!(
+            d.name_fields(&Default::default()).rotation.as_deref(),
+            Some("")
+        );
         d.rotate(1, false);
-        assert_eq!(d.name_fields(None).rotation.as_deref(), Some("r90"));
+        assert_eq!(
+            d.name_fields(&Default::default()).rotation.as_deref(),
+            Some("r90")
+        );
         d.rotate(0, true);
         let t = flexdrum_imaging::naming::Template::parse("{name}_{rotation}").unwrap();
-        assert_eq!(t.expand(&d.name_fields(None)).display(""), "test_r270m");
+        assert_eq!(
+            t.expand(&d.name_fields(&Default::default())).display(""),
+            "test_r270m"
+        );
     }
 
     #[test]

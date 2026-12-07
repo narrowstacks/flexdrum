@@ -1,5 +1,6 @@
-//! Numeric crop entry: the selected crop's place and size on the film in mm, and the size of
-//! its scan in pixels, typed in the Crops section.
+//! Numeric crop entry: the selected crop's place and size on the film in the unit chosen in
+//! Settings > Viewer (mm, cm, inch or pixels), and the size of its scan in pixels, typed in the
+//! Crops section.
 
 use flextight::optics::Calibration;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -12,31 +13,32 @@ use super::testid::tid;
 use crate::batch::{self, Crop, ScanOptions};
 use crate::doc::{self, CropSide, Kind, Step};
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::units::Units;
 
 /// A numeric crop field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum CropField {
-    Mm(CropSide),
+    Len(CropSide),
     /// Output width (false) or height (true) in pixels, as the scan comes out.
     Px(bool),
 }
 
 impl CropField {
     const ALL: [CropField; 6] = [
-        CropField::Mm(CropSide::Left),
-        CropField::Mm(CropSide::Top),
-        CropField::Mm(CropSide::Width),
-        CropField::Mm(CropSide::Height),
+        CropField::Len(CropSide::Left),
+        CropField::Len(CropSide::Top),
+        CropField::Len(CropSide::Width),
+        CropField::Len(CropSide::Height),
         CropField::Px(false),
         CropField::Px(true),
     ];
 
     fn id(self) -> &'static str {
         match self {
-            CropField::Mm(CropSide::Left) => "crop-mm-x",
-            CropField::Mm(CropSide::Top) => "crop-mm-y",
-            CropField::Mm(CropSide::Width) => "crop-mm-w",
-            CropField::Mm(CropSide::Height) => "crop-mm-h",
+            CropField::Len(CropSide::Left) => "crop-mm-x",
+            CropField::Len(CropSide::Top) => "crop-mm-y",
+            CropField::Len(CropSide::Width) => "crop-mm-w",
+            CropField::Len(CropSide::Height) => "crop-mm-h",
             CropField::Px(false) => "crop-px-w",
             CropField::Px(true) => "crop-px-h",
         }
@@ -44,10 +46,10 @@ impl CropField {
 
     fn label(self) -> &'static str {
         match self {
-            CropField::Mm(CropSide::Left) => "X",
-            CropField::Mm(CropSide::Top) => "Y",
-            CropField::Mm(CropSide::Width) | CropField::Px(false) => "W",
-            CropField::Mm(CropSide::Height) | CropField::Px(true) => "H",
+            CropField::Len(CropSide::Left) => "X",
+            CropField::Len(CropSide::Top) => "Y",
+            CropField::Len(CropSide::Width) | CropField::Px(false) => "W",
+            CropField::Len(CropSide::Height) | CropField::Px(true) => "H",
         }
     }
 }
@@ -59,7 +61,7 @@ type Target = (u64, usize, Crop, flextight::frames::Frame, (f32, f32));
 pub(super) struct CropEntry {
     inputs: Vec<(CropField, Entity<InputState>)>,
     /// What the fields were last filled from: document, crop index, the crop, the scan options.
-    synced: Option<(u64, usize, Crop, ScanOptions)>,
+    synced: Option<(u64, usize, Crop, ScanOptions, Units)>,
     /// The text each field was filled with: leaving a field unchanged edits nothing.
     filled: Vec<(CropField, String)>,
 }
@@ -72,6 +74,21 @@ impl Workspace {
             zoom: self.zoom,
             max_bytes: self.settings.batch.max_bytes(),
         }
+    }
+
+    /// Pixels per mm of the scan `c` would make (None when it cannot be planned), and the unit
+    /// the length fields use: pixels need that resolution.
+    fn unit_scale(
+        &self,
+        c: Crop,
+        frame: flextight::frames::Frame,
+        size: (f32, f32),
+    ) -> (Option<f32>, Units) {
+        let ppm = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+            .plan
+            .ok()
+            .map(|p| p.dpi / 25.4);
+        (ppm, self.settings.units.usable(ppm))
     }
 
     /// The selected crop of the selected preview: document id, index, crop, frame, size in cm.
@@ -117,7 +134,8 @@ impl Workspace {
             return;
         };
         let opts = self.scan_options();
-        let key = (id, ci, c, opts);
+        let (ppm, units) = self.unit_scale(c, frame, size);
+        let key = (id, ci, c, opts, units);
         if self.crop_entry.synced == Some(key) {
             return;
         }
@@ -129,10 +147,10 @@ impl Workspace {
             .iter()
             .map(|(f, input)| {
                 let v = match f {
-                    CropField::Mm(CropSide::Left) => format!("{:.1}", m.left),
-                    CropField::Mm(CropSide::Top) => format!("{:.1}", m.top),
-                    CropField::Mm(CropSide::Width) => format!("{:.1}", m.width()),
-                    CropField::Mm(CropSide::Height) => format!("{:.1}", m.height()),
+                    CropField::Len(CropSide::Left) => units.format(m.left, ppm),
+                    CropField::Len(CropSide::Top) => units.format(m.top, ppm),
+                    CropField::Len(CropSide::Width) => units.format(m.width(), ppm),
+                    CropField::Len(CropSide::Height) => units.format(m.height(), ppm),
                     CropField::Px(h) => px
                         .map(|(w, hh)| if *h { hh } else { w }.to_string())
                         .unwrap_or_default(),
@@ -190,7 +208,13 @@ impl Workspace {
         let Some((_, ci, c, frame, size)) = self.crop_target(id, ci) else {
             return;
         };
-        let Ok(v) = text.trim().parse::<f32>() else {
+        let (ppm, units) = self.unit_scale(c, frame, size);
+        // Length fields are typed in the chosen unit, or with a unit of their own ("2 in").
+        let parsed = match f {
+            CropField::Len(_) => units.parse(text, ppm),
+            CropField::Px(_) => text.trim().parse::<f32>().ok(),
+        };
+        let Some(v) = parsed else {
             // Not a number: show the crop's value again.
             self.crop_entry.synced = None;
             return cx.notify();
@@ -198,7 +222,7 @@ impl Workspace {
         let ratio = self.film_ratio(c);
         let min = doc::min_crop(size);
         let n = match f {
-            CropField::Mm(side) => doc::with_mm_value(c, side, v, ratio, size, min),
+            CropField::Len(side) => doc::with_mm_value(c, side, v, ratio, size, min),
             CropField::Px(tall) => {
                 // Pixels follow from the planned dpi, which depends on the crop when the lens
                 // zooms: scale toward the target a few times.
@@ -311,27 +335,35 @@ impl Workspace {
             }
             r
         };
+        let (_, units) = self.unit_scale(c, frame, size);
         let dpi = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
             .plan
             .map(|p| format!("{:.0} dpi optical", p.dpi))
             .unwrap_or_default();
+        let pixels = units == Units::Pixels;
+        let u = units.label();
         Some(
             div()
                 .v_flex()
                 .mt_1p5()
                 .child(row(
-                    "Place mm",
-                    &[CropField::Mm(CropSide::Left), CropField::Mm(CropSide::Top)],
-                ))
-                .child(row(
-                    "Size mm",
+                    &format!("Place {u}"),
                     &[
-                        CropField::Mm(CropSide::Width),
-                        CropField::Mm(CropSide::Height),
+                        CropField::Len(CropSide::Left),
+                        CropField::Len(CropSide::Top),
                     ],
                 ))
+                .when(!pixels, |d| {
+                    d.child(row(
+                        &format!("Size {u}"),
+                        &[
+                            CropField::Len(CropSide::Width),
+                            CropField::Len(CropSide::Height),
+                        ],
+                    ))
+                })
                 .child(row(
-                    "Output px",
+                    if pixels { "Size px" } else { "Output px" },
                     &[CropField::Px(false), CropField::Px(true)],
                 ))
                 .child(

@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::units::Units;
 use crate::widgets::{segment, segmented, tool_button};
 use crate::workspace::pick::{PickKind, pick_path};
 use crate::workspace::testid::tid;
@@ -131,6 +132,42 @@ impl Workspace {
                 })),
             );
         }
+
+        let mut units = segmented(cx);
+        for u in Units::ALL {
+            units = units.child(
+                segment(
+                    SharedString::from(format!("pref-units-{}", u.id())),
+                    u.name(),
+                    None,
+                    s.units == u,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.units = u;
+                    this.save_settings(cx);
+                })),
+            );
+        }
+        let mut grid_spacing = segmented(cx);
+        for (i, label) in self.grid_labels().into_iter().enumerate() {
+            grid_spacing = grid_spacing.child(
+                segment(
+                    SharedString::from(format!("pref-grid-spacing-{i}")),
+                    &label,
+                    None,
+                    s.grid_spacing == i,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.grid_spacing = i;
+                    this.save_settings(cx);
+                })),
+            );
+        }
+        let grid_spacing = grid_spacing.into_any_element();
 
         let p = palette(cx);
         let chosen = s.display_profile.is_some();
@@ -262,6 +299,35 @@ impl Workspace {
                     cx,
                 ),
                 None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Grid",
+                Self::stack([
+                    Self::pref_check(
+                        "pref-grid",
+                        "Show a grid over the image",
+                        s.show_grid,
+                        |s| s.show_grid = !s.show_grid,
+                        cx,
+                    ),
+                    grid_spacing,
+                ]),
+                Some(Self::note(
+                    "For checking horizons and verticals. Spaced in the unit below; \
+                     a scan's pixels are its own.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Units",
+                units,
+                Some(Self::note(
+                    "For the crop's place and size, the grid and print sizes. Pixels are the \
+                     finished scan's.",
+                    cx,
+                )),
                 cx,
             ))
             .child(Self::pref_group("Panels", cx))

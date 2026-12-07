@@ -777,6 +777,7 @@ impl Workspace {
         v = self.tile_layer(v, (x, y, w, h));
         v = self.tile_bounds_layer(v, (x, y, w, h), cx);
         v = self.focus_layer(v, d, (x, y, w, h), cx);
+        v = self.grid_layer(v, d, (x, y, w, h));
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {
                 v = v.child(
@@ -1291,6 +1292,21 @@ impl Workspace {
                 .disabled(!has_doc)
                 .toggle_on(self.focus_ui.map, IconName::Aperture, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_focus_map(cx))),
+            ))
+            .child(tid(
+                "grid",
+                tool_button(
+                    "grid",
+                    IconName::Grid3x3,
+                    shortcuts::with_hint("Grid overlay", "ToggleGrid", cx),
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .toggle_on(self.settings.show_grid, IconName::Grid3x3, cx)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.settings.show_grid = !this.settings.show_grid;
+                    this.save_settings(cx)
+                })),
             ))
             .child(tid(
                 "histogram",

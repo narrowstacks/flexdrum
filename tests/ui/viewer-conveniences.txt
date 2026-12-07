@@ -1,0 +1,73 @@
+# Viewer and workflow conveniences: units for the crop fields, the grid overlay, export size by
+# percent or print size, opening exports in another app, and the batch-finished sound. Opens
+# and sounds are recorded, never started.
+sim
+idle 60
+expect preview 60x60
+drag 403.9 80 696.6 324.1
+expect crop_mm: 4.0,5.1 50.0x41.7 out=6305x5257
+# Units: the crop fields follow Settings > Viewer; a suffix names another unit.
+keys secondary-,
+click-id pref-pane-viewer
+expect settings pane: Viewer
+click-id pref-units-cm
+expect units=Cm
+shot units-viewer-pane.png
+keys escape
+click-id crop-mm-w
+keys secondary-a
+type 3
+keys enter
+expect crop_mm: 4.0,5.1 30.0x41.7
+click-id crop-mm-w
+keys secondary-a
+type 1 in
+keys enter
+expect crop_mm: 4.0,5.1 25.4x41.7
+shot units-crop-cm.png
+keys secondary-,
+click-id pref-units-px
+expect units=Pixels
+keys escape
+shot units-crop-pixels.png
+keys secondary-,
+click-id pref-units-in
+keys escape
+shot units-crop-inch.png
+# Grid: the toolbar button, the shortcut and the menu share one setting.
+expect grid: on=false
+click-id grid
+expect grid: on=true
+shot grid-overlay.png
+keys secondary-'
+expect grid: on=false
+keys secondary-'
+expect grid: on=true
+keys secondary-,
+click-id pref-pane-viewer
+click-id pref-grid-spacing-2
+shot grid-settings.png
+keys escape
+# Export size by percent and print size.
+keys secondary-,
+click-id pref-pane-output
+click-id pref-sizemode-percent
+expect size_mode=Percent percent=Some(50)
+click-id pref-percent-25
+expect percent=Some(25)
+click-id pref-sizemode-print-size
+click-id pref-print-8in
+click-id pref-ppi-300
+expect size_mode=Print percent=None ppi=Some(300)
+expect long_edge=2400
+shot output-print-size.png
+# Open exports in an app: recorded once the export is written.
+click-id pref-open-after-export
+expect open in app: app=default after_export=true opened=0
+scroll-to pref-choose-app
+shot output-open-in-app.png
+keys escape
+export frame.png
+wait-for frame.png
+expect open in app: app=default after_export=true opened=1
+expect opened frame.png in default

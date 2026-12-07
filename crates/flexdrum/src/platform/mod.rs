@@ -64,3 +64,73 @@ pub use linux::*;
 pub use macos::*;
 #[cfg(target_os = "windows")]
 pub use windows::*;
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Opens `file` in `app` (an application the user chose in Settings > Output: a bundle on macOS,
+/// a program elsewhere), or in the file's default application when `app` is None. Returns
+/// once the program has been started.
+pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
+    let mut cmd = match (app, cfg!(target_os = "macos"), cfg!(target_os = "windows")) {
+        (Some(app), true, _) => {
+            let mut c = Command::new("open");
+            c.arg("-a").arg(app);
+            c
+        }
+        (Some(app), false, _) => Command::new(app),
+        (None, true, _) => Command::new("open"),
+        (None, false, true) => {
+            let mut c = Command::new("cmd");
+            c.args(["/c", "start", ""]);
+            c
+        }
+        (None, false, false) => Command::new("xdg-open"),
+    };
+    cmd.arg(file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    cmd.spawn()
+        .map(|mut child| {
+            // Reap it without blocking the UI.
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        })
+        .map_err(|e| {
+            format!(
+                "could not start {}: {e}",
+                app.map_or("the default app".into(), |a| a.display().to_string())
+            )
+        })
+}
+
+/// Plays the system's "done" sound in the background; failures only reach the log.
+pub fn play_done_sound() {
+    let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+        ("afplay", &["/System/Library/Sounds/Glass.aiff"])
+    } else if cfg!(target_os = "windows") {
+        (
+            "powershell",
+            &[
+                "-NoProfile",
+                "-Command",
+                "[System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Milliseconds 900",
+            ],
+        )
+    } else {
+        ("canberra-gtk-play", &["-i", "complete"])
+    };
+    std::thread::spawn(move || {
+        let status = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        if let Err(e) = status {
+            log::debug!("done sound: {program}: {e}");
+        }
+    });
+}

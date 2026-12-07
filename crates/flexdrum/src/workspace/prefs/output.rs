@@ -8,13 +8,21 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::model::{load_input_profile, user_profile_path};
+use super::model::{SizeMode, load_input_profile, user_profile_path};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::units::Units;
 use crate::widgets::{segment, segmented, tool_button};
 use crate::workspace::Workspace;
 use crate::workspace::pick::{PickKind, pick_path};
 use crate::workspace::testid::tid;
+
+/// Percents of the scan's size offered for exports.
+const PERCENTS: [u32; 4] = [10, 25, 50, 75];
+/// Print long edges offered, in cm or inches, and the resolutions they are printed at.
+const PRINT_CM: [u32; 5] = [10, 15, 20, 30, 40];
+const PRINT_INCHES: [u32; 5] = [4, 6, 8, 12, 16];
+const PRINT_PPI: [u32; 5] = [150, 240, 300, 360, 600];
 
 /// Long edges offered for exports, in pixels (`None`: full size).
 pub const EXPORT_SIZES: [Option<u32>; 6] = [
@@ -119,6 +127,141 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The export size rows: how the size is chosen, then that choice's own control.
+    fn size_rows(&self, pixels: Div, cx: &mut Context<Self>) -> Div {
+        let s = &self.settings;
+        let mut by = segmented(cx);
+        for (m, label) in [
+            (SizeMode::Pixels, "Pixels"),
+            (SizeMode::Percent, "Percent"),
+            (SizeMode::Print, "Print size"),
+        ] {
+            by = by.child(
+                segment(
+                    SharedString::from(format!(
+                        "pref-sizemode-{}",
+                        label.to_lowercase().replace(' ', "-")
+                    )),
+                    label,
+                    None,
+                    s.size_mode == m,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.size_mode = m;
+                    this.settings.apply_size_mode();
+                    this.save_settings(cx)
+                })),
+            );
+        }
+        let rows = div().v_flex().child(Self::pref_row(
+            "Size by",
+            by,
+            Some(Self::note(
+                "Smaller images are never enlarged. Resized in linear light.",
+                cx,
+            )),
+            cx,
+        ));
+        match s.size_mode {
+            SizeMode::Pixels => rows.child(Self::pref_row("Long edge", pixels, None, cx)),
+            SizeMode::Percent => {
+                let mut pct = segmented(cx);
+                for v in PERCENTS {
+                    pct = pct.child(
+                        segment(
+                            SharedString::from(format!("pref-percent-{v}")),
+                            &format!("{v}%"),
+                            None,
+                            s.export.scale_percent == Some(v),
+                            false,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.export.scale_percent = Some(v);
+                            this.save_settings(cx)
+                        })),
+                    );
+                }
+                rows.child(Self::pref_row(
+                    "Long edge",
+                    pct,
+                    Some(Self::note("Percent of the scan's size.", cx)),
+                    cx,
+                ))
+            }
+            SizeMode::Print => {
+                let inch = s.units == Units::Inch;
+                let (lengths, mm_each, unit): (&[u32], f32, &str) = if inch {
+                    (&PRINT_INCHES, 25.4, "in")
+                } else {
+                    (&PRINT_CM, 10.0, "cm")
+                };
+                let mut len = segmented(cx);
+                for v in lengths.iter().copied() {
+                    let mm = v as f32 * mm_each;
+                    len = len.child(
+                        segment(
+                            SharedString::from(format!("pref-print-{v}{unit}")),
+                            &format!("{v} {unit}"),
+                            None,
+                            (s.print_long_mm - mm).abs() < 0.5,
+                            false,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.print_long_mm = mm;
+                            this.settings.apply_size_mode();
+                            this.save_settings(cx)
+                        })),
+                    );
+                }
+                let mut ppi = segmented(cx);
+                for v in PRINT_PPI {
+                    ppi = ppi.child(
+                        segment(
+                            SharedString::from(format!("pref-ppi-{v}")),
+                            &v.to_string(),
+                            None,
+                            s.print_ppi == v,
+                            false,
+                            cx,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.print_ppi = v;
+                            this.settings.apply_size_mode();
+                            this.save_settings(cx)
+                        })),
+                    );
+                }
+                let px = s.export.long_edge.unwrap_or_default();
+                rows.child(Self::pref_row("Long edge", len, None, cx))
+                    .child(Self::pref_row(
+                        "Resolution",
+                        ppi,
+                        Some(Self::note(
+                            format!(
+                                "{px} pixels on the long edge, written to the file as {} ppi. The \
+                                 unit follows Settings > Viewer.",
+                                s.print_ppi
+                            ),
+                            cx,
+                        )),
+                        cx,
+                    ))
+            }
+        }
+    }
+
+    /// Asks for the application exports open in.
+    fn choose_open_with(&mut self, cx: &mut Context<Self>) {
+        pick_path(cx, PickKind::FilesOrFolders, "Open with", |w, path, cx| {
+            w.settings.open_with = Some(path);
+            w.save_settings(cx);
+        });
+    }
+
     pub(super) fn output_pane(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let s = self.settings.clone();
@@ -157,6 +300,49 @@ impl Workspace {
                 })),
             );
         }
+
+        let app_name = s.open_with.as_ref().map_or_else(
+            || "Default application".to_string(),
+            |p| {
+                p.file_stem()
+                    .map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into())
+            },
+        );
+        let chosen_app = s.open_with.is_some();
+        let open_with_row = div()
+            .h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_role(TextRole::Body, cx)
+                    .child(app_name),
+            )
+            .child(tid(
+                "pref-choose-app",
+                tool_button(
+                    "pref-choose-app",
+                    IconName::FolderOpen,
+                    "Choose application...",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.choose_open_with(cx))),
+            ))
+            .when(chosen_app, |d| {
+                d.child(tid(
+                    "pref-forget-app",
+                    tool_button(
+                        "pref-forget-app",
+                        IconName::RotateCcw,
+                        "Use the default application",
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.settings.open_with = None;
+                        this.save_settings(cx)
+                    })),
+                ))
+            });
 
         let spec = s.export.clone();
         let mut format = segmented(cx);
@@ -423,15 +609,7 @@ impl Workspace {
                 ))
             })
             .when(rendered, |d| {
-                d.child(Self::pref_row(
-                    "Long edge",
-                    size,
-                    Some(Self::note(
-                        "Resized in linear light; smaller images are never enlarged.",
-                        cx,
-                    )),
-                    cx,
-                ))
+                d.child(self.size_rows(size, cx))
                 .child(Self::pref_row(
                     "Output sharpening",
                     out_sharpen,
@@ -488,6 +666,28 @@ impl Workspace {
                      already linked keep working either way.",
                     cx,
                 )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Open exports in",
+                open_with_row,
+                Some(Self::note(
+                    "The application a finished export opens in, here or from File > Open in \
+                     App. Without one, the file's default application.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "After exporting",
+                Self::pref_check(
+                    "pref-open-after-export",
+                    "Open each export when it is written",
+                    s.open_after_export,
+                    |s| s.open_after_export = !s.open_after_export,
+                    cx,
+                ),
+                None,
                 cx,
             ))
             .child(Self::pref_group("Color", cx))

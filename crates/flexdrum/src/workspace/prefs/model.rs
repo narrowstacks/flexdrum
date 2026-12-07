@@ -13,6 +13,7 @@ use flextight::calib_cache::CalPolicy;
 use crate::icons::IconName;
 use crate::naming::NamePresets;
 use crate::theme::{Accent, Brightness, Style, TextSize, ViewerSurround};
+use crate::units::Units;
 use crate::workspace::{EffectsQuality, EffectsRate, LiveEffect};
 
 /// Where per-user files live: holder profiles and app settings.
@@ -172,6 +173,16 @@ pub struct AppSettings {
     pub link_exports: bool,
     /// Export format, depth, quality, size and output sharpening.
     pub export: ExportSpec,
+    /// How the export size is chosen: its fields in `export` are kept in step (`SizeMode`).
+    pub size_mode: SizeMode,
+    /// Print size mode: the long edge in mm and the pixels per inch it is printed at.
+    pub print_long_mm: f32,
+    pub print_ppi: u32,
+    /// Application that exports open in (a bundle on macOS, a program elsewhere); None uses the
+    /// file's default application.
+    pub open_with: Option<PathBuf>,
+    /// Open each export in `open_with` (or the default application) when it is written.
+    pub open_after_export: bool,
     /// How 16-bit samples become 8-bit ones in 8-bit exports.
     pub export_rounding: Rounding8,
     /// Strict FlexColor 3F saves also write the binary settings tag that FlexColor versions older
@@ -189,6 +200,12 @@ pub struct AppSettings {
     pub show_filmstrip: bool,
     pub show_histogram: bool,
     pub show_crop_labels: bool,
+    /// Unit of the crop place and size fields, the grid spacing and print sizes.
+    pub units: Units,
+    /// Draw a grid over the image to check straightness.
+    pub show_grid: bool,
+    /// Which of `units::grid_choices_mm` (or the pixel choices) the grid is spaced at.
+    pub grid_spacing: usize,
     /// Show images through the export's conversion, matched to the display's profile. Off shows
     /// developed pixels unconverted, as before color management (for comparison).
     pub manage_display: bool,
@@ -386,6 +403,19 @@ impl Default for DevSettings {
     }
 }
 
+/// How the export size is chosen (Settings > Output).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SizeMode {
+    /// A long edge in pixels (`ExportSpec::long_edge`), or full size.
+    #[default]
+    Pixels,
+    /// A percent of the image's size (`ExportSpec::scale_percent`).
+    Percent,
+    /// A printed long edge at a resolution, which sets the long edge in pixels.
+    Print,
+}
+
 /// Which job notifications to show; see `crate::notify`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -404,6 +434,9 @@ pub struct NotifySettings {
     pub background_only: bool,
     /// Play the system notification sound.
     pub sound: bool,
+    /// Play a sound when a batch of scans ends, even with its notification off. FlexColor has
+    /// no such sound (its audio is the focus meter's tone), so it starts off.
+    pub finish_sound: bool,
     /// Show the number of failed jobs on the Dock icon.
     pub badge: bool,
     pub stall_minutes: u32,
@@ -422,6 +455,7 @@ impl Default for NotifySettings {
             holder: true,
             background_only: false,
             sound: true,
+            finish_sound: false,
             badge: true,
             stall_minutes: 5,
         }
@@ -455,6 +489,29 @@ pub fn speed_label(speed: f32) -> String {
 }
 
 impl AppSettings {
+    /// Brings the export spec in step with `size_mode` and its choices: only the chosen mode's
+    /// fields stay set.
+    pub fn apply_size_mode(&mut self) {
+        let e = &mut self.export;
+        match self.size_mode {
+            SizeMode::Pixels => {
+                e.scale_percent = None;
+                e.ppi = None;
+            }
+            SizeMode::Percent => {
+                e.scale_percent = Some(e.scale_percent.unwrap_or(50).clamp(1, 99));
+                e.long_edge = None;
+                e.ppi = None;
+            }
+            SizeMode::Print => {
+                let px = self.print_long_mm / 25.4 * self.print_ppi as f32;
+                e.scale_percent = None;
+                e.long_edge = Some(px.round().max(1.0) as u32);
+                e.ppi = Some(self.print_ppi);
+            }
+        }
+    }
+
     pub fn cal_policy(&self) -> CalPolicy {
         CalPolicy {
             calibrate_every_scan: self.calibrate_every_scan,
@@ -481,6 +538,11 @@ impl Default for AppSettings {
             compress_exports: true,
             link_exports: false,
             export: ExportSpec::default(),
+            size_mode: SizeMode::Pixels,
+            print_long_mm: 200.0,
+            print_ppi: 300,
+            open_with: None,
+            open_after_export: false,
             export_rounding: Rounding8::Round,
             max_flexcolor_compat: false,
             output_space: OutputSpace::default(),
@@ -492,6 +554,9 @@ impl Default for AppSettings {
             show_filmstrip: true,
             show_histogram: true,
             show_crop_labels: true,
+            units: Units::default(),
+            show_grid: false,
+            grid_spacing: 1,
             manage_display: true,
             view_accuracy: ViewAccuracy::default(),
             display_profile: None,
@@ -558,7 +623,7 @@ impl AppSettings {
 
 #[cfg(test)]
 mod tests {
-    use super::AppSettings;
+    use super::{AppSettings, SizeMode};
     use flextight::calib_cache::CalPolicy;
     use std::time::Duration;
 
@@ -586,6 +651,34 @@ mod tests {
         assert!(back.max_flexcolor_compat);
         let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
         assert!(!old.max_flexcolor_compat);
+    }
+
+    #[test]
+    fn size_modes_set_only_their_own_export_fields() {
+        use crate::units::Units;
+        let mut s = AppSettings {
+            size_mode: SizeMode::Print,
+            print_long_mm: 254.0,
+            print_ppi: 300,
+            ..AppSettings::default()
+        };
+        s.apply_size_mode();
+        assert_eq!(s.export.long_edge, Some(3000));
+        assert_eq!(s.export.ppi, Some(300));
+        assert_eq!(s.export.scale_percent, None);
+        s.size_mode = SizeMode::Percent;
+        s.apply_size_mode();
+        assert_eq!(s.export.long_edge, None);
+        assert_eq!(s.export.ppi, None);
+        assert_eq!(s.export.scale_percent, Some(50));
+        s.size_mode = SizeMode::Pixels;
+        s.apply_size_mode();
+        assert_eq!(s.export.scale_percent, None);
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.size_mode, SizeMode::Pixels);
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.units, Units::Mm);
+        assert!(!old.show_grid && !old.open_after_export && old.open_with.is_none());
     }
 
     #[test]

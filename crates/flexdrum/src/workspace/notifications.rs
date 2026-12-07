@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::*;
 
 use super::{JobState, Workspace};
-use crate::notify::{Env, Notification, Outcome, Tracker};
+use crate::notify::{Env, Kind, Notification, Outcome, Tracker};
 use crate::platform::{self, Delivery, NotificationEvent};
 
 /// How often a running batch is checked for a stall.
@@ -58,6 +58,8 @@ pub(super) struct NotifyState {
     /// The job a notification opened, highlighted in the queue.
     pub(super) focus_job: Option<u64>,
     badge: u32,
+    /// Batch-finished sounds played (or, in the harness, asked for).
+    sounds: u32,
     ticker: Option<Task<()>>,
     _listener: Option<Task<()>>,
 }
@@ -170,11 +172,14 @@ impl Workspace {
         let prefs = self.settings.notify.prefs();
         let now = Instant::now();
         let mut notes = Vec::new();
+        let was_running = self.notify.tracker.running();
+        let mut ended_work = false;
         for e in events {
             match e {
                 QueueEvent::Started(job) => self.notify.tracker.job_started(job, now),
                 QueueEvent::Moving => self.notify.tracker.progress(now),
                 QueueEvent::Ended(job, outcome) => {
+                    ended_work |= matches!(outcome, Outcome::Saved | Outcome::Failed(_));
                     let env = Self::notify_env(&prefs, cx);
                     notes.extend(self.notify.tracker.job_ended(job, outcome, now, env));
                 }
@@ -182,6 +187,22 @@ impl Workspace {
         }
         self.deliver(notes, cx);
         self.refresh_badge();
+        if was_running && ended_work && !self.notify.tracker.running() {
+            self.finish_sound(cx);
+        }
+    }
+
+    /// The batch ended: plays the finish sound when Settings ask for it (and, like the
+    /// notifications, only in the background when they say so).
+    fn finish_sound(&mut self, cx: &App) {
+        let n = &self.settings.notify;
+        if !n.finish_sound || (n.background_only && cx.active_window().is_some()) {
+            return;
+        }
+        self.notify.sounds += 1;
+        if !self.notify.record_only {
+            platform::play_done_sound();
+        }
     }
 
     fn deliver(&mut self, notes: Vec<Notification>, cx: &mut Context<Self>) {
@@ -189,7 +210,10 @@ impl Workspace {
             let outcome = if self.notify.record_only {
                 "recorded".to_string()
             } else {
-                match platform::post_notification(&note, self.settings.notify.sound) {
+                // The finish sound stands in for the notification's own on a batch's end.
+                let n = &self.settings.notify;
+                let sound = n.sound && !(n.finish_sound && note.kind == Kind::BatchDone);
+                match platform::post_notification(&note, sound) {
                     Delivery::Posted => "posted".to_string(),
                     Delivery::Fallback(why) => {
                         self.notify.problem = Some(why.clone());
@@ -283,9 +307,10 @@ impl Workspace {
     /// The part of the state dump about notifications.
     pub(super) fn notify_state(&self) -> String {
         let mut out = format!(
-            "notifications: {} badge={}{}\n",
+            "notifications: {} badge={} finish_sounds={}{}\n",
             self.notify.log.len(),
             self.notify.badge,
+            self.notify.sounds,
             self.notify
                 .problem
                 .as_ref()
@@ -293,7 +318,7 @@ impl Workspace {
         );
         let n = &self.settings.notify;
         out += &format!(
-            "notify settings: done={} failed={} stalled={} disconnected={} holder={} background_only={} sound={} badge={} stall_min={}\n",
+            "notify settings: done={} failed={} stalled={} disconnected={} holder={} background_only={} sound={} badge={} stall_min={} finish_sound={}\n",
             n.done,
             n.failed,
             n.stalled,
@@ -303,6 +328,7 @@ impl Workspace {
             n.sound,
             n.badge,
             n.stall_minutes,
+            n.finish_sound,
         );
         if let Some(j) = self.notify.focus_job {
             out += &format!("notification focus: job {j}\n");

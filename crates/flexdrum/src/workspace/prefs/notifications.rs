@@ -114,6 +114,22 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
+                "When a batch ends",
+                Self::pref_check(
+                    "pref-finish-sound",
+                    "Play a sound",
+                    s.finish_sound,
+                    |s| s.notify.finish_sound = !s.notify.finish_sound,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Plays even with the batch notification off, and takes the place of the \
+                     notification's own sound. FlexColor has no such sound.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
                 "Dock icon",
                 Self::pref_check(
                     "pref-notify-badge",

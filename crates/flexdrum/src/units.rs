@@ -1,0 +1,144 @@
+//! Length units for numbers the user reads and types (FlexColor's Units menu): crop place and
+//! size, and the grid spacing. Everything is stored in millimetres or cm; units only convert at
+//! the edges.
+
+/// A length unit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Units {
+    #[default]
+    Mm,
+    Cm,
+    Inch,
+    /// Pixels of the finished scan (needs the scan's resolution).
+    Pixels,
+}
+
+impl Units {
+    pub const ALL: [Units; 4] = [Units::Mm, Units::Cm, Units::Inch, Units::Pixels];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Units::Mm => "mm",
+            Units::Cm => "cm",
+            Units::Inch => "in",
+            Units::Pixels => "px",
+        }
+    }
+
+    /// Name for Settings.
+    pub fn name(self) -> &'static str {
+        match self {
+            Units::Mm => "Millimeters",
+            Units::Cm => "Centimeters",
+            Units::Inch => "Inches",
+            Units::Pixels => "Pixels",
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Units::Mm => "mm",
+            Units::Cm => "cm",
+            Units::Inch => "in",
+            Units::Pixels => "px",
+        }
+    }
+
+    fn decimals(self) -> usize {
+        match self {
+            Units::Mm => 1,
+            Units::Cm => 2,
+            Units::Inch => 3,
+            Units::Pixels => 0,
+        }
+    }
+
+    /// This unit in millimetres; pixels need `px_per_mm`.
+    fn mm_per_unit(self, px_per_mm: Option<f32>) -> Option<f32> {
+        match self {
+            Units::Mm => Some(1.0),
+            Units::Cm => Some(10.0),
+            Units::Inch => Some(25.4),
+            Units::Pixels => px_per_mm.filter(|p| *p > 0.0).map(|p| 1.0 / p),
+        }
+    }
+
+    /// The unit to show lengths in: pixels fall back to millimetres when the resolution is
+    /// not known.
+    pub fn usable(self, px_per_mm: Option<f32>) -> Units {
+        match self.mm_per_unit(px_per_mm) {
+            Some(_) => self,
+            None => Units::Mm,
+        }
+    }
+
+    /// `mm` in this unit.
+    pub fn from_mm(self, mm: f32, px_per_mm: Option<f32>) -> f32 {
+        mm / self.mm_per_unit(px_per_mm).unwrap_or(1.0)
+    }
+
+    /// `mm` as text in this unit, without the unit's name.
+    pub fn format(self, mm: f32, px_per_mm: Option<f32>) -> String {
+        let u = self.usable(px_per_mm);
+        format!("{:.*}", u.decimals(), u.from_mm(mm, px_per_mm))
+    }
+
+    /// Text typed in a length field, in millimetres. A bare number is in this unit; a suffix
+    /// (mm, cm, in, ", px) names another.
+    pub fn parse(self, text: &str, px_per_mm: Option<f32>) -> Option<f32> {
+        let t = text.trim().to_lowercase();
+        let (num, unit) = [
+            ("mm", Units::Mm),
+            ("cm", Units::Cm),
+            ("in", Units::Inch),
+            ("\"", Units::Inch),
+            ("px", Units::Pixels),
+        ]
+        .iter()
+        .find_map(|(s, u)| t.strip_suffix(s).map(|n| (n, *u)))
+        .unwrap_or((&t, self.usable(px_per_mm)));
+        let v: f32 = num.trim().parse().ok()?;
+        v.is_finite().then_some(())?;
+        Some(v * unit.mm_per_unit(px_per_mm)?)
+    }
+}
+
+/// Grid spacings offered for a unit, in millimetres (pixels: in image pixels, see
+/// [`grid_choices_px`]).
+pub fn grid_choices_mm(units: Units) -> [f32; 4] {
+    match units {
+        Units::Mm | Units::Pixels => [1.0, 2.0, 5.0, 10.0],
+        Units::Cm => [5.0, 10.0, 20.0, 50.0],
+        Units::Inch => [6.35, 12.7, 25.4, 50.8],
+    }
+}
+
+/// Grid spacings in image pixels when the unit is pixels.
+pub const GRID_CHOICES_PX: [u32; 4] = [100, 250, 500, 1000];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn converts_between_units() {
+        assert_eq!(Units::Inch.format(25.4, None), "1.000");
+        assert_eq!(Units::Cm.format(36.0, None), "3.60");
+        // 6350 dpi: 250 px per mm.
+        assert_eq!(Units::Pixels.format(2.0, Some(250.0)), "500");
+        assert_eq!(Units::Pixels.format(2.0, None), "2.0");
+    }
+
+    #[test]
+    fn parses_bare_numbers_and_suffixes() {
+        assert_eq!(Units::Cm.parse("2.5", None), Some(25.0));
+        assert_eq!(Units::Mm.parse("1 in", None), Some(25.4));
+        assert_eq!(Units::Mm.parse("1\"", None), Some(25.4));
+        assert_eq!(Units::Inch.parse("30mm", None), Some(30.0));
+        assert_eq!(Units::Pixels.parse("500", Some(250.0)), Some(2.0));
+        assert_eq!(Units::Mm.parse("500px", None), None);
+        assert_eq!(Units::Mm.parse("abc", None), None);
+        assert_eq!(Units::Mm.parse("nan", None), None);
+    }
+}
