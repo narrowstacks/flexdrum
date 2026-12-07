@@ -36,6 +36,7 @@ impl Workspace {
             out += &format!("resolution note: {n}\n");
         }
         out += &self.batch_export_state();
+        out += &self.disk_state();
         out += &format!(
             "scan options: size_limit={:?} hint={}\nfilm auto: {} guess={:?}\n",
             self.settings.batch.size_limit_mb,

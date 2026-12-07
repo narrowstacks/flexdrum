@@ -449,6 +449,17 @@ impl Workspace {
                 false,
             ));
         }
+        // No room for it on the output disk outweighs every other hint.
+        if let Some(free) = self.disk_short_for(total.bytes_3f) {
+            warn = true;
+            hint = Some((
+                format!(
+                    "Not enough disk space: {} free on the output disk",
+                    batch::format_bytes(free)
+                ),
+                true,
+            ));
+        }
         Readout {
             line,
             warn,

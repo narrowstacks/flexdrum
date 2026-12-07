@@ -124,6 +124,11 @@ impl Workspace {
                 460.,
             ),
             Sheet::BatchExport => ("Export Marked", scrolled(self.batch_export_sheet(cx)), 480.),
+            Sheet::DiskSpace => (
+                "Not Enough Disk Space",
+                scrolled(self.disk_space_sheet(cx)),
+                460.,
+            ),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")

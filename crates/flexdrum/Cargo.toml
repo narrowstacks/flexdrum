@@ -48,10 +48,12 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# Physical memory and CPU clocks (src/platform/windows.rs); same version as the transport.
+# Physical memory and CPU clocks (src/platform/windows.rs) and free disk space
+# (src/platform/disk.rs); same version as the transport.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }

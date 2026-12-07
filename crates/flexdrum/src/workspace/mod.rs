@@ -13,6 +13,7 @@ mod contact_sheet;
 mod crop_entry;
 mod debug_state;
 mod densitometer;
+mod disk_space;
 mod documents;
 mod drawer;
 mod dust;
@@ -364,6 +365,8 @@ enum Sheet {
     SourceMissing,
     /// Exporting the marked documents at once.
     BatchExport,
+    /// A scan or export the output disk has no room for.
+    DiskSpace,
 }
 
 impl Sheet {
@@ -377,6 +380,7 @@ impl Sheet {
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::BatchExport => IconName::ImageDown,
+            Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::CloseUnsaved | Sheet::UpdateExport | Sheet::SourceMissing => {
                 IconName::TriangleAlert
             }
@@ -488,6 +492,8 @@ pub struct Workspace {
     queue: Vec<QueueItem>,
     /// Batch exports (beside the scanner queue).
     bx: batch_export::BatchExport,
+    /// The free disk space check's held-back start.
+    disk: disk_space::DiskState,
     /// The batch log as read from the output folder, and the queue popover's tab.
     joblog: job_log::LogState,
     /// Job notifications: what to tell the user, and what was told.
@@ -730,6 +736,7 @@ impl Workspace {
             batch_engine: engine,
             queue: Vec::new(),
             bx: Default::default(),
+            disk: Default::default(),
             joblog: Default::default(),
             notify: Default::default(),
             scan_run: None,

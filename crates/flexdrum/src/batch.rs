@@ -669,6 +669,18 @@ pub fn estimate_batch_measured(
     total
 }
 
+/// Room kept free beyond what a scan or save writes: a tenth of it, at least 1 GB (the system
+/// and other programs need some too, and estimates are approximate).
+pub fn disk_margin(need: u64) -> u64 {
+    (need / 10).max(1_000_000_000)
+}
+
+/// Bytes `free` falls short of `need` plus the margin; None when it fits or `free` is unknown.
+pub fn disk_short(need: u64, free: Option<u64>) -> Option<u64> {
+    let want = need + disk_margin(need);
+    free.filter(|&f| f < want).map(|f| want - f)
+}
+
 /// "340 MB", "1.2 GB" (decimal units, as file managers show them).
 pub fn format_bytes(b: u64) -> String {
     let b = b as f64;
@@ -735,6 +747,18 @@ mod tests {
             zoom,
             max_bytes: None,
         }
+    }
+
+    #[test]
+    fn disk_space_keeps_a_margin() {
+        const GB: u64 = 1_000_000_000;
+        // Small writes still keep 1 GB free; big ones a tenth more.
+        assert_eq!(disk_short(GB / 2, Some(2 * GB)), None);
+        assert_eq!(disk_short(GB / 2, Some(GB)), Some(GB / 2));
+        assert_eq!(disk_short(20 * GB, Some(22 * GB)), None);
+        assert_eq!(disk_short(20 * GB, Some(21 * GB)), Some(GB));
+        // Unknown free space never blocks.
+        assert_eq!(disk_short(20 * GB, None), None);
     }
 
     #[test]

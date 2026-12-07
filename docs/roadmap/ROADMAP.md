@@ -75,7 +75,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [DNG output](dng-output.md) | Linear DNG (LinearRaw, matrices from the scanner profile) of the scan or a negative's linear positive, in the app's export formats and `flexctl --dng`; follow-ups: `dng_validate`, compression | done-partly | M | ICC, headroom |
 | [BigTIFF and large scans](bigtiff-and-large-scans.md) | 64-bit offsets above 4 GiB, banded streaming export, memory budget | done | M | none |
 | [Preview cache](preview-cache.md) | Disk-backed previews and render cache, restore session without rescanning | done-partly | M | none |
-| [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done-partly | M | batch queue, auto detection |
+| [Batch raw scanning](batch-raw-scanning.md) | Many crops from one preview to raw 3F unattended, render later | done | M | batch queue, auto detection |
 | [Non-TIFF export](non-tiff-export.md) | Export format choice: TIFF, JPEG, PNG 8/16, WebP, AVIF (sRGB), DNG, with embedded profiles, long-edge resize and output sharpening; follow-ups: JPEG XL, HEIF, presets, batch, metadata | done-partly | M | ICC, name presets, roll metadata |
 | [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | done-partly | S | bring-up |
 | [Contact sheet export](contact-sheet-export.md) | Roll or the Library's filtered scans as a print-ready PDF or JPEG grid with frame numbers and roll details (Library view, `flexctl contact-sheet`); follow-ups: film look, multi-select | done-partly | M | library, roll cataloging |

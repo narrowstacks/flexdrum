@@ -1,0 +1,41 @@
+# env: FLEXDRUM_FREE_BYTES=1100000000
+# Free disk space check: the output disk has 1.1 GB free (the harness's stand-in). Two crops
+# (217 MB of 3F) plus the 1 GB kept spare do not fit: the readout warns and Scan asks first.
+# Cancel scans nothing; Scan Anyway scans. A DNG export that does not fit asks too; a Preview
+# export that fits starts at once.
+sim
+idle 60
+expect preview 60x60
+expect disk: free=Some(1100000000) prompt=None
+drag 400 120 650 370
+drag 700 418 980 708
+click-id tab-scan
+expect hint=Not enough disk space: 1.1 GB free on the output disk
+keys secondary-r
+expect sheet: Some(DiskSpace)
+expect prompt=Some(DiskPrompt { what: Scan, need: 2
+shot disk-space.png
+click-id disk-cancel
+expect sheet: None
+expect status: Canceled: not enough disk space
+expect-not job 1:
+keys secondary-r
+click-id disk-anyway
+idle 300
+expect job 2: 60x60-60x45 2 Done
+# Exports: DNG (about 216 MB) asks, Preview JPEGs (a few MB) do not.
+keys secondary-a
+keys shift-secondary-e
+click-id bx-dng
+click-id bx-start
+expect sheet: Some(DiskSpace)
+expect prompt=Some(DiskPrompt { what: Export
+click-id disk-cancel
+expect-not export 1:
+keys shift-secondary-e
+click-id bx-preview
+click-id bx-start
+expect sheet: None
+idle 120
+expect export 1: 60x60-60x45 1 Done
+expect export 2: 60x60-60x45 2 Done

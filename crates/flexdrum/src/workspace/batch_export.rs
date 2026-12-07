@@ -206,9 +206,24 @@ impl Workspace {
 
     /// Queues an export of every document `export_docs` takes, with the chosen preset, and
     /// starts them.
-    fn start_batch_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn start_batch_export(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let preset = self.settings.batch.export_preset;
         let spec = preset.spec(&self.settings.export);
+        let need: u64 = self
+            .export_docs()
+            .into_iter()
+            .map(|i| {
+                let img = &self.docs[i].doc().image;
+                export_bytes(&spec, img.width, img.height)
+            })
+            .sum();
+        if !self.disk_room_for(super::disk_space::DiskWhat::Export, need, cx) {
+            return;
+        }
         let ext = spec.format.extension();
         let trash = self.bx.trash;
         let mut taken: HashSet<PathBuf> = HashSet::new();
@@ -530,6 +545,22 @@ impl Workspace {
     }
 }
 
+/// About the most bytes an export of a `w` x `h` scan writes with `spec`: uncompressed for
+/// TIFF, PNG and DNG; a generous bound for the lossy formats.
+fn export_bytes(spec: &ExportSpec, w: usize, h: usize) -> u64 {
+    let (w, h) = (w as f64, h as f64);
+    let k = spec
+        .long_edge
+        .map_or(1.0, |e| (f64::from(e) / w.max(h)).min(1.0));
+    let px = (w * k).round() * (h * k).round();
+    let per_px = match spec.format {
+        Format::Tiff | Format::Png => 3.0 * f64::from(spec.bits.min(16)) / 8.0,
+        Format::Dng => 6.0,
+        Format::Jpeg | Format::WebP | Format::Avif => 0.75,
+    };
+    (px * per_px) as u64 + 64 * 1024
+}
+
 fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
@@ -539,7 +570,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::{ExportOptions, ExportPreset, ExportSpec, Format, Kind, PREVIEW_EDGE};
-    use super::{export_one, source_3f};
+    use super::{export_bytes, export_one, source_3f};
 
     #[test]
     fn presets_keep_the_export_settings_but_their_own_format() {
@@ -556,6 +587,26 @@ mod tests {
         );
         let d = ExportPreset::Dng.spec(&base);
         assert_eq!((d.format, d.long_edge), (Format::Dng, None));
+    }
+
+    #[test]
+    fn export_sizes_are_upper_bounds_by_format() {
+        let tiff = ExportSpec {
+            format: Format::Tiff,
+            bits: 16,
+            long_edge: None,
+            ..ExportSpec::default()
+        };
+        let pad = 64 * 1024;
+        assert_eq!(export_bytes(&tiff, 1000, 500), 1000 * 500 * 6 + pad);
+        let preview = ExportPreset::Preview.spec(&tiff);
+        // 4000 x 2000 resized to 2048 x 1024, a lossy bound.
+        assert_eq!(
+            export_bytes(&preview, 4000, 2000),
+            2048 * 1024 * 3 / 4 + pad
+        );
+        let dng = ExportPreset::Dng.spec(&tiff);
+        assert_eq!(export_bytes(&dng, 1000, 500), 1000 * 500 * 6 + pad);
     }
 
     #[test]
