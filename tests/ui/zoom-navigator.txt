@@ -1,0 +1,57 @@
+# Zoom past the view: 100 % renders full-resolution tiles over the scaled view, the navigator
+# shows (and moves) the part in view, double-click toggles fit and 100 %, a mouse wheel and a
+# trackpad pinch zoom about the pointer, and a preview past its own pixels says so.
+sim
+idle 60
+drag 520 80 820 330
+keys secondary-r
+idle 300
+click-id doc-1
+idle 60
+expect selected: Some(1)
+click-id drawer-toggle
+expect tiles: none
+expect navigator: hidden
+# Double-click: 100 % about the point clicked; the tiles in view render from the whole scan.
+double-click 500 350
+idle 60
+expect view_percent: 100
+expect tiles: all
+expect-not navigator: hidden
+expect preview hint: false
+shot zoom-100.png
+expect navigator: (0.30,0.39)-(0.53,0.52)
+# Dragging pans; the tiles now in view follow.
+drag 700 400 500 300
+idle 60
+expect navigator: (0.34,0.41)-(0.57,0.54)
+expect tiles: all
+# A click on the navigator's middle centers the view.
+click-id navigator
+expect navigator: (0.39,0.44)-(0.62,0.56)
+# Double-click again: back to fit, no navigator.
+double-click 500 350
+expect view_zoom: 1.00
+expect navigator: hidden
+expect tiles: none
+# A mouse wheel and a pinch zoom about the pointer; a trackpad scroll does not zoom.
+scroll 500 350 200
+expect view_zoom: 1.00
+wheel 500 350 5
+expect-not view_zoom: 1.00
+double-click 500 350
+pinch 500 350 0.5
+expect view_zoom: 1.50
+keys secondary-0
+expect view_zoom: 1.00
+# A preview past its own resolution says so instead of showing more detail.
+click-id doc-0
+idle 60
+expect preview hint: false
+keys secondary-= secondary-= secondary-= secondary-= secondary-= secondary-=
+idle 60
+expect preview hint: true
+expect-visible preview-resolution
+shot preview-resolution.png
+keys secondary-0
+expect preview hint: false

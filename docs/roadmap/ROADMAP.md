@@ -87,7 +87,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Batch queue with log](batch-queue.md) | Per-job state, remove, reveal, persistent log, retry, drag reorder, measured times; follow-ups: CPU queue | done | M | batch raw scanning |
 | [Live scan preview](live-scan-preview.md) | Rows fill in on screen during previews and batch scans; realistic simulator timing with a speed control; placeholder effects | done | M | batch queue |
 | [Filmstrip selection and settings](filmstrip-selection-and-settings.md) | Cmd/Shift multi-select, copy/paste/apply adjustments, close; selective paste by group, badges, one close prompt | done | S | preview cache |
-| [Zoom and pan](zoom-and-pan.md) | Cmd-scroll zoom, Alt/middle-drag pan, before/after split; follow-ups: tiled 100 % rendering, navigator | done | M | preview cache |
+| [Zoom and pan](zoom-and-pan.md) | Cmd-scroll, wheel and pinch zoom, Alt/middle-drag pan, before/after split, full-resolution tiles at 100 %, navigator, double-click fit/100 %; follow-ups: space-drag, loupe | done | M | preview cache |
 | [Histogram and before/after](histogram-and-before-after.md) | Histogram with clipping notes, clipping overlay (J), split compare; follow-ups: crop/raw histogram | done | S | ICC |
 | [Output folder and naming](output-folder-and-naming.md) | Folder picker, name template, no overwrites; presets move to file-name-presets | done | S | none |
 | [Panels and empty states](panels-and-empty-states.md) | Collapsible panels and sections, empty states | done | S | theme |

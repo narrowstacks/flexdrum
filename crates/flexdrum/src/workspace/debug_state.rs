@@ -172,6 +172,21 @@ impl Workspace {
             self.settings.name_template,
             self.output_dir().display(),
         );
+        out += &format!(
+            "view_percent: {}\ntiles: {}\nnavigator: {}\npreview hint: {}\n",
+            self.zoom_percent()
+                .map(|z| format!("{z:.0}"))
+                .unwrap_or_else(|| "-".into()),
+            match self.tile_counts() {
+                None => "none".to_string(),
+                Some((r, n)) if r == n => format!("all {n} ready"),
+                Some((r, n)) => format!("{r} of {n} ready"),
+            },
+            self.navigator_part()
+                .map(|p| format!("({:.2},{:.2})-({:.2},{:.2})", p.0, p.1, p.2, p.3))
+                .unwrap_or_else(|| "hidden".into()),
+            self.past_preview_resolution(),
+        );
         let p = crate::theme::palette(cx);
         let hex = |c: Hsla| {
             let c = Rgba::from(c);

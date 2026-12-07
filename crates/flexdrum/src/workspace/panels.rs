@@ -42,6 +42,8 @@ impl Render for Workspace {
         texture::set_scale(window.scale_factor());
         self.ensure_clip_overlays(cx);
         self.ensure_focus(cx);
+        self.screen_scale = window.scale_factor();
+        self.ensure_tiles(cx);
         // The frame can change from many places (holder detection, the frame list, a profile).
         self.keep_resolution_offered();
         if std::mem::take(&mut self.pending_slider_sync) {

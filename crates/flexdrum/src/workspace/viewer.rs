@@ -22,10 +22,13 @@ use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, tool_button};
 const MARGIN: f32 = 16.0;
 /// How close (points) the pointer must be to a crop edge to grab it.
 const GRAB: f32 = 7.0;
+/// Most magnification over fitting the image, unless [`MAX_PERCENT`] allows more.
 const MAX_ZOOM: f32 = 16.0;
+/// Zooming in always reaches this magnification of the scan's own pixels.
+const MAX_PERCENT: f32 = 400.0;
 
 /// Width and height of the document as shown (quarter turns swap them).
-fn display_size(d: &Doc) -> (f32, f32) {
+pub(super) fn display_size(d: &Doc) -> (f32, f32) {
     let (w, h) = (d.view().width, d.view().height);
     if d.is_preview() {
         d.orientation().size((w as f32, h as f32))
@@ -57,7 +60,7 @@ impl Workspace {
     }
 
     /// Where the image sits inside the viewer (relative to its origin): x, y, w, h.
-    fn image_rect(&self, iw: f32, ih: f32) -> (f32, f32, f32, f32) {
+    pub(super) fn image_rect(&self, iw: f32, ih: f32) -> (f32, f32, f32, f32) {
         let s = self.fit_scale(iw, ih) * self.view_zoom;
         if s <= 0.0 {
             return (0.0, 0.0, 0.0, 0.0);
@@ -79,7 +82,7 @@ impl Workspace {
     }
 
     /// A window position relative to the viewer.
-    fn local(&self, p: Point<Pixels>) -> (f32, f32) {
+    pub(super) fn local(&self, p: Point<Pixels>) -> (f32, f32) {
         let b = self.viewer_bounds.get();
         (
             f32::from(p.x) - f32::from(b.origin.x),
@@ -120,7 +123,7 @@ impl Workspace {
             return;
         }
         let old = self.view_zoom;
-        let new = (old * factor).clamp(1.0, MAX_ZOOM);
+        let new = (old * factor).clamp(1.0, self.max_zoom());
         let b = self.viewer_bounds.get();
         let center = (
             f32::from(b.size.width) / 2.0,
@@ -155,26 +158,50 @@ impl Workspace {
         }
         // Room around the crop to grab its edges.
         let z = (bw / (c.w * iw * s)).min(bh / (c.h * ih * s)) * 0.8;
-        self.view_zoom = z.clamp(1.0, MAX_ZOOM);
+        self.view_zoom = z.clamp(1.0, self.max_zoom());
         let (w, h) = (iw * s * self.view_zoom, ih * s * self.view_zoom);
         self.pan = (w * (0.5 - (c.x + c.w / 2.0)), h * (0.5 - (c.y + c.h / 2.0)));
         self.clamp_pan();
         cx.notify();
     }
 
-    /// One working-copy pixel per point.
-    pub(super) fn zoom_actual(&mut self, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let (iw, ih) = display_size(&self.docs[i]);
+    /// The magnification (over fitting) that shows one of the scan's own pixels a point.
+    fn actual_zoom(&self) -> Option<f32> {
+        let d = &self.docs[self.selected?];
+        let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih);
-        if s > 0.0 {
-            let target = (1.0 / s).clamp(1.0, MAX_ZOOM);
-            self.zoom_by(target / self.view_zoom, None, cx);
+        let full = d.doc().image.width as f32 / d.view().width.max(1) as f32;
+        (s > 0.0).then(|| full / s)
+    }
+
+    fn max_zoom(&self) -> f32 {
+        MAX_ZOOM.max(self.actual_zoom().unwrap_or(1.0) * MAX_PERCENT / 100.0)
+    }
+
+    /// One of the scan's own pixels per point (100 %), about the viewer's center.
+    pub(super) fn zoom_actual(&mut self, cx: &mut Context<Self>) {
+        self.zoom_actual_at(None, cx);
+    }
+
+    /// 100 % keeping the point under `anchor` (viewer-relative) still.
+    fn zoom_actual_at(&mut self, anchor: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        if let Some(z) = self.actual_zoom() {
+            let target = z.clamp(1.0, self.max_zoom());
+            self.zoom_by(target / self.view_zoom, anchor, cx);
+        }
+    }
+
+    /// Double-click: fit when zoomed in, else 100 % about the point clicked.
+    fn toggle_zoom(&mut self, anchor: (f32, f32), cx: &mut Context<Self>) {
+        if self.view_zoom > 1.0 {
+            self.zoom_fit(cx);
+        } else {
+            self.zoom_actual_at(Some(anchor), cx);
         }
     }
 
     /// Magnification relative to the scan's own pixels, percent.
-    fn zoom_percent(&self) -> Option<f32> {
+    pub(super) fn zoom_percent(&self) -> Option<f32> {
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih) * self.view_zoom;
@@ -373,6 +400,9 @@ impl Workspace {
             }
             return cx.notify();
         }
+        if !pan && ev.click_count >= 2 && !self.docs[i].is_preview() {
+            return self.toggle_zoom(local, cx);
+        }
         if pan || !self.docs[i].is_preview() {
             self.gesture = Some(Gesture::Pan {
                 start: local,
@@ -407,6 +437,11 @@ impl Workspace {
                 grab: p,
                 orig,
             });
+        } else if ev.click_count >= 2 {
+            // Double-click off the crops: fit or 100 %.
+            self.crop_sel = None;
+            self.refresh_menus(cx);
+            return self.toggle_zoom(local, cx);
         } else {
             self.crop_sel = None;
             let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
@@ -425,6 +460,9 @@ impl Workspace {
             }
         }
         let Some(g) = self.gesture else { return };
+        if matches!(g, Gesture::Navigate) {
+            return self.center_on(local, cx);
+        }
         let Some(p) = self.to_image_coords(ev.position) else {
             return;
         };
@@ -473,6 +511,7 @@ impl Workspace {
                     to: (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0)),
                 })
             }
+            Gesture::Navigate => {}
         }
         cx.notify();
     }
@@ -500,10 +539,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A mouse wheel (line steps) or Cmd/Ctrl-scroll zooms about the pointer; a trackpad's
+    /// two-finger scroll pans.
     fn on_scroll(&mut self, ev: &ScrollEvent, cx: &mut Context<Self>) {
         let d = ev.delta.pixel_delta(px(20.));
         let (dx, dy) = (f32::from(d.x), f32::from(d.y));
-        if ev.modifiers.platform || ev.modifiers.control {
+        let wheel = matches!(ev.delta, ScrollDelta::Lines(_));
+        if wheel || ev.modifiers.platform || ev.modifiers.control {
             let anchor = self.local(ev.position);
             self.zoom_by((dy * 0.01).exp(), Some(anchor), cx);
         } else if self.view_zoom > 1.0 {
@@ -636,6 +678,7 @@ impl Workspace {
                     .child(img(ImageSource::Render(img_src)).size_full()),
             ));
         }
+        v = self.tile_layer(v, (x, y, w, h));
         if let Some(c) = d.clipping.clone() {
             for (on, mask) in [
                 (self.settings.clip_shadows, c.shadows),
@@ -954,6 +997,9 @@ impl Workspace {
         if self.dens.on || self.neg_ui.picking {
             v = v.cursor_crosshair();
         }
+        v = v
+            .children(self.preview_resolution_hint(cx))
+            .children(self.navigator(cx));
         if d.rendering && d.rendered.is_none() {
             v = v.child(
                 div()
@@ -989,6 +1035,11 @@ impl Workspace {
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.on_up(cx)),
             )
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| this.on_scroll(ev, cx)))
+            // Trackpad pinch zooms about the pinch.
+            .on_pinch(cx.listener(|this, ev: &PinchEvent, _, cx| {
+                let anchor = this.local(ev.position);
+                this.zoom_by((1.0 + ev.delta).max(0.1), Some(anchor), cx);
+            }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered && this.dens.hover.take().is_some() {
                     cx.notify();
