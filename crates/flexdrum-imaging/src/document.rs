@@ -52,6 +52,10 @@ pub trait ScanDocumentExt {
     /// bands, like [`ScanDocumentExt::export_tiff_with`].
     fn export_linear_tiff(&self, path: &Path) -> Result<()>;
 
+    /// The scan as a look LUT's input (`lut` module): 16-bit RGB TIFF of the linear scanner data
+    /// in the log encoding [`crate::lut::log16`], untagged, oriented. Written in bands.
+    fn export_log_tiff(&self, path: &Path) -> Result<()>;
+
     /// Linear DNG for raw editors (`dng` module docs): the scan, or a negative's linear positive.
     fn export_dng(
         &self,
@@ -105,25 +109,11 @@ impl ScanDocumentExt for ScanDocument {
     }
 
     fn export_linear_tiff(&self, path: &Path) -> Result<()> {
-        let setting = self.current();
-        let json = provenance_json(self);
-        let plain = PlainTiff {
-            dpi: self.dpi,
-            enc16: to16,
-            description: json.as_deref(),
-            icc: None,
-            opts: ExportOptions {
-                color: None,
-                ..ExportOptions::default()
-            },
-            meta: None,
-        };
-        let size = develop::oriented_size(self.image.width, self.image.height, &setting);
-        let image = &self.image;
-        let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-            develop::orient_bands(image, &setting, sink)
-        });
-        write_plain_with(path, size, false, 16, &plain, bands)
+        export_scan_tiff(self, path, to16)
+    }
+
+    fn export_log_tiff(&self, path: &Path) -> Result<()> {
+        export_scan_tiff(self, path, crate::lut::log16)
     }
 
     fn export_dng(
@@ -166,6 +156,29 @@ impl ScanDocumentExt for ScanDocument {
             None => Catalog::remove(m),
         }
     }
+}
+
+/// The uncorrected scan, oriented, as a 16-bit RGB TIFF with each 14-bit sample encoded by `enc16`.
+fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> Result<()> {
+    let setting = doc.current();
+    let json = provenance_json(doc);
+    let plain = PlainTiff {
+        dpi: doc.dpi,
+        enc16,
+        description: json.as_deref(),
+        icc: None,
+        opts: ExportOptions {
+            color: None,
+            ..ExportOptions::default()
+        },
+        meta: None,
+    };
+    let size = develop::oriented_size(doc.image.width, doc.image.height, &setting);
+    let image = &doc.image;
+    let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
+        develop::orient_bands(image, &setting, sink)
+    });
+    write_plain_with(path, size, false, 16, &plain, bands)
 }
 
 /// [`ScanDocumentExt::export_tiff_with`] with the roll metadata to write (or none).

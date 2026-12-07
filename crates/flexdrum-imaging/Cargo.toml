@@ -34,6 +34,8 @@ ravif = { version = "0.13", default-features = false, features = ["threading"] }
 ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
 
 [dev-dependencies]
+# The scanner simulator's synthetic film, for the look LUT checks (tests/lut.rs).
+flextight.workspace = true
 tiff = "0.11"
 # Independent decoders for the export round trips (zune-jpeg, png and image-webp underneath).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

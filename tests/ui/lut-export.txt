@@ -1,0 +1,27 @@
+# Look as LUT: on a simulated 120 color negative strip (Print engine, roll fit), the Negative
+# section's button writes the develop as a .cube and the scan's log TIFF (its input) beside it.
+# env: FLEXDRUM_SIM_STRIP=120
+sim
+idle 60
+expect engine: Print
+expect x3 picking=false
+expect negative: crosstalk=0.70
+click-id tab-develop
+scroll-to lut-export
+expect-visible lut-export
+shot lut-export-section.png
+answer "out:roll-look.cube"
+click-id lut-export
+wait-for Exported look LUT
+expect Delta E to Flexdrum's render
+expect-file roll-look.cube #
+expect-file-has roll-look.cube LUT_3D_SIZE 65
+expect-file-has roll-look.cube Roll look: roll
+expect-file-has roll-look.cube Not in the LUT
+expect-file "roll-look log.tif" II*
+shot lut-export-done.png
+# A cancelled Save writes nothing.
+answer
+click-id lut-export
+idle 30
+expect-no-file roll-look-2.cube

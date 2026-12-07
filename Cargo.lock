@@ -1944,6 +1944,7 @@ dependencies = [
  "chrono",
  "fff-format",
  "flate2",
+ "flextight",
  "image",
  "jpeg-encoder",
  "kamadak-exif",

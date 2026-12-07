@@ -18,6 +18,7 @@ pub mod export;
 mod host;
 pub mod icc;
 pub mod knobs;
+pub mod lut;
 pub mod metadata;
 pub mod naming;
 pub mod negative;

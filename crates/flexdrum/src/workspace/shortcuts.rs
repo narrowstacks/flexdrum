@@ -71,6 +71,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("File", "SaveForFlexColor", "Save for FlexColor 4.8"),
     ("File", "ExportTiff", "Export"),
     ("File", "ExportToOutput", "Export to Output Folder"),
+    ("File", "ExportLut", "Export Look as LUT"),
     ("File", "ChooseOutput", "Choose Output Folder"),
     ("File", "RevealOutput", "Show Output Folder"),
     ("File", "CloseDocument", "Close"),

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{Flavor, SaveOptions};
+use flexdrum_imaging::icc::ColorOptions;
+use flexdrum_imaging::lut::{self, LutOptions};
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_new_path, pick_path};
@@ -40,11 +42,7 @@ impl Workspace {
         let opts = flexdrum_imaging::document::ExportOptions {
             rounding: self.settings.export_rounding,
             compress: self.settings.compress_exports,
-            color: Some(flexdrum_imaging::icc::ColorOptions {
-                rgb: self.settings.output_space,
-                gray: self.settings.gray_output,
-                input: Some(self.input_profile.clone()),
-            }),
+            color: Some(self.export_color()),
         };
         self.status = format!("Exporting {}...", spec.format.label());
         cx.notify();
@@ -58,6 +56,71 @@ impl Workspace {
                 w.status = match result {
                     Ok(()) => format!("Exported {}", path.display()),
                     Err(e) => format!("Export failed: {e}"),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The color management of exports, from Settings.
+    fn export_color(&self) -> ColorOptions {
+        ColorOptions {
+            rgb: self.settings.output_space,
+            gray: self.settings.gray_output,
+            input: Some(self.input_profile.clone()),
+        }
+    }
+
+    /// Asks where to save the selected document's look as a 3D LUT.
+    pub(super) fn export_lut_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let (dir, name) = self.suggested(i, " look", "cube");
+        pick_new_path(cx, &dir, Some(&name), |w, path, cx| {
+            w.export_lut_to(path, cx)
+        });
+    }
+
+    /// Writes the selected document's look to `path` as a `.cube` (converted like exports), and
+    /// beside it the scan's log TIFF the LUT takes as input, in the background.
+    pub fn export_lut_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let doc = self.docs[i].doc().clone();
+        let opts = LutOptions {
+            size: lut::DEFAULT_SIZE,
+            color: self.export_color(),
+        };
+        let title = path.file_stem().map_or_else(
+            || "Flexdrum look".into(),
+            |s| s.to_string_lossy().into_owned(),
+        );
+        self.status = "Exporting look as LUT...".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let p = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { lut::export_with_input(&doc, &p, &title, &opts) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.status = match result {
+                    Ok(r) => {
+                        let name = |p: &std::path::Path| {
+                            p.file_name()
+                                .unwrap_or_default()
+                                .to_string_lossy()
+                                .into_owned()
+                        };
+                        format!(
+                            "Exported look LUT {} with its input {} (Delta E to Flexdrum's \
+                             render: mean {:.2}, max {:.2})",
+                            name(&path),
+                            name(&lut::input_path(&path)),
+                            r.accuracy.mean,
+                            r.accuracy.max
+                        )
+                    }
+                    Err(e) => format!("LUT export failed: {e}"),
                 };
                 cx.notify();
             });

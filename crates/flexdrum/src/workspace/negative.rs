@@ -333,11 +333,37 @@ impl Workspace {
             ));
         }
         panel = panel.child(row);
-        panel.child(note(match &params.roll {
-            Some(r) if r.follow => format!("Roll {}: {} frames share this fit.", r.id, r.frames),
-            Some(r) => format!("Roll {}: this frame uses its own fit.", r.id),
-            None => "Not on a roll: fitted on this image alone.".into(),
-        }))
+        let roll_look = params.roll.as_ref().is_some_and(|r| r.follow);
+        panel
+            .child(note(match &params.roll {
+                Some(r) if r.follow => {
+                    format!("Roll {}: {} frames share this fit.", r.id, r.frames)
+                }
+                Some(r) => format!("Roll {}: this frame uses its own fit.", r.id),
+                None => "Not on a roll: fitted on this image alone.".into(),
+            }))
+            .child(
+                div().h_flex().pt_1().child(tid(
+                    "lut-export",
+                    button("lut-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::ArrowUpToLine))
+                        .label(if roll_look {
+                            "Export roll look as LUT..."
+                        } else {
+                            "Export look as LUT..."
+                        })
+                        .tooltip(
+                            "This develop's color and tone as a .cube 3D LUT, with the scan's \
+                             log TIFF beside it as its input",
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.export_lut_selected(cx))),
+                )),
+            )
+            .child(note(
+                "For Resolve, Photoshop, darktable and others, on this scan's log TIFF. \
+                 Sharpening and dust repair are not in a LUT."
+                    .into(),
+            ))
     }
 
     /// Lines for the UI test harness's `state`.

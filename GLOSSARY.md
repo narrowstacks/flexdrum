@@ -36,6 +36,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   linear data; for a negative, a raw negative the editor inverts, white balanced on the film
   base) or a negative's linear positive (the Flat/Print engine's scene-linear result before any
   output curve).
+- **Look LUT**: a develop's per-pixel color and tone (engine, adjustments, output space) as a
+  `.cube` 3D LUT for other apps. Sharpening, dust repair and orientation are not in it. A
+  **roll look** is one made from a frame that follows its roll fit.
+- **Log TIFF**: a look LUT's input: the uncorrected scan as a 16-bit TIFF with each linear
+  sample v stored as `ln(v) / ln(16383)`.
 - **Development**: turning linear scan data into a corrected, oriented image using a setting.
 - **Adjustments**: the user-facing slider values for the engine in use.
 - **Knob**: one adjustment slider as `flexdrum_imaging::knobs` describes it: label, range, step,
