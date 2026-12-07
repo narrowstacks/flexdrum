@@ -32,7 +32,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
 | [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
-| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); simulator fault injection; hardware check and partial scan salvage remain | done-partly | M | bring-up |
+| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; hardware check and partial scan salvage remain | done-partly | M | bring-up |
 | [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Measure a max-dpi test strip, find where detail ends and only grain remains, suggest and save a dpi per stock | Proposed | M | bring-up, autofocus |
@@ -87,7 +87,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Crop editing](crop-editing.md) | Select, move, resize from 8 handles (Shift, Alt), aspect presets incl. Frame (X swaps), numeric entry in mm and px, arrow nudge, delete, undo/redo; follow-ups: snapping, rotated crops | done | M | none |
-| [Batch queue with log](batch-queue.md) | Per-job state, remove, reveal, persistent log, retry, drag reorder, measured times; follow-ups: CPU queue | done | M | batch raw scanning |
+| [Batch queue with log](batch-queue.md) | Per-job state, remove, reveal, persistent log, retry, drag reorder, measured times, Tasks tab and quit guard; follow-ups: CPU queue | done | M | batch raw scanning |
 | [Live scan preview](live-scan-preview.md) | Rows fill in on screen during previews and batch scans; realistic simulator timing with a speed control; placeholder effects | done | M | batch queue |
 | [Filmstrip selection and settings](filmstrip-selection-and-settings.md) | Cmd/Shift multi-select, copy/paste/apply adjustments, close; selective paste by group, badges, one close prompt | done | S | preview cache |
 | [Zoom and pan](zoom-and-pan.md) | Cmd-scroll, wheel and pinch zoom, Alt/middle-drag pan, before/after split, full-resolution tiles at 100 %, navigator, double-click fit/100 %; follow-ups: space-drag, loupe | done | M | preview cache |
@@ -99,7 +99,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Preferences](preferences.md) | Settings sheet with sidebar panes (Appearance, Scanning, Output, Viewer, Shortcuts); follow-ups: scanner section, versioned file | done | S | theme, naming |
 | [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
 | [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
-| [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |
+| [Device enumeration](device-enumeration.md) | Background enumeration, reconnect after a lost connection or power cycle; follow-ups: hot-plug notifications | done | M | robust transport |
 | [Job notifications](job-notifications.md) | System notifications for batch done, job failed, stalled, disconnected or holder changed; optional webhook to a phone | done-partly | S | batch queue, robust transport |
 
 ## Library and workflow

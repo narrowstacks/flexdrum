@@ -113,7 +113,8 @@ impl Workspace {
         let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done)
             || self.bx.items.len() > self.exports_active();
         let failed = self.failed_jobs().len();
-        let show_log = self.joblog.show;
+        let show_tasks = self.tasks.show;
+        let show_log = self.joblog.show && !show_tasks;
         let tab = |id: &'static str, label: &str, on: bool, log: bool| {
             tid(
                 id,
@@ -128,14 +129,43 @@ impl Workspace {
                     cx,
                 )
                 .label(label.to_string())
-                .on_click(cx.listener(move |this, _, _, cx| this.show_log(log, cx))),
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.tasks.show = false;
+                    this.show_log(log, cx)
+                })),
             )
         };
+        let tasks_tab = tid(
+            "drawer-tab-tasks",
+            button(
+                "drawer-tab-tasks",
+                if show_tasks {
+                    ButtonKind::Secondary
+                } else {
+                    ButtonKind::Ghost
+                },
+                ButtonSize::XSmall,
+                cx,
+            )
+            .label("Tasks")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.tasks.show = true;
+                cx.notify();
+            })),
+        );
         let tabs = div()
             .h_flex()
             .gap_1()
-            .child(tab("drawer-tab-queue", "Queue", !show_log, false))
-            .child(tab("drawer-tab-log", "Log", show_log, true));
+            .child(tab(
+                "drawer-tab-queue",
+                "Queue",
+                !show_log && !show_tasks,
+                false,
+            ))
+            .child(tab("drawer-tab-log", "Log", show_log, true))
+            .child(tasks_tab);
+        // The Queue tab's own buttons.
+        let queue_tab = !show_log && !show_tasks;
         let header = div()
             .h_flex()
             .gap_2()
@@ -145,7 +175,9 @@ impl Workspace {
             .numeric()
             .child(tabs)
             .child(div().flex_1().min_w_0().truncate().font_semibold().child({
-                if show_log {
+                if show_tasks {
+                    self.tasks_summary()
+                } else if show_log {
                     match self.joblog.records.len() {
                         1 => "1 job".to_string(),
                         n => format!("{n} jobs"),
@@ -167,7 +199,7 @@ impl Workspace {
                     parts.join(" \u{b7} ")
                 }
             }))
-            .when(!show_log && failed > 0, |d| {
+            .when(queue_tab && failed > 0, |d| {
                 d.child(tid(
                     "queue-retry-failed",
                     button(
@@ -192,7 +224,7 @@ impl Workspace {
                         })),
                 ))
             })
-            .when(!show_log && finished, |d| {
+            .when(queue_tab && finished, |d| {
                 d.child(tid(
                     "queue-clear",
                     button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -431,9 +463,15 @@ impl Workspace {
                 list = list.child(r);
             }
         }
-        let list = if show_log { self.log_list(cx) } else { list };
+        let list = if show_tasks {
+            self.tasks_list(cx)
+        } else if show_log {
+            self.log_list(cx).into_any_element()
+        } else {
+            list.into_any_element()
+        };
         let empty =
-            !show_log && self.queue.is_empty() && ready.is_empty() && self.bx.items.is_empty();
+            queue_tab && self.queue.is_empty() && ready.is_empty() && self.bx.items.is_empty();
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {
@@ -458,7 +496,7 @@ impl Workspace {
                 .occlude()
                 .map(|d| {
                     if empty {
-                        d.child(div().p_3().text_role(TextRole::Caption, cx).text_color(p.muted).child(
+                        d.child(header).child(div().px_3().pb_3().text_role(TextRole::Caption, cx).text_color(p.muted).child(
                             "Nothing to scan yet: preview, then the batch and the queue show here.",
                         ))
                     } else {

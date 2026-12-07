@@ -115,7 +115,7 @@ pub fn bind_keys(cx: &mut App) {
     let overrides = super::AppSettings::load().shortcuts;
     super::prefs::bind_pane_keys(cx);
     shortcuts::install(&shortcuts::effective(&overrides), cx);
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| super::tasks::request_quit(cx));
     cx.on_action(|_: &HideApp, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());

@@ -1,0 +1,402 @@
+//! Background tasks: the work that goes on besides the window (the scanner, the batch, saves,
+//! exports, imports), listed in the queue popover's Tasks tab, and the quit guard that asks
+//! before abandoning them (FlexColor's Tasks window and its "There are still active background
+//! tasks" confirmation).
+
+use std::time::{Duration, Instant};
+
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::testid::tid;
+use super::{JobState, SaveState, Sheet, Workspace};
+use crate::icons::IconName;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::tone::row_muted;
+use crate::widgets::{ButtonKind, ButtonSize, button};
+
+/// How long Quit Anyway waits for a canceled scan to stop the scanner and saves to finish.
+const QUIT_GRACE: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+pub(super) struct TasksUi {
+    /// The queue popover shows the Tasks tab.
+    pub show: bool,
+    /// Work started with [`Workspace::begin_task`] that has not ended (exports).
+    running: Vec<(u64, String, String)>,
+    next: u64,
+    /// Quit Anyway was chosen: the app quits once the scanner stopped.
+    quitting: bool,
+}
+
+/// One background task as listed.
+pub(super) struct BgTask {
+    pub what: String,
+    pub detail: String,
+    pub fraction: Option<f32>,
+    /// Quitting would lose or cut short this work.
+    pub guards_quit: bool,
+}
+
+/// The window's workspace, for the app-wide Quit action.
+struct QuitTarget(WeakEntity<Workspace>);
+
+impl Global for QuitTarget {}
+
+/// The Quit action: asks the workspace first, which asks the user while tasks run.
+pub fn request_quit(cx: &mut App) {
+    let ws = cx.try_global::<QuitTarget>().and_then(|t| t.0.upgrade());
+    match ws {
+        Some(ws) => ws.update(cx, |w, cx| w.request_quit(cx)),
+        None => cx.quit(),
+    }
+}
+
+impl Workspace {
+    /// Routes Quit and closing the window through the quit guard.
+    pub(super) fn install_quit_guard(window: &mut Window, cx: &mut Context<Self>) {
+        cx.set_global(QuitTarget(cx.weak_entity()));
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.upgrade()
+                .is_none_or(|ws| ws.update(cx, |w, cx| w.may_close(cx)))
+        });
+    }
+
+    /// Notes a background task (an export) for the Tasks tab and the quit guard.
+    pub(super) fn begin_task(&mut self, what: &str, detail: String) -> u64 {
+        let t = &mut self.tasks;
+        t.next += 1;
+        t.running.push((t.next, what.to_string(), detail));
+        t.next
+    }
+
+    pub(super) fn end_task(&mut self, id: u64) {
+        self.tasks.running.retain(|(i, ..)| *i != id);
+    }
+
+    /// Everything running in the background now, the scanner first.
+    pub(super) fn background_tasks(&self) -> Vec<BgTask> {
+        let mut out = Vec::new();
+        let progress = self.progress.as_ref();
+        if let Some(b) = self.batch_progress() {
+            out.push(BgTask {
+                what: "Batch scan".into(),
+                detail: format!(
+                    "{} of {}{}",
+                    b.index,
+                    b.total,
+                    progress.map_or(String::new(), |(_, m)| format!(" \u{b7} {m}"))
+                ),
+                fraction: Some(b.fraction),
+                guards_quit: true,
+            });
+        } else if self.busy {
+            out.push(BgTask {
+                what: "Scanner".into(),
+                detail: progress.map_or("Working".into(), |(_, m)| m.clone()),
+                fraction: progress.map(|(f, _)| *f),
+                guards_quit: true,
+            });
+        }
+        let saving = self
+            .queue
+            .iter()
+            .filter(|q| q.state == JobState::Saving)
+            .count();
+        if saving > 0 {
+            out.push(BgTask {
+                what: "Saving scans".into(),
+                detail: format!("{saving} batch scan(s)"),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        for d in self.docs.iter().filter(|d| d.save == SaveState::Saving) {
+            out.push(BgTask {
+                what: "Saving".into(),
+                detail: d.name.clone(),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        for (_, what, detail) in &self.tasks.running {
+            out.push(BgTask {
+                what: what.clone(),
+                detail: detail.clone(),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        if let Some(step) = &self.fw.importing {
+            out.push(BgTask {
+                what: "Importing firmware".into(),
+                detail: step.clone(),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        if let Some(step) = &self.library.busy {
+            out.push(BgTask {
+                what: "Library".into(),
+                detail: step.clone(),
+                fraction: None,
+                guards_quit: true,
+            });
+        }
+        if self.lost == Some(true) {
+            out.push(BgTask {
+                what: "Reconnecting".into(),
+                detail: "Waiting for the scanner to come back".into(),
+                fraction: None,
+                guards_quit: false,
+            });
+        }
+        out
+    }
+
+    /// Tasks that quitting would cut short.
+    fn guarding_tasks(&self) -> usize {
+        self.background_tasks()
+            .iter()
+            .filter(|t| t.guards_quit)
+            .count()
+    }
+
+    /// Quit: at once when nothing would be lost, else the quit sheet asks.
+    pub(super) fn request_quit(&mut self, cx: &mut Context<Self>) {
+        if self.guarding_tasks() == 0 {
+            cx.quit();
+            return;
+        }
+        self.sheet = Some(Sheet::QuitWhileBusy);
+        cx.notify();
+    }
+
+    /// Closing the window: allowed unless tasks run, in which case the quit sheet asks.
+    fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.guarding_tasks() == 0 || self.tasks.quitting {
+            return true;
+        }
+        self.sheet = Some(Sheet::QuitWhileBusy);
+        cx.notify();
+        false
+    }
+
+    /// Quit Anyway: cancels the scan, gives the scanner and saves a moment to stop, then quits.
+    fn quit_anyway(&mut self, cx: &mut Context<Self>) {
+        self.tasks.quitting = true;
+        if self.busy {
+            self.session.cancel();
+        }
+        cx.notify();
+        let start = Instant::now();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let settled = this
+                    .update(cx, |w, _| {
+                        !w.busy && !w.docs.iter().any(|d| d.save == SaveState::Saving)
+                    })
+                    .unwrap_or(true);
+                if settled || start.elapsed() > QUIT_GRACE {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    }
+
+    /// One task row, as the Tasks tab and the quit sheet show it.
+    fn task_row(t: &BgTask, n: usize, cx: &App) -> AnyElement {
+        let p = palette(cx);
+        let (ic, color) = if t.guards_quit {
+            (IconName::LoaderCircle, p.accent)
+        } else {
+            (IconName::Cable, p.muted)
+        };
+        tid(
+            format_args!("task-{n}"),
+            div()
+                .h_flex()
+                .gap_2()
+                .px_3()
+                .h(px(24.))
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .child(icon(ic).xsmall().text_color(color))
+                .child(
+                    div()
+                        .w(px(120.))
+                        .flex_shrink_0()
+                        .truncate()
+                        .child(t.what.clone()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(row_muted(&p))
+                        .child(t.detail.clone()),
+                )
+                .when_some(t.fraction, |d, f| {
+                    d.child(
+                        div()
+                            .w(px(48.))
+                            .h(px(4.))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .bg(p.raised)
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(p.accent)
+                                    .w(px(48. * f.clamp(0.0, 1.0))),
+                            ),
+                    )
+                }),
+        )
+        .into_any_element()
+    }
+
+    /// The queue popover's Tasks tab.
+    pub(super) fn tasks_list(&self, cx: &App) -> AnyElement {
+        let p = palette(cx);
+        let tasks = self.background_tasks();
+        let mut list = div()
+            .id("tasks-list")
+            .v_flex()
+            .flex_shrink(1.)
+            .min_h_0()
+            .py_1()
+            .overflow_y_scroll();
+        if tasks.is_empty() {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child("Nothing is running in the background."),
+            );
+        }
+        for (n, t) in tasks.iter().enumerate() {
+            list = list.child(Self::task_row(t, n + 1, cx));
+        }
+        list.into_any_element()
+    }
+
+    /// The popover header's summary for the Tasks tab.
+    pub(super) fn tasks_summary(&self) -> String {
+        match self.background_tasks().len() {
+            0 => "Nothing running".into(),
+            1 => "1 task".into(),
+            n => format!("{n} tasks"),
+        }
+    }
+
+    /// Asked before quitting while tasks run.
+    pub(super) fn quit_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let tasks: Vec<BgTask> = self
+            .background_tasks()
+            .into_iter()
+            .filter(|t| t.guards_quit)
+            .collect();
+        let text = if self.tasks.quitting {
+            "Stopping the scanner, then quitting...".to_string()
+        } else if tasks.is_empty() {
+            "Everything has finished.".to_string()
+        } else {
+            "Background tasks are still running. Quitting stops them: a running scan is \
+             canceled and the batch's remaining frames are not scanned."
+                .to_string()
+        };
+        let mut rows = div().v_flex().py_1();
+        for (n, t) in tasks.iter().enumerate() {
+            rows = rows.child(Self::task_row(t, n + 1, cx));
+        }
+        div()
+            .v_flex()
+            .gap_2()
+            .pt_2()
+            .child(div().text_role(TextRole::Body, cx).child(text))
+            .when(!tasks.is_empty(), |d| {
+                d.child(
+                    div()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.border)
+                        .child(rows),
+                )
+            })
+            .child(
+                div()
+                    .h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .pt_2()
+                    .child(tid(
+                        "quit-keep",
+                        button("quit-keep", ButtonKind::Secondary, ButtonSize::Small, cx)
+                            .label("Keep Running")
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                            ),
+                    ))
+                    .child(tid(
+                        "quit-anyway",
+                        button(
+                            "quit-anyway",
+                            if tasks.is_empty() {
+                                ButtonKind::Primary
+                            } else {
+                                ButtonKind::Danger
+                            },
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(if tasks.is_empty() {
+                            "Quit"
+                        } else {
+                            "Stop and Quit"
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.quit_anyway(cx))),
+                    )),
+            )
+    }
+
+    /// The harness's lines about background tasks.
+    pub(super) fn tasks_debug(&self) -> String {
+        let tasks = self.background_tasks();
+        let mut out = format!(
+            "tasks: {}{}\nreconnect: {}\n",
+            tasks.len(),
+            if self.tasks.show { " (shown)" } else { "" },
+            match self.lost {
+                None => "none",
+                Some(true) => "watching",
+                Some(false) => "manual",
+            }
+        );
+        for t in &tasks {
+            out += &format!(
+                "task: {} | {}{}\n",
+                t.what,
+                t.detail,
+                if t.guards_quit {
+                    ""
+                } else {
+                    " (no quit warning)"
+                }
+            );
+        }
+        out
+    }
+}

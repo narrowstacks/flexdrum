@@ -17,6 +17,7 @@ pub mod pages;
 pub mod profiles;
 pub mod retry;
 pub mod scanner;
+pub mod sense;
 pub mod sim;
 pub mod usage;
 
@@ -35,7 +36,8 @@ pub enum Error {
     NotResponding(String),
     #[error("not a supported Flextight: {0}")]
     Unsupported(String),
-    #[error("scanner reported error {code:#06x}")]
+    /// A sense error (`key << 8 | ASC`); the message is FlexColor's name for it plus what to do.
+    #[error("{}", sense::Describe(*code))]
     Scanner { code: u16 },
     #[error("firmware: {0}")]
     Firmware(String),
@@ -62,6 +64,11 @@ impl Error {
     /// The connection is gone and the scanner must be opened again.
     pub fn is_disconnect(&self) -> bool {
         matches!(self, Error::Disconnected(_))
+    }
+
+    /// The scanner answered with an error that only turning it off and on clears.
+    pub fn needs_power_cycle(&self) -> bool {
+        matches!(self, Error::Scanner { code } if sense::needs_power_cycle(*code))
     }
 }
 

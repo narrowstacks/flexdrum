@@ -129,6 +129,7 @@ impl Workspace {
                 scrolled(self.disk_space_sheet(cx)),
                 460.,
             ),
+            Sheet::QuitWhileBusy => ("Quit Flexdrum?", scrolled(self.quit_sheet(cx)), 460.),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")

@@ -321,7 +321,6 @@ pub struct NeutralPreset {
     pub values: [f32; 3],
 }
 
-
 /// Scan 3F and batch export choices, kept between sessions.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]

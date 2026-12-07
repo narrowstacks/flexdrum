@@ -66,8 +66,20 @@ failed, canceled), progress, remove/reorder/retry, and a persistent log of what 
 - Tests: unit tests in `joblog.rs`, `session.rs` and `batch.rs`; `tests/ui/batch-log.txt`,
   `tests/ui/queue-times.txt`.
 
+- Background tasks and the quit guard (#199, FlexColor's Tasks window and its "There are still
+  active background tasks" confirmation): the queue popover has a Tasks tab listing what runs
+  besides the window (the scanner or batch with its progress, saves, exports, firmware import,
+  library work, and waiting for a lost scanner), `app/workspace/tasks.rs`. Quit (menu, Cmd/Ctrl+Q)
+  and closing the window go through it: with nothing running Flexdrum quits at once, otherwise a
+  sheet lists the tasks with Keep Running and Stop and Quit, which cancels the scan, waits up to
+  10 s for the scanner to stop and saves to finish, then quits. Test: `tests/ui/scanner-errors.txt`.
+
 ## Decisions
 
+- Tasks are a tab of the queue popover, not FlexColor's separate window, for the single-window
+  layout; waiting for a lost scanner is listed but does not hold up quitting.
+- Stop and Quit cancels instead of quitting at once, so the scanner gets its STOP (a scan cut
+  off mid-transfer leaves it busy) and a save is not cut off mid-write.
 - A retry is a new job, not a reopened one: the notification tracker ignores a job that already
   ended (job-notifications), and a new job gives the retry its own batch run, notifications,
   progress and log line with no special case.

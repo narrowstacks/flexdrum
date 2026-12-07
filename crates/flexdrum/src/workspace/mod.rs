@@ -58,6 +58,7 @@ mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
 mod stats;
+mod tasks;
 pub mod testid;
 mod tile_view;
 mod tone;
@@ -369,6 +370,8 @@ enum Sheet {
     BatchExport,
     /// A scan or export the output disk has no room for.
     DiskSpace,
+    /// Quitting while background tasks run.
+    QuitWhileBusy,
 }
 
 impl Sheet {
@@ -383,9 +386,10 @@ impl Sheet {
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
-            Sheet::CloseUnsaved | Sheet::UpdateExport | Sheet::SourceMissing => {
-                IconName::TriangleAlert
-            }
+            Sheet::CloseUnsaved
+            | Sheet::UpdateExport
+            | Sheet::SourceMissing
+            | Sheet::QuitWhileBusy => IconName::TriangleAlert,
         }
     }
 }
@@ -393,6 +397,11 @@ impl Sheet {
 pub struct Workspace {
     session: Session,
     connected: Option<(String, String)>,
+    /// The connection was lost and has not come back: Some(true) while the session waits for
+    /// the scanner to return by itself, Some(false) when it needs Reconnect.
+    lost: Option<bool>,
+    /// The Tasks tab and the quit guard.
+    tasks: tasks::TasksUi,
     /// The connected scanner's firmware revision, for diagnostics.
     firmware_revision: String,
     /// The connected scanner is the simulator.
@@ -673,6 +682,8 @@ impl Workspace {
         let mut ws = Workspace {
             session,
             connected: None,
+            lost: None,
+            tasks: Default::default(),
             firmware_revision: String::new(),
             simulated: false,
             live: None,
@@ -784,6 +795,7 @@ impl Workspace {
         ws.library_startup(cx);
         ws.stats_startup(cx);
         Self::listen_for_open_requests(cx);
+        Self::install_quit_guard(window, cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
         ws

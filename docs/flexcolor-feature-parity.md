@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 78 |
-| partial | 20 |
+| done | 81 |
+| partial | 17 |
 | planned | 2 |
 | not started | 10 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 52 | 5 | 1 | 0 | 0 |
-| Should | 51 | 25 | 15 | 1 | 10 | 0 |
+| Must | 58 | 53 | 4 | 1 | 0 | 0 |
+| Should | 51 | 27 | 13 | 1 | 10 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -111,8 +111,7 @@ every scanner row marked "(sim)".
 8. Done: **Per-crop settings in batch scans** (FC-SCN-07), film type and conversion per crop.
 9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
    the whole frame today.
-10. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
-    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+10. ~~**Actionable scanner error messages** (FC-DEV-05)~~: done (sim), see the row.
 
 Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (FC-PLT-01).
 
@@ -143,10 +142,10 @@ case, reason, roadmap link.
 | FC-DEV-02 | Virtual scanner | msg DeviceStuff "Virtual scanner"; `CHWInterfaceVirtual` | done | `ft/sim.rs`; Scanner > Use Simulator (`menus.rs:203`) | Must | Develop, test and demo without hardware | The 848 is not connected; all UI tests use it. Flexdrum's simulator is far richer (timing, film strips, hold/release) | [offscreen-testability](roadmap/offscreen-testability.md) |
 | FC-DEV-03 | Online/offline and scan status | msg DeviceStuff "Offline/Online"; rsrc STR# 808 "Ready to scan / Scanning / Scan successful / Scan error" | done | Status bar (`app/workspace/panels.rs:1571`) | Must | Know whether the scanner is ready | Basic feedback | none |
 | FC-DEV-04 | Firmware and FPGA check and download at connect | msg Processing "Firmware update", "Mainboard FPGA update"; `CheckFirmware` 0x3ac6f0; `Resources/Firmware` | done | `ft/scanner.rs:378-451` (sim); `ft/firmware/import.rs`; first-run sheet `app/workspace/firmware.rs` | Must | The 848 loses its OS code and FPGAs at power-off | Required to scan; Flexdrum imports the files from the official download instead of bundling them | [firmware-import-onboarding](roadmap/firmware-import-onboarding.md) |
-| FC-DEV-05 | Scanner error, sense and holder messages | msg ScannerErrors, SenseErrors, Scanner ("No holder inserted!", "Holder not recognized!", "Please carefully remove the inserted holder") | partial | Errors reach the status line as text (`app/session.rs`); a lost or unresponsive scanner says what to do (`ft/lib.rs` `Error::Disconnected`, `NotResponding`); no sense-code to message mapping in `ft/` | Must | Tell the user what to do when a scan fails | Old hardware fails often; clear steps protect film and holders | [robust-transport](roadmap/robust-transport.md) |
-| FC-DEV-06 | Reconnect after power cycle or firmware reload | `CDeviceManager`; [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §1.4 re-enumeration | partial | Background enumeration; hot-plug notifications are a follow-up | Should | Plug in or power-cycle without restarting the app | Convenience; firmware download already forces a reconnect | [device-enumeration](roadmap/device-enumeration.md) |
+| FC-DEV-05 | Scanner error, sense and holder messages | msg ScannerErrors, SenseErrors, Scanner ("No holder inserted!", "Holder not recognized!", "Please carefully remove the inserted holder") | done (sim) | `ft/sense.rs`: FlexColor's 16 sense codes with its message and what to do, unknown codes as "key/ASC" ([re/scsi-commands.md](re/scsi-commands.md) table); `ft/lib.rs` `Error::Scanner`, `Disconnected`, `NotResponding`; holder states with what to do (`app/workspace/session_events.rs` `HolderDetected`); `tests/ui/scanner-errors.txt` | Must | Tell the user what to do when a scan fails | Old hardware fails often; clear steps protect film and holders | [robust-transport](roadmap/robust-transport.md) |
+| FC-DEV-06 | Reconnect after power cycle or firmware reload | `CDeviceManager`; [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §1.4 re-enumeration | done (sim) | A lost scanner is looked for every 2 s and connected again when it is back (`app/session.rs` `Watch`, `same_scanner`); power-cycle sense errors wait for it to go and come back; after a stall the toolbar's Reconnect (`app/workspace/toolbar.rs`); hot-plug notifications for new scanners are a follow-up | Should | Plug in or power-cycle without restarting the app | Convenience; firmware download already forces a reconnect | [device-enumeration](roadmap/device-enumeration.md) |
 | FC-DEV-07 | Registration and upgrade codes (Registration, OptiRes, FlexTouch, Scan 3F unlock) | rsrc STR# 807, STR# 1014, View 1023, View 1057; `Register` 0x3aae6c | won't do | none, deliberately | Not needed | none | Gates nothing in the scan path ([re/scanner-lifecycle.md](re/scanner-lifecycle.md) §5); registering writes scanner flash | [small-ideas](roadmap/small-ideas.md) item 13 |
-| FC-DEV-08 | Background tasks window; quit warning while tasks run | rsrc View 1067 Tasks, `TTaskWindow`; msg Confirm "There are still active background tasks..." | partial | Batch queue panel (`app/workspace/panels.rs:1001-1105`); no quit guard found | Should | Don't lose an overnight batch by quitting | Protects long unattended scans | [batch-queue](roadmap/batch-queue.md) |
+| FC-DEV-08 | Background tasks window; quit warning while tasks run | rsrc View 1067 Tasks, `TTaskWindow`; msg Confirm "There are still active background tasks..." | done | Tasks tab in the queue popover and the quit sheet (`app/workspace/tasks.rs`; Quit and window close both go through it, `menus.rs` `bind_keys`); `tests/ui/scanner-errors.txt` | Should | Don't lose an overnight batch by quitting | Protects long unattended scans | [batch-queue](roadmap/batch-queue.md) |
 
 ### Scanner maintenance (FC-MNT)
 
@@ -443,3 +442,4 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-07: FC-UI-03, FC-UI-04, FC-PRF-03, FC-SCN-05, FC-RES-04, FC-OUT-15 and FC-UI-10 done
   (units, grid, next/previous, export size by percent and print size, open in app, finish sound).
   FC-UI-10's FlexColor evidence corrected: `CAudioFeedbackMac` is the focus meter's tone.
+- 2026-12-07: FC-DEV-05 and FC-DEV-06 done (sim), FC-DEV-08 done (#199).

@@ -120,6 +120,13 @@ impl Workspace {
         let lib = self.library.lib.clone();
         self.status = format!("Exporting {}...", spec.format.label());
         let format = spec.format.label();
+        let task = self.begin_task(
+            "Exporting",
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        );
         cx.notify();
         cx.spawn(async move |this, cx| {
             let p = path.clone();
@@ -147,6 +154,7 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
+                w.end_task(task);
                 w.status = match &result {
                     Ok(_) => format!("Exported {}", path.display()),
                     Err(e) => format!("Export failed: {e}"),

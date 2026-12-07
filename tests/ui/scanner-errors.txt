@@ -1,0 +1,78 @@
+# Scanner errors say what to do, a lost scanner comes back by itself after a power cycle (or with
+# Reconnect after a stall), the Tasks tab lists background work, and quitting during a scan asks
+# first.
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+drag 400 290 710 440
+expect 2 jobs
+# A switch error on the first image READ fails that job only, with FlexColor's name for it and
+# what to do; the next job scans.
+sim-fault sense=28:0931
+keys secondary-r
+idle 120
+expect job 1: 60x60-60x45 1 Failed("Switch error (scanner error 0931). Carefully remove the holder
+expect connected: Imacon Flextight 848
+expect reconnect: none
+# A hardware error needs a power cycle: the connection closes and Flexdrum waits for the scanner
+# to go and come back.
+click-id queue-clear
+sim-fault sense=28:0400
+keys secondary-r
+idle 120
+expect connected: no
+expect status: Scanner connection lost. Scan 3 failed: FPGA - hardware error (scanner error 0400). Turn the scanner off and on.
+expect Flexdrum reconnects when it is back.
+expect reconnect: watching
+expect task: Reconnecting | Waiting for the scanner to come back (no quit warning)
+expect-visible reconnect
+click-id drawer-tab-tasks
+expect tasks: 1 (shown)
+expect-visible task-1
+shot scanner-errors-power-cycle.png
+# Still on: nothing reconnects until it has been off.
+wait 600
+expect connected: no
+sim-fault unplug
+wait 600
+sim-fault replug
+wait-for connected: Imacon Flextight 848
+expect status: Reconnected to Imacon Flextight 848
+expect Retry the failed jobs from the queue.
+expect reconnect: none
+expect tasks: 0
+# A stall: the scanner is not probed again until Reconnect, pressed after its power cycle.
+click-id drawer-tab-queue
+click-id queue-clear
+sim-fault stall-after=1
+keys secondary-r
+idle 120
+expect connected: no
+expect reconnect: manual
+expect turn it off and on
+wait 600
+expect connected: no
+sim-fault replug
+click-id reconnect
+wait-for connected: Imacon Flextight 848
+expect status: Reconnected to Imacon Flextight 848
+# Quitting while a batch runs asks first; Keep Running leaves it scanning.
+click-id queue-clear
+sim-hold 0.3
+keys secondary-r
+wait-for busy: true
+click-id drawer-tab-tasks
+expect task: Batch scan | 1 of 2
+shot scanner-errors-tasks.png
+keys secondary-q
+expect sheet: Some(QuitWhileBusy)
+expect-visible quit-anyway
+shot scanner-errors-quit.png
+click-id quit-keep
+expect sheet: None
+expect busy: true
+sim-release
+idle 300
+expect busy: false
+expect tasks: 0

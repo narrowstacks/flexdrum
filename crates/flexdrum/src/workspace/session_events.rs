@@ -65,6 +65,7 @@ impl Workspace {
                 serial,
                 firmware,
                 simulated,
+                reconnected,
             } => {
                 self.simulated = simulated;
                 self.stats_connected(&name, &serial, &firmware, simulated);
@@ -72,16 +73,33 @@ impl Workspace {
                 if simulated {
                     self.simulator_connected();
                 }
-                self.status = format!("Connected to {name} {serial}");
+                self.status = if reconnected {
+                    let failed = self.failed_jobs().len();
+                    format!(
+                        "Reconnected to {name} {serial}.{}",
+                        if failed > 0 {
+                            " Retry the failed jobs from the queue."
+                        } else {
+                            ""
+                        }
+                    )
+                } else {
+                    format!("Connected to {name} {serial}")
+                };
+                self.lost = None;
                 self.connected = Some((name, serial));
                 self.refresh_menus(cx);
             }
-            Event::Disconnected { reason } => {
+            Event::Disconnected { reason, watching } => {
                 self.stats_disconnected(reason.as_deref());
                 self.connected = None;
                 self.detected = None;
                 self.detected_holder = None;
+                self.lost = reason.is_some().then_some(watching);
                 self.status = match reason {
+                    Some(r) if watching => {
+                        format!("Scanner connection lost. {r} Flexdrum reconnects when it is back.")
+                    }
                     Some(r) => format!("Scanner connection lost. {r}"),
                     None => "Disconnected".into(),
                 };
@@ -105,10 +123,20 @@ impl Workspace {
                     (Detection::Unreadable, _) => "Holder not recognized".to_string(),
                     (Detection::Code(c), None) => format!("Unknown holder code {c:04X}"),
                 };
-                self.status = match frame {
-                    Some(f) => format!("Detected {}; previewing...", f.name),
-                    None => format!(
+                // What to do, after FlexColor's ScannerErrors and Scanner messages.
+                self.status = match (detection, frame) {
+                    (_, Some(f)) => format!("Detected {}; previewing...", f.name),
+                    (Detection::Empty, _) => format!(
                         "{what}. Insert a holder, or turn off holder detection to pick a frame by hand."
+                    ),
+                    (Detection::Unreadable, _) => format!(
+                        "{what}. Carefully remove the holder, check that its code strip is clean, \
+                         insert it again and preview again; or turn off holder detection to pick a \
+                         frame by hand."
+                    ),
+                    (Detection::Code(_), None) => format!(
+                        "{what}. Add it as a custom holder, or turn off holder detection to pick a \
+                         frame by hand."
                     ),
                 };
                 self.detected = Some(what);

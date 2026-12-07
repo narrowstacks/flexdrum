@@ -95,6 +95,31 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 
 **Sense reporting** (`ReportSenseErrors` 0039106a): pops each queued code and looks it up in `kKeyInfo` @ 0x4fbe00 (pairs `code, show`): `0400 0401 0525 0800 0900 0901 0902 0910 0911 0912 0920 0921 0932 09F0(silent) 0930 0931`. A code in the table with show=1 displays string list 0x16 entry `index+1`. Unknown codes are formatted as "%d/%d" (key byte, ASC) via string 0x13/9. **C** Sense key 9 (vendor) is the main scanner error class, and 0x09F0 = "canceled at scanner". **I**
 
+The `SenseErrors` list in `English.lproj/messages.xml` has 16 strings, the same count as
+`kKeyInfo`, and reading them in table order fits what the code does with the codes it handles
+itself (0x0900/0x0902 are the auto-exposure saturation retry, 0x09F0 is the scanner's cancel), so
+string list 0x16 is taken to be that group (**I**). Flexdrum shows these names plus what to do
+(`crates/flextight/src/sense.rs`); unknown codes read "key/ASC" in decimal like FlexColor's.
+
+| Code | FlexColor message | Flexdrum's advice |
+|---|---|---|
+| 0400 | FPGA - hardware error | power cycle (connection closed, reconnects when it is back) |
+| 0401 | Flash - hardware error | power cycle |
+| 0525 | LUN not supported | try again, then power cycle and report |
+| 0800 | Target aborted the command | try again, then power cycle |
+| 0900 | White calibration over exposed | try again; warm up, light path, power cycle |
+| 0901 | White calibration under exposed | as 0900 |
+| 0902 | White calibration - value not found | as 0900 |
+| 0910 | Black calibration - offset under limit | as 0900 |
+| 0911 | Black calibration - offset over limit | as 0900 |
+| 0912 | Black calibration - value not found | as 0900 |
+| 0920 | Buffer almost full | quit busy programs, scan again or at lower dpi |
+| 0921 | Checksum error when downloading code | power cycle; re-import the firmware if it repeats |
+| 0932 | Feeder can't find frame position | check the feeder and slide |
+| 09F0 | Scan cancelled | silent in FlexColor; Flexdrum ends the scan as canceled |
+| 0930 | Feeder can't find magazine position | check the magazine |
+| 0931 | Switch error | carefully remove and reinsert the holder, then power cycle |
+
 **Other.** **C**
 - Block size: `MaxBlockSize` = 0x1F4000 (2,048,000) on SCSITask (base class 0x100000). `CReadBuffer` ctor 0038bcca sizes P2 multi-line reads to `min(requested, MaxBlockSize / (pixels*6))` lines, double-buffered.
 - `ReportCommands` debug key sets `hwi+0x6A`, which logs each opcode.
