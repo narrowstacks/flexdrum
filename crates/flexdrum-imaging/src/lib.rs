@@ -30,6 +30,7 @@ pub mod paste;
 pub mod pipeline;
 pub mod provenance;
 pub mod rebate;
+pub mod reference;
 pub mod repair;
 pub mod roll;
 pub mod roundtrip;

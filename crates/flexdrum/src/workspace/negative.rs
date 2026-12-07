@@ -1,10 +1,11 @@
 //! The Print and Flat engines' extras: the white balance picker (a click in the viewer makes the
 //! area under it neutral), and the Negative section of the adjustments panel (roll fit, crosstalk
-//! correction, where the film base came from). The math is `flexdrum_imaging::negative`,
-//! `rebate` and `roll`.
+//! correction, where the film base came from, match to a reference picture). The math is
+//! `flexdrum_imaging::negative`, `rebate`, `roll` and `reference`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use flexdrum_imaging::density::PixelRect;
@@ -14,6 +15,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
 use flexdrum_imaging::negative::NegOutput;
 use flexdrum_imaging::rebate::{self, FilmSample};
+use flexdrum_imaging::reference::Reference;
 use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::EngineKind;
@@ -21,6 +23,7 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::pick::{PickKind, pick_path};
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
@@ -37,6 +40,12 @@ pub(super) struct NegUi {
     pub picking: bool,
     /// What rebate sampling found per document (by id and view), so refits stay quick.
     samples: RefCell<HashMap<u64, (usize, Arc<FilmSample>)>>,
+    /// "Apply to roll" for the next reference match.
+    pub match_roll: bool,
+    /// A reference match is running.
+    matching: bool,
+    /// The last reference match's result, by document id, for the Negative section's note.
+    last_match: HashMap<u64, String>,
 }
 
 impl Workspace {
@@ -257,6 +266,98 @@ impl Workspace {
         });
     }
 
+    /// Asks for a reference picture of the selected frame and matches its develop to it.
+    fn pick_reference(&mut self, cx: &mut Context<Self>) {
+        pick_path(
+            cx,
+            PickKind::Files,
+            "Choose a reference picture of this frame",
+            |w, path, cx| w.match_reference(path, cx),
+        );
+    }
+
+    /// Fits the selected negative's Print or Flat develop to the picture at `path`, in the
+    /// background, then applies it as one undo step (to every open frame of its roll with
+    /// "Apply to roll").
+    pub(super) fn match_reference(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let d = &self.docs[i];
+        let (id, setting, view) = (d.id, d.setting(), d.view().clone());
+        let Some(before) = develop::negative_params(&setting) else {
+            return;
+        };
+        let name = path.file_name().map_or_else(
+            || "the reference".into(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        self.neg_ui.matching = true;
+        self.status = format!("Matching to {name}...");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let reference = Reference::open(&path)?;
+                    develop::match_reference(&setting, &view, &reference)
+                })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                w.neg_ui.matching = false;
+                let m = match result {
+                    Ok(m) => m,
+                    Err(e) => {
+                        w.status = format!("Match to {name} failed: {e}");
+                        return cx.notify();
+                    }
+                };
+                let Some(i) = w.docs.iter().position(|d| d.id == id) else {
+                    return;
+                };
+                let roll = before
+                    .roll
+                    .as_ref()
+                    .filter(|r| r.follow && w.neg_ui.match_roll);
+                let members: Vec<usize> = match roll {
+                    Some(r) => (0..w.docs.len())
+                        .filter(|&j| {
+                            j == i
+                                || develop::negative_params(&w.docs[j].setting()).is_some_and(|p| {
+                                    p.roll.is_some_and(|q| q.follow && q.id == r.id)
+                                })
+                        })
+                        .collect(),
+                    None => vec![i],
+                };
+                w.edit_docs(&members, Step::New, cx, |s| {
+                    develop::take_look(s, &before, &m.params, 1.0)
+                });
+                let whom = if members.len() > 1 {
+                    format!(" on {} frames of the roll", members.len())
+                } else {
+                    String::new()
+                };
+                let note = format!(
+                    "Matched to {name}{whom}: Delta E {:.1} to {:.1} ({}).",
+                    m.before.mean,
+                    m.after.mean,
+                    m.registration.describe()
+                );
+                w.status = std::iter::once(note.clone())
+                    .chain(m.warnings.iter().cloned())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let mut shown = note;
+                if let Some(first) = m.warnings.iter().find(|t| !t.contains("taken as sRGB")) {
+                    shown = format!("{shown} {first}");
+                }
+                w.neg_ui.last_match.insert(id, shown);
+                w.pending_slider_sync = true;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The white balance picker button, for the Adjust section's balance rows.
     pub(super) fn wb_pick_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
@@ -332,16 +433,55 @@ impl Workspace {
                     ),
             ));
         }
-        panel = panel.child(row);
+        panel = panel.child(row).child(note(match &params.roll {
+            Some(r) if r.follow => {
+                format!("Roll {}: {} frames share this fit.", r.id, r.frames)
+            }
+            Some(r) => format!("Roll {}: this frame uses its own fit.", r.id),
+            None => "Not on a roll: fitted on this image alone.".into(),
+        }));
         let roll_look = params.roll.as_ref().is_some_and(|r| r.follow);
+        let mut row = div().h_flex().gap_1().pt_1().child(tid(
+            "ref-match",
+            button("ref-match", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::Image))
+                .label(if self.neg_ui.matching {
+                    "Matching..."
+                } else {
+                    "Match reference..."
+                })
+                .disabled(self.neg_ui.matching)
+                .tooltip(
+                    "Fit exposure, balance, contrast and crosstalk to a lab scan or photo of \
+                     this frame",
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.pick_reference(cx))),
+        ));
+        if roll_look {
+            let on = self.neg_ui.match_roll;
+            row = row.child(tid(
+                "ref-match-roll",
+                checkbox("ref-match-roll")
+                    .label("Apply to roll")
+                    .checked(on)
+                    .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                        this.neg_ui.match_roll = !on;
+                        cx.notify();
+                    })),
+            ));
+        }
+        panel = panel.child(row).child(note(
+            self.neg_ui
+                .last_match
+                .get(&self.docs[i].id)
+                .cloned()
+                .unwrap_or_else(|| {
+                    "Turned, cropped or scaled references line up by themselves. A starting \
+                     point: color edits and sharpening in the reference are not matched."
+                        .into()
+                }),
+        ));
         panel
-            .child(note(match &params.roll {
-                Some(r) if r.follow => {
-                    format!("Roll {}: {} frames share this fit.", r.id, r.frames)
-                }
-                Some(r) => format!("Roll {}: this frame uses its own fit.", r.id),
-                None => "Not on a roll: fitted on this image alone.".into(),
-            }))
             .child(
                 div().h_flex().pt_1().child(tid(
                     "lut-export",
@@ -375,7 +515,8 @@ impl Workspace {
             return format!("negative: none picking={}\n", self.neg_ui.picking);
         };
         format!(
-            "negative: crosstalk={:.2} base={} roll={} picking={} balance={:+.3?}\n",
+            "negative: crosstalk={:.2} base={} roll={} picking={} balance={:+.3?} \
+             exposure={:+.2} match_roll={} matching={}\n",
             p.crosstalk,
             if p.rebate_base { "rebate" } else { "estimate" },
             p.roll.as_ref().map_or("none".into(), |r| format!(
@@ -386,6 +527,9 @@ impl Workspace {
             )),
             self.neg_ui.picking,
             p.balance,
+            p.exposure,
+            self.neg_ui.match_roll,
+            self.neg_ui.matching,
         )
     }
 }

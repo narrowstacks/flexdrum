@@ -16,6 +16,7 @@ use crate::negative::{self, DEFAULT_CROSSTALK, MAX_CROSSTALK, NegOutput, Negativ
 use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::rebate::{self, FilmSample};
+use crate::reference;
 use crate::repair::{self, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
@@ -411,6 +412,36 @@ pub fn neutral_balance(s: &ImageSetting, patch: [f32; 3]) -> Option<[f32; 3]> {
         EngineChoice::Modern(p) => Some(p.neutral_balance(patch)),
         EngineChoice::Classic => None,
     }
+}
+
+/// Fits a Print or Flat setting's adjustments so its render of `linear` (the scan's linear data)
+/// matches `reference`, a picture of the same frame (see the `reference` module). Fails for the
+/// classic engine and when the reference does not line up with the scan.
+pub fn match_reference(
+    s: &ImageSetting,
+    linear: &Image,
+    reference: &reference::Reference,
+) -> Result<reference::Match> {
+    let p = negative_params(s).ok_or_else(|| {
+        crate::Error::Format("Match to a reference needs the Print or Flat engine.".into())
+    })?;
+    reference::fit(&p, is_gray(s).then(|| gray_mix(s)), linear, reference)
+}
+
+/// Gives a Print or Flat setting the look of a match (`before`: the parameters the match
+/// started from), `amount` 0..1 of the way (see [`NegativeParams::take_look`]). False for a
+/// classic setting.
+pub fn take_look(
+    s: &mut ImageSetting,
+    before: &NegativeParams,
+    matched: &NegativeParams,
+    amount: f32,
+) -> bool {
+    let Some(mut p) = negative_params(s) else {
+        return false;
+    };
+    p.take_look(before, matched, amount);
+    set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 
 /// `onto` with the orientation (the image description and the skew) of `from`, when `from` has
