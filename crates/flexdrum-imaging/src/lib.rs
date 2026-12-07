@@ -40,6 +40,7 @@ pub mod sharpness;
 pub mod stocks;
 pub mod straighten;
 pub mod tile;
+pub mod tone;
 pub mod workflow;
 
 pub use document::ScanDocumentExt;

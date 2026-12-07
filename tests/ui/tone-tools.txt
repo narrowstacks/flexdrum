@@ -1,0 +1,127 @@
+# Tone tools on a simulated preview: Midtone and Shadow depth (FlexColor's Gamma and Lightness
+# keys), Levels per channel with the black, gray and white point pickers, Auto % and cast removal
+# (classic engine), neutral presets, gradation curves per channel for every engine with the tone
+# finder, and Auto on the selected crop and on each new crop. Every edit is one undo step.
+sim
+idle 60
+click-id tab-develop
+click-id film-pos
+idle 30
+expect engine: Classic
+expect midtone=100 depth=0 neutral=[128, 128, 128] auto=0,0 cast=false,false
+expect undo=1 redo=0
+# Midtone reads as FlexColor shows it (Gamma 2.0 is 100); each drag is one step.
+drag-id slider-mid 20 0
+idle 30
+expect-not midtone=100
+expect undo=2 redo=0
+drag-id slider-sdepth 30 0
+idle 30
+expect-not depth=0
+expect undo=3 redo=0
+shot tone-adjust.png
+click-id reset-mid
+click-id reset-sdepth
+idle 30
+expect midtone=100 depth=0
+# Levels: all channels move together; one channel moves alone.
+scroll-to slider-lvl-shadow
+expect levels: shadow=[41, 41, 41, 41] highlight=[243, 243, 243, 243]
+drag-id slider-lvl-shadow -20 0
+idle 30
+expect-not shadow=[41, 41, 41, 41]
+click-id lvl-ch-r
+expect tone: channel=1
+drag-id slider-lvl-highlight-r -30 0
+idle 30
+expect-not highlight=[243, 243, 243, 243]
+keys secondary-z
+keys secondary-z
+idle 30
+expect levels: shadow=[41, 41, 41, 41] highlight=[243, 243, 243, 243]
+# The white point picker: the next click in the picture sets Highlight (the cast kept: the
+# channels' mean), as one undo step, and the picker is put away.
+click-id pick-highlight
+expect tool=Some(Highlight)
+click 560 300
+idle 30
+wait-for Highlight set from the picked point
+expect tool=None
+expect-not highlight=[243, 243, 243, 243]
+click-id pick-shadow
+click 700 650
+idle 30
+wait-for Shadow set from the picked point
+# The gray picker sets the neutral point; Clear takes it away.
+click-id pick-neutral
+click 600 200
+idle 30
+wait-for Neutral point set on the picked area
+expect-not neutral=[128, 128, 128]
+scroll-to pick-highlight
+shot tone-levels.png
+# A neutral preset made here applies to the picture after the neutral is cleared.
+click-id neutral-save
+wait-for Saved "Neutral of
+click-id neutral-reset
+idle 30
+expect neutral=[128, 128, 128]
+click-id neutral-preset-0
+idle 30
+expect-not neutral=[128, 128, 128]
+# Auto % and cast removal fit the levels again.
+click-id auto
+idle 30
+wait-for Auto corrected on the whole image
+expect levels: shadow=[41, 41, 41, 41] highlight=[243, 243, 243, 243]
+drag-id slider-auto-shadow 60 0
+idle 30
+expect-not auto=0,0
+expect-not shadow=[41, 41, 41, 41]
+click-id cast-highlight
+idle 30
+expect cast=false,true
+# Curves: a click on the master curve adds a point and the drag moves it; then the red curve.
+scroll-to curve-editor
+expect curves: - | - | - | - | - | - | -
+drag-id curve-editor 0 -40
+idle 30
+expect curves: 0,0;128,
+click-id curve-r
+drag-id curve-editor 40 40
+idle 30
+expect-not | - | - | - | - | - | -
+# The tone finder marks a tone of the picture on the shown curve; Add point puts one there.
+click-id pick-curve
+expect tool=Some(Curve)
+click 560 400
+idle 30
+expect-not marker=None
+click-id curve-add-marker
+idle 30
+scroll-to curve-editor
+shot tone-curves.png
+click-id pick-curve
+expect tool=None marker=None
+# Reset straightens the shown curve only.
+click-id curve-reset
+idle 30
+expect curves: 0,0;128,
+expect-not ;255,255 | 0,0
+# Auto on the selected crop, and Auto on each new crop.
+click-id auto-on-crop
+expect auto_on_crop=true
+drag 420 400 520 520
+idle 30
+wait-for Auto corrected on crop 1
+# The Print engine takes the curves too.
+click-id film-neg
+click-id eng-print
+idle 30
+expect engine: Print
+scroll-to curve-editor
+click-id curve-rgb
+drag-id curve-editor 0 -30
+idle 30
+expect curves: 0,0;
+shot tone-curves-print.png

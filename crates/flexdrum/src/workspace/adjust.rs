@@ -84,6 +84,9 @@ impl Workspace {
 
     /// Puts a knob's slider value into the selected document's setting.
     pub(super) fn apply_knob(&mut self, id: KnobId, step: Step, cx: &mut Context<Self>) {
+        if matches!(id, KnobId::AutoShadow | KnobId::AutoHighlight) {
+            return self.apply_auto_knob(id, step, cx);
+        }
         let v = self.sliders[&id].read(cx).value().start();
         self.edit_selected(step, cx, |s| knob(id).set(s, v));
     }

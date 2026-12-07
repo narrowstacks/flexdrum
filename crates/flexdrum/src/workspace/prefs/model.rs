@@ -238,6 +238,12 @@ pub struct AppSettings {
     pub frame_margin_mm: f32,
     /// Detected frames carry their skew, so their scans come out straightened.
     pub straighten_frames: bool,
+    /// Auto Adjust runs on each crop drawn on a preview (FlexColor's "Auto after new crop").
+    #[serde(default)]
+    pub auto_on_new_crop: bool,
+    /// Saved neutrals to apply to other pictures (FlexColor's neutralization presets).
+    #[serde(default)]
+    pub neutral_presets: Vec<NeutralPreset>,
     /// The roll new scans join (its id in the config folder's Rolls), if any.
     pub current_roll: Option<String>,
     /// The inspector tab shown last.
@@ -283,6 +289,16 @@ impl Default for StatsSettings {
             clean_every_days: 0,
         }
     }
+}
+
+/// A saved neutral (FlexColor's neutralization preset, made from the shown picture): the classic
+/// engine's neutral point (8-bit, the Gray key) or the Print and Flat engines' balance offsets.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NeutralPreset {
+    pub name: String,
+    /// Made with the classic engine (a neutral point) rather than Print or Flat (a balance).
+    pub classic: bool,
+    pub values: [f32; 3],
 }
 
 /// How much the performance overlay shows.
@@ -480,6 +496,8 @@ impl Default for AppSettings {
             settings_pane: SettingsPane::default(),
             frame_margin_mm: 0.0,
             straighten_frames: true,
+            auto_on_new_crop: false,
+            neutral_presets: Vec::new(),
             current_roll: None,
             inspector_tab: Default::default(),
             section_defaults_v2: false,

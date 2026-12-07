@@ -222,6 +222,63 @@ fn fit_negative(
     p
 }
 
+/// FlexColor's Auto Corrections on `region` of `image` (fractions of it; None for all of it):
+/// the automatic part of a fit done again, every other adjustment kept. The classic engine gets
+/// Highlight and Shadow from the region's histogram, with the setting's Auto % and cast choices
+/// (§I.3); Print and Flat get the film base (from the rebate when `hints` have it) and the
+/// region's density ranges, keeping exposure, balance, contrast and crosstalk (a fit of the
+/// region alone leaves any roll).
+pub fn auto_correct(
+    s: &ImageSetting,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) -> ImageSetting {
+    let mut out = s.clone();
+    match choice(s) {
+        EngineChoice::Classic => {
+            let area = match region {
+                Some(r) => crate::tone::crop(image, r),
+                None => image.clone(),
+            };
+            pipeline::auto_levels(&mut out.correction, &area.downscale(1024));
+        }
+        EngineChoice::Modern(old) => {
+            let preview = image.downscale(1024);
+            let owned;
+            let hints = match region {
+                Some(r) => {
+                    let base = match hints.sample {
+                        Some(found) => found.base,
+                        None => hints
+                            .size_cm
+                            .and_then(|cm| rebate::sample(&preview, cm, hints.nominal_cm).base),
+                    };
+                    owned = FilmSample {
+                        base,
+                        pictures: vec![crate::tone::patch(&preview, r)],
+                    };
+                    FitHints {
+                        sample: Some(&owned),
+                        ..hints
+                    }
+                }
+                None => hints,
+            };
+            let clip = match old.output {
+                NegOutput::Flat => 0.1,
+                NegOutput::Print { .. } => 0.5,
+            };
+            let mut p = fit_negative(&preview, film(s), old.output, clip, hints, None);
+            p.exposure = old.exposure;
+            p.balance = old.balance;
+            p.crosstalk = old.crosstalk;
+            let _ = set_choice(&mut out, &EngineChoice::Modern(p));
+        }
+    }
+    out
+}
+
 /// A fit of `image` alone for a frame on a roll that opts out of the roll's fit: its density
 /// ranges measured over the roll's base (see [`NegativeParams::follow_roll`]).
 pub fn fit_own(s: &ImageSetting, image: &Image, hints: FitHints<'_>) -> Option<NegativeParams> {
@@ -1843,5 +1900,82 @@ mod tests {
         assert_eq!(skew(&keep_orientation(&other, s.clone())), -0.3);
         set_skew(&mut s, 0.01);
         assert!(!s.extra.contains_key(SKEW_KEY));
+    }
+
+    #[test]
+    fn curves_shape_the_print_engine_too() {
+        let scan = negative_scan();
+        let mut s = fit(
+            default_setting(Film::ColorNegative),
+            EngineKind::Print,
+            &scan,
+            false,
+        )
+        .unwrap();
+        let plain = develop(&scan, &s, 2.0, 0.0, false).image;
+        crate::tone::set_curve(&mut s.correction, 0, &[(0, 0), (255, 255)]);
+        assert!(develop(&scan, &s, 2.0, 0.0, false).image == plain);
+        // A lighter master curve lightens every channel.
+        crate::tone::set_curve(&mut s.correction, 0, &[(0, 0), (64, 128), (255, 255)]);
+        let light = develop(&scan, &s, 2.0, 0.0, false).image;
+        let mean = |i: &Image| i.data.iter().map(|&v| u64::from(v)).sum::<u64>();
+        assert!(mean(&light) > mean(&plain));
+        // Gray takes the master curve after the mix: the channels stay equal.
+        let mut g = fit(
+            default_setting(Film::BwNegative),
+            EngineKind::Print,
+            &scan,
+            false,
+        )
+        .unwrap();
+        crate::tone::set_curve(&mut g.correction, 0, &[(0, 0), (64, 128), (255, 255)]);
+        crate::tone::set_curve(&mut g.correction, 1, &[(0, 0), (128, 200), (255, 255)]);
+        let out = develop(&scan, &g, 2.0, 0.0, false).image;
+        assert!(out.data.chunks(3).all(|p| p[0] == p[1] && p[1] == p[2]));
+    }
+
+    #[test]
+    fn auto_on_a_region_fits_it_and_keeps_the_adjustments() {
+        // Dark left half, bright right half.
+        let mut scan = Image::new(64, 32);
+        for y in 0..32 {
+            for x in 0..64 {
+                let v = if x < 32 {
+                    300 + x as u16 * 20
+                } else {
+                    6000 + x as u16 * 100
+                };
+                let i = (y * 64 + x) * 3;
+                scan.data[i..i + 3].copy_from_slice(&[v, v, v]);
+            }
+        }
+        let mut s = default_setting(Film::Positive);
+        s.correction.contrast = Some(12);
+        let whole = auto_correct(&s, &scan, None, FitHints::default());
+        let left = auto_correct(&s, &scan, Some((0.0, 0.0, 0.5, 1.0)), FitHints::default());
+        assert_eq!(left.correction.contrast, Some(12));
+        assert!(left.correction.highlight4()[1] < whole.correction.highlight4()[1]);
+
+        let neg = fit(
+            default_setting(Film::ColorNegative),
+            EngineKind::Print,
+            &negative_scan(),
+            false,
+        )
+        .unwrap();
+        let mut a = adjustments(&neg);
+        if let Adjustments::Negative { exposure, .. } = &mut a {
+            *exposure = 0.4;
+        }
+        let mut neg = neg;
+        set_adjustments(&mut neg, &a);
+        let crop = auto_correct(
+            &neg,
+            &negative_scan(),
+            Some((0.5, 0.0, 0.5, 1.0)),
+            FitHints::default(),
+        );
+        assert_eq!(adjustments(&crop), a);
+        assert_ne!(negative_params(&crop), negative_params(&neg));
     }
 }

@@ -56,6 +56,7 @@ mod shortcuts;
 mod stats;
 pub mod testid;
 mod tile_view;
+mod tone;
 mod toolbar;
 mod viewer;
 
@@ -506,6 +507,7 @@ pub struct Workspace {
     dust_ui: dust::DustUi,
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
+    tone: tone::ToneUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
     library: library::LibraryUi,
@@ -733,6 +735,7 @@ impl Workspace {
             dust_ui: Default::default(),
             focus_ui: Default::default(),
             neg_ui: Default::default(),
+            tone: Default::default(),
             roll_ui,
             crop_entry: Default::default(),
             library,

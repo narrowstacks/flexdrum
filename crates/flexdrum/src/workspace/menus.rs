@@ -431,7 +431,7 @@ impl Workspace {
             .set_engine(EngineKind::Print, cx));
         let d = on!(d, EngineFlat, |this, window, cx| this
             .set_engine(EngineKind::Flat, cx));
-        let d = on!(d, AutoAdjust, |this, window, cx| this.refit(cx));
+        let d = on!(d, AutoAdjust, |this, window, cx| this.auto_adjust(cx));
         let d = on!(d, RotateLeft, |this, window, cx| this.orient(-1, false, cx));
         let d = on!(d, RotateRight, |this, window, cx| this.orient(1, false, cx));
         let d = on!(d, RotateAllLeft, |this, window, cx| this.orient_all(-1, cx));

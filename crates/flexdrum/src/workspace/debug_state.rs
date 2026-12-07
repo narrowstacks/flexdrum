@@ -247,6 +247,7 @@ impl Workspace {
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
         out += &self.negative_state();
+        out += &self.tone_state();
         out += &self.fw.debug_line();
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",

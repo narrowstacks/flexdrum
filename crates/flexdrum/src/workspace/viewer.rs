@@ -432,6 +432,12 @@ impl Workspace {
             }
             return cx.notify();
         }
+        if !pan && self.tone_picking() {
+            if let Some(p) = self.to_image_coords(ev.position) {
+                self.tone_pick_at(p, ev.modifiers.alt, cx);
+            }
+            return cx.notify();
+        }
         if !pan && self.brushing() {
             if let Some(p) = self.to_image_coords(ev.position) {
                 self.brush_down(p);
@@ -585,6 +591,7 @@ impl Workspace {
             if c.w >= min.0 && c.h >= min.1 {
                 if let Some(n) = self.docs[i].add_view_crop(c) {
                     self.crop_sel = Some(n);
+                    self.auto_after_new_crop(cx);
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
                 self.status = format!("Crops must be at least {MIN_CROP_CM} cm across.");
@@ -1086,7 +1093,7 @@ impl Workspace {
             v = v.cursor_grab();
         }
         v = v.children(self.densitometer_overlays((x, y, w, h), cx));
-        if self.dens.on || self.neg_ui.picking {
+        if self.dens.on || self.neg_ui.picking || self.tone_picking() {
             v = v.cursor_crosshair();
         }
         v = v

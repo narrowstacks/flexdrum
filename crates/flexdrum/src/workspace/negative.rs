@@ -60,7 +60,7 @@ impl Workspace {
     }
 
     /// Frames and rebate found on document `i`'s view, computed once per view.
-    fn film_sample(&self, i: usize) -> Arc<FilmSample> {
+    pub(super) fn film_sample(&self, i: usize) -> Arc<FilmSample> {
         let d = &self.docs[i];
         let view = d.view();
         let key = Arc::as_ptr(view) as usize;
@@ -142,30 +142,43 @@ impl Workspace {
         self.neg_ui.picking = !self.neg_ui.picking;
         if self.neg_ui.picking {
             self.dens.on = false;
+            self.tone.tool = None;
             self.status = "Click a neutral gray or white in the picture.".into();
         }
         cx.notify();
     }
 
-    /// The picker's click at a view point (0..1 of the shown image): makes the area around it
-    /// neutral and puts the picker away.
-    pub(super) fn wb_pick_at(&mut self, view: (f32, f32), cx: &mut Context<Self>) {
-        self.neg_ui.picking = false;
-        let (Some(i), Some((x, y))) = (self.selected, self.film_point(view)) else {
-            return cx.notify();
-        };
+    /// The selected document and the film-space area a picker's click at a view point (0..1 of
+    /// the shown image) averages: a square a hundredth of the image's shorter side, a pixel at
+    /// least, inside the image.
+    pub(super) fn pick_area(&self, view: (f32, f32)) -> Option<(usize, (f32, f32, f32, f32))> {
+        let (i, (x, y)) = (self.selected?, self.film_point(view)?);
         let img = &self.docs[i].doc().image;
         let side = PICK_SIDE * img.width.min(img.height) as f32;
         let (w, h) = (side / img.width as f32, side / img.height as f32);
-        let rect = (x - w / 2.0, y - h / 2.0, w, h);
-        // A pixel at least, inside the image.
-        let r = PixelRect::from_fractions(rect, img.width, img.height);
-        let rect = (
-            r.x0 as f32 / img.width as f32,
-            r.y0 as f32 / img.height as f32,
-            (r.x1 - r.x0) as f32 / img.width as f32,
-            (r.y1 - r.y0) as f32 / img.height as f32,
-        );
+        let r = PixelRect::from_fractions((x - w / 2.0, y - h / 2.0, w, h), img.width, img.height);
+        Some((
+            i,
+            (
+                r.x0 as f32 / img.width as f32,
+                r.y0 as f32 / img.height as f32,
+                (r.x1 - r.x0) as f32 / img.width as f32,
+                (r.y1 - r.y0) as f32 / img.height as f32,
+            ),
+        ))
+    }
+
+    /// The picker's click at a view point (0..1 of the shown image): makes the area around it
+    /// neutral (the balance of Print and Flat, the neutral point of the classic engine) and puts
+    /// the picker away.
+    pub(super) fn wb_pick_at(&mut self, view: (f32, f32), cx: &mut Context<Self>) {
+        self.neg_ui.picking = false;
+        let Some((i, rect)) = self.pick_area(view) else {
+            return cx.notify();
+        };
+        if develop::engine(&self.docs[i].setting()) == EngineKind::Classic {
+            return self.neutral_pick(i, rect, cx);
+        }
         self.neutralize(i, rect, "the picked area", cx);
     }
 
