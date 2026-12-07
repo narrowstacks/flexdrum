@@ -80,12 +80,30 @@ pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
     let mut err = 0i32;
     let h = unsafe { fc_scsi_open(id, &mut err) };
     if h.is_null() {
-        return Err(TransportError::Io(format!(
-            "SCSITask open failed: IOReturn {:#010x}",
-            err as u32
-        )));
+        return Err(match io_error(err as u32) {
+            TransportError::Io(m) => TransportError::Io(format!("SCSITask open failed: {m}")),
+            e => e,
+        });
     }
     Ok(Box::new(MacDevice { handle: h }))
+}
+
+const IO_RETURN_NOT_FOUND: u32 = 0xE000_02F0;
+const IO_RETURN_NO_DEVICE: u32 = 0xE000_02C0;
+const IO_RETURN_TIMEOUT: u32 = 0xE000_02D6;
+const IO_RETURN_OFFLINE: u32 = 0xE000_02D7;
+const IO_RETURN_NOT_ATTACHED: u32 = 0xE000_02D9;
+const IO_RETURN_NOT_RESPONDING: u32 = 0xE000_02ED;
+
+fn io_error(code: u32) -> TransportError {
+    let text = format!("IOReturn {code:#010x}");
+    match code {
+        IO_RETURN_NO_DEVICE | IO_RETURN_NOT_ATTACHED | IO_RETURN_OFFLINE | IO_RETURN_NOT_FOUND => {
+            TransportError::Disconnected(text)
+        }
+        IO_RETURN_TIMEOUT | IO_RETURN_NOT_RESPONDING => TransportError::Timeout(text),
+        _ => TransportError::Io(text),
+    }
 }
 
 struct MacDevice {
@@ -129,10 +147,7 @@ impl ScsiDevice for MacDevice {
             )
         };
         if r.io_return != 0 {
-            return Err(TransportError::Io(format!(
-                "IOReturn {:#010x}",
-                r.io_return as u32
-            )));
+            return Err(io_error(r.io_return as u32));
         }
         check_status(r.task_status, &r.sense)?;
         Ok(r.transferred as usize)

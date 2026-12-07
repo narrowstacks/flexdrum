@@ -43,6 +43,10 @@
 //!                          the first band that takes the run (a batch as a whole) that far
 //!   sim-fail N             the Nth job (from 1) of the next batch fails when the scanner
 //!                          reaches it, with a made-up scanner error
+//!   sim-fault SPEC ...     make the simulator misbehave (see `SimFaults::apply`): `unplug`,
+//!                          `unplug-after=READS` (image READs, so mid-scan), `replug`, `stall`,
+//!                          `stall-after=READS`, `busy=N`, `busy-reads=N`, `busy-status=[OP:]N`
+//!                          (N may be `forever`), `sense=[OP:]CODE,...` (hex)
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
@@ -905,6 +909,12 @@ impl Harness {
                 let n: u64 = rest.trim().parse().map_err(|e| format!("sim-fail: {e}"))?;
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, _| w.inject_job_failure(n)));
+            }
+            "sim-fault" => {
+                for spec in rest.split_whitespace() {
+                    self.cx
+                        .read(|cx| self.entity.read(cx).sim_faults().apply(spec))?;
+                }
             }
             "notify-advance" => {
                 let secs: u64 = rest

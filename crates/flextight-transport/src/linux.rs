@@ -11,6 +11,20 @@ const SG_DXFER_NONE: libc::c_int = -1;
 const SG_DXFER_TO_DEV: libc::c_int = -2;
 const SG_DXFER_FROM_DEV: libc::c_int = -3;
 
+// Linux SCSI host byte codes (scsi.h).
+const DID_NO_CONNECT: libc::c_ushort = 0x01;
+const DID_TIME_OUT: libc::c_ushort = 0x03;
+const DID_BAD_TARGET: libc::c_ushort = 0x04;
+
+fn os_error(e: &std::io::Error, what: &str) -> TransportError {
+    let text = format!("{what}: {e}");
+    match e.raw_os_error() {
+        Some(libc::ENODEV | libc::ENXIO | libc::ENOENT) => TransportError::Disconnected(text),
+        Some(libc::ETIMEDOUT) => TransportError::Timeout(text),
+        _ => TransportError::Io(text),
+    }
+}
+
 #[repr(C)]
 struct SgIoHdr {
     interface_id: libc::c_int,
@@ -81,7 +95,7 @@ pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
         .read(true)
         .write(true)
         .open(&info.id)
-        .map_err(|e| TransportError::Io(format!("{}: {e}", info.id)))?;
+        .map_err(|e| os_error(&e, &info.id))?;
     Ok(Box::new(LinuxDevice { file }))
 }
 
@@ -127,15 +141,15 @@ impl ScsiDevice for LinuxDevice {
         };
         let rc = unsafe { libc::ioctl(self.file.as_raw_fd(), SG_IO as _, &mut hdr) };
         if rc < 0 {
-            return Err(TransportError::Io(
-                std::io::Error::last_os_error().to_string(),
-            ));
+            return Err(os_error(&std::io::Error::last_os_error(), "SG_IO"));
         }
         if hdr.host_status != 0 {
-            return Err(TransportError::Io(format!(
-                "host status {}",
-                hdr.host_status
-            )));
+            let text = format!("host status {}", hdr.host_status);
+            return Err(match hdr.host_status {
+                DID_NO_CONNECT | DID_BAD_TARGET => TransportError::Disconnected(text),
+                DID_TIME_OUT => TransportError::Timeout(text),
+                _ => TransportError::Io(text),
+            });
         }
         check_status(hdr.status, &sense[..hdr.sb_len_wr as usize])?;
         Ok(len.saturating_sub(hdr.resid.max(0) as usize))

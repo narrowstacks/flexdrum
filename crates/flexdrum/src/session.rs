@@ -14,7 +14,7 @@ use flextight::discovery::{Candidate, SimSource};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
-use flextight::sim::{SimConfig, SimImage, SimSpeed};
+use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 
 #[derive(Clone, Debug)]
 pub enum Source {
@@ -204,7 +204,13 @@ pub enum Event {
         simulated: bool,
     },
     Rows(RowBand),
-    Disconnected,
+    /// The connection ended: asked for (`reason` None), or lost because the scanner went away
+    /// or stopped responding, with what happened. In a batch it comes after the running job's
+    /// failure and before the queued jobs fail with [`NOT_SCANNED`], so a batch still counts
+    /// those as unfinished.
+    Disconnected {
+        reason: Option<String>,
+    },
     Progress {
         fraction: f32,
         message: String,
@@ -248,6 +254,8 @@ pub struct Session {
     failing: Arc<Mutex<HashSet<u64>>>,
     /// Pace of the simulator when it is the source.
     sim_speed: SimSpeed,
+    /// Faults the simulator plays (unplug, stall, busy, sense errors).
+    sim_faults: SimFaults,
     hold: ScanHold,
 }
 
@@ -289,6 +297,8 @@ impl Session {
         let (worker_cancel, worker_skipped) = (cancel.clone(), skipped.clone());
         let worker_failing = failing.clone();
         let worker_speed = sim_speed.clone();
+        let sim_faults = SimFaults::default();
+        let worker_faults = sim_faults.clone();
         let hold = ScanHold::default();
         let worker_hold = hold.clone();
         thread::Builder::new()
@@ -302,6 +312,7 @@ impl Session {
                     worker_failing,
                     worker_pending,
                     worker_speed,
+                    worker_faults,
                     worker_hold,
                 )
             })
@@ -314,6 +325,7 @@ impl Session {
                 pending,
                 failing,
                 sim_speed,
+                sim_faults,
                 hold,
             },
             ev_rx,
@@ -356,6 +368,11 @@ impl Session {
         &self.sim_speed
     }
 
+    /// Faults for the simulator to play, shared with every connection to it; see [`SimFaults`].
+    pub fn sim_faults(&self) -> &SimFaults {
+        &self.sim_faults
+    }
+
     /// Test hook to hold a running scan mid-way; see [`ScanHold`].
     pub fn hold(&self) -> &ScanHold {
         &self.hold
@@ -395,11 +412,12 @@ fn sim_image() -> Option<SimImage> {
         .clone()
 }
 
-fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
+fn open(source: &Source, speed: &SimSpeed, faults: &SimFaults) -> flextight::Result<Scanner> {
     match source {
         Source::Simulator => SimSource::new(SimConfig {
             image: sim_image(),
             speed: speed.clone(),
+            faults: faults.clone(),
             ..SimConfig::from_env()
         })
         .candidate()
@@ -418,16 +436,35 @@ fn worker(
     failing: Arc<Mutex<HashSet<u64>>>,
     pending: Arc<Mutex<VecDeque<ScanJob>>>,
     sim_speed: SimSpeed,
+    sim_faults: SimFaults,
     hold: ScanHold,
 ) {
     let send = |e: Event| {
         let _ = events.send_blocking(e);
     };
+    // The scanner went away or stopped answering: the connection is closed (a reconnect opens
+    // a fresh one, which reads the scanner's state and calibrates again) and the jobs still
+    // queued fail without being tried, so they can be retried once it is back.
+    let lose = |scanner: &mut Option<Scanner>, why: &mut Option<String>, what: String| {
+        *scanner = None;
+        log::warn!("{what}");
+        *why = Some(what.clone());
+        send(Event::Disconnected { reason: Some(what) });
+    };
     let mut scanner: Option<Scanner> = None;
+    // Why there is no connection, when it was not the user's choice: repeated when asked to
+    // scan without one, so the cause stays in view.
+    let mut why: Option<String> = None;
+    let no_scanner = |why: &Option<String>| {
+        send(Event::Error(match why {
+            Some(w) => format!("No scanner connected. {w}"),
+            None => "No scanner connected".into(),
+        }))
+    };
     let mut policy = CalPolicy::default();
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            Command::Connect(source) => match open(&source, &sim_speed) {
+            Command::Connect(source) => match open(&source, &sim_speed, &sim_faults) {
                 Ok(mut s) => {
                     s.cal_policy = policy;
                     let (name, serial) = s.identity();
@@ -437,8 +474,13 @@ fn worker(
                         simulated: matches!(source, Source::Simulator),
                     });
                     scanner = Some(s);
+                    why = None;
                 }
-                Err(e) => send(Event::Error(format!("Could not connect: {e}"))),
+                Err(e) => {
+                    let what = format!("Could not connect: {e}");
+                    why = Some(what.clone());
+                    send(Event::Error(what));
+                }
             },
             Command::SetCalPolicy(p) => {
                 policy = p;
@@ -448,11 +490,12 @@ fn worker(
             }
             Command::Disconnect => {
                 scanner = None;
-                send(Event::Disconnected);
+                why = None;
+                send(Event::Disconnected { reason: None });
             }
             Command::Preview { frame, detect } => {
                 let Some(s) = scanner.as_mut() else {
-                    send(Event::Error("No scanner connected".into()));
+                    no_scanner(&why);
                     continue;
                 };
                 let mut frame = frame;
@@ -468,6 +511,15 @@ fn worker(
                         span: 0.0,
                     }) {
                         Ok(d) => d,
+                        Err(e) if connection_lost(&e) => {
+                            lose(
+                                &mut scanner,
+                                &mut why,
+                                format!("Reading the holder failed: {e}"),
+                            );
+                            send(Event::Idle);
+                            continue;
+                        }
                         Err(e) => {
                             send(Event::Error(format!("Reading the holder failed: {e}")));
                             send(Event::Idle);
@@ -503,13 +555,16 @@ fn worker(
                             info: a.info,
                         });
                     }
+                    Err(e) if connection_lost(&e) => {
+                        lose(&mut scanner, &mut why, format!("Preview failed: {e}"))
+                    }
                     Err(e) => send(Event::Error(format!("Preview failed: {e}"))),
                 }
                 send(Event::Idle);
             }
             Command::Scan(_) => {
                 let Some(s) = scanner.as_mut() else {
-                    send(Event::Error("No scanner connected".into()));
+                    no_scanner(&why);
                     continue;
                 };
                 let n = pending.lock().unwrap().len().max(1) as f32;
@@ -564,6 +619,26 @@ fn worker(
                                 info: a.info,
                             });
                         }
+                        Err(e) if connection_lost(&e) => {
+                            send(Event::JobFailed {
+                                job: job.id,
+                                error: e.to_string(),
+                            });
+                            lose(
+                                &mut scanner,
+                                &mut why,
+                                format!("Scan {} failed: {e}", job.id),
+                            );
+                            let rest: Vec<ScanJob> = pending.lock().unwrap().drain(..).collect();
+                            for j in rest {
+                                skipped.lock().unwrap().remove(&j.id);
+                                send(Event::JobFailed {
+                                    job: j.id,
+                                    error: NOT_SCANNED.into(),
+                                });
+                            }
+                            break;
+                        }
                         Err(e) => send(Event::JobFailed {
                             job: job.id,
                             error: e.to_string(),
@@ -574,6 +649,17 @@ fn worker(
             }
         }
     }
+}
+
+/// Why queued jobs fail when the connection is lost before they start.
+pub const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
+
+/// The scanner is gone or wedged: talking to it again needs a new connection.
+fn connection_lost(e: &flextight::Error) -> bool {
+    matches!(
+        e,
+        flextight::Error::Disconnected(_) | flextight::Error::NotResponding(_)
+    )
 }
 
 /// Acquires while sending the rows as throttled [`Event::Rows`] bands.
@@ -804,5 +890,148 @@ mod tests {
             }
         }
         assert_eq!(reused, [false, true]);
+    }
+
+    /// Every event up to and including the next `Idle`, as short strings.
+    fn until_idle(events: &async_channel::Receiver<Event>) -> Vec<String> {
+        let mut out = Vec::new();
+        loop {
+            let e = events.recv_blocking().expect("the scanner thread is alive");
+            out.push(match e {
+                Event::Connected { .. } => "connected".into(),
+                Event::Disconnected { reason } => format!("disconnected {reason:?}"),
+                Event::JobStarted { job } => format!("started {job}"),
+                Event::JobFailed { job, error } => format!("failed {job}: {error}"),
+                Event::Scanned { job, .. } => format!("scanned {job}"),
+                Event::Preview { .. } => "preview".into(),
+                Event::Error(e) => format!("error {e}"),
+                Event::Idle => "idle".into(),
+                Event::Rows(_) | Event::Progress { .. } | Event::HolderDetected { .. } => {
+                    continue;
+                }
+            });
+            if out.last().is_some_and(|l| l == "idle") {
+                return out;
+            }
+        }
+    }
+
+    #[test]
+    fn unplug_mid_batch_fails_the_job_reports_the_loss_and_recovers_after_replug() {
+        let (session, events) = Session::start_with(SimSpeed::default());
+        session.send(Command::Connect(Source::Simulator));
+        session.sim_faults().unplug_after(2);
+        session.send(Command::Scan(vec![job(1), job(2), job(3)]));
+        let got = until_idle(&events);
+        assert_eq!(got[0], "connected");
+        assert_eq!(got[1], "started 1");
+        assert!(
+            got[2].starts_with("failed 1: the scanner disconnected"),
+            "{got:?}"
+        );
+        assert!(
+            got[3].starts_with("disconnected Some(\"Scan 1 failed: the scanner disconnected"),
+            "{got:?}"
+        );
+        assert_eq!(
+            got[4..],
+            [
+                format!("failed 2: {NOT_SCANNED}"),
+                format!("failed 3: {NOT_SCANNED}"),
+                "idle".into()
+            ]
+        );
+        // The thread still answers: no scanner, and connecting fails while unplugged.
+        session.send(Command::Scan(vec![job(4)]));
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Disconnect);
+        let next = || match events.recv_blocking().unwrap() {
+            Event::Error(e) => e,
+            Event::Disconnected { reason: None } => "disconnected".into(),
+            _ => "other".into(),
+        };
+        assert!(next().starts_with("No scanner connected. Scan 1 failed: the scanner"));
+        let e = next();
+        assert!(
+            e.starts_with("Could not connect: the scanner disconnected"),
+            "{e}"
+        );
+        assert_eq!(next(), "disconnected");
+        // Plugged back in: a fresh connection scans the queued job.
+        session.sim_faults().replug();
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(Vec::new()));
+        assert_eq!(
+            until_idle(&events),
+            ["connected", "started 4", "scanned 4", "idle"]
+        );
+    }
+
+    #[test]
+    fn unplug_at_realistic_speed_is_reported_well_within_15_s() {
+        let (session, events) = Session::start_with(SimSpeed::new(SimSpeed::REALISTIC));
+        session.send(Command::Connect(Source::Simulator));
+        session.send(Command::Scan(vec![job(1)]));
+        loop {
+            match events.recv_blocking().unwrap() {
+                Event::Rows(_) => break,
+                Event::Idle => panic!("finished before the unplug"),
+                _ => {}
+            }
+        }
+        let pulled = Instant::now();
+        session.sim_faults().unplug();
+        loop {
+            if let Event::Disconnected { reason } = events.recv_blocking().unwrap() {
+                assert!(reason.unwrap().contains("check its cable and power"));
+                break;
+            }
+        }
+        let took = pulled.elapsed();
+        assert!(took < Duration::from_secs(15), "{took:?}");
+        // One READ at most was in flight.
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+
+    #[test]
+    fn a_stall_mid_scan_fails_the_job_and_drops_the_connection() {
+        let (session, events) = Session::start_with(SimSpeed::default());
+        session.send(Command::Connect(Source::Simulator));
+        session.sim_faults().stall_after(1);
+        session.send(Command::Scan(vec![job(1), job(2)]));
+        let got = until_idle(&events);
+        assert!(
+            got[2].starts_with("failed 1: the scanner stopped responding"),
+            "{got:?}"
+        );
+        assert!(got[3].starts_with("disconnected Some("), "{got:?}");
+        assert_eq!(got[4], format!("failed 2: {NOT_SCANNED}"));
+    }
+
+    #[test]
+    fn a_canceled_preview_ends_idle_and_the_next_one_works() {
+        let (session, events) = Session::start_with(SimSpeed::default());
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        session.send(Command::Connect(Source::Simulator));
+        session.hold().arm();
+        session.send(Command::Preview {
+            frame,
+            detect: None,
+        });
+        let start = Instant::now();
+        while session.hold().state() != HoldState::Holding {
+            assert!(start.elapsed() < Duration::from_secs(10), "never held");
+            thread::sleep(Duration::from_millis(5));
+        }
+        session.cancel();
+        assert_eq!(
+            until_idle(&events),
+            ["connected", "error Preview failed: canceled", "idle"]
+        );
+        session.send(Command::Preview {
+            frame,
+            detect: None,
+        });
+        assert_eq!(until_idle(&events), ["preview", "idle"]);
     }
 }

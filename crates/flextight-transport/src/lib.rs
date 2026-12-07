@@ -69,6 +69,14 @@ pub enum TransportError {
     Status(u8),
     #[error("transport error: {0}")]
     Io(String),
+    /// The command got no answer within its timeout.
+    #[error("command timed out: {0}")]
+    Timeout(String),
+    /// The device is gone (cable pulled, powered off). Each backend maps its own codes here:
+    /// IOKit `kIOReturnNoDevice`/`NotAttached`/`Offline`, SG_IO `ENODEV`/`ENXIO` or
+    /// `DID_NO_CONNECT`, Windows `ERROR_DEVICE_NOT_CONNECTED`/`ERROR_NO_SUCH_DEVICE`.
+    #[error("device not connected: {0}")]
+    Disconnected(String),
     #[error("not supported on this platform: {0}")]
     Unsupported(&'static str),
 }

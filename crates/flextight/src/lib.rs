@@ -15,6 +15,7 @@ pub mod model;
 pub mod optics;
 pub mod pages;
 pub mod profiles;
+pub mod retry;
 pub mod scanner;
 pub mod sim;
 
@@ -24,7 +25,13 @@ pub use flextight_transport as transport;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Transport(#[from] flextight_transport::TransportError),
+    Transport(flextight_transport::TransportError),
+    /// The scanner went away mid-command (cable, power). The connection is dead; open a new one.
+    #[error("the scanner disconnected ({0}); check its cable and power, then connect again")]
+    Disconnected(String),
+    /// A command timed out, or the scanner stayed busy past its deadline.
+    #[error("the scanner stopped responding ({0}); turn it off and on, then connect again")]
+    NotResponding(String),
     #[error("not a supported Flextight: {0}")]
     Unsupported(String),
     #[error("scanner reported error {code:#06x}")]
@@ -37,6 +44,24 @@ pub enum Error {
     Canceled,
     #[error("I/O: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<flextight_transport::TransportError> for Error {
+    fn from(e: flextight_transport::TransportError) -> Error {
+        use flextight_transport::TransportError as T;
+        match e {
+            T::Disconnected(m) => Error::Disconnected(m),
+            T::Timeout(m) => Error::NotResponding(format!("timed out: {m}")),
+            e => Error::Transport(e),
+        }
+    }
+}
+
+impl Error {
+    /// The connection is gone and the scanner must be opened again.
+    pub fn is_disconnect(&self) -> bool {
+        matches!(self, Error::Disconnected(_))
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

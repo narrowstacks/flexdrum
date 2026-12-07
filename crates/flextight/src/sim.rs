@@ -2,8 +2,9 @@
 //! driver and the app without hardware; its behavior mirrors what the driver expects, so it
 //! cannot prove the driver matches a real scanner.
 
-use std::sync::Arc;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
@@ -473,6 +474,202 @@ pub fn parse_speed(v: &str) -> Option<f32> {
     (n.is_finite() && n >= 0.0).then_some(n)
 }
 
+/// Faults the simulator plays on request, for testing how the driver and the app cope with a
+/// scanner that misbehaves. One handle is shared by every simulator built from a [`SimConfig`],
+/// so an unplug outlives the connection it broke and a replug lets the next one in.
+#[derive(Clone, Debug, Default)]
+pub struct SimFaults(Arc<Mutex<Faults>>);
+
+#[derive(Debug, Default)]
+struct Faults {
+    /// DF status polls left that report busy (`08 01`).
+    busy_polls: u32,
+    /// READs left that answer "line not ready" (`FF FF FF FF`) without delivering a line.
+    busy_reads: u32,
+    /// Commands left that complete with SCSI status BUSY, and the opcode they hit (or any).
+    busy_status: u32,
+    busy_status_op: Option<u8>,
+    /// Sense errors to return, in order: (opcode that triggers it, or any; FlexColor code).
+    sense: VecDeque<(Option<u8>, u16)>,
+    /// Image READs left before the scanner stops answering.
+    stall_after: Option<u32>,
+    /// Image READs left before the cable comes out.
+    unplug_after: Option<u32>,
+    stalled: bool,
+    unplugged: bool,
+}
+
+/// What a fault does to one command.
+enum Injected {
+    Disconnected,
+    Timeout,
+    Busy,
+    Sense(u16),
+    /// DF reports busy.
+    BusyPoll,
+    /// READ answers "line not ready".
+    NotReady,
+}
+
+/// "forever" or a count.
+fn parse_count(v: &str) -> Option<u32> {
+    if v == "forever" {
+        Some(u32::MAX)
+    } else {
+        v.parse().ok()
+    }
+}
+
+impl SimFaults {
+    /// The next `n` DF status polls report busy.
+    pub fn busy_polls(&self, n: u32) {
+        self.0.lock().unwrap().busy_polls = n;
+    }
+
+    /// The next `n` READs answer "line not ready" (FlexColor would resend them forever).
+    pub fn busy_reads(&self, n: u32) {
+        self.0.lock().unwrap().busy_reads = n;
+    }
+
+    /// The next `n` commands with opcode `op` (or any) complete with SCSI status BUSY.
+    pub fn busy_status(&self, op: Option<u8>, n: u32) {
+        let mut f = self.0.lock().unwrap();
+        (f.busy_status, f.busy_status_op) = (n, op);
+    }
+
+    /// Queues sense errors (FlexColor codes, `key << 8 | ASC`), one per command, on commands
+    /// with opcode `op` or on any command.
+    pub fn sense(&self, op: Option<u8>, codes: &[u16]) {
+        self.0
+            .lock()
+            .unwrap()
+            .sense
+            .extend(codes.iter().map(|&c| (op, c)));
+    }
+
+    /// The scanner stops answering after `reads` more image READs: every command then times
+    /// out (after its timeout, scaled by the simulator's speed).
+    pub fn stall_after(&self, reads: u32) {
+        self.0.lock().unwrap().stall_after = Some(reads);
+    }
+
+    /// The cable comes out after `reads` more image READs.
+    pub fn unplug_after(&self, reads: u32) {
+        self.0.lock().unwrap().unplug_after = Some(reads);
+    }
+
+    pub fn stall(&self) {
+        self.0.lock().unwrap().stalled = true;
+    }
+
+    pub fn unplug(&self) {
+        self.0.lock().unwrap().unplugged = true;
+    }
+
+    /// Plugs the scanner back in, powered on afresh: every fault is cleared.
+    pub fn replug(&self) {
+        *self.0.lock().unwrap() = Faults::default();
+    }
+
+    pub fn unplugged(&self) -> bool {
+        self.0.lock().unwrap().unplugged
+    }
+
+    /// Applies one fault by name: `busy=N`, `busy-reads=N`, `busy-status=[OP:]N` (N a count or
+    /// `forever`), `sense=[OP:]CODE[,CODE...]` (OP and CODE in hex, e.g. `sense=f0:0900,0902`),
+    /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`.
+    pub fn apply(&self, spec: &str) -> std::result::Result<(), String> {
+        let bad = || format!("bad simulator fault {spec:?}");
+        match spec.trim().split_once('=') {
+            None => match spec.trim() {
+                "stall" => self.stall(),
+                "unplug" => self.unplug(),
+                "replug" => self.replug(),
+                _ => return Err(bad()),
+            },
+            Some((name, v)) => match name {
+                "busy" => self.busy_polls(parse_count(v).ok_or_else(bad)?),
+                "busy-reads" => self.busy_reads(parse_count(v).ok_or_else(bad)?),
+                "busy-status" => {
+                    let (op, n) = match v.split_once(':') {
+                        Some((op, n)) => (Some(u8::from_str_radix(op, 16).map_err(|_| bad())?), n),
+                        None => (None, v),
+                    };
+                    self.busy_status(op, parse_count(n).ok_or_else(bad)?);
+                }
+                "stall-after" => self.stall_after(v.parse().map_err(|_| bad())?),
+                "unplug-after" => self.unplug_after(v.parse().map_err(|_| bad())?),
+                "sense" => {
+                    let (op, codes) = match v.split_once(':') {
+                        Some((op, codes)) => {
+                            (Some(u8::from_str_radix(op, 16).map_err(|_| bad())?), codes)
+                        }
+                        None => (None, v),
+                    };
+                    let codes = codes
+                        .split(',')
+                        .map(|c| u16::from_str_radix(c.trim(), 16))
+                        .collect::<std::result::Result<Vec<u16>, _>>()
+                        .map_err(|_| bad())?;
+                    self.sense(op, &codes);
+                }
+                _ => return Err(bad()),
+            },
+        }
+        Ok(())
+    }
+
+    /// What happens to a command with opcode `op`; `image` when the simulator is streaming an
+    /// image (the READs the `*_after` triggers count).
+    fn inject(&self, op: u8, image: bool) -> Option<Injected> {
+        let mut f = self.0.lock().unwrap();
+        if op == 0x28 && image {
+            // Counts one image READ down; true when the trigger goes off on this one.
+            let fires = |after: &mut Option<u32>| match after {
+                Some(0) => {
+                    *after = None;
+                    true
+                }
+                Some(n) => {
+                    *n -= 1;
+                    false
+                }
+                None => false,
+            };
+            if fires(&mut f.unplug_after) {
+                f.unplugged = true;
+            }
+            if fires(&mut f.stall_after) {
+                f.stalled = true;
+            }
+        }
+        if f.unplugged {
+            return Some(Injected::Disconnected);
+        }
+        if f.stalled {
+            return Some(Injected::Timeout);
+        }
+        if f.busy_status > 0 && f.busy_status_op.is_none_or(|o| o == op) {
+            f.busy_status -= 1;
+            return Some(Injected::Busy);
+        }
+        if let Some(i) = f.sense.iter().position(|(o, _)| o.is_none_or(|o| o == op)) {
+            return f.sense.remove(i).map(|(_, code)| Injected::Sense(code));
+        }
+        match op {
+            0xDF if f.busy_polls > 0 => {
+                f.busy_polls -= 1;
+                Some(Injected::BusyPoll)
+            }
+            0x28 if f.busy_reads > 0 => {
+                f.busy_reads -= 1;
+                Some(Injected::NotReady)
+            }
+            _ => None,
+        }
+    }
+}
+
 /// What the simulated 848 has loaded: everything [`SimSource`](crate::discovery::SimSource)
 /// needs to build a fresh [`Sim848`] for each connection.
 #[derive(Clone, Debug)]
@@ -488,6 +685,7 @@ pub struct SimConfig {
     /// Film tilted against the focal plane (see [`Sim848::focus_tilt`]), blur radius in mm at
     /// the right edge of the field.
     pub focus_tilt_mm: f32,
+    pub faults: SimFaults,
 }
 
 impl Default for SimConfig {
@@ -498,6 +696,7 @@ impl Default for SimConfig {
             holder: Sim848::DEFAULT_HOLDER,
             speed: SimSpeed::default(),
             focus_tilt_mm: 0.0,
+            faults: SimFaults::default(),
         }
     }
 }
@@ -552,6 +751,7 @@ impl SimConfig {
         sim.holder = self.holder;
         sim.speed = self.speed.clone();
         sim.focus_tilt = self.focus_tilt_mm / 10.0;
+        sim.faults = self.faults.clone();
         sim
     }
 }
@@ -587,6 +787,8 @@ pub struct Sim848 {
     /// Film tilted against the focal plane: in focus at the left edge of the field, blurred
     /// more and more toward the right, by this radius (cm) at the right edge. 0 = flat film.
     pub focus_tilt: f32,
+    /// Faults to play (none unless set).
+    pub faults: SimFaults,
     /// When the modeled scanner finishes its current work, in wall-clock time.
     busy_until: Option<Instant>,
 }
@@ -610,6 +812,7 @@ impl Sim848 {
             vendor: *b"Imacon  ",
             speed: SimSpeed::default(),
             focus_tilt: 0.0,
+            faults: SimFaults::default(),
             busy_until: None,
         }
     }
@@ -842,8 +1045,12 @@ impl Sim848 {
 }
 
 impl ScsiDevice for Sim848 {
-    fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, _timeout: Duration) -> Result<usize> {
+    fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, timeout: Duration) -> Result<usize> {
         let start = Instant::now();
+        self.log.push(cdb[0]);
+        if let Some(fault) = self.faults.inject(cdb[0], self.mode == Mode::Image) {
+            return self.fault(fault, cdb[0], data, start, timeout);
+        }
         let cost = self.cost(cdb);
         let r = self.respond(cdb, data);
         self.pace(start, cost);
@@ -852,8 +1059,63 @@ impl ScsiDevice for Sim848 {
 }
 
 impl Sim848 {
+    fn fault(
+        &mut self,
+        fault: Injected,
+        op: u8,
+        data: DataPhase<'_>,
+        start: Instant,
+        timeout: Duration,
+    ) -> Result<usize> {
+        match (fault, data) {
+            (Injected::Disconnected, _) => {
+                Err(TransportError::Disconnected("simulated unplug".into()))
+            }
+            (Injected::Timeout, _) => {
+                self.pace(start, timeout);
+                Err(TransportError::Timeout(format!(
+                    "command {op:02x} after {timeout:?} (simulated)"
+                )))
+            }
+            (Injected::Busy, _) => Err(TransportError::Busy),
+            (Injected::Sense(code), _) => Err(TransportError::CheckCondition(Sense {
+                raw: vec![
+                    0x70,
+                    0,
+                    (code >> 8) as u8,
+                    0,
+                    0,
+                    0,
+                    0,
+                    10,
+                    0,
+                    0,
+                    0,
+                    0,
+                    code as u8,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                ],
+            })),
+            (Injected::BusyPoll, DataPhase::In(buf)) => {
+                buf.fill(0);
+                buf.iter_mut().zip([0x08, 0x01]).for_each(|(b, v)| *b = v);
+                self.pace(start, Duration::ZERO);
+                Ok(buf.len())
+            }
+            (Injected::NotReady, DataPhase::In(buf)) => {
+                buf.fill(0xFF);
+                self.pace(start, timing::READ_OVERHEAD);
+                Ok(buf.len())
+            }
+            (_, _) => Ok(0),
+        }
+    }
+
     fn respond(&mut self, cdb: &[u8], data: DataPhase<'_>) -> Result<usize> {
-        self.log.push(cdb[0]);
         match (cdb[0], data) {
             (0x12, DataPhase::In(buf)) => {
                 let mut inq = [0u8; 96];
@@ -1475,6 +1737,330 @@ mod tests {
             rig.scan(800.0);
             assert_eq!(rig.counts().0, refreshes);
             // Scans minutes apart stay within the 10 minute idle limit for the short intervals.
+        }
+    }
+
+    // ---- faults -------------------------------------------------------------------------
+
+    use crate::calib_cache::Clock;
+
+    /// A clock that moves only when slept on, so deadlines pass instantly.
+    #[derive(Clone, Default)]
+    struct FastClock(std::sync::Arc<std::sync::Mutex<Duration>>);
+
+    impl Clock for FastClock {
+        fn now(&self) -> Duration {
+            *self.0.lock().unwrap()
+        }
+        fn sleep(&self, d: Duration) {
+            *self.0.lock().unwrap() += d;
+        }
+    }
+
+    /// When a [`Tap`] cancels: on the first command matching it.
+    #[derive(Clone, Copy, Debug)]
+    enum CancelAt {
+        Never,
+        /// White calibration (`ScanMode(1, 2)`).
+        Calibration,
+        /// SCAN (0x1B).
+        ScanStart,
+        /// The Nth image READ after SCAN.
+        Transfer(usize),
+    }
+
+    /// Forwards to a simulator, records every opcode and sets the cancel flag at a phase.
+    struct Tap {
+        sim: Sim848,
+        log: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        at: CancelAt,
+        /// Index in the log where the cancel was set.
+        canceled_at: std::sync::Arc<std::sync::Mutex<Option<usize>>>,
+    }
+
+    impl ScsiDevice for Tap {
+        fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, t: Duration) -> Result<usize> {
+            let mut log = self.log.lock().unwrap();
+            log.push(cdb[0]);
+            let started = log.iter().position(|&o| o == 0x1B);
+            let hit = match self.at {
+                CancelAt::Never => false,
+                CancelAt::Calibration => cdb[0] == 0xF0 && cdb[2..5] == [1, 1, 0],
+                CancelAt::ScanStart => cdb[0] == 0x1B,
+                CancelAt::Transfer(n) => {
+                    started.is_some_and(|s| log[s..].iter().filter(|&&o| o == 0x28).count() == n)
+                }
+            };
+            let mut at = self.canceled_at.lock().unwrap();
+            if hit && at.is_none() {
+                *at = Some(log.len() - 1);
+                self.cancel
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            drop((log, at));
+            self.sim.execute(cdb, data, t)
+        }
+    }
+
+    struct Flag(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+    impl crate::scanner::Observer for Flag {
+        fn canceled(&self) -> bool {
+            self.0.load(std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+
+    /// A scanner on a tapped simulator with `faults`, on a [`FastClock`].
+    struct Bench {
+        scanner: Scanner,
+        log: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        canceled_at: std::sync::Arc<std::sync::Mutex<Option<usize>>>,
+        clock: FastClock,
+    }
+
+    impl Bench {
+        fn new(faults: &SimFaults, at: CancelAt) -> Bench {
+            let mut sim = Sim848::new(test_chart);
+            sim.faults = faults.clone();
+            let tap = Tap {
+                sim,
+                log: Default::default(),
+                cancel: Default::default(),
+                at,
+                canceled_at: Default::default(),
+            };
+            let (log, cancel, canceled_at) =
+                (tap.log.clone(), tap.cancel.clone(), tap.canceled_at.clone());
+            let mut scanner = Scanner::open(Box::new(tap)).unwrap();
+            let clock = FastClock::default();
+            scanner.set_clock(Box::new(clock.clone()));
+            Bench {
+                scanner,
+                log,
+                cancel,
+                canceled_at,
+                clock,
+            }
+        }
+
+        fn scan(&mut self, preview: bool) -> crate::Result<crate::scanner::Acquired> {
+            let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+            let mut req = ScanRequest::whole_frame(frame);
+            req.dpi = Some(800.0);
+            req.crop_height = 1.0;
+            req.preview = preview;
+            self.log.lock().unwrap().clear();
+            self.scanner.acquire(&req, &mut Flag(self.cancel.clone()))
+        }
+
+        fn log(&self) -> Vec<u8> {
+            self.log.lock().unwrap().clone()
+        }
+
+        /// Opcodes from the one the fault or cancel hit to the end.
+        fn after_cancel(&self) -> Vec<u8> {
+            let at = self.canceled_at.lock().unwrap().expect("canceled");
+            self.log()[at..].to_vec()
+        }
+    }
+
+    /// The scan ended with STOP and a ready poll: the scanner is idle.
+    fn ends_stopped(log: &[u8]) {
+        let n = log.len();
+        assert!(
+            n >= 2 && log[n - 2] == 0xDB && log[n - 1] == 0xDF,
+            "{log:02x?}"
+        );
+    }
+
+    #[test]
+    fn busy_reads_are_resent_and_the_scan_matches_a_clean_one() {
+        let clean = Bench::new(&SimFaults::default(), CancelAt::Never)
+            .scan(false)
+            .unwrap();
+        let faults = SimFaults::default();
+        faults.busy_reads(7);
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        let busy = b.scan(false).unwrap();
+        assert_eq!(busy.data, clean.data);
+        // 30+60+120+240+480+500+500 ms of backoff on the injected clock.
+        assert_eq!(b.clock.now(), Duration::from_millis(1930));
+    }
+
+    #[test]
+    fn a_read_that_stays_busy_fails_at_its_deadline_and_stops_the_scanner() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        faults.busy_reads(u32::MAX);
+        let err = b.scan(false).unwrap_err();
+        let crate::Error::NotResponding(m) = &err else {
+            panic!("{err:?}")
+        };
+        assert!(m.contains("reading lines"), "{m}");
+        // The first READ is a calibration read of 10 lines before exposure is set: the floor.
+        assert_eq!(b.clock.now(), crate::retry::BUSY_FLOOR);
+        // STOP was sent, but no ready wait: after a timeout that would only add another.
+        assert_eq!(b.log().last(), Some(&0xDB));
+        faults.replug();
+        b.scan(false).unwrap();
+    }
+
+    #[test]
+    fn a_scanner_that_never_gets_ready_fails_before_changing_state() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        faults.busy_polls(u32::MAX);
+        let err = b.scan(false).unwrap_err();
+        assert!(matches!(err, crate::Error::NotResponding(_)), "{err:?}");
+        assert_eq!(b.clock.now(), Duration::from_secs(30));
+        // Only reads: the calibration pages, then status polls.
+        assert!(
+            b.log().iter().all(|&o| o == 0x5A || o == 0xDF),
+            "{:02x?}",
+            b.log()
+        );
+    }
+
+    #[test]
+    fn busy_status_is_resent_only_for_read_only_commands() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        // MODE SENSE only reads: resent until it gets through.
+        let mode_senses = |b: &mut Bench| {
+            b.log.lock().unwrap().clear();
+            b.scanner.conf().unwrap();
+            b.log().iter().filter(|&&o| o == 0x5A).count()
+        };
+        let clean = mode_senses(&mut b);
+        faults.busy_status(Some(0x5A), 3);
+        assert_eq!(mode_senses(&mut b), clean + 3);
+        // SCAN MODE changes state: sent once, the error ends the scan, which is then stopped.
+        faults.busy_status(Some(0xF0), 1);
+        let err = b.scan(false).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::Error::Transport(flextight_transport::TransportError::Busy)
+            ),
+            "{err:?}"
+        );
+        assert_eq!(b.log().iter().filter(|&&o| o == 0xF0).count(), 1);
+        ends_stopped(&b.log());
+    }
+
+    #[test]
+    fn a_sense_error_fails_the_scan_with_its_code_and_stops() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        // Black offset (the first SCAN MODE) is refused; an unknown code, not the exposure one.
+        faults.sense(Some(0xF0), &[0x0931]);
+        let err = b.scan(false).unwrap_err();
+        assert!(
+            matches!(err, crate::Error::Scanner { code: 0x0931 }),
+            "{err:?}"
+        );
+        ends_stopped(&b.log());
+        // A sequence on the auto-exposure step: saturation (0x0900) makes the driver fall back
+        // to the CCD shutter loop, as FlexColor does, and the scan completes.
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        b.scan(false).unwrap(); // black offset done, calibration cached
+        b.scanner.cal_policy.calibrate_every_scan = true;
+        faults.sense(Some(0xF0), &[0x0900]);
+        let a = b.scan(false).unwrap();
+        assert!(a.info.shutter > 0, "shutter loop used");
+        // 0x09F0 on a READ is the scanner's own cancel.
+        faults.sense(Some(0x28), &[0x09F0]);
+        assert!(matches!(b.scan(false), Err(crate::Error::Canceled)));
+        ends_stopped(&b.log());
+    }
+
+    #[test]
+    fn cancel_works_in_every_phase_and_leaves_the_scanner_stopped() {
+        for (at, preview) in [
+            (CancelAt::Calibration, false),
+            (CancelAt::ScanStart, false),
+            (CancelAt::Transfer(2), true),
+            (CancelAt::Transfer(5), false),
+        ] {
+            let mut b = Bench::new(&SimFaults::default(), at);
+            let r = b.scan(preview);
+            assert!(matches!(r, Err(crate::Error::Canceled)), "{at:?}: {r:?}");
+            let after = b.after_cancel();
+            ends_stopped(&after);
+            // Nothing but the current step, STOP and the ready poll after the cancel.
+            assert!(after.len() <= 4, "{at:?}: {after:02x?}");
+        }
+    }
+
+    #[test]
+    fn unplug_mid_transfer_fails_at_once_and_a_replug_scans_again() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        faults.unplug_after(3);
+        let err = b.scan(false).unwrap_err();
+        assert!(err.is_disconnect(), "{err:?}");
+        assert!(err.to_string().contains("disconnected"), "{err}");
+        // Nothing is sent to a scanner that is gone.
+        assert_eq!(b.log().last(), Some(&0x28));
+        assert_eq!(b.clock.now(), Duration::ZERO);
+
+        let source = crate::discovery::SimSource::new(SimConfig {
+            faults: faults.clone(),
+            ..SimConfig::default()
+        });
+        assert!(source.candidate().open().err().unwrap().is_disconnect());
+        faults.replug();
+        let mut again = source.candidate().open().unwrap();
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.preview = true;
+        again.acquire(&req, &mut ()).unwrap();
+    }
+
+    #[test]
+    fn a_stall_mid_transfer_times_out_and_tries_to_stop() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        faults.stall_after(2);
+        let err = b.scan(false).unwrap_err();
+        assert!(matches!(err, crate::Error::NotResponding(_)), "{err:?}");
+        assert!(err.to_string().contains("stopped responding"), "{err}");
+        let log = b.log();
+        assert_eq!(&log[log.len() - 2..], [0x28, 0xDB]);
+    }
+
+    #[test]
+    fn fault_specs_parse() {
+        let f = SimFaults::default();
+        for spec in [
+            "busy=3",
+            "busy-reads=forever",
+            "busy-status=f0:2",
+            "busy-status=1",
+            "sense=f0:0900,0902",
+            "sense=09f0",
+            "stall-after=4",
+            "unplug-after=0",
+            "stall",
+            "unplug",
+            "replug",
+        ] {
+            f.apply(spec).unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert!(!f.unplugged());
+        f.apply("unplug").unwrap();
+        assert!(f.unplugged());
+        for bad in [
+            "",
+            "busy=x",
+            "sense=zz",
+            "sense=f0:",
+            "melt",
+            "stall-after=-1",
+        ] {
+            assert!(f.apply(bad).is_err(), "{bad:?}");
         }
     }
 }

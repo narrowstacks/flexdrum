@@ -95,6 +95,22 @@ fn os_error(code: u32) -> String {
     std::io::Error::from_raw_os_error(code as i32).to_string()
 }
 
+// Win32 error codes for a device that went away.
+const ERROR_DEV_NOT_EXIST: u32 = 55;
+const ERROR_NO_SUCH_DEVICE: u32 = 433;
+const ERROR_DEVICE_NOT_CONNECTED: u32 = 1167;
+
+/// An OS error as a transport error, with the device-gone codes told apart.
+fn os_transport_error(code: u32, text: String) -> TransportError {
+    match code {
+        ERROR_DEV_NOT_EXIST | ERROR_NO_SUCH_DEVICE | ERROR_DEVICE_NOT_CONNECTED => {
+            TransportError::Disconnected(text)
+        }
+        ERROR_SEM_TIMEOUT => TransportError::Timeout(text),
+        _ => TransportError::Io(text),
+    }
+}
+
 pub fn enumerate() -> Result<Vec<DeviceInfo>> {
     let mut out = Vec::new();
     let mut in_use = Vec::new();
@@ -153,7 +169,15 @@ pub fn open(info: &DeviceInfo) -> Result<Box<dyn ScsiDevice>> {
             "{} is in use by another program (close FlexColor and HasDeviceLinkMFC64.exe)",
             info.id
         ))),
-        Err(e) => Err(TransportError::Io(format!("{}: {}", info.id, os_error(e)))),
+        Err(ERROR_FILE_NOT_FOUND) => Err(TransportError::Disconnected(format!(
+            "{}: {}",
+            info.id,
+            os_error(ERROR_FILE_NOT_FOUND)
+        ))),
+        Err(e) => Err(os_transport_error(
+            e,
+            format!("{}: {}", info.id, os_error(e)),
+        )),
     }
 }
 
@@ -260,7 +284,7 @@ impl ScsiDevice for WindowsDevice {
         if !started {
             let e = unsafe { GetLastError() };
             if e != ERROR_IO_PENDING {
-                return Err(TransportError::Io(os_error(e)));
+                return Err(os_transport_error(e, os_error(e)));
             }
         }
         let ms = u32::try_from(timeout.as_millis())
@@ -274,7 +298,7 @@ impl ScsiDevice for WindowsDevice {
                 // The driver still owns the buffers and may write to them later.
                 std::mem::forget(req);
                 self.wedged = true;
-                return Err(TransportError::Io(format!(
+                return Err(TransportError::Timeout(format!(
                     "command {:02x} timed out after {:.0?}; {WEDGED}",
                     cdb[0], timeout
                 )));
@@ -285,7 +309,7 @@ impl ScsiDevice for WindowsDevice {
         } != 0;
         let err = if ok { 0 } else { unsafe { GetLastError() } };
         if timed_out && (err == ERROR_OPERATION_ABORTED || ok) {
-            return Err(TransportError::Io(format!(
+            return Err(TransportError::Timeout(format!(
                 "command {:02x} timed out after {:.0?}",
                 cdb[0], timeout
             )));
@@ -306,15 +330,18 @@ impl ScsiDevice for WindowsDevice {
         match status {
             SRB_STATUS_BUSY => return Err(TransportError::Busy),
             SRB_STATUS_TIMEOUT | SRB_STATUS_COMMAND_TIMEOUT => {
-                return Err(TransportError::Io("command timed out".into()));
+                return Err(TransportError::Timeout(format!(
+                    "SRB status {srb_status:#04x}"
+                )));
             }
             _ => {}
         }
         if !ok {
             return Err(match err {
                 ERROR_BUSY => TransportError::Busy,
-                ERROR_SEM_TIMEOUT => TransportError::Io("command timed out".into()),
-                e => TransportError::Io(format!("{} (SRB status {srb_status:#04x})", os_error(e))),
+                e => {
+                    os_transport_error(e, format!("{} (SRB status {srb_status:#04x})", os_error(e)))
+                }
             });
         }
         if !matches!(status, 0 | SRB_STATUS_SUCCESS | SRB_STATUS_DATA_OVERRUN) {

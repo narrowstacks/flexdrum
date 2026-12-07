@@ -9,6 +9,10 @@ use std::time::{Duration, Instant};
 /// Monotonic time source, as an offset from an arbitrary start.
 pub trait Clock: Send {
     fn now(&self) -> Duration;
+    /// Waits `d`; a test clock moves itself forward instead.
+    fn sleep(&self, d: Duration) {
+        std::thread::sleep(d);
+    }
 }
 
 /// The real clock.
