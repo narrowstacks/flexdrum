@@ -306,6 +306,25 @@ impl Workspace {
             self.input_profile.is_approximate(),
         );
         out += &format!(
+            "output profiles: rgb={:?} gray={:?}\n",
+            match self.settings.output_space {
+                flexdrum_imaging::icc::OutputSpace::Custom(id) =>
+                    flexdrum_imaging::icc::custom_profile_name(id),
+                _ => None,
+            },
+            match self.settings.gray_output {
+                flexdrum_imaging::icc::GrayOutput::Custom(id) =>
+                    flexdrum_imaging::icc::custom_profile_name(id),
+                _ => None,
+            },
+        );
+        out += &format!(
+            "credit: byline={:?} copyright={:?} keywords={:?}\n",
+            self.settings.export.credit.byline,
+            self.settings.export.credit.copyright,
+            self.settings.export.credit.keywords,
+        );
+        out += &format!(
             "view color: managed={} display={:?} origin={} accuracy={:?}\n",
             self.settings.manage_display,
             self.display.name(),

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use flexdrum_imaging::catalog::{Catalog, FrameMeta, Place, Roll, StoredRoll, When};
+use flexdrum_imaging::metadata::parse_keywords;
 use flexdrum_imaging::stocks::{self, Stock, StockDb};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -42,9 +43,11 @@ enum Field {
     Location,
     Photographer,
     Copyright,
+    Keywords,
     Notes,
     FrameNo,
     Caption,
+    FrameKeywords,
 }
 
 impl Field {
@@ -58,7 +61,7 @@ impl Field {
         Field::NextFrame,
     ];
     /// Behind "More details".
-    const MORE: [Field; 8] = [
+    const MORE: [Field; 9] = [
         Field::Format,
         Field::Developer,
         Field::Lab,
@@ -66,9 +69,10 @@ impl Field {
         Field::Location,
         Field::Photographer,
         Field::Copyright,
+        Field::Keywords,
         Field::Notes,
     ];
-    const FRAME: [Field; 2] = [Field::FrameNo, Field::Caption];
+    const FRAME: [Field; 3] = [Field::FrameNo, Field::Caption, Field::FrameKeywords];
 
     fn id(self) -> &'static str {
         match self {
@@ -85,9 +89,11 @@ impl Field {
             Field::Location => "roll-location",
             Field::Photographer => "roll-photographer",
             Field::Copyright => "roll-copyright",
+            Field::Keywords => "roll-keywords",
             Field::Notes => "roll-notes",
             Field::FrameNo => "frame-no",
             Field::Caption => "frame-caption",
+            Field::FrameKeywords => "frame-keywords",
         }
     }
 
@@ -106,9 +112,11 @@ impl Field {
             Field::Location => "Place",
             Field::Photographer => "By",
             Field::Copyright => "Copyright",
+            Field::Keywords => "Keywords",
             Field::Notes => "Notes",
             Field::FrameNo => "Frame",
             Field::Caption => "Caption",
+            Field::FrameKeywords => "Keywords",
         }
     }
 
@@ -127,9 +135,11 @@ impl Field {
             Field::Location => "",
             Field::Photographer => "",
             Field::Copyright => "",
+            Field::Keywords => "street, night",
             Field::Notes => "",
             Field::FrameNo => "12",
             Field::Caption => "",
+            Field::FrameKeywords => "added to the roll's",
         }
     }
 
@@ -164,8 +174,9 @@ fn roll_text(r: &StoredRoll, f: Field) -> String {
             .unwrap_or_default(),
         Field::Photographer => o(&roll.photographer),
         Field::Copyright => o(&roll.copyright),
+        Field::Keywords => roll.keywords.join(", "),
         Field::Notes => roll.notes.clone(),
-        Field::FrameNo | Field::Caption => String::new(),
+        Field::FrameNo | Field::Caption | Field::FrameKeywords => String::new(),
     }
 }
 
@@ -193,8 +204,9 @@ fn set_roll_text(r: &mut StoredRoll, f: Field, v: &str) {
         }
         Field::Photographer => roll.photographer = opt(v),
         Field::Copyright => roll.copyright = opt(v),
+        Field::Keywords => roll.keywords = parse_keywords(v),
         Field::Notes => roll.notes = v.to_string(),
-        Field::FrameNo | Field::Caption => {}
+        Field::FrameNo | Field::Caption | Field::FrameKeywords => {}
     }
 }
 
@@ -202,6 +214,7 @@ fn frame_text(f: &FrameMeta, field: Field) -> String {
     match field {
         Field::FrameNo => f.frame_no.clone().unwrap_or_default(),
         Field::Caption => f.caption.clone().unwrap_or_default(),
+        Field::FrameKeywords => f.keywords.join(", "),
         _ => String::new(),
     }
 }
@@ -335,12 +348,15 @@ impl Workspace {
             let Some(mut c) = self.docs[i].doc().catalog() else {
                 return;
             };
-            if frame_text(&c.frame, f) == v.trim() {
+            if frame_text(&c.frame, f) == v.trim()
+                || (f == Field::FrameKeywords && c.frame.keywords == parse_keywords(v))
+            {
                 return;
             }
             match f {
                 Field::FrameNo => c.frame.frame_no = opt(v),
                 Field::Caption => c.frame.caption = opt(v),
+                Field::FrameKeywords => c.frame.keywords = parse_keywords(v),
                 _ => {}
             }
             self.docs[i].set_catalog(Some(&c));
@@ -887,24 +903,26 @@ impl Workspace {
     pub(super) fn roll_state(&self) -> String {
         let mut out = match &self.roll_ui.current {
             Some(r) => format!(
-                "roll: {} id={} camera={} stock={} ei={} next_frame={}\n",
+                "roll: {} id={} camera={} stock={} ei={} next_frame={} keywords={:?}\n",
                 r.roll.title(),
                 r.roll.id,
                 r.roll.camera.as_deref().unwrap_or("-"),
                 r.roll.stock.as_deref().unwrap_or("-"),
                 r.roll.ei.map_or("-".into(), |v| v.to_string()),
                 r.next_frame,
+                r.roll.keywords,
             ),
             None => "roll: none\n".into(),
         };
         for d in &self.docs {
             if let Some(c) = d.doc().catalog() {
                 out += &format!(
-                    "doc {} roll={} frame={} caption={}\n",
+                    "doc {} roll={} frame={} caption={} keywords={:?}\n",
                     d.name,
                     c.roll.title(),
                     c.frame.frame_no.as_deref().unwrap_or("-"),
                     c.frame.caption.as_deref().unwrap_or("-"),
+                    c.frame.keywords,
                 );
             }
         }

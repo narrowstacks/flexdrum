@@ -114,6 +114,16 @@ impl ConfigDir {
     pub fn input_profile(&self) -> PathBuf {
         self.root.join("Profiles").join("Scanner input.icc")
     }
+
+    /// The RGB or gray output profile the user chose in Settings.
+    pub fn output_profile(&self, gray: bool) -> PathBuf {
+        let name = if gray {
+            "Output gray.icc"
+        } else {
+            "Output RGB.icc"
+        };
+        self.root.join("Profiles").join(name)
+    }
 }
 
 #[cfg(test)]

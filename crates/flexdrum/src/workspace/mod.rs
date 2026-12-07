@@ -550,6 +550,8 @@ pub struct Workspace {
     pane_focus: FocusHandle,
     /// The file name preset editor and each queued scan's naming facts.
     names: names::NameEditor,
+    /// The default byline, copyright and keywords fields in Settings.
+    credit_inputs: Option<prefs::CreditInputs>,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
     /// A slider per adjustment knob (`flexdrum_imaging::knobs`).
@@ -782,6 +784,7 @@ impl Workspace {
             sheet: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
+            credit_inputs: None,
             key_edit: Default::default(),
             sliders,
             syncing_sliders: false,

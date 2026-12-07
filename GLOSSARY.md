@@ -75,7 +75,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   RGB: FlexColor's "Flextight X1 848 & 646" from the user's install, or Flexdrum's labeled
   approximate stand-in.
 - **Output space**: the color space an export is converted to and tagged with (sRGB, Adobe RGB,
-  ProPhoto, Display P3, or no conversion; gray gamma 1.8/2.2 for gray documents).
+  ProPhoto, Display P3, or no conversion; gray gamma 1.8/2.2 for gray documents), or a custom
+  RGB or gray ICC profile the user chose.
+- **Credit**: the default byline, copyright and keywords from Settings > Output that every export
+  carries. The roll's own byline and copyright win; keywords are added to the roll's and frame's.
 - **Display profile**: the monitor's ICC profile the viewer converts to after the output space
   (macOS: the window's screen; elsewhere sRGB or a chosen file). The densitometer never uses it.
 - **Linear DNG**: a DNG export for raw editors. Its content is either the scan (the calibrated

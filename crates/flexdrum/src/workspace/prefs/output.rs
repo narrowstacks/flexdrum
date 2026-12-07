@@ -77,6 +77,7 @@ fn space_id(o: OutputSpace) -> &'static str {
         OutputSpace::AdobeRgb => "adobe",
         OutputSpace::ProPhoto => "prophoto",
         OutputSpace::DisplayP3 => "p3",
+        OutputSpace::Custom(_) => "custom",
     }
 }
 
@@ -86,6 +87,7 @@ fn gray_id(g: GrayOutput) -> &'static str {
         GrayOutput::Gamma18 => "18",
         GrayOutput::Gamma22 => "22",
         GrayOutput::Srgb => "srgb",
+        GrayOutput::Custom(_) => "custom",
     }
 }
 
@@ -343,6 +345,11 @@ impl Workspace {
                     })),
                 ))
             });
+
+        space = space.child(self.custom_segment(false, cx));
+        gray_space = gray_space.child(self.custom_segment(true, cx));
+        let (custom_rgb, custom_rgb_note) = self.custom_profile_row(false, cx);
+        let (custom_gray, custom_gray_note) = self.custom_profile_row(true, cx);
 
         let spec = s.export.clone();
         let mut format = segmented(cx);
@@ -690,6 +697,8 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(Self::pref_group("Credit", cx))
+            .child(self.credit_rows(cx))
             .child(Self::pref_group("Color", cx))
             .child(Self::pref_row(
                 "Color space",
@@ -701,7 +710,19 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(Self::pref_row(
+                "RGB profile",
+                custom_rgb,
+                Some(custom_rgb_note),
+                cx,
+            ))
             .child(Self::pref_row("Gray images", gray_space, None, cx))
+            .child(Self::pref_row(
+                "Gray profile",
+                custom_gray,
+                Some(custom_gray_note),
+                cx,
+            ))
             .child(Self::pref_row(
                 "Scanner profile",
                 profile_row,

@@ -1,0 +1,77 @@
+# Settings > Output: a custom RGB and gray output profile (chosen through the file prompt, kept as
+# a copy in the config folder), the default byline, copyright and keywords, and roll keywords. A
+# JPEG export carries the profile and the credit.
+sim
+idle 60
+keys secondary-,
+click-id pref-pane-output
+expect settings pane: Output
+scroll-to pref-choose-output-profile
+expect output profiles: rgb=None gray=None
+# Custom RGB: the segment asks for a file the first time.
+answer "tests/ui/fixtures/test-wide-rgb.icc"
+click-id pref-space-custom
+expect output profiles: rgb=Some("Test wide gamut RGB")
+# Another space and back: the saved copy is used without a prompt.
+click-id pref-space-srgb
+expect output profiles: rgb=None
+click-id pref-space-custom
+expect output profiles: rgb=Some("Test wide gamut RGB")
+# A file of the wrong kind is refused and nothing changes.
+answer "tests/ui/fixtures/test-gray-18.icc"
+click-id pref-choose-output-profile
+expect status: Could not use
+expect output profiles: rgb=Some("Test wide gamut RGB")
+# Custom gray.
+answer "tests/ui/fixtures/test-gray-18.icc"
+click-id pref-gray-custom
+expect output profiles: rgb=Some("Test wide gamut RGB") gray=Some("Test gray gamma 1.8")
+shot output-profiles.png
+# Default credit.
+scroll-to pref-byline
+click-id pref-byline
+type D. Default
+click-id pref-copyright
+type (c) 2026 D. Default
+click-id pref-keywords
+type scan, film
+expect credit: byline=Some("D. Default") copyright=Some("(c) 2026 D. Default") keywords=["scan", "film"]
+scroll-to pref-byline
+shot output-credit.png
+click-id pref-format-jpeg
+# Everything persists across a restart.
+restart
+keys secondary-,
+click-id pref-pane-output
+expect output profiles: rgb=Some("Test wide gamut RGB") gray=Some("Test gray gamma 1.8")
+expect credit: byline=Some("D. Default")
+keys escape
+# A scan without a roll: the export carries the profile and the credit.
+sim
+idle 60
+export credited.jpg
+wait-for credited.jpg
+expect status: Exported
+expect-file credited.jpg JFIF
+expect-file-has credited.jpg Test wide gamut RGB
+expect-file-has credited.jpg D. Default
+expect-file-has credited.jpg (c) 2026 D. Default
+expect-file-has credited.jpg <rdf:li>film</rdf:li>
+# Roll and frame keywords are edited on the Info tab and add to the credit's.
+click-id tab-info
+click-id section-roll
+click-id roll-new
+click-id roll-more
+click-id roll-keywords
+type street, night
+expect keywords=["street", "night"]
+scroll-to roll-keywords
+shot roll-keywords.png
+# Forgetting a profile falls back to the default space.
+keys secondary-,
+click-id pref-pane-output
+scroll-to pref-forget-output-profile
+click-id pref-forget-output-profile
+expect color: rgb=AdobeRgb
+expect output profiles: rgb=None
+keys escape

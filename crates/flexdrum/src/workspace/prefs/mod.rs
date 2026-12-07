@@ -6,6 +6,7 @@ mod developer;
 mod model;
 mod notifications;
 mod output;
+mod profiles;
 mod rows;
 mod scanner;
 mod scanning;
@@ -23,6 +24,7 @@ use crate::workspace::{Sheet, Workspace};
 
 pub use model::{AppSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label};
 pub(super) use model::{config_dir, load_input_profile};
+pub(super) use profiles::CreditInputs;
 
 actions!(settings_sheet, [PreviousPane, NextPane]);
 
@@ -39,6 +41,7 @@ impl Workspace {
     pub(super) fn open_sheet(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
         if sheet == Sheet::Preferences {
             self.ensure_name_inputs(window, cx);
+            self.ensure_credit_inputs(window, cx);
         }
         if sheet == Sheet::Preferences {
             if self.settings.settings_pane == SettingsPane::Scanner {

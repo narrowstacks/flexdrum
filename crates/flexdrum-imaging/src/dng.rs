@@ -90,6 +90,8 @@ pub struct DngOptions {
     pub input: Option<Arc<InputProfile>>,
     /// Write the roll's GPS coordinates (opt-in).
     pub gps: bool,
+    /// Default byline, copyright and keywords.
+    pub credit: metadata::Credit,
 }
 
 /// What an export wrote, for the CLI and logs.
@@ -364,7 +366,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
     // to XMP (`metadata`).
     let (_, model) = metadata::scanner_make_model(doc);
-    let meta = ExportMeta::of(doc, opts.gps);
+    let meta = ExportMeta::credited(ExportMeta::of(doc, opts.gps), doc, opts.gps, &opts.credit);
 
     // Raw IFD.
     let mut raw_entries = vec![

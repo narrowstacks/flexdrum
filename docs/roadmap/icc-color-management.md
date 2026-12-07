@@ -133,6 +133,24 @@ viewer shows that cast, so a neutral on screen is neutral in the export.
   and the output-space histogram, and with the vendor profile the viewer matches ColorSync's
   sRGB patches within 4 levels and shows R=G=B's green cast. UI: `tests/ui/viewer-color.txt`.
 
+## Custom output profiles (2026-12-07)
+
+- `OutputSpace::Custom(id)` and `GrayOutput::Custom(id)` name an RGB or gray ICC file loaded with
+  `OutputSpace::custom(path)` / `GrayOutput::custom(path)` (`CustomProfile::load`). Loading checks
+  the color space (RGB or gray), the class (display, output, color space or input) and that Little
+  CMS can convert to it; the file's bytes are what gets embedded.
+- Decision: the choice is a `Copy` enum variant keyed by the bytes' hash, with the loaded profiles
+  in a process-wide list, so `ColorOptions` and its many struct literals did not change. The hash
+  only lasts for a run: the app keeps a copy of the file in the config folder (`Profiles/Output
+  RGB.icc`, `Output gray.icc`) and loads it again when the settings are read.
+- Decision: resizing in linear light needs a tone curve, so a custom profile's neutral axis is
+  fitted to sRGB's curve or a power law (whichever is closer) when it loads.
+- Decision: conversion uses the source profile's intent like the built-in spaces (perceptual, no
+  black point compensation); intent and BPC per profile stay a follow-up.
+- AVIF stays sRGB and gray documents in formats without gray get sRGB, whatever the custom
+  profile; DNG is not converted. Settings says so under the profile rows.
+- `flexctl --output-profile` and `--gray-profile` take the same files.
+
 ## Follow-ups
 
 - Library grid: its thumbnails are stored as developed 8-bit RGB without their engine, so they
@@ -145,7 +163,7 @@ viewer shows that cast, so a neutral on screen is neutral in the export.
 - Intent and BPC options: FlexColor parity (perceptual, no BPC) for classic, relative colorimetric
   plus BPC for the modern engines; validate visually.
 - CMYK through a real profile (and reading old settings with Mode 4 and no profile); custom
-  output profiles (`OutputSpace::Custom(path)`).
+  output profiles are done (below).
 - Per-setting output profiles from FlexColor's `RGBProfile`/`GrayProfile`/`InputProfile` keys
   (placeholders `.dfR:`, `.dfG:`, `.dp:`); today the choice is an app setting.
 - Modern engines: a linear working space from a matrix fit of the scanner profile instead of

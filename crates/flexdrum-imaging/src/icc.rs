@@ -222,6 +222,9 @@ pub enum OutputSpace {
     AdobeRgb,
     ProPhoto,
     DisplayP3,
+    /// A profile the user chose (see [`OutputSpace::custom`]); the number identifies it in the
+    /// process's list of loaded output profiles.
+    Custom(u64),
 }
 
 impl OutputSpace {
@@ -239,11 +242,18 @@ impl OutputSpace {
             OutputSpace::Srgb | OutputSpace::DisplayP3 | OutputSpace::Unconverted => Tone::Srgb,
             OutputSpace::AdobeRgb => Tone::Gamma(563.0 / 256.0),
             OutputSpace::ProPhoto => Tone::Gamma(1.8),
+            OutputSpace::Custom(id) => custom(id).map_or(Tone::Srgb, |c| c.tone),
         }
+    }
+
+    /// Loads an RGB profile file as an output space.
+    pub fn custom(path: &Path) -> Result<OutputSpace> {
+        Ok(OutputSpace::Custom(CustomProfile::load(path, false)?.id))
     }
 
     pub fn label(self) -> &'static str {
         match self {
+            OutputSpace::Custom(_) => "Custom profile",
             OutputSpace::Unconverted => "No conversion",
             OutputSpace::Srgb => "sRGB",
             OutputSpace::AdobeRgb => "Adobe RGB",
@@ -265,6 +275,8 @@ pub enum GrayOutput {
     /// Gray with sRGB's tone curve. Not offered as a gray space: formats that can only say
     /// "sRGB" (AVIF) use it for gray documents.
     Srgb,
+    /// A gray profile the user chose (see [`GrayOutput::custom`]).
+    Custom(u64),
 }
 
 impl GrayOutput {
@@ -274,8 +286,14 @@ impl GrayOutput {
         GrayOutput::Unconverted,
     ];
 
+    /// Loads a gray profile file as a gray output space.
+    pub fn custom(path: &Path) -> Result<GrayOutput> {
+        Ok(GrayOutput::Custom(CustomProfile::load(path, true)?.id))
+    }
+
     pub fn label(self) -> &'static str {
         match self {
+            GrayOutput::Custom(_) => "Custom profile",
             GrayOutput::Unconverted => "No conversion",
             GrayOutput::Gamma18 => "Gray gamma 1.8",
             GrayOutput::Gamma22 => "Gray gamma 2.2",
@@ -289,8 +307,136 @@ impl GrayOutput {
             GrayOutput::Gamma18 => Some(Tone::Gamma(1.8)),
             GrayOutput::Gamma22 => Some(Tone::Gamma(2.2)),
             GrayOutput::Srgb => Some(Tone::Srgb),
+            GrayOutput::Custom(id) => Some(custom(id).map_or(Tone::Srgb, |c| c.tone)),
         }
     }
+}
+
+/// An output profile the user chose: embedded as it is, converted to through Little CMS.
+#[derive(Debug)]
+pub struct CustomProfile {
+    id: u64,
+    name: String,
+    icc: Arc<[u8]>,
+    tone: Tone,
+}
+
+static CUSTOM: OnceLock<Mutex<HashMap<u64, Arc<CustomProfile>>>> = OnceLock::new();
+
+/// The loaded custom profile `id`.
+fn custom(id: u64) -> Option<Arc<CustomProfile>> {
+    CUSTOM.get()?.lock().unwrap().get(&id).cloned()
+}
+
+impl CustomProfile {
+    /// Reads an RGB (or, with `gray`, gray) profile that can convert to its colors, and keeps it
+    /// for the process. The same bytes always give the same id.
+    pub fn load(path: &Path, gray: bool) -> Result<Arc<CustomProfile>> {
+        let bytes = std::fs::read(path)?;
+        let p = parse(&bytes)?;
+        let (want, kind) = if gray {
+            (lcms2::ColorSpaceSignature::GrayData, "gray")
+        } else {
+            (lcms2::ColorSpaceSignature::RgbData, "RGB")
+        };
+        if p.color_space() != want {
+            return Err(Error::Format(format!(
+                "{} is not a {kind} profile",
+                path.display()
+            )));
+        }
+        if !matches!(
+            p.device_class(),
+            ProfileClassSignature::DisplayClass
+                | ProfileClassSignature::OutputClass
+                | ProfileClassSignature::ColorSpaceClass
+                | ProfileClassSignature::InputClass
+        ) {
+            return Err(Error::Format(format!(
+                "{} is a {:?} profile, not a color space profile",
+                path.display(),
+                p.device_class()
+            )));
+        }
+        // Direction 1 is LCMS_USED_AS_OUTPUT.
+        if !p.is_intent_supported(p.header_rendering_intent(), 1) {
+            return Err(Error::Format(format!(
+                "{} cannot convert to device colors",
+                path.display()
+            )));
+        }
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (bytes.as_slice(), gray).hash(&mut h);
+        let id = h.finish();
+        let c = Arc::new(CustomProfile {
+            id,
+            name: describe(&p).unwrap_or_else(|| {
+                path.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            }),
+            tone: fit_tone(&bytes)?,
+            icc: bytes.into(),
+        });
+        CUSTOM
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .insert(id, c.clone());
+        Ok(c)
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn icc(&self) -> &[u8] {
+        &self.icc
+    }
+}
+
+/// The description of a loaded custom profile, by the id in [`OutputSpace::Custom`] or
+/// [`GrayOutput::Custom`].
+pub fn custom_profile_name(id: u64) -> Option<String> {
+    custom(id).map(|c| c.name.clone())
+}
+
+/// The closest of sRGB's curve and a power law to a profile's neutral axis, for resizing in
+/// linear light.
+fn fit_tone(icc: &[u8]) -> Result<Tone> {
+    const STEPS: [f64; 7] = [0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9];
+    let px: Vec<[f64; 3]> = std::iter::once(1.0)
+        .chain(STEPS)
+        .map(|v| [v, v, v])
+        .collect();
+    let labs = lab(icc, &px)?;
+    let luminance = |l: f64| {
+        if l > 8.0 {
+            ((l + 16.0) / 116.0).powi(3)
+        } else {
+            l * 27.0 / 24389.0
+        }
+    };
+    let white = luminance(labs[0][0]).max(1e-6);
+    let y: Vec<f64> = labs[1..].iter().map(|l| luminance(l[0]) / white).collect();
+    let error = |t: Tone| {
+        STEPS
+            .iter()
+            .zip(&y)
+            .map(|(v, y)| (t.to_linear(*v) - y).powi(2))
+            .sum::<f64>()
+    };
+    let mid = y[3].clamp(1e-4, 0.9999);
+    let gamma = Tone::Gamma((mid.ln() / 0.5f64.ln()).clamp(1.0, 3.5));
+    Ok(if error(Tone::Srgb) <= error(gamma) {
+        Tone::Srgb
+    } else {
+        gamma
+    })
 }
 
 /// The tone curve of an encoded image: how its samples map to linear light. Resizing works in
@@ -487,7 +633,12 @@ impl Conversion {
                 let src = Profile::new_icc_context(&ctx, &src_icc).map_err(cms)?;
                 let source_tone = source_tone(input, source)?;
                 let tone = match g.tone() {
-                    Some(t) if !(source == Source::Srgb && t == Tone::Srgb) => t,
+                    Some(t)
+                        if matches!(g, GrayOutput::Custom(_))
+                            || !(source == Source::Srgb && t == Tone::Srgb) =>
+                    {
+                        t
+                    }
                     // Nothing to convert: the source profile is embedded.
                     _ => {
                         return Ok(Conversion {
@@ -499,9 +650,10 @@ impl Conversion {
                         });
                     }
                 };
-                let icc = match tone {
-                    Tone::Gamma(gamma) => gray_icc(gamma, g.label())?,
-                    Tone::Srgb => {
+                let icc = match (g, tone) {
+                    (GrayOutput::Custom(id), _) => custom_icc(id)?,
+                    (_, Tone::Gamma(gamma)) => gray_icc(gamma, g.label())?,
+                    (_, Tone::Srgb) => {
                         gray_profile_icc(&srgb_curve(), &format!("Flexdrum {}", g.label()), false)?
                     }
                 };
@@ -1223,6 +1375,9 @@ pub fn output_profile(space: OutputSpace) -> Result<Arc<[u8]>> {
 
 /// The profile embedded for an RGB output space, built once.
 fn rgb_icc(space: OutputSpace) -> Result<Arc<[u8]>> {
+    if let OutputSpace::Custom(id) = space {
+        return custom_icc(id);
+    }
     static CACHE: OnceLock<Mutex<HashMap<OutputSpace, Arc<[u8]>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some(b) = cache.lock().unwrap().get(&space) {
@@ -1266,11 +1421,18 @@ fn rgb_icc(space: OutputSpace) -> Result<Arc<[u8]>> {
             )?,
             "Flexdrum Display P3",
         ),
+        OutputSpace::Custom(_) => unreachable!("returned above"),
     };
     p.set_device_class(ProfileClassSignature::DisplayClass);
     let icc = finish(&mut p, name)?;
     cache.lock().unwrap().insert(space, icc.clone());
     Ok(icc)
+}
+
+fn custom_icc(id: u64) -> Result<Arc<[u8]>> {
+    custom(id)
+        .map(|c| c.icc.clone())
+        .ok_or_else(|| Error::Format("the custom output profile is not loaded".into()))
 }
 
 /// A D50 gray profile with a single gamma, as display (output) or input class.
