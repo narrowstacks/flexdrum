@@ -1941,6 +1941,8 @@ dependencies = [
  "chrono",
  "flexdrum-imaging",
  "flextight",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

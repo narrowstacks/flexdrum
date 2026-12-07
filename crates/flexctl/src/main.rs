@@ -23,6 +23,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use flexdrum_acquisition::report::ScannerReport;
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
 use flexdrum_imaging::dng::{DngContent, DngOptions};
@@ -855,125 +856,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             json,
         } => {
             let mut s = open_scanner(&dev)?;
-            let serial = s.conf().map(|c| c.scanner_id).map_err(|e| e.to_string());
-            let fpgas = s.ext_conf().ok().map(|x| (x.main_fpga_id, x.ccd_fpga_id));
-            let files = match firmware {
-                Some(dir) => {
-                    let set = FirmwareSet::load(&dir)?;
-                    let st = s.firmware_state(&set)?;
-                    let needs = if st.up_to_date() {
-                        "nothing".to_string()
-                    } else {
-                        format!("{st:?}")
-                    };
-                    Some((
-                        format!("{:?}", set.os_version()),
-                        set.main_fpga_version(),
-                        set.ccd_fpga_version(),
-                        needs,
-                    ))
-                }
-                None => None,
-            };
-            let factory = s.load_calibration()? != Calibration::DEFAULT;
-            let usage = s.usage().map_err(|e| e.to_string());
-            let maintenance = usage.as_ref().ok().and_then(|u| u.maintenance(today()));
+            let set = firmware.map(|dir| FirmwareSet::load(&dir)).transpose()?;
+            let report = ScannerReport::read(&mut s, set.as_ref(), today())?;
             if json {
-                print_json(&serde_json::json!({
-                    "vendor": s.inquiry.vendor(),
-                    "product": s.inquiry.product(),
-                    "model": format!("{:?}", s.model),
-                    "firmware": s.inquiry.revision(),
-                    "serial": serial.as_ref().ok(),
-                    "serial_error": serial.as_ref().err(),
-                    "fpgas": fpgas.map(|(m, c)| serde_json::json!({ "main": m, "ccd": c })),
-                    "optics": if factory { "factory" } else { "defaults" },
-                    "usage": usage.as_ref().ok().map(|u| serde_json::json!({
-                        "power_on_time_raw": u.log.power_on_time,
-                        "power_ups": u.log.power_ups,
-                        "transmission_scans": u.log.transmission_scans,
-                        "transmission_time_raw": u.log.transmission_time,
-                        "reflective_scans": u.log.reflective_scans,
-                        "reflective_time_raw": u.log.reflective_time,
-                        "flatbed_transmission_scans": u.log.flatbed_transmission_scans,
-                        "flatbed_reflective_scans": u.log.flatbed_reflective_scans,
-                        "frame_feeder_scans": u.log.frame_feeder_scans,
-                        "slide_feeder_scans": u.log.slide_feeder_scans,
-                        "last_service": u.service.filter(|s| s.valid()).map(|s| s.date().to_string()),
-                    })),
-                    "usage_error": usage.as_ref().err(),
-                    "maintenance": maintenance.map(|m| serde_json::json!({
-                        "scans_without_feeder": m.scans_without_feeder,
-                        "scans_with_feeder": m.scans_with_feeder,
-                        "percent": m.percent,
-                        "days_left": m.days_left,
-                        "state": format!("{:?}", m.state),
-                    })),
-                    "firmware_files": files.as_ref().map(|(os, main, ccd, needs)| {
-                        serde_json::json!({
-                            "os": os,
-                            "main_fpga": main,
-                            "ccd_fpga": ccd,
-                            "needs": needs,
-                        })
-                    }),
-                }))?;
+                print_json(&serde_json::to_value(&report)?)?;
                 return Ok(ExitCode::SUCCESS);
             }
-            println!(
-                "scanner   {} {} ({:?})",
-                s.inquiry.vendor(),
-                s.inquiry.product(),
-                s.model
-            );
-            println!("firmware  {}", s.inquiry.revision());
-            match &serial {
-                Ok(id) => println!("serial    {id}"),
-                Err(e) => println!("serial    unavailable: {e}"),
-            }
-            if let Some((m, c)) = fpgas {
-                println!("FPGAs     main {m} ccd {c}");
-            }
-            if let Some((os, main, ccd, needs)) = &files {
-                println!("files     OS {os} main {main} ccd {ccd}");
-                println!("needs     {needs}");
-            }
-            println!(
-                "optics    {}",
-                if factory {
-                    "factory calibration"
-                } else {
-                    "defaults (no usable factory data)"
-                }
-            );
-            match &usage {
-                Ok(u) => {
-                    let l = &u.log;
-                    println!(
-                        "usage     power-on {} (raw unit), {} power-ups; film {} scans, light on {}; reflective {} scans, light on {}; feeder {} frame {} slide",
-                        l.power_on_time,
-                        l.power_ups,
-                        l.transmission_scans,
-                        l.transmission_time,
-                        l.reflective_scans,
-                        l.reflective_time,
-                        l.frame_feeder_scans,
-                        l.slide_feeder_scans
-                    );
-                    match (u.service.filter(|s| s.valid()), maintenance) {
-                        (Some(svc), Some(m)) => println!(
-                            "service   last {}; {} scans since ({} with feeder), {} % of the interval; {:?}",
-                            svc.date(),
-                            m.scans_without_feeder + m.scans_with_feeder,
-                            m.scans_with_feeder,
-                            m.percent,
-                            m.state
-                        ),
-                        _ => println!("service   no service record"),
-                    }
-                }
-                Err(e) => println!("usage     unavailable: {e}"),
-            }
+            print!("{report}");
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
