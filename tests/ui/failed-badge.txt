@@ -1,0 +1,37 @@
+# The failed-jobs chip on a preview in the filmstrip: it counts the preview's scan jobs that failed,
+# shows while they stay in the queue, and goes when they are cleared or retried. Crop cells and
+# previews with no failure carry no chip.
+sim
+idle 60
+expect preview 60x60
+expect-hidden badge-failed-0
+expect-not engine=Print failed=
+drag 400 90 710 240
+drag 400 290 710 440
+drag 400 490 710 640
+expect 3 jobs
+# One job fails: the preview shows "1 failed", and the state line carries failed=1.
+sim-fail 2
+keys secondary-r
+idle 300
+expect badge=1
+expect badges=[engine=Print failed=1]
+expect-visible badge-failed-0
+shot failed-badge-one.png
+# Two jobs fail in the next batch while the first failure is cleared: the chip counts two.
+click-id queue-clear
+expect-hidden badge-failed-0
+sim-fail 1
+sim-fail 3
+keys secondary-r
+idle 300
+expect badges=[engine=Print failed=2]
+expect-visible badge-failed-0
+shot failed-badge-two.png
+# A retry that saves takes the failures with it, and the chip goes.
+notify-click 1
+click-id queue-retry-failed
+idle 300
+expect badge=0
+expect-hidden badge-failed-0
+expect-not engine=Print failed=
