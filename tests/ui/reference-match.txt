@@ -1,0 +1,56 @@
+# Match to a reference on a simulated 120 color negative strip (Print engine, roll fit): a TIFF
+# exported with other exposure and balance serves as the reference; after undoing those edits,
+# the Negative section's "Match reference..." finds them again as one undo step. A cancelled
+# prompt does nothing, and a picture of something else is refused.
+# env: FLEXDRUM_SIM_STRIP=120
+sim
+idle 60
+expect engine: Print
+expect negative: crosstalk=0.70
+expect exposure=+0.00
+click-id tab-develop
+drag-id slider-exp 30 0
+idle 30
+drag-id slider-red 20 0
+idle 30
+expect-not exposure=+0.00
+expect-not balance=[+0.000, +0.000, +0.000]
+export reference.tif
+wait-for Exported
+keys secondary-z secondary-z
+idle 30
+expect exposure=+0.00
+expect balance=[+0.000, +0.000, +0.000]
+scroll-to ref-match
+expect-visible ref-match
+expect-visible ref-match-roll
+click-id ref-match-roll
+expect match_roll=true
+click-id ref-match-roll
+expect match_roll=false
+shot reference-match-section.png
+# Cancelled: nothing changes.
+answer
+click-id ref-match
+idle 30
+expect exposure=+0.00
+# The exported picture: the match restores the edits, as one undo step.
+answer out:reference.tif
+click-id ref-match
+wait-for Matched to reference.tif
+expect matching=false
+expect-not exposure=+0.00
+expect-not balance=[+0.000, +0.000, +0.000]
+expect Delta E
+expect undo=1
+scroll-to ref-match
+shot reference-match-done.png
+keys secondary-z
+idle 30
+expect exposure=+0.00
+# Something else: refused, nothing changes.
+answer tests/ui/fixtures/dusty.tif
+click-id ref-match
+wait-for failed
+expect does not line up
+expect exposure=+0.00

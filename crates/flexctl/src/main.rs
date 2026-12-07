@@ -10,6 +10,7 @@ mod focus;
 mod library;
 mod names;
 mod negative;
+mod reference;
 mod roll;
 mod roundtrip;
 
@@ -324,6 +325,9 @@ enum Cmd {
     /// Render color negatives with the Print/Flat engine in several fits (plain, rebate base,
     /// crosstalk, roll, picked white balance) for comparison.
     Negative(negative::NegativeArgs),
+    /// Fit a negative's Print or Flat develop to a reference picture of the same frame (a lab
+    /// scan, an earlier scan, a photo of a print), turned, cropped or scaled as it may be.
+    Match(reference::MatchArgs),
     /// Show and set a scan's roll and frame (camera, stock, dates, ...), roll sheets, stocks.
     Roll(roll::RollArgs),
     /// File name presets: list them and the variables, show the names files would get.
@@ -805,6 +809,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Focus(args) => focus::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
+        Cmd::Match(args) => reference::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
         Cmd::Names(args) => names::run(args)?,
         Cmd::Library(args) => library::run(args)?,

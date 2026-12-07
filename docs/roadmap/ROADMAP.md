@@ -63,7 +63,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Black-and-white film](black-and-white.md) | B&W positive and negative develop to true gray (1-sample TIFF), gray mix for Print/Flat, gray UI; follow-ups: gray ICC, Gray 16 encoding | done | S | none |
 | [Channel registration](channel-registration.md) | Measure and correct sub-pixel R/B offsets from the trilinear line gap | Proposed | M | bring-up |
 | [Custom input profile](custom-input-profile.md) | Build a per-unit ICC input profile from an IT8 target scan, with dE report | Proposed | L | ICC, highlight headroom, bring-up |
-| [Match to a reference](reference-matching.md) | Fit the negative engine to a lab scan or print photo of the same frame; apply to the roll | Proposed | M | modern negative engines |
+| [Match to a reference](reference-matching.md) | Fit the Print/Flat develop to a lab scan or print photo of the same frame (registered through turns, mirroring, tilt, crop, scale), report mean Delta E, apply to the frame or its roll; `flexctl match`; follow-ups: amount slider and reference split view, owner's lab-scan check | done-partly | M | modern negative engines |
 
 ## Files and formats
 

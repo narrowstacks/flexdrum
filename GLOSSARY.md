@@ -124,6 +124,13 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   (`flexctl contact-sheet`).
 - **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that
   undoes part of the dyes' overlap; its strength is an adjustment of the Print and Flat engines.
+- **Reference** (reference picture): a picture of the same frame from elsewhere (a lab scan, an
+  earlier scan, a photo of a print) that a negative's develop is matched to. Read once for the
+  match; Flexdrum keeps only the fitted adjustments.
+- **Reference match**: fitting a Print or Flat develop (exposure, balance, contrast, crosstalk and
+  the red and blue density ranges) so its render of the frame looks like a reference. The
+  reference is first **registered**: found on the scan whatever its turn, mirroring, slight tilt,
+  crop and size. Reported as mean Delta E before and after.
 - **Focus map**: sharpness per tile of a scan, measured as the steepest pixel step over local
   contrast and shown relative to the sharpest part of the frame (red soft, green sharp, clear
   where there is too little texture to judge).

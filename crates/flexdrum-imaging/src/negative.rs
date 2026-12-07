@@ -317,6 +317,64 @@ impl NegativeParams {
         self.curve(self.place(v, c))
     }
 
+    /// One linear pixel (14-bit scale, may be fractional) as [`Modern`] renders it, 0..1 per
+    /// channel, computed directly instead of through tables: what a fit evaluates many times
+    /// over with changing parameters.
+    pub fn develop_pixel(&self, px: [f32; 3], gray: Option<GrayMix>) -> [f32; 3] {
+        let n: [f32; 3] = std::array::from_fn(|c| {
+            let d = DensityScale::full_scale().net_density(px[c].clamp(0.0, 16383.0), self.base[c])
+                + self.exposure / LOG2_10
+                - self.balance[c];
+            (d - self.d_min[c]) / (self.d_max[c] - self.d_min[c])
+        });
+        let out: [f32; 3] = if self.crosstalk.abs() < 1e-3 {
+            n.map(|v| self.curve(v))
+        } else {
+            let m = crosstalk_matrix(self.crosstalk.clamp(0.0, MAX_CROSSTALK));
+            std::array::from_fn(|c| {
+                let v = m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2];
+                self.curve(v.clamp(CURVE_LO, CURVE_HI))
+            })
+        };
+        match gray {
+            Some(mix) => {
+                let q = out.map(|v| (v * 16383.0).round() as u16);
+                [f32::from(mix.apply(&q)) / 16383.0; 3]
+            }
+            None => out,
+        }
+    }
+
+    /// Takes the look of `matched` (a fit of this frame's `before` to a reference): its
+    /// exposure, balance, contrast and crosstalk, and each channel's density range scaled as the
+    /// fit scaled `before`'s. `amount` 0..1 goes part of the way. A frame that follows a roll
+    /// stores the new ranges as the roll's too.
+    pub fn take_look(&mut self, before: &NegativeParams, matched: &NegativeParams, amount: f32) {
+        let t = amount.clamp(0.0, 1.0);
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        self.exposure = mix(before.exposure, matched.exposure);
+        self.balance = std::array::from_fn(|c| mix(before.balance[c], matched.balance[c]));
+        self.crosstalk = mix(before.crosstalk, matched.crosstalk);
+        if let (NegOutput::Print { contrast: a }, NegOutput::Print { contrast: b }, true) = (
+            before.output,
+            matched.output,
+            matches!(self.output, NegOutput::Print { .. }),
+        ) {
+            self.output = NegOutput::Print {
+                contrast: mix(a, b),
+            };
+        }
+        for c in 0..3 {
+            let scale = (matched.d_max[c] - matched.d_min[c]) / (before.d_max[c] - before.d_min[c]);
+            let range = (self.d_max[c] - self.d_min[c]) * mix(1.0, scale);
+            self.d_max[c] = self.d_min[c] + range.max(0.05);
+        }
+        if let Some(roll) = self.roll.as_mut().filter(|r| r.follow) {
+            roll.d_min = self.d_min;
+            roll.d_max = self.d_max;
+        }
+    }
+
     /// The output curve: positive value 0..1 for a place in the density range. The same for
     /// every channel.
     fn curve(&self, n: f32) -> f32 {
@@ -800,6 +858,75 @@ mod tests {
             let cached = t.elapsed().as_secs_f64() * 1e6 / n as f64;
             eprintln!("crosstalk {crosstalk}: build {build:.0} us, cached {cached:.2} us");
         }
+    }
+
+    #[test]
+    fn develop_pixel_matches_the_engine() {
+        let neg = negative();
+        let fit = NegativeParams::analyze(&neg, None, NegOutput::Print { contrast: 1.3 }, 0.1);
+        for crosstalk in [0.0, 1.0] {
+            for gray in [None, Some(GrayMix::Luminance)] {
+                let p = NegativeParams {
+                    crosstalk,
+                    exposure: 0.3,
+                    balance: [0.02, 0.0, -0.03],
+                    ..fit.clone()
+                };
+                let out = Modern::new(p.clone(), gray).render(&neg);
+                for x in 0..100 {
+                    let px = neg.pixel(x, 0);
+                    let d = p.develop_pixel(px.map(f32::from), gray);
+                    for c in 0..3 {
+                        let e = f32::from(out.pixel(x, 0)[c]) / 16383.0;
+                        assert!(
+                            (d[c] - e).abs() < 2e-3,
+                            "x {x}: {d:?} {:?}",
+                            out.pixel(x, 0)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_matched_look_carries_to_roll_frames() {
+        let fit =
+            NegativeParams::analyze(&negative(), None, NegOutput::Print { contrast: 1.0 }, 0.1);
+        let mut matched = fit.clone();
+        matched.exposure = 0.4;
+        matched.balance = [0.03, 0.0, -0.02];
+        matched.crosstalk = 1.2;
+        matched.output = NegOutput::Print { contrast: 1.5 };
+        matched.d_max[0] = fit.d_min[0] + (fit.d_max[0] - fit.d_min[0]) * 1.2;
+        // A frame of a roll with its own exposure: it takes the whole look, and the roll's
+        // ranges move with its own.
+        let mut frame = fit.clone();
+        frame.exposure = -0.5;
+        frame.join_roll("R1", 3, &fit);
+        frame.take_look(&fit, &matched, 1.0);
+        assert_eq!(frame.exposure, 0.4);
+        assert_eq!(frame.balance, matched.balance);
+        assert_eq!(frame.crosstalk, 1.2);
+        assert_eq!(frame.output, NegOutput::Print { contrast: 1.5 });
+        assert!((frame.d_max[0] - matched.d_max[0]).abs() < 1e-5);
+        assert_eq!(frame.d_max[1], fit.d_max[1]);
+        let roll = frame.roll.clone().unwrap();
+        assert_eq!((roll.d_min, roll.d_max), (frame.d_min, frame.d_max));
+        // Half way, and none of the way.
+        let mut half = fit.clone();
+        half.take_look(&fit, &matched, 0.5);
+        assert!((half.exposure - 0.2).abs() < 1e-6 && (half.crosstalk - 0.6).abs() < 1e-6);
+        let mut none = fit.clone();
+        none.take_look(&fit, &matched, 0.0);
+        assert_eq!(none, fit);
+        // A Flat frame keeps its output.
+        let mut flat = NegativeParams {
+            output: NegOutput::Flat,
+            ..fit.clone()
+        };
+        flat.take_look(&fit, &matched, 1.0);
+        assert_eq!(flat.output, NegOutput::Flat);
     }
 
     #[test]
