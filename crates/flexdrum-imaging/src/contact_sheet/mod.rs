@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::Roll;
 use crate::develop;
 use crate::export;
+use crate::helpers::to8_full_scale;
 use crate::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use crate::image::Image;
 use crate::settings::ImageSetting;
@@ -677,10 +678,7 @@ pub fn page_paths(path: &Path, pages: usize) -> Vec<PathBuf> {
 
 /// 8-bit RGB of a 14-bit image, rounded.
 fn rgb8(img: &Image) -> Vec<u8> {
-    img.data
-        .iter()
-        .map(|&v| ((u32::from(v.min(16383)) * 255 + 8191) / 16383) as u8)
-        .collect()
+    img.data.iter().map(|&v| to8_full_scale(v)).collect()
 }
 
 /// A frame as the JPEG stream the PDF embeds.

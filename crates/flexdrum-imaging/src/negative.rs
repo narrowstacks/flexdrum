@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
 use crate::density::DensityScale;
+use crate::helpers::percentile_sorted_pct;
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
 
@@ -137,14 +138,6 @@ pub fn pixels(image: &Image) -> Vec<[u16; 3]> {
     image.data.as_chunks::<3>().0.to_vec()
 }
 
-fn percentile(sorted: &[f32], p: f32) -> f32 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let i = ((sorted.len() - 1) as f32 * p / 100.0).round() as usize;
-    sorted[i.min(sorted.len() - 1)]
-}
-
 impl NegativeParams {
     /// Fits base and per-channel density range from a linear preview of the frame.
     /// `base` overrides the estimate (e.g. sampled from the rebate between frames).
@@ -204,8 +197,10 @@ impl NegativeParams {
         for c in 0..3 {
             let mut d: Vec<f32> = pool.iter().map(|v| v[c]).collect();
             d.sort_by(f32::total_cmp);
-            d_min[c] = percentile(&d, clip);
-            d_max[c] = percentile(&d, 100.0 - clip).max(d_min[c] + 0.05);
+            d_min[c] = percentile_sorted_pct(&d, clip).unwrap_or(0.0);
+            d_max[c] = percentile_sorted_pct(&d, 100.0 - clip)
+                .unwrap_or(0.0)
+                .max(d_min[c] + 0.05);
         }
         NegativeParams {
             base,

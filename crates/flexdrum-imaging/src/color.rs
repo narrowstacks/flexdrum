@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::curves::{self, MAX, Table};
+use crate::helpers::gray_flexcolor;
 use crate::settings::ImageCorrection;
 
 /// `ColorMap14bit`: selective color correction plus saturation, as 6 hue regions x 3 channels.
@@ -81,17 +82,11 @@ impl Lightness {
     }
 }
 
-/// `RGBToGray` 0x2a2a34: `trunc(0.2125 R + 0.7154 G + 0.0721 B)`, clamped to 16383.
-pub fn gray(px: &[u16]) -> u16 {
-    (0.2125 * f64::from(px[0]) + 0.7154 * f64::from(px[1]) + 0.0721 * f64::from(px[2])).min(16383.0)
-        as u16
-}
-
 /// How the modern engines derive gray from their three developed channels. Flexdrum's own
 /// choice; the classic engine always uses FlexColor's `RGBToGray`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GrayMix {
-    /// FlexColor's luminance weights (`gray`).
+    /// FlexColor's luminance weights ([`gray_flexcolor`]).
     #[default]
     Luminance,
     Red,
@@ -109,7 +104,7 @@ impl GrayMix {
 
     pub fn apply(self, px: &[u16]) -> u16 {
         match self {
-            GrayMix::Luminance => gray(px),
+            GrayMix::Luminance => gray_flexcolor(px),
             GrayMix::Red => px[0],
             GrayMix::Green => px[1],
             GrayMix::Blue => px[2],
@@ -140,11 +135,11 @@ mod tests {
     #[test]
     fn gray_is_flexcolor_rgb_to_gray() {
         // 2125 + 3577 + 144.2, truncated.
-        assert_eq!(gray(&[10000, 5000, 2000]), 5846);
-        assert_eq!(gray(&[0, 1, 0]), 0);
-        assert_eq!(gray(&[3, 3, 3]), 3);
-        assert_eq!(gray(&[16383; 3]), 16383);
-        assert_eq!(gray(&[20000, 20000, 20000]), 16383);
+        assert_eq!(gray_flexcolor(&[10000, 5000, 2000]), 5846);
+        assert_eq!(gray_flexcolor(&[0, 1, 0]), 0);
+        assert_eq!(gray_flexcolor(&[3, 3, 3]), 3);
+        assert_eq!(gray_flexcolor(&[16383; 3]), 16383);
+        assert_eq!(gray_flexcolor(&[20000, 20000, 20000]), 16383);
     }
 
     #[test]

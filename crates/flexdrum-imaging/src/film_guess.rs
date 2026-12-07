@@ -10,6 +10,7 @@
 //! scale) are left out, so only film counts.
 
 use crate::develop::Film;
+use crate::helpers::median_high;
 use crate::image::Image;
 
 /// Long side of the work copy, pixels.
@@ -59,7 +60,9 @@ pub fn guess(image: &Image, fallback: Film) -> FilmGuess {
             sure: false,
         };
     }
-    let (b, c) = (median(&mut blue), median(&mut chroma));
+    let (Some(b), Some(c)) = (median_high(&mut blue), median_high(&mut chroma)) else {
+        unreachable!("at least MIN_PIXELS samples");
+    };
     let (film, why) = if b < ORANGE_BLUE {
         (Film::ColorNegative, "orange film base")
     } else if c < GRAY_CHROMA {
@@ -72,11 +75,6 @@ pub fn guess(image: &Image, fallback: Film) -> FilmGuess {
         why,
         sure: true,
     }
-}
-
-fn median(v: &mut [f32]) -> f32 {
-    v.sort_by(|a, b| a.total_cmp(b));
-    v[v.len() / 2]
 }
 
 #[cfg(test)]

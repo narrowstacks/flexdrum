@@ -6,8 +6,6 @@
 use std::io::Write;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
-
 pub use fff_format::document::*;
 
 use crate::catalog::Catalog;
@@ -20,6 +18,8 @@ use crate::provenance::Provenance;
 use crate::settings::ImageSetting;
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
+
+pub use crate::helpers::Rounding8;
 
 /// Develops the corrected preview of a 3F save with the setting's engine, as a full render does.
 pub struct Developed;
@@ -246,49 +246,6 @@ pub(crate) fn test_document() -> ScanDocument {
         meta,
         SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
     )
-}
-
-/// How a 14-bit sample becomes an 8-bit one in TIFF exports.
-///
-/// FlexColor truncates (`v >> 6`, docs/re/image-pipeline.md section I.6), which darkens every
-/// channel by half a code on average. Flexdrum exports round by default. `Dither` adds an 8x8
-/// Bayer threshold (0..63, one step is 64 levels of 14 bits) before the shift: the mean is exact
-/// (the expected result of `(v + t) >> 6` over the matrix is `v / 64`), and smooth gradients get a
-/// fixed, fine pattern instead of bands. It is ordered, not random, so exports are reproducible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Rounding8 {
-    /// `v >> 6`, as FlexColor does. For strict FlexColor parity only.
-    Truncate,
-    /// Nearest code.
-    #[default]
-    Round,
-    /// Ordered (Bayer 8x8) dither.
-    Dither,
-}
-
-/// 8x8 Bayer matrix, values 0..63.
-const BAYER8: [[u8; 8]; 8] = [
-    [0, 32, 8, 40, 2, 34, 10, 42],
-    [48, 16, 56, 24, 50, 18, 58, 26],
-    [12, 44, 4, 36, 14, 46, 6, 38],
-    [60, 28, 52, 20, 62, 30, 54, 22],
-    [3, 35, 11, 43, 1, 33, 9, 41],
-    [51, 19, 59, 27, 49, 17, 57, 25],
-    [15, 47, 7, 39, 13, 45, 5, 37],
-    [63, 31, 55, 23, 61, 29, 53, 21],
-];
-
-impl Rounding8 {
-    /// The 8-bit code of a 14-bit sample at pixel (x, y).
-    pub fn to8(self, v: u16, x: usize, y: usize) -> u8 {
-        let v = u32::from(v.min(16383));
-        let add = match self {
-            Rounding8::Truncate => 0,
-            Rounding8::Round => 32,
-            Rounding8::Dither => u32::from(BAYER8[y & 7][x & 7]),
-        };
-        ((v + add) >> 6).min(255) as u8
-    }
 }
 
 /// What a plain TIFF export does. 3F files are not affected by any of it (FlexColor never puts

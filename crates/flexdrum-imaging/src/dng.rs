@@ -33,6 +33,7 @@ use crate::ScanDocumentExt;
 use crate::density::{PEDESTAL, WHITE_TARGET};
 use crate::develop::{self, Film, GrayMix};
 use crate::document::{SOFTWARE, ScanDocument};
+use crate::helpers::GRAY_FLEXCOLOR_WEIGHTS;
 use crate::icc::{self, InputProfile, LinearMatrix, SRGB_TO_XYZ_D50};
 use crate::image::Image;
 use crate::metadata::{self, ExportMeta};
@@ -172,7 +173,7 @@ struct Plan {
 
 fn gray_weights(mix: GrayMix) -> [f32; 3] {
     match mix {
-        GrayMix::Luminance => [0.2125, 0.7154, 0.0721],
+        GrayMix::Luminance => GRAY_FLEXCOLOR_WEIGHTS.map(|w| w as f32),
         GrayMix::Red => [1.0, 0.0, 0.0],
         GrayMix::Green => [0.0, 1.0, 0.0],
         GrayMix::Blue => [0.0, 0.0, 1.0],

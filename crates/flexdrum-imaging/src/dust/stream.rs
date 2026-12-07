@@ -2,21 +2,9 @@
 //! needs rather than the band. The arithmetic is the whole-band filters' own, in the same order,
 //! so each row comes out the same to the bit.
 
-use super::{boxes, lut, px_density};
+use super::{lut, px_density};
+use crate::helpers::{box_row, boxes};
 use crate::image::Image;
-
-/// Box blur of width `2r + 1` along one row, edges clamped: [`super::box_pass`]'s row.
-pub(super) fn box_row(src: &[f32], out: &mut [f32], r: usize) {
-    let w = src.len();
-    let norm = 1.0 / (2 * r + 1) as f32;
-    let r = r as isize;
-    let get = |i: isize| src[i.clamp(0, w as isize - 1) as usize];
-    let mut acc: f32 = (-r..=r).map(get).sum();
-    for (i, o) in out.iter_mut().enumerate() {
-        *o = acc * norm;
-        acc += get(i as isize + r + 1) - get(i as isize - r);
-    }
-}
 
 /// A band's rows in order, `w` wide.
 pub(super) trait Rows: Send {
@@ -48,7 +36,7 @@ impl Rows for Density<'_> {
     }
 }
 
-/// Box blur of width `2r + 1` down the columns of `h` rows, edges clamped: [`super::box_pass`]
+/// Box blur of width `2r + 1` down the columns of `h` rows, edges clamped: [`box_pass`](crate::helpers::box_pass)
 /// down columns, holding `2r + 3` rows of its input.
 struct Column {
     r: usize,
@@ -105,7 +93,7 @@ struct Step {
     row: Vec<f32>,
 }
 
-/// [`super::gauss`] of a band's rows.
+/// [`gaussian_blur`](crate::helpers::gaussian_blur) of a band's rows.
 pub(super) struct Gauss<S> {
     src: S,
     steps: Vec<Step>,

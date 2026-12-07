@@ -19,6 +19,7 @@
 //! Skew is degrees, positive when the picture is turned clockwise as shown (y down).
 
 use crate::density::{self, DensityScale};
+use crate::helpers::percentile;
 use crate::image::Image;
 
 /// Long side of the work copy, pixels.
@@ -241,14 +242,6 @@ fn negative_base(d: &[[f32; 3]], w: usize) -> [f32; 3] {
         *b = percentile(&mut v, 0.5).unwrap_or(lo[c]);
     }
     base
-}
-
-fn percentile(v: &mut [f32], q: f32) -> Option<f32> {
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(f32::total_cmp);
-    Some(v[((v.len() - 1) as f32 * q).round() as usize])
 }
 
 /// Box filter to `w` x `h` with exact fractional pixel coverage, so a sharp edge keeps its

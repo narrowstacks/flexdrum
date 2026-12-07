@@ -20,6 +20,7 @@ pub mod dx;
 pub mod export;
 pub mod exposure;
 pub mod film_guess;
+pub mod helpers;
 mod host;
 pub mod icc;
 pub mod knobs;

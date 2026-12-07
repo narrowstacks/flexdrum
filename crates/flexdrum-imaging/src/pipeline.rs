@@ -8,8 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::color::{self, ColorMap, GrayMix, Lightness};
+use crate::color::{ColorMap, GrayMix, Lightness};
 use crate::curves;
+use crate::helpers::gray_flexcolor;
 use crate::image::{Image, gamma2_lut};
 use crate::negative::{self, NegativeParams};
 use crate::settings::{FilmType, ImageCorrection};
@@ -196,7 +197,7 @@ impl Classic {
         let gray = |band: &mut [u16]| {
             if self.gray {
                 for px in band.as_chunks_mut::<3>().0 {
-                    *px = [color::gray(px); 3];
+                    *px = [gray_flexcolor(px); 3];
                 }
             }
         };

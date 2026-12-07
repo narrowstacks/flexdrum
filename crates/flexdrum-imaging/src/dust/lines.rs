@@ -14,7 +14,8 @@
 //! regardless of it). Lines less dense than the film (a dark wire against the sky, on a negative)
 //! are never candidates.
 
-use super::{Dens, FRAME_STEP, Film, cropped, gauss, noise, px_density, straight_edge};
+use super::{Dens, FRAME_STEP, Film, cropped, noise, px_density, straight_edge};
+use crate::helpers::{gaussian_blur, median_high};
 use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
 
@@ -563,8 +564,7 @@ fn profile(d: Dens, w: usize, h: usize, g: &Geometry, line: &mut Line, normals: 
         .collect();
     for (i, (pt, &(nx, ny))) in line.points.iter_mut().zip(normals).enumerate() {
         let mut near: Vec<f32> = offs[i.saturating_sub(3)..(i + 4).min(offs.len())].to_vec();
-        let mid = near.len() / 2;
-        let o = *near.select_nth_unstable_by(mid, f32::total_cmp).1;
+        let o = median_high(&mut near).unwrap_or_default();
         *pt = (pt.0 + nx * o, pt.1 + ny * o);
     }
     let mut mean = vec![0f32; (2 * p + 1) as usize];
@@ -748,7 +748,7 @@ fn strongest(d: &[f32], w: usize, h: usize, g: &Geometry, levels: &Levels) -> (V
     let n = g.slopes.len();
     let clamp = 3.0 * levels.ridge;
     // Each working copy is dropped as soon as it is used.
-    let rough = gauss(&roughness(d, w, h, levels.diff), w, h, g.e as f32);
+    let rough = gaussian_blur(&roughness(d, w, h, levels.diff), w, h, g.e as f32);
     let (mut z, k) = family(d, w, h, g, clamp, levels.along, 0);
     let (zt, kt) = family(&transpose(d, w, h), h, w, g, clamp, levels.along, n as u8);
     let k = par_fill(w, h, |y, row| {
