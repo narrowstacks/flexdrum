@@ -74,6 +74,9 @@ Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Fl
 tools/build-universal.sh
 ```
 
+The app bundle includes Quick Look extensions (3F thumbnails and previews in Finder); see
+[docs/quicklook.md](docs/quicklook.md), including what signing other Macs need.
+
 ## Testing
 
 ```sh

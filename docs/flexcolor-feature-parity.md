@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-07, at commit `6e1f6ab` (main).
+- Last reviewed: 2026-12-07, at commit `34bff97` (main).
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -71,15 +71,15 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 | Status | Rows |
 |---|---|
 | done | 85 |
-| partial | 13 |
+| partial | 14 |
 | planned | 2 |
-| not started | 10 |
+| not started | 9 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 54 | 3 | 1 | 0 | 0 |
-| Should | 51 | 30 | 10 | 1 | 10 | 0 |
+| Should | 51 | 30 | 11 | 1 | 9 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -285,7 +285,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-OUT-16 | IPTC byline, copyright, caption, keywords | rsrc STR# 9001; `CIPTCHandler`; STR# 7001 "Default IPTC info" | done | EXIF, XMP and IPTC (`img/metadata.rs:7-14`); roll and frame fields (`app/workspace/roll.rs:95-110`) | Should | Searchable, credited archives | Better: roll and stock metadata | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 | FC-OUT-17 | Rotate and mirror the saved scan | rsrc CMNU 14 Rotate, Mirror; STR# 807 rotation of final scan | done | Image menu (`menus.rs:246-250`); per crop | Must | Upright files | Basic | [rotate-and-mirror](roadmap/rotate-and-mirror.md) |
 | FC-OUT-18 | Print and Page Setup | rsrc CMNU 2; `TPrintHandler` | won't do | none | Not needed | none | Printing happens from the editor | none |
-| FC-OUT-19 | File browser thumbnails for 3F | `vendor/win/files/FlexColorShThumbHandler.dll`, `FlexColorShIconHandler.dll`; `3fDocIcon.icns` | not started | QuickLook idea only | Should | See scans in Finder | Nice for archives | [small-ideas](roadmap/small-ideas.md) item 18 |
+| FC-OUT-19 | File browser thumbnails for 3F | `vendor/win/files/FlexColorShThumbHandler.dll`, `FlexColorShIconHandler.dll`; `3fDocIcon.icns` | partial | Quick Look thumbnail and preview extensions for `.fff`, reading the embedded previews (`crates/flexdrum-quicklook`, `tools/build-quicklook.sh`, bundled by `tools/build-universal.sh`, `tools/test-quicklook.sh`). Needs Developer ID signing to load on other Macs (and `.3f` via an exported type); no document icon yet | Should | See scans in Finder | Nice for archives | [quicklook.md](quicklook.md), [small-ideas](roadmap/small-ideas.md) item 18 |
 | FC-OUT-20 | Photoshop 3F import plugin | `Plugins/Imacon3F.plugin`; `vendor/win/files/Imacon_3f.8bi` | won't do | none | Not needed | none | TIFF and DNG exports replace it; plugin APIs have changed | none |
 
 ### Color management (FC-ICC)
@@ -445,3 +445,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-07: FC-DEV-05 and FC-DEV-06 done (sim), FC-DEV-08 done (#199).
 - 2026-12-07: FC-ICC-02, FC-ICC-03, FC-PRF-04 and FC-LIB-04 done (custom RGB and gray output
   profiles, default byline, copyright and keywords, keyword fields); Summary adjusted by those rows.
+- 2026-12-07: FC-OUT-19 partial (Quick Look thumbnail and preview extensions for `.fff`, ad-hoc signed
+  only); Summary counts updated.

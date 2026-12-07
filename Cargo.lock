@@ -1992,6 +1992,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "flexdrum-quicklook"
+version = "0.1.0"
+dependencies = [
+ "fff-format",
+ "log",
+]
+
+[[package]]
 name = "flextight"
 version = "0.1.0"
 dependencies = [

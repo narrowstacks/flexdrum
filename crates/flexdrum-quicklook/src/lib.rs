@@ -1,0 +1,376 @@
+//! Finder thumbnails and Quick Look previews for 3F files.
+//!
+//! FlexColor stores three previews in every 3F (`docs/re/3f-format.md` section 5): a corrected
+//! thumbnail of at most 300 px in IFD0 tag 0xC51A, a corrected 8-bit preview of about 800 px in
+//! IFD1, and an uncorrected 16-bit preview in IFD2. Flexdrum writes the same. Reading one of them
+//! touches a few hundred kilobytes, so a thumbnail never decodes the scan itself.
+//!
+//! Files without usable previews (re-saved by another program) fall back to a coarse, strip by
+//! strip decimation of IFD0, capped so a Quick Look extension stays inside its memory budget.
+
+use std::path::Path;
+
+use fff_format::tiff::{ByteOrder, Ifd, TiffFile, tag};
+use fff_format::{Error, Result};
+
+/// Requests up to this many pixels are served from the 300 px thumbnail tag.
+pub const THUMBNAIL_MAX_SIDE: u32 = 300;
+
+/// Largest IFD0 (in pixels) the fallback will decode; bigger scans without previews are refused.
+const FALLBACK_MAX_PIXELS: usize = 24_000_000;
+
+/// An 8-bit RGB image.
+#[derive(Clone, Debug)]
+pub struct Rgb8 {
+    pub width: usize,
+    pub height: usize,
+    pub data: Vec<u8>,
+}
+
+/// Which stored image a rendering came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// IFD0 tag 0xC51A (or legacy 0xB4C1), at most 300 px.
+    Thumbnail,
+    /// IFD1, FlexColor's corrected preview.
+    Preview,
+    /// Decimated IFD0 with a per-channel stretch; no embedded preview was usable.
+    Fallback,
+}
+
+/// Renders `path` for a request whose longest side is `max_side` pixels.
+pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
+    let mut t = TiffFile::open(path)?;
+    let ifd0 = t.ifds.first().ok_or_else(|| bad("no IFD0"))?.clone();
+    let is_3f = [tag::THUMBNAIL, tag::THUMBNAIL_LEGACY, tag::SETTINGS_XML]
+        .iter()
+        .any(|&g| ifd0.get(g).is_some());
+    if !is_3f {
+        return Err(bad("not a 3F scan file"));
+    }
+    let order = t.order;
+    let thumb = || thumbnail(order, &ifd0).map(|i| (i, Source::Thumbnail));
+    if max_side <= THUMBNAIL_MAX_SIDE
+        && let Some(r) = thumb()
+    {
+        return Ok(r);
+    }
+    if let Some(i) = corrected_preview(&mut t) {
+        return Ok((i, Source::Preview));
+    }
+    if let Some(r) = thumb() {
+        return Ok(r);
+    }
+    fallback(&mut t, max_side.max(THUMBNAIL_MAX_SIDE)).map(|i| (i, Source::Fallback))
+}
+
+fn bad(msg: &str) -> Error {
+    Error::Format(msg.into())
+}
+
+/// Decodes the thumbnail tag: u16 version, u16 width, u16 height, then RGB8 (version 2 and older
+/// carry 20 more header bytes).
+fn thumbnail(o: ByteOrder, ifd0: &Ifd) -> Option<Rgb8> {
+    let e = ifd0
+        .get(tag::THUMBNAIL)
+        .or_else(|| ifd0.get(tag::THUMBNAIL_LEGACY))?;
+    let b = &e.bytes;
+    if b.len() < 6 {
+        return None;
+    }
+    let version = o.read_u16(&b[0..2]);
+    let (w, h) = (
+        usize::from(o.read_u16(&b[2..4])),
+        usize::from(o.read_u16(&b[4..6])),
+    );
+    let start = if version < 3 { 26 } else { 6 };
+    let data = b.get(start..start + w * h * 3)?;
+    (w > 0 && h > 0).then(|| Rgb8 {
+        width: w,
+        height: h,
+        data: data.to_vec(),
+    })
+}
+
+fn corrected_preview(t: &mut TiffFile) -> Option<Rgb8> {
+    if t.ifds.len() < 2 {
+        return None;
+    }
+    let p = t.read_pixels(1).ok()?;
+    if p.samples != 3 || p.bits != 8 || p.width == 0 || p.height == 0 {
+        return None;
+    }
+    Some(Rgb8 {
+        width: p.width,
+        height: p.height,
+        data: p.data.iter().map(|&v| v.min(255) as u8).collect(),
+    })
+}
+
+/// Box-decimates IFD0 to about `target` px, then stretches each channel between its 0.5 and
+/// 99.5 percentile so a raw scan is viewable. IFD0 holds display-encoded values (gamma 2.0 or
+/// sqrt), so no transfer curve is applied.
+fn fallback(t: &mut TiffFile, target: u32) -> Result<Rgb8> {
+    let (w, h) = {
+        let ifd = &t.ifds[0];
+        let o = t.order;
+        (
+            ifd.uint(o, tag::IMAGE_WIDTH).unwrap_or(0) as usize,
+            ifd.uint(o, tag::IMAGE_LENGTH).unwrap_or(0) as usize,
+        )
+    };
+    if w == 0 || h == 0 || w * h > FALLBACK_MAX_PIXELS {
+        return Err(bad(
+            "no embedded preview and the scan is too large to decode here",
+        ));
+    }
+    let px = t.read_pixels(0)?;
+    if px.samples != 3 || px.bits != 16 {
+        return Err(bad("unsupported 3F image layout"));
+    }
+    let f = (px.width.max(px.height)).div_ceil(target as usize).max(1);
+    let (ow, oh) = (px.width / f, px.height / f);
+    if ow == 0 || oh == 0 {
+        return Err(bad("empty image"));
+    }
+    let mut out = vec![0u16; ow * oh * 3];
+    let n = (f * f) as u32;
+    for y in 0..oh {
+        for x in 0..ow {
+            let mut sum = [0u32; 3];
+            for dy in 0..f {
+                let row = ((y * f + dy) * px.width + x * f) * 3;
+                for dx in 0..f {
+                    for c in 0..3 {
+                        sum[c] += u32::from(px.data[row + dx * 3 + c]);
+                    }
+                }
+            }
+            for c in 0..3 {
+                out[(y * ow + x) * 3 + c] = (sum[c] / n) as u16;
+            }
+        }
+    }
+    let mut bounds = [(0u16, 65535u16); 3];
+    for (c, b) in bounds.iter_mut().enumerate() {
+        let mut v: Vec<u16> = out.iter().skip(c).step_by(3).copied().collect();
+        v.sort_unstable();
+        *b = (
+            v[v.len() * 5 / 1000],
+            v[(v.len() * 995 / 1000).min(v.len() - 1)],
+        );
+    }
+    let data = out
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            let (lo, hi) = bounds[i % 3];
+            let span = f32::from(hi.saturating_sub(lo).max(1));
+            (f32::from(v.saturating_sub(lo)) / span * 255.0).min(255.0) as u8
+        })
+        .collect();
+    Ok(Rgb8 {
+        width: ow,
+        height: oh,
+        data,
+    })
+}
+
+/// Rgb8 to opaque RGBA8.
+fn to_rgba(i: &Rgb8) -> Vec<u8> {
+    let mut v = Vec::with_capacity(i.width * i.height * 4);
+    for p in i.data.as_chunks::<3>().0 {
+        v.extend_from_slice(&[p[0], p[1], p[2], 255]);
+    }
+    v
+}
+
+/// C ABI behind the Swift extensions; see `include/flexdrum_quicklook.h`.
+///
+/// # Safety
+/// `path` must be a NUL-terminated string and `out`, `width`, `height` valid for writes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fdql_render(
+    path: *const std::ffi::c_char,
+    max_side: u32,
+    out: *mut *mut u8,
+    width: *mut u32,
+    height: *mut u32,
+) -> i32 {
+    if path.is_null() || out.is_null() || width.is_null() || height.is_null() {
+        return 1;
+    }
+    // SAFETY: the caller passes a NUL-terminated string.
+    let Ok(path) = unsafe { std::ffi::CStr::from_ptr(path) }.to_str() else {
+        return 1;
+    };
+    let result = std::panic::catch_unwind(|| render(Path::new(path), max_side));
+    match result {
+        Ok(Ok((img, _))) => {
+            let rgba = to_rgba(&img).into_boxed_slice();
+            // SAFETY: the pointers were checked above.
+            unsafe {
+                *width = img.width as u32;
+                *height = img.height as u32;
+                *out = Box::into_raw(rgba).cast::<u8>();
+            }
+            0
+        }
+        Ok(Err(e)) => {
+            log::debug!("quicklook: {path}: {e}");
+            2
+        }
+        Err(_) => 3,
+    }
+}
+
+/// # Safety
+/// `ptr` and `len` must come from a successful [`fdql_render`] and be freed once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn fdql_free(ptr: *mut u8, len: usize) {
+    if !ptr.is_null() {
+        // SAFETY: fdql_render leaked a boxed slice of exactly this length.
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fff_format::document::{SourceInfo, flexdrum_metadata};
+    use fff_format::settings::{ImageCorrection, ImageSetting};
+    use fff_format::tiff::{self, Entry, IfdSpec, ty};
+    use fff_format::{Flavor, Image, SaveOptions, ScanDocument};
+    use std::path::PathBuf;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fdql-test-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d.join(name)
+    }
+
+    /// Writes a synthetic scan (a red-to-black ramp, no real film) as a 3F.
+    fn synthetic_3f(path: &Path, w: usize, h: usize, flavor: Flavor) {
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let v = (x * 16383 / (w - 1)) as u16;
+                img.row_mut(y)[x * 3..x * 3 + 3].copy_from_slice(&[v, v / 8, v / 8]);
+            }
+        }
+        let doc = ScanDocument::new(
+            img,
+            3200.0,
+            ImageSetting::new("Scan", ImageCorrection::positive()),
+            flexdrum_metadata(3200.0),
+            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        );
+        let developer = |p: &Image, _: &ImageSetting, _: f32, _: f64| p.clone();
+        doc.write_3f(path, flavor, SaveOptions::default(), &developer)
+            .unwrap();
+    }
+
+    fn assert_reddish(i: &Rgb8) {
+        let px = &i.data[(i.width - 1) * 3..(i.width - 1) * 3 + 3];
+        assert!(px[0] > 200 && px[1] < 100 && px[2] < 100, "{px:?}");
+        assert_eq!(i.data.len(), i.width * i.height * 3);
+    }
+
+    #[test]
+    fn small_requests_use_the_thumbnail_tag() {
+        let p = scratch("thumb.fff");
+        synthetic_3f(&p, 1200, 800, Flavor::Flexdrum);
+        let (i, src) = render(&p, 128).unwrap();
+        assert_eq!(src, Source::Thumbnail);
+        assert_eq!(i.width.max(i.height), 300);
+        assert_eq!(i.width, 300);
+        assert!((199..=200).contains(&i.height));
+        assert_reddish(&i);
+    }
+
+    #[test]
+    fn large_requests_use_the_corrected_preview() {
+        let p = scratch("preview.fff");
+        synthetic_3f(&p, 1200, 800, Flavor::Flexdrum);
+        let (i, src) = render(&p, 1024).unwrap();
+        assert_eq!(src, Source::Preview);
+        assert!(i.width > 300);
+        assert_reddish(&i);
+    }
+
+    #[test]
+    fn flexcolor_flavor_files_render_too() {
+        let p = scratch("flexcolor.fff");
+        synthetic_3f(&p, 1200, 800, Flavor::FlexColor);
+        for max in [128, 1024] {
+            assert_reddish(&render(&p, max).unwrap().0);
+        }
+    }
+
+    #[test]
+    fn rendering_is_fast() {
+        let p = scratch("fast.fff");
+        synthetic_3f(&p, 4000, 3000, Flavor::Flexdrum);
+        let t = std::time::Instant::now();
+        render(&p, 256).unwrap();
+        assert!(t.elapsed().as_millis() < 250, "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn without_previews_falls_back_to_a_stretched_decimation() {
+        let p = scratch("bare.fff");
+        let (w, h) = (900usize, 600usize);
+        let o = ByteOrder::Big;
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let v = (10_000 + x * 20) as u16;
+                data.extend([v, v / 2, v / 2].iter().flat_map(|v| o.u16(*v)));
+            }
+        }
+        let spec = IfdSpec {
+            width: w as u32,
+            height: h as u32,
+            bits: 16,
+            samples: 3,
+            photometric: 2,
+            entries: vec![Entry::bytes(tag::SETTINGS_XML, ty::BYTE, vec![0; 8])],
+            pixels: Box::new(move |out| out.write_all(&data)),
+            rows_per_strip: None,
+            planar_config: false,
+            deflate: false,
+            children: vec![],
+        };
+        tiff::write(&p, o, vec![spec]).unwrap();
+        let (i, src) = render(&p, 200).unwrap();
+        assert_eq!(src, Source::Fallback);
+        assert!(i.width <= 300 && i.width >= 150);
+        assert!(i.data[0] < 20 && i.data[(i.width - 1) * 3] > 235);
+    }
+
+    #[test]
+    fn plain_files_are_refused() {
+        let p = scratch("plain.fff");
+        std::fs::write(&p, b"not a tiff at all").unwrap();
+        assert!(render(&p, 128).is_err());
+        assert!(render(&scratch("missing.fff"), 128).is_err());
+    }
+
+    #[test]
+    fn c_abi_round_trip() {
+        let p = scratch("abi.fff");
+        synthetic_3f(&p, 600, 400, Flavor::Flexdrum);
+        let c = std::ffi::CString::new(p.to_str().unwrap()).unwrap();
+        let (mut out, mut w, mut h) = (std::ptr::null_mut(), 0, 0);
+        // SAFETY: valid C string and out pointers; the buffer is freed with its length.
+        unsafe {
+            assert_eq!(fdql_render(c.as_ptr(), 256, &mut out, &mut w, &mut h), 0);
+            assert_eq!(w, 300);
+            let px = std::slice::from_raw_parts(out, (w * h * 4) as usize);
+            assert_eq!(px[3], 255);
+            fdql_free(out, (w * h * 4) as usize);
+            let bad = std::ffi::CString::new("/nonexistent/x.fff").unwrap();
+            assert_ne!(fdql_render(bad.as_ptr(), 256, &mut out, &mut w, &mut h), 0);
+        }
+    }
+}
