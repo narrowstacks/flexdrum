@@ -1,0 +1,76 @@
+# Batch log and retry: every job that ends gets a line in flexcolor-log.jsonl and in the Log tab;
+# failed jobs are retried one by one or all at once (a retry is a new job that names the one it
+# retries); waiting jobs are reordered by dragging their rows; later jobs show a time measured
+# from earlier ones at the same dpi.
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+drag 400 290 710 440
+drag 400 490 710 640
+expect 3 jobs
+expect log: 0 lines
+# Job 2 fails; the other two save. All three are logged, the failure in plain words.
+sim-fail 2
+keys secondary-r
+idle 300
+expect log: 3 lines
+expect log 1: saved
+expect log 2: failed
+expect error=Some("the scanner did not respond (simulated failure)")
+expect log 3: saved
+expect-file-has flexcolor-log.jsonl "status":"failed"
+expect-file-has flexcolor-log.jsonl "error":"the scanner did not respond (simulated failure)"
+expect-file-has flexcolor-log.jsonl "status":"saved"
+expect badge=1
+# Clicking the failure notification opens the queue (the popover may have closed itself).
+notify-click 1
+expect drawer=open
+click-id drawer-tab-log
+expect log: 3 lines
+expect-visible log-row-2
+shot log-pane.png
+click-id drawer-tab-queue
+expect-visible queue-retry-failed
+shot failed-job-retry.png
+# Retry job 2: a new job 4 takes its place, saves, and its line names the job it retries.
+click-id job-retry-2
+idle 300
+expect log 4: saved 
+expect retry_of=2
+expect-not job 2:
+expect badge=0
+expect notifications: 3
+expect-not Failed(
+# Two jobs fail in the next batch; one click retries both.
+click-id queue-clear
+sim-fail 1
+sim-fail 3
+keys secondary-r
+idle 300
+expect badge=2
+expect-visible queue-retry-failed
+click-id queue-retry-failed
+idle 300
+expect badge=0
+expect log: 9 lines
+expect retry_of=5
+# Earlier jobs at 3200 dpi give the next ones a measured time.
+expect measured at 3200 dpi:
+expect-not measured at 3200 dpi: none
+# Waiting jobs are reordered by dragging their rows: job 11 is dragged below job 12 while job 10
+# is scanning, and the scanner takes them in the new order.
+click-id queue-clear
+sim-hold
+keys secondary-r
+wait-for live: Job(10) partial
+notify-click 1
+expect drawer=open
+expect queue order: 10 11 12
+shot reorder-before.png
+drag-id job-row-11 0 24
+expect queue order: 10 12 11
+shot reorder-after.png
+sim-release
+idle 300
+expect log order: 2 1 3 4 5 7 6 8 9 10 12 11

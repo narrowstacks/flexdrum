@@ -24,6 +24,7 @@ mod holder_popover;
 mod holders;
 mod info;
 mod inspector;
+mod job_log;
 mod library;
 mod live;
 mod live_view;
@@ -211,14 +212,25 @@ enum JobState {
     Removed,
 }
 
+#[derive(Clone)]
 struct QueueItem {
     id: u64,
     name: String,
-    /// One dense line for the queue popover: dpi, px, size, time.
-    line: String,
+    /// The planned scan: the queue popover's line (dpi, px, size, time) and what a retry sends.
+    job: crate::batch::PlannedJob,
+    /// The frame (holder format) it is scanned from, for the log.
+    frame: String,
     state: JobState,
     /// The scan's focus check found one side of the frame softer (`sharpness::FocusMap::check`).
     focus_warning: Option<String>,
+    /// When the scanner started it.
+    started: Option<std::time::Instant>,
+    /// Things worth knowing about the scan that is not a failure, for the log.
+    warnings: Vec<String>,
+    /// The failed job this one retries.
+    retry_of: Option<u64>,
+    /// What a retry needs besides `job`.
+    again: job_log::Again,
 }
 
 /// What a mouse drag in the viewer is doing.
@@ -349,6 +361,8 @@ pub struct Workspace {
     batch_film: Film,
     batch_engine: EngineKind,
     queue: Vec<QueueItem>,
+    /// The batch log as read from the output folder, and the queue popover's tab.
+    joblog: job_log::LogState,
     /// Job notifications: what to tell the user, and what was told.
     notify: notifications::NotifyState,
     /// The batch last started, for its progress.
@@ -565,6 +579,7 @@ impl Workspace {
             batch_film: film,
             batch_engine: engine,
             queue: Vec::new(),
+            joblog: Default::default(),
             notify: Default::default(),
             scan_run: None,
             next_job: 1,

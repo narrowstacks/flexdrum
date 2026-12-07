@@ -185,6 +185,7 @@ impl Workspace {
             out += "\n";
         }
         out += &self.notify_state();
+        out += &self.log_state();
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();
         out += &self.negative_state();

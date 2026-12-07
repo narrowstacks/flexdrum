@@ -283,6 +283,21 @@ impl Workspace {
         self.names.jobs.insert(id, f);
     }
 
+    /// What job `id`'s name is made from, as kept when its batch started.
+    pub(super) fn job_name_fields(&self, id: u64) -> Option<NameFields> {
+        self.names.jobs.get(&id).cloned()
+    }
+
+    /// Gives job `id` the name fields of another (a retry of it).
+    pub(super) fn set_job_name_fields(&mut self, id: u64, f: NameFields) {
+        self.names.jobs.insert(id, f);
+    }
+
+    /// Drops what job `id`'s name was made from (it was replaced by a retry).
+    pub(super) fn forget_job_name(&mut self, id: u64) {
+        self.names.jobs.remove(&id);
+    }
+
     /// With the Skip policy, a planned job whose file already exists is not scanned.
     pub(super) fn skip_existing(&self, job: &PlannedJob) -> bool {
         let p = self.presets().scan_preset();

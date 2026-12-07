@@ -152,7 +152,12 @@ impl Workspace {
                 self.select(Some(0), cx);
                 self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
             }
-            Event::JobStarted { job } => self.set_job(job, JobState::Scanning),
+            Event::JobStarted { job } => {
+                if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
+                    q.started = Some(std::time::Instant::now());
+                }
+                self.set_job(job, JobState::Scanning)
+            }
             Event::Scanned {
                 job,
                 name,
@@ -160,6 +165,11 @@ impl Workspace {
                 info,
             } => {
                 self.end_live(LiveTarget::Job(job));
+                if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
+                    && !info.calibration.reused
+                {
+                    q.warnings.push("recalibrated".into());
+                }
                 let details = scan_details(&info, self.settings.include_serial);
                 // The batch shares the preview's setting; levels for the classic engine are
                 // re-fitted per frame, negative parameters stay shared for consistency. Without a
@@ -345,6 +355,16 @@ impl Workspace {
     pub(super) fn set_job(&mut self, job: u64, state: JobState) {
         if let Some(e) = notifications::QueueEvent::of(job, &state) {
             self.notify.push(e);
+        }
+        let was_open = self.queue.iter().any(|q| {
+            q.id == job
+                && matches!(
+                    q.state,
+                    JobState::Waiting | JobState::Scanning | JobState::Saving
+                )
+        });
+        if was_open {
+            self.log_job_end(job, &state);
         }
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.state = state;
