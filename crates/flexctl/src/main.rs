@@ -735,6 +735,8 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
         bits: out.export_bits,
         quality: out.quality,
         long_edge: out.long_edge,
+        scale_percent: None,
+        ppi: None,
         sharpening: match out.output_sharpening {
             SharpenArg::Off => OutputSharpening::Off,
             SharpenArg::Low => OutputSharpening::Low,

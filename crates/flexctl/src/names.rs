@@ -138,7 +138,7 @@ impl Namer {
 
 /// What `doc` is named from (`{rotation}` included).
 fn fields(doc: &ScanDocument, name: &str) -> NameFields {
-    NameFields::of_document(doc, &doc.current(), name, None)
+    NameFields::of_document(doc, &doc.current(), name, &Default::default())
 }
 
 /// `p` as given without a namer, else the named file in folder `p` (None when skipped).

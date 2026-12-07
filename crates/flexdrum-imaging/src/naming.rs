@@ -515,18 +515,17 @@ impl NameFields {
 
 impl NameFields {
     /// What a document is named from for an export or save: its name, holder frame, film,
-    /// engine, resolution, roll and frame, its developed size (fitted into `long_edge`), and the
+    /// engine, resolution, roll and frame, its developed size (as `spec` exports it), and the
     /// orientation `setting` asks for (`{rotation}`).
     pub fn of_document(
         doc: &crate::document::ScanDocument,
         setting: &crate::settings::ImageSetting,
         name: &str,
-        long_edge: Option<u32>,
+        spec: &crate::export::ExportSpec,
     ) -> NameFields {
         use crate::develop;
         let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
-        let long = w.max(h).max(1) as f64;
-        let k = long_edge.map_or(1.0, |l| (f64::from(l) / long).min(1.0));
+        let size = spec.output_size(w.max(1), h.max(1));
         NameFields {
             name: Some(name.to_string()),
             frame: doc
@@ -537,7 +536,7 @@ impl NameFields {
             film: Some(film_code(develop::film(setting)).into()),
             engine: Some(engine_code(develop::engine(setting)).into()),
             dpi: Some(doc.dpi as f32).filter(|d| *d > 0.0),
-            size: Some(((w as f64 * k).round() as u32, (h as f64 * k).round() as u32)),
+            size: Some((size.0 as u32, size.1 as u32)),
             rotation: Some(rotation_code(Orient::of_setting(setting))),
             catalog: doc
                 .catalog()

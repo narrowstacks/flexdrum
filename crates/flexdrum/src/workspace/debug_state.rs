@@ -257,6 +257,8 @@ impl Workspace {
             out += "\n";
         }
         out += &self.notify_state();
+        out += &self.open_state();
+        out += &self.grid_state();
         out += &self.log_state();
         out += &self.stats_state();
         out += &self.scan_progress_state(cx);
@@ -323,7 +325,7 @@ impl Workspace {
         let e = &self.settings.export;
         out += &format!(
             "export: format={:?} bits={} quality={} long_edge={} sharpening={:?} rounding={:?} \
-             dng={:?}\n",
+             dng={:?} size_mode={:?} percent={:?} ppi={:?} units={:?}\n",
             e.format,
             e.bits(),
             e.quality(),
@@ -331,6 +333,10 @@ impl Workspace {
             e.sharpening,
             self.settings.export_rounding,
             e.dng_content,
+            self.settings.size_mode,
+            e.scale_percent,
+            e.ppi,
+            self.settings.units,
         );
         let dev = &self.settings.dev;
         out += &format!(

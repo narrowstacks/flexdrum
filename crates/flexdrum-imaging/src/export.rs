@@ -209,6 +209,12 @@ pub struct ExportSpec {
     /// Longest side in pixels; `None` (or a size at least the image's) keeps the full size.
     /// Never enlarges.
     pub long_edge: Option<u32>,
+    /// Longest side as a percent of the image's (1 to 99); `None` keeps the full size. With a
+    /// `long_edge` too, the smaller result wins. Never enlarges.
+    pub scale_percent: Option<u32>,
+    /// Pixels per inch written in the file (a print size); `None` writes the scan's own,
+    /// scaled with any resize.
+    pub ppi: Option<u32>,
     pub sharpening: OutputSharpening,
     /// What a DNG holds (negatives: the raw scan or the linear positive).
     pub dng_content: DngContent,
@@ -223,6 +229,8 @@ impl Default for ExportSpec {
             bits: 16,
             quality: 90,
             long_edge: None,
+            scale_percent: None,
+            ppi: None,
             sharpening: OutputSharpening::Off,
             dng_content: DngContent::Scan,
             gps: false,
@@ -248,10 +256,18 @@ impl ExportSpec {
     /// The output size of a `width` x `height` image.
     pub fn output_size(&self, width: usize, height: usize) -> (usize, usize) {
         let long = width.max(height);
-        match self.long_edge {
-            Some(edge) if (edge as usize) < long && edge > 0 => {
-                let s = f64::from(edge) / long as f64;
-                let fit = |v: usize| ((v as f64 * s).round() as usize).clamp(1, edge as usize);
+        let by_percent = self
+            .scale_percent
+            .map(|p| (long as f64 * f64::from(p) / 100.0).round() as usize);
+        let edge = [self.long_edge.map(|e| e as usize), by_percent]
+            .into_iter()
+            .flatten()
+            .filter(|e| *e > 0)
+            .min();
+        match edge {
+            Some(edge) if edge < long => {
+                let s = edge as f64 / long as f64;
+                let fit = |v: usize| ((v as f64 * s).round() as usize).clamp(1, edge);
                 (fit(width), fit(height))
             }
             _ => (width, height),
@@ -359,7 +375,9 @@ pub(crate) fn export_linked(
         None => crate::document::provenance_json(doc),
     };
     let meta = Meta {
-        dpi: doc.dpi * out_w as f64 / width as f64,
+        dpi: spec
+            .ppi
+            .map_or(doc.dpi * out_w as f64 / width as f64, f64::from),
         icc,
         description: description.as_deref(),
         export: export_meta.as_ref(),
@@ -1136,6 +1154,43 @@ mod tests {
                 assert!(diff < limit, "{format:?} {space:?}: mean difference {diff}");
             }
         }
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn output_size_follows_the_long_edge_and_the_percent() {
+        let spec = |long_edge, scale_percent| ExportSpec {
+            long_edge,
+            scale_percent,
+            ..ExportSpec::default()
+        };
+        assert_eq!(spec(None, None).output_size(120, 80), (120, 80));
+        assert_eq!(spec(None, Some(50)).output_size(120, 80), (60, 40));
+        assert_eq!(spec(Some(100), None).output_size(120, 80), (100, 67));
+        // The smaller of the two; never an enlargement.
+        assert_eq!(spec(Some(30), Some(50)).output_size(120, 80), (30, 20));
+        assert_eq!(spec(Some(500), None).output_size(120, 80), (120, 80));
+        assert_eq!(spec(None, Some(100)).output_size(120, 80), (120, 80));
+    }
+
+    #[test]
+    fn a_print_resolution_is_written_as_the_files_dpi() {
+        let doc = scan(120, 80, None);
+        let d = dir("ppi");
+        let p = d.join("p.tif");
+        let spec = ExportSpec {
+            long_edge: Some(60),
+            ppi: Some(300),
+            ..ExportSpec::default()
+        };
+        doc.export(&p, &spec, &opts(OutputSpace::Srgb)).unwrap();
+        let t = crate::tiff::TiffFile::open(&p).unwrap();
+        let x = t.ifds[0].get(crate::tiff::tag::X_RESOLUTION).unwrap();
+        let (n, dn) = (
+            u32::from_le_bytes(x.bytes[0..4].try_into().unwrap()),
+            u32::from_le_bytes(x.bytes[4..8].try_into().unwrap()),
+        );
+        assert!((f64::from(n) / f64::from(dn) - 300.0).abs() < 0.01);
         std::fs::remove_dir_all(d).ok();
     }
 

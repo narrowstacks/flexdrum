@@ -14,5 +14,6 @@ pub mod render;
 pub mod session;
 pub mod theme;
 pub mod tiles;
+pub mod units;
 pub mod widgets;
 pub mod workspace;

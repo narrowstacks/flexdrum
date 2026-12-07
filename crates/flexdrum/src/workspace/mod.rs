@@ -24,6 +24,7 @@ mod firmware;
 mod focus;
 mod frames;
 mod fx;
+mod grid;
 mod holder_popover;
 mod holders;
 mod info;
@@ -37,6 +38,7 @@ mod names;
 mod nav_shortcuts;
 mod negative;
 mod notifications;
+mod open_in_app;
 mod open_urls;
 mod panels;
 mod paste_sheet;
@@ -528,6 +530,7 @@ pub struct Workspace {
     tone: tone::ToneUi,
     roll_ui: roll::RollUi,
     crop_entry: crop_entry::CropEntry,
+    open_app: open_in_app::OpenState,
     library: library::LibraryUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
@@ -761,6 +764,7 @@ impl Workspace {
             tone: Default::default(),
             roll_ui,
             crop_entry: Default::default(),
+            open_app: Default::default(),
             library,
             fw: firmware::FirmwareUi::load(),
             stats: stats::StatsUi::open(),

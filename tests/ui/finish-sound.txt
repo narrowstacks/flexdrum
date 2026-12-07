@@ -1,0 +1,27 @@
+# The batch-finished sound is a Settings choice, off by default (FlexColor has none). On, it
+# plays once when a batch ends, even with the batch notification off. Sounds are counted, never
+# played.
+sim
+idle 60
+expect preview 60x60
+keys secondary-,
+click-id pref-pane-notifications
+expect finish_sound=false
+click-id pref-notify-done
+click-id pref-finish-sound
+expect finish_sound=true
+shot finish-sound-setting.png
+keys escape
+drag 400 90 710 240
+drag 400 290 710 440
+keys secondary-r
+idle 300
+expect notifications: 0 badge=0 finish_sounds=1
+# Off again: the next batch is silent.
+keys secondary-,
+click-id pref-finish-sound
+keys escape
+drag 400 90 710 240
+keys secondary-r
+idle 300
+expect notifications: 0 badge=0 finish_sounds=1

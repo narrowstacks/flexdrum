@@ -350,7 +350,7 @@ impl Workspace {
 
     /// What document `i` is named from for an export or save.
     fn doc_fields(&self, i: usize) -> NameFields {
-        self.docs[i].name_fields(self.settings.export.long_edge)
+        self.docs[i].name_fields(&self.settings.export)
     }
 
     /// The name document `i` exports with: the exports' preset, the counters' next values.

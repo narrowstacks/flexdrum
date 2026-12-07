@@ -153,6 +153,7 @@ impl Workspace {
                 };
                 if result.is_ok() {
                     w.stats_export(&path, format, None);
+                    w.exported(id, &path, cx);
                 }
                 if let Ok(Some((hash, render))) = result {
                     w.round.targets.insert(

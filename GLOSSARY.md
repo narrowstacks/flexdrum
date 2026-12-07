@@ -272,3 +272,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   feeder) or 12 months, whichever comes first; due over 91 %, overdue over 100 % or after a year.
 - **Backfill** (statistics): reading the output folder's batch log into new statistics once, so
   earlier batch jobs count.
+- **Units**: the length unit (mm, cm, inch or pixels) for the crop place and size fields, the
+  grid spacing and print sizes, chosen in Settings > Viewer. Pixels are the finished scan's.
+- **Grid**: evenly spaced lines over the image to check horizons and verticals (View > Grid).
+- **Print size** (export): an export size given as a long edge in cm or inches at a resolution in
+  ppi, which sets the pixel size and is written to the file as its resolution.
+- **Open in App**: opening an export in the application chosen in Settings > Output (File > Open
+  in App, or automatically after each export).
+- **Finish sound**: an opt-in sound when a batch ends (Settings > Notifications).

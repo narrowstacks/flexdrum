@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-07, at commit `e66765b` (main).
+- Last reviewed: 2026-12-07, at commit `6e1f6ab` (main).
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 71 |
-| partial | 22 |
+| done | 78 |
+| partial | 20 |
 | planned | 2 |
-| not started | 15 |
+| not started | 10 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 52 | 5 | 1 | 0 | 0 |
-| Should | 51 | 18 | 17 | 1 | 15 | 0 |
+| Should | 51 | 25 | 15 | 1 | 10 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -199,7 +199,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-SCN-02 | Final scan | rsrc STR# 2301 "Make final scan and save it to selected destination" | done | Scanner > Scan (`menus.rs:208`) (sim) | Must | The scan itself | Core flow | none |
 | FC-SCN-03 | Crop tool and crop mask | rsrc CMNU 14 "Crop Mask"; `TCropToolHandler`, `TCropTracker` | done | `app/doc.rs`, `app/workspace/viewer.rs` | Must | Crop one or many frames on the preview | Core flow | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-04 | Lock crop proportions; show cropped size | rsrc STR# 2300 "Lock crop proportions", "Cropped width", "Cropped height" | done | Aspect presets incl. Frame, orientation follows the crop, X swaps (`app/doc.rs`); Shift on a handle keeps a free crop's aspect; View > Crop Details (`menus.rs:268`) | Must | Exact aspect crops | Common need | [crop-editing](roadmap/crop-editing.md) |
-| FC-SCN-05 | Numeric crop entry in cm, inch or pixels | rsrc STR# 1014 "Width / Height"; CMNU 1048 Units | partial | Crops section: place and size in mm, output size in px (`app/workspace/crop_entry.rs`); no inch or cm units | Should | Repeatable crops (full gate, fixed margins) | Precision beyond dragging | [crop-editing](roadmap/crop-editing.md) |
+| FC-SCN-05 | Numeric crop entry in cm, inch or pixels | rsrc STR# 1014 "Width / Height"; CMNU 1048 Units | done | Crops section: place and size in the chosen unit (a suffix such as `2 in` overrides it), output size in px (`app/workspace/crop_entry.rs`, `app/units.rs`) | Should | Repeatable crops (full gate, fixed margins) | Precision beyond dragging | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-06 | Batch scan of several crops | rsrc CMNU 5 "Batch Scan"; `TBatchWindow`, `CBatchItem`; msg ScannerProgress "Batch Scan - #" | done | `app/batch.rs` (`plan_batch`), `app/workspace/scan_jobs.rs` (`start_scan`), the queue popover (`app/workspace/drawer.rs`); `tests/ui/batch-scan.txt` | Must | Scan a whole holder unattended | The owner's core workflow | [batch-queue](roadmap/batch-queue.md) |
 | FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | done | Each crop carries its own rotation, skew, film type and conversion (`app/batch.rs` `Crop`, `CropLook`), set under the crop list ("Crop N develops as"); a crop with its own look is fitted on its own scan, the rest share the preview's setting (`app/workspace/scan_jobs.rs` `job_look`); `tests/ui/crop-look.txt`. Per-crop tone adjustments before the scan are not offered: adjust the scans afterwards (Paste Adjustments) | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-08 | Cancel the current scan or the rest of a batch | rsrc View 1025 "All Remaining / Current" | done | Scanner > Cancel (`menus.rs`); remove from queue (`app/workspace/drawer.rs`, `job-remove-N`) | Must | Stop a wrong scan | Basic control | [batch-queue](roadmap/batch-queue.md) |
@@ -217,7 +217,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-RES-01 | Output dpi menu with optical values marked | rsrc CMNU 1009, STR# 2008; STR# 2301 "underlined values are pure optical resolutions" | done | Resolution buttons (`app/workspace/panels.rs:586-622`) | Must | Choose scan resolution | Core setting | [crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md) |
 | FC-RES-02 | Scan at maximum resolution | rsrc STR# 1010 "Maximum resolution" | done | "Native" button (`panels.rs:604`) | Must | One click to the best optical dpi | Common choice | none |
 | FC-RES-03 | Resizing optimization: Quality, Speed, True resolution | rsrc CMNU 1013; STR# 2300 "Resizing optimization" | done | "Zoom lens to crop (true resolution)" (`panels.rs:613`); Flexdrum never upsamples silently | Must | Real optical resolution, honest dpi | Better than FlexColor, which hid 15 to 60 % spline upsampling ([resolution-and-improvements.md](resolution-and-improvements.md)) | [crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md) |
-| FC-RES-04 | Output size by zoom %, PPI and units | rsrc STR# 1014 "Zoom / Size / PPI / Output Size", "Output Resolution (PPI)"; CMNU 1048 | partial | Export long-edge resize (`img/export.rs`; Settings `prefs/output.rs:211`) | Should | Size for a print or the web | Editors resize better; scans should keep honest optical dpi | [non-tiff-export](roadmap/non-tiff-export.md) |
+| FC-RES-04 | Output size by zoom %, PPI and units | rsrc STR# 1014 "Zoom / Size / PPI / Output Size", "Output Resolution (PPI)"; CMNU 1048 | done | Settings > Output > Size by: pixels (long edge), percent, or print size (long edge in cm or inch at a PPI, written to the file); `img/export.rs` (`scale_percent`, `ppi`), `app/workspace/prefs/output.rs` | Should | Size for a print or the web | Size for a print or the web; the scan's own optical dpi is kept unless a print size is chosen | [non-tiff-export](roadmap/non-tiff-export.md) |
 | FC-RES-05 | Unsharp mask: amount, radius, grain limit, dark limit | Texture window, `TUnsharpWindow`; `CSharpenAndBlur`; rsrc STR# 1014 "Unsharp Mask / Radius / Grain Limit / Dark Limit" | partial | Exact port `img/sharpen.rs`; UI Amount, Radius, Threshold (`app/workspace/sharpening.rs:58-96`); no Dark limit control; Print and Flat have no sharpener (`sharpening.rs:36`) | Should | Capture sharpening | Raw and flat outputs are sharpened in the editor; keep for classic parity | [unsharp-mask](roadmap/unsharp-mask.md) |
 | FC-RES-06 | Color noise filter | rsrc STR# 1014 "Color Noise Filter"; `Settings/Flextight/Standard/Color Noise Filter` | done | `img/sharpen.rs`; Sharpening section (`sharpening.rs:89-104`) | Should | Less chroma noise in dense areas | Parity; also done well by editors | [unsharp-mask](roadmap/unsharp-mask.md) |
 | FC-RES-07 | Descreen | rsrc STR# 1010; View 1008 "desc"; msg ScannerProgress "Descreen %i" | won't do | Key kept when reading and writing settings (`fff/settings.rs:1016, 1079`) | Not needed | none | For printed reflective originals only; editors descreen better | none |
@@ -282,7 +282,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-OUT-12 | Destination folder and job folders | msg Labels "3F Job Folder Destination"; STR# 1010 "Add job folder"; STR# 807 "Select new destination" | done | Output folder (`prefs/output.rs:355-378`); subfolders in name presets (`img/naming.rs:1-12`, built-in "Roll folders") | Must | One folder per roll | Organization | [output-folder-and-naming](roadmap/output-folder-and-naming.md) |
 | FC-OUT-13 | Name templates for folders and files | rsrc STR# 2300 "Name template for job folders / Name template for 3F files" | done | `img/naming.rs`; editor `app/workspace/names.rs` | Must | Predictable names | Organization | [file-name-presets](roadmap/file-name-presets.md) |
 | FC-OUT-14 | Replace-existing prompt | rsrc STR# 1014 "Do you want to replace existing"; STR# 1000 "Replace All" | done | Conflict policies number, skip, replace | Must | Never lose a scan to a name clash | Safety | [file-name-presets](roadmap/file-name-presets.md) |
-| FC-OUT-15 | Open the saved file in another app | rsrc STR# 1010 "Open final scan using:"; STR# 7000 "Open saved images with:"; `TOpenFinalScan` | not started | File > Show Output Folder only (`menus.rs:175`) | Should | Jump into Photoshop or Lightroom | Small convenience | none |
+| FC-OUT-15 | Open the saved file in another app | rsrc STR# 1010 "Open final scan using:"; STR# 7000 "Open saved images with:"; `TOpenFinalScan` | done | Settings > Output: application and "open each export"; File > Open in App; `app/workspace/open_in_app.rs`, `app/platform/mod.rs` | Should | Jump into Photoshop or Lightroom | Small convenience | none |
 | FC-OUT-16 | IPTC byline, copyright, caption, keywords | rsrc STR# 9001; `CIPTCHandler`; STR# 7001 "Default IPTC info" | done | EXIF, XMP and IPTC (`img/metadata.rs:7-14`); roll and frame fields (`app/workspace/roll.rs:95-110`) | Should | Searchable, credited archives | Better: roll and stock metadata | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 | FC-OUT-17 | Rotate and mirror the saved scan | rsrc CMNU 14 Rotate, Mirror; STR# 807 rotation of final scan | done | Image menu (`menus.rs:246-250`); per crop | Must | Upright files | Basic | [rotate-and-mirror](roadmap/rotate-and-mirror.md) |
 | FC-OUT-18 | Print and Page Setup | rsrc CMNU 2; `TPrintHandler` | won't do | none | Not needed | none | Printing happens from the editor | none |
@@ -314,7 +314,7 @@ one of their settings; the gaps below are mostly missing UI.
 |---|---|---|---|---|---|---|---|---|
 | FC-PRF-01 | Preferences window (scanner, 3F, output profiles) | rsrc CMNU 2, View 7001, 7200-7203 | done | Settings sheet panes (`prefs/model.rs:63`) | Must | Configure the app | Basic | [preferences](roadmap/preferences.md) |
 | FC-PRF-02 | Mark overexposed areas in the preview | rsrc STR# 7000 "Mark overexposed in preview" | done | Clipping overlays (`prefs/viewer.rs:219-239`; View menu `menus.rs:266-267`) | Must | See clipped areas | Basic | [histogram-and-before-after](roadmap/histogram-and-before-after.md) |
-| FC-PRF-03 | Units: cm, inch, pixels | rsrc CMNU 1048; STR# 7000 "Show units in cm"; STR# 803 | not started | none | Should | Inch users | Low priority | none |
+| FC-PRF-03 | Units: cm, inch, pixels | rsrc CMNU 1048; STR# 7000 "Show units in cm"; STR# 803 | done | Settings > Viewer > Units: mm, cm, inch, pixels; used by the crop fields, the grid and print sizes; `app/units.rs` | Should | Inch users | Low priority | none |
 | FC-PRF-04 | Default byline and copyright | rsrc STR# 7001 "Default IPTC Info / Byline / Copyright" | partial | Per-roll copyright (`app/workspace/roll.rs:107`); no app-wide default found | Should | Credit every file | Saves typing | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 | FC-PRF-05 | Setup menu customization | rsrc View 7006 "SetupMenu Preferences" | won't do | none | Not needed | none | A preset list does not need its own editor | none |
 | FC-PRF-06 | Translation tools, debug commands, memory configuration | rsrc STR# 7002 "Translation / Debug Commands"; View 1058 | won't do | none | Not needed | none | Developer and classic Mac OS memory tools. Flexdrum has its own Developer pane (overlay, log, diagnostics) | [developer-options](developer-options.md) |
@@ -325,14 +325,14 @@ one of their settings; the gaps below are mostly missing UI.
 |---|---|---|---|---|---|---|---|---|
 | FC-UI-01 | Tool windows and Hide Tools | rsrc CMNU 5, CMNU 14 "Hide Tools"; `TToolFloatWindow` | done | Single window with collapsible panels; View menu toggles (`menus.rs:270-272`) | Must | One docked window | The owner's goal; better than floating palettes | [panels-and-empty-states](roadmap/panels-and-empty-states.md) |
 | FC-UI-02 | Zoom in, out, fit, 100 % | rsrc CMNU 14 | done | View menu (`menus.rs:257-260`); 100 % shows full-resolution tiles (`tiles.rs`) with their own clipping and dust mask overlays and before/after, navigator, double-click fit/100 % (`workspace/tile_view.rs`) | Must | Inspect detail | Basic | [zoom-and-pan](roadmap/zoom-and-pan.md) |
-| FC-UI-03 | Next and previous image | rsrc CMNU 14 "Next Image / Previous Image" | not started | Filmstrip clicks only; no action in `app/workspace/shortcuts.rs` | Should | Step through a roll from the keyboard | Speed | [filmstrip-selection-and-settings](roadmap/filmstrip-selection-and-settings.md) |
-| FC-UI-04 | Grid overlay | rsrc CMNU 14 Grid, View 1052 "Grid options"; `TGridView` | not started | none | Should | Check straightness | Low priority; auto deskew covers most cases | [auto-frame-detection](roadmap/auto-frame-detection.md) |
+| FC-UI-03 | Next and previous image | rsrc CMNU 14 "Next Image / Previous Image" | done | View > Next / Previous Document (Cmd+Right / Cmd+Left, rebindable), `app/workspace/nav_shortcuts.rs`, `app/workspace/menus.rs` | Should | Step through a roll from the keyboard | Speed | [filmstrip-selection-and-settings](roadmap/filmstrip-selection-and-settings.md) |
+| FC-UI-04 | Grid overlay | rsrc CMNU 14 Grid, View 1052 "Grid options"; `TGridView` | done | View > Grid, Cmd+', toolbar button; spacing in the chosen unit (Settings > Viewer); `app/workspace/grid.rs` | Should | Check straightness | Low priority; auto deskew covers most cases | [auto-frame-detection](roadmap/auto-frame-detection.md) |
 | FC-UI-05 | Image overlay | rsrc CMNU 14 Overlay; STR# 2009 "Drag an image file to this location to use it as an overlay"; `TOverlayView` | won't do | none | Not needed | none | Camera-oriented alignment aid | none |
 | FC-UI-06 | Undo and redo | rsrc CMNU 3; `TUndoRedoCommand`; CMNU 128 undo names | done | `app/doc.rs` | Must | Experiment safely | Basic | [crop-editing](roadmap/crop-editing.md) |
 | FC-UI-07 | Help tags (tooltips) | `THelpTagBehavior`; rsrc STR# 2300, STR# 2301 | done | Tooltips throughout (e.g. `panels.rs:86, 165`) | Should | Discover controls | Basic | none |
 | FC-UI-08 | User manual and help | Manual shipped separately | partial | Help menu has Keyboard Shortcuts only (`menus.rs:286-288`) | Should | Learn the scanner and app | Needed before other users | [native-menu-bar](roadmap/native-menu-bar.md) |
 | FC-UI-09 | Localization (English, French, German, Italian, Japanese, Spanish, Simplified Chinese) | `Resources/*.lproj` | not started | none | Should | Non-English users | Later | none |
-| FC-UI-10 | Sound when a task finishes | `CAudioFeedbackMac` | not started | none | Should | Know a batch has ended | Better: a system notification | [batch-queue](roadmap/batch-queue.md) |
+| FC-UI-10 | Sound when a task finishes | `CAudioFeedbackMac` | done | Settings > Notifications > When a batch ends: play a sound, off by default; `app/workspace/notifications.rs`, `app/platform/mod.rs` | Should | Know a batch has ended | Know a batch has ended; FlexColor has no such sound (`CAudioFeedbackMac` is the focus meter's tone, `AudioFeedback(float)` from `TFocusMeter`; errors use `SysBeep`) | [batch-queue](roadmap/batch-queue.md) |
 | FC-UI-11 | AppleScript scripting | rsrc `aete`, `scpt`; `TOSADispatcher`, `COSAScript` | partial | `flexctl` command line (`ctl/main.rs:247-321`) | Should | Automate scans | The CLI is the modern form | none |
 
 ### Camera-back features (FC-CAM), out of scope
@@ -440,3 +440,6 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   opt-in move of the source 3F to the Trash.
 - 2026-12-07: FC-SCN-07 done: film type and conversion per crop in a batch.
 - 2026-12-07: FC-SCN-13 done: free disk space check before scans, batches and batch exports.
+- 2026-12-07: FC-UI-03, FC-UI-04, FC-PRF-03, FC-SCN-05, FC-RES-04, FC-OUT-15 and FC-UI-10 done
+  (units, grid, next/previous, export size by percent and print size, open in app, finish sound).
+  FC-UI-10's FlexColor evidence corrected: `CAudioFeedbackMac` is the focus meter's tone.

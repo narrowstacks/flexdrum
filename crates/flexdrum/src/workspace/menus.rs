@@ -25,6 +25,7 @@ actions!(
         ExportTiff,
         ExportToOutput,
         ExportMarked,
+        OpenInApp,
         ExportLut,
         UpdateExport,
         RevealOutput,
@@ -89,6 +90,7 @@ actions!(
         ToggleFocusMap,
         ToggleFocusPeaking,
         ToggleCropLabels,
+        ToggleGrid,
         ToggleLeftPanel,
         ToggleRightPanel,
         ToggleFilmstrip,
@@ -187,6 +189,7 @@ impl Workspace {
                 item("Export Marked...", ExportMarked).disabled(self.export_docs().is_empty()),
                 item("Update Export", UpdateExport).disabled(!self.has_linked_export()),
                 item("Export Look as LUT...", ExportLut).disabled(!doc),
+                item("Open in App", OpenInApp).disabled(self.openable_file().is_none()),
                 MenuItem::separator(),
                 item("Choose Output Folder...", ChooseOutput),
                 item("Show Output Folder", RevealOutput),
@@ -299,6 +302,7 @@ impl Workspace {
                 item("Focus Peaking in the Loupe", ToggleFocusPeaking)
                     .checked(self.focus_ui.peaking),
                 item("Crop Details", ToggleCropLabels).checked(s.show_crop_labels),
+                item("Grid", ToggleGrid).checked(s.show_grid).disabled(!doc),
                 MenuItem::separator(),
                 item("Holder List", ToggleLeftPanel).checked(self.holder_open),
                 item("Adjustments Panel", ToggleRightPanel).checked(s.show_right),
@@ -493,6 +497,12 @@ impl Workspace {
             this.settings.show_crop_labels = !this.settings.show_crop_labels;
             this.save_settings(cx)
         });
+        let d = on!(d, ToggleGrid, |this, window, cx| {
+            this.settings.show_grid = !this.settings.show_grid;
+            this.save_settings(cx)
+        });
+        let d = on!(d, OpenInApp, |this, window, cx| this
+            .open_selected_in_app(cx));
         let d = on!(d, ToggleLeftPanel, |this, window, cx| this
             .toggle_holder_list(cx));
         let d = on!(d, ToggleRightPanel, |this, window, cx| {

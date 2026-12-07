@@ -1705,6 +1705,7 @@ fn main() {
         e.update(cx, |w, _| {
             w.pin_fx_lag();
             w.record_notifications();
+            w.record_opens();
         })
     });
     h.pump(100);
