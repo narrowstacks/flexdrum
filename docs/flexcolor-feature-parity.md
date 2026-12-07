@@ -100,6 +100,14 @@ every scanner row marked "(sim)".
    (FC-SCN-11): mixed holders need different film types per frame.
 5. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+3. **Black and white point (levels) editing** (FC-TON-02). Positives always use the classic
+   engine, and the app offers only saturation, contrast and brightness for it; Highlight/Shadow
+   are rendered but cannot be edited.
+4. **Neutral / gray picker for the classic engine and slides** (FC-TON-08). Only Print and Flat
+   have a picker; `develop::neutral_balance` returns None for classic.
+5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
+6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
+7. Done: **Batch render and export of many scans** (FC-OUT-09), File > Export Marked.
 8. **Per-crop settings in batch scans** (FC-SCN-07): mixed holders need different film types
    per frame.
 9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
