@@ -40,7 +40,9 @@
 //!   answer [PATH ...]      answer the next file prompt (Open, Choose, Import, Save, ...) with
 //!                          PATHs instead of showing the dialog; with none, as if cancelled.
 //!                          Queue it before the click that asks; answers are used in order.
-//!                          Relative paths are from the working directory, like `open`
+//!                          Relative paths are from the working directory, like `open`; an
+//!                          `out:` prefix makes one relative to the output folder. Quote a
+//!                          path with spaces: `answer "out:my scan.tif"`
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
 //!                          if picked in the firmware sheet;
 //!                          `wait-for firmware: Checked` (or `Verified`) for the result
@@ -819,25 +821,29 @@ impl Harness {
                 self.pump(50);
             }
             "answer" => {
-                let paths: Vec<_> = rest
-                    .split_whitespace()
-                    .map(std::path::PathBuf::from)
+                let paths: Vec<_> = split_args(rest)
+                    .map_err(|e| format!("answer: {e}"))?
+                    .iter()
+                    .map(|p| match p.strip_prefix("out:") {
+                        Some(rel) => output_path(rel),
+                        None => std::path::PathBuf::from(p),
+                    })
                     .collect();
                 let answer = (!paths.is_empty()).then_some(paths);
                 self.cx.update(|cx| pick::queue_answer(cx, answer));
             }
             "import-firmware" => {
-                let path = output_path(rest.trim());
+                let path = output_path(&unquote(rest));
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, cx| w.import_firmware(path, cx)));
                 self.pump(50);
             }
             "firmware-fixture" => {
-                flextight::firmware::import::write_synthetic_848(&output_path(rest.trim()), 185)
+                flextight::firmware::import::write_synthetic_848(&output_path(&unquote(rest)), 185)
                     .map_err(|e| format!("firmware-fixture: {e}"))?;
             }
             "export" => {
-                let path = output_path(rest.trim());
+                let path = output_path(&unquote(rest));
                 if let Some(dir) = path.parent() {
                     std::fs::create_dir_all(dir).map_err(|e| format!("export: {e}"))?;
                 }
@@ -846,7 +852,8 @@ impl Harness {
                 self.pump(50);
             }
             "expect-file" => {
-                let mut parts = rest.split_whitespace();
+                let args = split_args(rest).map_err(|e| format!("expect-file: {e}"))?;
+                let mut parts = args.iter();
                 let path = output_path(parts.next().ok_or("expect-file: no path")?);
                 let path = path.display();
                 let bytes = std::fs::read(path.to_string())
@@ -863,7 +870,7 @@ impl Harness {
                 println!("file {path} {} bytes", bytes.len());
             }
             "expect-no-file" => {
-                let path = output_path(rest.trim());
+                let path = output_path(&unquote(rest));
                 if path.exists() {
                     return Err(format!("expect-no-file {}: it exists", path.display()));
                 }
@@ -914,12 +921,12 @@ impl Harness {
                 }
             }
             "library-fixture" => {
-                let files = flexdrum_library::fixtures::write_folder(&output_path(rest.trim()))
+                let files = flexdrum_library::fixtures::write_folder(&output_path(&unquote(rest)))
                     .map_err(|e| format!("library-fixture: {e}"))?;
                 println!("library-fixture {} files", files.len());
             }
             "library-import" => {
-                let path = output_path(rest.trim());
+                let path = output_path(&unquote(rest));
                 self.cx.update(|cx| {
                     self.entity
                         .update(cx, |w, cx| w.library_import(vec![path], cx))
@@ -960,6 +967,50 @@ fn shot_path(p: &str) -> std::path::PathBuf {
             std::path::PathBuf::from,
         )
         .join(p)
+}
+
+/// Splits a command's arguments on whitespace; single or double quotes group words with spaces
+/// (and may sit inside a word: `out:"a b.tif"`).
+fn split_args(s: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    for c in s.chars() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                in_word = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if in_word {
+                    out.push(std::mem::take(&mut cur));
+                    in_word = false;
+                }
+            }
+            (None, c) => {
+                cur.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote".into());
+    }
+    if in_word {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+/// A command's single path argument, with optional quotes around it removed.
+fn unquote(rest: &str) -> String {
+    match split_args(rest) {
+        Ok(mut a) if a.len() == 1 => a.remove(0),
+        _ => rest.trim().to_owned(),
+    }
 }
 
 fn output_path(p: &str) -> std::path::PathBuf {
@@ -1074,4 +1125,22 @@ fn main() {
         }
     }
     std::process::exit(i32::from(failed));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_args;
+
+    #[test]
+    fn splits_plain_and_quoted_words() {
+        assert_eq!(split_args("").unwrap(), Vec::<String>::new());
+        assert_eq!(split_args("a  b").unwrap(), ["a", "b"]);
+        assert_eq!(
+            split_args("\"a b/c d.tif\" x").unwrap(),
+            ["a b/c d.tif", "x"]
+        );
+        assert_eq!(split_args("out:'a b.tif'").unwrap(), ["out:a b.tif"]);
+        assert_eq!(split_args("\"\"").unwrap(), [""]);
+        assert!(split_args("\"open").is_err());
+    }
 }

@@ -1,0 +1,38 @@
+# File prompts through the real buttons, with queued answers standing in for the OS dialog. Each
+# prompt helper runs: pick_paths (Open, library Import), pick_path (output folder Choose) and
+# pick_new_path (Export). Paths with spaces are quoted; `out:` paths are in the output folder.
+# Open: a fixture whose name has a space.
+answer "tests/ui/fixtures/imported scan.tif"
+click-id empty-open
+wait-for doc 0: imported scan [scan tests/ui/fixtures/imported scan.tif]
+# Library Import: a folder of made-up scans, named with a space (the opened scan is already there).
+library-fixture "lib scans"
+click-id library
+expect library: ok open=true scans=1
+idle 60
+answer "out:lib scans"
+expect-visible lib-import
+click-id lib-import
+wait-for Library: 6 added
+expect scans=7 rolls=2
+click-id mode-scan
+# Export: the Save prompt answered with a new path with a space.
+sim
+idle 60
+answer "out:exported frame.tif"
+click-id export
+wait-for Exported
+expect-file "exported frame.tif" II*
+# A cancelled Save writes nothing.
+answer
+click-id export
+idle 30
+expect-no-file "exported frame 2.tif"
+# Output folder Choose (Settings > Output): a folder with a space.
+keys secondary-,
+click-id pref-pane-output
+answer "out:scan folder"
+click-id pref-choose-dir
+wait-for Scans now go to
+expect scan folder
+keys escape
