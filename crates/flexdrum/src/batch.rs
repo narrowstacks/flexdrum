@@ -538,6 +538,17 @@ impl BatchEstimate {
 
 /// Adds up the jobs that planned; jobs that failed to plan are left out.
 pub fn estimate_batch(jobs: &[PlannedJob], out: OutputFormat) -> BatchEstimate {
+    estimate_batch_measured(jobs, out, |_| None)
+}
+
+/// Like [`estimate_batch`], but a job whose dpi `measured` knows the seconds for (from earlier
+/// jobs at that dpi) counts those instead of the model's. Setup and calibration stay the
+/// model's: they happen once per batch or take, not per job.
+pub fn estimate_batch_measured(
+    jobs: &[PlannedJob],
+    out: OutputFormat,
+    measured: impl Fn(f32) -> Option<f32>,
+) -> BatchEstimate {
     let mut total = BatchEstimate {
         jobs: 0,
         bytes_3f: 0,
@@ -548,14 +559,17 @@ pub fn estimate_batch(jobs: &[PlannedJob], out: OutputFormat) -> BatchEstimate {
     };
     let mut takes = Vec::new();
     let mut largest = 0;
-    for e in jobs.iter().filter_map(|j| j.estimate(out)) {
+    for (e, dpi) in jobs
+        .iter()
+        .filter_map(|j| Some((j.estimate(out)?, j.plan.as_ref().ok()?.dpi)))
+    {
         let scan = e.pixels * BYTES_3F_PER_PIXEL;
         total.memory += scan;
         largest = largest.max(scan);
         total.jobs += 1;
         total.bytes_3f += e.bytes_3f;
         total.bytes_tiff += e.bytes_tiff;
-        total.seconds += e.job_s;
+        total.seconds += measured(dpi).unwrap_or(e.job_s);
         if !takes.contains(&e.take) {
             takes.push(e.take);
             total.seconds += calibration_s(e.take);
@@ -1079,6 +1093,27 @@ mod estimate_tests {
         assert!(line_period_s(1) > line_period_s(4));
         let per_line = |e: &Estimate| e.scan_s / e.lines as f32;
         assert!((per_line(&slow) - line_period_s(slow.take)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn measured_jobs_replace_the_models_time_but_not_setup_or_calibration() {
+        let a = whole(Resolution::Native);
+        let c = whole(Resolution::Dpi(800.0));
+        let ea = a.estimate(OutputFormat::RGB16).unwrap();
+        let ec = c.estimate(OutputFormat::RGB16).unwrap();
+        let native = a.plan.as_ref().unwrap().dpi;
+        // Only the native dpi is measured: the 800 dpi job keeps the model's time.
+        let got = estimate_batch_measured(&[a.clone(), a.clone(), c], OutputFormat::RGB16, |d| {
+            ((d - native).abs() < 0.5).then_some(20.0)
+        });
+        let want = 40.0
+            + ec.job_s
+            + calibration_s(ea.take)
+            + calibration_s(ec.take)
+            + timing::BATCH_SETUP_S;
+        assert!((got.seconds - want).abs() < 1e-3);
+        let none = estimate_batch_measured(std::slice::from_ref(&a), OutputFormat::RGB16, |_| None);
+        assert_eq!(none, estimate_batch(&[a], OutputFormat::RGB16));
     }
 
     #[test]

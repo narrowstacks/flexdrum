@@ -88,7 +88,7 @@ impl Workspace {
     pub(in crate::workspace) fn resolution_readout(&self) -> Readout {
         let out = self.output_format();
         let jobs = self.jobs();
-        let total = batch::estimate_batch(&jobs, out);
+        let total = self.batch_estimate(&jobs, out);
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
             (None, false) => Some((format!("Up to {:.0} dpi with zoom", batch::MAX_DPI), false)),

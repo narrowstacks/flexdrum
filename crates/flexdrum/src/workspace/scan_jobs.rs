@@ -191,6 +191,7 @@ impl Workspace {
                     state: JobState::Waiting,
                     focus_warning: None,
                     started: None,
+                    took: None,
                     warnings: Vec::new(),
                     retry_of: None,
                     again: self.again_for(id),

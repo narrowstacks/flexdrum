@@ -81,6 +81,13 @@ impl Workspace {
         }
     }
 
+    /// A saved job's line: the plan, with how long the job really took in place of the model's
+    /// estimate.
+    pub(super) fn done_line(&self, q: &QueueItem) -> String {
+        let took = q.took.map(|s| batch::format_duration(s as f32));
+        job_line(&q.job, self.output_format(), took)
+    }
+
     /// Queued, running and unfinished jobs.
     fn active_jobs(&self) -> usize {
         self.queue
@@ -326,7 +333,7 @@ impl Workspace {
                 let key: SharedString = format!("job-{id}").into();
                 let (ic, color, line) = match &q.state {
                     JobState::Done(_) => {
-                        let line = job_line(&q.job, self.output_format(), None);
+                        let line = self.done_line(q);
                         match &q.focus_warning {
                             Some(w) => (IconName::TriangleAlert, p.warn, format!("{w} · {line}")),
                             None => (IconName::CircleCheck, p.ok, line),

@@ -59,7 +59,12 @@ failed, canceled), progress, remove/reorder/retry, and a persistent log of what 
 - Waiting rows drag to reorder (`Session::reorder` reorders the scanner thread's pending list).
 - Waiting and ready rows show `~time` when earlier saved jobs at the same dpi are in the log
   (mean of the last five); without any, the model's estimate stays.
-- Tests: unit tests in `joblog.rs` and `session.rs`; `tests/ui/batch-log.txt`.
+- Finished rows show how long the job really took (`QueueItem::took`, the same figure as the
+  log's `duration_s`). The batch total in the Scan panel counts each job with a measured time at
+  that time; setup and calibration stay the model's, as they happen once per batch or take
+  (`batch::estimate_batch_measured`).
+- Tests: unit tests in `joblog.rs`, `session.rs` and `batch.rs`; `tests/ui/batch-log.txt`,
+  `tests/ui/queue-times.txt`.
 
 ## Decisions
 
@@ -80,5 +85,4 @@ failed, canceled), progress, remove/reorder/retry, and a persistent log of what 
 ## Follow-ups
 
 - Clipping and focus-failed warnings in the log.
-- Duration in the finished rows (the log has it), and measured times in the footer's batch total.
 - Separating scanner jobs from CPU jobs, and queue persistence across restarts, stay open above.
