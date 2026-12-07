@@ -4,11 +4,13 @@
 //!   cargo test -p flexdrum-imaging --test large_exports -- --ignored --nocapture
 //!
 //! `FLEXDRUM_BIG_LINES` sets its scan length (default 20000 lines of 7992 px, about 1 GB of scan
-//! data). BigTIFF itself is tested in the `fff-format` crate.
+//! data). Run one memory test per process (`--exact`), since each reads the process's peak.
+//! BigTIFF itself is tested in the `fff-format` crate.
 
 use std::path::PathBuf;
 
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::develop::{Dust, DustDetector, set_dust};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
@@ -30,6 +32,10 @@ fn temp(name: &str) -> PathBuf {
 }
 
 fn doc_from(img: Image) -> ScanDocument {
+    doc_with(img, ImageSetting::new("Scan", ImageCorrection::positive()))
+}
+
+fn doc_with(img: Image, setting: ImageSetting) -> ScanDocument {
     let meta = ScanMetadata {
         dpi: 3200.0,
         ..Default::default()
@@ -37,7 +43,7 @@ fn doc_from(img: Image) -> ScanDocument {
     ScanDocument::new(
         img,
         3200.0,
-        ImageSetting::new("Scan", ImageCorrection::positive()),
+        setting,
         meta,
         SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
     )
@@ -100,4 +106,64 @@ fn export_memory_stays_near_the_scan_size() {
         grew as f64 * 100.0 / scan as f64
     );
     assert!(grew * 4 < scan, "export grew peak memory by {grew} bytes");
+}
+
+/// The same with the dust repair and grain filter on. The repair runs on the whole scan first
+/// (#85), and its mask (a byte per pixel, a sixth of the scan) stays in the process's resident
+/// memory after it is freed, so this export does not keep the 25 % budget: it stays under 60 %.
+#[test]
+#[ignore = "allocates about 1.6 GB and writes 1 GB to the temp dir"]
+fn export_with_dust_repair_stays_near_the_scan_size() {
+    let lines: usize = std::env::var("FLEXDRUM_BIG_LINES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(20_000);
+    let w = 7992;
+    let mut img = Image::new(w, lines);
+    let mut seed = 1u32;
+    for (i, v) in img.data.iter_mut().enumerate() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *v = (6000 + (i / 3 % w) / 2 + (seed >> 24) as usize) as u16;
+    }
+    // A dark speck every 40 px each way, so the repair has dust to find and fill.
+    for y in (20..lines - 20).step_by(40) {
+        for x in (20..w - 20).step_by(40) {
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let i = ((y + dy) * w + x + dx) * 3;
+                img.data[i..i + 3].iter_mut().for_each(|v| *v /= 6);
+            }
+        }
+    }
+    let scan = (img.data.len() * 2) as u64;
+    let mut setting = ImageSetting::new("Scan", ImageCorrection::positive());
+    set_dust(
+        &mut setting,
+        &Dust {
+            on: true,
+            level: 50,
+            grain: true,
+            detector: DustDetector::Classic,
+        },
+    );
+    let doc = doc_with(img, setting);
+    let before = max_rss();
+    let p = temp("dust.tif");
+    let _cleanup = Removed(p.clone());
+    let opts = ExportOptions {
+        compress: false,
+        ..Default::default()
+    };
+    let t = std::time::Instant::now();
+    doc.export_tiff_with(&p, 16, &opts).unwrap();
+    let grew = max_rss().saturating_sub(before);
+    println!(
+        "scan {:.2} GB, export took {:.1} s and added {:.1} % to peak memory",
+        scan as f64 / 1e9,
+        t.elapsed().as_secs_f64(),
+        grew as f64 * 100.0 / scan as f64
+    );
+    assert!(
+        grew * 5 < scan * 3,
+        "export grew peak memory by {grew} bytes"
+    );
 }

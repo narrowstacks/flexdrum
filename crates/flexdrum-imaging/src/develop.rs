@@ -514,11 +514,19 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<(repair::Param
 
 /// Finds and repairs dust (and filters grain) as the setting asks, on linear data at `dpi`.
 fn run_repair(linear: &Image, p: &repair::Params, detector: DustDetector) -> (Image, Mask) {
-    let mask = match detector {
+    repair::apply(linear, p, detector_mask(linear, p, detector))
+}
+
+/// The mask Flexdrum's detector finds, or None for FlexColor's test (which the repair runs).
+pub(crate) fn detector_mask(
+    linear: &Image,
+    p: &repair::Params,
+    detector: DustDetector,
+) -> Option<Mask> {
+    match detector {
         DustDetector::Classic => None,
         DustDetector::Auto => Some(crate::dust::detect(linear, p.dpi, p.level)),
-    };
-    repair::apply(linear, p, mask)
+    }
 }
 
 /// Everything a dust repair reads besides the pixels: the setting's dust settings and the
@@ -559,16 +567,7 @@ pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
     let (p, detector) = repair_params(s, dpi)?;
     Some(match detector {
         DustDetector::Auto => crate::dust::detect(linear, p.dpi, p.level),
-        DustDetector::Classic => {
-            let buf: Vec<u16> = linear.data.iter().map(|&v| repair::to_work(v)).collect();
-            repair::find_dust(
-                &buf,
-                linear.width,
-                linear.height,
-                repair::radius(p.dpi),
-                p.level,
-            )
-        }
+        DustDetector::Classic => repair::find_dust(linear, repair::radius(p.dpi), p.level),
     })
 }
 
@@ -723,9 +722,11 @@ fn band_rows(width: usize) -> usize {
 
 /// [`develop`] at full resolution, oriented, handed to `sink` in bands of rows from the top, so
 /// an export never holds a second full-size copy of the scan. The result is identical to
-/// [`develop`]: each band is rendered with the engine's [`margin`](pipeline::Engine::margin) of
-/// context rows. Quarter turns need the whole output before its first row is known, so those
-/// build one full-size output (still fewer copies than [`develop`]).
+/// [`develop`]: the dust repair runs on the whole scan first, keeping only the pixels it writes
+/// (its marks reach arbitrarily far down a scratch), then each band is patched and rendered with
+/// the engine's [`margin`](pipeline::Engine::margin) of context rows. Quarter turns need the
+/// whole output before its first row is known, so those build one full-size output (still fewer
+/// copies than [`develop`]).
 pub fn develop_bands(
     linear: &Image,
     s: &ImageSetting,
@@ -733,22 +734,28 @@ pub fn develop_bands(
     dpi: f64,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
+    develop_bands_of(linear, s, dark_std_dev, dpi, band_rows(linear.width), sink)
+}
+
+/// [`develop_bands`] in bands of `rows` input rows.
+fn develop_bands_of(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    dpi: f64,
+    rows: usize,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), 1.0);
-    let rows = band_rows(linear.width);
     match repair_params(s, dpi) {
         Some((p, detector)) => {
-            // Flexdrum's detector looks at the whole scan; FlexColor's test is local.
-            let mask = (detector == DustDetector::Auto)
-                .then(|| crate::dust::detect(linear, p.dpi, p.level));
+            let (patch, _) = repair::Patch::find(linear, &p, detector_mask(linear, &p, detector));
             bands(
                 linear,
                 s,
                 engine.margin() + p.margin(),
                 rows,
-                &|b, y0| {
-                    let m = mask.as_ref().map(|m| m.rows(y0, y0 + b.height));
-                    engine.render(&repair::apply(b, &p, m).0)
-                },
+                &|b, y0| engine.render(&patch.apply(b, y0, &p)),
                 sink,
             )
         }
@@ -1305,8 +1312,6 @@ mod tests {
             assert_eq!(dust(&s).detector, detector);
             let marked = develop(&scan, &s, 2.0, dpi, false).dust.unwrap().marked();
             assert!(marked > 50, "{detector:?}: {marked} marked");
-            let (p, _) = repair_params(&s, dpi).unwrap();
-            let engine = pipeline::engine(&choice(&s), &s.correction, 2.0, gray_mix(&s), 1.0);
             for (rotation, mirror) in [(0, false), (1, true), (2, false)] {
                 s.description = Some(ImageDescription {
                     rotation: Some(rotation),
@@ -1315,27 +1320,115 @@ mod tests {
                 });
                 let whole = develop(&scan, &s, 2.0, dpi, true).image;
                 for rows in [1, 7, 40, 100] {
-                    let banded = collect(|sink| {
-                        bands(
-                            &scan,
-                            &s,
-                            engine.margin() + p.margin(),
-                            rows,
-                            &|b, y0| {
-                                let m = (detector == DustDetector::Auto).then(|| {
-                                    crate::dust::detect(&scan, dpi, p.level).rows(y0, y0 + b.height)
-                                });
-                                engine.render(&repair::apply(b, &p, m).0)
-                            },
-                            sink,
-                        )
-                    });
+                    let banded = collect(|k| develop_bands_of(&scan, &s, 2.0, dpi, rows, k));
                     assert_eq!(
                         banded, whole,
                         "{detector:?} rotation {rotation} rows {rows}"
                     );
                 }
                 assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, dpi, k)), whole);
+            }
+        }
+    }
+
+    /// Marks that reach far along the scan, painted over rows `y0..y1` from column `x0` (about
+    /// 240 columns): a ladder of wide blots one clean row apart (each blot's run takes its grain
+    /// from the one above), twin scratches one clean column apart joined at the top (the fill-in
+    /// pass closes the gap row by row from there), a chain of touching specks, a scratch 12 px
+    /// wide and a tall blot.
+    fn reaching_marks(img: &mut Image, x0: usize, y0: usize, y1: usize) {
+        let w = img.width;
+        let mut scale = |x: usize, y: usize, num: u32, den: u32| {
+            let i = (y * w + x) * 3;
+            for v in &mut img.data[i..i + 3] {
+                *v = (u32::from(*v) * num / den).min(16383) as u16;
+            }
+        };
+        for y in y0..y1 {
+            if (y - y0) % 4 != 3 {
+                for x in x0..x0 + 40 {
+                    scale(x, y, 1, 5);
+                }
+            }
+            scale(x0 + 60, y, 1, 6);
+            scale(x0 + 62, y, 1, 6);
+            // The gap is a little brighter, so the growth pass never marks it on its own.
+            scale(
+                x0 + 61,
+                y,
+                if y == y0 { 1 } else { 5 },
+                if y == y0 { 6 } else { 4 },
+            );
+            for x in x0 + 120..x0 + 132 {
+                scale(x, y, 1, 3);
+            }
+            if (y - y0).is_multiple_of(4) && y + 2 < y1 && y >= y0 + 2 {
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)] {
+                    scale(x0 + 90 + dx, y + dy - 1, 1, 6);
+                }
+            }
+        }
+        let mid = (y0 + y1) / 2;
+        for y in mid.saturating_sub(30).max(y0)..(mid + 30).min(y1) {
+            for x in x0 + 160..x0 + 230 {
+                scale(x, y, 1, 5);
+            }
+        }
+    }
+
+    /// Bands of a scan whose marks run far across band edges render like the whole scan, with
+    /// either detector, grain filter on and off, at small band heights.
+    #[test]
+    fn marks_across_band_edges_repair_as_in_the_whole_render() {
+        use crate::repair::tests::grainy as film;
+        let mut scan = film(260, 420, 9);
+        reaching_marks(&mut scan, 10, 4, 416);
+        check_banded_dust(&scan, &[1, 37, 64, 100, 150, 419]);
+    }
+
+    /// The same at the band height [`develop_bands`] uses, with the marks across its first edge.
+    #[test]
+    fn marks_across_export_band_edges_repair_as_in_the_whole_render() {
+        use crate::repair::tests::grainy as film;
+        let w = 4000;
+        let rows = band_rows(w);
+        let mut scan = film(w, rows + 300, 13);
+        reaching_marks(&mut scan, 10, rows - 250, rows + 250);
+        reaching_marks(&mut scan, 2000, rows - 60, rows + 40);
+        check_banded_dust(&scan, &[rows]);
+    }
+
+    fn check_banded_dust(scan: &Image, band_heights: &[usize]) {
+        let dpi = 2400.0;
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for grain in [false, true] {
+                let mut s = default_setting(Film::Positive);
+                set_dust(
+                    &mut s,
+                    &Dust {
+                        on: true,
+                        level: 60,
+                        grain,
+                        detector,
+                    },
+                );
+                let whole = develop(scan, &s, 2.0, dpi, true);
+                let marked = whole.dust.as_ref().unwrap().marked();
+                assert!(marked > 500, "{detector:?}: {marked} marked");
+                for &rows in band_heights {
+                    let banded = collect(|k| develop_bands_of(scan, &s, 2.0, dpi, rows, k));
+                    let differ = (0..scan.width * scan.height)
+                        .filter(|&i| {
+                            banded.data[i * 3..i * 3 + 3] != whole.image.data[i * 3..i * 3 + 3]
+                        })
+                        .collect::<Vec<_>>();
+                    assert!(
+                        differ.is_empty(),
+                        "{detector:?} grain {grain} rows {rows}: {} pixels differ, first at {:?}",
+                        differ.len(),
+                        differ.first().map(|&i| (i % scan.width, i / scan.width))
+                    );
+                }
             }
         }
     }
