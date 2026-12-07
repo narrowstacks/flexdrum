@@ -703,11 +703,18 @@ fn label_in(binds: &[Bind], label: &str, action: &str) -> String {
     }
 }
 
-/// The action's current shortcut as shown to people; empty when it has none.
+/// The action's current shortcut as shown to people, or its menu name when it has none, so
+/// sentences such as "Undo brings it back" still read.
 pub fn shortcut_hint(action: &str, cx: &App) -> String {
     cx.try_global::<Hints>()
         .and_then(|h| hint_in(&h.0, action))
-        .unwrap_or_default()
+        .unwrap_or_else(|| {
+            ACTIONS
+                .iter()
+                .find(|(_, a, _)| *a == action)
+                .map_or(action, |(_, _, label)| label)
+                .to_string()
+        })
 }
 
 /// A tooltip: `label` plus the action's current shortcut, e.g. "Save 3F (\u{2318}S)".
