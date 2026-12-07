@@ -3,6 +3,8 @@
 //! `flexdrum-imaging` cannot see `flextight` types, and the scanner crates must not depend on
 //! imaging, so the app and `flexctl` share this thin crate instead of each copying the mapping.
 
+pub mod report;
+
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
 use flextight::scanner::ScanInfo;
