@@ -175,7 +175,8 @@ pub struct Registration {
     pub angle_deg: f32,
     /// Where the reference's center falls on the scan, fractions of its width and height.
     pub center: (f32, f32),
-    /// Share of the scan's area the reference covers (can exceed 1 when it shows more).
+    /// Share of the scan's area the reference covers, 0..1 (what of it lies past the scan's
+    /// edges does not count).
     pub coverage: f32,
     /// Normalized cross-correlation of lightness at the final placement, -1..1.
     pub score: f32,
@@ -198,10 +199,7 @@ impl Registration {
         if self.angle_deg.abs() >= 0.1 {
             parts.push(format!("tilted {:+.1} degrees", self.angle_deg));
         }
-        parts.push(format!(
-            "covers {:.0} % of the scan",
-            (self.coverage * 100.0).min(999.0)
-        ));
+        parts.push(format!("covers {:.0} % of the scan", self.coverage * 100.0));
         parts.join(", ")
     }
 }
@@ -773,8 +771,7 @@ fn register(scan_l: &Plane, ref_l: &Plane) -> Result<(Registration, Xform, f32)>
     };
     // Pinned at the end of the fine rotation: a placement forced onto the wrong picture.
     let pinned = best.xf.angle.abs() >= MAX_ANGLE - 0.01;
-    let coverage =
-        best.xf.s * best.xf.s * (ref_l.w * ref_l.h) as f32 / (scan_l.w * scan_l.h) as f32;
+    let coverage = covered(&best.xf, (ref_l.w, ref_l.h), (scan_l.w, scan_l.h));
     if best.score < MIN_SCORE || pinned || coverage < MIN_COVERAGE {
         let why = if pinned {
             "it only fits tilted further than a scan or print would be".to_string()
@@ -809,6 +806,34 @@ fn register(scan_l: &Plane, ref_l: &Plane) -> Result<(Registration, Xform, f32)>
         score: best.score,
     };
     Ok((reg, xf, best.score - other))
+}
+
+/// Share of a `scan` (w, h) the reference (w, h) placed by `xf` covers: points on a grid over
+/// the scan, mapped back onto the reference, that land inside it.
+fn covered(xf: &Xform, reference: (usize, usize), scan: (usize, usize)) -> f32 {
+    let d = dihedral(xf.d);
+    let (sn, cs) = (-xf.angle).to_radians().sin_cos();
+    let (rw, rh) = (reference.0 as f32, reference.1 as f32);
+    const N: usize = 200;
+    let mut inside = 0usize;
+    for j in 0..N {
+        for i in 0..N {
+            let p = (
+                (i as f32 + 0.5) / N as f32 * scan.0 as f32 - xf.c.0,
+                (j as f32 + 0.5) / N as f32 * scan.1 as f32 - xf.c.1,
+            );
+            // q = rc + D^T R(-a) p / s.
+            let r = ((cs * p.0 - sn * p.1) / xf.s, (sn * p.0 + cs * p.1) / xf.s);
+            let q = (
+                xf.rc.0 + d[0][0] * r.0 + d[1][0] * r.1,
+                xf.rc.1 + d[0][1] * r.0 + d[1][1] * r.1,
+            );
+            if (0.0..=rw).contains(&q.0) && (0.0..=rh).contains(&q.1) {
+                inside += 1;
+            }
+        }
+    }
+    inside as f32 / (N * N) as f32
 }
 
 /// A scan pixel (linear, 14-bit scale) and the reference's Lab at the same place.
@@ -1221,6 +1246,33 @@ mod tests {
         // A quarter turn clockwise takes "right" to "down" (y down).
         let m = dihedral(1);
         assert_eq!((m[0][0], m[1][0]), (0.0, 1.0));
+    }
+
+    #[test]
+    fn coverage_counts_only_the_overlap() {
+        let xf = |d: usize, s: f32, angle: f32, c: (f32, f32)| Xform {
+            d,
+            s,
+            angle,
+            c,
+            rc: (100.0, 50.0),
+        };
+        // A 200 x 100 reference on a 400 x 300 scan.
+        let (r, sc) = ((200, 100), (400, 300));
+        // Doubled and centered: 400 x 200 of 400 x 300.
+        let a = covered(&xf(0, 2.0, 0.0, (200.0, 150.0)), r, sc);
+        assert!((a - 2.0 / 3.0).abs() < 0.01, "{a}");
+        // Larger than the scan, also turned and tilted: all of it, never more.
+        for d in [0, 1, 5] {
+            let a = covered(&xf(d, 5.0, 3.0, (200.0, 150.0)), r, sc);
+            assert_eq!(a, 1.0, "{d}");
+        }
+        // Half of it past the right edge.
+        let a = covered(&xf(0, 1.0, 0.0, (400.0, 150.0)), r, sc);
+        assert!((a - 100.0 * 100.0 / 120_000.0).abs() < 0.01, "{a}");
+        // Turned a quarter: 100 x 200 of the scan.
+        let a = covered(&xf(1, 1.0, 0.0, (200.0, 150.0)), r, sc);
+        assert!((a - 20_000.0 / 120_000.0).abs() < 0.01, "{a}");
     }
 
     #[test]
