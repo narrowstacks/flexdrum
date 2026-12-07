@@ -23,6 +23,16 @@ pub fn resident_memory() -> Option<u64> {
     (r == libc::KERN_SUCCESS).then_some(info.resident_size)
 }
 
+/// Moves `path` to the Trash with `NSFileManager`, so Finder's Put Back works.
+pub fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSURL};
+    let url = NSURL::from_file_path(path)
+        .ok_or_else(|| format!("{}: not a file path", path.display()))?;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| e.localizedDescription().to_string())
+}
+
 pub fn os_version() -> String {
     let v = std::process::Command::new("sw_vers")
         .arg("-productVersion")

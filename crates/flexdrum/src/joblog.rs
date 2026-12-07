@@ -24,6 +24,12 @@ pub enum Status {
     Failed,
     Canceled,
     Removed,
+    /// A batch export written and checked (`file` is the export; a source moved to the Trash
+    /// is named in `warnings`).
+    Exported,
+    /// A batch export that was not written or did not check out.
+    #[serde(rename = "export-failed")]
+    ExportFailed,
 }
 
 impl Status {
@@ -33,6 +39,8 @@ impl Status {
             Status::Failed => "failed",
             Status::Canceled => "canceled",
             Status::Removed => "removed",
+            Status::Exported => "exported",
+            Status::ExportFailed => "export failed",
         }
     }
 }

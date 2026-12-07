@@ -70,15 +70,15 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 68 |
-| partial | 24 |
+| done | 69 |
+| partial | 23 |
 | planned | 2 |
 | not started | 16 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 50 | 7 | 1 | 0 | 0 |
+| Must | 58 | 51 | 6 | 1 | 0 | 0 |
 | Should | 51 | 17 | 17 | 1 | 16 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
@@ -100,6 +100,14 @@ every scanner row marked "(sim)".
    (FC-SCN-11): mixed holders need different film types per frame.
 5. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+3. **Black and white point (levels) editing** (FC-TON-02). Positives always use the classic
+   engine, and the app offers only saturation, contrast and brightness for it; Highlight/Shadow
+   are rendered but cannot be edited.
+4. **Neutral / gray picker for the classic engine and slides** (FC-TON-08). Only Print and Flat
+   have a picker; `develop::neutral_balance` returns None for classic.
+5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
+6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
+7. Done: **Batch render and export of many scans** (FC-OUT-09), File > Export Marked.
 8. **Per-crop settings in batch scans** (FC-SCN-07): mixed holders need different film types
    per frame.
 9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
@@ -269,7 +277,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-OUT-06 | Save JPEG with quality | rsrc CMNU 1201, CMNU 1202, View 1070 | done | `img/export.rs`; Quality setting (`prefs/output.rs:421`) | Should | Quick shares | Convenience | [non-tiff-export](roadmap/non-tiff-export.md) |
 | FC-OUT-07 | Lineart mode | rsrc CMNU 1003 "Lineart"; `CLineArtLineHandler` | won't do | none | Not needed | none | 1-bit output is obsolete for film | none |
 | FC-OUT-08 | CMYK mode with CMYK profiles | rsrc CMNU 1003 "CMYK"; `Settings/Flextight/Standard/CMYK *.xml`; STR# 811 | won't do | CMYK profile keys preserved (`fff/settings.rs:907`) | Not needed | none | Separation happens at print time from RGB | [icc-color-management](roadmap/icc-color-management.md) |
-| FC-OUT-09 | Batch save from 3F: Normal, Preview, Layers, DNG; save final TIFFs; delete 3F after export | rsrc CMNU 1032; `TBatchSaveWindow`; STR# 1010 "Save final TIFF's", "Delete 3F files after export" | partial | `flexctl convert`, one file per call (`ctl/main.rs` `Cmd::Convert`); the app exports the selected document only (`app/workspace/save_export.rs` `export_selected`), in every format including DNG and a long-edge resize (`img/export.rs`) | Must | Render a roll of raws in one step | The scan-raw-then-render workflow depends on it | [non-tiff-export](roadmap/non-tiff-export.md) (batch export follow-up) |
+| FC-OUT-09 | Batch save from 3F: Normal, Preview, Layers, DNG; save final TIFFs; delete 3F after export | rsrc CMNU 1032; `TBatchSaveWindow`; STR# 1010 "Save final TIFF's", "Delete 3F files after export" | done | File > Export Marked (Shift+Cmd+E) exports the filmstrip's marked scans one after another in the background: Normal (the export settings, TIFF by default: FlexColor's "final TIFFs"), Preview (JPEG, 2048 px) or DNG (`app/workspace/batch_export.rs`); each export is read back (`img/verify.rs`) and, opt-in per batch, only then is its source 3F moved to the Trash; rows in the queue popover, lines in the batch log; `tests/ui/batch-export.txt`. Layers is FC-OUT-11. `flexctl convert` stays one file per call | Must | Render a roll of raws in one step | The scan-raw-then-render workflow depends on it | [non-tiff-export](roadmap/non-tiff-export.md) (batch export follow-up) |
 | FC-OUT-10 | Export DNG | rsrc CMNU 1032 "DNG"; STR# 1000 "Exp. DNG"; `DNGstamp.icns` | done | `img/dng.rs`; export format and `flexctl --dng` | Must | Raw editors (Lightroom, NLP) | Better: linear DNG with matrices from the profile | [dng-output](roadmap/dng-output.md) |
 | FC-OUT-11 | Photoshop layers output | rsrc CMNU 1032 "Layers"; `CPhotoShopLayers` | won't do | none | Not needed | none | DNG, flat TIFF and XMP cover non-destructive hand-off; content unverified | none |
 | FC-OUT-12 | Destination folder and job folders | msg Labels "3F Job Folder Destination"; STR# 1010 "Add job folder"; STR# 807 "Select new destination" | done | Output folder (`prefs/output.rs:355-378`); subfolders in name presets (`img/naming.rs:1-12`, built-in "Roll folders") | Must | One folder per roll | Organization | [output-folder-and-naming](roadmap/output-folder-and-naming.md) |
@@ -429,3 +437,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   gaps.
 - 2026-12-07: FC-SCN-11 done: Scan 3F's options folded into the normal flow (detect frames after
   each preview, film type Auto, resolution %, size limit, Preview and Scan); no separate window.
+- 2026-12-07: FC-OUT-09 done: batch export of marked documents (Normal, Preview, DNG) with a checked,
+  opt-in move of the source 3F to the Trash.

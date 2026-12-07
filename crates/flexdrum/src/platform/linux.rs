@@ -13,6 +13,20 @@ pub fn resident_memory() -> Option<u64> {
     (size > 0).then(|| pages * size as u64)
 }
 
+/// Moves `path` to the desktop's Trash with `gio trash` (GLib's freedesktop Trash).
+pub fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    let out = std::process::Command::new("gio")
+        .arg("trash")
+        .arg(path)
+        .output()
+        .map_err(|e| format!("gio trash: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub fn os_version() -> String {
     std::fs::read_to_string("/etc/os-release")
         .ok()

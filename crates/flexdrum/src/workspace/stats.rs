@@ -109,7 +109,8 @@ fn pass_of_record(r: &Record, facts: Option<&FileFacts>) -> Option<Pass> {
         Status::Saved => Outcome::Saved,
         Status::Failed => Outcome::Failed,
         Status::Canceled => Outcome::Canceled,
-        Status::Removed => return None,
+        // Removed jobs and batch exports never ran on the scanner.
+        Status::Removed | Status::Exported | Status::ExportFailed => return None,
     };
     // A job that never started (canceled while waiting, not scanned after a lost connection).
     r.duration_s?;

@@ -35,6 +35,7 @@ impl Workspace {
         if let Some(n) = &self.resolution_note {
             out += &format!("resolution note: {n}\n");
         }
+        out += &self.batch_export_state();
         out += &format!(
             "scan options: size_limit={:?} hint={}\nfilm auto: {} guess={:?}\n",
             self.settings.batch.size_limit_mb,

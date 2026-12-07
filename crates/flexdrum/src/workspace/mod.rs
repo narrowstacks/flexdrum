@@ -8,6 +8,7 @@
 
 mod adjust;
 mod appearance;
+mod batch_export;
 mod contact_sheet;
 mod crop_entry;
 mod debug_state;
@@ -361,6 +362,8 @@ enum Sheet {
     UpdateExport,
     /// Opening an export whose source scan is not available.
     SourceMissing,
+    /// Exporting the marked documents at once.
+    BatchExport,
 }
 
 impl Sheet {
@@ -373,6 +376,7 @@ impl Sheet {
             Sheet::Firmware => IconName::Cpu,
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
+            Sheet::BatchExport => IconName::ImageDown,
             Sheet::CloseUnsaved | Sheet::UpdateExport | Sheet::SourceMissing => {
                 IconName::TriangleAlert
             }
@@ -482,6 +486,8 @@ pub struct Workspace {
     batch_film: Film,
     batch_engine: EngineKind,
     queue: Vec<QueueItem>,
+    /// Batch exports (beside the scanner queue).
+    bx: batch_export::BatchExport,
     /// The batch log as read from the output folder, and the queue popover's tab.
     joblog: job_log::LogState,
     /// Job notifications: what to tell the user, and what was told.
@@ -723,6 +729,7 @@ impl Workspace {
             batch_film: film,
             batch_engine: engine,
             queue: Vec::new(),
+            bx: Default::default(),
             joblog: Default::default(),
             notify: Default::default(),
             scan_run: None,

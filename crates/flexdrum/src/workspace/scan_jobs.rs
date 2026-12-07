@@ -229,6 +229,7 @@ impl Workspace {
     }
 
     pub(super) fn clear_finished_jobs(&mut self, cx: &mut Context<Self>) {
+        self.clear_finished_exports();
         self.queue.retain(|q| {
             matches!(
                 q.state,
