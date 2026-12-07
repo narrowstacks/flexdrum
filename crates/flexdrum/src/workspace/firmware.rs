@@ -9,6 +9,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::pick::{PickKind, pick_path};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -126,21 +127,9 @@ impl Workspace {
     }
 
     fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: false,
-            prompt: Some("Import".into()),
+        pick_path(cx, PickKind::FilesOrFolders, "Import", |w, path, cx| {
+            w.import_firmware(path, cx)
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            if let Some(path) = paths.into_iter().next() {
-                let _ = this.update(cx, |w, cx| w.import_firmware(path, cx));
-            }
-        })
-        .detach();
     }
 
     /// Imports the firmware from a FlexColor download or install in the background.

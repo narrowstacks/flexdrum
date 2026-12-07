@@ -1,0 +1,14 @@
+# The Open button goes through the real prompt glue, with the harness answering the dialog.
+# Cancelled: nothing opens and the empty viewer stays.
+answer
+click-id empty-open
+idle 30
+expect-not doc 0:
+expect-visible empty-open
+# A re-saved TIFF picked: it opens through the 3F-else-TIFF fallback.
+answer tests/ui/fixtures/imported.tif
+click-id empty-open
+wait-for doc 0: imported [scan tests/ui/fixtures/imported.tif]
+idle 30
+expect-hidden empty-open
+shot open-dialog.png

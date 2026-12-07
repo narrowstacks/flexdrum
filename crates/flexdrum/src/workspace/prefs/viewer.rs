@@ -8,34 +8,20 @@ use gpui_kit::*;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{segment, segmented, tool_button};
+use crate::workspace::pick::{PickKind, pick_path};
 use crate::workspace::testid::tid;
 use crate::workspace::{EffectsQuality, EffectsRate, LiveEffect, Workspace};
 
 impl Workspace {
     /// Asks for a monitor profile and shows images in it from now on.
     fn choose_display_profile(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Use profile".into()),
+        pick_path(cx, PickKind::Files, "Use profile", |w, path, cx| {
+            w.status = match w.use_display_profile(&path) {
+                Ok(name) => format!("Display profile: {name}"),
+                Err(e) => format!("Could not use {}: {e}", path.display()),
+            };
+            w.save_settings(cx);
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| {
-                w.status = match w.use_display_profile(&path) {
-                    Ok(name) => format!("Display profile: {name}"),
-                    Err(e) => format!("Could not use {}: {e}", path.display()),
-                };
-                w.save_settings(cx);
-            });
-        })
-        .detach();
     }
 
     /// Uses a valid display profile file (kept where it is: calibration software updates it in
