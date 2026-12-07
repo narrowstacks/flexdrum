@@ -317,6 +317,9 @@ enum Cmd {
     },
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
+    /// Read the DX edge code on a 35 mm preview or scan: film stock (DX number) and the
+    /// pictures' edge numbers. Takes the same arguments as `detect`.
+    Dx(detect::DetectArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
     /// Import the scanner firmware from a FlexColor download, or show the imported set.
@@ -806,6 +809,7 @@ fn run(cli: Cli) -> Result<()> {
             write_outputs(&doc, &out, Some(&output), info.frame.name, None)?;
         }
         Cmd::Detect(args) => detect::run(args)?,
+        Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => focus::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,

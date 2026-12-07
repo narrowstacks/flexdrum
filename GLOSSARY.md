@@ -107,7 +107,13 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Frame number**: a scan's number on its roll (text, e.g. "12" or "12A"), with the frame's own
   caption and overrides (`Frame` in the Flexdrum metadata). Not the holder **Frame** above.
 - **Film stock**: an entry of the stock list (`data/stocks.toml` plus the user's `stocks.toml`):
-  name, aliases, type, box ISO, process and suggested engine.
+  name, aliases, type, box ISO, process, suggested engine and DX numbers.
+- **DX edge code**: the two-track bar code (clock and data) exposed along one edge of 35 mm
+  film, below the perforations; it carries the **DX number** and an **edge number**.
+- **DX number**: the film's product code on the edge code, part 1 and part 2 ("95-7"; part 2 is
+  the generation). Stocks list theirs; ones the user assigns are kept in `dx-codes.toml`.
+- **Edge number**: the frame number printed and coded on the film's edge ("12", "12A" for the
+  half-frame mark, "00" for frame -1). A crop scanned onto a roll takes the edge number under it.
 - **Name preset**: a named file name template (variables like `{roll}`, `{frame_no:2}`,
   `{seq:4}`) with a conflict policy; built-in or the user's. One names batch scans, one exports.
 - **Conflict policy**: what a preset does when its file exists: add a number, skip, or replace.

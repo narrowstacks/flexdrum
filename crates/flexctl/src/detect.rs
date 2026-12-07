@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use flexdrum_imaging::detect::{self, DetectOptions, Detection};
 use flexdrum_imaging::develop;
+use flexdrum_imaging::dx::{self, DxOptions};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::stocks;
 use flexdrum_imaging::workflow;
 use flextight::SimSource;
 use flextight::holders::{self, Detection as Holder};
@@ -43,6 +45,9 @@ pub struct DetectArgs {
     /// Write an 8-bit TIFF of the image with the pictures (green) and crops (yellow) drawn.
     #[arg(long)]
     overlay: Option<PathBuf>,
+    /// Also read the DX edge code on the rebate: film stock and frame numbers.
+    #[arg(long)]
+    pub dx: bool,
 }
 
 fn parse_size(s: &str) -> std::result::Result<(f32, f32), String> {
@@ -84,6 +89,102 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
     let dpi = f64::from(acq.info.plan.dpi);
     let image = Image::from_interleaved(acq.width as usize, acq.data);
     Ok((image, dpi, Some(frame.name.to_string()), positive))
+}
+
+/// `flexctl dx`: only the DX edge code (and the frames' edge numbers).
+pub fn run_dx(a: DetectArgs) -> Result<()> {
+    let (image, dpi, frame, file_positive) = load(&a)?;
+    if dpi <= 0.0 {
+        return Err("the input has no resolution; give --dpi".into());
+    }
+    let cm = |px: usize| (px as f64 * 2.54 / dpi) as f32;
+    let size_cm = (cm(image.width), cm(image.height));
+    let opts = DetectOptions {
+        size_cm,
+        positive: Some(a.positive.unwrap_or(file_positive)),
+        nominal_cm: frame.as_deref().and_then(detect::nominal_from_name),
+    };
+    let d = detect::detect(&image, &opts);
+    print_dx(&image, size_cm, &d)
+}
+
+/// Reads the DX code and prints each code found, the product most agree on and its stock, and
+/// each detected picture's edge number.
+fn print_dx(image: &Image, size_cm: (f32, f32), d: &Detection) -> Result<()> {
+    let skew = d.pictures().next().map(|f| f.skew_deg);
+    let start = std::time::Instant::now();
+    let r = dx::read(
+        image,
+        &DxOptions {
+            size_cm,
+            skew_deg: skew,
+        },
+    );
+    let took = start.elapsed();
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "DX edge code: {} code{} read in {:.0} ms at {:.1} px/mm",
+        r.marks.len(),
+        if r.marks.len() == 1 { "" } else { "s" },
+        took.as_secs_f64() * 1000.0,
+        r.px_per_mm
+    )?;
+    if r.px_per_mm == 0.0 {
+        writeln!(out, "  (the image is too coarse to read DX codes)")?;
+    }
+    for m in &r.marks {
+        writeln!(
+            out,
+            "  at {:>6.2}, {:>6.2} cm  {:<8} frame {:<4} {}{} quality {:.2}, {} read{}",
+            m.center.0,
+            m.center.1,
+            m.code.product.to_string(),
+            m.code.frame_label().unwrap_or_else(|| "-".into()),
+            if m.reversed { "reversed, " } else { "" },
+            if m.clear_bars { "clear bars, " } else { "" },
+            m.quality,
+            m.reads,
+            if m.reads == 1 { "" } else { "s" },
+        )?;
+    }
+    let Some(vote) = r.vote() else {
+        writeln!(out, "no DX code found")?;
+        return Ok(());
+    };
+    let user = flexdrum_library::ConfigDir::resolve().stocks();
+    if let Some(e) = stocks::use_user_file(Some(&user)) {
+        eprintln!("note: {e}");
+    }
+    let db = stocks::shared();
+    let stock = db.find_dx(vote.product);
+    writeln!(
+        out,
+        "product {} ({} agree, {} disagree, {}): {}",
+        vote.product,
+        vote.agree,
+        vote.disagree,
+        if vote.confident() {
+            "confident"
+        } else {
+            "not confident"
+        },
+        match stock {
+            Some((s, false)) => format!("{} (DX number not confirmed)", s.name),
+            Some((s, true)) => s.name.clone(),
+            None => "not in the stock list".into(),
+        }
+    )?;
+    for (i, f) in d.pictures().enumerate() {
+        let along = (f.center.1 - f.size.1 / 2.0, f.center.1 + f.size.1 / 2.0);
+        writeln!(
+            out,
+            "  picture {}: edge number {}",
+            i + 1,
+            r.frame_at(along).unwrap_or_else(|| "-".into())
+        )?;
+    }
+    Ok(())
 }
 
 pub fn run(a: DetectArgs) -> Result<()> {
@@ -157,6 +258,10 @@ pub fn run(a: DetectArgs) -> Result<()> {
     if let Some(path) = &a.overlay {
         write_overlay(path, &image, &d, size_cm, margin)?;
         writeln!(out, "overlay: {}", path.display())?;
+    }
+    drop(out);
+    if a.dx {
+        print_dx(&image, size_cm, &d)?;
     }
     Ok(())
 }

@@ -47,7 +47,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Aperture probing](aperture-probing.md) | Find which opening of holders 55/41/40/33 has film, like FlexColor | planned | M | holder verification |
 | [Scan holder measurement](scan-holder-measurement.md) | Create custom holder profiles by scanning the empty holder | planned | M | bring-up, holder verification |
 | [Holder detection verification](holder-detection-verification.md) | Confirm code reading and drum-move retries on hardware, record fixtures | planned | S | bring-up |
-| [DX barcode reading](dx-barcode-reading.md) | Decode the 35 mm rebate DX code to identify the stock and frame numbers, and suggest the stock for the roll | Proposed | M | auto-frame-detection, roll cataloging |
+| [DX barcode reading](dx-barcode-reading.md) | Decode the 35 mm rebate DX code to identify the stock and frame numbers, and suggest the stock for the roll (`flexctl dx`, Roll section suggestion, edge numbers on scanned crops; real-file target open) | done-partly | M | auto-frame-detection, roll cataloging |
 
 ## Image processing and color
 

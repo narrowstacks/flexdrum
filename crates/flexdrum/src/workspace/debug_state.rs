@@ -330,6 +330,7 @@ impl Workspace {
             };
         }
         out += &self.roll_state();
+        out += &self.dx_state();
         out += &self.names_state();
         out += &self.shortcuts_state(cx);
         for h in &self.profiles.read(cx).store.holders {

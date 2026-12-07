@@ -154,6 +154,7 @@ impl Workspace {
                 self.docs.insert(0, d);
                 self.select(Some(0), cx);
                 self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
+                self.read_dx(id, None, cx);
             }
             Event::JobStarted { job } => {
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
