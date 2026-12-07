@@ -315,12 +315,13 @@ impl AppSettings {
     }
 
     pub fn load() -> AppSettings {
-        let mut s: AppSettings = std::fs::read(Self::path())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
+        let bytes = std::fs::read(Self::path()).ok();
+        let mut s: AppSettings = bytes
+            .as_deref()
+            .and_then(|b| serde_json::from_slice(b).ok())
             .unwrap_or_default();
-        // A file from before presets: its template becomes the preset "Default".
-        s.name_presets.migrate(&s.name_template);
+        // The presets (and the migration of a pre-preset file) come from the shared reader.
+        s.name_presets = flexdrum_library::settings::name_presets(bytes.as_deref().unwrap_or(&[]));
         s
     }
 
