@@ -47,6 +47,11 @@
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they
 //!                          show in `state` as `notify N: kind | title | text | job | outcome`
+//!   expect-end LABEL | TAIL  fails unless the state line starting with LABEL ends with TAIL (a
+//!                          list whose start is not fixed, like `log order`)
+//!   sim-step FRACTION      let a held scan go on and hold it again at FRACTION (a batch as a
+//!                          whole): steps through a batch one job at a time, with no gap in
+//!                          which a fast scan could run on
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
 //!                          folder, like `answer`)
@@ -922,6 +927,12 @@ impl Harness {
                     .update(|cx| self.entity.update(cx, |w, cx| w.click_notification(n, cx)))?;
                 self.pump(50);
             }
+            "sim-step" => {
+                let f: f32 = rest.trim().parse().map_err(|e| format!("sim-step: {e}"))?;
+                self.cx
+                    .read(|cx| self.entity.read(cx).scan_hold().release_to(f));
+                self.pump(50);
+            }
             "sim-release" => {
                 self.cx
                     .read(|cx| self.entity.read(cx).scan_hold().release());
@@ -1042,6 +1053,23 @@ impl Harness {
                 let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
                 if !state.contains(rest.trim()) {
                     return Err(format!("expected {:?} in state:\n{state}", rest.trim()));
+                }
+            }
+            "expect-end" => {
+                let (label, tail) = rest
+                    .split_once('|')
+                    .map(|(l, t)| (l.trim(), t.trim()))
+                    .ok_or("expect-end LABEL | TAIL")?;
+                let state = self.cx.read(|cx| self.entity.read(cx).debug_state(cx));
+                let line = state.lines().find(|l| l.starts_with(label));
+                let ok = line.is_some_and(|l| {
+                    l.strip_suffix(tail)
+                        .is_some_and(|head| head.ends_with([' ', ':']))
+                });
+                if !ok {
+                    return Err(format!(
+                        "expect-end: {label:?} line does not end with {tail:?}: {line:?}"
+                    ));
                 }
             }
             "expect-not" => {

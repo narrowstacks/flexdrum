@@ -12,7 +12,7 @@ scripted input, state assertions and GPU screenshots, against the simulator.
 
 - `tools/ui-test.sh` and `crates/flexdrum/src/bin/flexdrum-uitest.rs`: offscreen window,
   commands `click`, `drag`, `move`, `scroll`, `keys`, `type`, `wait`, `idle`, `shot`, `state`,
-  `sim`, `sim-hold`, `sim-release`, `open`, `expect`, `echo`, and the element-addressed `click-id`, `scroll-to`,
+  `sim`, `sim-hold`, `sim-step`, `sim-release`, `open`, `expect`, `echo`, and the element-addressed `click-id`, `scroll-to`,
   `expect-visible`, `drag-id`, `ids`; `# env:` lines per script; outputs to temp folders.
 - Screenshots (done, issue #12): `shot` takes a relative path, saved under `FLEXDRUM_UITEST_SHOTS`
   or the git-ignored `out/ui-shots/`, with folders created, so scripts carry no machine paths.
