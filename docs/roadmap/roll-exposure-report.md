@@ -1,6 +1,6 @@
 # Roll exposure report
 
-Status: done (follow-ups listed) | Size: M | Group: Library and workflow
+Status: done-partly (thresholds not yet tuned on real rolls; follow-ups listed) | Size: M | Group: Library and workflow
 Depends on: densitometer, library-management, auto-frame-detection (rebate base)
 
 Implemented (2026-12-06):
