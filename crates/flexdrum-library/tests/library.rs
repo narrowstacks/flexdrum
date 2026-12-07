@@ -329,3 +329,237 @@ fn benchmark_20000_scans() {
     println!("{} rolls in {:?}", s.len(), t.elapsed());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+mod fixity {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, SystemTime};
+
+    use flexdrum_library::{FixityOptions, FixityStatus};
+
+    use super::*;
+
+    fn check(lib: &Library) -> flexdrum_library::FixityReport {
+        lib.verify_fixity(
+            &FixityOptions {
+                due_days: None,
+                max_bytes: None,
+            },
+            &AtomicBool::new(false),
+            &mut |_, _, _| {},
+        )
+        .unwrap()
+    }
+
+    fn set_mtime(p: &Path, t: SystemTime) {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    fn mtime(p: &Path) -> SystemTime {
+        std::fs::metadata(p).unwrap().modified().unwrap()
+    }
+
+    /// An imported folder of synthetic scans, its library, and an hour of age on every file so
+    /// a check does not leave them as "still being written".
+    fn setup(tag: &str) -> (PathBuf, Library, Vec<PathBuf>) {
+        let dir = temp_dir(tag);
+        let scans = dir.join("scans");
+        let files = fixtures::write_folder(&scans).unwrap();
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        for f in &files {
+            set_mtime(f, old);
+        }
+        let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+        import(&lib, &scans);
+        (dir, lib, files)
+    }
+
+    #[test]
+    fn untouched_files_verify_clean() {
+        let (dir, lib, files) = setup("fx-clean");
+        let rep = check(&lib);
+        assert_eq!((rep.checked, rep.ok), (files.len(), files.len()), "{rep:?}");
+        assert!(rep.problems.is_empty());
+        let s = lib.fixity_summary().unwrap();
+        assert_eq!((s.ok, s.damaged, s.missing, s.never_checked), (6, 0, 0, 0));
+        assert!(lib.fixity_problems().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_flipped_byte_is_possibly_damaged_and_the_file_is_not_touched() {
+        let (dir, lib, files) = setup("fx-flip");
+        let f = &files[0];
+        let mut bytes = std::fs::read(f).unwrap();
+        let at = bytes.len() / 2;
+        bytes[at] ^= 1;
+        let t = mtime(f);
+        std::fs::write(f, &bytes).unwrap();
+        set_mtime(f, t);
+        let flipped = std::fs::read(f).unwrap();
+
+        let rep = check(&lib);
+        assert_eq!(rep.problems.len(), 1, "{rep:?}");
+        assert_eq!(rep.problems[0].status, FixityStatus::Damaged);
+        assert_eq!(rep.problems[0].path, std::fs::canonicalize(f).unwrap());
+        // Reading only: bytes and time are as they were.
+        assert_eq!(std::fs::read(f).unwrap(), flipped);
+        assert_eq!(mtime(f), t);
+        let rows = lib.scans(&Filter::default()).unwrap();
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.fixity.as_deref() == Some("damaged"))
+                .count(),
+            1
+        );
+        assert_eq!(lib.fixity_summary().unwrap().damaged, 1);
+        // It stays reported on the next run, until accepted.
+        assert_eq!(check(&lib).problems.len(), 1);
+        lib.accept_current(rep.problems[0].file_id).unwrap();
+        assert!(check(&lib).problems.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_metadata_only_edit_is_not_damage() {
+        let (dir, lib, files) = setup("fx-meta");
+        // Another program rewrites the settings tags and leaves the image data alone.
+        let f = &files[0];
+        let mut doc = flexdrum_imaging::document::ScanDocument::open(f).unwrap();
+        doc.settings.current_mut().unwrap().correction.brightness = Some(11);
+        doc.save(f, flexdrum_imaging::document::Flavor::Flexdrum)
+            .unwrap();
+        set_mtime(f, SystemTime::now() - Duration::from_secs(1800));
+        let rep = check(&lib);
+        assert_eq!(rep.problems.len(), 1, "{rep:?}");
+        assert_eq!(rep.problems[0].status, FixityStatus::MetadataChanged);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_rewritten_file_is_changed_outside_flexdrum() {
+        let (dir, lib, files) = setup("fx-changed");
+        let f = &files[0];
+        let mut bytes = std::fs::read(f).unwrap();
+        bytes[1000] ^= 0xff; // inside the scan data (IFD0)
+        std::fs::write(f, &bytes).unwrap();
+        set_mtime(f, SystemTime::now() - Duration::from_secs(1800));
+        let rep = check(&lib);
+        assert_eq!(rep.problems.len(), 1, "{rep:?}");
+        assert_eq!(rep.problems[0].status, FixityStatus::ChangedOutside);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn flexdrum_saves_raise_no_alarm() {
+        let (dir, lib, files) = setup("fx-save");
+        let f = std::fs::canonicalize(&files[0]).unwrap();
+        let mut doc = flexdrum_imaging::document::ScanDocument::open(&f).unwrap();
+        doc.settings.current_mut().unwrap().correction.brightness = Some(5);
+        doc.save(&f, flexdrum_imaging::document::Flavor::Flexdrum)
+            .unwrap();
+        lib.refresh_file(&f).unwrap();
+        // Checked right after the save and again once the file has settled.
+        let rep = check(&lib);
+        assert!(rep.problems.is_empty(), "{rep:?}");
+        assert_eq!(lib.fixity_summary().unwrap().ok, 6);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_files_and_the_due_interval() {
+        let (dir, lib, files) = setup("fx-missing");
+        std::fs::remove_file(&files[1]).unwrap();
+        let rep = lib
+            .verify_fixity(
+                &FixityOptions::default(),
+                &AtomicBool::new(false),
+                &mut |_, _, _| {},
+            )
+            .unwrap();
+        // Everything was verified at import, so nothing is due yet.
+        assert_eq!(rep.checked, 0);
+        let rep = check(&lib);
+        assert_eq!(rep.problems.len(), 1);
+        assert_eq!(rep.problems[0].status, FixityStatus::Missing);
+        assert_eq!(lib.fixity_summary().unwrap().missing, 1);
+        assert_eq!(lib.fixity_problems().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_byte_budget_spreads_the_work_and_cancel_stops_it() {
+        let (dir, lib, files) = setup("fx-budget");
+        let rep = lib
+            .verify_fixity(
+                &FixityOptions {
+                    due_days: None,
+                    max_bytes: Some(1),
+                },
+                &AtomicBool::new(false),
+                &mut |_, _, _| {},
+            )
+            .unwrap();
+        assert_eq!(rep.checked, 1);
+        assert_eq!(rep.remaining, files.len() - 1);
+        let rep = lib
+            .verify_fixity(
+                &FixityOptions {
+                    due_days: None,
+                    max_bytes: None,
+                },
+                &AtomicBool::new(true),
+                &mut |_, _, _| {},
+            )
+            .unwrap();
+        assert!(rep.cancelled);
+        assert_eq!(rep.checked, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backup_copies_are_counted_by_content() {
+        let (dir, lib, files) = setup("fx-backup");
+        let backup = dir.join("backup");
+        let other = dir.join("backup2");
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        // A good copy of the first scan in both folders, a damaged one of the second.
+        std::fs::copy(&files[0], backup.join("a.fff")).unwrap();
+        std::fs::copy(&files[0], other.join("a-again.fff")).unwrap();
+        let mut bad = std::fs::read(&files[1]).unwrap();
+        let at = bad.len() / 2;
+        bad[at] ^= 1;
+        std::fs::write(backup.join("b.fff"), bad).unwrap();
+        lib.add_backup_folder(&backup).unwrap();
+        lib.add_backup_folder(&other).unwrap();
+        let rep = lib
+            .scan_backups(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        assert_eq!(rep.hashed, 3, "{rep:?}");
+        let rows = lib.scans(&Filter::default()).unwrap();
+        let copies = |p: &PathBuf| {
+            rows.iter()
+                .find(|r| r.path == std::fs::canonicalize(p).unwrap())
+                .unwrap()
+                .backup_copies
+        };
+        assert_eq!(copies(&files[0]), 2);
+        assert_eq!(copies(&files[1]), 0, "a damaged copy does not count");
+        let s = lib.fixity_summary().unwrap();
+        assert_eq!((s.no_backup, s.one_backup, s.many_backups), (5, 0, 1));
+        // A second scan reuses the hashes; removing a folder forgets its copies.
+        let rep = lib
+            .scan_backups(&AtomicBool::new(false), &mut |_, _, _| {})
+            .unwrap();
+        assert_eq!((rep.hashed, rep.cached), (0, 3));
+        lib.remove_backup_folder(&other).unwrap();
+        assert_eq!(lib.fixity_summary().unwrap().many_backups, 0);
+        assert_eq!(lib.fixity_summary().unwrap().one_backup, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

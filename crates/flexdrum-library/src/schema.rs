@@ -116,6 +116,23 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (scan_id, name)
     );
     "#,
+    // 2: archive fixity. When a file's content was last checked (or written by Flexdrum), what
+    // the check found, a hash of the image data alone, and the copies found in backup folders.
+    r#"
+    ALTER TABLE files ADD COLUMN verified_at INTEGER;   -- NULL = never checked
+    ALTER TABLE files ADD COLUMN fixity TEXT;           -- 'ok', 'damaged', 'metadata', 'changed'
+    ALTER TABLE files ADD COLUMN pixel_hash TEXT;       -- SHA-256 over the image strips
+
+    -- Files found under the backup folders, hashed; a copy whose hash equals a library file's
+    -- content_hash is a verified copy of it.
+    CREATE TABLE backup_files (
+        path  TEXT PRIMARY KEY,
+        size  INTEGER NOT NULL,
+        mtime INTEGER NOT NULL,
+        hash  TEXT NOT NULL
+    );
+    CREATE INDEX backup_files_hash ON backup_files(hash);
+    "#,
 ];
 
 /// The schema version this build writes.
@@ -202,5 +219,42 @@ mod tests {
             migrate(&mut c, None).unwrap();
             assert_eq!(version(&c), SCHEMA_VERSION);
         }
+    }
+
+    #[test]
+    fn a_version_1_library_upgrades_with_its_rows_and_a_backup() {
+        let dir = crate::test_util::temp_dir("schema-v1");
+        let path = dir.join("library.sqlite");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(MIGRATIONS[0]).unwrap();
+            c.pragma_update(None, "user_version", 1).unwrap();
+            c.execute(
+                "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen)
+                 VALUES ('/scans/a.fff', 10, 20, 'abc', '3f', 0, 30)",
+                [],
+            )
+            .unwrap();
+        }
+        let lib = crate::Library::open(&path).unwrap();
+        assert_eq!(lib.schema_version(), SCHEMA_VERSION);
+        assert!(dir.join("library.v1.bak").exists());
+        let db = lib.db();
+        let (hash, verified, fixity, pixel): (String, Option<i64>, Option<String>, Option<String>) =
+            db.query_row(
+                "SELECT content_hash, verified_at, fixity, pixel_hash FROM files",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        // The row is kept; it has never been verified.
+        assert_eq!(
+            (hash.as_str(), verified, fixity, pixel),
+            ("abc", None, None, None)
+        );
+        let n: i64 = db
+            .query_row("SELECT count(*) FROM backup_files", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
     }
 }

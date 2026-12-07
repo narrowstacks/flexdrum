@@ -1,6 +1,6 @@
-# Archive fixity checks (Proposed)
+# Archive fixity checks (done-partly)
 
-Status: Proposed | Size: S | Group: Library and workflow
+Status: done-partly (restore from backup deferred) | Size: S | Group: Library and workflow
 Depends on: library-management
 
 ## Goal
@@ -49,3 +49,61 @@ which scans have a verified backup copy.
 
 - A one-byte change in any library file is reported within one check cycle, Flexdrum's own saves
   never raise a false alarm, and each scan shows how many verified backup copies exist.
+
+## Done
+
+Implemented (2026-12-06):
+
+- Schema 2 (`schema.rs`, migration adds columns, so old libraries upgrade in place after the usual
+  `library.v1.bak`): `files.verified_at`, `files.fixity` (`ok`, `damaged`, `metadata`, `changed`),
+  `files.pixel_hash`; table `backup_files` (path, size, mtime, hash).
+- `crates/flexdrum-library/src/fixity.rs`. `hash_file` reads a file once and returns the whole
+  SHA-256 and the scan data hash (digest over the digests of IFD0's strips, so a metadata editor
+  moving strips does not change it). `Library::verify_fixity(opts, cancel, progress)` re-hashes
+  files never verified or not verified for `due_days` (least recently verified first, optional
+  byte budget); `fixity_problems`, `fixity_summary`, `accept_current`; `add_backup_folder`,
+  `remove_backup_folder`, `scan_backups`; `ScanRow` gained `fixity`, `verified_at` and
+  `backup_copies`.
+- Classification: same hash is verified; different hash with the same size and mtime is
+  "possibly damaged"; otherwise the scan data hash decides "metadata changed" (same) or "changed
+  outside Flexdrum" (different). A problem stays flagged until the user accepts the file.
+- No false alarm on Flexdrum's saves: `refresh_file` (called after every save) and import record
+  the new hash, scan data hash and `verified_at`. A check ignores a file written in the last 30
+  seconds or changed while it was read, and only writes its result while the row still has the
+  hash and mtime it read, so a save that lands during a check wins.
+- Cloud placeholders (macOS dataless files) and files on an unmounted `/Volumes/<name>` are
+  skipped and reported, never read or marked missing.
+- Library view > Archive health (sidebar): files checked and the oldest check, backup copy counts
+  (none, one, more), the files that need a look with Show in Finder and "accept as it is now",
+  Check all files (progress in the sidebar, Stop button, runs in the background), backup folders
+  (add, remove). The selected scan's details show Verified and Backups.
+- `flexctl library verify [--all] [--days N] [--budget-gb N] [--backups]` (exit 2 when anything is
+  wrong, for cron), `flexctl library backups [--add DIR] [--remove DIR]`, `flexctl library accept
+  SCAN`.
+- Tests: flipped byte (possibly damaged, file and mtime untouched), metadata-only edit, rewritten
+  file, Flexdrum save raises nothing, missing file, due interval, byte budget and cancel, backup
+  copies (good and damaged copy, cached hashes, folder removal), a version 1 database upgrading
+  with its rows; UI `tests/ui/archive-fixity.txt`.
+
+## Decisions
+
+- Library hash of record instead of a separate `last_written_by_flexdrum` column: Flexdrum's
+  writes already update `content_hash`, so one recorded hash serves both and cannot drift.
+- Pixel-level check hashes IFD0 only: the corrected preview (IFD1) and the thumbnail tag are
+  regenerated from the settings on every Flexdrum save, so they count as metadata.
+- Throttling is a per-run byte budget plus "due" selection (default 90 days, `fixity_days` in the
+  library's meta), oldest first, so a cron job spreads a large archive over weeks. No sleeping
+  inside a run.
+- The app checks on request (Check all files) and flexctl is the scheduler; no automatic run at
+  launch, so a spinning disk is never woken unasked.
+- A verified backup copy is a file under a backup folder whose hash equals the library's recorded
+  hash, so a damaged copy never counts, and a file accepted after a change loses its old copies.
+- Backup files are only hashed when their size matches a library file; hashes are cached by
+  path, size and mtime.
+
+## Follow-ups (deferred)
+
+- Restore from backup (copying the good copy over a damaged file after confirmation) and its
+  test: it is the only part that would write a scan file, so it deserves its own review.
+- Only run on AC power (needs a power-state API per platform).
+- A "problems only" filter for the grid and a settings control for the interval.

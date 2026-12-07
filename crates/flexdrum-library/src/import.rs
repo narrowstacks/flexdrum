@@ -166,7 +166,7 @@ fn plist_date(v: &plist::Value) -> Option<i64> {
     Some(days * 86400 + secs)
 }
 
-fn mtime_secs(m: &std::fs::Metadata) -> i64 {
+pub(crate) fn mtime_secs(m: &std::fs::Metadata) -> i64 {
     m.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -312,7 +312,7 @@ enum Outcome {
 }
 
 /// Every scan file under `dir` (all depths), skipping hidden folders.
-fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+pub(crate) fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -471,7 +471,8 @@ impl Library {
         }
         // Read and hash outside the lock: a full-size 3F takes a moment.
         let info = scan_info(path)?;
-        let hash = content_hash(path)?;
+        let (hash, pixel) = crate::fixity::hash_file(path, &|| false)?
+            .ok_or_else(|| Error::Other("cancelled".into()))?;
         let t = now();
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -481,8 +482,9 @@ impl Library {
         let outcome = if let Some((file, _, _)) = known {
             tx.execute(
                 "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, kind = ?5,
-                    missing = 0, last_seen = ?6 WHERE id = ?1",
-                params![file, size, mtime, hash, info.kind, t],
+                    missing = 0, last_seen = ?6, pixel_hash = ?7, verified_at = ?6,
+                    fixity = 'ok' WHERE id = ?1",
+                params![file, size, mtime, hash, info.kind, t, pixel],
             )?;
             match master_of(&tx, file)? {
                 Some(scan) => {
@@ -508,9 +510,10 @@ impl Library {
             }
         } else {
             tx.execute(
-                "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
-                params![path_s, size, mtime, hash, info.kind, t],
+                "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen,
+                    pixel_hash, verified_at, fixity)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?6, 'ok')",
+                params![path_s, size, mtime, hash, info.kind, t, pixel],
             )?;
             let file = tx.last_insert_rowid();
             Outcome::Added(insert_scan(&tx, file, path, &info)?)
@@ -675,21 +678,25 @@ impl Library {
         self.relink(&roots)
     }
 
-    /// Updates a known file's size, time and hash after it was rewritten (a save), without
-    /// re-reading its settings into the library.
+    /// Updates a known file's size, time and hash after Flexdrum rewrote it (a save), without
+    /// re-reading its settings into the library. The new content counts as verified, so a
+    /// fixity check never takes Flexdrum's own write for damage.
     pub fn refresh_file(&self, path: &Path) -> Result<()> {
         let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let meta = std::fs::metadata(&p)?;
-        let hash = content_hash(&p)?;
+        let (hash, pixel) = crate::fixity::hash_file(&p, &|| false)?
+            .ok_or_else(|| Error::Other("cancelled".into()))?;
         self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, missing = 0,
-                last_seen = ?5 WHERE path = ?1",
+                last_seen = ?5, pixel_hash = ?6, verified_at = ?5, fixity = 'ok'
+             WHERE path = ?1",
             params![
                 p.to_string_lossy(),
                 meta.len() as i64,
                 mtime_secs(&meta),
                 hash,
-                now()
+                now(),
+                pixel
             ],
         )?;
         Ok(())

@@ -12,6 +12,7 @@
 //! file.
 
 pub mod config;
+mod fixity;
 pub mod fixtures;
 mod history;
 mod import;
@@ -27,6 +28,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub use config::ConfigDir;
+pub use fixity::{
+    BackupReport, FixityOptions, FixityProblem, FixityReport, FixityStatus, FixitySummary,
+};
 pub use history::{History, HistoryStep, Snapshot, decode_setting, describe, encode_setting};
 pub use import::{
     ImportReport, RelinkReport, ScanInfo, THUMB_SIDE, Thumb, content_hash, is_scan_file, scan_info,

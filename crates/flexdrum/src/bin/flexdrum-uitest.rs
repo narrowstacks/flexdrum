@@ -67,6 +67,9 @@
 //!                          folder) for library-import
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
+//!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
+//!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET and put its modification time
+//!                          back, as silent bit rot would (relative PATH: in the output folder)
 //!   bench NAME FRAMES KIND [ARGS]
 //!                          frame-cost benchmark: FRAMES frames paced at 60 Hz, each one
 //!                          feeding KIND's input and then drawing the window (without the
@@ -933,6 +936,22 @@ impl Harness {
                 });
                 self.pump(50);
             }
+            "copy-tree" => {
+                let args = split_args(rest)?;
+                let [src, dst] = args.as_slice() else {
+                    return Err("copy-tree SRC DST".into());
+                };
+                copy_tree(&output_path(src), &output_path(dst))
+                    .map_err(|e| format!("copy-tree: {e}"))?;
+            }
+            "flip-byte" => {
+                let args = split_args(rest)?;
+                let [path, offset] = args.as_slice() else {
+                    return Err("flip-byte PATH OFFSET".into());
+                };
+                let offset: usize = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
+                flip_byte(&output_path(path), offset).map_err(|e| format!("flip-byte: {e}"))?;
+            }
             "restart" => {
                 let old = self.window;
                 let _ = self
@@ -1011,6 +1030,36 @@ fn unquote(rest: &str) -> String {
         Ok(mut a) if a.len() == 1 => a.remove(0),
         _ => rest.trim().to_owned(),
     }
+}
+
+/// Copies the files under `src` (all depths) to the same places under `dst`.
+fn copy_tree(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for e in std::fs::read_dir(src)? {
+        let e = e?;
+        let to = dst.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_tree(&e.path(), &to)?;
+        } else {
+            std::fs::copy(e.path(), to)?;
+        }
+    }
+    Ok(())
+}
+
+/// Flips one bit at `offset` and restores the file's modification time.
+fn flip_byte(path: &std::path::Path, offset: usize) -> std::io::Result<()> {
+    let mtime = std::fs::metadata(path)?.modified()?;
+    let mut bytes = std::fs::read(path)?;
+    let b = bytes
+        .get_mut(offset)
+        .ok_or_else(|| std::io::Error::other("offset past the end of the file"))?;
+    *b ^= 1;
+    std::fs::write(path, bytes)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .set_modified(mtime)
 }
 
 fn output_path(p: &str) -> std::path::PathBuf {
