@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ScanDocumentExt;
 use crate::catalog::{Resolved, When};
+use crate::orient::Orient;
 
 /// Longest folder or file name written, in bytes (most file systems allow 255).
 pub const MAX_COMPONENT_BYTES: usize = 200;
@@ -570,6 +571,16 @@ pub fn engine_code(e: crate::develop::EngineKind) -> &'static str {
         EngineKind::Flat => "flat",
         EngineKind::Print => "print",
     }
+}
+
+/// `{rotation}`, the output orientation: degrees clockwise after "r", "m" when flipped left to
+/// right first, empty when upright: "", "r90", "r180", "r270", "m", "r90m".
+pub fn rotation_code(o: Orient) -> String {
+    let turn = match o.turns % 4 {
+        0 => String::new(),
+        t => format!("r{}", u32::from(t) * 90),
+    };
+    format!("{turn}{}", if o.mirror { "m" } else { "" })
 }
 
 fn when_to_datetime(w: When) -> Option<NaiveDateTime> {
@@ -1132,6 +1143,7 @@ impl NamePresets {
 mod tests {
     use super::*;
     use crate::catalog::{Catalog, Roll};
+    use crate::develop::{EngineKind, Film};
     use crate::stocks::StockDb;
 
     fn at(s: &str) -> NaiveDateTime {
@@ -1493,5 +1505,25 @@ mod tests {
         for b in built_in() {
             Template::parse(&b.template).unwrap();
         }
+    }
+
+    #[test]
+    fn rotation_codes() {
+        assert_eq!(rotation_code(Orient::IDENTITY), "");
+        let r1 = Orient::IDENTITY.rotated(1);
+        assert_eq!(rotation_code(r1), "r90");
+        assert_eq!(rotation_code(r1.rotated(1)), "r180");
+        assert_eq!(rotation_code(r1.rotated(2)), "r270");
+        assert_eq!(rotation_code(Orient::IDENTITY.flipped()), "m");
+        assert_eq!(
+            rotation_code(Orient {
+                turns: 1,
+                mirror: true
+            }),
+            "r90m"
+        );
+        assert_eq!(rotation_code(Orient::IDENTITY.rotated(-1)), "r270");
+        assert_eq!(film_code(Film::BwPositive), "bwpos");
+        assert_eq!(engine_code(EngineKind::Print), "print");
     }
 }

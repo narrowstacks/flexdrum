@@ -6,6 +6,7 @@
 //! Restoring an older step or a snapshot is a new step: nothing earlier is lost.
 
 use flexdrum_imaging::develop::{self, Adjustments, Film};
+use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::settings::{FromPlist, ImageSetting, ToPlist};
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -88,15 +89,14 @@ pub fn describe(prev: Option<&ImageSetting>, next: &ImageSetting) -> String {
     if e0 != e1 {
         return format!("Engine: {e1:?}");
     }
-    let orient = |s: &ImageSetting| {
-        s.description
-            .as_ref()
-            .map(|d| (d.rotation.unwrap_or(0), d.mirror.unwrap_or(false)))
-            .unwrap_or((0, false))
-    };
-    let (o0, o1) = (orient(prev), orient(next));
+    let (o0, o1) = (Orient::of_setting(prev), Orient::of_setting(next));
     if o0 != o1 {
-        return if o0.1 != o1.1 { "Flip" } else { "Rotate" }.into();
+        return if o0.mirror != o1.mirror {
+            "Flip"
+        } else {
+            "Rotate"
+        }
+        .into();
     }
     let mut parts: Vec<String> = Vec::new();
     match (develop::adjustments(prev), develop::adjustments(next)) {

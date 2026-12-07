@@ -7,7 +7,7 @@ Implemented (2026-12-05). See "What exists" below; the original plan follows it.
 
 ## What exists
 
-- `batch::Orient { turns, mirror }`: mirror then quarter turns clockwise, as FlexColor's
+- `Orient { turns, mirror }` (`flexdrum_imaging::orient`, re-exported as `batch::Orient`): mirror then quarter turns clockwise, as FlexColor's
   `Mirror`/`Rotation` and `develop::orient_image`. Composition (`after`, `rotated`, `flipped`,
   `inverse`), point and image mapping. `live::Orientation` is the same type.
 - `Crop` keeps its rectangle in film coordinates and gains `orient`. `plan_crop` copies it to
@@ -38,8 +38,8 @@ Implemented (2026-12-05). See "What exists" below; the original plan follows it.
 Done (2026-12-05):
 
 - File names: the `{rotation}` field is the crop's turn as "r90", "r180", "r270", "m" (flipped left
-  to right first), "r90m", and empty when upright (`naming::rotation_code`; shown in the Settings
-  fields hint).
+  to right first), "r90m", and empty when upright (`flexdrum_imaging::naming::rotation_code`, which
+  `flexctl` uses too; shown in the Settings fields hint).
 - Rotate All Crops Left/Right (Alt-Cmd-[ / Alt-Cmd-]) turn every crop of the selected preview, and
   of the other marked previews when several are marked, one undo step per preview. The display
   turn is untouched. Paste/sync still never touch crop orientation.

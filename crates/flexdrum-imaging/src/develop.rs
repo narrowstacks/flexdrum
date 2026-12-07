@@ -12,6 +12,7 @@ pub use crate::color::GrayMix;
 use crate::icc;
 use crate::image::Image;
 use crate::negative::{self, DEFAULT_CROSSTALK, MAX_CROSSTALK, NegOutput, NegativeParams};
+use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::rebate::{self, FilmSample};
 use crate::repair::{self, Mask};
@@ -623,25 +624,17 @@ fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
 /// Straighten by the skew (when there is one), then mirror and rotate as the setting's
 /// ImageDescription asks.
 pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
-    let (mirror, quarter) = orientation(s);
     let img = match skew(s) {
         d if straighten::is_skewed(d) => straighten::straighten(&img, d),
         _ => img,
     };
-    let img = if mirror { img.mirror() } else { img };
-    img.rotate(quarter)
+    Orient::of_setting(s).image(img)
 }
 
 /// Size in pixels of a `width` x `height` scan once the setting's orientation (skew included)
 /// is applied.
 pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
-    let (width, height) = straighten::straightened_size(width, height, skew(s));
-    let (_, quarter) = orientation(s);
-    if quarter % 2 == 1 {
-        (height, width)
-    } else {
-        (width, height)
-    }
+    Orient::of_setting(s).size(straighten::straightened_size(width, height, skew(s)))
 }
 
 /// Receives the rows of a banded render, top to bottom, a band at a time.
@@ -708,15 +701,6 @@ pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -
     )
 }
 
-/// Mirror flag and clockwise quarter turns of a setting.
-fn orientation(s: &ImageSetting) -> (bool, u32) {
-    let d = s.description.as_ref();
-    (
-        d.and_then(|d| d.mirror).unwrap_or(false),
-        d.and_then(|d| d.rotation).unwrap_or(0).clamp(0, 3) as u32,
-    )
-}
-
 /// Renders `linear` in bands of `rows` rows (each with `margin` rows of context), orients them like
 /// [`orient_image`] and hands the output to `sink` from the top. `render` gets each band with its
 /// context and the row of the scan the context starts at.
@@ -742,7 +726,10 @@ fn bands(
         }
         return Ok(());
     }
-    let (mirror, quarter) = orientation(s);
+    let Orient {
+        turns: quarter,
+        mirror,
+    } = Orient::of_setting(s);
     let (w, h) = (linear.width, linear.height);
     let rows = rows.max(1);
     let line = w * 3;
@@ -779,7 +766,7 @@ fn bands(
             // Output rows are input columns: assemble the turned image, then hand it out.
             let mut out = Image::new(h, w);
             for y0 in starts {
-                let b = band(y0).rotate(q);
+                let b = band(y0).rotate(u32::from(q));
                 // Clockwise, input row y lands in output column h - 1 - y; otherwise column y.
                 let x0 = if q == 1 { h - y0 - b.width } else { y0 };
                 for y in 0..b.height {
