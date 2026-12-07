@@ -91,8 +91,9 @@ struct Doc {
     histogram: Option<Arc<Histogram>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
-    /// The last render's dust repair of the view, for the next render to reuse.
-    dust_cache: Option<render::DustCache>,
+    /// What renders of the view keep for the next: the half-size draft of the view, dust repairs.
+    view_cache: render::ViewCache,
+    /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
@@ -128,7 +129,7 @@ impl Doc {
             histogram: None,
             clipping: None,
             dust: None,
-            dust_cache: None,
+            view_cache: render::ViewCache::default(),
             rendered_key: 0,
             rendering: false,
             before: None,
@@ -446,11 +447,7 @@ impl Workspace {
                 window,
                 move |this: &mut Workspace, _, ev: &SliderEvent, _, cx| match ev {
                     SliderEvent::Change(_) => this.apply_knob(id, Step::Continue, cx),
-                    SliderEvent::Release(_) => {
-                        if let Some(i) = this.selected {
-                            this.docs[i].end_step();
-                        }
-                    }
+                    SliderEvent::Release(_) => this.end_gesture(cx),
                 },
             ));
             sliders.insert(id, s);

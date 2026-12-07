@@ -1,0 +1,20 @@
+# A slider drag renders the viewer at half size (a draft), drawn at the same place, and
+# the histogram follows it; letting go renders at full size again.
+sim
+idle 60
+click-id tab-develop
+expect rendered=1335x2400
+hold-id slider-exp 40 0
+idle 30
+expect undo=1 redo=0 orient=r0 shown=1998x3591 rendered=667x1200
+expect histogram=rgb
+expect-visible histogram-pinned
+shot slider-drag-held.png
+release
+idle 30
+expect rendered=1335x2400
+shot slider-drag-released.png
+# Reset is no drag: it renders at full size.
+click-id reset-exp
+idle 30
+expect rendered=1335x2400

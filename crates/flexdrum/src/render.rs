@@ -401,6 +401,70 @@ pub fn render_view(
     }
 }
 
+/// Longest side of a draft: while a slider is dragged the viewer renders a copy of the
+/// view at half size (4x fewer pixels to develop and upload), drawn scaled up in its place.
+pub const DRAFT_SIDE: usize = VIEW_SIDE / 2;
+
+/// Whether a drag over `view` renders a smaller draft; a view no larger than one renders as is.
+pub fn drafts(view: &Image) -> bool {
+    view.width.max(view.height) > DRAFT_SIDE
+}
+
+/// What renders of one open document's view keep for the next: the half-size copy a slider
+/// drag renders (made once per view), and a [`DustCache`] for each size, so the drag renders
+/// and the full-size render on release do not throw out each other's dust repair.
+#[derive(Clone, Default)]
+pub struct ViewCache {
+    /// The view the draft was made from, and the draft.
+    draft: Option<(Arc<Image>, Arc<Image>)>,
+    dust: Option<DustCache>,
+    draft_dust: Option<DustCache>,
+}
+
+impl ViewCache {
+    /// [`render_view`] of `view` at `scale` or, with `draft` (and a view that [`drafts`]), of
+    /// its half-size copy at the matching scale. Returns the render and the cache to keep.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        mut self,
+        view: &Arc<Image>,
+        draft: bool,
+        setting: &ImageSetting,
+        dark_std_dev: f32,
+        dpi: f64,
+        scale: f32,
+        color: &ViewColor,
+        clip: (bool, bool),
+    ) -> (Rendered, ViewCache) {
+        let (img, scale, dust) = if draft && drafts(view) {
+            let small = match &self.draft {
+                Some((of, small)) if Arc::ptr_eq(of, view) => small.clone(),
+                _ => {
+                    let small = Arc::new(view.downscale(DRAFT_SIDE));
+                    self.draft = Some((view.clone(), small.clone()));
+                    small
+                }
+            };
+            let s = scale * small.width as f32 / view.width.max(1) as f32;
+            (small, s, &mut self.draft_dust)
+        } else {
+            (view.clone(), scale, &mut self.dust)
+        };
+        let r = render_view(
+            &img,
+            setting,
+            dark_std_dev,
+            dpi,
+            scale,
+            color,
+            clip,
+            dust.as_ref(),
+        );
+        *dust = r.dust_cache.clone();
+        (r, self)
+    }
+}
+
 /// A small picture of part of a rendered image: `rect` (x, y, w, h in 0..1 of `src`) turned by
 /// `o` (as a crop's scan comes out against the screen), at most `max_side` pixels on the long
 /// side. Nearest-neighbor sampling: it is a thumbnail.
@@ -871,6 +935,77 @@ mod tests {
             assert!(off.dust.is_none() && off.dust_cache.is_none());
             assert_eq!(repairs(), n + 5);
         }
+    }
+
+    /// A drag renders a half-size copy of the view, made once; the render on release is the
+    /// full-size render, byte for byte, and reuses the full-size dust repair the drag left alone.
+    #[test]
+    fn drags_render_drafts_at_half_size_and_release_renders_the_same() {
+        use flexdrum_imaging::develop::{Adjustments, Dust, EngineKind, Film};
+        use flexdrum_imaging::workflow::default_setting;
+        let doc = scan(DRAFT_SIDE + 200, 40, |img| {
+            let s = default_setting(Film::ColorNegative);
+            develop::fit(s, EngineKind::Print, img, false).unwrap()
+        });
+        let view = doc.image.clone();
+        assert!(drafts(&view) && !drafts(&view.downscale(DRAFT_SIDE)));
+        let color = ViewColor::unmanaged();
+        let mut s = doc.current();
+        let dust = Dust {
+            on: true,
+            ..develop::dust(&s)
+        };
+        develop::set_dust(&mut s, &dust);
+        let render = |cache: ViewCache, draft: bool, s: &ImageSetting| {
+            cache.render(&view, draft, s, 2.0, doc.dpi, 1.0, &color, (false, false))
+        };
+        let size = |r: &Rendered| {
+            let s = r.image.size(0);
+            (s.width.0 as usize, s.height.0 as usize)
+        };
+        let repairs = || DUST_REPAIRS.with(|n| n.get());
+
+        let n = repairs();
+        let (full, cache) = render(ViewCache::default(), false, &s);
+        assert_eq!(size(&full), (view.width, view.height));
+        let Adjustments::Negative {
+            exposure,
+            balance,
+            print_contrast,
+        } = develop::adjustments(&s)
+        else {
+            panic!("a color negative develops with a negative engine");
+        };
+        let mut drags = Vec::new();
+        let mut cache = cache;
+        for step in 1..=3 {
+            develop::set_adjustments(
+                &mut s,
+                &Adjustments::Negative {
+                    exposure: exposure + 0.2 * step as f32,
+                    balance,
+                    print_contrast,
+                },
+            );
+            let (r, c) = render(cache, true, &s);
+            cache = c;
+            assert_eq!(size(&r), (DRAFT_SIDE, 40 * DRAFT_SIDE / view.width));
+            assert!(r.dust.is_some(), "the draft repairs dust too");
+            drags.push(cache.draft.as_ref().unwrap().1.clone());
+        }
+        assert!(drags.iter().all(|d| Arc::ptr_eq(d, &drags[0])), "one draft");
+        // One repair at full size, one for the drag, none on release.
+        assert_eq!(repairs(), n + 2);
+        let (released, _) = render(cache, false, &s);
+        assert_eq!(repairs(), n + 2);
+        let today = render_view(&view, &s, 2.0, doc.dpi, 1.0, &color, (false, false), None);
+        assert_eq!(size(&released), (view.width, view.height));
+        assert_eq!(released.image.as_bytes(0), today.image.as_bytes(0));
+        assert_eq!(
+            released.dust.unwrap().image.as_bytes(0),
+            today.dust.unwrap().image.as_bytes(0)
+        );
+        assert_ne!(full.image.as_bytes(0), released.image.as_bytes(0));
     }
 
     #[test]
