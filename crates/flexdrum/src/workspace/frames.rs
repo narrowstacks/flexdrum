@@ -8,6 +8,7 @@ use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::shortcuts;
 use super::testid::tid;
 use crate::batch::{Crop, Orient};
 use crate::doc::Kind;
@@ -166,7 +167,11 @@ impl Workspace {
                 )
                 .icon(icon(IconName::ScanSearch))
                 .label("Detect frames")
-                .tooltip("Find the frames on the preview and crop each (Shift Cmd/Ctrl D)")
+                .tooltip(shortcuts::with_hint(
+                    "Find the frames on the preview and crop each",
+                    "DetectFrames",
+                    cx,
+                ))
                 .on_click(cx.listener(|this, _, _, cx| this.detect_frames(false, cx))),
             ))
             .child(tid(

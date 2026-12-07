@@ -18,6 +18,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::prefs::config_dir;
+use super::shortcuts;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
@@ -478,8 +479,9 @@ impl Workspace {
         self.store_roll(r);
         self.roll_ui.rev += 1;
         self.status = format!(
-            "{n} scan(s) on roll {}; save them (Cmd/Ctrl S) to keep it in the files.",
-            self.roll_ui.current.as_ref().map_or("", |r| r.roll.title())
+            "{n} scan(s) on roll {}; save them ({}) to keep it in the files.",
+            self.roll_ui.current.as_ref().map_or("", |r| r.roll.title()),
+            shortcuts::shortcut_hint("Save", cx)
         );
         cx.notify();
     }

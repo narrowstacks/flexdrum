@@ -6,6 +6,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::shortcuts;
 use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
@@ -270,7 +271,10 @@ impl Workspace {
         }
         self.docs[i].remove_crop(ci);
         self.crop_sel = None;
-        self.status = "Crop removed (Cmd/Ctrl+Z brings it back)".into();
+        self.status = format!(
+            "Crop removed ({} brings it back)",
+            shortcuts::shortcut_hint("Undo", cx)
+        );
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -865,38 +869,56 @@ impl Workspace {
                                         tool_button(
                                             ("crop-rotate-left", n),
                                             IconName::RotateCcw,
-                                            "Rotate this crop's scan left (Cmd/Ctrl [)",
+                                            shortcuts::with_hint(
+                                                "Rotate this crop's scan left",
+                                                "RotateLeft",
+                                                cx,
+                                            ),
                                         )
                                         .xsmall()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.orient(-1, false, cx)
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.orient(-1, false, cx)
+                                            }),
+                                        ),
                                     ))
                                     .child(tid(
                                         "crop-rotate-right",
                                         tool_button(
                                             ("crop-rotate-right", n),
                                             IconName::RotateCw,
-                                            "Rotate this crop's scan right (Cmd/Ctrl ])",
+                                            shortcuts::with_hint(
+                                                "Rotate this crop's scan right",
+                                                "RotateRight",
+                                                cx,
+                                            ),
                                         )
                                         .xsmall()
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.orient(1, false, cx)
-                                        })),
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.orient(1, false, cx)),
+                                        ),
                                     ))
                                     .child(tid(
                                         "crop-flip",
                                         tool_button(
                                             ("crop-flip", n),
                                             IconName::FlipHorizontal2,
-                                            "Flip this crop's scan left to right (Shift Cmd/Ctrl H)",
+                                            shortcuts::with_hint(
+                                                "Flip this crop's scan left to right",
+                                                "FlipHorizontal",
+                                                cx,
+                                            ),
                                         )
                                         .xsmall()
-                                        .toggle_on(c.relative_to(display).mirror, IconName::FlipHorizontal2, cx)
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.orient(0, true, cx)
-                                        })),
-                                    ))
+                                        .toggle_on(
+                                            c.relative_to(display).mirror,
+                                            IconName::FlipHorizontal2,
+                                            cx,
+                                        )
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.orient(0, true, cx)),
+                                        ),
+                                    )),
                             )),
                     );
                     for (hx, hy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
@@ -1020,7 +1042,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(tid(
                 "zoom-out",
-                tool_button("zoom-out", IconName::ZoomOut, "Zoom out (Cmd/Ctrl -)")
+                tool_button("zoom-out", IconName::ZoomOut, shortcuts::with_hint("Zoom out", "ZoomOut", cx))
                     .xsmall()
                     .on_click(
                         cx.listener(|this, _, _, cx| this.zoom_by(1.0 / 2f32.sqrt(), None, cx)),
@@ -1039,14 +1061,14 @@ impl Workspace {
                 tool_button(
                     "zoom-in",
                     IconName::ZoomIn,
-                    "Zoom in (Cmd/Ctrl +, or Cmd/Ctrl + scroll)",
+                    format!("Zoom in ({}, or {} + scroll)", shortcuts::shortcut_hint("ZoomIn", cx), shortcuts::MOD_NAME),
                 )
                 .xsmall()
                 .on_click(cx.listener(|this, _, _, cx| this.zoom_by(2f32.sqrt(), None, cx))),
             ))
             .child(tid(
                 "zoom-fit",
-                tool_button("zoom-fit", IconName::Maximize2, "Fit (Cmd/Ctrl 0)")
+                tool_button("zoom-fit", IconName::Maximize2, shortcuts::with_hint("Fit", "ZoomFit", cx))
                     .xsmall()
                     .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),

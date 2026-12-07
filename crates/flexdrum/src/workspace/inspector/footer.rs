@@ -12,6 +12,7 @@ use crate::widgets::{
     ButtonKind, ButtonSize, Glow, ScanGlow, ScanSpinner, Unavailable, button, density,
 };
 use crate::workspace::Workspace;
+use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 
 impl Workspace {
@@ -41,7 +42,7 @@ impl Workspace {
                     button("preview", ButtonKind::Secondary, ButtonSize::Large, cx)
                         .icon(icon(IconName::Eye))
                         .label("Preview")
-                        .tooltip("Preview (Cmd/Ctrl P)")
+                        .tooltip(shortcuts::with_hint("Preview", "Preview", cx))
                         .unavailable(!can_scan)
                         .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
                 ),
@@ -64,7 +65,7 @@ impl Workspace {
                     None => b.icon(icon(IconName::ScanLine)),
                 })
                 .child(self.scan_button_content())
-                .tooltip("Scan (Cmd/Ctrl R)")
+                .tooltip(shortcuts::with_hint("Scan", "Scan", cx))
                 .loading(running)
                 .unavailable(!usable)
                 .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),

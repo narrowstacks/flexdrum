@@ -12,6 +12,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::shortcuts;
 use super::testid::tid;
 use crate::batch::OutputFormat;
 use crate::icons::IconName;
@@ -187,7 +188,7 @@ impl Workspace {
                                 tool_button(
                                     "close-marked",
                                     IconName::X,
-                                    "Close selected (Cmd/Ctrl W)",
+                                    shortcuts::with_hint("Close selected", "CloseDocument", cx),
                                 )
                                 .xsmall()
                                 .on_click(cx.listener(|this, _, _, cx| this.close_marked(cx))),

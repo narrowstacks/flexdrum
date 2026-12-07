@@ -675,6 +675,47 @@ pub fn install(binds: &[Bind], cx: &mut App) {
         .collect();
     cx.clear_key_bindings();
     cx.bind_keys(keep.into_iter().chain(ours));
+    cx.set_global(Hints(binds.to_vec()));
+}
+
+/// The effective binds as of the last [`install`], for tooltips to read while rendering.
+struct Hints(Vec<Bind>);
+
+impl Global for Hints {}
+
+/// The command modifier as named in gesture hints such as "Cmd + scroll".
+pub const MOD_NAME: &str = if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Ctrl"
+};
+
+/// The first shortcut bound to `action` in `binds`, as shown to people.
+fn hint_in(binds: &[Bind], action: &str) -> Option<String> {
+    keys_for(binds, action).first().map(|k| display(k))
+}
+
+/// `label` followed by the action's shortcut in parentheses, or alone when it has none.
+fn label_in(binds: &[Bind], label: &str, action: &str) -> String {
+    match hint_in(binds, action) {
+        Some(h) => format!("{label} ({h})"),
+        None => label.to_string(),
+    }
+}
+
+/// The action's current shortcut as shown to people; empty when it has none.
+pub fn shortcut_hint(action: &str, cx: &App) -> String {
+    cx.try_global::<Hints>()
+        .and_then(|h| hint_in(&h.0, action))
+        .unwrap_or_default()
+}
+
+/// A tooltip: `label` plus the action's current shortcut, e.g. "Save 3F (\u{2318}S)".
+pub fn with_hint(label: &str, action: &str, cx: &App) -> String {
+    match cx.try_global::<Hints>() {
+        Some(h) => label_in(&h.0, label, action),
+        None => label.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -682,7 +723,7 @@ mod tests {
     use super::{
         ACTIONS, Bind, GROUPS, KEYMAP_VERSION, Overrides, assign, changed_actions, conflicts,
         context, defaults, diff, display, effective, export, import, is_action, is_changed,
-        keys_for, normalize, reserved, reset_action, unassign,
+        keys_for, label_in, normalize, reserved, reset_action, unassign,
     };
 
     fn bind(keys: &str, action: &str) -> Bind {
@@ -903,5 +944,29 @@ mod tests {
         }
         assert_eq!(display("escape"), "Esc");
         assert_eq!(display("j"), "J");
+    }
+
+    #[test]
+    fn tooltips_follow_a_remapped_shortcut() {
+        let before = label_in(&effective(&Overrides::default()), "Save 3F", "Save");
+        assert_eq!(before, format!("Save 3F ({})", display("secondary-s")));
+        let o = Overrides {
+            version: KEYMAP_VERSION,
+            added: vec![bind("alt-secondary-k", "Save")],
+            removed: vec![bind("secondary-s", "Save")],
+        };
+        let after = label_in(&effective(&o), "Save 3F", "Save");
+        assert_eq!(after, format!("Save 3F ({})", display("alt-secondary-k")));
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn an_unbound_action_has_a_bare_tooltip() {
+        let o = Overrides {
+            version: KEYMAP_VERSION,
+            added: vec![],
+            removed: vec![bind("secondary-s", "Save")],
+        };
+        assert_eq!(label_in(&effective(&o), "Save 3F", "Save"), "Save 3F");
     }
 }

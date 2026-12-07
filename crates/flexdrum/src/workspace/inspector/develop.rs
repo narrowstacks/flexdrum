@@ -10,6 +10,7 @@ use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Fill, button, segment, segmented};
 use crate::workspace::Workspace;
+use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 
 impl Workspace {
@@ -86,7 +87,11 @@ impl Workspace {
             let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::WandSparkles))
                 .label("Auto")
-                .tooltip("Fit to this image again (Cmd/Ctrl L)")
+                .tooltip(shortcuts::with_hint(
+                    "Fit to this image again",
+                    "AutoAdjust",
+                    cx,
+                ))
                 .on_click(cx.listener(|this, _, _, cx| this.refit(cx)));
             let (head, open) = self.header(
                 "Adjust",
@@ -214,13 +219,32 @@ impl Workspace {
                         .h_flex()
                         .gap_1()
                         .pt_1()
-                        .child(tid("copy-adj", button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx).icon(icon(IconName::Clipboard)).label("Copy").tooltip("Copy adjustments (Shift Cmd/Ctrl C)").disabled(!copy).on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx)))))
-                        .child(tid("paste-adj", button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .child(tid(
+                            "copy-adj",
+                            button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                                .icon(icon(IconName::Clipboard))
+                                .label("Copy")
+                                .tooltip(shortcuts::with_hint(
+                                    "Copy adjustments",
+                                    "CopySettings",
+                                    cx,
+                                ))
+                                .disabled(!copy)
+                                .on_click(cx.listener(|this, _, _, cx| this.copy_settings(cx))),
+                        ))
+                        .child(tid(
+                            "paste-adj",
+                            button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                                 .icon(icon(IconName::ClipboardPaste))
                                 .label("Paste")
-                                .tooltip("Paste adjustments onto the selected documents (Shift Cmd/Ctrl V)")
+                                .tooltip(shortcuts::with_hint(
+                                    "Paste adjustments onto the selected documents",
+                                    "PasteSettings",
+                                    cx,
+                                ))
                                 .disabled(self.clipboard.is_none())
-                                .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),)),
+                                .on_click(cx.listener(|this, _, _, cx| this.paste_settings(cx))),
+                        )),
                 );
             }
         }
