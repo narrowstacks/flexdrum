@@ -100,5 +100,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Conflict policy**: what a preset does when its file exists: add a number, skip, or replace.
 - **Roll sheet**: a roll and its frames as CSV or JSON, for logging shots in other apps
   (`flexctl roll sheet` and `apply`).
+- **Contact sheet**: a roll (or the Library's filtered scans) printed as a grid of frames with
+  their frame numbers, captions and the roll's details, as a PDF or JPEG pages
+  (`flexctl contact-sheet`).
 - **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that
   undoes part of the dyes' overlap; its strength is an adjustment of the Print and Flat engines.

@@ -110,7 +110,7 @@ fn backup_summary(lib: &Library) -> Result<()> {
     Ok(())
 }
 
-fn film_name(s: &str) -> Result<String> {
+pub(crate) fn film_name(s: &str) -> Result<String> {
     Ok(match s.to_ascii_lowercase().as_str() {
         "positive" | "pos" => "Positive",
         "color-negative" | "colornegative" | "neg" => "ColorNegative",
@@ -121,11 +121,21 @@ fn film_name(s: &str) -> Result<String> {
     .into())
 }
 
-fn open(path: Option<&Path>) -> Result<Library> {
+pub(crate) fn open(path: Option<&Path>) -> Result<Library> {
     let p = path.map_or_else(flexdrum_library::default_path, Path::to_path_buf);
     let lib = Library::open(&p)?;
     eprintln!("library {}", p.display());
     Ok(lib)
+}
+
+/// The id of a roll given by its id or label.
+pub(crate) fn roll_id(lib: &Library, r: &str) -> Result<String> {
+    Ok(lib
+        .rolls()?
+        .into_iter()
+        .find(|s| s.roll.id == r || s.roll.label == r)
+        .map(|s| s.roll.id)
+        .ok_or_else(|| format!("no roll {r:?} in the library"))?)
 }
 
 pub fn run(args: LibraryArgs) -> Result<()> {
@@ -173,16 +183,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             if missing {
                 lib.verify()?;
             }
-            let roll = match roll {
-                Some(r) => Some(
-                    lib.rolls()?
-                        .into_iter()
-                        .find(|s| s.roll.id == r || s.roll.label == r)
-                        .map(|s| s.roll.id)
-                        .ok_or_else(|| format!("no roll {r:?} in the library"))?,
-                ),
-                None => None,
-            };
+            let roll = roll.as_deref().map(|r| roll_id(&lib, r)).transpose()?;
             let f = Filter {
                 text: search.unwrap_or_default(),
                 roll,

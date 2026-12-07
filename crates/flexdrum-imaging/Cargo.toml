@@ -29,6 +29,10 @@ libwebp-sys = "0.14"
 # AVIF through rav1e (pure Rust). Its x86_64 assembly needs nasm, so only arm64 builds enable
 # the `asm` feature (below); Intel builds use rav1e's Rust code paths.
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
+# Contact sheets: the built-in font's metrics and outlines, and drawing its text on JPEG pages.
+# Both pure Rust and already in the lockfile (GPUI uses them).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
