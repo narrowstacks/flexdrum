@@ -219,6 +219,8 @@ impl Workspace {
                 let panel = self.film_section(panel, cx);
                 let panel = self.conversion_section(panel, cx);
                 let panel = self.adjust_section(panel, cx);
+                let panel = self.levels_section(panel, cx);
+                let panel = self.curves_section(panel, cx);
                 let panel = self.negative_section(panel, cx);
                 let panel = self.sharpening_section(panel, cx);
                 let panel = self.dust_section(panel, cx);

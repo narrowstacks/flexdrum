@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-07, at commit `2ebeff6` (main).
+- Last reviewed: 2026-12-07, at commit `6e1f6ab` (main) plus the tone tools branch.
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 60 |
-| partial | 31 |
+| done | 67 |
+| partial | 25 |
 | planned | 2 |
-| not started | 17 |
+| not started | 16 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 44 | 13 | 1 | 0 | 0 |
-| Should | 51 | 15 | 18 | 1 | 17 | 0 |
+| Must | 58 | 49 | 8 | 1 | 0 | 0 |
+| Should | 51 | 17 | 17 | 1 | 16 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -94,21 +94,12 @@ every scanner row marked "(sim)".
 2. **Defective CCD column repair** (FC-CAL-05). The CCD page spans are parsed and
    `LineAssembler::set_bad_columns` exists, but nothing calls it, so known bad columns would show
    as colored lines. Do it at every take (FlexColor only did take 1).
-3. **Black and white point (levels) editing** (FC-TON-02). Positives always use the classic
-   engine, and the app offers only saturation, contrast and brightness for it; Highlight/Shadow
-   are rendered but cannot be edited.
-4. **Neutral / gray picker for the classic engine and slides** (FC-TON-08). Only Print and Flat
-   have a picker; `develop::neutral_balance` returns None for classic.
-5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
-6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
-7. **Batch render and export of many scans** (FC-OUT-09). The app exports the selected document
+3. **Batch render and export of many scans** (FC-OUT-09). The app exports the selected document
    only; the raw-first workflow needs "render this roll" in one step.
-8. **Per-crop settings in batch scans** (FC-SCN-07) and the rest of the Scan 3F flow
+4. **Per-crop settings in batch scans** (FC-SCN-07) and the rest of the Scan 3F flow
    (FC-SCN-11): mixed holders need different film types per frame.
-9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
-   the whole frame today.
-10. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
-    clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
+5. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
+   clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
 
 Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (FC-PLT-01).
 
@@ -117,7 +108,8 @@ Also open on Must rows: custom RGB output profiles (FC-ICC-02), Windows build (F
 - `set_bad_columns` (`ft/lines.rs:50`) has no caller: bad-column repair is coded but not wired.
 - The classic engine already renders gradation curves, levels, neutral point, selective color
   and enhanced shadow from any FlexColor setting, and all shipped presets load, but the app has no
-  way to pick a preset or edit those values; only `flexctl --preset` reaches them.
+  way to pick a preset; levels, curves and the neutral point became editable with the tone tools
+  (2026-12-07), selective color and enhanced shadow still only through `flexctl --preset`.
 - FlexColor's 848 frame table includes reflective frames (A4, 4"x6"), so external white
   calibration is a real 848 feature, not only a 949/X5 one.
 - Registration and upgrade codes gate nothing in the scan path, so Flexdrum can skip them.
@@ -226,16 +218,16 @@ one of their settings; the gaps below are mostly missing UI.
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
 | FC-TON-01 | Histogram, input and final output values | rsrc CMNU 5 Histogram; `THistogramWindow`; STR# 2300 "Show final output histogram values" | done | `app/workspace/viewer.rs:1222`; pinned above the inspector tabs, floating in the viewer with the inspector hidden; View > Histogram and a toolbar toggle; counts the selected crop, and an Output/Raw chip shows the linear scan data | Must | Judge exposure and clipping | Basic | [histogram-and-before-after](roadmap/histogram-and-before-after.md) |
-| FC-TON-02 | Highlight and shadow levels, Auto % | rsrc STR# 1014 "Highlight / Shadow / Auto %"; View 1012 Setup Auto; `CHighShadowCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.3 | partial | Rendered from the setting (`img/curves.rs:174`); `auto_levels` (`img/pipeline.rs:189`); no UI to edit | Must | Set black and white points of slides | Positives get only saturation, contrast, brightness today | none (propose "classic tone tools") |
-| FC-TON-03 | Highlight, shadow and gradation point pickers | rsrc STR# 2300 "Shadow point picker / Highlight point picker / Gradation point picker"; `TGradPickToolHandler` | not started | none | Should | Click the whitest and darkest point | Fast, familiar | none |
-| FC-TON-04 | Keep or remove cast | rsrc STR# 2300 "Keep image cast", "Keep highlight cast"; STR# 1014 "Remove Cast" | partial | Keys set for color negatives (`img/workflow.rs:22`); no UI | Should | Keep a sunset's warmth when auto-levelling | Avoids neutralizing intended color | none |
-| FC-TON-05 | Gradation curves per channel | rsrc CMNU 5 Gradations, CMNU 1002 RGB/Red/Green/Blue/Cyan/Magenta/Yellow; `TGradationWindow`, `CPointCurve`; `Settings/Flextight/Standard/Gradation Curves` | partial | Rendered (`img/curves.rs:102-146`); no curve editor | Must | Per-channel curves, as in Negative Lab Pro | Core tone tool; the density engines need it too | [modern-negative-engines](roadmap/modern-negative-engines.md) |
-| FC-TON-06 | Contrast, brightness, midtone, shadow depth | rsrc View 1009 Setup Contrast; STR# 1014 "Contrast / Brightness / Midtone / Shadow Depth"; `CContrastCurve`, `CGammaCurve` | partial | Classic Contrast and Brightness (`panels.rs:700-716`); Print Exposure and Contrast (`panels.rs:718-735`); no midtone, no shadow depth | Must | Brighten midtones without clipping | Midtone is the most used FlexColor control | none |
+| FC-TON-02 | Highlight and shadow levels, Auto % | rsrc STR# 1014 "Highlight / Shadow / Auto %"; View 1012 Setup Auto; `CHighShadowCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.3 | done | Develop > Levels (classic): Shadow and Highlight for RGB or one channel, in FlexColor's 8-bit units (`img/tone.rs:53-110`, `app/workspace/tone.rs:464`); Auto % shadow and highlight re-run auto levels live (`img/knobs.rs:459`, `app/workspace/tone.rs:159`); tests in `img/tone.rs` and `tests/ui/tone-tools.txt` | Must | Set black and white points of slides | Positives get only saturation, contrast, brightness today | [classic-tone-tools](roadmap/classic-tone-tools.md) |
+| FC-TON-03 | Highlight, shadow and gradation point pickers | rsrc STR# 2300 "Shadow point picker / Highlight point picker / Gradation point picker"; `TGradPickToolHandler` | done | Black, White and Find tone pickers on the image (`app/workspace/tone.rs:218`, `app/workspace/viewer.rs` on_down); FlexColor's pick math: through the negative inversion, kept 10 levels apart, cast kept unless Alt or Remove cast (`img/tone.rs:154-220`); the tone finder marks the curve input (`img/tone.rs:309`) | Should | Click the whitest and darkest point | Fast, familiar | none |
+| FC-TON-04 | Keep or remove cast | rsrc STR# 2300 "Keep image cast", "Keep highlight cast"; STR# 1014 "Remove Cast" | done | "Auto removes cast: Shadow / Highlight" checkboxes write RemoveCastShadow/Highlight and fit again (`app/workspace/tone.rs:174`); the pickers honour them (`img/tone.rs:182`) | Should | Keep a sunset's warmth when auto-levelling | Avoids neutralizing intended color | none |
+| FC-TON-05 | Gradation curves per channel | rsrc CMNU 5 Gradations, CMNU 1002 RGB/Red/Green/Blue/Cyan/Magenta/Yellow; `TGradationWindow`, `CPointCurve`; `Settings/Flextight/Standard/Gradation Curves` | done | Develop > Curves: RGB, R, G, B, C, M, Y tabs, drag, click to add, double-click to remove, up to 10 points, Bezier as FlexColor (`app/workspace/tone.rs:339`, `:636`; `img/tone.rs:240-300`); stored in the Gradations key for every engine and applied after Print and Flat (`img/curves.rs:286`, `img/negative.rs:508`) | Must | Per-channel curves, as in Negative Lab Pro | Core tone tool; the density engines need it too | [modern-negative-engines](roadmap/modern-negative-engines.md) |
+| FC-TON-06 | Contrast, brightness, midtone, shadow depth | rsrc View 1009 Setup Contrast; STR# 1014 "Contrast / Brightness / Midtone / Shadow Depth"; `CContrastCurve`, `CGammaCurve` | done | Midtone (Gamma key, FlexColor's (Gamma-1)x100) and Shadow depth (Lightness key) sliders in Adjust (`img/knobs.rs:360-375`, `img/tone.rs:116`); Contrast and Brightness as before | Must | Brighten midtones without clipping | Midtone is the most used FlexColor control | none |
 | FC-TON-07 | Enhanced shadow detail | rsrc STR# 1010 "Enhanced shadow detail"; `DarkColorFilter` 0x2ec024 | partial | Ported (`img/pipeline.rs:144`); no UI | Should | Cleaner dense slide shadows | Parity | none |
-| FC-TON-08 | Neutralize (gray picker) and neutralization presets | rsrc CMNU 12 Neutralize, CMNU 1042; `CNeutralization`, `CalcNeutralCurves`; STR# 2300 "Neutralization picker" | partial | Print/Flat picker (`app/workspace/negative.rs:324`), densitometer "Neutral gray" (`densitometer.rs:710`); none for classic or slides (`img/develop.rs:385`) | Must | Click a gray to remove a cast | The quickest color fix | none |
+| FC-TON-08 | Neutralize (gray picker) and neutralization presets | rsrc CMNU 12 Neutralize, CMNU 1042; `CNeutralization`, `CalcNeutralCurves`; STR# 2300 "Neutralization picker" | done | Gray picker sets the classic neutral point, with Clear (`app/workspace/tone.rs:266`, `img/tone.rs:222`); Print/Flat picker as before (`app/workspace/negative.rs`); neutral presets saved from the shown picture, applied, deleted (`app/workspace/tone.rs:828-960`, `app/workspace/prefs/model.rs` NeutralPreset) | Must | Click a gray to remove a cast | The quickest color fix | none |
 | FC-TON-09 | Selective color correction (six hues, dominant color picker) | rsrc CMNU 5 Color Correction, View 1003; `TColorCorrWindow`; STR# 2300 "Dominant color picker / Corrected color"; [re/image-pipeline.md](re/image-pipeline.md) §I.5.1 | partial | `ColorMap` renders it (`img/color.rs:9`); no UI | Should | Fix one hue (skies, skin) | Editors do this well; useful for slide scans | none |
 | FC-TON-10 | Saturation | rsrc STR# 1011 "Color Saturation" | done | Classic Saturation slider (`panels.rs:688-699`) | Must | Adjust saturation | Basic | none |
-| FC-TON-11 | Auto corrections on the current crop; auto after new crop | rsrc CMNU 11 "Auto Corrections"; STR# 2301 "Perform auto corrections based on current crop"; STR# 7000 "Auto after new crop" | partial | Image > Auto Adjust refits the whole image (`app/workspace/adjust.rs:197`, `img/develop.rs:126`) | Must | Good start per frame of a strip | Rebate and neighbors skew a whole-frame fit | none |
+| FC-TON-11 | Auto corrections on the current crop; auto after new crop | rsrc CMNU 11 "Auto Corrections"; STR# 2301 "Perform auto corrections based on current crop"; STR# 7000 "Auto after new crop" | done | Auto and Image > Auto Adjust fit levels (classic) or base and ranges (Print/Flat) on the selected crop of a preview, keeping other adjustments (`img/develop.rs:231`, `app/workspace/tone.rs:118`); "Auto on each new crop" setting (`app/workspace/tone.rs:139`) | Must | Good start per frame of a strip | Rebate and neighbors skew a whole-frame fit | none |
 | FC-TON-12 | Reload or reset corrections | rsrc CMNU 11 "Reload Corrections"; STR# 2300 "Reset ..." | done | Undo and redo (`app/doc.rs`); Auto | Must | Go back to the start | Basic | none |
 | FC-TON-13 | Color Info: values under the cursor, sample size, fixed sample points | rsrc CMNU 5 Color Info, CMNU 1022 1x1/3x3/5x5; `TColorInfoWindow`, `TColorInfoTracker`; STR# 2300 "Hide sample points" | partial | Densitometer: density at the pointer with a loupe, 8 pins, areas (`app/workspace/densitometer.rs:1-4`); no output RGB or percent readout | Should | Check neutrals and clipping by number | The densitometer is better for film; output values are the missing half | [densitometer](roadmap/densitometer.md) |
 | FC-TON-14 | Named setups (create, rename, delete, defaults for positive and negative) | rsrc CMNU 1001, CMNU 1040 "Add Setup / Add Default Setup"; `TSetupWindow`, `CSetupHandler`; msg Labels "Positive Setup / Negative Setup" | partial | Copy, paste, apply adjustments, and paste by group (`menus.rs`, `paste_sheet.rs`); default film and engine (`prefs/scanning.rs:96-105`); no named presets | Should | Reuse a look across rolls | Copy and paste covers one session, not across sessions | none |
@@ -424,3 +416,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   recounted from the rows (129, earlier changes had not updated it).
 - 2026-12-07: FC-MNT-04 done: the scanner's usage log (LOG SENSE page 0x30) and service record
   are read and shown in Settings > Scanner (#197).
+- 2026-12-07: Tone tools (#192): FC-TON-02, 03, 04, 05, 06, 08 and 11 done (levels and Auto %,
+  pickers, cast switches, curves editor for every engine, Midtone and Shadow depth, classic gray
+  picker and neutral presets, Auto on the crop and after a new crop). Removed them from the top
+  gaps.

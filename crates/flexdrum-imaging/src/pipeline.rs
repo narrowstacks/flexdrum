@@ -116,9 +116,10 @@ pub fn engine(
 ) -> Box<dyn Engine> {
     match choice {
         EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev, scale)),
-        EngineChoice::Modern(p) => {
-            Box::new(negative::Modern::new(p.clone(), c.is_gray().then_some(mix)))
-        }
+        EngineChoice::Modern(p) => Box::new(
+            negative::Modern::new(p.clone(), c.is_gray().then_some(mix))
+                .with_curves(curves::gradation_luts(c, c.is_gray())),
+        ),
     }
 }
 

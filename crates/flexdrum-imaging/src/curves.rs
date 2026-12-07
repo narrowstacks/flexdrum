@@ -172,6 +172,12 @@ pub fn contrast(contrast: i64, brightness: i64) -> Table {
 
 /// The three final per-channel LUTs (`CalculateFinalGradations` 0x2ea38c).
 pub fn final_luts(c: &ImageCorrection) -> [Vec<u16>; 3] {
+    final_luts_with(c, true)
+}
+
+/// [`final_luts`] with the neutral point curves on or off (FlexColor turns them off while its
+/// gray picker reads a pixel: flag +0x5eb).
+pub fn final_luts_with(c: &ImageCorrection, neutral_on: bool) -> [Vec<u16>; 3] {
     let film = c.film();
     let hist = c.apply_histogram();
     let curves = c.apply_curves();
@@ -203,7 +209,7 @@ pub fn final_luts(c: &ImageCorrection) -> [Vec<u16>; 3] {
         let neg_c =
             (film == FilmType::ColorNegative).then(|| negative_curve(NEG_RGB[i].0, NEG_RGB[i].1));
         let (rgb, cmy) = (grad(ch), grad(ch + 3));
-        let neutral = if hist {
+        let neutral = if hist && neutral_on {
             single_point(gray[ch] as f64, gray_mean)
         } else {
             id.clone()
@@ -271,6 +277,35 @@ pub fn final_luts(c: &ImageCorrection) -> [Vec<u16>; 3] {
         }
         lut
     })
+}
+
+/// The gradation curves alone, composed per channel the way the final LUTs compose them
+/// (master, then the channel's RGB curve added and its CMY curve taken away, §I.4.0), for
+/// engines other than the classic one. `gray`: the master curve only. None when no curve
+/// changes anything or ApplyCurves is off.
+pub fn gradation_luts(c: &ImageCorrection, gray: bool) -> Option<[Vec<u16>; 3]> {
+    if !crate::tone::has_curves(c) {
+        return None;
+    }
+    let master = gradation(&c.gradation(0));
+    let id = identity();
+    Some(std::array::from_fn(|i| {
+        let (rgb, cmy) = if gray {
+            (id.clone(), id.clone())
+        } else {
+            (
+                gradation(&c.gradation(i + 1)),
+                gradation(&c.gradation(i + 4)),
+            )
+        };
+        (0..N as i32)
+            .map(|x| {
+                let t = look(&master, x);
+                let acc = t + look(&rgb, t);
+                (acc - look(&cmy, t)).clamp(0, MAX) as u16
+            })
+            .collect()
+    }))
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use crate::widgets::{SelectionExt, sheet_header, sheet_surface, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Sheet, Workspace};
 
-pub use model::{AppSettings, PerfOverlay, SettingsPane, speed_label};
+pub use model::{AppSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label};
 pub(super) use model::{config_dir, load_input_profile};
 
 actions!(settings_sheet, [PreviousPane, NextPane]);

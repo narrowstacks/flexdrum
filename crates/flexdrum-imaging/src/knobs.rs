@@ -7,7 +7,9 @@
 
 use crate::develop::{self, Adjustments, Sharpening};
 use crate::negative::{DEFAULT_CROSSTALK, MAX_CROSSTALK};
-use crate::settings::ImageSetting;
+use crate::pipeline::EngineChoice;
+use crate::settings::{ImageCorrection, ImageSetting};
+use crate::tone::{self, End, LEVEL_MAX, MIDTONE_RANGE};
 
 /// One knob of [`KNOBS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -15,6 +17,19 @@ pub enum KnobId {
     Saturation,
     Contrast,
     Brightness,
+    Midtone,
+    ShadowDepth,
+    /// Levels: Shadow and Highlight of all channels, then of R, G, B.
+    Shadow,
+    ShadowRed,
+    ShadowGreen,
+    ShadowBlue,
+    Highlight,
+    HighlightRed,
+    HighlightGreen,
+    HighlightBlue,
+    AutoShadow,
+    AutoHighlight,
     UsmAmount,
     UsmRadius,
     UsmThreshold,
@@ -32,6 +47,7 @@ pub enum KnobId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Adjust,
+    Levels,
     Sharpening,
     Negative,
     Dust,
@@ -47,6 +63,8 @@ pub enum Format {
     Ev,
     Fixed2,
     Signed3,
+    /// FlexColor's Auto %: a clip percentage above 0, 0.8 % at 0, none at -1, headroom below.
+    AutoPct,
 }
 
 impl Format {
@@ -58,6 +76,12 @@ impl Format {
             Format::Ev => format!("{v:+.2} EV"),
             Format::Fixed2 => format!("{v:.2}"),
             Format::Signed3 => format!("{v:+.3}"),
+            Format::AutoPct => match v.round() as i64 {
+                0 => "0.8%".into(),
+                -1 => "0%".into(),
+                n if n < 0 => format!("{}% room", -n),
+                n => format!("{n}%"),
+            },
         }
     }
 }
@@ -207,6 +231,20 @@ fn negative_set(
     true
 }
 
+/// The correction of a setting the classic engine renders.
+fn classic_correction(s: &ImageSetting) -> Option<&ImageCorrection> {
+    matches!(develop::choice(s), EngineChoice::Classic).then_some(&s.correction)
+}
+
+fn tone_get(s: &ImageSetting, f: fn(&ImageCorrection) -> i64) -> Option<f32> {
+    classic_correction(s).map(|c| f(c) as f32)
+}
+
+/// Stores a classic tone value, rounded as FlexColor stores it; false when it is already `v`.
+fn tone_set(s: &mut ImageSetting, v: f32, f: fn(&mut ImageCorrection, i64) -> bool) -> bool {
+    classic_correction(s).is_some() && f(&mut s.correction, v.round() as i64)
+}
+
 /// The get and set of a classic engine knob stored in `field`.
 macro_rules! classic {
     ($($field:ident).+) => {
@@ -214,6 +252,25 @@ macro_rules! classic {
             |s| classic_get(s, |c| &mut c.$($field).+),
             |s, v| classic_set(s, v, |c| &mut c.$($field).+),
         )
+    };
+}
+
+/// The get and set of a classic tone value through `tone`'s reader and writer.
+macro_rules! tone {
+    (|$c:ident| $get:expr, |$m:ident, $v:ident| $set:expr) => {
+        (
+            |s| tone_get(s, |$c| $get),
+            |s, v| tone_set(s, v, |$m, $v| $set),
+        )
+    };
+}
+
+/// The get and set of one level of the classic engine.
+macro_rules! level {
+    ($ch:expr, $end:expr) => {
+        tone!(|c| tone::level(c, $ch, $end), |c, v| tone::set_level(
+            c, $ch, $end, v
+        ))
     };
 }
 
@@ -299,6 +356,135 @@ pub const KNOBS: &[Knob] = &[
         Format::Integer,
         classic!(brightness),
     ),
+    centered(row(
+        KnobId::Midtone,
+        "mid",
+        "Midtone",
+        Section::Adjust,
+        (MIDTONE_RANGE.0 as f32, MIDTONE_RANGE.1 as f32, 1.0, 100.0),
+        Format::Integer,
+        tone!(|c| tone::midtone(c), |c, v| tone::set_midtone(c, v)),
+    )),
+    row(
+        KnobId::ShadowDepth,
+        "sdepth",
+        "Shadow depth",
+        Section::Adjust,
+        (0.0, 100.0, 1.0, 0.0),
+        Format::Integer,
+        tone!(|c| c.lightness.unwrap_or(0).max(0), |c, v| {
+            let v = v.clamp(0, 100);
+            if c.lightness.unwrap_or(0).max(0) == v {
+                return false;
+            }
+            c.lightness = Some(v);
+            true
+        }),
+    ),
+    // Classic engine levels, all channels then each.
+    row(
+        KnobId::Shadow,
+        "lvl-shadow",
+        "Shadow",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, 0.0),
+        Format::Integer,
+        level!(0, End::Shadow),
+    ),
+    row(
+        KnobId::Highlight,
+        "lvl-highlight",
+        "Highlight",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        level!(0, End::Highlight),
+    ),
+    color(row(
+        KnobId::ShadowRed,
+        "lvl-shadow-r",
+        "Shadow",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, 0.0),
+        Format::Integer,
+        level!(1, End::Shadow),
+    )),
+    color(row(
+        KnobId::HighlightRed,
+        "lvl-highlight-r",
+        "Highlight",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        level!(1, End::Highlight),
+    )),
+    color(row(
+        KnobId::ShadowGreen,
+        "lvl-shadow-g",
+        "Shadow",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, 0.0),
+        Format::Integer,
+        level!(2, End::Shadow),
+    )),
+    color(row(
+        KnobId::HighlightGreen,
+        "lvl-highlight-g",
+        "Highlight",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        level!(2, End::Highlight),
+    )),
+    color(row(
+        KnobId::ShadowBlue,
+        "lvl-shadow-b",
+        "Shadow",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, 0.0),
+        Format::Integer,
+        level!(3, End::Shadow),
+    )),
+    color(row(
+        KnobId::HighlightBlue,
+        "lvl-highlight-b",
+        "Highlight",
+        Section::Levels,
+        (0.0, LEVEL_MAX as f32, 1.0, LEVEL_MAX as f32),
+        Format::Integer,
+        level!(3, End::Highlight),
+    )),
+    // FlexColor's Auto %: what Auto clips (or leaves free) at each end.
+    centered(row(
+        KnobId::AutoShadow,
+        "auto-shadow",
+        "Auto % shadow",
+        Section::Levels,
+        (-10.0, 10.0, 1.0, 0.0),
+        Format::AutoPct,
+        tone!(|c| c.auto_shadow.unwrap_or(0), |c, v| {
+            if c.auto_shadow.unwrap_or(0) == v {
+                return false;
+            }
+            c.auto_shadow = Some(v);
+            true
+        }),
+    )),
+    centered(row(
+        KnobId::AutoHighlight,
+        "auto-highlight",
+        "Auto % highlight",
+        Section::Levels,
+        (-10.0, 10.0, 1.0, 0.0),
+        Format::AutoPct,
+        tone!(|c| c.auto_highlight.unwrap_or(0), |c, v| {
+            if c.auto_highlight.unwrap_or(0) == v {
+                return false;
+            }
+            c.auto_highlight = Some(v);
+            true
+        }),
+    )),
     // Print and Flat engines.
     centered(row(
         KnobId::Exposure,
@@ -540,6 +726,18 @@ mod tests {
                 "sat",
                 "con",
                 "bri",
+                "mid",
+                "sdepth",
+                "lvl-shadow",
+                "lvl-highlight",
+                "lvl-shadow-r",
+                "lvl-highlight-r",
+                "lvl-shadow-g",
+                "lvl-highlight-g",
+                "lvl-shadow-b",
+                "lvl-highlight-b",
+                "auto-shadow",
+                "auto-highlight",
                 "usm-amount",
                 "usm-radius",
                 "usm-threshold",

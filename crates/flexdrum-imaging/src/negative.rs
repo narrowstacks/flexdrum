@@ -394,6 +394,8 @@ pub struct Modern {
     path: Arc<Path>,
     /// Gray output, and how it is mixed from the three channels.
     gray: Option<GrayMix>,
+    /// The setting's gradation curves, applied to the output (after the gray mix for gray).
+    curves: Option<Arc<[Vec<u16>; 3]>>,
 }
 
 /// How [`Modern`] renders: a lookup per channel, or, with crosstalk correction, places per
@@ -494,7 +496,20 @@ impl PathKey {
 impl Modern {
     pub fn new(params: NegativeParams, gray: Option<GrayMix>) -> Modern {
         let path = Path::cached(&params);
-        Modern { params, path, gray }
+        Modern {
+            params,
+            path,
+            gray,
+            curves: None,
+        }
+    }
+
+    /// The engine with per-channel output curves (`curves::gradation_luts`).
+    pub fn with_curves(self, curves: Option<[Vec<u16>; 3]>) -> Modern {
+        Modern {
+            curves: curves.map(Arc::new),
+            ..self
+        }
     }
 
     pub fn params(&self) -> &NegativeParams {
@@ -518,10 +533,16 @@ impl Modern {
     fn render_bands(&self, linear: &Image, rows: usize) -> Image {
         let mut out = Image::new(linear.width, linear.height);
         let line = linear.width * 3;
-        let gray = |d: &mut [u16]| {
+        let curves = self.curves.as_deref();
+        // Gray mixes first and takes the master curve; color takes each channel's curve.
+        let finish = |d: &mut [u16]| {
             if let Some(mix) = self.gray {
                 let g = mix.apply(d);
-                d.fill(g);
+                d.fill(curves.map_or(g, |t| t[0][usize::from(g)]));
+            } else if let Some(t) = curves {
+                for c in 0..3 {
+                    d[c] = t[c][usize::from(d[c])];
+                }
             }
         };
         par_bands(&mut out, rows, |y0, band| {
@@ -538,7 +559,7 @@ impl Modern {
                         for c in 0..3 {
                             d[c] = luts[c][usize::from(s[c].min(16383))];
                         }
-                        gray(d);
+                        finish(d);
                     }
                 }
                 Path::Matrix { place, m, curve } => {
@@ -548,7 +569,7 @@ impl Modern {
                         for c in 0..3 {
                             d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
                         }
-                        gray(d);
+                        finish(d);
                     }
                 }
             }

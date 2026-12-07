@@ -32,6 +32,26 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   luminance (FlexColor's `RGBToGray` weights, the default) or a single red, green or blue channel.
   Stored in Flexdrum's `FlexdrumGrayMix` key. The classic engine always uses luminance.
 - **Engine**: what renders a setting: Classic (FlexColor 4.8), Flat or Print (density-based negative).
+- **Levels**: the classic engine's Shadow and Highlight (black and white points), per channel or
+  for all three, in FlexColor's 8-bit units (the stored 14-bit value over 64).
+- **Midtone**: FlexColor's gamma control, shown as (Gamma - 1) x 100, so 100 is neutral.
+- **Shadow depth**: FlexColor's Lightness key, a lift of the darkest tones (0 is off).
+- **Auto %**: how much of the histogram Auto clips at each end; 0 is FlexColor's default 0.8 %,
+  below zero leaves room instead of clipping.
+- **Remove cast**: whether Auto (and the black and white pickers) set each channel's end
+  separately, neutralizing a cast there, or keep the channels' spread.
+- **Neutral point**: the classic engine's gray (the Gray key): the 8-bit color the gray picker
+  read, which the render makes neutral.
+- **Neutral preset**: a saved neutral (a classic neutral point, or Print and Flat balance
+  offsets) applied to other pictures; app settings, not a FlexColor key.
+- **Gradation curves**: FlexColor's seven tone curves (RGB, R, G, B, C, M, Y; up to 10 points,
+  0 to 255), stored in the Gradations key for every engine. Print and Flat apply them after
+  their develop.
+- **Tone finder**: the curves' picker; it marks where a clicked tone of the picture enters the
+  shown curve, so a point can be added there.
+- **Auto Adjust**: fits levels (classic) or film base and ranges (Print, Flat) on the selected
+  crop of a preview, or the whole image, keeping the other adjustments. **Auto on each new
+  crop** runs it when a crop is drawn.
 - **Input profile**: the ICC profile that describes the classic engine's output as scanner device
   RGB: FlexColor's "Flextight X1 848 & 646" from the user's install, or Flexdrum's labeled
   approximate stand-in.

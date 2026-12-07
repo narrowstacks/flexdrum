@@ -88,11 +88,11 @@ impl Workspace {
                 .icon(icon(IconName::WandSparkles))
                 .label("Auto")
                 .tooltip(shortcuts::with_hint(
-                    "Fit to this image again",
+                    "Fit levels (or film base and ranges) to the selected crop or the whole image",
                     "AutoAdjust",
                     cx,
                 ))
-                .on_click(cx.listener(|this, _, _, cx| this.refit(cx)));
+                .on_click(cx.listener(|this, _, _, cx| this.auto_adjust(cx)));
             let (head, open) = self.header(
                 "Adjust",
                 IconName::SlidersHorizontal,
@@ -134,9 +134,12 @@ impl Workspace {
                             )
                             .child(seg);
                     } else {
-                        panel = panel.child(div().pt_1().child(self.wb_pick_button(cx)));
+                        panel = panel
+                            .child(div().pt_1().child(self.wb_pick_button(cx)))
+                            .child(self.neutral_presets_row(false, cx));
                     }
                 }
+                panel = panel.children(self.auto_on_crop_row(cx));
                 let copy = self.selected.is_some();
                 panel = panel.child(
                     div()
