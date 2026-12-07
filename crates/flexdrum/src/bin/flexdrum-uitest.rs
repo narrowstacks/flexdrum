@@ -129,9 +129,10 @@
 //! `pref-file-names`, ...), so a script survives layout changes. Prefer them to coordinates for
 //! anything that is not a gesture on the viewer canvas. The app records each tagged element's
 //! bounds in window coordinates while drawing, scrolling included.
-//!   click-id ID [MODS]     click the center of element ID; scrolls its panel first when needed
+//!   click-id ID [MODS]     click the center of element ID; waits up to 10 s for it to be drawn, and
+//!                          scrolls its panel first when needed
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
-//!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
+//!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
 //!   expect-same-size A B   fail unless A and B are drawn at the same width and height
 //!   style rich|flat        switch the style (Settings no longer offers Rich; this turns it on)
@@ -635,6 +636,20 @@ impl Harness {
         }
     }
 
+    /// Like [`Self::placed`], but gives an element that is not drawn yet a few seconds to appear:
+    /// state changes reach the panels through background tasks that a loaded machine delivers
+    /// late, so the first frame after a script step can still be the old one.
+    fn placed_soon(&mut self, id: &str) -> Result<Placed, String> {
+        let end = Instant::now() + Duration::from_secs(10);
+        loop {
+            match self.placed(id) {
+                Err(e) if Instant::now() > end => return Err(e),
+                Err(_) => self.pump(50),
+                ok => return ok,
+            }
+        }
+    }
+
     fn centered_in_view(p: &Placed) -> bool {
         p.clip.contains(&p.bounds.center())
     }
@@ -645,7 +660,7 @@ impl Harness {
 
     /// Scrolls the element's clipping ancestor until it is in view and returns its placement.
     fn reveal(&mut self, id: &str) -> Result<Placed, String> {
-        let mut placed = self.placed(id)?;
+        let mut placed = self.placed_soon(id)?;
         for _ in 0..10 {
             if Self::fully_in_view(&placed) {
                 return Ok(placed);
@@ -743,7 +758,7 @@ impl Harness {
             }
             "expect-visible" => {
                 let id = rest.trim();
-                let placed = self.placed(id)?;
+                let placed = self.placed_soon(id)?;
                 if !Self::centered_in_view(&placed) {
                     return Err(format!(
                         "{id} is drawn at {:?} but clipped to {:?}",

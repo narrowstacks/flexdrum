@@ -869,10 +869,21 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let with = dir.join("with.fff");
         let without = dir.join("without.fff");
-        doc_with_provenance()
-            .save(&with, Flavor::FlexColor)
-            .unwrap();
-        doc().save(&without, Flavor::FlexColor).unwrap();
+        let with_doc = doc_with_provenance();
+        let mut plain = doc();
+        // Each document stamps Created/Modified when built; share one stamp so a second
+        // boundary between the two builds cannot make the files differ.
+        for key in ["Created", "Modified"] {
+            let stamp = with_doc.settings.current().unwrap().extra[key].clone();
+            plain
+                .settings
+                .current_mut()
+                .unwrap()
+                .extra
+                .insert(key.into(), stamp);
+        }
+        with_doc.save(&with, Flavor::FlexColor).unwrap();
+        plain.save(&without, Flavor::FlexColor).unwrap();
         let (a, b) = (
             std::fs::read(&with).unwrap(),
             std::fs::read(&without).unwrap(),
