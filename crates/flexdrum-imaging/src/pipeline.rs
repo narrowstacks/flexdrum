@@ -36,6 +36,38 @@ pub trait Engine: Send + Sync {
     }
 }
 
+/// Fewest pixels worth a thread of their own: smaller images render in fewer bands.
+const MIN_BAND_PIXELS: usize = 1 << 16;
+
+/// Rows per band to render a `width` x `height` image on every core.
+pub(crate) fn band_rows(width: usize, height: usize) -> usize {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    height
+        .div_ceil(threads)
+        .max(MIN_BAND_PIXELS.div_ceil(width.max(1)))
+        .max(1)
+}
+
+/// Runs `f(first row, band)` over bands of `rows` rows of `out`, each on a scoped thread (on
+/// this one when a single band covers the image).
+pub(crate) fn par_bands(out: &mut Image, rows: usize, f: impl Fn(usize, &mut [u16]) + Sync) {
+    let line = out.width * 3;
+    if line == 0 || out.height == 0 {
+        return;
+    }
+    let rows = rows.max(1);
+    if rows >= out.height {
+        f(0, &mut out.data);
+        return;
+    }
+    std::thread::scope(|s| {
+        for (i, band) in out.data.chunks_mut(rows * line).enumerate() {
+            let f = &f;
+            s.spawn(move || f(i * rows, band));
+        }
+    });
+}
+
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
 /// it (the classic engine always uses FlexColor's `RGBToGray`). `scale` is the render's size over
 /// the full scan (1 for exports), which sets the classic engine's sharpening radius.
@@ -114,22 +146,43 @@ impl Classic {
     }
 }
 
-impl Engine for Classic {
-    fn render(&self, linear: &Image) -> Image {
-        let mut out = Image::new(linear.width, linear.height);
-        for y in 0..linear.height {
-            self.line(linear.row(y), out.row_mut(y));
-        }
-        if let Some(s) = &self.sharpen {
-            out = s.apply(&out);
-        }
+impl Classic {
+    /// [`Engine::render`] in bands of `rows` rows, each on its own thread. Every split gives
+    /// the same image.
+    fn render_bands(&self, linear: &Image, rows: usize) -> Image {
         // FlexColor converts to gray in the line handler, after the filters.
-        if self.gray {
-            for px in out.data.as_chunks_mut::<3>().0 {
-                *px = [color::gray(px); 3];
+        let gray = |band: &mut [u16]| {
+            if self.gray {
+                for px in band.as_chunks_mut::<3>().0 {
+                    *px = [color::gray(px); 3];
+                }
             }
+        };
+        let line = linear.width * 3;
+        let mut out = Image::new(linear.width, linear.height);
+        par_bands(&mut out, rows, |y0, band| {
+            for (y, dst) in (y0..).zip(band.chunks_exact_mut(line)) {
+                self.line(linear.row(y), dst);
+            }
+            if self.sharpen.is_none() {
+                gray(band);
+            }
+        });
+        if let Some(s) = &self.sharpen {
+            let corrected = out;
+            out = Image::new(linear.width, linear.height);
+            par_bands(&mut out, rows, |y0, band| {
+                s.apply_rows(&corrected, y0, band);
+                gray(band);
+            });
         }
         out
+    }
+}
+
+impl Engine for Classic {
+    fn render(&self, linear: &Image) -> Image {
+        self.render_bands(linear, band_rows(linear.width, linear.height))
     }
 
     fn grayscale(&self) -> bool {
@@ -253,7 +306,7 @@ pub fn auto_levels(c: &mut ImageCorrection, preview_linear: &Image) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn ramp() -> Image {
@@ -263,6 +316,66 @@ mod tests {
             img.data[x * 3..x * 3 + 3].copy_from_slice(&[v, v / 2, v / 4]);
         }
         img
+    }
+
+    /// Deterministic noise over a ramp, so neighborhood stages have edges to work on.
+    pub(crate) fn noisy(w: usize, h: usize) -> Image {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut img = Image::new(w, h);
+        for (i, v) in img.data.iter_mut().enumerate() {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            *v = ((i * 16383 / (w * h * 3)) as u64 + s % 2048).min(16383) as u16;
+        }
+        img
+    }
+
+    /// Band heights that put band edges everywhere, plus one band larger than the image.
+    pub(crate) fn band_splits(h: usize) -> Vec<usize> {
+        vec![1, 2, 3, 5, h.saturating_sub(1).max(1), h + 7]
+    }
+
+    #[test]
+    fn classic_bands_match_one_pass() {
+        let sharp = |c: ImageCorrection| ImageCorrection {
+            usm_amount: Some(150),
+            usm_radius: Some(15),
+            color_noise_radius: Some(20),
+            ..c
+        };
+        let corrections = [
+            ImageCorrection::positive(),
+            ImageCorrection::color_negative(),
+            ImageCorrection::bw_negative(),
+            sharp(ImageCorrection::positive()),
+            sharp(ImageCorrection::color_negative()),
+            sharp(ImageCorrection::bw_negative()),
+            sharp(ImageCorrection {
+                enhanced_shadow: Some(true),
+                ..ImageCorrection::positive()
+            }),
+        ];
+        for (w, h) in [(37, 23), (1, 1), (3, 2), (2, 5)] {
+            let img = noisy(w, h);
+            for c in &corrections {
+                for scale in [1.0, 0.3] {
+                    let e = Classic::new(c, 2.0, scale);
+                    let whole = e.render_bands(&img, h);
+                    for rows in band_splits(h) {
+                        assert!(e.render_bands(&img, rows) == whole, "{w}x{h} rows {rows}");
+                    }
+                    assert!(e.render(&img) == whole, "{w}x{h}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn small_images_render_in_one_band() {
+        assert!(band_rows(100, 100) >= 100);
+        let mut empty = Image::new(0, 4);
+        par_bands(&mut empty, 1, |_, _| panic!("no rows to render"));
     }
 
     #[test]
