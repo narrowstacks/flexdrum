@@ -872,6 +872,8 @@ mod tests {
         let d = std::env::temp_dir().join(format!("fd-roundtrip-unit-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
+        // One document: building it stamps the Created/Modified dates at one-second resolution.
+        let edited = doc(Some(40));
         for (format, name) in [
             (Format::Tiff, "u.tif"),
             (Format::Jpeg, "u.jpg"),
@@ -895,7 +897,7 @@ mod tests {
                 ..source()
             };
             let out = update_export(
-                &doc(Some(40)),
+                &edited,
                 &path,
                 &moved,
                 &o.render,
@@ -916,7 +918,7 @@ mod tests {
             }
             let o2 = read_origin(&path).unwrap();
             assert_eq!(o2.source, moved, "{name}");
-            assert_eq!(o2.setting, Some(doc(Some(40)).current()), "{name}");
+            assert_eq!(o2.setting, Some(edited.current()), "{name}");
             assert!(
                 std::fs::read_dir(&d)
                     .unwrap()
