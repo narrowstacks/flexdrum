@@ -48,7 +48,9 @@
 //!                          `stall-after=READS`, `busy=N`, `busy-reads=N`, `busy-status=[OP:]N`
 //!                          (N may be `forever`), `sense=[OP:]CODE,...` (hex),
 //!                          `holder=CODE|none` (swap the holder in the drum now, CODE in hex),
-//!                          `holder-after=READS:CODE|none` (swap it during a scan)
+//!                          `holder-after=READS:CODE|none` (swap it during a scan),
+//!                          `slow-lines=N` (scans N lines per command), `line-counter-off`,
+//!                          `lit-dark` (dark reads lit until the drum is moved home)
 //!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
 //!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
 //!                          on its job. Notifications are only recorded here, never posted; they

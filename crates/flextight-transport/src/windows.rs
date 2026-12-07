@@ -229,8 +229,10 @@ const WEDGED: &str = "an earlier command never completed and the Windows scanner
 
 impl ScsiDevice for WindowsDevice {
     fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, timeout: Duration) -> Result<usize> {
+        // A timeout, so the layers above treat it like the one that wedged the device: the
+        // scanner needs a power cycle and must not be probed.
         if self.wedged {
-            return Err(TransportError::Io(WEDGED.into()));
+            return Err(TransportError::Timeout(WEDGED.into()));
         }
         if cdb.len() > 16 {
             return Err(TransportError::Io(format!("CDB too long ({})", cdb.len())));

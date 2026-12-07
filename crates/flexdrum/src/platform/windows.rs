@@ -3,8 +3,12 @@
 use std::time::Duration;
 
 use gpui_kit::Window;
+use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
 use windows_sys::Win32::Foundation::FILETIME;
-use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::SystemInformation::{
+    GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
+};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetProcessTimes, GetThreadTimes,
 };
@@ -61,9 +65,14 @@ pub fn process_cpu_time() -> Duration {
     filetime(k) + filetime(u)
 }
 
-/// Not read on Windows yet.
+/// The working set, Windows' resident memory.
 pub fn resident_memory() -> Option<u64> {
-    None
+    // SAFETY: plain data with its size passed; the pseudo handle is always valid.
+    let mut c: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    let cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    c.cb = cb;
+    let ok = unsafe { K32GetProcessMemoryInfo(GetCurrentProcess(), &mut c, cb) } != 0;
+    ok.then_some(c.WorkingSetSize as u64)
 }
 
 /// No Recycle Bin code yet: the file is kept.
@@ -71,8 +80,21 @@ pub fn move_to_trash(_path: &std::path::Path) -> Result<(), String> {
     Err("moving to the Recycle Bin is not supported on Windows yet".into())
 }
 
+/// From `RtlGetVersion`, which unlike `GetVersionEx` is not capped by the app manifest. Windows
+/// 11 still reports 10.0; its builds start at 22000.
 pub fn os_version() -> String {
-    "Windows".into()
+    // SAFETY: plain data with its size set, as the call requires.
+    let mut v: OSVERSIONINFOW = unsafe { std::mem::zeroed() };
+    v.dwOSVersionInfoSize = size_of::<OSVERSIONINFOW>() as u32;
+    if unsafe { RtlGetVersion(&mut v) } != 0 {
+        return "Windows".into();
+    }
+    let name = match (v.dwMajorVersion, v.dwBuildNumber) {
+        (10, b) if b >= 22000 => "Windows 11".to_string(),
+        (10, _) => "Windows 10".to_string(),
+        (major, _) => format!("Windows {major}.{}", v.dwMinorVersion),
+    };
+    format!("{name} (build {})", v.dwBuildNumber)
 }
 
 pub fn prepare_notifications() {}

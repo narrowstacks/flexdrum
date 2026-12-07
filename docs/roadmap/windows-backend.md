@@ -1,6 +1,6 @@
 # Windows backend and app
 
-Status: in progress | Size: L | Group: Platform and distribution
+Status: in progress (scans on Windows 10 x86_64; protocol gaps closed in the simulator, awaiting hardware) | Size: L | Group: Platform and distribution
 Depends on: hardware-bring-up-848 (protocol confirmed on one OS first)
 
 ## Goal
@@ -58,6 +58,105 @@ Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and
   did not cause trouble at 800 dpi; untested at higher resolutions.
 - The app needs an 8 MB main-thread stack on Windows (`.cargo/config.toml`); debug builds log a
   harmless DXGI `0x887A002D` without the optional Graphics Tools feature.
+- 2026-12-07 (#205): the two protocol differences from FlexColor's trace are closed, behind the
+  simulator and unverified on the scanner:
+  - Before each image READ the driver reads Mainboard page 0x20, as FlexColor does, and holds
+    the READ until its buffer-lines counter (read as lines scanned since SCAN) shows the lines
+    are there, so a READ is not left outstanding on a scanner that has nothing to send. The
+    counter's meaning is inferred from `BufferFreeSpace`; if it reads as something else (more
+    lines than the window has left, fewer than already read), the page is refused, or it does
+    not get there within the READ's busy deadline, the driver logs a warning and goes back to
+    the old "line not ready" retry for the rest of the connection. Each reading is logged on the
+    SCSI trace target (`buffer lines N (read R, want W)`).
+  - When the dark read is too bright (max > 800) the driver moves the drum home first, E0 with
+    motor 8 (FlexColor's motor 1 on the 848), option 5, target 0, waits for ready, then sends
+    `scan_mode(0, 3)` and reads dark again, as `StartScanCalibrate` does. Too dark (min < 3)
+    retries without the move, as FlexColor.
+  - A wedged scsiscan handle now fails every later command as a timeout, so the app treats it
+    as "stopped responding" (no probing, power-cycle message) whatever command hits it.
+  - App on Windows: Settings > Developer diagnostics show the Windows version and build
+    (`RtlGetVersion`), the performance overlay shows the working set, and Open in default app
+    uses Explorer instead of `cmd /c start` (which read `&` in a path as shell syntax).
+  - Traces recorded before this change no longer replay command for command: scans now send a
+    MODE SENSE before every image READ, and a bright dark adds the drum move.
+
+## Decisions
+
+- Buffer lines are read as a 16-bit count of lines scanned since SCAN: `BufferFreeSpace`
+  subtracts the lines already taken from it. Only that reading is used to hold a READ, and any
+  sign that it is wrong turns the wait off rather than failing the scan, since it is unverified.
+- A MODE SENSE that fails with a sense error or bad data turns the wait off; one that times out
+  or finds the scanner gone ends the scan (a READ would not fare better), and BUSY is waited out.
+- The drum move uses option 5 and target 0 exactly as FlexColor (`MoveMotor(1, 0, 5)`, also used
+  by `SecureForTransport`); what option 5 does (home or reference run) is inferred.
+- A second out-of-range dark still fails the scan (FlexColor only alerts); unchanged.
+
+## Robust transport on Windows
+
+scsiscan cannot cancel an outstanding command, so a command the scanner never answers needs a
+scanner power cycle. What keeps that from getting worse:
+
+- Only answers that say the scanner did nothing are retried (BUSY, a busy DF poll, a "line not
+  ready" READ); a timeout is never resent.
+- After a timeout the scan sends STOP once and does not poll for ready. On a wedged handle STOP
+  fails at once without reaching the driver.
+- The app closes the connection on "stopped responding" and never probes it (#222); the user
+  power-cycles and clicks Reconnect.
+- The new page reads are short read-only commands sent while the scanner is answering, and they
+  shorten how long a READ can sit waiting for lines.
+
+## Checked from macOS
+
+- `cargo clippy --target x86_64-pc-windows-msvc --all-targets -- -D warnings` is clean for
+  `flextight-transport`, `flextight` and `fff-format` (also `aarch64-pc-windows-msvc`).
+- `flexctl`, `flexdrum-imaging`, `flexdrum-library` and the app cannot be checked from a Mac:
+  lcms2, libwebp and SQLite are C and need the MSVC headers, and GPUI's build script needs the
+  Windows resource compiler. Their Windows code was reviewed by reading. The app's
+  `platform/windows.rs` (minus the GPUI type) and `platform/disk.rs` were checked in a scratch
+  crate against windows-sys 0.61.2 for x86_64-pc-windows-msvc.
+- Not checked anywhere yet: desktop notifications (none on Windows; the status line shows them),
+  Recycle Bin (refused), display profile and accent color (none yet), the done sound
+  (PowerShell `SystemSounds`), reveal in Explorer (GPUI).
+
+## Windows test checklist (next session on the PC)
+
+Build (PowerShell, Visual Studio Build Tools with the C++ workload installed):
+
+```powershell
+git fetch; git checkout main; git pull      # or the PR branch before it merges
+cargo build --release -p flexctl -p flexdrum
+cargo test -p flextight -p flextight-transport
+```
+
+Close FlexColor and `HasDeviceLinkMFC64.exe` first; power the scanner on and wait until it is
+ready. If anything hangs, switch the scanner off and on before the next step.
+
+1. Transport: `.\target\release\flexctl.exe list` and `.\target\release\flexctl.exe info`.
+2. 800 dpi scan with the driver log (the "buffer lines" lines are the new page reads):
+   ```powershell
+   $env:RUST_LOG = "flextight=debug"
+   .\target\release\flexctl.exe scan --frame 60x60 --dpi 800 --film negative -o t800.fff --export t800.tif 2> scan800.log
+   ```
+   Expect the same result as on 2026-12-05 (about 16 s, a correct positive). In the log: one
+   `buffer lines` line before each 20-line READ, the count rising, and no "not waiting on them"
+   warning. Note the first few values after SCAN.
+3. Higher resolutions, same command with `--dpi 1600` (`t1600`) and `--dpi 3200` (`t3200`,
+   native for 60x60; add `--crop 1,1,2,2` to keep it short). Note time, any "line not ready"
+   retries or warnings, and whether the image is complete.
+4. Dark calibration: if a log shows "dark calibration out of range (too bright ...), retrying",
+   check that an E0 command and a ready wait come right before the retry and that the scan goes
+   on. Do not provoke it.
+5. App: `.\target\release\flexdrum.exe`. Preview and scan the loaded negative; Settings >
+   Developer: turn on the log file and SCSI trace, then Copy diagnostics (expect "Windows 10
+   (build ...)" as the OS) and Show log. Performance overlay on Full: resident memory shows a
+   value. Open a saved scan in its default app from the file actions; a folder name with `&` in
+   it is a good test. Finish a batch with the done sound on.
+6. Errors and reconnect: the #222 checklist in #146 (unplug mid-preview, power cycle, batch
+   interrupted, quit guard).
+
+Send back: `scan800.log` and the 1600/3200 logs, the times, the diagnostics text, the app log
+(`%APPDATA%\Flexdrum\Logs\flexdrum.log`), and anything that hung (which step, which command in
+the log, whether a power cycle released it).
 
 ## Background
 

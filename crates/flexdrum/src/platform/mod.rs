@@ -80,11 +80,9 @@ pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
         }
         (Some(app), false, _) => Command::new(app),
         (None, true, _) => Command::new("open"),
-        (None, false, true) => {
-            let mut c = Command::new("cmd");
-            c.args(["/c", "start", ""]);
-            c
-        }
+        // Explorer opens a file in its default app; `cmd /c start` would read `&` or `^` in
+        // an unquoted path as shell syntax.
+        (None, false, true) => Command::new("explorer"),
         (None, false, false) => Command::new("xdg-open"),
     };
     cmd.arg(file)

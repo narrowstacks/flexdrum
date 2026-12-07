@@ -67,6 +67,5 @@ No image data is ever included.
 - A live log pane in the window: the file and Open log cover it for now.
 - Per-frame GPU time: GPUI does not expose it; the overlay shows the build time on the main
   thread and the GPU image uploads instead.
-- Resident memory on Windows (shows "unknown").
 - A zip instead of a folder for the bundle (no archive crate in the app yet).
 - A simulator switch: Use Simulator is already in the toolbar and the Scanner menu.

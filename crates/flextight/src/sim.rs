@@ -609,6 +609,13 @@ struct Faults {
     /// is an empty drum), and a swap to play after N more image READs.
     holder: Option<Option<u16>>,
     swap_after: Option<(u32, Option<u16>)>,
+    /// The scanner scans only this many lines per command it answers during a scan, so READs
+    /// can get ahead of it; None scans the whole window at once.
+    slow_lines: Option<u32>,
+    /// The Mainboard page's buffer-lines counter stays 0.
+    line_counter_off: bool,
+    /// Dark reads see light until the drum has been moved home (`MoveMotor` option 5).
+    lit_dark: bool,
     stalled: bool,
     unplugged: bool,
 }
@@ -699,6 +706,22 @@ impl SimFaults {
         self.0.lock().unwrap().holder
     }
 
+    /// The scanner scans `n` lines per command during a scan, so a READ issued too early
+    /// answers "line not ready" and the Mainboard page shows the lines scanned so far.
+    pub fn slow_lines(&self, n: u32) {
+        self.0.lock().unwrap().slow_lines = Some(n.max(1));
+    }
+
+    /// The Mainboard page's buffer-lines counter stays 0, as on a firmware that does not keep it.
+    pub fn line_counter_off(&self) {
+        self.0.lock().unwrap().line_counter_off = true;
+    }
+
+    /// Dark calibration reads see light ("too bright") until the drum is moved home.
+    pub fn lit_dark(&self) {
+        self.0.lock().unwrap().lit_dark = true;
+    }
+
     pub fn stall(&self) {
         self.0.lock().unwrap().stalled = true;
     }
@@ -719,12 +742,15 @@ impl SimFaults {
     /// Applies one fault by name: `busy=N`, `busy-reads=N`, `busy-status=[OP:]N` (N a count or
     /// `forever`), `sense=[OP:]CODE[,CODE...]` (OP and CODE in hex, e.g. `sense=f0:0900,0902`),
     /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`,
-    /// `holder=CODE|none` (swap the holder now; CODE in hex) and `holder-after=READS:CODE|none`.
+    /// `holder=CODE|none` (swap the holder now; CODE in hex), `holder-after=READS:CODE|none`,
+    /// `slow-lines=N`, `line-counter-off` and `lit-dark`.
     pub fn apply(&self, spec: &str) -> std::result::Result<(), String> {
         let bad = || format!("bad simulator fault {spec:?}");
         match spec.trim().split_once('=') {
             None => match spec.trim() {
                 "stall" => self.stall(),
+                "line-counter-off" => self.line_counter_off(),
+                "lit-dark" => self.lit_dark(),
                 "unplug" => self.unplug(),
                 "replug" => self.replug(),
                 _ => return Err(bad()),
@@ -740,6 +766,7 @@ impl SimFaults {
                     self.busy_status(op, parse_count(n).ok_or_else(bad)?);
                 }
                 "stall-after" => self.stall_after(v.parse().map_err(|_| bad())?),
+                "slow-lines" => self.slow_lines(v.parse().map_err(|_| bad())?),
                 "unplug-after" => self.unplug_after(v.parse().map_err(|_| bad())?),
                 "holder" => self.swap_holder(parse_holder_fault(v).ok_or_else(bad)?),
                 "holder-after" => {
@@ -932,6 +959,10 @@ pub struct Sim848 {
     window: Window,
     mode: Mode,
     line: u32,
+    /// Lines of the window scanned since SCAN (what the Mainboard page reports as buffer lines).
+    scanned: u32,
+    /// The drum was moved home since the last dark read (for the `lit_dark` fault).
+    drum_homed: bool,
     pub dark_level: u16,
     pub white_level: u16,
     /// Code of the inserted holder; None = empty drum. Defaults to the 60x60 / 60x45 holder.
@@ -997,6 +1028,8 @@ impl Sim848 {
             window: Window::default(),
             mode: Mode::Idle,
             line: 0,
+            scanned: 0,
+            drum_homed: false,
             dark_level: 120,
             white_level: 15200,
             holder: Self::DEFAULT_HOLDER,
@@ -1104,6 +1137,9 @@ impl Sim848 {
                     b[o..o + 2].copy_from_slice(&0x400u16.to_le_bytes());
                 }
                 put32(&mut b, 0x1B, 12000);
+                if self.mode == Mode::Image && !self.faults.0.lock().unwrap().line_counter_off {
+                    b[0x1F..0x21].copy_from_slice(&(self.scanned as u16).to_le_bytes());
+                }
             }
             pages::EXT_CONF => {
                 b[0x0F] = 10;
@@ -1194,6 +1230,11 @@ impl Sim848 {
             .collect()
     }
 
+    /// Dark reads see light: the `lit_dark` fault before the drum has been moved home.
+    fn dark_lit(&self) -> bool {
+        self.faults.0.lock().unwrap().lit_dark && !self.drum_homed
+    }
+
     fn raw_line(&self, out: &mut Vec<u8>) {
         let w = &self.window;
         let take = u32::from(w.take.max(1));
@@ -1214,7 +1255,8 @@ impl Sim848 {
         };
         for px in 0..(w.width + special) {
             for c in 0..3 {
-                let v = if px < special || self.mode == Mode::Dark {
+                let dark = self.mode == Mode::Dark && !self.dark_lit();
+                let v = if px < special || dark {
                     f32::from(self.dark_level)
                 } else {
                     let trans = match self.mode {
@@ -1245,6 +1287,12 @@ impl ScsiDevice for Sim848 {
         self.log.push(cdb[0]);
         if let Some(fault) = self.faults.inject(cdb[0], self.mode == Mode::Image) {
             return self.fault(fault, cdb[0], data, start, timeout);
+        }
+        if self.mode == Mode::Image {
+            let step = self.faults.0.lock().unwrap().slow_lines;
+            if let Some(n) = step {
+                self.scanned = (self.scanned + n).min(self.window.lines);
+            }
         }
         let cost = self.cost(cdb);
         let r = self.respond(cdb, data);
@@ -1361,7 +1409,21 @@ impl Sim848 {
             (0x1B, DataPhase::In(buf)) => {
                 self.mode = Mode::Image;
                 self.line = 0;
+                self.scanned = if self.faults.0.lock().unwrap().slow_lines.is_some() {
+                    0
+                } else {
+                    self.window.lines
+                };
                 buf.fill(0);
+                Ok(buf.len())
+            }
+            // A READ past the lines scanned so far: "line not ready".
+            (0x28, DataPhase::In(buf))
+                if self.mode == Mode::Image
+                    && self.line + u32::from(u16::from_be_bytes([cdb[3], cdb[4]]))
+                        > self.scanned =>
+            {
+                buf.fill(0xFF);
                 Ok(buf.len())
             }
             (0x28, DataPhase::In(buf)) => {
@@ -1381,7 +1443,14 @@ impl Sim848 {
                 self.mode = Mode::Idle;
                 Ok(0)
             }
-            (0xE4 | 0x2A | 0xD0 | 0xE0, DataPhase::Out(d)) => Ok(d.len()),
+            // MoveMotor with option 5 takes the drum home (`MoveMotor(1, 0, 5)`).
+            (0xE0, DataPhase::Out(d)) => {
+                if cdb[2] == 5 {
+                    self.drum_homed = true;
+                }
+                Ok(d.len())
+            }
+            (0xE4 | 0x2A | 0xD0, DataPhase::Out(d)) => Ok(d.len()),
             (0xD0 | 0x00, _) => Ok(0),
             (op, _) => Err(TransportError::CheckCondition(Sense {
                 raw: vec![
@@ -2300,6 +2369,108 @@ mod tests {
         assert_eq!(&log[log.len() - 2..], [0x28, 0xDB]);
     }
 
+    /// Opcodes of the image stream: from SCAN to the end.
+    fn stream(log: &[u8]) -> &[u8] {
+        let start = log.iter().position(|&o| o == 0x1B).expect("SCAN sent");
+        &log[start..]
+    }
+
+    #[test]
+    fn image_reads_wait_for_scanned_lines_after_reading_the_mainboard_page() {
+        let mut clean = Bench::new(&SimFaults::default(), CancelAt::Never);
+        let want = clean.scan(false).unwrap();
+        let clean_reads = stream(&clean.log()).iter().filter(|&&o| o == 0x28).count();
+
+        let faults = SimFaults::default();
+        faults.slow_lines(3);
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        let got = b.scan(false).unwrap();
+        assert_eq!(got.data, want.data);
+        let log = b.log();
+        let s = stream(&log);
+        // Every READ follows a Mainboard page read, as in FlexColor, and none was sent before
+        // its lines were scanned (a "not ready" answer would have been resent).
+        for (i, &o) in s.iter().enumerate() {
+            if o == 0x28 {
+                assert_eq!(s[i - 1], 0x5A, "{s:02x?}");
+            }
+        }
+        assert_eq!(s.iter().filter(|&&o| o == 0x28).count(), clean_reads);
+        assert!(!b.scanner.line_counter_ignored);
+    }
+
+    #[test]
+    fn a_counter_that_never_moves_is_dropped_and_not_ready_reads_take_over() {
+        let clean = Bench::new(&SimFaults::default(), CancelAt::Never)
+            .scan(false)
+            .unwrap();
+        let faults = SimFaults::default();
+        faults.slow_lines(3);
+        faults.line_counter_off();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        assert_eq!(b.scan(false).unwrap().data, clean.data);
+        assert!(b.scanner.line_counter_ignored);
+        // The next scan does not wait on it again: no page read inside the stream.
+        b.scan(false).unwrap();
+        assert!(!stream(&b.log()).contains(&0x5A), "{:02x?}", b.log());
+    }
+
+    /// Forwards to a simulator but refuses MODE SENSE once SCAN has been sent.
+    struct RefusePageInScan {
+        sim: Sim848,
+        scanning: bool,
+    }
+
+    impl ScsiDevice for RefusePageInScan {
+        fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, t: Duration) -> Result<usize> {
+            self.scanning |= cdb[0] == 0x1B;
+            if self.scanning && cdb[0] == 0x5A {
+                return Err(TransportError::CheckCondition(Sense {
+                    raw: vec![
+                        0x70, 0, 0x05, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x24, 0, 0, 0, 0, 0,
+                    ],
+                }));
+            }
+            self.sim.execute(cdb, data, t)
+        }
+    }
+
+    #[test]
+    fn a_refused_mainboard_page_falls_back_to_plain_reads() {
+        let mut clean = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let mut refused = Scanner::open(Box::new(RefusePageInScan {
+            sim: Sim848::new(test_chart),
+            scanning: false,
+        }))
+        .unwrap();
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.preview = true;
+        let want = clean.acquire(&req, &mut ()).unwrap();
+        let got = refused.acquire(&req, &mut ()).unwrap();
+        assert_eq!(got.data, want.data);
+        assert!(refused.line_counter_ignored);
+    }
+
+    #[test]
+    fn a_too_bright_dark_moves_the_drum_home_before_the_retry() {
+        let mut c = Bench::new(&SimFaults::default(), CancelAt::Never);
+        let clean = c.scan(false).unwrap();
+        assert!(
+            !c.log().contains(&0xE0),
+            "no drum move without a bright dark"
+        );
+        let faults = SimFaults::default();
+        faults.lit_dark();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        assert_eq!(b.scan(false).unwrap().data, clean.data);
+        let log = b.log();
+        let mv = log.iter().position(|&o| o == 0xE0).expect("drum moved");
+        // Then a ready wait and the second dark mode switch, as FlexColor does.
+        assert_eq!(log[mv + 1], 0xDF, "{log:02x?}");
+        assert!(log[mv..].contains(&0xF0));
+    }
+
     #[test]
     fn fault_specs_parse() {
         let f = SimFaults::default();
@@ -2315,6 +2486,9 @@ mod tests {
             "stall",
             "unplug",
             "replug",
+            "slow-lines=5",
+            "line-counter-off",
+            "lit-dark",
         ] {
             f.apply(spec).unwrap_or_else(|e| panic!("{e}"));
         }
