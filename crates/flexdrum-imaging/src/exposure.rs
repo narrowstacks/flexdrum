@@ -259,8 +259,7 @@ fn mean3(v: [f32; 3]) -> f32 {
     (v[0] + v[1] + v[2]) / 3.0
 }
 
-/// The median of `v` (the mean of the middle pair when even), 0 when empty: the roll verdict's
-/// base, shadow and range compare against it.
+/// [`median`] (the mean of the middle pair when even), 0 when empty.
 fn median_or_zero(mut v: Vec<f32>) -> f32 {
     median(&mut v).unwrap_or(0.0)
 }
