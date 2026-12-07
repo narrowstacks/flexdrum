@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use flexdrum_imaging::develop;
 use flexdrum_imaging::export::Format;
-use flexdrum_imaging::icc::{ColorOptions, Conversion, DisplayProfile, Source, ViewTransform};
+use flexdrum_imaging::icc::{
+    ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
+};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::repair::{Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
@@ -85,6 +87,8 @@ pub struct ViewColor {
     pub format: Format,
     /// None: the display is not color managed.
     pub display: Option<Arc<DisplayProfile>>,
+    /// Table size of the one-pass transform to the display.
+    pub accuracy: ViewAccuracy,
 }
 
 impl ViewColor {
@@ -98,6 +102,7 @@ impl ViewColor {
             },
             format: Format::Tiff,
             display: None,
+            accuracy: ViewAccuracy::default(),
         }
     }
 
@@ -108,6 +113,7 @@ impl ViewColor {
         (self.color.rgb, self.color.gray, self.color.input().id()).hash(&mut h);
         (self.format.srgb_only(), self.format.has_gray()).hash(&mut h);
         self.display.as_ref().map(|d| d.id()).hash(&mut h);
+        self.accuracy.hash(&mut h);
         h.finish()
     }
 
@@ -123,7 +129,7 @@ impl ViewColor {
     /// is not color managed (or its transform cannot be made).
     fn transform(&self, conv: Option<&Arc<Conversion>>) -> Option<Arc<ViewTransform>> {
         let (d, c) = self.display.as_ref().zip(conv)?;
-        ViewTransform::new(c, d)
+        ViewTransform::new(c, d, self.accuracy)
             .map_err(|e| log::warn!("display profile {}: {e}", d.name()))
             .ok()
     }
@@ -887,6 +893,27 @@ mod tests {
     use super::*;
     use flexdrum_imaging::ScanDocumentExt;
 
+    /// The setting reaches the viewer's transform and changes the render key, so a change
+    /// re-renders the view (and its tiles, which follow the render's key).
+    #[test]
+    fn view_accuracy_reaches_the_transform_and_the_render_key() {
+        let standard = ViewColor {
+            display: Some(p3_display()),
+            ..ViewColor::unmanaged()
+        };
+        let high = ViewColor {
+            accuracy: ViewAccuracy::High,
+            ..standard.clone()
+        };
+        assert_ne!(standard.key(), high.key());
+        let grid = |v: &ViewColor| {
+            let conv = v.conversion(Source::Scanner, false);
+            v.transform(conv.as_ref()).unwrap().grid_points()
+        };
+        assert_eq!(grid(&standard), Some(65));
+        assert_eq!(grid(&high), Some(97));
+    }
+
     #[test]
     fn box_thumbnail_averages_fine_lines_instead_of_aliasing() {
         // A white 1 px line every 16 px on black, shrunk 16x: every output pixel is the same
@@ -1155,11 +1182,15 @@ mod tests {
                     color,
                     format: Format::Tiff,
                     display: Some(display.clone()),
+                    accuracy: ViewAccuracy::default(),
                 };
                 let conv = view_color
                     .conversion(develop::color_source(&doc.current()), gray)
                     .unwrap();
-                let joined = !gray && ViewTransform::new(&conv, &display).unwrap().is_joined();
+                let joined = !gray
+                    && ViewTransform::new(&conv, &display, ViewAccuracy::default())
+                        .unwrap()
+                        .is_joined();
                 let mut want = vec![[0u8; 3]; samples.len()];
                 if joined {
                     let export = Image::from_interleaved(
@@ -1287,6 +1318,7 @@ mod tests {
             },
             format: Format::Tiff,
             display,
+            accuracy: ViewAccuracy::default(),
         };
         for (label, c) in [
             ("after, display unmanaged", with(None)),
@@ -1315,7 +1347,7 @@ mod tests {
             let mut buf = image::RgbaImage::new(developed.width as u32, developed.height as u32);
             t.to_bgra(&developed, &mut buf);
         });
-        let t = ViewTransform::new(&conv, &p3_display()).unwrap();
+        let t = ViewTransform::new(&conv, &p3_display(), ViewAccuracy::default()).unwrap();
         time("  joined view transform", &|| {
             view_image(&developed, &t);
         });

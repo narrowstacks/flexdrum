@@ -47,9 +47,35 @@ of pixels more than one level apart. The large differences sit at the scanner ga
 channel near 0, another high), where both are approximations.
 
 Table size: at Little CMS's default 49 points the real negative was 8 levels and 3.4% past 1
-(worse than the old path); 65 points gives the numbers above and builds in about 0.1 s once per
-(input profile, source, output space, display); 97 points would give 4 levels and 0.4% but takes
-0.3 s to build. Per-pixel cost is the same at all three sizes.
+(worse than the old path); 65 points gives the numbers above; 97 points gives 4 levels and 0.4%.
+Per-pixel cost is the same at every size. It is a setting (issue #189), below.
+
+## Preview color accuracy setting (issue #189)
+
+Settings > Viewer > Preview color accuracy picks the table size: Standard (65 points, default) or
+High (97). `icc::ViewAccuracy` carries it into `ViewTransform::new`, whose cache is keyed on
+(conversion, display, accuracy); `ViewColor::key` includes it, so a change re-renders the view,
+and tiles follow because they are keyed on the render's key. Exports never use `ViewTransform`
+and are unaffected.
+
+Measured with `icc::tests::view_accuracy_cost` (ignored; release, Apple M4, best of 5 builds),
+against `exact_display_rgb`, on the grid of the RGB cube plus a fine shadow grid (115,505 points),
+scanner source, sRGB display. "Past 1" counts points more than one 8-bit level off. The real 848
+profile is the Flextight X1 848 & 646 one from `vendor/`.
+
+| Points | Build | 848, Adobe RGB (worst / past 1) | 848, ProPhoto | Approximate profile, Adobe RGB / ProPhoto |
+| --- | --- | --- | --- | --- |
+| Old two passes | none | 19 / 6074 | 26 / 18694 | 16 / 17472, 28 / 39758 |
+| 33 | 18 to 21 ms | 16 / 9316 | 15 / 9709 | 2 / 2504, 2 / 26 |
+| 49 | 31 to 34 ms | 10 / 4199 | 10 / 4683 | 1 / 0 |
+| 65 (Standard) | 55 to 58 ms | 13 / 1901 | 9 / 2359 | 1 / 0 |
+| 97 (High) | 151 to 156 ms | 7 / 822 | 7 / 1159 | 1 / 0 |
+
+Fast (33 points) is not offered. It saves only about 35 ms of a one-off build, and through the
+real 848 profile it has more points past one level than the old two passes (9.3K against 6.1K on
+Adobe RGB), so it is not within the old viewer's accuracy. Standard is already past 1 on fewer
+points than the old path; High roughly halves that again for about 100 ms more, once per
+(profile, output space, display).
 
 Tests: `icc::tests::joined_view_transforms_show_the_export` (matrix profiles within 1 level; the
 848, when `vendor/` has it, never worse than the two passes), and

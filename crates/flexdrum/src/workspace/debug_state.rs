@@ -284,11 +284,19 @@ impl Workspace {
             self.input_profile.is_approximate(),
         );
         out += &format!(
-            "view color: managed={} display={:?} origin={}\n",
+            "view color: managed={} display={:?} origin={} accuracy={:?}\n",
             self.settings.manage_display,
             self.display.name(),
             self.display_origin.label(),
+            self.settings.view_accuracy,
         );
+        // Whether the selected picture's last render is of the current view color.
+        let fresh = self.selected.and_then(|i| self.docs.get(i)).map(|d| {
+            d.rendered.is_some()
+                && d.rendered_key
+                    == crate::render::setting_key(&d.render_setting()) ^ self.view_color().key()
+        });
+        out += &format!("view render fresh: {fresh:?}\n");
         out += &format!(
             "output prefs: compress={} max_flexcolor_compat={}\n",
             self.settings.compress_exports, self.settings.max_flexcolor_compat,

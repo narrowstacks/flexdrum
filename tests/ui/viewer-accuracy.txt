@@ -1,0 +1,26 @@
+# Settings > Viewer: Preview color accuracy (the table size of the viewer's one-pass color
+# transform). Changing it re-renders the view; the choice persists. The display is fixed to sRGB
+# so the run does not depend on the machine's screen; a positive takes the classic engine, which
+# converts the output space to the display (a joined transform).
+# env: FLEXDRUM_DISPLAY_PROFILE=srgb
+click-id tab-develop
+click-id film-pos
+sim
+idle 60
+wait-for view render fresh: Some(true)
+expect accuracy=Standard
+keys secondary-,
+click-id pref-pane-viewer
+expect settings pane: Viewer
+expect-visible pref-accuracy-standard
+expect-visible pref-accuracy-high
+shot prefs-viewer-accuracy.png
+click-id pref-accuracy-high
+expect accuracy=High
+wait-for view render fresh: Some(true)
+keys escape
+idle 30
+shot viewer-accuracy-high.png
+# The choice persists.
+restart
+expect accuracy=High

@@ -292,7 +292,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-ICC-02 | Convert to an RGB output profile and embed it | rsrc STR# 1010 "Embed profile / Convert"; `Hasselblad RGB.icc` | partial | sRGB, Adobe RGB, ProPhoto, Display P3 (`img/icc.rs:236-245`); no custom output profile | Must | Deliver in the working space the editor expects | Standard practice | [icc-color-management](roadmap/icc-color-management.md) |
 | FC-ICC-03 | Gray output profile | `Hasselblad Gray.icc`; [re/image-pipeline.md](re/image-pipeline.md) §II.5.4 | partial | Gamma 2.2 gray (`prefs/output.rs:161`); no gray ICC choice | Should | Tagged B&W files | Follow-up listed | [black-and-white](roadmap/black-and-white.md) |
 | FC-ICC-04 | Embed without converting | rsrc STR# 811 "To use embedding you must select an Input profile" | done | `OutputSpace::Unconverted` (`img/icc.rs:239`) | Should | Convert later in the editor | Parity | [icc-color-management](roadmap/icc-color-management.md) |
-| FC-ICC-05 | Display profile for the preview | rsrc STR# 7000 "Use ColorSync default profiles"; `CColorSyncManager` | done | Color-managed viewer (`prefs/viewer.rs:182-218`) | Must | See what the export will look like | Basic | [icc-color-management](roadmap/icc-color-management.md) |
+| FC-ICC-05 | Display profile for the preview | rsrc STR# 7000 "Use ColorSync default profiles"; `CColorSyncManager` | done | Color-managed viewer (`prefs/viewer.rs:182-218`), with a preview color accuracy choice (Standard or High) | Must | See what the export will look like | Basic | [icc-color-management](roadmap/icc-color-management.md) |
 
 ### Library and image info (FC-LIB)
 

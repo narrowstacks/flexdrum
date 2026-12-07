@@ -33,6 +33,7 @@ impl Workspace {
             },
             format: self.settings.export.format,
             display: self.settings.manage_display.then(|| self.display.clone()),
+            accuracy: self.settings.view_accuracy,
         }
     }
 

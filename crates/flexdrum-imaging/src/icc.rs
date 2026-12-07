@@ -917,6 +917,8 @@ enum ViewOp {
     /// (`joined_view_transforms_show_the_export`).
     Link {
         transform: Transform<[u16; 3], [u8; 3], ThreadContext, DisallowCache>,
+        /// Grid points per side of its lookup table.
+        grid: u32,
         /// Kept alive for the transform (Little CMS frees through it); never used directly.
         _ctx: Mutex<ThreadContext>,
     },
@@ -936,37 +938,42 @@ impl std::fmt::Debug for ViewTransform {
 }
 
 impl ViewTransform {
-    /// From developed pixels through `conv` to `display`, cached per pair.
-    pub fn new(conv: &Arc<Conversion>, display: &DisplayProfile) -> Result<Arc<ViewTransform>> {
-        type Cache = Mutex<HashMap<(Key, u64), Arc<ViewTransform>>>;
+    /// From developed pixels through `conv` to `display`, cached per pair and accuracy.
+    pub fn new(
+        conv: &Arc<Conversion>,
+        display: &DisplayProfile,
+        accuracy: ViewAccuracy,
+    ) -> Result<Arc<ViewTransform>> {
+        type Cache = Mutex<HashMap<(Key, u64, ViewAccuracy), Arc<ViewTransform>>>;
         static CACHE: OnceLock<Cache> = OnceLock::new();
         let cache = CACHE.get_or_init(Default::default);
-        let key = (conv.key, display.id);
+        let key = (conv.key, display.id, accuracy);
         if let Some(t) = cache.lock().unwrap().get(&key) {
             return Ok(t.clone());
         }
-        let t = Arc::new(ViewTransform::build(conv, display, true)?);
+        let t = Arc::new(ViewTransform::build(conv, display, Some(accuracy.grid()))?);
         cache.lock().unwrap().insert(key, t.clone());
         Ok(t)
     }
 
     /// The two steps, never joined: what [`ViewTransform::new`] stands in for.
     pub fn steps(conv: &Arc<Conversion>, display: &DisplayProfile) -> Result<ViewTransform> {
-        ViewTransform::build(conv, display, false)
+        ViewTransform::build(conv, display, None)
     }
 
+    /// Joined with a table of `grid` points per side, or the two steps when `grid` is None.
     fn build(
         conv: &Arc<Conversion>,
         display: &DisplayProfile,
-        join: bool,
+        grid: Option<u32>,
     ) -> Result<ViewTransform> {
         if let Op::Rgb {
             src_icc, intent, ..
         } = &conv.op
-            && join
+            && let Some(grid) = grid
             && conv.icc() != display.icc()
         {
-            return link(src_icc, *intent, conv.icc(), display);
+            return link(src_icc, *intent, conv.icc(), display, grid);
         }
         let shown = DisplayTransform::new(conv.icc(), display)?;
         let op = match (&conv.op, &shown.op) {
@@ -981,6 +988,15 @@ impl ViewTransform {
     /// Whether it does the work in one pass rather than two.
     pub fn is_joined(&self) -> bool {
         !matches!(self.op, ViewOp::Steps(..))
+    }
+
+    /// Grid points per side of the lookup table when joined through the CMM (None for the two
+    /// steps and for gray, which are exact).
+    pub fn grid_points(&self) -> Option<u32> {
+        match self.op {
+            ViewOp::Link { grid, .. } => Some(grid),
+            _ => None,
+        }
     }
 
     /// A developed 14-bit image as display BGRA, opaque, in `out` (`4 * width * height` bytes).
@@ -1005,11 +1021,39 @@ impl ViewTransform {
     }
 }
 
-/// Grid points per side of the joined transform's lookup table. At Little CMS's high-resolution
-/// size (49) a real negative through the 848 profile to Adobe RGB and an sRGB display came out up
-/// to 8 levels off an exact conversion of the export, 3.4% of pixels past one level (the two
-/// steps: 12 and 2.4%); 65 gives 6 and 1.7% and builds in about 0.1 s (97: 4 and 0.4%, 0.3 s).
-const LINK_GRID: u32 = 65;
+/// How finely the viewer's joined transform samples the color path: grid points per side of its
+/// lookup table. A finer table is closer to an exact conversion of the export but takes longer to
+/// build, once per (profile, output space, display); showing pixels costs the same at every size.
+/// At Little CMS's high-resolution size (49) a real negative through the 848 profile to Adobe RGB
+/// and an sRGB display came out up to 8 levels off an exact conversion of the export, 3.4% of
+/// pixels past one level (the two steps: 12 and 2.4%); see docs/perf/view-render-one-pass.md.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ViewAccuracy {
+    /// 65 points: closer than the two steps it replaced.
+    #[default]
+    Standard,
+    /// 97 points.
+    High,
+}
+
+impl ViewAccuracy {
+    pub const ALL: [ViewAccuracy; 2] = [ViewAccuracy::Standard, ViewAccuracy::High];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ViewAccuracy::Standard => "Standard",
+            ViewAccuracy::High => "High",
+        }
+    }
+
+    /// Grid points per side of the lookup table.
+    pub fn grid(self) -> u32 {
+        match self {
+            ViewAccuracy::Standard => 65,
+            ViewAccuracy::High => 97,
+        }
+    }
+}
 
 /// One transform from `src_icc` to `out_icc` as an export converts (its intent, no black point
 /// compensation) and on to `display` as [`DisplayTransform`] shows it.
@@ -1018,6 +1062,7 @@ fn link(
     intent: Intent,
     out_icc: &[u8],
     display: &DisplayProfile,
+    grid: u32,
 ) -> Result<ViewTransform> {
     // The export's leg goes in as a device link, which keeps its own intent; Little CMS then
     // treats the output profile as the source of the display leg.
@@ -1040,7 +1085,7 @@ fn link(
         Profile::new_icc_context(&ctx, display.icc()).map_err(cms)?,
     ];
     let mut flags = Flags::NO_CACHE | Flags::BLACKPOINT_COMPENSATION;
-    flags.0 |= LINK_GRID << 16; // cmsFLAGS_GRIDPOINTS
+    flags.0 |= grid << 16; // cmsFLAGS_GRIDPOINTS
     let transform = Transform::new_multiprofile_context(
         &ctx,
         &profiles.each_ref(),
@@ -1053,6 +1098,7 @@ fn link(
     Ok(ViewTransform {
         op: ViewOp::Link {
             transform,
+            grid,
             _ctx: Mutex::new(ctx),
         },
     })
@@ -1785,7 +1831,7 @@ mod tests {
                     .conversion(source, false)
                     .unwrap();
                     for display in &displays {
-                        let t = ViewTransform::new(&c, display).unwrap();
+                        let t = ViewTransform::new(&c, display, ViewAccuracy::Standard).unwrap();
                         let steps = ViewTransform::steps(&c, display).unwrap();
                         assert!(!steps.is_joined());
                         if !t.is_joined() {
@@ -1825,7 +1871,7 @@ mod tests {
                 }
                 .conversion(source, true)
                 .unwrap();
-                let t = ViewTransform::new(&c, &displays[1]).unwrap();
+                let t = ViewTransform::new(&c, &displays[1], ViewAccuracy::Standard).unwrap();
                 assert!(t.is_joined());
                 let steps = ViewTransform::steps(&c, &displays[1]).unwrap();
                 assert_eq!(shown(&t), shown(&steps));
@@ -1834,6 +1880,94 @@ mod tests {
         // Per input profile: 4 converting spaces from the scanner and 3 from sRGB on 2 displays,
         // less sRGB and P3 exports on their own displays (nothing for the CMM to do there).
         assert_eq!(joined, 11 * inputs.len());
+    }
+
+    /// The accuracy choice reaches the lookup table and is part of the cache key.
+    #[test]
+    fn view_accuracy_sets_the_grid_and_the_cache_key() {
+        let c = ColorOptions {
+            rgb: OutputSpace::AdobeRgb,
+            input: Some(Arc::new(InputProfile::approximate())),
+            ..ColorOptions::default()
+        }
+        .conversion(Source::Scanner, false)
+        .unwrap();
+        let display = DisplayProfile::srgb();
+        let make = |a| ViewTransform::new(&c, &display, a).unwrap();
+        let (std, high) = (make(ViewAccuracy::Standard), make(ViewAccuracy::High));
+        assert_eq!(std.grid_points(), Some(65));
+        assert_eq!(high.grid_points(), Some(97));
+        assert!(!Arc::ptr_eq(&std, &high));
+        // Each choice is served its own table, not the other's from the cache.
+        assert_eq!(make(ViewAccuracy::Standard).grid_points(), Some(65));
+        assert_eq!(make(ViewAccuracy::High).grid_points(), Some(97));
+        assert_eq!(ViewAccuracy::default(), ViewAccuracy::Standard);
+    }
+
+    /// Build time and accuracy per table size, for docs/perf/view-render-one-pass.md:
+    /// `cargo test --release -p flexdrum-imaging view_accuracy_cost -- --ignored --nocapture`
+    /// (with `FLEXDRUM_VENDOR_DIR` for the real 848 profile).
+    #[test]
+    #[ignore = "timing and accuracy report"]
+    fn view_accuracy_cost() {
+        let cube = |n: u32, top: u32| {
+            (0..=n)
+                .flat_map(move |r| (0..=n).flat_map(move |g| (0..=n).map(move |b| [r, g, b])))
+                .map(move |p| p.map(|v| (v * top / n) as u16))
+        };
+        let grid: Vec<[u16; 3]> = cube(47, 16383).chain(cube(16, 2000)).collect();
+        let img = Image::from_interleaved(grid.len(), grid.concat());
+        let display = DisplayProfile::srgb();
+        let inputs: Vec<_> = [Some(InputProfile::approximate()), vendor_848()]
+            .into_iter()
+            .flatten()
+            .map(Arc::new)
+            .collect();
+        for input in &inputs {
+            for space in [OutputSpace::AdobeRgb, OutputSpace::ProPhoto] {
+                let c = ColorOptions {
+                    rgb: space,
+                    gray: GrayOutput::Gamma22,
+                    input: Some(input.clone()),
+                }
+                .conversion(Source::Scanner, false)
+                .unwrap();
+                let mut export = img.clone();
+                c.apply(&mut export);
+                let want = exact_display_rgb(c.icc(), &display, &export).unwrap();
+                let steps = ViewTransform::steps(&c, &display).unwrap();
+                let mut out = vec![0u8; img.width * 4];
+                steps.to_bgra(&img, &mut out);
+                let off = levels_off(&out, &want);
+                eprintln!(
+                    "{} {space:?} steps: worst {}, {} past 1 of {}",
+                    input.name(),
+                    off.iter().max().unwrap(),
+                    off.iter().filter(|&&v| v > 1).count(),
+                    off.len()
+                );
+                for points in [33, 49, 65, 97] {
+                    let mut times: Vec<_> = (0..5)
+                        .map(|_| {
+                            let t0 = std::time::Instant::now();
+                            let t = ViewTransform::build(&c, &display, Some(points)).unwrap();
+                            (t0.elapsed(), t)
+                        })
+                        .collect();
+                    times.sort_by_key(|t| t.0);
+                    let (best, t) = &times[0];
+                    t.to_bgra(&img, &mut out);
+                    let off = levels_off(&out, &want);
+                    eprintln!(
+                        "{} {space:?} {points} points: build {best:?} (median {:?}), worst {}, {} past 1",
+                        input.name(),
+                        times[2].0,
+                        off.iter().max().unwrap(),
+                        off.iter().filter(|&&v| v > 1).count()
+                    );
+                }
+            }
+        }
     }
 
     /// The real 848 profile from a local vendor folder (`FLEXDRUM_VENDOR_DIR`, else the repo's
