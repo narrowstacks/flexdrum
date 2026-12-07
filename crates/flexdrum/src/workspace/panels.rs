@@ -20,6 +20,7 @@ pub(super) fn inspector_reach() -> Pixels {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::perf::count(crate::perf::Work::WorkspaceRender);
         crate::render::free_unused_images(window, cx);
         texture::set_scale(window.scale_factor());
         self.ensure_clip_overlays(cx);

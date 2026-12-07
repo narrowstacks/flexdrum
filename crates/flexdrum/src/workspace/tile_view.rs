@@ -148,6 +148,7 @@ impl Workspace {
         let Some(doc_id) = self.selected.map(|i| self.docs[i].id) else {
             return;
         };
+        crate::perf::count(crate::perf::Work::TileJob);
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()

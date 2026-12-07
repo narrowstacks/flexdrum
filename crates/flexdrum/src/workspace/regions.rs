@@ -30,6 +30,10 @@ pub(super) struct Region {
 impl Render for Region {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let part = self.part;
+        crate::perf::count(match part {
+            Part::Viewer => crate::perf::Work::ViewerRender,
+            _ => crate::perf::Work::RegionRender,
+        });
         self.ws
             .update(cx, |ws, cx| match part {
                 Part::Left => ws.left_panel(cx).into_any_element(),
