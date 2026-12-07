@@ -205,9 +205,9 @@ impl Workspace {
                 let details = scan_details(&info, self.settings.include_serial);
                 // The batch shares the preview's setting; levels for the classic engine are
                 // re-fitted per frame, negative parameters stay shared for consistency. Without a
-                // preview every frame is fitted on its own.
-                let base = self.batch_setting.clone();
-                let (film, engine) = (self.batch_film, self.batch_engine);
+                // preview, or for a crop with its own film type or conversion, the frame is
+                // fitted on its own.
+                let (base, film, engine) = self.job_look(job);
                 // The crop's rotation goes into FlexColor's keys, so the file opens upright.
                 let orient = self.job_orients.remove(&job).unwrap_or_default();
                 // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.

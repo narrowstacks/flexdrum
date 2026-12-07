@@ -227,7 +227,16 @@ impl Workspace {
     fn job_for_cell(&self, doc: u64, crop: Option<Crop>) -> Option<u64> {
         self.job_crops
             .iter()
-            .filter(|(_, (d, c))| *d == doc && crop.is_none_or(|crop| *c == crop))
+            // The look may change after queuing; the place on the film is what matches.
+            .filter(|(_, (d, c))| {
+                *d == doc
+                    && crop.is_none_or(|crop| {
+                        Crop {
+                            look: c.look,
+                            ..crop
+                        } == *c
+                    })
+            })
             .map(|(job, _)| *job)
             .filter(|job| self.job_phase(*job).is_some())
             .max()

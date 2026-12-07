@@ -3,7 +3,7 @@
 
 mod develop;
 mod footer;
-mod scan;
+pub(in crate::workspace) mod scan;
 
 use flexdrum_imaging::knobs::{KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;

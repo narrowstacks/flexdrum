@@ -74,6 +74,12 @@ impl Workspace {
                             if c.skew != 0.0 {
                                 o += &format!(" skew={:+.2}", c.skew);
                             }
+                            if let Some(f) = c.look.film {
+                                o += &format!(" film={f:?}");
+                            }
+                            if let Some(e) = c.look.engine {
+                                o += &format!(" engine={e:?}");
+                            }
                             format!("({:.3},{:.3} {:.3}x{:.3}{o})", c.x, c.y, c.w, c.h)
                         })
                         .collect();

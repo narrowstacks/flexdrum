@@ -1,6 +1,6 @@
 # Batch scanning of multiple crops as raws
 
-Status: done-partly (Scan 3F options in the normal flow landed; per-crop settings next) | Size: M | Group: Files and formats
+Status: done-partly (Scan 3F options and per-crop film type and conversion landed; free disk space check next) | Size: M | Group: Files and formats
 Depends on: batch-queue (UI), auto-frame-detection (crops), calibration-reuse-and-black-offset
 
 ## Goal
@@ -55,6 +55,9 @@ export them later in a batch.
   Auto (`flexdrum_imaging::film_guess`, Film section); resolution % of native and a per-file
   size limit (`batch.rs` `Resolution::Percent`, `ScanOptions::max_bytes`, Scan section);
   Scanner > Preview and Scan (Shift+Cmd+R). Test: `tests/ui/scan-options.txt`.
+- Per-crop film type and conversion (FC-SCN-07, #193): `batch.rs` `CropLook` on each crop, set
+  under the crop list; `scan_jobs.rs` `job_look` picks what each scan starts with. Test:
+  `tests/ui/crop-look.txt`.
 
 ## Decisions
 
@@ -74,3 +77,8 @@ export them later in a batch.
   holder cancels it.
 - The size limit is kept between sessions (Settings file, `batch` section); resolution % is like
   the other resolution choices, per session.
+- Per-crop settings are the film type and the conversion only. A crop with either of its own
+  is fitted on its own scan (the preview's setting belongs to another look); the others share
+  the preview's setting as before. Per-crop tone adjustments before the scan would need a
+  setting per crop on the preview; adjusting the scans afterwards (and Paste Adjustments)
+  covers that.

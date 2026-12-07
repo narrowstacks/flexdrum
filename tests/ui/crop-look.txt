@@ -1,0 +1,37 @@
+# Per-crop settings in a batch (FlexColor's individual settings per batch item): one crop of a
+# color negative preview scans as a B&W negative with the Flat conversion; the other keeps the
+# batch's film type, conversion and the preview's setting.
+sim
+idle 60
+expect preview 60x60
+drag 400 120 650 370
+drag 700 418 980 708
+click-id tab-scan
+click-id crop-row-1
+expect-visible crop-film
+click-id crop-film
+click-id crop-film-bw-negative
+click-id crop-engine
+click-id crop-engine-flat
+expect film=BwNegative engine=Flat)]
+expect status: Crop 2 scans as B&W negative, Flat
+shot crop-look.png
+# Undo takes the look back off in one step; redo puts it back.
+keys secondary-z
+expect-not engine=Flat)]
+keys shift-secondary-z
+expect film=BwNegative engine=Flat)]
+keys secondary-r
+idle 300
+expect job 2: 60x60-60x45 2 Done
+expect ] 5385x5384 film=ColorNegative engine=Print
+expect ] 1110x6245 film=BwNegative engine=Flat
+# Back to the batch's.
+click-id doc-0
+click-id crop-row-1
+click-id crop-film
+click-id crop-film-batch
+click-id crop-engine
+click-id crop-engine-batch
+expect 0.139x0.435)]]
+expect status: Crop 2 scans as Color negative, Print (as the batch)
