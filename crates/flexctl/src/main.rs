@@ -25,6 +25,7 @@ use flexdrum_imaging::document::{
 use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::icc::{self, ColorOptions, GrayOutput, InputProfile, OutputSpace};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::lut::{self, LutOptions};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flextight::firmware::FirmwareSet;
@@ -222,6 +223,17 @@ struct Output {
     /// Also export the uncorrected linear scan as a 16-bit TIFF.
     #[arg(long)]
     linear: Option<PathBuf>,
+    /// Also export the setting's color and tone as a 3D LUT (.cube) for Resolve, Photoshop,
+    /// darktable and others, converted like --export (--output-space, --gray-output). Its input
+    /// is the scan's log TIFF (--log); sharpening and dust repair are not in it.
+    #[arg(long)]
+    lut: Option<PathBuf>,
+    /// Grid points per channel of --lut (65 is the most Resolve reads; 33 is coarser).
+    #[arg(long, default_value_t = lut::DEFAULT_SIZE as u16, value_parser = clap::value_parser!(u16).range(2..=256))]
+    lut_size: u16,
+    /// Also export the uncorrected scan in the log encoding a --lut takes, as a 16-bit TIFF.
+    #[arg(long)]
+    log: Option<PathBuf>,
     /// Also export a linear DNG for raw editors (color matrices from --input-profile).
     #[arg(long)]
     dng: Option<PathBuf>,
@@ -495,6 +507,29 @@ fn write_outputs(doc: &ScanDocument, out: &Output, path: Option<&Path>, name: &s
         && let Some(p) = place(p, "tif")?
     {
         doc.export_linear_tiff(&p)?;
+        eprintln!("wrote {}", p.display());
+    }
+    if let Some(p) = &out.lut
+        && let Some(p) = place(p, "cube")?
+    {
+        let opts = LutOptions {
+            size: usize::from(out.lut_size),
+            color: export_options(out)?.color.unwrap_or_default(),
+        };
+        let title = p.file_stem().unwrap_or_default().to_string_lossy();
+        let r = lut::export(doc, &p, &title, &opts)?;
+        eprintln!(
+            "wrote {} ({}-point look LUT; input: the scan's log TIFF, --log; against Flexdrum's \
+             render: {})",
+            p.display(),
+            opts.size,
+            r.accuracy
+        );
+    }
+    if let Some(p) = &out.log
+        && let Some(p) = place(p, "tif")?
+    {
+        doc.export_log_tiff(&p)?;
         eprintln!("wrote {}", p.display());
     }
     if let Some(p) = &out.dng

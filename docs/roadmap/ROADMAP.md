@@ -76,7 +76,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Non-TIFF export](non-tiff-export.md) | Export format choice: TIFF, JPEG, PNG 8/16, WebP, AVIF (sRGB), DNG, with embedded profiles, long-edge resize and output sharpening; follow-ups: JPEG XL, HEIF, presets, batch, metadata | done-partly | M | ICC, name presets, roll metadata |
 | [Scan provenance metadata](scan-provenance-metadata.md) | Record take, exposure, focus, firmware, calibration in Flexdrum metadata | done-partly | S | bring-up |
 | [Contact sheet export](contact-sheet-export.md) | Roll or selection as a print-ready PDF or JPEG grid with frame numbers and roll details | Proposed | M | library, roll cataloging |
-| [Look as 3D LUT](lut-export.md) | Export a develop's color and tone as a `.cube` LUT with a declared input encoding, for Resolve, darktable and others | Proposed | M | modern negative engines, DNG or flat output |
+| [Look as 3D LUT](lut-export.md) | A develop's color and tone as a 65-point `.cube` (File menu, Negative section, `flexctl --lut`) on the scan's log TIFF, checked against Flexdrum's render (mean Delta E 0.1 to 0.3); follow-ups: Rec.709, Lightroom profile | done | M | modern negative engines, DNG or flat output |
 | [Round-trip editing](round-trip-editing.md) | Exports remember their source scan and setting; "Edit in Flexdrum" from Lightroom and "Update export" in place | Proposed | M | library, non-TIFF export |
 
 ## UI and workflow

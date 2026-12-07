@@ -1,7 +1,89 @@
-# Export a look as a 3D LUT (Proposed)
+# Export a look as a 3D LUT
 
-Status: Proposed | Size: M | Group: Files and formats
+Status: done | Size: M | Group: Files and formats
 Depends on: modern-negative-engines, dng-output or flat-positive-output (a defined input encoding)
+
+Implemented (2026-12-06): File > Export Look as LUT... in the app (and a button in the Negative
+section, "Export roll look as LUT..." on a roll) writes the selected scan's develop as a 65-point
+`.cube` and, beside it, the scan's **log TIFF**, the LUT's declared input. `flexctl scan|convert
+--lut FILE.cube [--lut-size N] --log FILE.tif` does the same from the command line. Code:
+`crates/flexdrum-imaging/src/lut.rs`.
+
+## What was done
+
+- **Input encoding**: the log TIFF, a 16-bit RGB TIFF of the uncorrected scan, untagged and
+  oriented like exports, each linear 14-bit sample v stored as `x = ln(v) / ln(16383)` (0 read as
+  1). Every stored sample decodes back to its 14-bit value within 2e-4.
+- **Output**: the export's color management (Settings > Output's color space or gray space;
+  `--output-space`, `--gray-output`), encoded with that space's tone curve, 0..1. Gray documents
+  give R = G = B.
+- **Sampling**: the grid goes through the same engine and ICC conversion as an export
+  (`develop::look_engine`: the engine with the classic unsharp mask and color noise filter off),
+  so at grid points the LUT is Flexdrum's render. Classic, Print and Flat settings all work;
+  positives too (File menu; they have no Negative section).
+- **File**: standard `.cube`: comment header (input encoding, output profile, engine and its
+  parameters, roll or frame look, the stages left out, grid), `TITLE`, `LUT_3D_SIZE`,
+  `DOMAIN_MIN 0 0 0`, `DOMAIN_MAX 1 1 1`, red fastest.
+- **Left out, and said so in the header and the Negative section**: sharpening, color noise
+  filter, dust and scratch repair, grain filter, straightening, turns and mirroring.
+- **Check**: every export compares the LUT (tetrahedral) on the scan's log encoding with
+  Flexdrum's render of the same scan, downscaled to 1024 px, and reports CIE76 Delta E in the
+  status line (`flexctl` prints it too).
+
+### Validation (2026-12-06)
+
+`tests/lut.rs` renders the simulator's synthetic 120 strips both ways (Flexdrum's render, and the
+`.cube` read back from disk on the log encoding), 186 496 pixels each, Delta E in Lab through the
+output profile. At 65 points (the default), worst of Adobe RGB and sRGB:
+
+| scan | trilinear mean / max | tetrahedral mean / max |
+|---|---|---|
+| color negative, Print, roll fit | 0.12 / 0.82 | 0.10 / 0.77 |
+| color negative, Print, exposure +0.7, balance, contrast 1.6 | 0.19 / 0.68 | 0.16 / 0.66 |
+| color negative, Flat | 0.04 / 0.77 | 0.03 / 0.66 |
+| slide, Classic (auto levels) | 0.04 / 0.12 | 0.04 / 0.12 |
+| B&W negative, Print (gray) | 0.03 / 0.43 | 0.03 / 0.42 |
+
+At 33 points the means stay under 1 but the max reaches 2.5 (Print) and 3.1 (Flat, at the
+clip), so 65 is the default and 33 is only offered in `flexctl --lut-size`.
+
+Independent of Flexdrum's own interpolation: ffmpeg's `lut3d` filter (tetrahedral, one of
+Resolve's two interpolations) applied the exported `.cube` to the exported log TIFF and
+the result was compared with Flexdrum's own 16-bit sRGB TIFF export of the scan:
+
+- simulator 60x60 frame at 600 dpi, Print: mean 0.10, p99 0.52, max 0.86 over 4.1 M pixels;
+- the owner's real color negative (`FLEXDRUM_REAL_3F`, 3200 dpi, Print engine, sRGB): mean
+  0.24, p99 0.75, max 1.42 over 63 M pixels (65 points; 33 points: mean 1.1, max 3.7).
+
+Not run: DaVinci Resolve, Photoshop, Affinity and darktable themselves (none installed).
+
+## Decisions
+
+- Input encoding: a log encoding of the linear scan (the log TIFF), not the linear TIFF, the
+  Flat export or a DNG. Linear values put a negative's densest third between the first two grid
+  points; a standard `.cube` has no shaper (Resolve's `LUT_1D_SIZE` pre-LUT is a dialect other
+  apps reject); the Flat export would leave the inversion out of the LUT (only the print curve
+  would be left); a DNG goes through the raw editor's own matrix and tone, so its values are not
+  defined.
+- `ln(v) / ln(16383)` puts 1 and 16383 at the ends with no free parameter, so every scan (and
+  roll) shares one encoding.
+- Grid 65 by default: 33 misses the tolerance on Print and Flat curves near the clip.
+- Output space: the export's own setting, so the LUT reproduces the export; no separate
+  Rec.709 (video) choice yet (it shares sRGB's primaries; a follow-up).
+- UI: a separate action (File menu, Negative section button), not an export format: a LUT is
+  not an image of the scan, and the log TIFF it needs is written with it.
+- Lightroom: not covered. It needs a Camera Raw profile (`.xmp` with an embedded LUT) built in
+  Camera Raw from a `.cube`; Adobe documents that format only through Camera Raw.
+- A LUT is one frame's or one roll's look: the header says which, and a roll look applies to the
+  roll's frames that follow the roll fit with the same adjustments.
+
+## Follow-ups
+
+- Rec.709 / gamma 2.4 output for video, and ACES or other scene-referred outputs.
+- Lightroom profile (`.xmp`) export, or written steps for making one in Camera Raw.
+- Log TIFF export for a whole roll at once (today: export from each frame, or `flexctl --log`).
+- Import a `.cube` as a creative look applied after the engine.
+- Check in Resolve, Photoshop, Affinity and darktable (the acceptance criterion's manual half).
 
 ## Goal
 

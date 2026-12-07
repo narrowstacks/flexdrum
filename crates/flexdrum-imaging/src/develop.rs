@@ -664,6 +664,17 @@ pub fn develop_repaired(
     }
 }
 
+/// The per-pixel part of a setting's render: its engine at full size with the classic unsharp
+/// mask and color noise filter off (they look at neighbors). Dust and grain repair and orientation
+/// are not in it either. Where the setting has none of those, `render` equals [`develop`]
+/// without orientation. What a look LUT samples (`lut` module).
+pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Engine> {
+    let mut c = s.correction.clone();
+    c.apply_usm = Some(false);
+    c.apply_color_noise = Some(false);
+    pipeline::engine(&choice(s), &c, dark_std_dev, gray_mix(s), 1.0)
+}
+
 /// A mask oriented like [`orient_image`].
 fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
     let img = Image::from_interleaved(

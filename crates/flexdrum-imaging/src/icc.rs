@@ -845,6 +845,44 @@ fn describe(p: &Profile<ThreadContext>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// CIE Lab (D50, relative colorimetric) of encoded values 0..1 in an RGB or gray profile (gray
+/// profiles read the first channel).
+pub fn lab(icc: &[u8], px: &[[f64; 3]]) -> Result<Vec<[f64; 3]>> {
+    let ctx = ThreadContext::new();
+    let src = Profile::new_icc_context(&ctx, icc).map_err(cms)?;
+    let lab = Profile::new_lab4_context(&ctx, &D50).map_err(cms)?;
+    let mut out = vec![[0.0; 3]; px.len()];
+    if src.color_space() == lcms2::ColorSpaceSignature::GrayData {
+        let t: Transform<f64, [f64; 3], ThreadContext, DisallowCache> =
+            Transform::new_flags_context(
+                &ctx,
+                &src,
+                PixelFormat::GRAY_DBL,
+                &lab,
+                PixelFormat::Lab_DBL,
+                Intent::RelativeColorimetric,
+                Flags::NO_CACHE,
+            )
+            .map_err(cms)?;
+        let gray: Vec<f64> = px.iter().map(|p| p[0]).collect();
+        t.transform_pixels(&gray, &mut out);
+    } else {
+        let t: Transform<[f64; 3], [f64; 3], ThreadContext, DisallowCache> =
+            Transform::new_flags_context(
+                &ctx,
+                &src,
+                PixelFormat::RGB_DBL,
+                &lab,
+                PixelFormat::Lab_DBL,
+                Intent::RelativeColorimetric,
+                Flags::NO_CACHE,
+            )
+            .map_err(cms)?;
+        t.transform_pixels(px, &mut out);
+    }
+    Ok(out)
+}
+
 /// The description of an ICC profile, e.g. one read back from a TIFF.
 pub fn profile_description(icc: &[u8]) -> Option<String> {
     describe(&parse(icc).ok()?)
