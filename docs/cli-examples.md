@@ -19,7 +19,7 @@ Keep experiments away from your real library and settings with a throwaway confi
 export FLEXDRUM_CONFIG_DIR=$(mktemp -d)
 ```
 
-The scripts need `bash`, `awk` and (for two of them) `jq` or `python3`. Their file names:
+The scripts need `bash` and `jq` (`roll_summary.py` needs only `python3`). Their file names:
 
 | Script | What it does |
 |---|---|
@@ -52,12 +52,12 @@ the script). The script does the steps you would do with a real strip:
 
 Result: `roll/frame-01.fff` to `frame-06.fff` and `roll/roll.json`.
 
-The part worth copying is turning the `detect` table into crops. Its rows have eight fields, and
-`--crop` wants `left,top,width,height`:
+The part worth copying is turning the `detect` result into crops. `detect --json` lists the
+frames with `left`, `top`, `width` and `height` in cm, which is what `--crop` wants:
 
 ```sh
-flexctl detect preview.fff |
-  awk 'NF == 8 && $1 ~ /^[0-9]+$/ { print $1, $2 "," $3 "," $4 "," $5 }'
+flexctl detect preview.fff --json |
+  jq -r '.frames[] | select(.blank | not) | "\(.index) \(.left),\(.top),\(.width),\(.height)"'
 # 1 0.411,0.302,2.401,3.599
 # 2 0.411,4.101,2.401,3.599
 # ...
@@ -86,8 +86,9 @@ frame-02.fff                 1489x2232     1575  ColorNegative  roll 2026-001 (R
 ...
 ```
 
-`inspect` prints lines that begin with a keyword, so a few lines of `awk` pick out what you
-need. Here the `image` line gives pixels and dpi, and the `*` line is the current setting.
+`inspect --json` gives the same facts as named fields (`width`, `height`, `dpi`, the `settings`
+list with the `current` one marked, `roll` and `frame`), so `jq` picks out what you need. The text
+output stays the default for reading.
 
 ## Batch-convert 3F files to TIFF
 
@@ -136,8 +137,9 @@ examples/scripts/focus-check.sh roll/*.fff tilt.fff
 # tilt.fff: right edge softer than left edge: film may be bowed (ratio 0.66)
 ```
 
-`flexctl focus` exits 0 even when it warns, so the script looks for the `warning:` line and exits
-1 if there was one. Make a scan with a soft edge for testing with
+`flexctl focus` exits 0 even when it warns, unless you give `--fail-on-warning`: then a warning
+exits 3. The script uses that exit code, takes the message from `--json`, and exits 1 if there was
+a warning. Make a scan with a soft edge for testing with
 `FLEXDRUM_SIM_FOCUS_TILT=0.3 flexctl scan --sim --frame 60x60 --dpi 800 -o tilt.fff`.
 
 ## Roll exposure report with jq
@@ -215,8 +217,8 @@ Moved files are found again by content. After moving a folder, run
 
 ### Check an archive for silent damage
 
-`library verify` re-hashes files and exits 2 if any changed without Flexdrum writing them. A
-`cron` line that checks a bit of the archive each night and mails you on failure:
+`library verify` re-hashes files and exits 3 if any changed without Flexdrum writing them (1 is a
+failure to run, 2 a usage error). A `cron` line that checks a bit of the archive each night and mails you on failure:
 
 ```sh
 # crontab: 03:00 daily, at most about 50 GB of files per run
@@ -224,7 +226,7 @@ Moved files are found again by content. After moving a folder, run
 ```
 
 To see it fail, change a byte without changing the file's modification time, then run
-`flexctl library verify --all`. The damaged file is listed and the exit code is 2. After you have
+`flexctl library verify --all`. The damaged file is listed and the exit code is 3. After you have
 dealt with it, `flexctl library accept ID` records the file as it is.
 
 ## Contact sheets

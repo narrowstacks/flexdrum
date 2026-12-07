@@ -39,6 +39,10 @@ use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
 use flextight::sim::{SimConfig, SimImage};
 use flextight::{ScsiSource, SimSource};
 
+/// Exit code of a command that ran fine and found a problem: `library verify` found damaged or
+/// changed files, or `focus --fail-on-warning` got a warning. 2 is taken by the argument parser.
+pub(crate) const EXIT_FINDING: u8 = 3;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Parser)]
@@ -282,6 +286,9 @@ enum Cmd {
         /// Folder with OSCode.BIN, P3Main.bit and P3CCD.bit, to compare versions.
         #[arg(long)]
         firmware: Option<PathBuf>,
+        /// Print one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
     },
     /// Load the FPGAs from your FlexColor install (volatile, nothing is written to flash).
     LoadFpga {
@@ -319,6 +326,9 @@ enum Cmd {
         /// Folder to write FlexColor's preview and ours as TIFFs, with a difference report.
         #[arg(long)]
         compare: Option<PathBuf>,
+        /// Print one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
     },
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
@@ -734,13 +744,84 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
     })
 }
 
-fn run(cli: Cli) -> Result<()> {
+/// Our classic render against FlexColor's own preview stored in the file, with both written
+/// to `dir` as TIFFs.
+struct Comparison {
+    /// Mean absolute difference per channel, in 8-bit levels.
+    mean: [f64; 3],
+    /// Percent of samples differing by 0-1, 2-4, 5-10, 11-25 and more than 25 levels.
+    hist: [f64; 5],
+}
+
+fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comparison> {
+    std::fs::create_dir_all(dir)?;
+    let (theirs, uncorrected) =
+        ScanDocument::read_previews(input).map_err(|e| format!("{}: {e}", input.display()))?;
+    let classic = develop::flexcolor_setting(&doc.current());
+    let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
+    let ours = develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
+    let mut sum = [0f64; 3];
+    let mut hist = [0usize; 5];
+    for (a, b) in ours
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(theirs.data.as_chunks::<3>().0.iter())
+    {
+        for c in 0..3 {
+            let d = (i32::from(a[c] >> 6) - i32::from(b[c] >> 6)).abs();
+            sum[c] += f64::from(d);
+            hist[match d {
+                0..=1 => 0,
+                2..=4 => 1,
+                5..=10 => 2,
+                11..=25 => 3,
+                _ => 4,
+            }] += 1;
+        }
+    }
+    let n = (ours.data.len() / 3) as f64;
+    let t = n * 3.0;
+    flexdrum_imaging::document::write_plain(
+        &dir.join("preview-flexcolor.tif"),
+        &theirs,
+        false,
+        8,
+        0.0,
+    )?;
+    flexdrum_imaging::document::write_plain(
+        &dir.join("preview-ours-classic.tif"),
+        &ours,
+        false,
+        8,
+        0.0,
+    )?;
+    eprintln!("wrote previews to {}", dir.display());
+    Ok(Comparison {
+        mean: sum.map(|v| v / n),
+        hist: hist.map(|h| h as f64 * 100.0 / t),
+    })
+}
+
+/// A number for JSON, rounded to 4 decimals (an f32 would print as 0.4112217426300049).
+pub(crate) fn num(v: impl Into<f64>) -> f64 {
+    (v.into() * 1e4).round() / 1e4
+}
+
+/// Prints a JSON document, pretty, on stdout (the `--json` output of every command).
+fn print_json(v: &serde_json::Value) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(v)?);
+    Ok(())
+}
+
+fn run(cli: Cli) -> Result<ExitCode> {
     match cli.cmd {
         Cmd::List { sim } => {
             if sim {
                 let c = sim_source().candidate();
                 println!("{}\t{}\tsimulated", c.id, c.name);
-                return Ok(());
+                return Ok(ExitCode::SUCCESS);
             }
             let devices = flextight_transport::enumerate()?;
             if devices.is_empty() {
@@ -768,8 +849,54 @@ fn run(cli: Cli) -> Result<()> {
                 );
             }
         }
-        Cmd::Info { dev, firmware } => {
+        Cmd::Info {
+            dev,
+            firmware,
+            json,
+        } => {
             let mut s = open_scanner(&dev)?;
+            let serial = s.conf().map(|c| c.scanner_id).map_err(|e| e.to_string());
+            let fpgas = s.ext_conf().ok().map(|x| (x.main_fpga_id, x.ccd_fpga_id));
+            let files = match firmware {
+                Some(dir) => {
+                    let set = FirmwareSet::load(&dir)?;
+                    let st = s.firmware_state(&set)?;
+                    let needs = if st.up_to_date() {
+                        "nothing".to_string()
+                    } else {
+                        format!("{st:?}")
+                    };
+                    Some((
+                        format!("{:?}", set.os_version()),
+                        set.main_fpga_version(),
+                        set.ccd_fpga_version(),
+                        needs,
+                    ))
+                }
+                None => None,
+            };
+            let factory = s.load_calibration()? != Calibration::DEFAULT;
+            if json {
+                print_json(&serde_json::json!({
+                    "vendor": s.inquiry.vendor(),
+                    "product": s.inquiry.product(),
+                    "model": format!("{:?}", s.model),
+                    "firmware": s.inquiry.revision(),
+                    "serial": serial.as_ref().ok(),
+                    "serial_error": serial.as_ref().err(),
+                    "fpgas": fpgas.map(|(m, c)| serde_json::json!({ "main": m, "ccd": c })),
+                    "optics": if factory { "factory" } else { "defaults" },
+                    "firmware_files": files.as_ref().map(|(os, main, ccd, needs)| {
+                        serde_json::json!({
+                            "os": os,
+                            "main_fpga": main,
+                            "ccd_fpga": ccd,
+                            "needs": needs,
+                        })
+                    }),
+                }))?;
+                return Ok(ExitCode::SUCCESS);
+            }
             println!(
                 "scanner   {} {} ({:?})",
                 s.inquiry.vendor(),
@@ -777,38 +904,23 @@ fn run(cli: Cli) -> Result<()> {
                 s.model
             );
             println!("firmware  {}", s.inquiry.revision());
-            match s.conf() {
-                Ok(c) => println!("serial    {}", c.scanner_id),
+            match &serial {
+                Ok(id) => println!("serial    {id}"),
                 Err(e) => println!("serial    unavailable: {e}"),
             }
-            if let Ok(x) = s.ext_conf() {
-                println!("FPGAs     main {} ccd {}", x.main_fpga_id, x.ccd_fpga_id);
+            if let Some((m, c)) = fpgas {
+                println!("FPGAs     main {m} ccd {c}");
             }
-            if let Some(dir) = firmware {
-                let set = FirmwareSet::load(&dir)?;
-                let st = s.firmware_state(&set)?;
-                println!(
-                    "files     OS {:?} main {} ccd {}",
-                    set.os_version(),
-                    set.main_fpga_version(),
-                    set.ccd_fpga_version()
-                );
-                println!(
-                    "needs     {}",
-                    if st.up_to_date() {
-                        "nothing".into()
-                    } else {
-                        format!("{st:?}")
-                    }
-                );
+            if let Some((os, main, ccd, needs)) = &files {
+                println!("files     OS {os} main {main} ccd {ccd}");
+                println!("needs     {needs}");
             }
-            let cal = s.load_calibration()?;
             println!(
                 "optics    {}",
-                if cal == Calibration::DEFAULT {
-                    "defaults (no usable factory data)"
-                } else {
+                if factory {
                     "factory calibration"
+                } else {
+                    "defaults (no usable factory data)"
                 }
             );
         }
@@ -863,7 +975,7 @@ fn run(cli: Cli) -> Result<()> {
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
-        Cmd::Focus(args) => focus::run(args)?,
+        Cmd::Focus(args) => return focus::run(args),
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Match(args) => reference::run(args)?,
@@ -885,9 +997,73 @@ fn run(cli: Cli) -> Result<()> {
                 None => println!("no embedded profile"),
             }
         }
-        Cmd::Inspect { input, compare } => {
+        Cmd::Inspect {
+            input,
+            compare,
+            json,
+        } => {
             let doc = open_doc(&input)?;
             let src = &doc.source;
+            let compared = match &compare {
+                Some(dir) => Some(compare_previews(&input, &doc, dir)?),
+                None => None,
+            };
+            let catalog = doc.catalog();
+            if json {
+                let settings: Vec<_> = doc
+                    .settings
+                    .settings
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let c = &s.correction;
+                        serde_json::json!({
+                            "index": i,
+                            "current": i as i64 == doc.settings.current_ix,
+                            "name": s.name.clone().unwrap_or_default(),
+                            "film": format!("{:?}", develop::film(s)),
+                            "mode": c.mode(),
+                            "gray_mix": format!("{:?}", develop::gray_mix(s)),
+                            "gamma": num(c.gamma()),
+                            "highlight": c.highlight4(),
+                            "shadow": c.shadow4(),
+                            "saturation": c.saturation.unwrap_or(0),
+                            "engine": format!("{:?}", develop::engine(s)),
+                        })
+                    })
+                    .collect();
+                let c = &src.created;
+                print_json(&serde_json::json!({
+                    "file": input.display().to_string(),
+                    "width": doc.image.width,
+                    "height": doc.image.height,
+                    "dpi": num(doc.dpi),
+                    "source": {
+                        "device_type": src.device_type,
+                        "scanner_model": src.scanner_model,
+                        "dark_std_dev": num(src.dark_std_dev),
+                        "frame": src.frame,
+                        "scanned": format!(
+                            "{}-{:02}-{:02}T{:02}:{:02}", c.year, c.month, c.day, c.hour, c.minute
+                        ),
+                        "application": src.application,
+                        "scanner": src.scanner,
+                    },
+                    "settings": settings,
+                    "roll": catalog.as_ref().map(|c| &c.roll),
+                    "frame": catalog.as_ref().map(|c| &c.frame),
+                    "provenance": doc.provenance().map(|p| p.lines()),
+                    "compare": compared.as_ref().map(|c| serde_json::json!({
+                        "mean_difference": c.mean.map(num),
+                        "within_1_percent": num(c.hist[0]),
+                        "within_2_to_4_percent": num(c.hist[1]),
+                        "within_5_to_10_percent": num(c.hist[2]),
+                        "within_11_to_25_percent": num(c.hist[3]),
+                        "over_25_percent": num(c.hist[4]),
+                    })),
+                }))?;
+                return Ok(ExitCode::SUCCESS);
+            }
             println!(
                 "image     {} x {} px, {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
@@ -936,9 +1112,9 @@ fn run(cli: Cli) -> Result<()> {
                 m.extra.remove(flexdrum_imaging::catalog::FRAME_KEY);
                 println!("flexdrum  {m:?}");
             }
-            if let Some(c) = doc.catalog() {
+            if let Some(c) = &catalog {
                 let db = flexdrum_imaging::stocks::shared();
-                for (i, l) in roll::describe(&c, &db).iter().enumerate() {
+                for (i, l) in roll::describe(c, &db).iter().enumerate() {
                     println!("{} {l}", if i == 0 { "roll     " } else { "         " });
                 }
             }
@@ -950,66 +1126,15 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 None => println!("provenance none"),
             }
-            if let Some(dir) = compare {
-                std::fs::create_dir_all(&dir)?;
-                let (theirs, uncorrected) = ScanDocument::read_previews(&input)
-                    .map_err(|e| format!("{}: {e}", input.display()))?;
-                let classic = develop::flexcolor_setting(&doc.current());
-                let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
-                let ours =
-                    develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
-                let mut sum = [0f64; 3];
-                let mut hist = [0usize; 5];
-                for (a, b) in ours
-                    .data
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .zip(theirs.data.as_chunks::<3>().0.iter())
-                {
-                    for c in 0..3 {
-                        let d = (i32::from(a[c] >> 6) - i32::from(b[c] >> 6)).abs();
-                        sum[c] += f64::from(d);
-                        hist[match d {
-                            0..=1 => 0,
-                            2..=4 => 1,
-                            5..=10 => 2,
-                            11..=25 => 3,
-                            _ => 4,
-                        }] += 1;
-                    }
-                }
-                let n = (ours.data.len() / 3) as f64;
+            if let Some(c) = compared {
                 println!(
                     "compare   mean |ours - FlexColor| per channel (8-bit levels): R {:.2} G {:.2} B {:.2}",
-                    sum[0] / n,
-                    sum[1] / n,
-                    sum[2] / n
+                    c.mean[0], c.mean[1], c.mean[2]
                 );
-                let t = (n * 3.0) as usize;
                 println!(
                     "          samples within 1: {:.1}%, 2-4: {:.1}%, 5-10: {:.1}%, 11-25: {:.1}%, >25: {:.1}%",
-                    hist[0] as f64 * 100.0 / t as f64,
-                    hist[1] as f64 * 100.0 / t as f64,
-                    hist[2] as f64 * 100.0 / t as f64,
-                    hist[3] as f64 * 100.0 / t as f64,
-                    hist[4] as f64 * 100.0 / t as f64
+                    c.hist[0], c.hist[1], c.hist[2], c.hist[3], c.hist[4]
                 );
-                flexdrum_imaging::document::write_plain(
-                    &dir.join("preview-flexcolor.tif"),
-                    &theirs,
-                    false,
-                    8,
-                    0.0,
-                )?;
-                flexdrum_imaging::document::write_plain(
-                    &dir.join("preview-ours-classic.tif"),
-                    &ours,
-                    false,
-                    8,
-                    0.0,
-                )?;
-                eprintln!("wrote previews to {}", dir.display());
             }
         }
         Cmd::Convert {
@@ -1053,7 +1178,7 @@ fn run(cli: Cli) -> Result<()> {
             )?;
         }
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 
 /// Rust ignores SIGPIPE, so printing to a closed pipe (`flexctl ... | head`) would panic.
@@ -1070,7 +1195,7 @@ fn main() -> ExitCode {
     restore_sigpipe();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     match run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::FAILURE

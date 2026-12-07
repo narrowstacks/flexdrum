@@ -18,6 +18,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 
 - [Scanner or simulator](#scanner-or-simulator)
 - [Exit codes and output streams](#exit-codes-and-output-streams)
+- [JSON output](#json-output)
 - [Environment variables](#environment-variables)
 - [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
@@ -54,17 +55,65 @@ hardware yet, so treat the hardware path as unverified.
 |---|---|
 | 0 | Success. |
 | 1 | The command failed. A line `error: ...` is printed to stderr. |
-| 2 | A usage error (unknown flag, missing argument), reported by the argument parser. Also `library verify` when it finds a problem. |
+| 2 | A usage error (unknown flag, missing argument), reported by the argument parser. |
+| 3 | The command ran and found a problem: `library verify` found files that changed or are damaged, or `focus --fail-on-warning` got a focus warning. |
 
-Streams: results go to stdout, so you can pipe them. Closing the pipe early (`flexctl ... | head`)
-ends `flexctl` quietly (on Unix, by SIGPIPE, as `head` users expect). Errors about a file start
-with its path: `error: PATH: I/O: No such file or directory (os error 2)`. Progress, `wrote PATH` lines, notes and
-warnings go to stderr. Two exceptions: `focus` prints its warning to stdout, and every `library`
-command prints a first line `library PATH` to stderr. Set `RUST_LOG=debug` for more log output
-(the default is `warn`).
+`flexctl` never uses another code. A pipe closed early (`flexctl ... | head`) ends the process by
+SIGPIPE on Unix, so a shell sees 141, as with any tool.
 
-`flexctl` has no `--json` flag except on `roll report`. Other commands print plain text; the
-tab-separated and table outputs below are stable enough for `awk` and `cut`.
+Streams: results go to stdout, so you can pipe them. Closing the pipe early ends `flexctl` quietly.
+Errors about a file start with its path: `error: PATH: I/O: No such file or directory (os error 2)`.
+Progress, `wrote PATH` lines, notes and warnings go to stderr. Two exceptions: `focus` prints its
+warning to stdout, and every `library` command prints a first line `library PATH` to stderr. Set
+`RUST_LOG=debug` for more log output (the default is `warn`).
+
+The default output is plain text. The tab-separated and table outputs below are stable enough for
+`awk` and `cut`, but for scripts prefer `--json`.
+
+## JSON output
+
+`--json` is on `info`, `inspect`, `detect`, `focus`, `library list` and `roll report`. It prints
+one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
+stderr, and the exit code is the same). The shape is the same everywhere:
+
+- The top level is always one object. A command that lists things puts them in a named array of
+  objects: `frames` (`detect`), `scans` or `rolls` (`library list`), `settings` (`inspect`).
+- Field names are `snake_case` and keep their meaning between versions; new fields may be added, so
+  read by name. Keys come out sorted, not in the order below.
+- Lengths are cm, angles are degrees, times are milliseconds, numbers are rounded to 4 decimals.
+  Paths are strings. A value that does not apply is `null`, not absent.
+
+`info`: `vendor`, `product`, `model`, `firmware`, `serial` (null when unreadable, with
+`serial_error`), `fpgas` (`main`, `ccd`, or null), `optics` (`factory` or `defaults`),
+`firmware_files` (`os`, `main_fpga`, `ccd_fpga`, `needs`; null without `--firmware`).
+
+`inspect`: `file`, `width`, `height` (px), `dpi`, `source` (`device_type`, `scanner_model`,
+`dark_std_dev`, `frame`, `scanned` as `YYYY-MM-DDTHH:MM`, `application`, `scanner`), `settings`
+(one object each: `index`, `current`, `name`, `film`, `mode`, `gray_mix`, `gamma`, `highlight`,
+`shadow`, `saturation`, `engine`), `roll` and `frame` (the stored roll and frame, or null),
+`provenance` (lines, or null), `compare` (null without `--compare`; else `mean_difference` per
+channel and the percentages of samples in each difference band).
+
+`detect`: `width_px`, `height_px`, `width_cm`, `height_cm`, `dpi`, `frame_name`, `film` (`slide` or
+`negative`), `nominal_mm`, `margin_mm`, `elapsed_ms`, `overlay`, and `frames`: one object per
+frame with `index` (from 1), `left`, `top`, `width`, `height` (the crop, as `scan --crop` takes
+it), `picture_width`, `picture_height`, `skew_deg`, `confidence`, `blank`. Not available for `dx`
+or with `--dx`.
+
+`focus`: `width_px`, `height_px`, `columns`, `rows`, `tile_px`, `judged`, `elapsed_ms`, `map` (one
+string of digits per row, as in the text), `explained_across`, `explained_along`, and `warning`:
+null, or an object with `message` and `ratio`.
+
+`library list`: `scans`, one object each: `id`, `title`, `roll_id`, `roll`, `frame`, `stock`, `film`,
+`engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,
+each `id`, `label`, `scans` (a count).
+
+`roll report --json` predates this and keeps its own shape (see `roll report`).
+
+```sh
+flexctl library list --rating 4 --json 2>/dev/null | jq -r '.scans[].path'
+flexctl focus scan.fff --json | jq '.warning.message'
+```
 
 ## Environment variables
 
@@ -93,7 +142,7 @@ stderr, and exits 0. `--sim` lists the simulated 848 (`sim`, its name and `simul
 ### info
 
 ```sh
-flexctl info [--sim] [--device ID] [--firmware DIR]
+flexctl info [--sim] [--device ID] [--firmware DIR] [--json]
 ```
 
 Identifies the scanner and reads its configuration: model, firmware revision, serial number,
@@ -225,7 +274,7 @@ you override it with `--film`. Scripts that render existing files as saved usual
 ### inspect
 
 ```sh
-flexctl inspect INPUT [--compare DIR]
+flexctl inspect INPUT [--compare DIR] [--json]
 ```
 
 Prints what a 3F contains: size and dpi, source device and scan time, each stored setting (the
@@ -251,7 +300,7 @@ Prints the description and size of the ICC profile embedded in a TIFF, or `no em
 
 ```sh
 flexctl detect [INPUT] [--sim-strip SPEC] [--margin MM] [--nominal WxH | --no-nominal]
-               [--positive true|false] [--dpi N] [--overlay OUT.tif]
+               [--positive true|false] [--dpi N] [--overlay OUT.tif] [--json]
 ```
 
 Finds the frames on a preview or scan (3F or TIFF) and prints a crop for each, with skew. Crops
@@ -274,11 +323,12 @@ are in cm from the top-left and can be passed straight to `scan --crop`.
 | `--positive true\|false` | Slide film (dense rebate). Default: from the file's setting. |
 | `--dpi N` | Resolution of the input when its own is missing or wrong. |
 | `--overlay FILE` | Write an 8-bit TIFF with pictures (green) and crops (yellow) drawn on. |
+| `--json` | Print JSON instead of the table (see [JSON output](#json-output)). |
 
 ### focus
 
 ```sh
-flexctl focus [INPUT] [--sim-tilt MM] [--tile PX]
+flexctl focus [INPUT] [--sim-tilt MM] [--tile PX] [--json] [--fail-on-warning]
 ```
 
 Measures sharpness across a scan and warns when one side of the frame is softer than the rest,
@@ -291,7 +341,8 @@ warning: right edge softer than left edge: film may be bowed (ratio 0.66)
 ```
 
 or `uniform: no side of the frame is softer than the rest`. Everything goes to stdout and the exit
-code is 0 either way: script on the `warning:` line (see the examples). With no `INPUT` it
+code is 0 either way, unless you give `--fail-on-warning`: then a warning exits 3. `--json` prints
+the map and the warning as fields (`warning` is null when uniform). With no `INPUT` it
 measures the simulator's chart, and `--sim-tilt MM` previews a tilted film. `--tile` sets the tile
 side in pixels (default 64; use less for small images).
 
@@ -443,13 +494,14 @@ stars (`*` per star), path. A missing file gets a seventh field, `MISSING`. The 
 | `--from DATE`, `--to DATE` | Shot (or scanned) in `YYYY-MM-DD` range. |
 | `--missing` | Only scans whose file is missing (checks every file first). |
 | `--rolls` | Print rolls instead: id, label, scan count. |
+| `--json` | Print `scans` (or `rolls`) as JSON (see [JSON output](#json-output)). |
 
 **library verify** is for archives and cron. Flags: `--all` (check everything now, not only files
 due), `--days N` (due after N days, default the library's setting, 90), `--budget-gb N` (stop after
 about N GB, so a large archive spreads over several runs), `--backups` (look for copies in the
 backup folders first). A file with different bytes but the same size and modification time is
 reported `Possibly damaged`. Files changed or missing since import are reported too. Files saved in
-the last 30 seconds are left for later. Exit code 0 when everything is fine, 2 when any file has
+the last 30 seconds are left for later. Exit code 0 when everything is fine, 3 when any file has
 a problem. Use `library accept SCAN` after you have looked at a reported file and want to keep it.
 
 **library backups**: `--add DIR` registers a folder of copies, `--remove DIR` forgets one,
