@@ -11,6 +11,7 @@ gpui_kit::assets::icon_assets!(
     AppIcons,
     [
         Aperture,
+        Bell,
         Bookmark,
         BookmarkPlus,
         ArrowDownToLine,

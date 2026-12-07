@@ -39,3 +39,187 @@ pub fn system_accent() -> Option<u32> {
 pub fn reveal_label() -> &'static str {
     "Show in Finder"
 }
+
+// ---- job notifications --------------------------------------------------------------------
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use block2::RcBlock;
+use objc2::rc::Retained;
+use objc2::runtime::{Bool, ProtocolObject};
+use objc2::{AnyThread, MainThreadMarker, define_class};
+use objc2_app_kit::{NSApplication, NSRequestUserAttentionType};
+use objc2_foundation::{NSBundle, NSError, NSObject, NSObjectProtocol, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationRequest,
+    UNNotificationResponse, UNNotificationSound, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
+};
+
+use super::{Delivery, NotificationEvent};
+use crate::notify::{Kind, Notification};
+
+type Events = (
+    async_channel::Sender<NotificationEvent>,
+    async_channel::Receiver<NotificationEvent>,
+);
+
+fn events() -> &'static Events {
+    static EVENTS: OnceLock<Events> = OnceLock::new();
+    EVENTS.get_or_init(async_channel::unbounded)
+}
+
+pub fn notification_events() -> Option<async_channel::Receiver<NotificationEvent>> {
+    Some(events().1.clone())
+}
+
+fn problem(text: String) {
+    log::warn!("notifications: {text}");
+    let _ = events().0.try_send(NotificationEvent::Problem(text));
+}
+
+define_class!(
+    /// Shows our banners while Flexdrum is frontmost too, and reports clicks.
+    #[unsafe(super(NSObject))]
+    #[name = "FlexdrumNotificationDelegate"]
+    struct NotificationDelegate;
+
+    unsafe impl NSObjectProtocol for NotificationDelegate {}
+
+    unsafe impl UNUserNotificationCenterDelegate for NotificationDelegate {
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn will_present(
+            &self,
+            _center: &UNUserNotificationCenter,
+            _notification: &UNNotification,
+            handler: &block2::DynBlock<
+                dyn Fn(objc2_user_notifications::UNNotificationPresentationOptions),
+            >,
+        ) {
+            use objc2_user_notifications::UNNotificationPresentationOptions as P;
+            handler.call((P::Banner | P::List | P::Sound,));
+        }
+
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn did_receive(
+            &self,
+            _center: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            handler: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let id = response.notification().request().identifier().to_string();
+            let _ = events()
+                .0
+                .try_send(NotificationEvent::Clicked(parse_job(&id)));
+            handler.call(());
+        }
+    }
+);
+
+/// The job in a request identifier (`flexdrum:job-7:3` or `flexdrum:queue:4`).
+fn parse_job(id: &str) -> Option<u64> {
+    id.split(':').nth(1)?.strip_prefix("job-")?.parse().ok()
+}
+
+/// Whether the process is an app bundle: `UNUserNotificationCenter` raises an exception (which
+/// would abort) in a bare executable such as a `cargo run` build.
+fn bundled() -> bool {
+    NSBundle::mainBundle().bundleIdentifier().is_some()
+}
+
+/// Sets the delegate and asks for permission, once.
+fn center() -> Option<Retained<UNUserNotificationCenter>> {
+    static SETUP: std::sync::Once = std::sync::Once::new();
+    if !bundled() {
+        return None;
+    }
+    let center = UNUserNotificationCenter::currentNotificationCenter();
+    SETUP.call_once(|| {
+        let delegate: Retained<NotificationDelegate> =
+            unsafe { objc2::msg_send![NotificationDelegate::alloc(), init] };
+        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        // The center holds its delegate weakly: keep ours for the life of the process.
+        std::mem::forget(delegate);
+        let done = RcBlock::new(|granted: Bool, error: *mut NSError| {
+            // SAFETY: the system passes null or a live NSError.
+            if let Some(e) = unsafe { error.as_ref() } {
+                problem(format!(
+                    "permission request failed: {}",
+                    e.localizedDescription()
+                ));
+            } else if !granted.as_bool() {
+                problem("notifications are turned off for Flexdrum in System Settings".into());
+            }
+        });
+        center.requestAuthorizationWithOptions_completionHandler(
+            UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
+            &done,
+        );
+    });
+    Some(center)
+}
+
+/// Asks for permission the first time a batch starts (not at launch).
+pub fn prepare_notifications() {
+    if MainThreadMarker::new().is_some() {
+        let _ = center();
+    }
+}
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+pub fn post_notification(n: &Notification, sound: bool) -> Delivery {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Delivery::Unavailable("not on the main thread".into());
+    };
+    let Some(center) = center() else {
+        // A dev binary has no bundle identifier, which the notification center requires.
+        let kind = match n.kind {
+            Kind::BatchDone => NSRequestUserAttentionType::InformationalRequest,
+            _ => NSRequestUserAttentionType::CriticalRequest,
+        };
+        NSApplication::sharedApplication(mtm).requestUserAttention(kind);
+        return Delivery::Fallback(
+            "not running as an app bundle: bounced the Dock icon instead".into(),
+        );
+    };
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&NSString::from_str(&n.title));
+    content.setBody(&NSString::from_str(&n.body));
+    if sound {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let id = match n.job {
+        Some(j) => format!("flexdrum:job-{j}:{seq}"),
+        None => format!("flexdrum:queue:{seq}"),
+    };
+    let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+        &NSString::from_str(&id),
+        &content,
+        None,
+    );
+    let done = RcBlock::new(|error: *mut NSError| {
+        // SAFETY: the system passes null or a live NSError.
+        if let Some(e) = unsafe { error.as_ref() } {
+            problem(format!(
+                "could not show a notification: {}",
+                e.localizedDescription()
+            ));
+        }
+    });
+    center.addNotificationRequest_withCompletionHandler(&request, Some(&done));
+    Delivery::Posted
+}
+
+/// The failed-job count on the Dock icon; 0 clears it.
+pub fn set_badge(failed: u32) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let label = (failed > 0).then(|| NSString::from_str(&failed.to_string()));
+    NSApplication::sharedApplication(mtm)
+        .dockTile()
+        .setBadgeLabel(label.as_deref());
+}

@@ -46,15 +46,17 @@ pub enum SettingsPane {
     Scanning,
     Output,
     Viewer,
+    Notifications,
     Shortcuts,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 5] = [
+    pub const ALL: [SettingsPane; 6] = [
         SettingsPane::Appearance,
         SettingsPane::Scanning,
         SettingsPane::Output,
         SettingsPane::Viewer,
+        SettingsPane::Notifications,
         SettingsPane::Shortcuts,
     ];
 
@@ -64,6 +66,7 @@ impl SettingsPane {
             SettingsPane::Scanning => "Scanning",
             SettingsPane::Output => "Output",
             SettingsPane::Viewer => "Viewer",
+            SettingsPane::Notifications => "Notifications",
             SettingsPane::Shortcuts => "Shortcuts",
         }
     }
@@ -82,6 +85,7 @@ impl SettingsPane {
             SettingsPane::Scanning => IconName::ScanLine,
             SettingsPane::Output => IconName::HardDriveDownload,
             SettingsPane::Viewer => IconName::Eye,
+            SettingsPane::Notifications => IconName::Bell,
             SettingsPane::Shortcuts => IconName::Keyboard,
         }
     }
@@ -227,6 +231,61 @@ pub struct AppSettings {
     /// Sharpening open; Output, Roll and Info collapsed. After that the user's choice is kept.
     #[serde(default)]
     pub section_defaults_v2: bool,
+    /// What to tell the user about an unattended batch (Settings > Notifications).
+    #[serde(default)]
+    pub notify: NotifySettings,
+}
+
+/// Which job notifications to show; see `crate::notify`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct NotifySettings {
+    /// A batch finished.
+    pub done: bool,
+    /// A job failed.
+    pub failed: bool,
+    /// The scanner made no progress for `stall_minutes`.
+    pub stalled: bool,
+    /// The scanner went away during a batch.
+    pub disconnected: bool,
+    /// Stay quiet while Flexdrum is the frontmost app.
+    pub background_only: bool,
+    /// Play the system notification sound.
+    pub sound: bool,
+    /// Show the number of failed jobs on the Dock icon.
+    pub badge: bool,
+    pub stall_minutes: u32,
+}
+
+/// Range of the stall time setting, in minutes.
+pub const STALL_MINUTES: (u32, u32) = (1, 60);
+
+impl Default for NotifySettings {
+    fn default() -> Self {
+        NotifySettings {
+            done: true,
+            failed: true,
+            stalled: true,
+            disconnected: true,
+            background_only: false,
+            sound: true,
+            badge: true,
+            stall_minutes: 5,
+        }
+    }
+}
+
+impl NotifySettings {
+    pub fn prefs(&self) -> crate::notify::Prefs {
+        crate::notify::Prefs {
+            done: self.done,
+            failed: self.failed,
+            stalled: self.stalled,
+            disconnected: self.disconnected,
+            background_only: self.background_only,
+            stall_after: Duration::from_secs(u64::from(self.stall_minutes) * 60),
+        }
+    }
 }
 
 /// Simulator speeds offered in Settings (0 = instant).
@@ -305,6 +364,7 @@ impl Default for AppSettings {
             current_roll: None,
             inspector_tab: Default::default(),
             section_defaults_v2: false,
+            notify: NotifySettings::default(),
         }
     }
 }
@@ -428,6 +488,17 @@ mod tests {
         assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
         assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
         assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Shortcuts);
+    }
+
+    #[test]
+    fn old_settings_files_get_the_default_notifications_and_partial_ones_fill_in() {
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.notify, super::NotifySettings::default());
+        assert_eq!(old.notify.prefs(), crate::notify::Prefs::default());
+        let part: AppSettings =
+            serde_json::from_str(r#"{"notify": {"done": false, "stall_minutes": 9}}"#).unwrap();
+        assert!(!part.notify.done && part.notify.failed && part.notify.stalled);
+        assert_eq!(part.notify.prefs().stall_after, Duration::from_secs(540));
     }
 
     #[test]

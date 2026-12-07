@@ -60,3 +60,16 @@ pub fn process_cpu_time() -> Duration {
     unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
     filetime(k) + filetime(u)
 }
+
+pub fn prepare_notifications() {}
+
+/// No desktop notification code on Windows yet.
+pub fn post_notification(_n: &crate::notify::Notification, _sound: bool) -> super::Delivery {
+    super::Delivery::Unavailable("desktop notifications are not available on Windows yet".into())
+}
+
+pub fn notification_events() -> Option<async_channel::Receiver<super::NotificationEvent>> {
+    None
+}
+
+pub fn set_badge(_failed: u32) {}

@@ -12,7 +12,7 @@ use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
-use super::{Doc, JobState, SaveState, Workspace, fit_for, size_cm};
+use super::{Doc, JobState, SaveState, Workspace, fit_for, notifications, size_cm};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
 use crate::session::{Event, LiveTarget};
@@ -56,6 +56,9 @@ impl Workspace {
     // ---- scanner events -------------------------------------------------------------------
 
     pub(super) fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
+        if matches!(ev, Event::Progress { .. } | Event::Rows(_)) {
+            self.notify_progress();
+        }
         match ev {
             Event::Connected {
                 name,
@@ -74,6 +77,7 @@ impl Workspace {
                 self.connected = None;
                 self.detected = None;
                 self.status = "Disconnected".into();
+                self.notify_disconnected(cx);
                 self.refresh_menus(cx);
                 // A connected scanner cannot be probed; look again now that it is free.
                 if !self.simulated {
@@ -277,6 +281,7 @@ impl Workspace {
                         if let Some(warn) = &focus_warning {
                             w.status += &format!("; {warn}");
                         }
+                        w.drain_notifications(cx);
                         cx.notify();
                     });
                 })
@@ -311,6 +316,7 @@ impl Workspace {
                 self.refresh_menus(cx);
             }
         }
+        self.drain_notifications(cx);
         cx.notify();
     }
 
@@ -337,6 +343,9 @@ impl Workspace {
     }
 
     pub(super) fn set_job(&mut self, job: u64, state: JobState) {
+        if let Some(e) = notifications::QueueEvent::of(job, &state) {
+            self.notify.push(e);
+        }
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.state = state;
         }

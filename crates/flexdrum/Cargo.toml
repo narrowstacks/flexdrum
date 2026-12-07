@@ -64,11 +64,32 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "objc2-core-foundation",
     "NSColor",
+    "NSApplication",
     "NSColorSpace",
+    "NSDockTile",
     "NSResponder",
     "NSScreen",
     "NSView",
     "NSWindow",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSBundle",
+    "NSData",
+    "NSError",
+    "NSString",
+] }
+# Job notifications (src/platform/macos.rs). Same versions as GPUI's, already in the lockfile.
+block2 = "0.6"
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "UNNotification",
+    "UNNotificationContent",
+    "UNNotificationRequest",
+    "UNNotificationResponse",
+    "UNNotificationSound",
+    "UNNotificationTrigger",
+    "UNUserNotificationCenter",
+] }
 raw-window-handle = "0.6"

@@ -15,7 +15,9 @@ use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
-use crate::widgets::{ButtonKind, ButtonSize, button, float, popover_surface, tool_button};
+use crate::widgets::{
+    ButtonKind, ButtonSize, SelectionExt, button, float, popover_surface, tool_button,
+};
 
 /// Width of the queue popover.
 const POPOVER_W: Pixels = px(420.);
@@ -131,8 +133,13 @@ impl Workspace {
                 .text_color(p.muted)
                 .child(title.to_string())
         };
+        // The job a notification opened.
+        let focus_key: Option<SharedString> =
+            self.notify.focus_job.map(|j| format!("job-{j}").into());
         let row = |key: SharedString, ic: IconName, color: Hsla, name: String, line: String| {
+            let focused = focus_key.as_ref() == Some(&key);
             div()
+                .when(focused, |d| d.selected_row(true, cx))
                 .id(key.clone())
                 .group(key)
                 .h_flex()
@@ -306,6 +313,7 @@ impl Workspace {
     pub(in crate::workspace) fn toggle_drawer(&mut self, cx: &mut Context<Self>) {
         self.drawer_open = !self.drawer_open;
         self.drawer_auto = false;
+        self.notify.focus_job = None;
         cx.notify();
     }
 

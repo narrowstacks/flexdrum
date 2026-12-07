@@ -35,6 +35,12 @@
 //!                          `wait-for` and `expect` instead of racing the scanner. Arm it before
 //!                          the command that starts the scan. With FRACTION (0..1) it holds at
 //!                          the first band that takes the run (a batch as a whole) that far
+//!   sim-fail N             the Nth job (from 1) of the next batch fails when the scanner
+//!                          reaches it, with a made-up scanner error
+//!   notify-advance SECS    check the running batch for a stall as if SECS seconds had passed
+//!   notify-click N         click the Nth notification (from 1) recorded so far: opens the queue
+//!                          on its job. Notifications are only recorded here, never posted; they
+//!                          show in `state` as `notify N: kind | title | text | job | outcome`
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog
 //!   answer [PATH ...]      answer the next file prompt (Open, Choose, Import, Save, ...) with
@@ -814,6 +820,32 @@ impl Harness {
                 self.cx
                     .read(|cx| self.entity.read(cx).scan_hold().arm_at(at));
             }
+            "sim-fail" => {
+                let n: u64 = rest.trim().parse().map_err(|e| format!("sim-fail: {e}"))?;
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, _| w.inject_job_failure(n)));
+            }
+            "notify-advance" => {
+                let secs: u64 = rest
+                    .trim()
+                    .parse()
+                    .map_err(|e| format!("notify-advance: {e}"))?;
+                self.cx.update(|cx| {
+                    self.entity.update(cx, |w, cx| {
+                        w.notify_tick(Instant::now() + Duration::from_secs(secs), cx);
+                    })
+                });
+                self.pump(50);
+            }
+            "notify-click" => {
+                let n: usize = rest
+                    .trim()
+                    .parse()
+                    .map_err(|e| format!("notify-click: {e}"))?;
+                self.cx
+                    .update(|cx| self.entity.update(cx, |w, cx| w.click_notification(n, cx)))?;
+                self.pump(50);
+            }
             "sim-release" => {
                 self.cx
                     .read(|cx| self.entity.read(cx).scan_hold().release());
@@ -1137,7 +1169,12 @@ fn main() {
     };
     h.instant_sim();
     let e = h.entity.clone();
-    h.cx.update(|cx| e.update(cx, |w, _| w.pin_fx_lag()));
+    h.cx.update(|cx| {
+        e.update(cx, |w, _| {
+            w.pin_fx_lag();
+            w.record_notifications();
+        })
+    });
     h.pump(100);
 
     let reader: Box<dyn BufRead> = match script.as_deref() {

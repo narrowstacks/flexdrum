@@ -117,3 +117,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Soft side**: a third of the frame (an edge, or the center) clearly softer than another, the
   same way all along the frame; the sign of film bowed or not lying flat. Warned after each scan.
 - **Focus peaking**: crisp edges tinted in the densitometer's loupe.
+- **Job notification**: a text-only message about an unattended batch (done, failed, stalled,
+  scanner disconnected), shown by the OS or only recorded in the UI harness. The rules live in
+  `flexdrum::notify`; nothing leaves the Mac.
+- **Stall**: a running batch that has made no progress (no rows, progress step or job change) for
+  the stall time in Settings. Judged from time alone; the scanner reports no stall state.

@@ -31,6 +31,7 @@ mod menus;
 mod names;
 mod nav_shortcuts;
 mod negative;
+mod notifications;
 mod panels;
 pub mod pick;
 mod prefs;
@@ -348,6 +349,8 @@ pub struct Workspace {
     batch_film: Film,
     batch_engine: EngineKind,
     queue: Vec<QueueItem>,
+    /// Job notifications: what to tell the user, and what was told.
+    notify: notifications::NotifyState,
     /// The batch last started, for its progress.
     scan_run: Option<scan_progress::ScanRun>,
     next_job: u64,
@@ -562,6 +565,7 @@ impl Workspace {
             batch_film: film,
             batch_engine: engine,
             queue: Vec::new(),
+            notify: Default::default(),
             scan_run: None,
             next_job: 1,
             next_doc: 1,
@@ -591,6 +595,7 @@ impl Workspace {
             _subscriptions: subs,
             _events: events_task,
         };
+        ws.set_notify_listener(Self::listen_notifications(cx));
         ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
         ws.library_startup(cx);
@@ -603,6 +608,7 @@ impl Workspace {
         self.session
             .send(Command::SetCalPolicy(self.settings.cal_policy()));
         self.settings.save();
+        self.refresh_badge();
         self.refresh_menus(cx);
         self.view_color_changed(cx);
         cx.notify();

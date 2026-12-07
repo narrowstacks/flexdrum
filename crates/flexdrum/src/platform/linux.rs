@@ -19,3 +19,16 @@ pub fn system_accent() -> Option<u32> {
 pub fn reveal_label() -> &'static str {
     "Show in folder"
 }
+
+pub fn prepare_notifications() {}
+
+/// No desktop notification code on Linux yet.
+pub fn post_notification(_n: &crate::notify::Notification, _sound: bool) -> super::Delivery {
+    super::Delivery::Unavailable("desktop notifications are not available on Linux yet".into())
+}
+
+pub fn notification_events() -> Option<async_channel::Receiver<super::NotificationEvent>> {
+    None
+}
+
+pub fn set_badge(_failed: u32) {}

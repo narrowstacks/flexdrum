@@ -24,7 +24,7 @@ failed, canceled), progress, remove/reorder/retry, and a persistent log of what 
   job, frame, dpi, file, duration, warnings (clipping, focus failed, recalibrated), errors.
 - Retry failed job; "retry all failed"; reorder waiting jobs by drag.
 - Notify when a batch finishes (macOS user notification; on other platforms a window flash).
-  Expanded in [job-notifications](job-notifications.md).
+  Done in [job-notifications](job-notifications.md).
 - Estimated time per job from previous jobs at the same dpi.
 
 ## Open questions and risks
