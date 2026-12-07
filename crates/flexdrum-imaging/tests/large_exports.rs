@@ -109,10 +109,9 @@ fn export_memory_stays_near_the_scan_size() {
 }
 
 /// The same with the dust repair and grain filter on. The repair runs on the whole scan first
-/// (#85), and its mask (a byte per pixel, a sixth of the scan) stays in the process's resident
-/// memory after it is freed, so this export does not keep the 25 % budget: it stays under 60 %.
+/// (#85), holding its mask at a bit per pixel plus the states of the marked pixels (#115).
 #[test]
-#[ignore = "allocates about 1.6 GB and writes 1 GB to the temp dir"]
+#[ignore = "allocates about 1.2 GB and writes 1 GB to the temp dir"]
 fn export_with_dust_repair_stays_near_the_scan_size() {
     let lines: usize = std::env::var("FLEXDRUM_BIG_LINES")
         .ok()
@@ -162,8 +161,5 @@ fn export_with_dust_repair_stays_near_the_scan_size() {
         t.elapsed().as_secs_f64(),
         grew as f64 * 100.0 / scan as f64
     );
-    assert!(
-        grew * 5 < scan * 3,
-        "export grew peak memory by {grew} bytes"
-    );
+    assert!(grew * 4 < scan, "export grew peak memory by {grew} bytes");
 }

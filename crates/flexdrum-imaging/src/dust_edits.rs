@@ -4,7 +4,7 @@
 //! orientation, so one set of edits applies to the view, the stored preview and the full-size
 //! export alike: each rasterizes the strokes at its own size.
 
-use crate::repair::{Mask, state};
+use crate::repair::{Marks, Mask, state};
 
 /// One brush stroke: a disk of `radius` dragged through `points`.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,11 +43,29 @@ impl DustEdits {
     /// [`state::BRUSH`], removed ones [`state::CLEAN`]. A pixel is covered when its center lies
     /// within the brush; a brush finer than a pixel still covers the pixels it passes over.
     pub fn apply(&self, mask: &mut Mask) {
-        if self.width == 0 || self.height == 0 || mask.width == 0 || mask.height == 0 {
+        let w = mask.width;
+        self.rasterize((mask.width, mask.height), |x, y, to| {
+            mask.data[y * w + x] = to;
+        });
+    }
+
+    /// [`DustEdits::apply`] on [`Marks`].
+    pub fn apply_marks(&self, marks: &mut Marks) {
+        let mut changes = Vec::new();
+        let w = marks.width;
+        self.rasterize((marks.width, marks.height), |x, y, to| {
+            changes.push((y * w + x, to));
+        });
+        marks.set(changes);
+    }
+
+    /// Calls `set(x, y, state)` for each pixel the strokes cover on a mask of `size`, in order.
+    fn rasterize(&self, size: (usize, usize), mut set: impl FnMut(usize, usize, u8)) {
+        if self.width == 0 || self.height == 0 || size.0 == 0 || size.1 == 0 {
             return;
         }
-        let sx = mask.width as f32 / self.width as f32;
-        let sy = mask.height as f32 / self.height as f32;
+        let sx = size.0 as f32 / self.width as f32;
+        let sy = size.1 as f32 / self.height as f32;
         for s in &self.strokes {
             let to = if s.add { state::BRUSH } else { state::CLEAN };
             let r = (s.radius * (sx + sy) / 2.0).max(std::f32::consts::FRAC_1_SQRT_2);
@@ -55,7 +73,7 @@ impl DustEdits {
             let segments = pts.windows(2).map(|w| (w[0], w[1]));
             let single = (pts.len() == 1).then(|| (pts[0], pts[0]));
             for (a, b) in segments.chain(single) {
-                stamp(mask, a, b, r, to);
+                stamp(size, a, b, r, |x, y| set(x, y, to));
             }
         }
     }
@@ -132,9 +150,16 @@ impl DustEdits {
     }
 }
 
-/// Sets every pixel of `mask` whose center lies within `r` of the segment `a`-`b` to `to`.
-fn stamp(mask: &mut Mask, a: (f32, f32), b: (f32, f32), r: f32, to: u8) {
-    let (w, h) = (mask.width as f32, mask.height as f32);
+/// Calls `set(x, y)` for every pixel of a mask of `size` whose center lies within `r` of the
+/// segment `a`-`b`.
+fn stamp(
+    size: (usize, usize),
+    a: (f32, f32),
+    b: (f32, f32),
+    r: f32,
+    mut set: impl FnMut(usize, usize),
+) {
+    let (w, h) = (size.0 as f32, size.1 as f32);
     let x0 = (a.0.min(b.0) - r).floor().clamp(0.0, w) as usize;
     let x1 = (a.0.max(b.0) + r).ceil().clamp(0.0, w) as usize;
     let y0 = (a.1.min(b.1) - r).floor().clamp(0.0, h) as usize;
@@ -151,7 +176,7 @@ fn stamp(mask: &mut Mask, a: (f32, f32), b: (f32, f32), r: f32, to: u8) {
             };
             let (ex, ey) = (a.0 + t * dx - px, a.1 + t * dy - py);
             if ex * ex + ey * ey <= r * r {
-                mask.data[y * mask.width + x] = to;
+                set(x, y);
             }
         }
     }
@@ -182,7 +207,10 @@ mod tests {
                 stroke(false, 2.0, &[(15.5, 5.5)]),
             ],
         };
+        let mut marks = Marks::of(&m);
         e.apply(&mut m);
+        e.apply_marks(&mut marks);
+        assert_eq!(marks.to_mask(), m);
         // Row 2 from x 2 to 9, minus the hole the second stroke punched.
         for x in 1..11 {
             let want = if (2..10).contains(&x) && !(5..7).contains(&x) {

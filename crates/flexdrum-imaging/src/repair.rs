@@ -81,6 +81,113 @@ impl Mask {
     }
 }
 
+/// A [`Mask`] held compactly, for whole-scan repairs: a bit per pixel, set where it is marked,
+/// and the states of the marked pixels only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marks {
+    pub width: usize,
+    pub height: usize,
+    /// Bit `i % 64` of word `i / 64`: pixel `i` (in raster order) is marked.
+    bits: Vec<u64>,
+    /// The marked pixels in raster order, and their states.
+    at: Vec<usize>,
+    states: Vec<u8>,
+}
+
+impl Marks {
+    /// Nothing marked.
+    pub fn new(width: usize, height: usize) -> Marks {
+        Marks::from_sorted(width, height, Vec::new(), Vec::new())
+    }
+
+    /// `at` in raster order, each with its state (none clean).
+    fn from_sorted(width: usize, height: usize, at: Vec<usize>, states: Vec<u8>) -> Marks {
+        let mut bits = vec![0u64; (width * height).div_ceil(64)];
+        for &i in &at {
+            bits[i / 64] |= 1 << (i % 64);
+        }
+        Marks {
+            width,
+            height,
+            bits,
+            at,
+            states,
+        }
+    }
+
+    /// The marks of a mask.
+    pub fn of(mask: &Mask) -> Marks {
+        let m = &mask.data;
+        let at = par_find(mask.width, mask.height, |i| m[i] != state::CLEAN);
+        let states = at.iter().map(|&i| m[i]).collect();
+        Marks::from_sorted(mask.width, mask.height, at, states)
+    }
+
+    /// The same marks, a state per pixel.
+    pub fn to_mask(&self) -> Mask {
+        let mut m = Mask::new(self.width, self.height);
+        for (&i, &s) in self.at.iter().zip(&self.states) {
+            m.data[i] = s;
+        }
+        m
+    }
+
+    /// Whether pixel `i` (in raster order) is unmarked.
+    pub fn clean(&self, i: usize) -> bool {
+        self.bits[i / 64] >> (i % 64) & 1 == 0
+    }
+
+    fn mark(&mut self, i: usize) {
+        self.bits[i / 64] |= 1 << (i % 64);
+    }
+
+    /// Number of marked pixels.
+    pub fn marked(&self) -> usize {
+        self.at.len()
+    }
+
+    /// The marked pixels in raster order, and their states.
+    pub fn into_marked(self) -> (Vec<usize>, Vec<u8>) {
+        (self.at, self.states)
+    }
+
+    /// Sets pixel `i` to state `s` for each `(i, s)` of `changes`, later ones winning.
+    pub fn set(&mut self, mut changes: Vec<(usize, u8)>) {
+        if changes.is_empty() {
+            return;
+        }
+        // Stable, so the last change of each pixel stays last.
+        changes.sort_by_key(|&(i, _)| i);
+        let mut last: Vec<(usize, u8)> = Vec::with_capacity(changes.len());
+        for c in changes {
+            match last.last_mut() {
+                Some(l) if l.0 == c.0 => *l = c,
+                _ => last.push(c),
+            }
+        }
+        let mut old = self
+            .at
+            .iter()
+            .copied()
+            .zip(self.states.iter().copied())
+            .peekable();
+        let mut merged = Vec::with_capacity(self.at.len() + last.len());
+        for (j, s) in last {
+            while let Some(o) = old.next_if(|&(i, _)| i < j) {
+                merged.push(o);
+            }
+            old.next_if(|&(i, _)| i == j);
+            merged.push((j, s));
+        }
+        merged.extend(old);
+        let (at, states) = merged
+            .into_iter()
+            .filter(|&(_, s)| s != state::CLEAN)
+            .unzip();
+        *self = Marks::from_sorted(self.width, self.height, at, states);
+    }
+}
+
 /// Window radius of the detection test at a resolution: `round(dpi / 450)`.
 pub fn radius(dpi: f64) -> usize {
     if dpi > 0.0 {
@@ -159,10 +266,10 @@ pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
         }),
         done: vec![false; w * h],
     };
-    repair(&mut work, &mask, run_limit(radius(p.dpi)));
+    repair(&mut work, &Marks::of(&mask), run_limit(radius(p.dpi)));
     let Dense { mut buf, done } = work;
     if p.grain {
-        buf = grain_filter(&buf, w, h);
+        grain_filter(&mut buf, w, h);
     }
     let out = par_fill(w * 3, h, |y, row| {
         let src = linear.row(y);
@@ -186,10 +293,15 @@ fn find_mask(linear: &Image, p: &Params, mask: Option<Mask>) -> Mask {
 /// The mask the repair finds itself: the dust FlexColor's test finds, or none when `p` finds no
 /// dust.
 pub fn detect(linear: &Image, p: &Params) -> Mask {
+    detect_marks(linear, p).to_mask()
+}
+
+/// [`detect`], held as [`Marks`] throughout.
+pub fn detect_marks(linear: &Image, p: &Params) -> Marks {
     if p.finds_dust() {
-        find_dust(linear, radius(p.dpi), p.level)
+        find_marks(linear, radius(p.dpi), p.level)
     } else {
-        Mask::new(linear.width, linear.height)
+        Marks::new(linear.width, linear.height)
     }
 }
 
@@ -204,38 +316,32 @@ pub struct Patch {
 
 impl Patch {
     /// [`apply`]'s repair on the whole of `linear`, keeping only the pixels written (no
-    /// full-size copy). Returns them and the mask used.
-    pub fn find(linear: &Image, p: &Params, mask: Option<Mask>) -> (Patch, Mask) {
-        let mask = find_mask(linear, p, mask);
-        let m = &mask.data;
-        let marked = par_find(linear.width, linear.height, |i| m[i] != state::CLEAN);
+    /// full-size copy): `marks` are the damaged pixels, or None to [`detect`] them (no full-size
+    /// mask either). Returns the patch and the marks used.
+    pub fn find(linear: &Image, p: &Params, marks: Option<Marks>) -> (Patch, Marks) {
+        let marks = marks.unwrap_or_else(|| detect_marks(linear, p));
+        let marked = &marks.at;
         let rows = (0..=linear.height)
             .map(|y| marked.partition_point(|&i| i < y * linear.width))
             .collect();
         let mut work = Sparse {
             linear,
-            px: vec![[0; 3]; marked.len()],
-            marked,
+            marks: &marks,
             rows,
-            done: vec![0; (linear.width * linear.height).div_ceil(64)],
+            px: vec![None; marked.len()],
         };
-        repair(&mut work, &mask, run_limit(radius(p.dpi)));
-        let Sparse {
-            marked, px, done, ..
-        } = work;
+        repair(&mut work, &marks, run_limit(radius(p.dpi)));
         let (at, px) = marked
-            .into_iter()
-            .zip(px)
-            .filter(|&(i, _)| done[i / 64] >> (i % 64) & 1 != 0)
+            .iter()
+            .zip(work.px)
+            .filter_map(|(&i, px)| Some((i, px?)))
             .unzip();
-        (
-            Patch {
-                width: linear.width,
-                at,
-                px,
-            },
-            mask,
-        )
+        let patch = Patch {
+            width: linear.width,
+            at,
+            px,
+        };
+        (patch, marks)
     }
 
     /// Number of pixels the patch writes.
@@ -280,11 +386,9 @@ impl Patch {
             }
         }
         if p.grain {
-            let filtered = grain_filter(&buf, w, h);
-            buf = par_fill(w * 3, h, |y, row| {
-                for (o, &v) in row.iter_mut().zip(&filtered[y * w * 3..(y + 1) * w * 3]) {
-                    *o = from_work(v);
-                }
+            grain_filter(&mut buf, w, h);
+            par_rows(&mut buf, w * 3, band_rows(w, h), |_, band| {
+                band.iter_mut().for_each(|v| *v = from_work(*v));
             });
         }
         Image {
@@ -307,11 +411,15 @@ fn presum_shift(n: usize) -> u32 {
 /// `FindDustAndScratch` without the scratch tracer, then the two growth passes, on linear 14-bit
 /// RGB (read in the working scale). `level` is DustLevel / 100.
 pub fn find_dust(linear: &Image, r: usize, level: f64) -> Mask {
+    find_marks(linear, r, level).to_mask()
+}
+
+/// [`find_dust`] as [`Marks`], with no full-size mask on the way.
+fn find_marks(linear: &Image, r: usize, level: f64) -> Marks {
     let (w, h) = (linear.width, linear.height);
-    let mut mask = Mask::new(w, h);
     let n = 2 * r + 1;
     if r == 0 || w < n || h < n + 1 {
-        return mask;
+        return Marks::new(w, h);
     }
     let nn = (n * n) as f64;
     let shift = presum_shift(n);
@@ -324,12 +432,13 @@ pub fn find_dust(linear: &Image, r: usize, level: f64) -> Mask {
     // Rows are tested in bands, each on its own core. A band starts its column sums (of the
     // samples and their squares over the window's rows) afresh; they are exact integers, so
     // they equal the running sums of one pass.
-    par_rows(&mut mask.data, w, band_rows(w, h), |y0, band| {
+    let dust = par_collect(w, h, |y0, y1| {
+        let mut found = Vec::new();
         // FlexColor updates the column sums before testing, so its first tested row is r + 1.
         let first = y0.max(r + 1);
-        let end = (y0 + band.len() / w).min(h - r);
+        let end = y1.min(h - r);
         if first >= end {
-            return;
+            return found;
         }
         let mut sum = vec![0u32; w * 3];
         let mut sq = vec![0u32; w * 3];
@@ -346,7 +455,6 @@ pub fn find_dust(linear: &Image, r: usize, level: f64) -> Mask {
                 sum[i] = sum[i] - old + new;
                 sq[i] = sq[i] - old * old + new * new;
             }
-            let row = &mut band[(y - y0) * w..(y - y0 + 1) * w];
             let mut s = [0f64; 3];
             let mut q = [0f64; 3];
             for x in 0..2 * r {
@@ -371,7 +479,7 @@ pub fn find_dust(linear: &Image, r: usize, level: f64) -> Mask {
                     f64::from((d * d) as i32) > var
                 });
                 if dust {
-                    row[x] = state::DUST;
+                    found.push(y * w + x);
                 }
                 for c in 0..3 {
                     s[c] -= f64::from(sum[(x - r) * 3 + c]);
@@ -379,16 +487,21 @@ pub fn find_dust(linear: &Image, r: usize, level: f64) -> Mask {
                 }
             }
         }
+        found
     });
-    grow(linear, &mut mask, r, k);
-    mask
+    grow(linear, dust, w, h, r, k)
 }
 
 /// Indices `i` of a `w` x `h` image where `f(i)` holds, in raster order, found on every core.
 fn par_find(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> {
+    par_collect(w, h, |y0, y1| (y0 * w..y1 * w).filter(|&i| f(i)).collect())
+}
+
+/// `f(y0, y1)` for bands of rows `y0..y1` of a `w` x `h` image, on every core, concatenated
+/// from the top.
+fn par_collect<T: Send>(w: usize, h: usize, f: impl Fn(usize, usize) -> Vec<T> + Sync) -> Vec<T> {
     let rows = band_rows(w, h).max(1);
-    let band =
-        |y0: usize| -> Vec<usize> { (y0 * w..(y0 + rows).min(h) * w).filter(|&i| f(i)).collect() };
+    let band = |y0: usize| f(y0, (y0 + rows).min(h));
     if rows >= h {
         return band(0);
     }
@@ -404,38 +517,40 @@ fn par_find(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> 
     })
 }
 
-/// Pixels off the image's border where `f(i)` holds, in raster order.
-fn interior(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> {
-    par_find(w, h, |i| {
-        let (x, y) = (i % w, i / w);
-        x > 0 && x + 1 < w && y > 0 && y + 1 < h && f(i)
-    })
-}
-
-/// The two growth passes after detection. Each visits, in raster order, only the pixels it
-/// could mark (found on every core first): its result at a pixel depends on pixels it marked
-/// earlier in the scan, so the visits run on one.
-fn grow(linear: &Image, mask: &mut Mask, r: usize, k: f64) {
-    let (w, h) = (mask.width, mask.height);
+/// The two growth passes after detection, on the marks of `dust` (raster order). Each visits,
+/// in raster order, only the pixels it could mark: clean pixels off the border beside a mark.
+/// Its result at a pixel depends on pixels it marked earlier in the scan, so the visits run on
+/// one core.
+fn grow(linear: &Image, dust: Vec<usize>, w: usize, h: usize, r: usize, k: f64) -> Marks {
+    let states = vec![state::DUST; dust.len()];
+    let mut marks = Marks::from_sorted(w, h, dust, states);
     if w < 3 || h < 3 {
-        return;
+        return marks;
     }
     let red = |x: usize, y: usize| f64::from(to_work(linear.data[(y * w + x) * 3]));
+    // Clean pixels off the border with a marked 4-neighbor among `from`, in raster order.
+    let beside = |marks: &Marks, from: &[usize]| {
+        let mut v: Vec<usize> = from
+            .iter()
+            .flat_map(|&j| [j.wrapping_sub(w), j.wrapping_sub(1), j + 1, j + w])
+            .filter(|&i| {
+                let (x, y) = (i % w, i / w);
+                x > 0 && x + 1 < w && y > 0 && y + 1 < h && marks.clean(i)
+            })
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
     // A clean pixel beside dust is dust too if it is dark against the clean pixels around it.
     // The pass marks only GROWN, so which pixels are beside dust is known before it starts.
-    let m = &mask.data;
-    let beside_dust = interior(w, h, |i| {
-        m[i] < 2
-            && [i - w, i - 1, i + 1, i + w]
-                .iter()
-                .any(|&j| m[j] == state::DUST)
-    });
-    for i in beside_dust {
+    let mut grown = Vec::new();
+    for i in beside(&marks, &marks.at) {
         let (x, y) = (i % w, i / w);
         let (mut n, mut s, mut q) = (0usize, 0f64, 0f64);
         for yy in y.saturating_sub(r)..(y + r + 1).min(h) {
             for xx in x.saturating_sub(r)..(x + r + 1).min(w) {
-                if mask.data[yy * w + xx] == state::CLEAN {
+                if marks.clean(yy * w + xx) {
                     let v = red(xx, yy);
                     n += 1;
                     s += v;
@@ -448,30 +563,42 @@ fn grow(linear: &Image, mask: &mut Mask, r: usize, k: f64) {
             let v = red(x, y);
             let var = (q - n as f64 * mean * mean) / (n - 1) as f64;
             if v < mean && var * k * k < (mean - v) * (mean - v) {
-                mask.data[i] = state::GROWN;
+                marks.mark(i);
+                grown.push(i);
             }
         }
     }
     // Fill in: three or four marked 4-neighbors. The neighbors below and to the right are not
     // visited yet, so a pixel the pass marks had a marked neighbor before it started.
-    let dusty = |m: &[u8], j: usize| matches!(m[j], state::DUST | state::GROWN);
-    let m = &mask.data;
-    let near_marks = interior(w, h, |i| {
-        m[i] < 2
-            && [i - w, i + w, i - 1, i + 1]
-                .into_iter()
-                .any(|j| dusty(m, j))
-    });
-    for i in near_marks {
-        let m = &mask.data;
+    let mut near = beside(&marks, &marks.at);
+    near.extend(beside(&marks, &grown));
+    near.sort_unstable();
+    near.dedup();
+    for i in near {
         if [i - w, i + w, i - 1, i + 1]
             .into_iter()
-            .filter(|&j| dusty(m, j))
+            .filter(|&j| !marks.clean(j))
             .count()
             > 2
         {
-            mask.data[i] = state::GROWN;
+            marks.mark(i);
+            grown.push(i);
         }
+    }
+    if grown.is_empty() {
+        return marks;
+    }
+    let Marks { bits, at, .. } = marks;
+    let mut all: Vec<(usize, u8)> = at.into_iter().map(|i| (i, state::DUST)).collect();
+    all.extend(grown.into_iter().map(|i| (i, state::GROWN)));
+    all.sort_unstable_by_key(|&(i, _)| i);
+    let (at, states) = all.into_iter().unzip();
+    Marks {
+        width: w,
+        height: h,
+        bits,
+        at,
+        states,
     }
 }
 
@@ -547,20 +674,27 @@ impl Work for Dense {
 /// The scan read through [`to_work`], and the values of the marked pixels filled so far.
 struct Sparse<'a> {
     linear: &'a Image,
-    /// The marked pixels in raster order, and their values once filled.
-    marked: Vec<usize>,
-    px: Vec<[u16; 3]>,
-    /// Where each row's marked pixels start in `marked`, and the end.
+    marks: &'a Marks,
+    /// Where each row's marked pixels start in `marks.at`, and the end.
     rows: Vec<usize>,
-    /// One bit per pixel: filled.
-    done: Vec<u64>,
+    /// Each marked pixel's value once filled.
+    px: Vec<Option<[u16; 3]>>,
 }
 
 impl Sparse<'_> {
+    /// The fill of pixel `i`, None when it is clean or not filled yet.
+    fn filled(&self, i: usize) -> Option<[u16; 3]> {
+        if self.marks.clean(i) {
+            None
+        } else {
+            self.px[self.slot(i)]
+        }
+    }
+
     fn slot(&self, i: usize) -> usize {
         let y = i / self.linear.width;
         let (a, b) = (self.rows[y], self.rows[y + 1]);
-        a + self.marked[a..b]
+        a + self.marks.at[a..b]
             .binary_search(&i)
             .expect("only marked pixels are filled")
     }
@@ -568,42 +702,38 @@ impl Sparse<'_> {
 
 impl Work for Sparse<'_> {
     fn get(&self, i: usize) -> [u16; 3] {
-        if self.done(i) {
-            self.px[self.slot(i)]
-        } else {
+        self.filled(i).unwrap_or_else(|| {
             let d = &self.linear.data[i * 3..i * 3 + 3];
             [d[0], d[1], d[2]].map(to_work)
-        }
+        })
     }
 
     fn done(&self, i: usize) -> bool {
-        self.done[i / 64] >> (i % 64) & 1 != 0
+        self.filled(i).is_some()
     }
 
     fn set(&mut self, i: usize, px: [u16; 3]) {
         let k = self.slot(i);
-        self.px[k] = px;
-        self.done[i / 64] |= 1 << (i % 64);
+        self.px[k] = Some(px);
     }
 }
 
 /// `CFilmRepairDust2::Repair` over the whole image. Each pass visits the marked pixels (found on
 /// every core) in raster order, on one core: a fill reads pixels filled before it.
-fn repair(work: &mut impl Work, mask: &Mask, limit: usize) {
-    let (w, h) = (mask.width, mask.height);
-    let m = &mask.data;
-    let marked = par_find(w, h, |i| m[i] != state::CLEAN);
+fn repair(work: &mut impl Work, marks: &Marks, limit: usize) {
+    let (w, h) = (marks.width, marks.height);
+    let marked = &marks.at;
     if marked.is_empty() {
         return;
     }
 
     // Pass 1: specks and the edges of larger marks, from their clean neighbors.
     let mut left = false;
-    for &i in &marked {
+    for (&i, &s) in marked.iter().zip(&marks.states) {
         let (x, y) = (i % w, i / w);
-        match m[i] {
+        match s {
             state::DUST | state::GROWN | 1 => {
-                match two_brightest(|j| work.get(j), x, y, w, h, |j| m[j] == state::CLEAN) {
+                match two_brightest(|j| work.get(j), x, y, w, h, |j| marks.clean(j)) {
                     Some(px) => work.set(i, px),
                     None => left = true,
                 }
@@ -615,12 +745,12 @@ fn repair(work: &mut impl Work, mask: &Mask, limit: usize) {
     // Pass 2: interpolate across the shorter run of marked pixels, adding grain.
     let mut stuck = false;
     if left {
-        for &i in &marked {
+        for &i in marked {
             let (x, y) = (i % w, i / w);
             if work.done(i) {
                 continue;
             }
-            let clean = |xx: usize, yy: usize| m[yy * w + xx] == state::CLEAN;
+            let clean = |xx: usize, yy: usize| marks.clean(yy * w + xx);
             let horizontal = (0..x).rev().find(|&xx| clean(xx, y)).and_then(|xl| {
                 (x + 1..w)
                     .find(|&xx| clean(xx, y))
@@ -679,12 +809,12 @@ fn repair(work: &mut impl Work, mask: &Mask, limit: usize) {
             break;
         }
         stuck = false;
-        for &i in &marked {
+        for &i in marked {
             let (x, y) = (i % w, i / w);
             if work.done(i) {
                 continue;
             }
-            let usable = |j: usize| m[j] == state::CLEAN || work.done(j);
+            let usable = |j: usize| marks.clean(j) || work.done(j);
             match two_brightest(|j| work.get(j), x, y, w, h, usable) {
                 Some(px) => work.set(i, px),
                 None => stuck = true,
@@ -731,37 +861,63 @@ fn median3_rgb(a: [u16; 3], b: [u16; 3], d: [u16; 3]) -> [u16; 3] {
     if lows > 1 || highs > 1 { b } else { out }
 }
 
-/// `GrainFilterAndLookup`: a vertical median of three rows, then a horizontal median of three of
-/// those, with the coherence rule of [`median3_rgb`]. The first and last row pass unchanged; the
-/// first and last pixel of a row get the vertical median only.
-fn grain_filter(buf: &[u16], w: usize, h: usize) -> Vec<u16> {
-    let mut out = buf.to_vec();
+/// `GrainFilterAndLookup`, in place: a vertical median of three rows, then a horizontal median
+/// of three of those, with the coherence rule of [`median3_rgb`]. The first and last row pass
+/// unchanged; the first and last pixel of a row get the vertical median only. Each row reads the
+/// rows around it as they were before the filter.
+fn grain_filter(buf: &mut [u16], w: usize, h: usize) {
     if h < 3 || w < 1 {
-        return out;
+        return;
     }
-    let px = |x: usize, y: usize| -> [u16; 3] {
-        let i = (y * w + x) * 3;
-        [buf[i], buf[i + 1], buf[i + 2]]
-    };
-    par_rows(&mut out, w * 3, band_rows(w, h), |y0, band| {
+    let line = w * 3;
+    let rows = band_rows(w, h).max(1);
+    // The rows just outside each band, before any band changes them.
+    let row = |y: usize| buf[y * line..(y + 1) * line].to_vec();
+    let edges: Vec<(Vec<u16>, Vec<u16>)> = (0..h)
+        .step_by(rows)
+        .map(|y0| {
+            let y1 = (y0 + rows).min(h);
+            let above = y0.checked_sub(1).map(row).unwrap_or_default();
+            let below = if y1 < h { row(y1) } else { Vec::new() };
+            (above, below)
+        })
+        .collect();
+    par_rows(buf, line, rows, |y0, band| {
+        let (above, below) = &edges[y0 / rows];
+        let n = band.len() / line;
+        // Rows y - 1 and y as they were.
+        let mut prev = above.clone();
+        let mut cur = band[..line].to_vec();
         let mut vert = vec![[0u16; 3]; w];
-        for (y, row) in (y0..).zip(band.chunks_exact_mut(w * 3)) {
-            if y == 0 || y == h - 1 {
-                continue;
+        let mut out = vec![0u16; line];
+        for r in 0..n {
+            let y = y0 + r;
+            let next = if r + 1 < n {
+                &band[(r + 1) * line..(r + 2) * line]
+            } else {
+                below.as_slice()
+            };
+            if y > 0 && y + 1 < h {
+                let px = |row: &[u16], x: usize| [row[x * 3], row[x * 3 + 1], row[x * 3 + 2]];
+                for (x, v) in vert.iter_mut().enumerate() {
+                    *v = median3_rgb(px(&prev, x), px(&cur, x), px(next, x));
+                }
+                for (x, o) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    *o = if x == 0 || x + 1 == w {
+                        vert[x]
+                    } else {
+                        median3_rgb(vert[x - 1], vert[x], vert[x + 1])
+                    };
+                }
             }
-            for (x, v) in vert.iter_mut().enumerate() {
-                *v = median3_rgb(px(x, y - 1), px(x, y), px(x, y + 1));
-            }
-            for (x, o) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-                *o = if x == 0 || x + 1 == w {
-                    vert[x]
-                } else {
-                    median3_rgb(vert[x - 1], vert[x], vert[x + 1])
-                };
+            std::mem::swap(&mut prev, &mut cur);
+            cur.clear();
+            cur.extend_from_slice(next);
+            if y > 0 && y + 1 < h {
+                band[r * line..(r + 1) * line].copy_from_slice(&out);
             }
         }
     });
-    out
 }
 
 #[cfg(test)]
@@ -964,6 +1120,55 @@ pub(crate) mod tests {
         );
     }
 
+    /// The grain filter writing a copy, as a reference: a vertical median of three rows, then a horizontal median of three of
+    /// those, with the coherence rule of [`median3_rgb`]. The first and last row pass unchanged; the
+    /// first and last pixel of a row get the vertical median only.
+    fn grain_filter_copy(buf: &[u16], w: usize, h: usize) -> Vec<u16> {
+        let mut out = buf.to_vec();
+        if h < 3 || w < 1 {
+            return out;
+        }
+        let px = |x: usize, y: usize| -> [u16; 3] {
+            let i = (y * w + x) * 3;
+            [buf[i], buf[i + 1], buf[i + 2]]
+        };
+        par_rows(&mut out, w * 3, band_rows(w, h), |y0, band| {
+            let mut vert = vec![[0u16; 3]; w];
+            for (y, row) in (y0..).zip(band.chunks_exact_mut(w * 3)) {
+                if y == 0 || y == h - 1 {
+                    continue;
+                }
+                for (x, v) in vert.iter_mut().enumerate() {
+                    *v = median3_rgb(px(x, y - 1), px(x, y), px(x, y + 1));
+                }
+                for (x, o) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                    *o = if x == 0 || x + 1 == w {
+                        vert[x]
+                    } else {
+                        median3_rgb(vert[x - 1], vert[x], vert[x + 1])
+                    };
+                }
+            }
+        });
+        out
+    }
+
+    /// The grain filter in place equals the filter writing a copy, wherever bands start.
+    #[test]
+    fn grain_filter_in_place_equals_a_copy() {
+        for (w, h) in [(1, 3), (2, 2), (5, 3), (31, 40), (64, 17)] {
+            let img = grainy(w, h, 5);
+            let want = grain_filter_copy(&img.data, w, h);
+            for rows in [1, 2, 3, 7, 64] {
+                crate::pipeline::TEST_BAND_ROWS.set(Some(rows));
+                let mut got = img.data.clone();
+                grain_filter(&mut got, w, h);
+                crate::pipeline::TEST_BAND_ROWS.set(None);
+                assert!(got == want, "{w}x{h} rows {rows}");
+            }
+        }
+    }
+
     #[test]
     fn grain_filter_leaves_flat_areas_and_edges_alone() {
         let mut img = Image::new(8, 6);
@@ -1128,6 +1333,41 @@ pub(crate) mod tests {
 
     /// A mask of 40 x 3 px blots one clean row apart, down rows `y0..y1`: the run across each
     /// blot takes its grain from the column above, which is the blot above, already repaired.
+    /// Marks hold a mask exactly, and changes to them land as on the mask, later ones winning.
+    #[test]
+    fn marks_hold_a_mask() {
+        let (w, h) = (37, 23);
+        let mut rng = Rng::new(9);
+        let mut mask = Mask::new(w, h);
+        let mut states = [state::DUST, state::GROWN, state::SCRATCH, state::BRUSH]
+            .iter()
+            .cycle();
+        for v in &mut mask.data {
+            if rng.next() < 0.2 {
+                *v = *states.next().unwrap();
+            }
+        }
+        let mut marks = Marks::of(&mask);
+        assert_eq!(marks.to_mask(), mask);
+        assert_eq!(marks.marked(), mask.marked());
+        for (i, &v) in mask.data.iter().enumerate() {
+            assert_eq!(marks.clean(i), v == state::CLEAN, "{i}");
+        }
+        let mut changes = Vec::new();
+        for _ in 0..300 {
+            let i = (rng.next() * (w * h) as f64) as usize;
+            let s = if rng.next() < 0.5 {
+                state::CLEAN
+            } else {
+                state::BRUSH
+            };
+            changes.push((i, s));
+            mask.data[i] = s;
+        }
+        marks.set(changes);
+        assert_eq!(marks, Marks::of(&mask));
+    }
+
     fn blot_ladder(w: usize, h: usize, y0: usize, y1: usize) -> Mask {
         let mut mask = Mask::new(w, h);
         for y in (y0..y1).filter(|y| (y - y0) % 4 != 3) {
@@ -1204,7 +1444,7 @@ pub(crate) mod tests {
             for grain in [false, true] {
                 let p = Params { level, dpi, grain };
                 let (whole, _) = apply(&img, &p, mask.clone());
-                let (patch, _) = Patch::find(&img, &p, mask.clone());
+                let (patch, _) = Patch::find(&img, &p, mask.as_ref().map(Marks::of));
                 for rows in [1, 7, 64] {
                     let mut banded = Vec::new();
                     for y0 in (0..h).step_by(rows) {
@@ -1241,7 +1481,7 @@ pub(crate) mod tests {
                     grain,
                 };
                 let (whole, _) = apply(&img, &p, mask.clone());
-                let (patch, _) = Patch::find(&img, &p, mask.clone());
+                let (patch, _) = Patch::find(&img, &p, mask.as_ref().map(Marks::of));
                 for side in [1, 13, 64] {
                     for y0 in (0..h).step_by(side) {
                         for x0 in (0..w).step_by(side) {
