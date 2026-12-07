@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use clap::{Args, Subcommand, ValueEnum};
+use clap::{Args, Subcommand};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
     Conflict, Counters, NameFields, NamePreset, NamePresets, Place, Target, Template, VARS,
@@ -16,16 +16,6 @@ use flexdrum_imaging::naming::{
 use flexdrum_library::{ConfigDir, counters_path};
 
 use crate::Result;
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum ConflictArg {
-    /// Keep the existing file and add a number to the new one.
-    Counter,
-    /// Write nothing when the file exists.
-    Skip,
-    /// Replace the existing file.
-    Overwrite,
-}
 
 /// Naming options shared by `scan`, `convert` and `names show`.
 #[derive(Args, Clone, Default)]
@@ -40,8 +30,8 @@ pub struct NameArgs {
     pub name_template: Option<String>,
     /// When the named file exists (default: the preset's policy, else counter). A preset's
     /// "overwrite" only applies when given here too.
-    #[arg(long, value_enum)]
-    pub conflict: Option<ConflictArg>,
+    #[arg(long, value_parser = crate::choices::conflict())]
+    pub conflict: Option<Conflict>,
 }
 
 fn load_presets() -> NamePresets {
@@ -70,16 +60,14 @@ impl Namer {
             format!("template {:?}: {}", preset.template, list.join("; "))
         })?;
         let conflict = match a.conflict {
-            Some(ConflictArg::Counter) => Conflict::Counter,
-            Some(ConflictArg::Skip) => Conflict::Skip,
-            Some(ConflictArg::Overwrite) => Conflict::Overwrite,
+            Some(c) => c,
             // Replacing files needs saying so on the command line.
             None if preset.conflict == Conflict::Overwrite => {
                 eprintln!(
                     "note: the preset replaces existing files; add --conflict overwrite to allow \
                      it here (adding a number instead)"
                 );
-                Conflict::Counter
+                Conflict::default()
             }
             None => preset.conflict,
         };
