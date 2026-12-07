@@ -104,7 +104,7 @@ impl Tiles {
         let patch = self
             .patch
             .as_ref()
-            .filter(|(k, _)| Some(*k) == repair)
+            .filter(|(k, _)| repair.as_ref() == Some(k))
             .map(|(_, p)| p.clone());
         TileJob {
             key: self.key,
@@ -145,11 +145,11 @@ impl TileJob {
         let linear = &self.doc.image;
         let (dark, dpi) = (self.doc.dark_std_dev(), self.doc.dpi);
         let mut found = None;
-        let patch = match (&self.patch, self.repair) {
+        let patch = match (&self.patch, &self.repair) {
             (Some(p), _) => Some(p.clone()),
             (None, Some(k)) => tile::shared_patch(linear, &self.setting, dpi).map(|p| {
                 let p = Arc::new(p);
-                found = Some((k, p.clone()));
+                found = Some((k.clone(), p.clone()));
                 p
             }),
             (None, None) => None,

@@ -47,7 +47,8 @@
 //!                          on its job. Notifications are only recorded here, never posted; they
 //!                          show in `state` as `notify N: kind | title | text | job | outcome`
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
-//!   open PATH              open a file as if picked in the Open dialog
+//!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
+//!                          folder, like `answer`)
 //!   answer [PATH ...]      answer the next file prompt (Open, Choose, Import, Save, ...) with
 //!                          PATHs instead of showing the dialog; with none, as if cancelled.
 //!                          Queue it before the click that asks; answers are used in order.
@@ -911,7 +912,11 @@ impl Harness {
                 self.pump(50);
             }
             "open" => {
-                let path = std::path::PathBuf::from(rest.trim());
+                let rest = rest.trim();
+                let path = match rest.strip_prefix("out:") {
+                    Some(rel) => output_path(rel),
+                    None => std::path::PathBuf::from(rest),
+                };
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, cx| w.open_paths(vec![path], cx)));
                 self.pump(50);

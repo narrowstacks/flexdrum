@@ -9,6 +9,7 @@ use std::io;
 
 use crate::Result;
 pub use crate::color::GrayMix;
+use crate::dust_edits::DustEdits;
 use crate::icc;
 use crate::image::Image;
 use crate::negative::{self, DEFAULT_CROSSTALK, MAX_CROSSTALK, NegOutput, NegativeParams};
@@ -33,6 +34,9 @@ pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
 pub(crate) const GRAIN_KEY: &str = "FlexdrumGrainFilter";
 /// Settings key choosing Flexdrum's dust detector over FlexColor's. Dropped like `ENGINE_KEY`.
 pub(crate) const DUST_DETECTOR_KEY: &str = "FlexdrumDustDetector";
+/// Settings key holding the brush edits of the dust mask (`dust_edits`). Belongs to the frame like
+/// the skew; dropped like `ENGINE_KEY`.
+pub(crate) const DUST_EDITS_KEY: &str = "FlexdrumDustEdits";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -410,13 +414,14 @@ pub fn neutral_balance(s: &ImageSetting, patch: [f32; 3]) -> Option<[f32; 3]> {
 }
 
 /// `onto` with the orientation (the image description and the skew) of `from`, when `from` has
-/// one.
+/// one, and `from`'s dust mask edits, which belong to its frame too.
 pub fn keep_orientation(from: &ImageSetting, onto: ImageSetting) -> ImageSetting {
     let mut s = ImageSetting {
         description: from.description.clone().or(onto.description),
         ..onto
     };
     set_skew(&mut s, skew(from));
+    set_dust_edits(&mut s, dust_edits(from).as_ref());
     s
 }
 
@@ -501,45 +506,89 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
     };
 }
 
-/// The repair a setting asks for on an image of `dpi`, None when it changes nothing.
-pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<(repair::Params, DustDetector)> {
+/// The brush edits of the setting's dust mask; None when there are none.
+pub fn dust_edits(s: &ImageSetting) -> Option<DustEdits> {
+    s.extra
+        .get(DUST_EDITS_KEY)
+        .and_then(DustEdits::from_plist)
+        .filter(|e| !e.is_empty())
+}
+
+/// Stores the brush edits of the setting's dust mask; None or no strokes removes them.
+pub fn set_dust_edits(s: &mut ImageSetting, e: Option<&DustEdits>) {
+    match e.filter(|e| !e.is_empty()) {
+        Some(e) => s.extra.insert(DUST_EDITS_KEY.into(), e.to_plist()),
+        None => s.extra.remove(DUST_EDITS_KEY),
+    };
+}
+
+/// What a setting's dust repair does to an image: the stage's parameters, the detector, and
+/// the brush edits laid over what it finds.
+pub(crate) struct RepairPlan {
+    pub(crate) p: repair::Params,
+    pub(crate) detector: DustDetector,
+    pub(crate) edits: Option<DustEdits>,
+}
+
+/// The repair a setting asks for on an image of `dpi`, None when it changes nothing. Brush edits
+/// run the repair even when the level finds nothing.
+pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     let d = dust(s);
     let p = repair::Params {
         level: d.level as f64 / 100.0,
         dpi,
         grain: d.grain,
     };
-    (d.on && p.active()).then_some((p, d.detector))
+    let edits = dust_edits(s);
+    (d.on && (p.active() || (edits.is_some() && dpi > 0.0))).then_some(RepairPlan {
+        p,
+        detector: d.detector,
+        edits,
+    })
 }
 
 /// Finds and repairs dust (and filters grain) as the setting asks, on linear data at `dpi`.
-fn run_repair(linear: &Image, p: &repair::Params, detector: DustDetector) -> (Image, Mask) {
-    repair::apply(linear, p, detector_mask(linear, p, detector))
+fn run_repair(linear: &Image, plan: &RepairPlan) -> (Image, Mask) {
+    repair::apply(linear, &plan.p, plan_mask(linear, plan))
 }
 
-/// The mask Flexdrum's detector finds, or None for FlexColor's test (which the repair runs).
-pub(crate) fn detector_mask(
-    linear: &Image,
-    p: &repair::Params,
-    detector: DustDetector,
-) -> Option<Mask> {
-    match detector {
-        DustDetector::Classic => None,
-        DustDetector::Auto => Some(crate::dust::detect(linear, p.dpi, p.level)),
+/// The mask the repair gets: what the detector finds with the brush edits applied, or None to
+/// let the repair run FlexColor's test itself (FlexColor's detector, no edits).
+pub(crate) fn plan_mask(linear: &Image, plan: &RepairPlan) -> Option<Mask> {
+    let mut m = match (plan.detector, &plan.edits) {
+        (DustDetector::Classic, None) => return None,
+        (DustDetector::Classic, Some(_)) => repair::detect(linear, &plan.p),
+        (DustDetector::Auto, _) => crate::dust::detect(linear, plan.p.dpi, plan.p.level),
+    };
+    if let Some(e) = &plan.edits {
+        e.apply(&mut m);
     }
+    Some(m)
 }
 
-/// Everything a dust repair reads besides the pixels: the setting's dust settings and the
-/// resolution it runs at. A repair of the same pixels under an equal key is the same.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Everything a dust repair reads besides the pixels: the setting's dust settings, its brush
+/// edits and the resolution it runs at. A repair of the same pixels under an equal key is the
+/// same.
+#[derive(Clone, Debug, PartialEq)]
 pub struct RepairKey {
     pub dust: Dust,
+    pub edits: Option<DustEdits>,
     pub dpi: f64,
+}
+
+impl RepairKey {
+    fn of(s: &ImageSetting, plan: &RepairPlan) -> RepairKey {
+        RepairKey {
+            dust: dust(s),
+            edits: plan.edits.clone(),
+            dpi: plan.p.dpi,
+        }
+    }
 }
 
 /// The key of the repair a setting asks for on an image of `dpi`, None when it changes nothing.
 pub fn repair_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
-    repair_params(s, dpi).map(|_| RepairKey { dust: dust(s), dpi })
+    repair_params(s, dpi).map(|plan| RepairKey::of(s, &plan))
 }
 
 /// Linear data repaired of dust, and the mask the repair used (not oriented).
@@ -552,23 +601,20 @@ pub struct Repaired {
 /// The dust repair a setting asks for on linear data at `dpi`; None when it changes nothing.
 /// The first stage of [`develop_scaled`]: nothing runs before it.
 pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
-    let (p, detector) = repair_params(s, dpi)?;
-    let (image, mask) = run_repair(linear, &p, detector);
+    let plan = repair_params(s, dpi)?;
+    let (image, mask) = run_repair(linear, &plan);
     Some(Repaired {
-        key: RepairKey { dust: dust(s), dpi },
+        key: RepairKey::of(s, &plan),
         image,
         mask,
     })
 }
 
-/// The dust mask a setting finds on linear data at `dpi` (unrepaired, not oriented); None when
-/// the setting's dust removal is off.
+/// The dust mask a setting finds on linear data at `dpi`, brush edits applied (unrepaired, not
+/// oriented); None when the setting's dust removal is off.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
-    let (p, detector) = repair_params(s, dpi)?;
-    Some(match detector {
-        DustDetector::Auto => crate::dust::detect(linear, p.dpi, p.level),
-        DustDetector::Classic => repair::find_dust(linear, repair::radius(p.dpi), p.level),
-    })
+    let plan = repair_params(s, dpi)?;
+    Some(plan_mask(linear, &plan).unwrap_or_else(|| repair::detect(linear, &plan.p)))
 }
 
 /// Whether a setting develops to gray (its Mode is a gray one).
@@ -704,6 +750,25 @@ pub fn orient_image(img: Image, s: &ImageSetting) -> Image {
     Orient::of_setting(s).image(img)
 }
 
+/// The point of a `width` x `height` scan (pixels, film orientation) shown at `view` (0..1
+/// across the developed image, oriented and straightened as the setting asks). Inverts
+/// [`orient_image`].
+pub fn scan_point(width: usize, height: usize, s: &ImageSetting, view: (f32, f32)) -> (f32, f32) {
+    let (x, y) = Orient::of_setting(s).inverse().point(view);
+    let deg = skew(s);
+    if !straighten::is_skewed(deg) {
+        return (x * width as f32, y * height as f32);
+    }
+    let deg = deg.clamp(-straighten::MAX_SKEW_DEG, straighten::MAX_SKEW_DEG);
+    let (sw, sh) = straighten::straightened_size(width, height, deg);
+    let (u, v) = ((x - 0.5) * sw as f32, (y - 0.5) * sh as f32);
+    let (sn, cs) = deg.to_radians().sin_cos();
+    (
+        width as f32 / 2.0 + u * cs - v * sn,
+        height as f32 / 2.0 + u * sn + v * cs,
+    )
+}
+
 /// Size in pixels of a `width` x `height` scan once the setting's orientation (skew included)
 /// is applied.
 pub fn oriented_size(width: usize, height: usize, s: &ImageSetting) -> (usize, usize) {
@@ -748,8 +813,9 @@ fn develop_bands_of(
 ) -> io::Result<()> {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), 1.0);
     match repair_params(s, dpi) {
-        Some((p, detector)) => {
-            let (patch, _) = repair::Patch::find(linear, &p, detector_mask(linear, &p, detector));
+        Some(plan) => {
+            let p = plan.p;
+            let (patch, _) = repair::Patch::find(linear, &p, plan_mask(linear, &plan));
             bands(
                 linear,
                 s,
@@ -1329,6 +1395,146 @@ mod tests {
                 assert_eq!(collect(|k| develop_bands(&scan, &s, 2.0, dpi, k)), whole);
             }
         }
+    }
+
+    /// A point picked on the developed image finds the scan pixel it shows, through turns,
+    /// mirroring and skew.
+    #[test]
+    fn scan_point_inverts_the_orientation() {
+        // A scan with one bright pixel, developed and found again from where it shows.
+        let (w, h) = (64, 48);
+        let mut scan = Image::new(w, h);
+        let at = (40, 13);
+        let i = (at.1 * w + at.0) * 3;
+        scan.data[i..i + 3].fill(16383);
+        for (rotation, mirror, deg) in [
+            (0, false, 0.0),
+            (1, false, 0.0),
+            (3, true, 0.0),
+            (2, false, 4.0),
+        ] {
+            let mut s = default_setting(Film::Positive);
+            s.description = Some(ImageDescription {
+                rotation: Some(rotation),
+                mirror: Some(mirror),
+                ..Default::default()
+            });
+            set_skew(&mut s, deg);
+            let out = orient_image(scan.clone(), &s);
+            let (bx, by) = (0..out.height)
+                .flat_map(|y| (0..out.width).map(move |x| (x, y)))
+                .max_by_key(|&(x, y)| out.data[(y * out.width + x) * 3])
+                .unwrap();
+            let view = (
+                (bx as f32 + 0.5) / out.width as f32,
+                (by as f32 + 0.5) / out.height as f32,
+            );
+            let (x, y) = scan_point(w, h, &s, view);
+            assert!(
+                (x - 40.5).abs() < 1.0 && (y - 13.5).abs() < 1.0,
+                "r{rotation} m{mirror} {deg}: {x} {y}"
+            );
+        }
+    }
+
+    /// Brush edits: an added stroke is repaired, a removed one keeps the detected speck under it,
+    /// banded exports and the stored preview size agree with the whole render, and a setting
+    /// with no edits renders as before.
+    #[test]
+    fn brush_edits_reach_every_render() {
+        use crate::dust_edits::{DustEdits, Stroke};
+        use crate::repair::tests::{add_specks, grainy as film};
+        let mut scan = film(90, 200, 7);
+        add_specks(&mut scan, &[(30, 40, 2), (60, 150, 2)]);
+        // A dim smudge no detector calls dust, for the brush to add.
+        for y in 95..105 {
+            for x in 40..50 {
+                let i = (y * 90 + x) * 3;
+                scan.data[i..i + 3].iter_mut().for_each(|v| *v -= *v / 10);
+            }
+        }
+        let dpi = 2400.0;
+        let stroke = |add, points: &[(f32, f32)]| Stroke {
+            add,
+            radius: 6.0,
+            points: points.to_vec(),
+        };
+        let edits = DustEdits {
+            width: 90,
+            height: 200,
+            strokes: vec![
+                stroke(true, &[(42.0, 100.0), (48.0, 100.0)]),
+                stroke(false, &[(30.5, 40.5)]),
+            ],
+        };
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            let mut s = default_setting(Film::Positive);
+            set_dust(
+                &mut s,
+                &Dust {
+                    on: true,
+                    level: 60,
+                    grain: false,
+                    detector,
+                },
+            );
+            let plain = develop(&scan, &s, 2.0, dpi, false);
+            let before = plain.dust.unwrap();
+            assert_ne!(before.get(30, 40), repair::state::CLEAN, "{detector:?}");
+            assert_eq!(before.get(45, 100), repair::state::CLEAN, "{detector:?}");
+            assert_eq!(repair_key(&s, dpi).unwrap().edits, None);
+
+            set_dust_edits(&mut s, Some(&edits));
+            assert_eq!(dust_edits(&s).as_ref(), Some(&edits));
+            assert_ne!(
+                repair_key(&s, dpi),
+                repair_key(&default_setting(Film::Positive), dpi)
+            );
+            let d = develop(&scan, &s, 2.0, dpi, false);
+            let m = d.dust.unwrap();
+            assert_eq!(m.get(45, 100), repair::state::BRUSH, "{detector:?}");
+            assert_eq!(m.get(30, 40), repair::state::CLEAN, "{detector:?}");
+            assert_eq!(m.get(60, 150), before.get(60, 150), "{detector:?}");
+            assert_eq!(dust_mask(&scan, &s, dpi).as_ref(), Some(&m));
+            let px = |img: &Image, x: usize, y: usize| img.data[(y * 90 + x) * 3];
+            assert_ne!(px(&d.image, 45, 100), px(&plain.image, 45, 100));
+            assert_ne!(px(&d.image, 30, 40), px(&plain.image, 30, 40));
+            let banded = collect(|k| develop_bands_of(&scan, &s, 2.0, dpi, 13, k));
+            assert_eq!(banded, d.image, "{detector:?}");
+            // A half-size render (the stored preview, the view) marks the same place.
+            let half = scan.downscale_to(45, 100);
+            let hm = develop(&half, &s, 2.0, dpi / 2.0, false).dust.unwrap();
+            assert_eq!(hm.get(22, 50), repair::state::BRUSH, "{detector:?}");
+        }
+        // Edits alone run the repair, even at a level that finds nothing.
+        let mut s = default_setting(Film::Positive);
+        set_dust(
+            &mut s,
+            &Dust {
+                on: true,
+                level: 0,
+                grain: false,
+                detector: DustDetector::Classic,
+            },
+        );
+        assert!(develop(&scan, &s, 2.0, dpi, false).dust.is_none());
+        set_dust_edits(&mut s, Some(&edits));
+        let m = develop(&scan, &s, 2.0, dpi, false).dust.unwrap();
+        assert_eq!(
+            m.marked(),
+            m.data
+                .iter()
+                .filter(|&&v| v == repair::state::BRUSH)
+                .count()
+        );
+        // The edits belong to the frame: pasting adjustments keeps the target's, the FlexColor
+        // setting has none, and clearing removes the key.
+        let other = default_setting(Film::Positive);
+        assert_eq!(dust_edits(&keep_orientation(&other, s.clone())), None);
+        assert_eq!(dust_edits(&keep_orientation(&s, other)), Some(edits));
+        assert!(!flexcolor_setting(&s).extra.contains_key(DUST_EDITS_KEY));
+        set_dust_edits(&mut s, Some(&DustEdits::new(90, 200)));
+        assert!(!s.extra.contains_key(DUST_EDITS_KEY));
     }
 
     /// Marks that reach far along the scan, painted over rows `y0..y1` from column `x0` (about

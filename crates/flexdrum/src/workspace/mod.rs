@@ -290,6 +290,8 @@ enum Gesture {
     Sample { anchor: (f32, f32), to: (f32, f32) },
     /// Dragging on the navigator: the view follows the pointer.
     Navigate,
+    /// Painting a dust mask stroke (the points are in `DustUi::stroke`).
+    Brush,
 }
 
 /// An overlay sheet over the window.

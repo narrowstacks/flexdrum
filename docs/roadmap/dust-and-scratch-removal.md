@@ -1,6 +1,6 @@
 # Dust and scratch removal
 
-Status: done-partly (follow-ups listed) | Size: L | Group: Image processing and color
+Status: done-partly (editable masks done; follow-ups listed) | Size: L | Group: Image processing and color
 Depends on: preview-cache (interactive marking), zoom-and-pan (inspect results)
 
 Implemented (2026-12-05): the classic port, an automatic detector, and a minimal UI.
@@ -46,13 +46,39 @@ Implemented (2026-12-05): the classic port, an automatic detector, and a minimal
   export equals a whole render, settings round-trip, the overlay, `tests/ui/dust.txt` on a
   2400 dpi fixture, and `tests/dust.rs` on the real scan (gated on `FLEXDRUM_REAL_3F`).
 
+Editable masks (2026-12-06, issue #98):
+
+- `crates/flexdrum-imaging/src/dust_edits.rs`: `DustEdits`, brush strokes (add or remove, a
+  radius, a path) in pixels of the stored scan, film orientation, applied in order on top of the
+  detector's mask. Each render rasterizes them at its own size (a pixel is covered when its
+  center lies within the brush, at least the pixel under a point), so the view, the stored
+  preview, batch and export renders all use the same edits. Added pixels get the new state
+  `BRUSH` (16), repaired like scratches (run interpolation with grain); removed ones are clean.
+- `develop`: the edits sit in the setting under `FlexdrumDustEdits` and feed the mask the
+  repair gets, in both `repair::apply` (view, previews, whole renders) and `repair::Patch::find`
+  (banded exports), so these agree bit for bit. With FlexColor's detector and no edits the
+  repair still finds its own mask, so unedited renders are unchanged. Edits alone run the repair
+  (even at level 0), are part of `RepairKey` (the view's repair cache), and stay with the frame
+  when adjustments are pasted or the film type changes (`keep_orientation`).
+  `develop::scan_point` maps a point of the shown image back to the scan through turns, mirror
+  and skew.
+- App: Brush (Add, Remove; Small, Medium, Large at 8, 20 and 48 points across, so zooming in
+  makes finer marks), a stroke count and Clear, in the Dust section. Taking the brush out shows
+  the mask; brushed marks are magenta. A stroke is one undo step; scans only (not previews).
+- Tests: rasterizing and scaling, plist round trip, every render path with edits (banded equals
+  whole, half size marks the same place, removing a detected speck stops its repair), save and
+  reopen in both flavors, the inverse orientation, and `tests/ui/dust-brush.txt` (strokes,
+  undo and redo, remove, save and reopen, Clear).
+
 ## Follow-ups
 
 - Golden check against a FlexColor export with ApplyDust on (none of the owner's files have it).
 - Classic scratch tracer (`TraceScratch`, `SetScratch`, `IsScratch`: scratch states 2 to 5 on
   every third row or column, enabled at radius 4 and up) is not ported; Auto finds scratches.
-- Editable masks (brush to add or remove), mask storage in Flexdrum metadata, inpainting for
-  larger areas (the run fill smears texture across specks wider than about 8 px).
+- Inpainting for larger areas (the run fill smears texture across specks wider than about
+  8 px); brushed areas are filled the same way for now.
+- Brush: an outline that follows the pointer, but no keyboard size change or free size slider.
+  Strokes are kept per setting; a scan with several settings has edits per setting.
 - Repair only the visible region at 100 % in the background. The view's repair (image and mask)
   is cached per open document (`render::DustCache`), so only a change to the dust settings or
   the view repairs again; Auto takes about 0.6 s when it does.
@@ -64,6 +90,19 @@ Implemented (2026-12-05): the classic port, an automatic detector, and a minimal
   overlap, so they can differ from one whole pass by a pixel or two at the margin limit.
 - Auto false positives on dense picture detail (hair, sunglasses) at the view size; tune on more
   scans, and consider per-roll dust statistics.
+
+## Decisions
+
+- Mask edits are stored as vector strokes, not a bitmap: one set of edits fits the view, the
+  stored preview and the full-size scan, and stays small in the settings plist.
+- Stored in the setting (`FlexdrumDustEdits`, like `FlexdrumSkew`) rather than in the `Flexdrum`
+  metadata block: undo, redo and Clear work like every other edit, and the existing rule that
+  the FlexColor flavor drops `Flexdrum*` keys keeps them out of FlexColor's settings.
+- Coordinates are pixels of the stored scan in film orientation with the scan's size alongside,
+  so turns, mirroring and skew applied later still hit the same spot.
+- Brushed marks are their own state, repaired like scratches (across runs, with grain) rather
+  than as specks, since a brushed area is usually larger than what pass 1 handles well.
+- Edits stay with the frame: pasting adjustments from another scan does not bring its strokes.
 
 ## Goal
 

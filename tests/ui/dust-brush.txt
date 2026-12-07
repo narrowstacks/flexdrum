@@ -1,0 +1,60 @@
+# The dust mask brush: strokes add marks (magenta) or clear them on top of what the detector
+# finds, one undo step each, saved with the scan in the Flexdrum flavor.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id tab-develop
+click-id film-pos
+idle 30
+click-id dust-on
+idle 30
+expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 strokes=0 brush=Off
+expect undo=2 redo=0
+# Taking the brush out shows the mask.
+click-id dust-brush-add
+expect show=true marked=209 strokes=0 brush=Add size=20
+click-id dust-size-l
+expect brush=Add size=48
+# A stroke is one undo step, however many points it has.
+drag-id viewer-image 120 0
+idle 30
+expect strokes=1 brush=Add
+expect-not marked=209
+expect undo=3 redo=0
+shot dust-brush-add.png
+keys secondary-z
+idle 30
+expect marked=209 strokes=0
+keys secondary-shift-z
+idle 30
+expect strokes=1
+# Remove clears marks, the detector's too: up and left over a detected speck.
+click-id dust-brush-remove
+expect brush=Remove
+drag-id viewer-image -40 -30
+idle 30
+expect strokes=2 brush=Remove
+expect undo=4 redo=0
+shot dust-brush-remove.png
+# Clicking the active tool puts the brush away; drags pan again.
+click-id dust-brush-remove
+expect brush=Off
+drag-id viewer-image 40 0
+idle 30
+expect strokes=2
+# Saved in the Flexdrum flavor, the strokes come back with the scan.
+answer out:brushed.fff
+keys secondary-s
+idle 30
+expect status: Saved
+open out:brushed.fff
+idle 30
+expect brushed [scan
+expect strokes=2
+shot dust-brush-reopened.png
+# Clear removes every stroke in one step.
+click-id dust-clear-edits
+idle 30
+expect strokes=0
+keys secondary-z
+idle 30
+expect strokes=2

@@ -500,6 +500,50 @@ mod tests {
         t.ifds[0].get(tag::ICC_PROFILE).map(|e| e.bytes.clone())
     }
 
+    /// Brush edits of the dust mask survive a save and reopen in the Flexdrum flavor; the
+    /// FlexColor flavor keeps FlexColor's ApplyDust and DustLevel only.
+    #[test]
+    fn dust_edits_survive_the_flexdrum_flavor_only() {
+        use crate::develop::{self, Dust, DustDetector};
+        use crate::dust_edits::{DustEdits, Stroke};
+        let dir = std::env::temp_dir().join(format!("fd-dust-edits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = doc();
+        let mut s = d.current();
+        let dust = Dust {
+            on: true,
+            level: 40,
+            grain: false,
+            detector: DustDetector::Auto,
+        };
+        develop::set_dust(&mut s, &dust);
+        let edits = DustEdits {
+            width: 40,
+            height: 30,
+            strokes: vec![Stroke {
+                add: true,
+                radius: 2.5,
+                points: vec![(10.0, 10.0), (20.5, 12.25)],
+            }],
+        };
+        develop::set_dust_edits(&mut s, Some(&edits));
+        let ix = d.settings.current_ix as usize;
+        d.settings.settings[ix] = s;
+        let (a, b) = (dir.join("edits.fff"), dir.join("strict.fff"));
+        d.save(&a, Flavor::Flexdrum).unwrap();
+        d.save(&b, Flavor::FlexColor).unwrap();
+        let back = ScanDocument::open(&a).unwrap().current();
+        assert_eq!(develop::dust_edits(&back), Some(edits));
+        assert_eq!(develop::dust(&back), dust);
+        let strict = ScanDocument::open(&b).unwrap().current();
+        assert_eq!(develop::dust_edits(&strict), None);
+        assert_eq!(
+            (strict.correction.apply_dust, strict.correction.dust_level),
+            (Some(true), Some(40))
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn exports_convert_and_embed_the_output_profile() {
         use crate::icc::{self, GrayOutput, InputProfile, OutputSpace};
