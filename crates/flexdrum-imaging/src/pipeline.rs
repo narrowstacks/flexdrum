@@ -39,8 +39,20 @@ pub trait Engine: Send + Sync {
 /// Fewest pixels worth a thread of their own: smaller images render in fewer bands.
 const MIN_BAND_PIXELS: usize = 1 << 16;
 
+#[cfg(test)]
+thread_local! {
+    /// Rows per band that [`band_rows`] gives on this thread, so tests can put band edges
+    /// anywhere.
+    pub(crate) static TEST_BAND_ROWS: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Rows per band to render a `width` x `height` image on every core.
 pub(crate) fn band_rows(width: usize, height: usize) -> usize {
+    #[cfg(test)]
+    if let Some(rows) = TEST_BAND_ROWS.get() {
+        return rows;
+    }
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     height
         .div_ceil(threads)
@@ -51,21 +63,45 @@ pub(crate) fn band_rows(width: usize, height: usize) -> usize {
 /// Runs `f(first row, band)` over bands of `rows` rows of `out`, each on a scoped thread (on
 /// this one when a single band covers the image).
 pub(crate) fn par_bands(out: &mut Image, rows: usize, f: impl Fn(usize, &mut [u16]) + Sync) {
-    let line = out.width * 3;
-    if line == 0 || out.height == 0 {
+    par_rows(&mut out.data, out.width * 3, rows, f);
+}
+
+/// [`par_bands`] over any row-major buffer with `line` elements per row.
+pub(crate) fn par_rows<T: Send>(
+    data: &mut [T],
+    line: usize,
+    rows: usize,
+    f: impl Fn(usize, &mut [T]) + Sync,
+) {
+    if line == 0 || data.is_empty() {
         return;
     }
     let rows = rows.max(1);
-    if rows >= out.height {
-        f(0, &mut out.data);
+    if rows * line >= data.len() {
+        f(0, data);
         return;
     }
     std::thread::scope(|s| {
-        for (i, band) in out.data.chunks_mut(rows * line).enumerate() {
+        for (i, band) in data.chunks_mut(rows * line).enumerate() {
             let f = &f;
             s.spawn(move || f(i * rows, band));
         }
     });
+}
+
+/// A `width` x `height` row-major buffer whose rows `f(y, row)` fills, in bands on every core.
+pub(crate) fn par_fill<T: Copy + Default + Send>(
+    width: usize,
+    height: usize,
+    f: impl Fn(usize, &mut [T]) + Sync,
+) -> Vec<T> {
+    let mut out = vec![T::default(); width * height];
+    par_rows(&mut out, width, band_rows(width, height), |y0, band| {
+        for (y, row) in (y0..).zip(band.chunks_exact_mut(width)) {
+            f(y, row);
+        }
+    });
+    out
 }
 
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
