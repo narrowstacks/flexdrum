@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
 use crate::image::Image;
-use crate::pipeline::Engine;
+use crate::pipeline::{Engine, band_rows, par_bands};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum NegOutput {
@@ -392,41 +392,50 @@ fn lookup(curve: &[f32], n: f32) -> u16 {
         .clamp(0.0, 16383.0) as u16
 }
 
-impl Engine for Modern {
-    fn render(&self, linear: &Image) -> Image {
+impl Modern {
+    /// [`Engine::render`] in bands of `rows` rows, each on its own thread. Every pixel is
+    /// independent, so every split gives the same image.
+    fn render_bands(&self, linear: &Image, rows: usize) -> Image {
         let mut out = Image::new(linear.width, linear.height);
-        let pixels = linear
-            .data
-            .chunks_exact(3)
-            .zip(out.data.chunks_exact_mut(3));
+        let line = linear.width * 3;
         let gray = |d: &mut [u16]| {
             if let Some(mix) = self.gray {
                 let g = mix.apply(d);
                 d.fill(g);
             }
         };
-        // One loop per path, so the path is chosen once rather than for every pixel.
-        match &self.path {
-            Path::Lut(luts) => {
-                for (s, d) in pixels {
-                    for c in 0..3 {
-                        d[c] = luts[c][usize::from(s[c].min(16383))];
+        par_bands(&mut out, rows, |y0, band| {
+            let src = &linear.data[y0 * line..y0 * line + band.len()];
+            let pixels = src.chunks_exact(3).zip(band.chunks_exact_mut(3));
+            // One loop per path, so the path is chosen once rather than for every pixel.
+            match &self.path {
+                Path::Lut(luts) => {
+                    for (s, d) in pixels {
+                        for c in 0..3 {
+                            d[c] = luts[c][usize::from(s[c].min(16383))];
+                        }
+                        gray(d);
                     }
-                    gray(d);
+                }
+                Path::Matrix { place, m, curve } => {
+                    for (s, d) in pixels {
+                        let n: [f32; 3] =
+                            std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
+                        for c in 0..3 {
+                            d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
+                        }
+                        gray(d);
+                    }
                 }
             }
-            Path::Matrix { place, m, curve } => {
-                for (s, d) in pixels {
-                    let n: [f32; 3] =
-                        std::array::from_fn(|c| place[c][usize::from(s[c].min(16383))]);
-                    for c in 0..3 {
-                        d[c] = lookup(curve, m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2]);
-                    }
-                    gray(d);
-                }
-            }
-        }
+        });
         out
+    }
+}
+
+impl Engine for Modern {
+    fn render(&self, linear: &Image) -> Image {
+        self.render_bands(linear, band_rows(linear.width, linear.height))
     }
 
     fn grayscale(&self) -> bool {
@@ -600,6 +609,32 @@ mod tests {
         let out = Modern::new(p, None).render(&neg).pixel(60, 0);
         let (mn, mx) = (*out.iter().min().unwrap(), *out.iter().max().unwrap());
         assert!(mx - mn <= 40, "still a cast: {out:?}");
+    }
+
+    #[test]
+    fn modern_bands_match_one_pass() {
+        use crate::pipeline::tests::{band_splits, noisy};
+        let fit = NegativeParams::analyze(&negative(), None, NegOutput::Flat, 0.1);
+        for (w, h) in [(37, 23), (1, 1), (3, 2), (2, 5)] {
+            let img = noisy(w, h);
+            for output in [NegOutput::Flat, NegOutput::Print { contrast: 1.4 }] {
+                for crosstalk in [0.0, 1.0] {
+                    for gray in [None, Some(GrayMix::Luminance), Some(GrayMix::Green)] {
+                        let p = NegativeParams {
+                            output,
+                            crosstalk,
+                            ..fit.clone()
+                        };
+                        let e = Modern::new(p, gray);
+                        let whole = e.render_bands(&img, h);
+                        for rows in band_splits(h) {
+                            assert!(e.render_bands(&img, rows) == whole, "{w}x{h} rows {rows}");
+                        }
+                        assert!(e.render(&img) == whole, "{w}x{h}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

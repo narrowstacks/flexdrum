@@ -388,10 +388,18 @@ impl ClassicSharpen {
     /// Sharpens (and color-filters) a corrected image. Edges replicate the first and last
     /// pixel of each line and the first and last line, as FlexColor's line buffers do.
     pub fn apply(&self, img: &Image) -> Image {
+        let mut out = Image::new(img.width, img.height);
+        self.apply_rows(img, 0, &mut out.data);
+        out
+    }
+
+    /// The lines of [`ClassicSharpen::apply`]'s result from line `y0` on, as many as `dst`
+    /// holds. Context comes from the whole of `img`, so any split into bands gives the same
+    /// lines as one pass.
+    pub fn apply_rows(&self, img: &Image, y0: usize, dst: &mut [u16]) {
         let (w, h) = (img.width, img.height);
-        let mut out = Image::new(w, h);
         if w == 0 || h == 0 {
-            return out;
+            return;
         }
         let color = self.gamma.as_ref();
         let k = &self.kernels;
@@ -403,7 +411,7 @@ impl ClassicSharpen {
         let mut ring = vec![vec![[0i32; 3]; w]; taps];
         let mut line = vec![[0i32; 3]; w + 2 * half];
         let mut intensity = vec![0u16; w];
-        let mut next = 0usize;
+        let mut next = y0.saturating_sub(half);
         let mut hsum = |y: usize, slot: &mut Vec<[i32; 3]>, line: &mut Vec<[i32; 3]>| {
             let row = img.row(y);
             let body = &mut line[half..half + w];
@@ -431,7 +439,7 @@ impl ClassicSharpen {
         let mut center = vec![[0i32; 3]; w];
         let mut center_i = vec![0u16; w];
         let mut rows: Vec<usize> = vec![0; taps];
-        for y in 0..h {
+        for (y, dst) in (y0..h).zip(dst.chunks_exact_mut(w * 3)) {
             // Make sure every source line of the window is in the ring.
             let want = (y + half).min(h - 1);
             while next <= want {
@@ -445,7 +453,6 @@ impl ClassicSharpen {
             if let Some(t) = color {
                 to_yrb(t, src, &mut center, &mut center_i);
             }
-            let dst = out.row_mut(y);
             for x in 0..w {
                 let yb = blur_unsigned(rows.iter().map(|&r| ring[r][x][0]), &k.k1, k.sum1) as u16;
                 let px = &src[x * 3..x * 3 + 3];
@@ -475,7 +482,6 @@ impl ClassicSharpen {
                 }
             }
         }
-        out
     }
 }
 
