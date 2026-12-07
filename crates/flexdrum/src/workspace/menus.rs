@@ -80,6 +80,8 @@ actions!(
         ToggleClipping,
         ToggleClipShadows,
         ToggleClipHighlights,
+        ToggleFocusMap,
+        ToggleFocusPeaking,
         ToggleCropLabels,
         ToggleLeftPanel,
         ToggleRightPanel,
@@ -276,6 +278,11 @@ impl Workspace {
                 item("Histogram", ToggleHistogram).checked(s.show_histogram),
                 item("Clipped Shadows", ToggleClipShadows).checked(s.clip_shadows),
                 item("Clipped Highlights", ToggleClipHighlights).checked(s.clip_highlights),
+                item("Focus Map", ToggleFocusMap)
+                    .checked(self.focus_ui.map)
+                    .disabled(!doc),
+                item("Focus Peaking in the Loupe", ToggleFocusPeaking)
+                    .checked(self.focus_ui.peaking),
                 item("Crop Details", ToggleCropLabels).checked(s.show_crop_labels),
                 MenuItem::separator(),
                 item("Holder List", ToggleLeftPanel).checked(self.holder_open),
@@ -451,6 +458,10 @@ impl Workspace {
             .toggle_clipping(Some(false), cx));
         let d = on!(d, ToggleClipHighlights, |this, window, cx| this
             .toggle_clipping(Some(true), cx));
+        let d = on!(d, ToggleFocusMap, |this, window, cx| this
+            .toggle_focus_map(cx));
+        let d = on!(d, ToggleFocusPeaking, |this, window, cx| this
+            .toggle_focus_peaking(cx));
         let d = on!(d, ToggleCropLabels, |this, window, cx| {
             this.settings.show_crop_labels = !this.settings.show_crop_labels;
             this.save_settings(cx)

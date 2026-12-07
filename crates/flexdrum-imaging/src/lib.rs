@@ -30,6 +30,7 @@ pub mod rebate;
 pub mod repair;
 pub mod roll;
 pub mod sharpen;
+pub mod sharpness;
 pub mod stocks;
 pub mod straighten;
 pub mod workflow;

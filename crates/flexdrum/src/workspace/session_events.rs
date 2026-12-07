@@ -184,7 +184,7 @@ impl Workspace {
                 self.set_job(job, JobState::Saving);
                 self.status = format!("Scan {job} received, saving...");
                 cx.spawn(async move |this, cx| {
-                    let (doc, view) = cx
+                    let (doc, view, focus) = cx
                         .background_executor()
                         .spawn(async move {
                             let setting = match base {
@@ -207,9 +207,17 @@ impl Workspace {
                             let mut doc = workflow::document_from_scan(image, &details, setting);
                             doc.set_catalog(catalog.as_ref());
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                            (doc, view)
+                            // Whether the film lay flat: one side softer than the rest warns.
+                            let focus = Arc::new(crate::render::Focus::measure(&doc.image, &view));
+                            (doc, view, focus)
                         })
                         .await;
+                    let focus_warning = focus.soft.map(|s| {
+                        s.message(flexdrum_imaging::orient::Orient::of_setting(&doc.current()))
+                    });
+                    if let Some(w) = &focus_warning {
+                        log::warn!("scan {job}: {w}");
+                    }
                     let to_save = doc.clone();
                     let doc_name = path
                         .file_stem()
@@ -226,6 +234,7 @@ impl Workspace {
                             view,
                         );
                         d.save = SaveState::Saving;
+                        d.focus = Some(focus);
                         // Scans develop in parallel and can finish out of order; keep them in
                         // the order they were scanned (ids rise with each scan).
                         let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
@@ -258,10 +267,16 @@ impl Workspace {
                                 Err(e) => JobState::Failed(format!("not saved: {e}")),
                             },
                         );
+                        if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
+                            q.focus_warning = focus_warning.clone();
+                        }
                         w.status = match result {
                             Ok(()) => format!("Scan {job} saved to {}", path.display()),
                             Err(e) => format!("Scan {job} NOT saved ({}): {e}", path.display()),
                         };
+                        if let Some(warn) = &focus_warning {
+                            w.status += &format!("; {warn}");
+                        }
                         cx.notify();
                     });
                 })

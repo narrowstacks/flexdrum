@@ -655,6 +655,7 @@ impl Workspace {
             }
         }
         v = self.dust_layer(v, d, (x, y, w, h));
+        v = self.focus_layer(v, d, (x, y, w, h), cx);
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {
                 v = v.child(
@@ -1122,6 +1123,22 @@ impl Workspace {
                 .xsmall()
                 .toggle_on(self.settings.clip_highlights, IconName::ArrowUpToLine, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_clipping(Some(true), cx))),
+            ))
+            .child(tid(
+                "focus-map",
+                tool_button(
+                    "focus-map",
+                    IconName::Aperture,
+                    shortcuts::with_hint(
+                        "Focus map: sharpness over the frame, red soft to green sharp",
+                        "ToggleFocusMap",
+                        cx,
+                    ),
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .toggle_on(self.focus_ui.map, IconName::Aperture, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_focus_map(cx))),
             ))
             .child(tid(
                 "histogram",

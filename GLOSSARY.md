@@ -105,3 +105,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   (`flexctl contact-sheet`).
 - **Crosstalk correction**: a neutral-preserving 3x3 matrix on the normalized densities that
   undoes part of the dyes' overlap; its strength is an adjustment of the Print and Flat engines.
+- **Focus map**: sharpness per tile of a scan, measured as the steepest pixel step over local
+  contrast and shown relative to the sharpest part of the frame (red soft, green sharp, clear
+  where there is too little texture to judge).
+- **Soft side**: a third of the frame (an edge, or the center) clearly softer than another, the
+  same way all along the frame; the sign of film bowed or not lying flat. Warned after each scan.
+- **Focus peaking**: crisp edges tinted in the densitometer's loupe.

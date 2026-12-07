@@ -8,6 +8,7 @@ use flexdrum_imaging::icc::{ColorOptions, Conversion, DisplayProfile, DisplayTra
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::repair::{Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
+use flexdrum_imaging::sharpness::{FocusMap, Peaks, SoftRegion};
 use gpui_kit::RenderImage;
 
 /// Long side of the on-screen working copy. Big enough for a 5K display, small enough to render
@@ -264,6 +265,172 @@ pub fn dust_overlay(m: &Mask) -> DustOverlay {
     DustOverlay {
         image: new_image(buf),
         marked: m.marked(),
+    }
+}
+
+/// A document's focus measurements: the [`FocusMap`] of its full-size scan and focus peaking on
+/// the working copy's grid, both in film orientation. Measured once per document, off the UI
+/// thread (`FocusMap::measure_peaks`); orientation and skew only change how it is drawn.
+pub struct Focus {
+    pub map: FocusMap,
+    pub peaks: Peaks,
+    /// The map's soft side, if any (`FocusMap::check`), in film orientation.
+    pub soft: Option<SoftRegion>,
+    /// Size of the scan measured, pixels.
+    pub size: (usize, usize),
+}
+
+impl Focus {
+    /// Measures `scan`, with peaking on the grid of its working copy `view`.
+    pub fn measure(scan: &Image, view: &Image) -> Focus {
+        let (map, peaks) = FocusMap::measure_peaks(scan, view.width, view.height);
+        Focus {
+            soft: map.check(),
+            map,
+            peaks,
+            size: (scan.width, scan.height),
+        }
+    }
+}
+
+/// The focus map and peaking as drawn over the picture: oriented and straightened as the
+/// document shows. The map tints tiles from red (soft) through yellow to green (as sharp as the
+/// frame gets), leaving tiles without texture clear; peaking tints crisp edges magenta.
+#[derive(Clone)]
+pub struct FocusOverlay {
+    /// [`focus_key`] of what this was drawn for.
+    pub key: u64,
+    pub map: Arc<RenderImage>,
+    pub peaks: Arc<RenderImage>,
+}
+
+/// Changes whenever the overlay of `focus` under `setting` would look different.
+pub fn focus_key(focus: &Arc<Focus>, setting: &ImageSetting) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (Arc::as_ptr(focus) as usize).hash(&mut h);
+    flexdrum_imaging::orient::Orient::of_setting(setting)
+        .code()
+        .hash(&mut h);
+    develop::skew(setting).to_bits().hash(&mut h);
+    h.finish()
+}
+
+const PEAK: [u8; 4] = [0xff, 0x30, 0xff, 0xff]; // BGRA magenta
+/// Opacity of the focus map's tint, over the dimmed gray picture ([`focus_backdrop`]).
+const MAP_ALPHA: u8 = 0xa0;
+/// Brightness of the gray picture under the focus map.
+const BACKDROP_LEVEL: f32 = 0.45;
+
+/// The shown picture as dimmed gray, drawn under the focus map so its tints read as the map,
+/// not mixed with the picture's colors. None if `shown` has no pixels to read.
+pub fn focus_backdrop(shown: &RenderImage) -> Option<Arc<RenderImage>> {
+    let s = shown.size(0);
+    let (w, h) = (i32::from(s.width) as u32, i32::from(s.height) as u32);
+    let mut out = image::RgbaImage::new(w, h);
+    let src = shown.as_bytes(0)?;
+    let dst: &mut [u8] = &mut out;
+    if src.len() != dst.len() {
+        return None;
+    }
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0)
+    {
+        // BGRA; Rec. 709 luma of the display values.
+        let y = 0.0722 * f32::from(s[0]) + 0.7152 * f32::from(s[1]) + 0.2126 * f32::from(s[2]);
+        let v = (y * BACKDROP_LEVEL) as u8;
+        *d = [v, v, v, 0xff];
+    }
+    Some(new_image(out))
+}
+
+/// The focus map's colors from soft to sharp, for a legend: red, yellow, green as RGB.
+pub const FOCUS_LEGEND: [u32; 3] = [0xff3030, 0xffff30, 0x00dc30];
+
+/// Red (soft) through yellow to green (as sharp as the frame gets) for a relative sharpness.
+fn focus_color(r: f32) -> [u8; 4] {
+    // Relative sharpness at which the tint is red, yellow and green.
+    let t = ((r - 0.4) / 0.5).clamp(0.0, 1.0);
+    let (red, green) = if t < 0.5 {
+        (255.0, 255.0 * t * 2.0)
+    } else {
+        (255.0 * (1.0 - t) * 2.0, 220.0)
+    };
+    [0x30, green as u8, red as u8, MAP_ALPHA]
+}
+
+/// Draws `focus` as `setting` shows the document (its orientation and skew).
+pub fn focus_overlay(focus: &Arc<Focus>, setting: &ImageSetting) -> FocusOverlay {
+    let (map, peaks) = (&focus.map, &focus.peaks);
+    let (w, h) = (peaks.width, peaks.height);
+    // Film-space layers in one image, turned the way the picture is: relative sharpness + 1
+    // (0 = no texture), peaking, and full level where there is picture at all (straightening
+    // leaves none at the corners).
+    let mut layers = Image::new(w, h);
+    let tile = map.tile as f32;
+    let (sx, sy) = (
+        focus.size.0 as f32 / w.max(1) as f32,
+        focus.size.1 as f32 / h.max(1) as f32,
+    );
+    for y in 0..h {
+        let row = ((y as f32 + 0.5) * sy / tile) as usize;
+        for x in 0..w {
+            let col = ((x as f32 + 0.5) * sx / tile) as usize;
+            let rel = (col < map.cols && row < map.rows)
+                .then(|| map.relative(col, row))
+                .flatten();
+            let i = (y * w + x) * 3;
+            layers.data[i] = rel.map_or(0, |r| 1 + (r * 16382.0) as u16);
+            layers.data[i + 1] = if peaks.get(x, y) { 16383 } else { 0 };
+            layers.data[i + 2] = 16383;
+        }
+    }
+    let shown = develop::orient_image(layers, setting);
+    let (ow, oh) = (shown.width as u32, shown.height as u32);
+    let mut tint = image::RgbaImage::new(ow, oh);
+    let mut edges = image::RgbaImage::new(ow, oh);
+    {
+        let (tint, edges): (&mut [u8], &mut [u8]) = (&mut tint, &mut edges);
+        for ((src, t), e) in shown
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(tint.as_chunks_mut::<4>().0)
+            .zip(edges.as_chunks_mut::<4>().0)
+        {
+            if src[2] < 8192 {
+                continue;
+            }
+            if src[0] > 0 {
+                *t = focus_color(f32::from(src[0] - 1) / 16382.0);
+            }
+            if src[1] >= 8192 {
+                *e = PEAK;
+            }
+        }
+    }
+    // Peaking one pixel thicker, so it reads at loupe scale.
+    let thin = edges.clone();
+    for y in 0..oh {
+        for x in 0..ow {
+            if thin.get_pixel(x, y)[3] == 0
+                && [(0, 1), (2, 1), (1, 0), (1, 2)].iter().any(|&(dx, dy)| {
+                    let (nx, ny) = ((x + dx).wrapping_sub(1), (y + dy).wrapping_sub(1));
+                    nx < ow && ny < oh && thin.get_pixel(nx, ny)[3] != 0
+                })
+            {
+                edges.put_pixel(x, y, image::Rgba(PEAK));
+            }
+        }
+    }
+    FocusOverlay {
+        key: focus_key(focus, setting),
+        map: new_image(tint),
+        peaks: new_image(edges),
     }
 }
 
@@ -548,6 +715,79 @@ mod tests {
         );
         assert_eq!(at(0, 0), &YELLOW[..]);
         assert_eq!(at(4, 0)[3], 0);
+    }
+
+    /// Random 6-pixel blocks, the right half blurred.
+    fn half_soft(w: usize, h: usize) -> Image {
+        let v = |x: usize, y: usize| {
+            let k = ((x / 6) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                ^ ((y / 6) as u64).wrapping_mul(0xC2B2_AE3D);
+            1500 + ((k ^ (k >> 29)) % 12000) as u16
+        };
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let px = if x < w / 2 {
+                    v(x, y)
+                } else {
+                    // A 7x7 box blur.
+                    let mut sum = 0u32;
+                    for yy in y.saturating_sub(3)..(y + 4).min(h) {
+                        for xx in x.saturating_sub(3)..(x + 4).min(w) {
+                            sum += u32::from(v(xx, yy));
+                        }
+                    }
+                    let n = ((y + 4).min(h) - y.saturating_sub(3))
+                        * ((x + 4).min(w) - x.saturating_sub(3));
+                    (sum / n as u32) as u16
+                };
+                img.data[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&[px; 3]);
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn focus_overlay_tints_soft_tiles_and_follows_the_orientation() {
+        let scan = half_soft(768, 512);
+        let view = scan.downscale(384);
+        let focus = Arc::new(Focus::measure(&scan, &view));
+        let at = |img: &RenderImage, x: usize, y: usize| {
+            let b = img.as_bytes(0).unwrap();
+            let w = i32::from(img.size(0).width) as usize;
+            [
+                b[(y * w + x) * 4],
+                b[(y * w + x) * 4 + 1],
+                b[(y * w + x) * 4 + 2],
+                b[(y * w + x) * 4 + 3],
+            ]
+        };
+        let upright = ImageSetting::default();
+        let o = focus_overlay(&focus, &upright);
+        let s = o.map.size(0);
+        assert_eq!((i32::from(s.width), i32::from(s.height)), (384, 256));
+        // Sharp on the left (green), soft on the right (red); peaking on the left only.
+        let (left, right) = (at(&o.map, 60, 128), at(&o.map, 330, 128));
+        assert!(left[1] > 150 && left[2] < 100, "{left:?}");
+        assert!(right[2] > 200 && right[1] < 100, "{right:?}");
+        let peaks = |img: &RenderImage, x0: usize, x1: usize| {
+            (x0..x1)
+                .flat_map(|x| (0..256).map(move |y| (x, y)))
+                .filter(|&(x, y)| at(img, x, y)[3] > 0)
+                .count()
+        };
+        let (sharp, soft) = (peaks(&o.peaks, 0, 150), peaks(&o.peaks, 230, 384));
+        assert!(sharp > 1000 && soft * 50 < sharp, "{sharp} {soft}");
+        // Turned a quarter right, the soft side is at the bottom.
+        let turned = flexdrum_imaging::orient::Orient::IDENTITY
+            .rotated(1)
+            .apply_to(upright.clone());
+        let t = focus_overlay(&focus, &turned);
+        assert_ne!(t.key, o.key);
+        let s = t.map.size(0);
+        assert_eq!((i32::from(s.width), i32::from(s.height)), (256, 384));
+        let (top, bottom) = (at(&t.map, 128, 60), at(&t.map, 128, 330));
+        assert!(top[1] > 150 && bottom[2] > 200, "{top:?} {bottom:?}");
     }
 
     #[test]
