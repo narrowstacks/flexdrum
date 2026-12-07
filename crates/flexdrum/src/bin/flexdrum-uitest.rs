@@ -87,6 +87,8 @@
 //!                          fail unless INNER's edges are these many points inside OUTER's
 //!                          (`-` skips an edge)
 //!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
+//!   hold-id ID DX DY       drag-id without letting go: the drag stays under way until `release`
+//!   release                let go of what `hold-id` holds
 //!   ids                    list every tagged id currently drawn, with its bounds
 //!
 //! Scans are written to $FLEXDRUM_OUTPUT_DIR, or a fresh temp folder when it is unset; temp
@@ -114,6 +116,8 @@ struct Harness {
     size: (f32, f32),
     /// With FLEXDRUM_UITEST_ANIMATE: when the simulated clock last caught up with real time.
     animate: Option<Instant>,
+    /// Where `hold-id` left the pressed pointer, for `release`.
+    held: Option<Point<Pixels>>,
 }
 
 /// Opens the app's window offscreen at `size` (points).
@@ -374,6 +378,12 @@ impl Harness {
     }
 
     fn drag_between(&mut self, a: Point<Pixels>, b: Point<Pixels>) {
+        self.press_and_move(a, b);
+        self.release_at(b);
+    }
+
+    /// Presses the left button at `a` and moves to `b` in 12 steps, without letting go.
+    fn press_and_move(&mut self, a: Point<Pixels>, b: Point<Pixels>) {
         let w = self.window;
         self.cx
             .simulate_mouse_move(w, a, None, Modifiers::default());
@@ -386,8 +396,11 @@ impl Harness {
                 .simulate_mouse_move(w, p, MouseButton::Left, Modifiers::default());
             self.pump(5);
         }
+    }
+
+    fn release_at(&mut self, b: Point<Pixels>) {
         self.cx
-            .simulate_mouse_up(w, b, MouseButton::Left, Modifiers::default());
+            .simulate_mouse_up(self.window, b, MouseButton::Left, Modifiers::default());
         self.pump(50);
     }
 
@@ -581,7 +594,7 @@ impl Harness {
                     return Err(format!("{id} is drawn"));
                 }
             }
-            "drag-id" => {
+            "drag-id" | "hold-id" => {
                 let mut parts = rest.split_whitespace();
                 let id = parts.next().ok_or("drag-id ID DX DY")?;
                 let mut d = [0f32; 2];
@@ -594,7 +607,16 @@ impl Harness {
                 }
                 let from = self.reveal(id)?.bounds.center();
                 let to = point(from.x + px(d[0]), from.y + px(d[1]));
-                self.drag_between(from, to);
+                if cmd == "hold-id" {
+                    self.press_and_move(from, to);
+                    self.held = Some(to);
+                } else {
+                    self.drag_between(from, to);
+                }
+            }
+            "release" => {
+                let at = self.held.take().ok_or("release: nothing held")?;
+                self.release_at(at);
             }
             "ids" => {
                 self.redraw_all_ids();
@@ -999,6 +1021,7 @@ fn main() {
         entity,
         size: size_arg,
         animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
+        held: None,
     };
     h.instant_sim();
     let e = h.entity.clone();

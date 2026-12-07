@@ -90,7 +90,7 @@ impl Workspace {
                 develop::oriented_size(iw, ih, &d.setting())
             };
             out += &format!(
-                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh}\n",
+                "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={}\n",
                 d.name,
                 d.doc().image.width,
                 d.doc().image.height,
@@ -105,7 +105,11 @@ impl Workspace {
                 d.is_dirty(),
                 d.history_len().0,
                 d.history_len().1,
-                d.orientation().code()
+                d.orientation().code(),
+                d.rendered.as_ref().map_or("none".into(), |r| {
+                    let s = r.size(0);
+                    format!("{}x{}", s.width.0, s.height.0)
+                }),
             );
         }
         out += &self.dust_state();

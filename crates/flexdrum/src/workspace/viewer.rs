@@ -495,9 +495,7 @@ impl Workspace {
                 self.status = format!("Crops must be at least {MIN_CROP_CM} cm across.");
             }
         }
-        if let Some(i) = self.selected {
-            self.docs[i].end_step();
-        }
+        self.end_gesture(cx);
         self.refresh_menus(cx);
         cx.notify();
     }

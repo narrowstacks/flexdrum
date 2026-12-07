@@ -8,6 +8,10 @@ use gpui_kit::*;
 use super::{Workspace, view_scale};
 use crate::render;
 
+/// Mixed into the render key of a draft, so the full-size render on release is not taken
+/// for one already done.
+const DRAFT_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
+
 impl Workspace {
     /// Shows or hides the histogram (the toolbar and viewer toggles, the View menu, Alt Cmd/Ctrl H).
     pub(super) fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
@@ -81,7 +85,9 @@ impl Workspace {
         let clip = self.clip_overlays();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
-        let key = render::setting_key(&setting) ^ color.key();
+        // A slider drag renders a half-size draft; the full-size render follows on release.
+        let draft = d.in_gesture() && render::drafts(d.view());
+        let key = render::setting_key(&setting) ^ color.key() ^ if draft { DRAFT_KEY } else { 0 };
         if d.rendered.is_some() && d.rendered_key == key {
             return;
         }
@@ -90,13 +96,12 @@ impl Workspace {
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let doc_id = d.id;
-        let dust = d.dust_cache.clone();
+        let cache = d.view_cache.clone();
         cx.spawn(async move |this, cx| {
-            let r = cx
+            let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    let dust = dust.as_ref();
-                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip, dust)
+                    cache.render(&view, draft, &setting, dark, dpi, scale, &color, clip)
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -107,15 +112,24 @@ impl Workspace {
                     d.histogram = Some(r.histogram);
                     d.clipping = Some(r.clipping);
                     d.dust = r.dust;
-                    d.dust_cache = r.dust_cache;
+                    d.view_cache = cache;
                     d.rendered_key = key;
-                    // Settings may have moved on while this rendered.
+                    // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Ends a drag (a slider's, a crop's) on the shown document: the next edit opens a new undo
+    /// step, and a draft gives way to a full-size render.
+    pub(super) fn end_gesture(&mut self, cx: &mut Context<Self>) {
+        if let Some(i) = self.selected {
+            self.docs[i].end_step();
+            self.ensure_render(i, cx);
+        }
     }
 
     /// Which clipping overlays are switched on: (shadows, highlights).
@@ -171,15 +185,16 @@ impl Workspace {
         let (view, setting, doc_id) = (d.view().clone(), d.render_original(), d.id);
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
-        let dust = d.dust_cache.clone();
+        let cache = d.view_cache.clone();
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
                 .spawn(async move {
-                    let (dust, clip) = (dust.as_ref(), (false, false));
-                    render::render_view(&view, &setting, dark, dpi, scale, &color, clip, dust)
+                    let clip = (false, false);
+                    cache.render(&view, false, &setting, dark, dpi, scale, &color, clip)
                 })
                 .await
+                .0
                 .image;
             let _ = this.update(cx, |w, cx| {
                 let current = w.view_color().key() == key;

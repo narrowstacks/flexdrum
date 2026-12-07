@@ -61,3 +61,16 @@ Stale frames are checked with `FLEXDRUM_UITEST_CHECK_STALE=1`: after every scrip
 harness compares the frame drawn from the last one with a full redraw. All 29 UI scripts pass it
 on both backends. GPUI Fast holds hover still for 100 ms after a wheel event (its
 `hover_freeze`), so the check waits that out after `scroll`.
+
+## Half-size draft while a slider is dragged (2026-12-06, issue #15)
+
+While a slider is dragged the viewer renders a copy of the view at half of `VIEW_SIDE`
+(`render::ViewCache`), drawn scaled up in the same place; letting go renders at full size again.
+`bench drag-exposure 300 drag-id slider-exp 60` on the simulator's preview (view 1335x2400, draft
+667x1200), upstream GPUI, release build, `FLEXDRUM_BENCH_NATURAL=1`, 3 alternating runs of each
+build back to back on a machine busy with other builds:
+
+| Build | Mean ms | Median ms | p95 ms | Process CPU | Wall s (5.0 = no frame over budget) |
+| --- | --- | --- | --- | --- | --- |
+| Full-size renders | 21.2 / 19.8 / 21.4 | 31.4 / 31.3 / 31.9 | 48.6 / 37.7 / 41.6 | 214-226% | 9.2-10.5 |
+| Half-size draft | 7.4 / 9.2 / 8.8 | 10.6 / 11.3 / 11.2 | 13.0 / 18.0 / 17.3 | 137-149% | 5.0-5.1 |
