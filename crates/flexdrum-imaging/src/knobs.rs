@@ -510,6 +510,20 @@ mod tests {
     }
 
     #[test]
+    fn setting_a_knob_to_its_value_changes_nothing() {
+        let unfitted = [Film::Positive, Film::ColorNegative, Film::BwNegative]
+            .map(|f| (EngineKind::Classic, default_setting(f)));
+        for (e, s) in settings().into_iter().chain(unfitted) {
+            for k in KNOBS {
+                let Some(v) = k.get(&s) else { continue };
+                let mut t = s.clone();
+                k.set(&mut t, v);
+                assert_eq!(t, s, "{:?} on {e:?}", k.id);
+            }
+        }
+    }
+
+    #[test]
     fn knobs_follow_the_engine() {
         let ids = |s: &ImageSetting| -> Vec<&str> {
             KNOBS
