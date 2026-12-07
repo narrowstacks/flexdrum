@@ -321,7 +321,7 @@ stocks (default: `stocks.toml` in the config folder).
 | `roll show [FILES]...` | Prints the roll and frame stored in each file, and what exports will write. |
 | `roll set FILE [fields] [-o OUT] [--new-roll] [--clear]` | Sets roll and frame fields. |
 | `roll sheet [FILES]... -o SHEET` | Writes a roll sheet, `.csv` or `.json` by extension. |
-| `roll apply SHEET [FILES]... [-o DIR]` | Gives scans the roll of a sheet and its frame rows. |
+| `roll apply SHEET [FILES]... [-o DIR] [--by-order]` | Gives scans the roll of a sheet and its frame rows. |
 | `roll stocks [QUERY]` | Lists film stocks, optionally those matching a name. |
 | `roll report [FILES]... [--library-roll ROLL]` | Exposure report of a roll's negatives. |
 
@@ -330,6 +330,7 @@ stocks (default: `stocks.toml` in the config folder).
 | Roll fields | |
 |---|---|
 | `--label`, `--camera`, `--lens` | Roll number or name, camera, lens. |
+| `--roll-id` | The roll's id, text without spaces. Give the same id to every scan of a roll. |
 | `--format` | Film format: `135`, `120`, `4x5`. |
 | `--stock` | A name, abbreviation or alias; see `roll stocks`. |
 | `--iso`, `--ei` | Box speed; exposure index shot at. |
@@ -349,15 +350,23 @@ stocks (default: `stocks.toml` in the config folder).
 file needs `-o` because it is never overwritten in Flexdrum's format. `--new-roll` starts a
 fresh roll id instead of editing the scan's own. `--clear` removes roll and frame.
 
-Roll ids: each file you `roll set` with no roll yet gets its own new roll id, even with the same
-`--label`. To put many scans on one roll, set them, run `roll sheet` over all of them, then
-`roll apply` the sheet to all of them (see the scan-a-roll example).
+Roll ids: a file with no roll yet gets its own new roll id, even with the same `--label`, because
+the label is only a name. To put many scans on one roll, give each the same `--roll-id`:
+
+```sh
+for f in roll/*.fff; do flexctl roll set "$f" --roll-id R-2026-001 --label 2026-001; done
+```
+
+`--roll-id` on a scan that already has a roll changes its id and keeps the other fields.
 
 **roll sheet and roll apply.** A sheet is a CSV or JSON file with the roll's fields and one row
 per frame. `roll sheet` skips scans with no roll and warns when files are on different rolls.
 `roll apply` gives each scan the sheet's roll. A scan whose frame number appears in the sheet
-takes that row; the others take the rows in order. `-o DIR` writes results to a folder
-(required for FlexColor files); by default files are changed in place.
+takes that row. Any other scan keeps its own frame data under the sheet's roll, and a warning on
+stderr says so, so it never inherits another frame's caption or rating. `--by-order` hands the
+sheet's unused rows to those scans in file order instead (for scans with no frame numbers).
+`-o DIR` writes results to a folder (created if needed; required for FlexColor files); by default
+files are changed in place.
 
 **roll report** reads the density of each negative over the film base and gives a verdict:
 underexposed, overexposed, possibly pushed, metering that varied, or fog. Give the roll's scans

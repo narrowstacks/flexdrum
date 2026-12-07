@@ -47,7 +47,8 @@ the script). The script does the steps you would do with a real strip:
 2. `flexctl detect` on that scan, which prints a crop per frame.
 3. One scan per crop at 1500 dpi with the Print engine (`scan --crop L,T,W,H`).
 4. `roll set` on each file for the camera, stock and frame number.
-5. `roll sheet` over all frames, then `roll apply`, so every frame shares one roll id.
+5. `roll sheet` over all frames, a record of the roll. Every frame already shares one roll because
+   step 4 gives them all the same `--roll-id`.
 
 Result: `roll/frame-01.fff` to `frame-06.fff` and `roll/roll.json`.
 
@@ -254,11 +255,11 @@ in a folder that has none:
 ```sh
 for f in scans/*.fff; do
   if flexctl roll show "$f" | grep -q 'no roll'; then
-    flexctl roll set "$f" --label 2026-014 --camera "Pentax 67" --format 120 >/dev/null 2>&1 \
+    flexctl roll set "$f" --roll-id R-2026-014 --label 2026-014 --camera "Pentax 67" --format 120 >/dev/null 2>&1 \
       || echo "failed: $f" >&2
   fi
 done
 ```
 
-Remember that each file gets its own roll id this way. To make them one roll, finish with
-`roll sheet` and `roll apply` as `scan-roll.sh` does.
+Add `--roll-id ID` (the same for every file) to make them one roll: without it each file with no
+roll yet gets its own roll id, which `roll sheet` then reports as different rolls.

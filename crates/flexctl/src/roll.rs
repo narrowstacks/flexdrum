@@ -57,7 +57,8 @@ enum RollCmd {
         output: PathBuf,
     },
     /// Give scans the roll of a sheet (.csv or .json) and its frame rows: a scan whose frame
-    /// number is in the sheet takes that row, the others take the rows in order.
+    /// number is in the sheet takes that row. Others keep their own frame data (with --by-order,
+    /// they take the sheet's unused rows in order instead).
     Apply {
         /// The roll sheet (.csv or .json) from `roll sheet`.
         sheet: PathBuf,
@@ -66,6 +67,9 @@ enum RollCmd {
         /// Folder for the results (needed for FlexColor files); default: in place.
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Scans without a frame number in the sheet take its unused rows in file order.
+        #[arg(long)]
+        by_order: bool,
     },
     /// List film stocks, optionally those matching a name.
     Stocks {
@@ -103,6 +107,10 @@ struct Fields {
     /// Roll number or name, e.g. 2026-041.
     #[arg(long)]
     label: Option<String>,
+    /// The roll's id. Give the same id to every scan of a roll so they share one roll (a scan
+    /// with no roll otherwise gets a fresh id). Any text without spaces; need not match the label.
+    #[arg(long)]
+    roll_id: Option<String>,
     /// Camera body.
     #[arg(long)]
     camera: Option<String>,
@@ -221,6 +229,14 @@ fn date(v: &Option<String>, slot: &mut Option<String>) -> Result<()> {
 
 impl Fields {
     fn apply(&self, c: &mut Catalog) -> Result<()> {
+        if let Some(id) = &self.roll_id {
+            let id = id.trim();
+            if id.is_empty() || id.contains(char::is_whitespace) {
+                return Err("--roll-id must be text without spaces".into());
+            }
+            c.roll.id = id.to_string();
+            c.frame.roll = id.to_string();
+        }
         let r = &mut c.roll;
         if let Some(l) = &self.label {
             r.label = l.trim().to_string();
@@ -425,18 +441,50 @@ pub fn run(args: RollArgs) -> Result<()> {
             sheet,
             files,
             output,
+            by_order,
         } => {
             let sheet = RollSheet::read(&sheet)?;
-            let mut rows = sheet.frames.iter();
+            if let Some(d) = &output {
+                std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+            }
+            let mut docs = Vec::new();
             for f in &files {
-                let (mut doc, flexdrum) = open(f)?;
-                let own_no = doc.catalog().and_then(|c| c.frame.frame_no);
-                let frame = own_no
-                    .as_deref()
-                    .and_then(|n| sheet.frame(n))
-                    .or_else(|| rows.next())
-                    .cloned()
-                    .unwrap_or_else(|| FrameMeta::new(&sheet.roll, own_no.clone()));
+                let (doc, flexdrum) = open(f)?;
+                docs.push((f, doc, flexdrum));
+            }
+            // Rows taken by frame number first, so --by-order only hands out the rest.
+            let number_of = |doc: &ScanDocument| doc.catalog().and_then(|c| c.frame.frame_no);
+            let matched: Vec<Option<usize>> = docs
+                .iter()
+                .map(|(_, d, _)| {
+                    let no = number_of(d)?;
+                    let no = no.trim();
+                    sheet
+                        .frames
+                        .iter()
+                        .position(|f| f.frame_no.as_deref().map(str::trim) == Some(no))
+                })
+                .collect();
+            let mut spare = (0..sheet.frames.len()).filter(|i| !matched.contains(&Some(*i)));
+            for ((f, mut doc, flexdrum), row) in docs.into_iter().zip(matched.iter().copied()) {
+                let own = doc.catalog().map(|c| c.frame);
+                let own_no = own.as_ref().and_then(|f| f.frame_no.clone());
+                let (frame, how) = match row.or_else(|| by_order.then(|| spare.next()).flatten()) {
+                    Some(i) => (sheet.frames[i].clone(), "from the sheet"),
+                    None => {
+                        let mut frame = own.unwrap_or_else(|| FrameMeta::new(&sheet.roll, None));
+                        frame.roll = sheet.roll.id.clone();
+                        let why = match &own_no {
+                            Some(n) => format!("frame {n} is not in the sheet"),
+                            None => "no frame number".to_string(),
+                        };
+                        eprintln!(
+                            "{}: {why}; keeping its own frame data (--by-order matches by file order)",
+                            f.display()
+                        );
+                        (frame, "own")
+                    }
+                };
                 let c = Catalog {
                     roll: sheet.roll.clone(),
                     frame,
@@ -446,7 +494,7 @@ pub fn run(args: RollArgs) -> Result<()> {
                     .as_ref()
                     .map(|d| d.join(f.file_name().unwrap_or_default()));
                 println!(
-                    "{}: roll {}, frame {}",
+                    "{}: roll {}, frame {} ({how})",
                     f.display(),
                     c.roll.title(),
                     c.frame.frame_no.as_deref().unwrap_or("-")
