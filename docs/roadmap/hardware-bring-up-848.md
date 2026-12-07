@@ -1,6 +1,6 @@
 # Flextight 848 hardware bring-up
 
-Status: planned | Size: L | Group: Scanning and hardware
+Status: in progress (bring-up kit ready, first session planned) | Size: L | Group: Scanning and hardware
 Depends on: nothing (blocks most hardware verification items)
 
 ## Goal
@@ -66,3 +66,22 @@ every "inferred" protocol detail into "confirmed" or fix it.
   frame succeed three times in a row without restarting the scanner.
 - No flash write opcode appears in any trace.
 - Every open item listed above is resolved in docs/re with a log reference.
+
+## Progress
+
+- Bring-up kit (#204): `flexctl bringup run` records a guided first-connect session into one
+  bundle (trace of every command, INQUIRY, state backup, usage log samples, holder reads with
+  their raw lines, previews), refusing any command that writes scanner state. `bringup replay`
+  runs the driver against a bundle; `bringup fixture` redacts one for tests. The session plan for
+  the Windows PC is [docs/hardware/bringup-session.md](../hardware/bringup-session.md).
+
+## Decisions
+
+- One `run` session instead of stages with confirmations: the first sessions are on Windows,
+  where a wedged command needs a power cycle, so the kit orders steps from safest to riskiest and
+  saves each step as it ends rather than stopping between them.
+- The kit never loads firmware. It compares the scanner's FPGA and OS versions with the firmware
+  files (no commands) and skips holder reads and previews when the files are newer, pointing at
+  FlexColor (traced with `tools/scsiscan-trace`) to load them.
+- The write guard sits in the kit's recorder (`trace::changes_scanner_state`), not in the
+  `Scanner` API, so the existing firmware commands stay usable outside the kit.

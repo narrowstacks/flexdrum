@@ -31,6 +31,12 @@ drum-move retries, and that empty-drum and unknown-code outcomes are reported co
 - Store each dumped line as a fixture in `crates/flextight/tests/fixtures/holder-*.csv` (no
   serial numbers in them) and add decode tests.
 
+## Progress
+
+- `Scanner::detect_holder_reads` returns every line read; `flexctl bringup run` saves each read's
+  green line as CSV with its white level and result (`holders/NN-label-readK.csv`), the dump this
+  item asked for (#204). Fixtures and decode tests follow from the first session's files.
+
 ## Open questions and risks
 
 - The strip might not lie on the first line for every holder; the retry offsets exist for that.

@@ -3,6 +3,7 @@
 //! Status: written against the decompiled original and a simulator. Not yet verified on a
 //! real scanner. Nothing here writes to scanner flash.
 
+pub mod bringup;
 pub mod calib_cache;
 pub mod calibration;
 pub mod cdb;
@@ -19,6 +20,8 @@ pub mod retry;
 pub mod scanner;
 pub mod sense;
 pub mod sim;
+pub mod state;
+pub mod trace;
 pub mod usage;
 
 pub use discovery::{Candidate, Discovery, ScannerSource, ScsiSource, SimSource, discover};

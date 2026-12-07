@@ -171,6 +171,15 @@ impl Acquired {
     }
 }
 
+/// One read of a holder's code strip: the green samples after the dark reference pixels, the
+/// open light level used to decode them, and what they decoded to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HolderRead {
+    pub green: Vec<u16>,
+    pub white: u16,
+    pub detection: Detection,
+}
+
 pub struct Scanner {
     dev: Box<dyn ScsiDevice>,
     pub inquiry: Inquiry,
@@ -936,6 +945,16 @@ impl Scanner {
     /// steps between them. The drum moves use motor 8 with option 3 as FlexColor does for the
     /// 848; the absolute targets from the calibrated drum start are inferred, not hardware-verified.
     pub fn detect_holder(&mut self, obs: &dyn Observer) -> Result<Detection> {
+        Ok(self.detect_holder_reads(obs)?.0)
+    }
+
+    /// [`Scanner::detect_holder`] that also returns every line it read, for recording holder
+    /// strips (`flexctl bringup`) and replaying them through [`decode_strip`].
+    pub fn detect_holder_reads(
+        &mut self,
+        obs: &dyn Observer,
+    ) -> Result<(Detection, Vec<HolderRead>)> {
+        let mut reads = Vec::new();
         if self.calibration.is_none() {
             self.load_calibration()?;
         }
@@ -1003,11 +1022,16 @@ impl Scanner {
                 .max(4000);
             let d = decode_strip(&green, white);
             debug!("holder read {attempt}: {d:?} (white {white})");
+            reads.push(HolderRead {
+                green,
+                white,
+                detection: d,
+            });
             if d != Detection::Unreadable {
-                return Ok(d);
+                return Ok((d, reads));
             }
         }
-        Ok(Detection::Unreadable)
+        Ok((Detection::Unreadable, reads))
     }
 
     /// Integration time via firmware auto-exposure, falling back to the electronic shutter loop

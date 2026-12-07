@@ -266,6 +266,14 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   Developer pane, rotated at 5 MB.
 - **SCSI trace**: a log line for every command sent to the scanner, switched on in the
   Developer pane.
+- **Bring-up kit**: `flexctl bringup`, the guided first-connect session for real hardware; it
+  sends only read-only commands and what FlexColor sends to read a holder and preview.
+- **Bring-up bundle**: the folder one kit session writes: manifest, recorded trace, state backup,
+  usage samples, holder reads and previews.
+- **Recorded trace** (`trace.jsonl`): every command and reply of a session in full, which a
+  **replay** serves back to the driver, failing at the first command that differs.
+- **State backup**: a read-only snapshot of a scanner's mode pages (focus points, CCD center,
+  defect spans, board ids, firmware), kept per serial number; nothing restores it.
 - **Diagnostics**: a text report for bug reports (version, commit, system, scanner, settings,
   recent log); a **diagnostics bundle** is a folder with it, the settings file and the logs.
   Never any image data.
