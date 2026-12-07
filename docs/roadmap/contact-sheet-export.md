@@ -1,6 +1,6 @@
 # Contact sheet and roll index export
 
-Status: done (follow-ups listed) | Size: M | Group: Files and formats
+Status: done-partly (film-look option and an Acrobat print check open) | Size: M | Group: Files and formats
 Depends on: library-management, roll-cataloging-and-metadata
 
 Implemented (2026-12-06): a roll, or whatever the Library's search and filters match, exports as
