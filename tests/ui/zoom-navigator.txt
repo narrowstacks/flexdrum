@@ -23,6 +23,20 @@ expect navigator picture: 266x300
 expect preview hint: false
 shot zoom-100.png
 expect navigator: (0.30,0.39)-(0.53,0.52)
+# The clipping overlays come with the tiles, made of each tile's own pixels.
+expect tile overlays: shadows=0 highlights=0 dust=0
+keys j
+idle 60
+expect tiles: all
+expect tile overlays: shadows=0 highlights=3 dust=0
+keys j
+# Before/after: the "before" left of the split has tiles of its own.
+expect before tiles: none
+click-id compare
+idle 120
+expect before tiles: all
+click-id compare
+expect before tiles: none
 # Dragging pans; the tiles now in view follow.
 drag 700 400 500 300
 idle 60

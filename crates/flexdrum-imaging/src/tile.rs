@@ -1,12 +1,12 @@
 //! Part of a full-resolution render: the pixels a rectangle of [`develop::develop`]'s oriented
-//! output holds, rendered from only the scan pixels they depend on. The viewer's tiles when it
-//! zooms past the working copy's resolution.
+//! output holds, rendered from only the scan pixels they depend on, and the same rectangle of
+//! its dust mask. The viewer's tiles when it zooms past the working copy's resolution.
 
 use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
 use crate::pipeline;
-use crate::repair::Patch;
+use crate::repair::{Mask, Patch, state};
 use crate::settings::ImageSetting;
 use crate::straighten;
 
@@ -18,26 +18,72 @@ pub fn output_size(linear: &Image, s: &ImageSetting) -> (usize, usize) {
     develop::oriented_size(linear.width, linear.height, s)
 }
 
-/// The dust repair every rect of `linear` under `s` shares, None when the setting repairs
-/// nothing. A repair's marks reach arbitrarily far (see [`crate::repair`]), so it is found on
-/// the whole scan once, keeping only the pixels it writes. Brush edits are in scan pixels, so
-/// they apply to the whole scan's mask as they are.
-pub fn shared_patch(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Patch> {
-    let plan = develop::repair_params(s, dpi)?;
-    Some(Patch::find(linear, &plan.p, develop::plan_mask(linear, &plan)).0)
+/// The dust repair every rect of a scan shares: the pixels it writes, and the mask it used
+/// (in scan pixels, unoriented), kept as its marked pixels only.
+pub struct SharedRepair {
+    pub patch: Patch,
+    /// Size of the scan, pixels.
+    size: (usize, usize),
+    /// Marked pixels in raster order, and their states.
+    at: Vec<usize>,
+    states: Vec<u8>,
 }
 
-/// Pixels `rect` of `develop(linear, s, dark_std_dev, dpi, true).image`, and whether the
-/// setting is a gray mode. `patch` is [`shared_patch`] (found here when it is needed and None).
-pub fn develop_rect(
-    linear: &Image,
-    s: &ImageSetting,
-    dark_std_dev: f32,
-    dpi: f64,
-    patch: Option<&Patch>,
-    rect: Rect,
-) -> (Image, bool) {
-    let full = (linear.width, linear.height);
+impl SharedRepair {
+    /// Pixels the mask marks.
+    pub fn marked(&self) -> usize {
+        self.at.len()
+    }
+
+    /// `rect` of the scan's mask, as a [`develop::mask_image`].
+    fn crop(&self, (x, y, w, h): Rect) -> Image {
+        let mut m = Mask::new(w, h);
+        for row in 0..h {
+            let lo = (y + row) * self.size.0 + x;
+            let span =
+                self.at.partition_point(|&i| i < lo)..self.at.partition_point(|&i| i < lo + w);
+            for (&i, &v) in self.at[span.clone()].iter().zip(&self.states[span]) {
+                m.data[row * w + i - lo] = v;
+            }
+        }
+        develop::mask_image(&m)
+    }
+}
+
+/// The dust repair every rect of `linear` under `s` shares, None when the setting repairs
+/// nothing. A repair's marks reach arbitrarily far (see [`crate::repair`]), so it is found on
+/// the whole scan once, keeping only the pixels it writes and marks. Brush edits are in scan
+/// pixels, so they apply to the whole scan's mask as they are.
+pub fn shared_repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<SharedRepair> {
+    let plan = develop::repair_params(s, dpi)?;
+    let (patch, mask) = Patch::find(linear, &plan.p, develop::plan_mask(linear, &plan));
+    let (at, states) = mask
+        .data
+        .iter()
+        .enumerate()
+        .filter(|&(_, &v)| v != state::CLEAN)
+        .map(|(i, &v)| (i, v))
+        .unzip();
+    Some(SharedRepair {
+        patch,
+        size: (linear.width, linear.height),
+        at,
+        states,
+    })
+}
+
+/// Where a rect of the oriented output comes from.
+struct Source {
+    orient: Orient,
+    deg: f32,
+    skewed: bool,
+    /// The rect in the straightened, unoriented image.
+    film: Rect,
+    /// The scan pixels it reads (with a skew's bicubic taps).
+    src: Rect,
+}
+
+fn source(full: (usize, usize), s: &ImageSetting, rect: Rect) -> Source {
     let deg = develop::skew(s);
     let skewed = straighten::is_skewed(deg);
     let orient = Orient::of_setting(s);
@@ -51,6 +97,41 @@ pub fn develop_rect(
     } else {
         film
     };
+    Source {
+        orient,
+        deg,
+        skewed,
+        film,
+        src,
+    }
+}
+
+impl Source {
+    /// `part`, the pixels `src` of a scan `full` pixels, straightened and oriented.
+    fn finish(&self, part: Image, full: (usize, usize)) -> Image {
+        let upright = if self.skewed {
+            straighten::straighten_part(&part, (self.src.0, self.src.1), full, self.deg, self.film)
+        } else {
+            part
+        };
+        self.orient.image(upright)
+    }
+}
+
+/// Pixels `rect` of `develop(linear, s, dark_std_dev, dpi, true).image`, and whether the
+/// setting is a gray mode. `patch` is [`shared_repair`]'s (found here when it is needed and
+/// None).
+pub fn develop_rect(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    dpi: f64,
+    patch: Option<&Patch>,
+    rect: Rect,
+) -> (Image, bool) {
+    let full = (linear.width, linear.height);
+    let at = source(full, s, rect);
+    let src = at.src;
     let engine = pipeline::engine(
         &develop::choice(s),
         &s.correction,
@@ -68,20 +149,22 @@ pub fn develop_rect(
         let patch = match patch {
             Some(patch) => patch,
             None => {
-                found = shared_patch(linear, s, dpi).expect("the setting repairs");
-                &found
+                found = shared_repair(linear, s, dpi).expect("the setting repairs");
+                &found.patch
             }
         };
         part = patch.apply_part(&part, (ctx.0, ctx.1), &plan.p);
     }
     let dev = engine.render(&part);
     let dev = crop(&dev, (src.0 - ctx.0, src.1 - ctx.1, src.2, src.3));
-    let upright = if skewed {
-        straighten::straighten_part(&dev, (src.0, src.1), full, deg, film)
-    } else {
-        dev
-    };
-    (orient.image(upright), engine.grayscale())
+    (at.finish(dev, full), engine.grayscale())
+}
+
+/// Pixels `rect` of `develop(linear, s, ..., true).dust`, the dust mask oriented like the
+/// picture, from the whole scan's mask in `repair` ([`shared_repair`] of `linear` under `s`).
+pub fn mask_rect(repair: &SharedRepair, s: &ImageSetting, rect: Rect) -> Mask {
+    let at = source(repair.size, s, rect);
+    develop::image_mask(at.finish(repair.crop(at.src), repair.size))
 }
 
 /// `rect` of an image oriented by `o` back in the unoriented image of size `film`.
@@ -100,7 +183,7 @@ fn unorient(o: Orient, film: (usize, usize), rect: Rect) -> Rect {
 }
 
 /// `r` grown by `m` on every side, within an image of `size`.
-fn grow(r: Rect, m: usize, size: (usize, usize)) -> Rect {
+pub fn grow(r: Rect, m: usize, size: (usize, usize)) -> Rect {
     let (l, t) = (r.0.saturating_sub(m), r.1.saturating_sub(m));
     let (rr, b) = ((r.0 + r.2 + m).min(size.0), (r.1 + r.3 + m).min(size.1));
     (l, t, rr - l, b - t)
@@ -167,14 +250,37 @@ mod tests {
         out
     }
 
+    fn crop_mask(m: &Mask, (x, y, w, h): Rect) -> Mask {
+        Mask {
+            width: w,
+            height: h,
+            data: (y..y + h)
+                .flat_map(|row| &m.data[row * m.width + x..row * m.width + x + w])
+                .copied()
+                .collect(),
+        }
+    }
+
+    /// Every rect of a tiling equals the whole render's, picture and dust mask.
     fn check(scan: &Image, s: &ImageSetting, dpi: f64, side: usize, what: &str) {
-        let whole = develop(scan, s, 2.0, dpi, true).image;
+        let whole = develop(scan, s, 2.0, dpi, true);
         let size = output_size(scan, s);
-        assert_eq!((whole.width, whole.height), size, "{what}");
-        let patch = shared_patch(scan, s, dpi);
+        assert_eq!((whole.image.width, whole.image.height), size, "{what}");
+        let shared = shared_repair(scan, s, dpi);
+        assert_eq!(shared.is_some(), whole.dust.is_some(), "{what}");
+        if let (Some(r), Some(m)) = (&shared, &whole.dust) {
+            assert_eq!((m.width, m.height), size, "{what}");
+            if !straighten::is_skewed(develop::skew(s)) {
+                assert_eq!(r.marked(), m.marked(), "{what}");
+            }
+        }
         for r in tiling(size, side) {
-            let (tile, _) = develop_rect(scan, s, 2.0, dpi, patch.as_ref(), r);
-            assert_eq!(tile, crop(&whole, r), "{what}: rect {r:?}");
+            let (tile, _) = develop_rect(scan, s, 2.0, dpi, shared.as_ref().map(|r| &r.patch), r);
+            assert_eq!(tile, crop(&whole.image, r), "{what}: rect {r:?}");
+            if let (Some(shared), Some(m)) = (&shared, &whole.dust) {
+                let mask = mask_rect(shared, s, r);
+                assert_eq!(mask, crop_mask(m, r), "{what}: mask of rect {r:?}");
+            }
         }
     }
 

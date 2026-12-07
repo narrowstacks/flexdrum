@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use flexdrum_imaging::develop;
+use flexdrum_imaging::{develop, tile};
 
 use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
@@ -202,6 +202,11 @@ impl Workspace {
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let cache = d.view_cache.clone();
+        let tiles_of = (
+            render::setting_key(&setting) ^ key,
+            setting.clone(),
+            tile::output_size(&d.doc().image, &setting),
+        );
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
@@ -220,6 +225,7 @@ impl Workspace {
                     if current && develop::film(&d.setting()) == want.1 {
                         d.before = Some(image);
                         d.before_for = Some(want);
+                        d.before_setting = Some(tiles_of);
                     } else if w.compare.is_some() && w.selected == Some(i) {
                         // The display, output space or choice changed while this rendered.
                         w.ensure_before(i, cx);

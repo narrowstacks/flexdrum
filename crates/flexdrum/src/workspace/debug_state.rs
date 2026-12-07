@@ -191,6 +191,15 @@ impl Workspace {
                 .unwrap_or_else(|| "hidden".into()),
             self.past_preview_resolution(),
         );
+        let (lo, hi, dust) = self.tile_overlay_counts();
+        out += &format!(
+            "tile overlays: shadows={lo} highlights={hi} dust={dust}\nbefore tiles: {}\n",
+            match self.before_tile_counts() {
+                None => "none".to_string(),
+                Some((r, n)) if r == n => format!("all {n} ready"),
+                Some((r, n)) => format!("{r} of {n} ready"),
+            },
+        );
         if let Some(t) = self.selected.and_then(|i| self.docs[i].nav_thumb.as_ref()) {
             let size = t.size(0);
             out += &format!(
