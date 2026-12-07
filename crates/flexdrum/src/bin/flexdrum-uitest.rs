@@ -1255,6 +1255,13 @@ impl Harness {
                     .read(|cx| self.entity.read(cx).scan_hold().release());
                 self.pump(50);
             }
+            "task-hold" => {
+                self.cx.read(|cx| self.entity.read(cx).hold_tasks(true));
+            }
+            "task-release" => {
+                self.cx.read(|cx| self.entity.read(cx).hold_tasks(false));
+                self.pump(50);
+            }
             "open" => {
                 let rest = rest.trim();
                 let path = match rest.strip_prefix("out:") {

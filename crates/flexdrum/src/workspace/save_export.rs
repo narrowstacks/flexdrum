@@ -9,6 +9,7 @@ use flexdrum_imaging::lut::{self, LutOptions};
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_new_path, pick_path};
+use super::tasks::Task;
 use super::{SaveState, Workspace};
 use crate::doc::Kind;
 
@@ -83,38 +84,32 @@ impl Workspace {
             || "Flexdrum look".into(),
             |s| s.to_string_lossy().into_owned(),
         );
-        self.status = "Exporting look as LUT...".into();
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let p = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { lut::export_with_input(&doc, &p, &title, &opts) })
-                .await;
-            let _ = this.update(cx, |w, cx| {
+        let name = |p: &std::path::Path| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        let task = Task::new("Exporting", name(&path)).status("Exporting look as LUT...");
+        let p = path.clone();
+        self.run_task(
+            task,
+            cx,
+            move || lut::export_with_input(&doc, &p, &title, &opts),
+            move |w, result, _| {
                 w.status = match result {
-                    Ok(r) => {
-                        let name = |p: &std::path::Path| {
-                            p.file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into_owned()
-                        };
-                        format!(
-                            "Exported look LUT {} with its input {} (Delta E to Flexdrum's \
-                             render: mean {:.2}, max {:.2})",
-                            name(&path),
-                            name(&lut::input_path(&path)),
-                            r.accuracy.mean,
-                            r.accuracy.max
-                        )
-                    }
+                    Ok(r) => format!(
+                        "Exported look LUT {} with its input {} (Delta E to Flexdrum's \
+                         render: mean {:.2}, max {:.2})",
+                        name(&path),
+                        name(&lut::input_path(&path)),
+                        r.accuracy.mean,
+                        r.accuracy.max
+                    ),
                     Err(e) => format!("LUT export failed: {e}"),
                 };
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// Cmd/Ctrl+S: rewrite a scan this session saved; anything else (opened files, previews)
@@ -174,14 +169,20 @@ impl Workspace {
         let opts = SaveOptions {
             binary_settings: self.settings.max_flexcolor_compat,
         };
-        pick_new_path(cx, &dir, Some(&name), move |_, path, cx| {
-            cx.spawn(async move |this, cx| {
-                let p = path.clone();
-                let result = cx
-                    .background_executor()
-                    .spawn(async move { doc.save_with(&p, flavor, opts) })
-                    .await;
-                let _ = this.update(cx, |w, cx| {
+        pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
+            let task = Task::new(
+                "Saving",
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            let p = path.clone();
+            w.run_task(
+                task,
+                cx,
+                move || doc.save_with(&p, flavor, opts),
+                move |w, result, cx| {
                     if result.is_ok() {
                         if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
                             d.written = Some(flavor);
@@ -194,10 +195,8 @@ impl Workspace {
                         Ok(()) => format!("Saved {}", path.display()),
                         Err(e) => format!("Save failed: {e}"),
                     };
-                    cx.notify();
-                });
-            })
-            .detach();
+                },
+            );
         });
     }
 

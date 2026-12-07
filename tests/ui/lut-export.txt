@@ -1,5 +1,6 @@
 # Look as LUT: on a simulated 120 color negative strip (Print engine, roll fit), the Negative
-# section's button writes the develop as a .cube and the scan's log TIFF (its input) beside it.
+# section's button writes the develop as a .cube and the scan's log TIFF (its input) beside it,
+# listed in the Tasks tab while it runs.
 # env: FLEXDRUM_SIM_STRIP=120
 sim
 idle 60
@@ -10,9 +11,16 @@ click-id tab-develop
 scroll-to lut-export
 expect-visible lut-export
 shot lut-export-section.png
+# The export is listed in the Tasks tab while it runs and leaves it when done.
+task-hold
 answer "out:roll-look.cube"
 click-id lut-export
+wait-for task: Exporting | roll-look.cube
+expect tasks: 1
+expect status: Exporting look as LUT...
+task-release
 wait-for Exported look LUT
+expect tasks: 0
 expect Delta E to Flexdrum's render
 expect-file roll-look.cube #
 expect-file-has roll-look.cube LUT_3D_SIZE 65

@@ -24,6 +24,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::pick::{PickKind, pick_path};
+use super::tasks::Task;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
@@ -304,23 +305,21 @@ impl Workspace {
             |n| n.to_string_lossy().into_owned(),
         );
         self.neg_ui.matching = true;
-        self.status = format!("Matching to {name}...");
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move {
-                    let reference = Reference::open(&path)?;
-                    develop::match_reference(&setting, &view, &reference)
-                })
-                .await;
-            let _ = this.update(cx, |w, cx| {
+        let task = Task::new("Matching", name.clone()).status(format!("Matching to {name}..."));
+        self.run_task(
+            task,
+            cx,
+            move || {
+                let reference = Reference::open(&path)?;
+                develop::match_reference(&setting, &view, &reference)
+            },
+            move |w, result, cx| {
                 w.neg_ui.matching = false;
                 let m = match result {
                     Ok(m) => m,
                     Err(e) => {
                         w.status = format!("Match to {name} failed: {e}");
-                        return cx.notify();
+                        return;
                     }
                 };
                 let Some(i) = w.docs.iter().position(|d| d.id == id) else {
@@ -365,10 +364,8 @@ impl Workspace {
                 }
                 w.neg_ui.last_match.insert(id, shown);
                 w.pending_slider_sync = true;
-                cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     /// The white balance picker button, for the Adjust section's balance rows.
