@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`
+- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
@@ -29,8 +29,9 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 
 ## Scanner or simulator
 
-Only four commands touch a scanner: `list`, `info`, `load-fpga` and `scan`. Everything else reads
-files, the library or tables built into the program, and works on any machine.
+Only a few commands touch a scanner: `list`, `info`, `load-fpga`, `scan`, `bringup run` and
+`bringup usage`. Everything else reads files, the library or tables built into the program, and
+works on any machine.
 
 The built-in Flextight 848 simulator stands in for hardware. Give `--sim` to `info`, `load-fpga`
 and `scan`:
@@ -56,7 +57,7 @@ hardware yet, so treat the hardware path as unverified.
 | 0 | Success. |
 | 1 | The command failed. A line `error: ...` is printed to stderr. |
 | 2 | A usage error (unknown flag, missing argument), reported by the argument parser. |
-| 3 | The command ran and found a problem: `library verify` found files that changed or are damaged, or `focus --fail-on-warning` got a focus warning. |
+| 3 | The command ran and found a problem: `library verify` found files that changed or are damaged, `focus --fail-on-warning` got a focus warning, a `bringup run` step failed, a `bringup replay` or `fixture` check differed, or `bringup state-diff` found changes. |
 
 `flexctl` never uses another code. A pipe closed early (`flexctl ... | head`) ends the process by
 SIGPIPE on Unix, so a shell sees 141, as with any tool.
@@ -256,6 +257,40 @@ verifies the files and writes nothing. `show` prints the imported set and its fo
 to download FlexColor when there is none. `--root` overrides the firmware folder
 (default: `Firmware` in the config folder). Both print status, source, and for each file its
 name, version, size and SHA-256. Neither needs a scanner. Flexdrum does not ship firmware.
+
+### bringup
+
+```sh
+flexctl bringup run [--sim] [--device ID] [--out DIR] [--holders A,B] [--preview | --no-preview]
+                    [--firmware DIR] [--ignore-firmware] [--extra-probes]
+flexctl bringup usage BUNDLE [--sim] [--device ID] [--label TEXT]
+flexctl bringup replay BUNDLE [--out DIR] [--previews]
+flexctl bringup fixture BUNDLE OUT
+flexctl bringup state-diff OLD.json NEW.json
+```
+
+The hardware bring-up kit. `run` is a guided first-connect session that records everything into
+one bundle folder (default `flexdrum-bringup-<date>-<time>`): every SCSI command and reply
+(`trace.jsonl`, `trace.bin`), the driver's debug log, INQUIRY, the scanner-state backup (every
+mode page FlexColor reads, raw and parsed), usage log samples, a read of each holder you insert
+(with the raw strip line as CSV) and, when you say so, a preview per holder (a JPEG; the full
+lines are in the trace). It asks for each holder in the terminal; `--holders` gives the labels
+instead (the holders must already be in place, as with `--sim`). Only read-only commands and what
+FlexColor sends to read a holder and preview are sent; anything that writes flash, NVRAM, mode
+pages or firmware is refused before it reaches the scanner. When the firmware files (`--firmware`
+or the imported set) are newer than what the scanner runs, holder reads and previews are skipped,
+since FlexColor would load the files first. A copy of the state backup is kept in
+`Scanners/<serial>/` in the config folder, a new one only when something changed.
+
+`usage` adds a usage log sample to a bundle and prints how each counter moved per hour since the
+first sample (to find the unit of the time counters). `replay` runs the session again against the
+bundle's recording, with the recorded answers, and exits 3 at the first command the driver now
+sends differently; `--previews` rebuilds each preview as a 3F. `fixture` copies a bundle with
+the serial number and board ids replaced and checks the copy still replays. `state-diff` prints
+what changed between two state backups (exit 3 when something did).
+
+The session plan for the first hardware run is
+[docs/hardware/bringup-session.md](hardware/bringup-session.md).
 
 ## File commands
 

@@ -3,6 +3,7 @@
 //! Every hardware command accepts `--sim` to run against the built-in simulated 848, which scans
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
+mod bringup;
 mod contact_sheet;
 mod detect;
 mod firmware;
@@ -354,6 +355,11 @@ enum Cmd {
     Dx(detect::DetectArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
+    /// Hardware bring-up kit: record a guided first-connect session (trace, pages, state
+    /// backup, usage log, holders, previews) into one folder, add usage samples, replay a
+    /// session against the driver, make redacted fixtures. See docs/hardware/bringup-session.md.
+    #[command(subcommand)]
+    Bringup(bringup::BringupCmd),
     /// Import the scanner firmware from a FlexColor download, or show the imported set.
     #[command(subcommand)]
     Firmware(firmware::FirmwareCmd),
@@ -1077,6 +1083,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
+        Cmd::Bringup(cmd) => return bringup::run(cmd),
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Match(args) => reference::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
@@ -1294,8 +1301,27 @@ fn restore_sigpipe() {
 
 fn main() -> ExitCode {
     restore_sigpipe();
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
-    match run(Cli::parse()) {
+    let mut cli = Cli::parse();
+    let mut logger =
+        env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"));
+    // A bring-up session logs the driver in detail into its bundle instead of the terminal.
+    if let Cmd::Bringup(cmd) = &mut cli.cmd {
+        match cmd.prepare() {
+            Ok(Some(file)) => {
+                logger = env_logger::Builder::new();
+                logger
+                    .parse_filters("info,flextight=debug,flexctl=debug")
+                    .target(env_logger::Target::Pipe(Box::new(file)));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    logger.init();
+    match run(cli) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e}");

@@ -106,6 +106,11 @@ impl ConfigDir {
         self.root.join(crate::stats::FILE_NAME)
     }
 
+    /// Per-scanner state backups (`Scanners/<serial>/state-*.json`, `flexctl bringup`).
+    pub fn scanners(&self) -> PathBuf {
+        self.root.join("Scanners")
+    }
+
     pub fn themes(&self) -> PathBuf {
         self.root.join("Themes")
     }

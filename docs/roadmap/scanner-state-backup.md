@@ -1,6 +1,6 @@
-# Scanner state backup on first connect (Proposed)
+# Scanner state backup on first connect
 
-Status: Proposed | Size: S | Group: Scanning and hardware
+Status: done-partly (kit and `flexctl`; the app does not back up on connect yet) | Size: S | Group: Scanning and hardware
 Depends on: hardware-bring-up-848
 
 ## Goal
@@ -46,3 +46,29 @@ columns, board IDs, firmware versions, fixed white) so nothing unique to the uni
 
 - One snapshot per scanner serial exists after first connect, containing every page the driver
   parses; no write command appears in the trace.
+
+## Decisions
+
+- Which reads: the (page, select) pairs FlexColor reads when it connects and before a scan
+  (ScannerStatus, ExtConf, CCD and Focus user and factory copies, Registry, Conf, Drum live and
+  factory, Mainboard). The other pages and selects are an opt-in probe, since FlexColor is not
+  known to read them.
+- Fixed-white buffers 0x81/0x82 are left out: they are read with a READ(10) whose fields are not
+  pinned down, and a READ the scanner never answers wedges scsiscan on Windows. Reflective only,
+  so nothing film scanning needs.
+- Store: `Scanners/<serial>/state-<date>.json` in the config folder (`ConfigDir::scanners`), the
+  first snapshot always, later ones only when something differs from the newest (live
+  ScannerStatus and Mainboard values are ignored, they change with every scan).
+
+## Done
+
+- `flextight::state`: `capture` (raw hex plus parsed fields and the derived optical
+  calibration), `diff`, `store`. Simulator tests: every parsed page is in the snapshot; a second
+  identical snapshot is not stored; a changed Focus page is reported and stored.
+- `flexctl bringup run` writes `state.json` into its bundle and keeps the copy per serial;
+  `flexctl bringup state-diff` compares two snapshots (#204).
+
+## Follow-ups
+
+- Back up on the app's first connect per serial and log a diff on later connects.
+- Fixed-white buffers once their READ is confirmed against a FlexColor trace.

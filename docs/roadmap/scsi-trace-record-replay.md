@@ -1,6 +1,6 @@
-# SCSI trace record and replay (Proposed)
+# SCSI trace record and replay
 
-Status: Proposed | Size: M | Group: Testing
+Status: done-partly (record, replay and redaction landed; real traces in CI wait for hardware) | Size: M | Group: Testing
 Depends on: nothing to build; hardware-bring-up-848 to record real traces
 
 ## Goal
@@ -48,3 +48,34 @@ immediately.
 
 - After the first hardware session, CI replays real connect/preview/scan traces and fails on any
   CDB change not explained by an updated trace.
+
+## Decisions
+
+- Format: JSON lines (`trace.jsonl`), one object per command (time, CDB, direction, data out,
+  reply or failure, duration) plus step notes; replies over 512 bytes go to `trace.bin` and the
+  line holds the offset. Written and flushed per command, so a hang keeps everything before it.
+  No compression: random access for replay matters more, and raw sensor data packs poorly.
+- Replay is strict on CDB and data out, and serves the recorded failures too. Its clock reads the
+  recorded time of the next command, so time-based driver logic (calibration reuse, black-offset
+  timer) decides as it did in the session; waits do not sleep.
+- Commands the read-only recorder refused are recorded and skipped on replay (they never reached
+  the scanner).
+- Redaction replaces the serial number and board ids (from the Conf page) with same-length
+  placeholders, in text, in hex replies (at byte boundaries) and in binary files.
+
+## Done
+
+- `flextight::trace`: `Recorder` (shared handles, optional read-only guard that refuses flash,
+  NVRAM, mode page and firmware writes), `Replay` (device and clock), `load`, `payload`.
+- `flextight::bringup::replay` reruns a recorded bring-up session and reports the first
+  differing command and any step whose result changed; `redact` makes fixtures.
+- Tests: record and replay of short, long (blob) and failed commands; a synthetic bundle from the
+  simulator replays command for command; a changed operator answer is reported as a mismatch; a
+  redacted bundle has no serial and still replays (#204).
+
+## Follow-ups
+
+- Commit a redacted real bundle (connect, holder reads, one preview) after the first session and
+  replay it in CI.
+- `flexctl --record DIR` for any command, and an app setting to record a session.
+- Feed recorded pages and lines back into the simulator's defaults.

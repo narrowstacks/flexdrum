@@ -25,7 +25,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details | planned | L | none |
+| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details; bring-up kit `flexctl bringup` ready | in progress | L | none |
 | [Firmware import during onboarding](firmware-import-onboarding.md) | First-run step: link to Hasselblad's FlexColor download, import the Mac or Windows installer (848 firmware is identical in both), verify and store; gates real-scanner connect | done | M | none |
 | [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, opt-in until verified | planned | M | bring-up |
 | [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |
@@ -33,7 +33,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
 | [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
 | [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; hardware check and partial scan salvage remain | done-partly | M | bring-up |
-| [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect | Proposed | S | bring-up |
+| [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect (kit and `flexctl`; app on connect remains) | done-partly | S | bring-up |
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | Proposed | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Measure a max-dpi test strip, find where detail ends and only grain remains, suggest and save a dpi per stock | Proposed | M | bring-up, autofocus |
 | [Focus map and focus peaking](focus-map.md) | Sharpness heatmap overlay, peaking in the loupe, warning when one side of the frame is softer (bowed film) | done-partly | M | zoom-and-pan |
@@ -126,7 +126,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Display-off testability](offscreen-testability.md) | Offscreen harness for every feature; element-addressed commands, JSON state | done-partly | M | none |
-| [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI | Proposed | M | bring-up to record |
+| [SCSI trace record and replay](scsi-trace-record-replay.md) | Record real hardware sessions, replay in CI (record, replay, redaction done; real traces wait for hardware) | done-partly | M | bring-up to record |
 | [Golden reference tests](golden-reference-tests.md) | Measure classic engine vs FlexColor's own previews on the owner's 3F files | done-partly | M | none |
 
 ## Small ideas
