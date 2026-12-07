@@ -275,6 +275,8 @@ pub struct Workspace {
     live_view: Option<Entity<live_view::LiveView>>,
     /// Auto stepped the live effects down to light after frames kept running late.
     fx_throttled: bool,
+    /// The UI test harness pins the lag step-down off so scripts do not depend on machine load.
+    fx_lag_pinned: bool,
     /// Batch jobs' places on their preview: job -> (document id, crop).
     job_crops: HashMap<u64, (u64, Crop)>,
     /// How each batch job's scan is turned: job -> the crop's orientation.
@@ -539,6 +541,7 @@ impl Workspace {
             live_ticking: false,
             live_view: None,
             fx_throttled: false,
+            fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_orients: HashMap::new(),
             job_skews: HashMap::new(),

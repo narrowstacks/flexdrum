@@ -36,6 +36,21 @@ const TICK_FULL: Duration = Duration::from_millis(16);
 const LAG_LIMIT: Duration = Duration::from_millis(45);
 /// ...for this many frames in a row.
 const LAG_FRAMES: u32 = 90;
+/// One frame of the Auto step-down: the new late count and whether to step down to light.
+/// Frames only count as late while Auto runs full effects; on-time frames decay the count.
+fn lag_step(late: u32, gap: Duration, interval: Duration, auto_full: bool) -> (u32, bool) {
+    let late = if auto_full && gap > interval + LAG_LIMIT {
+        late + 1
+    } else {
+        late.saturating_sub(2)
+    };
+    if late >= LAG_FRAMES {
+        (0, true)
+    } else {
+        (late, false)
+    }
+}
+
 /// Segments of the reactive scan line.
 const LINE_SEGMENTS: usize = 24;
 /// Dark noise level used for live development (the documents' default).
@@ -736,15 +751,11 @@ impl Workspace {
                     .update(cx, |w, cx| {
                         let auto_full = w.settings.effects_quality == EffectsQuality::Auto
                             && w.full_effects(cx);
-                        late = if auto_full && gap > interval + LAG_LIMIT {
-                            late + 1
-                        } else {
-                            late.saturating_sub(2)
-                        };
-                        if late >= LAG_FRAMES {
+                        let (next, step_down) = lag_step(late, gap, interval, auto_full);
+                        late = next;
+                        if step_down && !w.fx_lag_pinned {
                             log::info!("live effects: frames running late, stepping down to light");
                             w.fx_throttled = true;
-                            late = 0;
                             cx.notify();
                         }
                         let on = w.live_frame_interval(cx).is_some();
@@ -1125,9 +1136,43 @@ fn glow_canvas(
 #[cfg(test)]
 mod tests {
     use super::{
-        EffectsRate, LiveBuffer, LiveLook, NRect, Orientation, TICK, TICK_FULL, develop_live,
+        EffectsRate, LAG_FRAMES, LAG_LIMIT, LiveBuffer, LiveLook, NRect, Orientation, TICK,
+        TICK_FULL, develop_live, lag_step,
     };
     use std::time::Duration;
+
+    #[test]
+    fn lag_step_down_needs_sustained_lateness() {
+        let late_gap = TICK_FULL + LAG_LIMIT + Duration::from_millis(1);
+        let mut late = 0;
+        for i in 1..LAG_FRAMES {
+            let (next, down) = lag_step(late, late_gap, TICK_FULL, true);
+            assert!(!down, "stepped down early at frame {i}");
+            late = next;
+        }
+        assert_eq!(lag_step(late, late_gap, TICK_FULL, true), (0, true));
+    }
+
+    #[test]
+    fn lag_step_ignores_on_time_frames_and_non_auto() {
+        let late_gap = TICK_FULL + LAG_LIMIT + Duration::from_millis(1);
+        assert_eq!(lag_step(0, TICK_FULL, TICK_FULL, true), (0, false));
+        assert_eq!(lag_step(10, TICK_FULL, TICK_FULL, true), (8, false));
+        assert_eq!(lag_step(10, late_gap, TICK_FULL, false), (8, false));
+        // Exactly at the limit is not late.
+        assert_eq!(
+            lag_step(0, TICK_FULL + LAG_LIMIT, TICK_FULL, true),
+            (0, false)
+        );
+        // A sustained mix of late and on-time frames (1 late per 3) never accumulates.
+        let mut late = 0;
+        for i in 0..1000 {
+            let gap = if i % 3 == 0 { late_gap } else { TICK_FULL };
+            let (next, down) = lag_step(late, gap, TICK_FULL, true);
+            assert!(!down);
+            late = next;
+        }
+    }
 
     #[test]
     fn effects_rate_intervals() {

@@ -1001,6 +1001,8 @@ fn main() {
         animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
     };
     h.instant_sim();
+    let e = h.entity.clone();
+    h.cx.update(|cx| e.update(cx, |w, _| w.pin_fx_lag()));
     h.pump(100);
 
     let reader: Box<dyn BufRead> = match script.as_deref() {

@@ -337,6 +337,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Turns the Auto live-effects lag step-down off (the UI test harness, for load-free runs).
+    pub fn pin_fx_lag(&mut self) {
+        self.fx_lag_pinned = true;
+    }
+
     pub(super) fn set_job(&mut self, job: u64, state: JobState) {
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.state = state;
