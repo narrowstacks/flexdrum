@@ -27,10 +27,14 @@ pub struct RollArgs {
 #[derive(Subcommand)]
 enum RollCmd {
     /// Print the roll and frame stored in scans, and what exports will write.
-    Show { files: Vec<PathBuf> },
+    Show {
+        /// Scan files (3F or TIFF).
+        files: Vec<PathBuf>,
+    },
     /// Set roll and frame fields on a scan. Flexdrum files are rewritten in place; a FlexColor
     /// file needs --output (it is never overwritten in Flexdrum's format).
     Set {
+        /// The scan to change.
         file: PathBuf,
         #[command(flatten)]
         fields: Box<Fields>,
@@ -46,6 +50,7 @@ enum RollCmd {
     },
     /// Write a roll sheet (.csv or .json) of the scans' roll and frames.
     Sheet {
+        /// Scans of one roll; frames are listed in this order.
         files: Vec<PathBuf>,
         /// Sheet to write; the extension picks CSV or JSON.
         #[arg(short, long)]
@@ -54,14 +59,19 @@ enum RollCmd {
     /// Give scans the roll of a sheet (.csv or .json) and its frame rows: a scan whose frame
     /// number is in the sheet takes that row, the others take the rows in order.
     Apply {
+        /// The roll sheet (.csv or .json) from `roll sheet`.
         sheet: PathBuf,
+        /// Scans to give the sheet's roll to.
         files: Vec<PathBuf>,
         /// Folder for the results (needed for FlexColor files); default: in place.
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
     /// List film stocks, optionally those matching a name.
-    Stocks { query: Option<String> },
+    Stocks {
+        /// Part of a stock name, abbreviation or alias.
+        query: Option<String>,
+    },
     /// Exposure report of a roll's negatives: shadow, mid and highlight density over the film
     /// base per frame, and a plain verdict (underexposed, overexposed, possibly pushed, metering
     /// that varied, fog). Give the roll's scan files, or --library-roll for a library roll.
@@ -93,8 +103,10 @@ struct Fields {
     /// Roll number or name, e.g. 2026-041.
     #[arg(long)]
     label: Option<String>,
+    /// Camera body.
     #[arg(long)]
     camera: Option<String>,
+    /// Roll lens (frames can override it with --frame-lens).
     #[arg(long)]
     lens: Option<String>,
     /// Film format: 135, 120, 4x5.
@@ -109,26 +121,34 @@ struct Fields {
     /// Exposure index the roll was shot at.
     #[arg(long)]
     ei: Option<u32>,
+    /// Process, e.g. C-41, E-6, BW.
     #[arg(long)]
     process: Option<String>,
+    /// Developer name.
     #[arg(long)]
     developer: Option<String>,
+    /// Developer dilution, e.g. 1+1.
     #[arg(long)]
     dilution: Option<String>,
+    /// Development time, e.g. 8:30.
     #[arg(long)]
     dev_time: Option<String>,
+    /// Development temperature in degrees C.
     #[arg(long)]
     dev_temp: Option<f32>,
     /// Stops pushed (+) or pulled (-).
     #[arg(long, allow_hyphen_values = true)]
     push_pull: Option<f32>,
+    /// Lab that developed the roll.
     #[arg(long)]
     lab: Option<String>,
     /// First day shot, YYYY-MM-DD.
     #[arg(long)]
     shot_from: Option<String>,
+    /// Last day shot, YYYY-MM-DD.
     #[arg(long)]
     shot_to: Option<String>,
+    /// Day developed, YYYY-MM-DD.
     #[arg(long)]
     developed: Option<String>,
     /// Place name of the roll.
@@ -137,15 +157,19 @@ struct Fields {
     /// Latitude of the roll's place, decimal degrees (written to exports only with --gps).
     #[arg(long, allow_hyphen_values = true)]
     lat: Option<f64>,
+    /// Longitude of the roll's place, decimal degrees.
     #[arg(long, allow_hyphen_values = true)]
     lon: Option<f64>,
+    /// Photographer.
     #[arg(long)]
     photographer: Option<String>,
+    /// Copyright notice.
     #[arg(long)]
     copyright: Option<String>,
     /// Roll keywords, comma separated.
     #[arg(long)]
     keywords: Option<String>,
+    /// Roll notes.
     #[arg(long)]
     notes: Option<String>,
     /// Frame (edge) number.
@@ -157,11 +181,13 @@ struct Fields {
     /// Frame lens, when not the roll's.
     #[arg(long)]
     frame_lens: Option<String>,
+    /// Frame aperture as an f-number, e.g. 2.8.
     #[arg(long)]
     aperture: Option<f32>,
     /// Shutter speed: 1/125, 2.
     #[arg(long)]
     shutter: Option<String>,
+    /// Frame caption.
     #[arg(long)]
     caption: Option<String>,
     /// Frame keywords, comma separated (added to the roll's).
@@ -318,7 +344,7 @@ fn write(doc: &ScanDocument, input: &Path, output: Option<&Path>, flexdrum: bool
 }
 
 fn open(path: &Path) -> Result<(ScanDocument, bool)> {
-    let doc = ScanDocument::open(path)?;
+    let doc = crate::open_doc(path)?;
     let flexdrum = doc.settings.metadata.is_some();
     Ok((doc, flexdrum))
 }
@@ -335,7 +361,7 @@ pub fn run(args: RollArgs) -> Result<()> {
     match args.cmd {
         RollCmd::Show { files } => {
             for f in files {
-                let doc = ScanDocument::open(&f)?;
+                let doc = crate::open_doc(&f)?;
                 println!("{}", f.display());
                 match doc.catalog() {
                     Some(c) => describe(&c, &db).iter().for_each(|l| println!("  {l}")),
@@ -367,7 +393,7 @@ pub fn run(args: RollArgs) -> Result<()> {
         RollCmd::Sheet { files, output } => {
             let mut sheet: Option<RollSheet> = None;
             for f in &files {
-                let doc = ScanDocument::open(f)?;
+                let doc = crate::open_doc(f)?;
                 let Some(c) = doc.catalog() else {
                     eprintln!("{}: no roll, skipped", f.display());
                     continue;

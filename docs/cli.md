@@ -56,7 +56,9 @@ hardware yet, so treat the hardware path as unverified.
 | 1 | The command failed. A line `error: ...` is printed to stderr. |
 | 2 | A usage error (unknown flag, missing argument), reported by the argument parser. Also `library verify` when it finds a problem. |
 
-Streams: results go to stdout, so you can pipe them. Progress, `wrote PATH` lines, notes and
+Streams: results go to stdout, so you can pipe them. Closing the pipe early (`flexctl ... | head`)
+ends `flexctl` quietly (on Unix, by SIGPIPE, as `head` users expect). Errors about a file start
+with its path: `error: PATH: I/O: No such file or directory (os error 2)`. Progress, `wrote PATH` lines, notes and
 warnings go to stderr. Two exceptions: `focus` prints its warning to stdout, and every `library`
 command prints a first line `library PATH` to stderr. Set `RUST_LOG=debug` for more log output
 (the default is `warn`).
@@ -81,12 +83,12 @@ tab-separated and table outputs below are stable enough for `awk` and `cut`.
 ### list
 
 ```sh
-flexctl list
+flexctl list [--sim]
 ```
 
 Lists SCSI devices the transport can see, one per line: id, vendor, product and revision, and
-peripheral type, tab separated. Prints nothing when no device is attached. No `--sim`: the
-simulator is not a device. Needs a scanner (or any SCSI device) to show anything.
+peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
+stderr, and exits 0. `--sim` lists the simulated 848 (`sim`, its name and `simulated`) instead.
 
 ### info
 
@@ -147,6 +149,7 @@ size          29.7 MB as 16-bit RGB
 ```
 
 The scanner can only deliver certain resolutions, so the delivered dpi can differ from `--dpi`.
+`scan` says so on stderr (`note: the optics cannot deliver 800 dpi here; scanned at 1575 dpi`).
 
 Geometry options, shared with `scan`:
 
@@ -210,13 +213,14 @@ output options it only reads the file and reports its size.
 | Flag | Meaning |
 |---|---|
 | `-o, --output FILE` | Write the document again as a 3F (for example with `--flexcolor`, or a new engine or preset). |
-| `--keep-settings` | Keep the file's own correction. Without it, `convert` derives a new correction from `--film`, `--engine` and `--preset`. |
+| `--keep-settings` | Keep the file's own correction. Without it, `convert` derives a new correction from the film, `--engine` and `--preset`. |
+| `--film F` | The film to develop as. Default: the film type stored in the file. A file that stores none (and a TIFF read with `--import`) is developed as positive, with a warning on stderr. |
 | `--import flexcolor` | Read a plain TIFF whose pixels are scan data: a 3F that Photoshop re-saved. |
 | `--import linear` | Read a TIFF made by `--linear`. |
 
-Caution: without `--keep-settings` the film defaults to `positive`. Converting a negative scan
-without `--film negative` (or `--keep-settings`) develops it as a positive. Scripts that convert
-existing files usually want `--keep-settings`.
+Without `--keep-settings`, a negative scan stays a negative: the film comes from the file unless
+you override it with `--film`. Scripts that render existing files as saved usually want
+`--keep-settings`, which keeps the whole correction.
 
 ### inspect
 
@@ -481,7 +485,7 @@ image, and each one is optional.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--film` | `positive` | `positive`, `negative` (color), `bw` (B&W negative, alias `bw-negative`), `bw-positive`. Picks default settings. |
+| `--film` | `positive` for `scan`; the file's own for `convert` | `positive`, `negative` (color), `bw` (B&W negative, alias `bw-negative`), `bw-positive`. Picks default settings. |
 | `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). Positives always use classic. |
 | `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
 | `--preset FILE` | | Start from a FlexColor preset `.xml` instead of the defaults. |

@@ -221,7 +221,7 @@ pub fn run(args: NamesArgs) -> Result<()> {
             };
             let counters = Counters::load(&ConfigDir::resolve().counters());
             for (i, f) in files.iter().enumerate() {
-                let doc = ScanDocument::open(f)?;
+                let doc = crate::open_doc(f)?;
                 let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned());
                 let mut nf = fields(&doc, &stem.unwrap_or_default());
                 let roll = nf.catalog.as_ref().map(|c| c.roll_id.clone());

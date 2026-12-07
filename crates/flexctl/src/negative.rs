@@ -62,7 +62,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
     };
     let mut docs = Vec::new();
     for path in &a.inputs {
-        let mut doc = workflow::open_scan_file(path)?;
+        let mut doc = crate::open_scan(path)?;
         let full = doc.image.clone();
         let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
         let size_cm = (cm(full.width), cm(full.height));
