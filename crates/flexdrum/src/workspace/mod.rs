@@ -417,6 +417,8 @@ pub struct Workspace {
     view_color_key: u64,
     /// What the last holder read found, for the left panel.
     detected: Option<String>,
+    /// The code and frame id of the holder the last detection found, for the jobs queued from it.
+    detected_holder: Option<(u16, i32)>,
     editor: Option<(Entity<HolderEditor>, Subscription)>,
     /// The regions drawn as views of their own; made on the first render.
     regions: Option<regions::Regions>,
@@ -658,6 +660,7 @@ impl Workspace {
             native_fps: crate::display::refresh_rate(window),
             view_color_key: 0,
             detected: None,
+            detected_holder: None,
             editor: None,
             regions: None,
             scan_glow: None,

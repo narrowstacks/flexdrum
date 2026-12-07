@@ -135,6 +135,8 @@ the scanner may have carried it out.
 
 ## Follow-ups
 
+- Holder changed during a batch landed with #118 (see `job-notifications.md`).
+
 - Hardware verification (deferred, owner's call): pull the FireWire cable mid-preview on the 848
   and check the IOKit code and the message; log real busy durations during bring-up.
 - Home the drum on reconnect after a failed scan: needs the drum home command confirmed on

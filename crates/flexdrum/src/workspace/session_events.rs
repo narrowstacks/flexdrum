@@ -76,6 +76,7 @@ impl Workspace {
             Event::Disconnected { reason } => {
                 self.connected = None;
                 self.detected = None;
+                self.detected_holder = None;
                 self.status = match reason {
                     Some(r) => format!("Scanner connection lost. {r}"),
                     None => "Disconnected".into(),
@@ -106,6 +107,14 @@ impl Workspace {
                     ),
                 };
                 self.detected = Some(what);
+                self.detected_holder = match (detection, frame) {
+                    (Detection::Code(c), Some(f)) => Some((c, f.id)),
+                    _ => None,
+                };
+            }
+            Event::HolderChanged { message, left } => {
+                self.status = format!("The holder changed. {message}");
+                self.notify_holder_changed(left, cx);
             }
             Event::Preview { image, info } => {
                 let frame = info.frame;

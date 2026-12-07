@@ -16,6 +16,7 @@ pub enum Kind {
     JobFailed,
     Stalled,
     Disconnected,
+    HolderChanged,
 }
 
 impl Kind {
@@ -25,6 +26,7 @@ impl Kind {
             Kind::JobFailed => "failed",
             Kind::Stalled => "stalled",
             Kind::Disconnected => "disconnected",
+            Kind::HolderChanged => "holder",
         }
     }
 }
@@ -46,6 +48,7 @@ pub struct Prefs {
     pub failed: bool,
     pub stalled: bool,
     pub disconnected: bool,
+    pub holder: bool,
     /// Stay quiet while Flexdrum is the frontmost app.
     pub background_only: bool,
     /// A running batch with no progress for this long is stalled.
@@ -59,6 +62,7 @@ impl Default for Prefs {
             failed: true,
             stalled: true,
             disconnected: true,
+            holder: true,
             background_only: false,
             stall_after: Duration::from_secs(5 * 60),
         }
@@ -72,6 +76,7 @@ impl Prefs {
             Kind::JobFailed => self.failed,
             Kind::Stalled => self.stalled,
             Kind::Disconnected => self.disconnected,
+            Kind::HolderChanged => self.holder,
         }
     }
 }
@@ -111,6 +116,7 @@ struct Run {
     stalled: bool,
     failure_notes: usize,
     disconnect_noted: bool,
+    holder_noted: bool,
     done_noted: bool,
 }
 
@@ -138,6 +144,7 @@ impl Tracker {
             stalled: false,
             failure_notes: 0,
             disconnect_noted: false,
+            holder_noted: false,
             done_noted: false,
         });
     }
@@ -189,8 +196,8 @@ impl Tracker {
         match &outcome {
             Outcome::Removed => {}
             Outcome::Failed(cause) => {
-                // Jobs a disconnect left unscanned are already in its note.
-                if r.failure_notes < MAX_FAILURE_NOTES && !r.disconnect_noted {
+                // Jobs a disconnect or a holder change left unscanned are already in its note.
+                if r.failure_notes < MAX_FAILURE_NOTES && !r.disconnect_noted && !r.holder_noted {
                     r.failure_notes += 1;
                     out.push(Notification {
                         kind: Kind::JobFailed,
@@ -268,6 +275,35 @@ impl Tracker {
                 title: "Scanner disconnected".into(),
                 body: format!(
                     "{left} {} not scanned.",
+                    if left == 1 {
+                        "frame was"
+                    } else {
+                        "frames were"
+                    }
+                ),
+                job: None,
+            }],
+            env,
+        )
+    }
+
+    /// The holder is not the one the queued jobs need. Only news while a batch is unfinished,
+    /// and once per batch. `left` is how many frames it kept from being scanned (the queue
+    /// has not heard yet that the job before them was saved).
+    pub fn holder_changed(&mut self, left: usize, env: Env) -> Vec<Notification> {
+        let Some(r) = self.run.as_mut() else {
+            return Vec::new();
+        };
+        if r.pending.is_empty() || r.holder_noted {
+            return Vec::new();
+        }
+        r.holder_noted = true;
+        filter(
+            vec![Notification {
+                kind: Kind::HolderChanged,
+                title: "Holder changed".into(),
+                body: format!(
+                    "{left} {} not scanned. Put the right holder back and retry.",
                     if left == 1 {
                         "frame was"
                     } else {
@@ -566,6 +602,37 @@ mod tests {
             kinds(&t.job_ended(3, fail(), t0, env(&p))),
             [Kind::BatchDone]
         );
+    }
+
+    #[test]
+    fn holder_change_mid_batch_is_noted_once_and_leaves_no_per_job_notes() {
+        let p = Prefs::default();
+        let t0 = Instant::now();
+        let mut t = Tracker::default();
+        assert!(t.holder_changed(2, env(&p)).is_empty());
+        t.start(&jobs(3), t0);
+        t.job_ended(1, Outcome::Saved, t0, env(&p));
+        let n = t.holder_changed(2, env(&p));
+        assert_eq!(kinds(&n), [Kind::HolderChanged]);
+        assert_eq!(
+            n[0].body,
+            "2 frames were not scanned. Put the right holder back and retry."
+        );
+        assert!(t.holder_changed(2, env(&p)).is_empty());
+        let fail = || Outcome::Failed("not scanned: the holder changed".into());
+        assert!(t.job_ended(2, fail(), t0, env(&p)).is_empty());
+        assert_eq!(
+            kinds(&t.job_ended(3, fail(), t0, env(&p))),
+            [Kind::BatchDone]
+        );
+        // Turned off in Settings: nothing is sent.
+        let off = Prefs {
+            holder: false,
+            ..Prefs::default()
+        };
+        let mut t = Tracker::default();
+        t.start(&jobs(2), t0);
+        assert!(t.holder_changed(2, env(&off)).is_empty());
     }
 
     #[test]

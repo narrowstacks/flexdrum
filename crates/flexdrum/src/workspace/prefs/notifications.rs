@@ -73,6 +73,18 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(Self::pref_row(
+                "Holder",
+                Self::pref_check(
+                    "pref-notify-holder",
+                    "The holder is changed or removed during a batch",
+                    s.holder,
+                    |s| s.notify.holder = !s.notify.holder,
+                    cx,
+                ),
+                None,
+                cx,
+            ))
             .child(Self::pref_group("How", cx))
             .child(Self::pref_row(
                 "Window",

@@ -1,0 +1,39 @@
+# Holder event: a different holder goes into the scanner during a three-frame batch. The batch
+# does not scan the frames meant for the old holder: the running job finishes, the queued ones fail
+# as not scanned with a clear message, the status line and a notification say so. With the right
+# holder back, Retry scans them.
+sim
+idle 60
+expect preview 60x60
+expect connected: Imacon Flextight 848
+drag 400 90 710 240
+drag 400 290 710 440
+drag 400 490 710 640
+expect 3 jobs
+# The 35 mm holder (code 7707) goes in after the fourth image READ of the first job.
+sim-fault holder-after=3:7707
+keys secondary-r
+idle 120
+expect connected: Imacon Flextight 848
+expect busy: false
+expect job 2: 60x60-60x45 2 Failed("not scanned: the holder changed: expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the right holder back, then retry the failed jobs")
+expect job 3: 60x60-60x45 3 Failed("not scanned: the holder changed: expected the 60x60 / 60x45 holder, found the 24x36x4 holder.
+expect job 1: 60x60-60x45 1 Done(
+expect notify 1: holder | Holder changed | 2 frames were not scanned. Put the right holder back and retry.
+expect notify 2: done | Scan batch finished | 1 saved, 2 failed
+expect notifications: 2
+expect drawer=open
+shot holder-changed.png
+# Retrying with the wrong holder still in stops again, before any scan.
+click-id queue-retry-failed
+idle 120
+expect status: Scan 5 failed: not scanned: the holder changed
+expect-not Scan 2 saved
+expect-not Scan 3 saved
+# The right holder back: the failed jobs scan.
+sim-fault holder=760a
+click-id queue-retry-failed
+idle 300
+expect-not Failed(
+expect save=Saved
+shot holder-restored.png

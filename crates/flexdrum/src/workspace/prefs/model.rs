@@ -251,6 +251,8 @@ pub struct NotifySettings {
     pub stalled: bool,
     /// The scanner went away during a batch.
     pub disconnected: bool,
+    /// The holder changed during a batch.
+    pub holder: bool,
     /// Stay quiet while Flexdrum is the frontmost app.
     pub background_only: bool,
     /// Play the system notification sound.
@@ -270,6 +272,7 @@ impl Default for NotifySettings {
             failed: true,
             stalled: true,
             disconnected: true,
+            holder: true,
             background_only: false,
             sound: true,
             badge: true,
@@ -285,6 +288,7 @@ impl NotifySettings {
             failed: self.failed,
             stalled: self.stalled,
             disconnected: self.disconnected,
+            holder: self.holder,
             background_only: self.background_only,
             stall_after: Duration::from_secs(u64::from(self.stall_minutes) * 60),
         }

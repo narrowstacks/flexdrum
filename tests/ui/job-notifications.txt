@@ -47,10 +47,10 @@ expect notify 4: done | Scan batch finished | 3 frames saved in
 keys secondary-,
 click-id pref-pane-notifications
 expect settings pane: Notifications
-expect notify settings: done=true failed=true stalled=true disconnected=true background_only=false sound=true badge=true stall_min=5
+expect notify settings: done=true failed=true stalled=true disconnected=true holder=true background_only=false sound=true badge=true stall_min=5
 click-id pref-notify-done
 click-id pref-notify-sound
 click-id pref-stall-more
-expect notify settings: done=false failed=true stalled=true disconnected=true background_only=false sound=false badge=true stall_min=6
+expect notify settings: done=false failed=true stalled=true disconnected=true holder=true background_only=false sound=false badge=true stall_min=6
 shot notifications-pane.png
 keys escape
