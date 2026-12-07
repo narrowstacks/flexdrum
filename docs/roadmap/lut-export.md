@@ -1,6 +1,6 @@
 # Export a look as a 3D LUT
 
-Status: done | Size: M | Group: Files and formats
+Status: done-partly (manual check in Resolve and darktable open) | Size: M | Group: Files and formats
 Depends on: modern-negative-engines, dng-output or flat-positive-output (a defined input encoding)
 
 Implemented (2026-12-06): File > Export Look as LUT... in the app (and a button in the Negative
