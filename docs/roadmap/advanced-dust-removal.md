@@ -1,6 +1,6 @@
-# Advanced dust removal without infrared (Proposed)
+# Advanced dust removal without infrared
 
-Status: Proposed | Size: L | Group: Image processing and color
+Status: done-partly (candidate scoring and frame edges, #127) | Size: L | Group: Image processing and color
 Depends on: dust-and-scratch-removal (detectors, repair), #107 (whole-scan repair, `repair::Patch`),
 #111 (editable dust masks with a brush); channel-registration only if the B&W validation needs it
 
@@ -164,3 +164,60 @@ Auto and the Flexdrum repair path.
   RGB cues, and false positives at 90 % recall. The RGB term ships only if it meets the rule in
   idea 7.
 - FlexColor detector output and golden tests unchanged.
+
+## Done (#127)
+
+Idea 1, candidate scoring for Auto, without opacity (it failed in the pilot):
+
+- `dust::measure` computes per candidate: contrast against the patches around it, texture of the
+  ring around it, edge width (20 to 80 % contours) and edge over radius, roughness of the core,
+  elongation, and on B&W the tint against the frame's silver. `dust::score` combines them in a
+  hand-weighted logistic model; Level sets the least score.
+- Candidates and scratch lines on a frame or film edge, outside the pictures frame detection
+  finds, or at the scan's border are dropped.
+- `dust::detect_report` and `dust::candidates` expose the counts and cues;
+  `crates/flexdrum-imaging/tests/dust_bench.rs` (ignored) runs them on scans named by
+  `FLEXDRUM_DUST_BENCH` and can write the cues as CSV for labeling.
+- Synthetic fixture (`dust::tests::scoring_keeps_dust_and_drops_look_alikes`): 44 of 44 dust
+  specks and fibers kept; stars 40 to 14 and specular dots 14 to 4 of the candidates today's
+  tests let through (54 to 18, a cut of two thirds); no speck kept on grain alone.
+- FlexColor's detector and repair hash unchanged; Auto's golden hash updated.
+
+On the owner's scans (numbers only), share of pixels marked at level 50, before and after:
+
+| Scan | Before | After | Candidates scored out | On an edge |
+| --- | --- | --- | --- | --- |
+| B&W 35 mm, 3222 dpi (4 frames) | 0.49 to 0.99 % | 0.015 to 0.043 % | 290 to 875 | 4 to 100 |
+| B&W infrared film, 3200 dpi (3 frames) | 0.09 to 1.32 % | 0.011 to 0.059 % | 76 to 7322 | 11 to 387 |
+| Color negative, 3200 dpi (control) | 0.064 % | 0.036 % | 130 | 120 |
+
+Every B&W frame is under 0.2 %. Detection time is about the same on 35 mm frames and up to
+about 0.6 s slower on the 7000 px wide frames (frame detection and the cues), best of 5.
+
+## Decisions
+
+- Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
+  recall can only fall where a score is low, and the gates stay as they are.
+- Edge sharpness is judged against a fixed 2.6 px (20 to 80 %), weighed by how point-like the
+  profile is: the 848 zooms to each dpi, so its spread in pixels is about constant; measuring it
+  per scan was unstable. At preview sizes the cue weakens and previews may mark a little more.
+- Frame edges: frame detection's pictures are used only at confidence 0.5 and above and at least
+  0.8 cm a side (a wrong frame would drop real dust), plus a local test for a straight density
+  step of 0.45 D along about a millimetre on both sides of the candidate, and the scan's border.
+- The RGB term is applied only when the grain's chroma noise is under half its luminance noise
+  (B&W), and is small (at most 0.4 of the logit): the larger validation (idea 7) is not done, and
+  on the owner's frames it changes at most 2 kept specks per frame.
+- Level sets the least score as 0.8 x (1 - level): 0.4 at the default 50, none at 100.
+- Stars of the scanner's own blur size (sigma at or below about 2 px at 3200 dpi) look like
+  small dust on every cue here; the fixture's stars are 2.5 to 3.5 px.
+- Nothing new is stored: the score is recomputed from the scan.
+
+## Follow-ups
+
+- Ideas 2 to 6: lighter colored scratches, learning from brush edits, the grain-aware fill,
+  the optional LaMa fill, and the downsampled pyramid if detection becomes the bottleneck.
+- Idea 7, the B&W RGB-cue validation with labels (the bench's CSV is the tool); until then the
+  RGB term stays small.
+- Acceptance criteria not yet met or measured: every dust speck of the pilot's labeled set kept
+  (no labeled set in the repo; visual checks only), no visible dust left in the color crops and
+  a blind A/B, the fill criteria, learning from edits, and the B&W validation's numbers.

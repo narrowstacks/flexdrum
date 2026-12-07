@@ -92,7 +92,8 @@ Editable masks (2026-12-06, issue #98):
   scales the linear 14-bit data. Band seams in exports use a margin, not FlexColor's chunk
   overlap, so they can differ from one whole pass by a pixel or two at the margin limit.
 - Auto false positives on dense picture detail (hair, sunglasses) at the view size; tune on more
-  scans, and consider per-roll dust statistics.
+  scans, and consider per-roll dust statistics. Candidate scoring (#127,
+  [advanced-dust-removal](advanced-dust-removal.md)) cuts most of them.
 
 ## Decisions
 
