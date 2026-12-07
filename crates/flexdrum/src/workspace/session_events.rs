@@ -277,6 +277,11 @@ impl Workspace {
                         if result.is_ok() {
                             w.library_attach(id, path.clone(), cx);
                         }
+                        // Before set_job, so the batch log records the focus warning too.
+                        if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
+                            q.focus_warning = focus_warning.clone();
+                            q.warnings.extend(focus_warning.clone());
+                        }
                         w.set_job(
                             job,
                             match &result {
@@ -284,9 +289,6 @@ impl Workspace {
                                 Err(e) => JobState::Failed(format!("not saved: {e}")),
                             },
                         );
-                        if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
-                            q.focus_warning = focus_warning.clone();
-                        }
                         w.status = match result {
                             Ok(()) => format!("Scan {job} saved to {}", path.display()),
                             Err(e) => format!("Scan {job} NOT saved ({}): {e}", path.display()),
