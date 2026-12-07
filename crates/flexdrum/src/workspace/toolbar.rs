@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::menus::{Open, Save, SaveForFlexColor};
+use super::shortcuts;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
@@ -23,9 +24,13 @@ impl Workspace {
             .h_flex()
             .child(tid(
                 "save",
-                tool_button("save", IconName::Save, "Save 3F (Cmd/Ctrl S)")
-                    .disabled(!doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                tool_button(
+                    "save",
+                    IconName::Save,
+                    shortcuts::with_hint("Save 3F", "Save", cx),
+                )
+                .disabled(!doc)
+                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             ))
             .child(tid(
                 "save-menu",
@@ -167,7 +172,7 @@ impl Workspace {
                 button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                     .icon(icon(IconName::ImageDown))
                     .label("Export")
-                    .tooltip("Export... (Cmd/Ctrl E)")
+                    .tooltip(shortcuts::with_hint("Export...", "ExportTiff", cx))
                     .unavailable(!doc)
                     .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
             ))
@@ -179,7 +184,7 @@ impl Workspace {
                         tool_button(
                             "toggle-histogram",
                             IconName::ChartColumn,
-                            "Histogram (Alt Cmd/Ctrl H)",
+                            shortcuts::with_hint("Histogram", "ToggleHistogram", cx),
                         )
                         .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
@@ -205,11 +210,14 @@ impl Workspace {
             })
             .child(tid(
                 "settings",
-                tool_button("settings", IconName::Settings, "Settings (Cmd/Ctrl ,)").on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.open_sheet(Sheet::Preferences, window, cx)
-                    }),
-                ),
+                tool_button(
+                    "settings",
+                    IconName::Settings,
+                    shortcuts::with_hint("Settings", "Preferences", cx),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_sheet(Sheet::Preferences, window, cx)
+                })),
             ));
         // The toolbar is the window's title bar: the traffic lights sit at its left end, and
         // dragging its empty parts moves the window.

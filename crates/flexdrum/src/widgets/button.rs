@@ -93,11 +93,11 @@ impl Unavailable for Button {
 }
 
 /// A square icon-only button for toolbars, with a tooltip.
-pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: &str) -> Button {
+pub fn tool_button(id: impl Into<ElementId>, name: IconName, tooltip: impl Into<String>) -> Button {
     plain(id, ButtonKind::Ghost, ButtonSize::Small)
         .size(px(Density::REGULAR.icon_button))
         .icon(icon(name))
-        .tooltip(tooltip.to_string())
+        .tooltip(tooltip.into())
 }
 
 /// The on state of a view toggle: a solid accent tile with the icon in the accent's text color.

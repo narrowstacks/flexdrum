@@ -9,6 +9,7 @@ use crate::batch::{self, Resolution};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{SelectionExt, checkbox, segment, segmented, tool_button};
+use crate::workspace::shortcuts;
 use crate::workspace::testid::tid;
 use crate::workspace::{Aspect, Workspace};
 
@@ -277,7 +278,7 @@ impl Workspace {
                             tool_button(
                                 "crops-rotate-left",
                                 IconName::RotateCcwSquare,
-                                "Rotate all crops left (Alt Cmd/Ctrl [)",
+                                shortcuts::with_hint("Rotate all crops left", "RotateAllLeft", cx),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
@@ -287,7 +288,11 @@ impl Workspace {
                             tool_button(
                                 "crops-rotate-right",
                                 IconName::RotateCwSquare,
-                                "Rotate all crops right (Alt Cmd/Ctrl ])",
+                                shortcuts::with_hint(
+                                    "Rotate all crops right",
+                                    "RotateAllRight",
+                                    cx,
+                                ),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| this.orient_all(1, cx))),
@@ -345,7 +350,11 @@ impl Workspace {
                                                 tool_button(
                                                     ("crop-rotl", n),
                                                     IconName::RotateCcw,
-                                                    "Rotate this crop's scan left (Cmd/Ctrl [)",
+                                                    shortcuts::with_hint(
+                                                        "Rotate this crop's scan left",
+                                                        "RotateLeft",
+                                                        cx,
+                                                    ),
                                                 )
                                                 .xsmall()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -358,7 +367,11 @@ impl Workspace {
                                                 tool_button(
                                                     ("crop-rotr", n),
                                                     IconName::RotateCw,
-                                                    "Rotate this crop's scan right (Cmd/Ctrl ])",
+                                                    shortcuts::with_hint(
+                                                        "Rotate this crop's scan right",
+                                                        "RotateRight",
+                                                        cx,
+                                                    ),
                                                 )
                                                 .xsmall()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
