@@ -10,6 +10,20 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason.
 
+## Code rules (from the 2026-12-07 architecture review, #229 to #237)
+
+- One path per job: before writing an export, naming, develop or render helper, search for the existing one (app, `flexctl` and batch share it). Exports go through one path that links, records and verifies.
+- Compute once and pass it down: the time, ICC transforms, LUTs and developed tiles. Cache by key; never redo work just to get a by-product.
+- Keep `impl Workspace` thin: put rules in plain functions or modules that test without GPUI.
+- Platform code lives behind `platform/` with the same functions on every OS; no `target_os` checks elsewhere. The app crate cannot be checked for Windows from macOS, so keep Windows-only code small and self-contained.
+- Shared imaging helpers (percentile, median, luma, 8-bit conversion, blur) live in one module.
+
+## Parallel work
+
+- Several PRs land together: keep edits to shared files (`menus.rs`, `shortcuts.rs`, `prefs/model.rs`, `workspace/mod.rs`) small and additive. Do not hand-edit the parity doc's Summary counts beyond your own rows; they are recounted when PRs land.
+- Never `git stash` (stashes are shared across worktrees); commit WIP instead.
+- Claim your work and check for an existing or planned equivalent before building anything new: see `docs/agents/parallel-work.md`.
+
 ## Agent skills
 
 ### Issue tracker
