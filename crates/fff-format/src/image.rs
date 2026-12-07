@@ -1,5 +1,8 @@
 //! Interleaved RGB images on the 0..16383 scale.
 
+/// Fewest source pixels worth downscaling on more than one thread.
+const MIN_PARALLEL_PIXELS: usize = 1 << 18;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub width: usize,
@@ -62,32 +65,57 @@ impl Image {
             w.clamp(1, self.width.max(1)),
             h.clamp(1, self.height.max(1)),
         );
+        let span = |o: usize, src: usize, dst: usize| {
+            let a = o * src / dst;
+            (a, ((o + 1) * src / dst).max(a + 1))
+        };
+        let xs: Vec<(usize, usize)> = (0..w).map(|ox| span(ox, self.width, w)).collect();
+        let line = w * 3;
         let mut out = Image::new(w, h);
-        for oy in 0..h {
-            let (y0, y1) = (
-                oy * self.height / h,
-                ((oy + 1) * self.height / h).max(oy * self.height / h + 1),
-            );
-            for ox in 0..w {
-                let (x0, x1) = (
-                    ox * self.width / w,
-                    ((ox + 1) * self.width / w).max(ox * self.width / w + 1),
-                );
-                let mut acc = [0u64; 3];
+        // Bands of output rows, each summing its source rows as slices.
+        let band = |oy0: usize, band: &mut [u16]| {
+            let mut acc = vec![0u64; line];
+            for (oy, dst) in (oy0..).zip(band.chunks_exact_mut(line)) {
+                let (y0, y1) = span(oy, self.height, h);
+                acc.fill(0);
                 for y in y0..y1 {
-                    for x in x0..x1 {
-                        let p = self.pixel(x, y);
-                        for c in 0..3 {
-                            acc[c] += u64::from(p[c]);
+                    let row = self.row(y);
+                    for (a, &(x0, x1)) in acc.as_chunks_mut::<3>().0.iter_mut().zip(&xs) {
+                        for p in row[x0 * 3..x1 * 3].as_chunks::<3>().0 {
+                            a[0] += u64::from(p[0]);
+                            a[1] += u64::from(p[1]);
+                            a[2] += u64::from(p[2]);
                         }
                     }
                 }
-                let n = ((y1 - y0) * (x1 - x0)) as u64;
-                let i = (oy * w + ox) * 3;
-                for c in 0..3 {
-                    out.data[i + c] = (acc[c] / n) as u16;
+                let ny = (y1 - y0) as u64;
+                for ((d, a), &(x0, x1)) in dst
+                    .as_chunks_mut::<3>()
+                    .0
+                    .iter_mut()
+                    .zip(acc.as_chunks::<3>().0)
+                    .zip(&xs)
+                {
+                    let n = ny * (x1 - x0) as u64;
+                    *d = [(a[0] / n) as u16, (a[1] / n) as u16, (a[2] / n) as u16];
                 }
             }
+        };
+        let threads = if self.width * self.height < MIN_PARALLEL_PIXELS {
+            1
+        } else {
+            std::thread::available_parallelism().map_or(1, |n| n.get())
+        };
+        let rows = h.div_ceil(threads);
+        if rows >= h {
+            band(0, &mut out.data);
+        } else {
+            std::thread::scope(|s| {
+                for (i, part) in out.data.chunks_mut(rows * line).enumerate() {
+                    let band = &band;
+                    s.spawn(move || band(i * rows, part));
+                }
+            });
         }
         out
     }
@@ -187,5 +215,89 @@ mod tests {
             data: vec![0, 0, 0, 100, 100, 100, 200, 200, 200, 300, 300, 300],
         };
         assert_eq!(img.downscale(1).data, vec![150, 150, 150]);
+    }
+
+    /// The pixel-by-pixel downscale `downscale_to` replaced, kept as the reference.
+    fn downscale_reference(img: &Image, w: usize, h: usize) -> Image {
+        let (w, h) = (w.clamp(1, img.width.max(1)), h.clamp(1, img.height.max(1)));
+        let mut out = Image::new(w, h);
+        for oy in 0..h {
+            let (y0, y1) = (
+                oy * img.height / h,
+                ((oy + 1) * img.height / h).max(oy * img.height / h + 1),
+            );
+            for ox in 0..w {
+                let (x0, x1) = (
+                    ox * img.width / w,
+                    ((ox + 1) * img.width / w).max(ox * img.width / w + 1),
+                );
+                let mut acc = [0u64; 3];
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let p = img.pixel(x, y);
+                        for c in 0..3 {
+                            acc[c] += u64::from(p[c]);
+                        }
+                    }
+                }
+                let n = ((y1 - y0) * (x1 - x0)) as u64;
+                let i = (oy * w + ox) * 3;
+                for c in 0..3 {
+                    out.data[i + c] = (acc[c] / n) as u16;
+                }
+            }
+        }
+        out
+    }
+
+    fn noise(w: usize, h: usize) -> Image {
+        let mut s = 0x2545_f491_4f6c_dd1du64;
+        let mut img = Image::new(w, h);
+        for v in &mut img.data {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            *v = (s % 16384) as u16;
+        }
+        img
+    }
+
+    #[test]
+    fn downscale_matches_the_reference() {
+        // Small images (one thread) and one past the threading threshold, odd ratios included.
+        for (sw, sh) in [(1, 1), (7, 5), (37, 23), (101, 3), (640, 480)] {
+            let img = noise(sw, sh);
+            for (w, h) in [
+                (1, 1),
+                (sw, sh),
+                (sw / 2, sh / 3),
+                (sw * 2 / 3, sh - 1),
+                (3, sh),
+            ] {
+                assert_eq!(
+                    img.downscale_to(w, h),
+                    downscale_reference(&img, w, h),
+                    "{sw}x{sh} to {w}x{h}"
+                );
+            }
+        }
+    }
+
+    /// Run with `cargo test --release -p fff-format downscale_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn downscale_time() {
+        let img = noise(10_000, 8_000);
+        let time = |label: &str, f: &dyn Fn() -> Image| {
+            let t = std::time::Instant::now();
+            let out = f();
+            eprintln!("{label}: {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+            out
+        };
+        for _ in 0..2 {
+            let old = time("reference", &|| downscale_reference(&img, 2400, 1920));
+            let new = time("downscale_to", &|| img.downscale_to(2400, 1920));
+            assert_eq!(old, new);
+        }
     }
 }
