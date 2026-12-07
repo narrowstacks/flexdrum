@@ -949,46 +949,32 @@ impl TiffFile {
         let bytes_per = usize::from(bits / 8);
         let row_bytes = width * samples * bytes_per;
         let total = row_bytes * height;
-        // Decoded strip by strip straight into samples: one strip of bytes at a time, never a
-        // second full-size copy.
-        let mut data: Vec<u16> = Vec::with_capacity(total / bytes_per);
-        let mut strip = Vec::new();
-        let mut packed = Vec::new();
-        for (s, (&off, &cnt)) in offsets.iter().zip(&counts).enumerate() {
-            let done = data.len() * bytes_per;
-            if done >= total {
-                break;
-            }
-            self.file.seek(SeekFrom::Start(off))?;
-            strip.clear();
-            if deflate {
-                let rows = rps.min(height.saturating_sub(s * rps));
-                let want = rows * row_bytes;
-                packed.resize(cnt as usize, 0);
-                self.file.read_exact(&mut packed)?;
-                flate2::read::ZlibDecoder::new(&packed[..])
-                    .take(want as u64)
-                    .read_to_end(&mut strip)
-                    .map_err(|e| Error::Format(format!("bad Deflate strip: {e}")))?;
-                if strip.len() != want {
-                    return Err(Error::Format("image data is truncated".into()));
+        let layout = StripLayout {
+            order: o,
+            bits,
+            samples,
+            row_bytes,
+            predict: predictor == 2,
+        };
+        let data = if deflate {
+            self.read_deflate(&layout, &offsets, &counts, rps, height)?
+        } else {
+            // Decoded strip by strip straight into samples: one strip of bytes at a time, never
+            // a second full-size copy.
+            let mut data: Vec<u16> = Vec::with_capacity(total / bytes_per);
+            let mut strip = Vec::new();
+            for (&off, &cnt) in offsets.iter().zip(&counts) {
+                let done = data.len() * bytes_per;
+                if done >= total {
+                    break;
                 }
-                if predictor == 2 {
-                    for row in strip.chunks_mut(row_bytes) {
-                        unpredict_row(o, bits, samples, row);
-                    }
-                }
-            } else {
-                let take = (cnt as usize).min(total - done);
-                strip.resize(take, 0);
+                self.file.seek(SeekFrom::Start(off))?;
+                strip.resize((cnt as usize).min(total - done), 0);
                 self.file.read_exact(&mut strip)?;
+                layout.samples_into(&strip, &mut data);
             }
-            if bits == 16 {
-                data.extend(strip.as_chunks::<2>().0.iter().map(|b| o.read_u16(b)));
-            } else {
-                data.extend(strip.iter().map(|&b| u16::from(b)));
-            }
-        }
+            data
+        };
         if data.len() * bytes_per < total {
             return Err(Error::Format("image data is truncated".into()));
         }
@@ -999,6 +985,119 @@ impl TiffFile {
             bits,
             data,
         })
+    }
+
+    /// The samples of Deflate strips of `rps` rows. Strips are read in batches and each batch
+    /// is inflated on every core, straight into place.
+    fn read_deflate(
+        &mut self,
+        l: &StripLayout,
+        offsets: &[u64],
+        counts: &[u64],
+        rps: usize,
+        height: usize,
+    ) -> Result<Vec<u16>> {
+        let line = l.row_bytes / usize::from(l.bits / 8);
+        if line == 0 || height == 0 {
+            return Ok(Vec::new());
+        }
+        let strips = height.div_ceil(rps);
+        let have = strips.min(offsets.len()).min(counts.len());
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let mut data = vec![0u16; line * height];
+        let mut dst = data.chunks_mut(rps * line);
+        let mut s = 0;
+        while s < have {
+            let mut batch: Vec<(Vec<u8>, &mut [u16])> = Vec::new();
+            let mut bytes = 0;
+            while s < have && (batch.is_empty() || bytes < DEFLATE_BATCH_BYTES) {
+                self.file.seek(SeekFrom::Start(offsets[s]))?;
+                let mut packed = vec![0u8; counts[s] as usize];
+                self.file.read_exact(&mut packed)?;
+                bytes += packed.len();
+                batch.push((packed, dst.next().expect("a strip per chunk")));
+                s += 1;
+            }
+            let per = batch.len().div_ceil(threads);
+            let decode = |group: &mut [(Vec<u8>, &mut [u16])]| {
+                group.iter_mut().try_for_each(|(p, d)| l.inflate(p, d))
+            };
+            if per >= batch.len() {
+                decode(&mut batch)?;
+            } else {
+                std::thread::scope(|sc| {
+                    let decode = &decode;
+                    let jobs: Vec<_> = batch
+                        .chunks_mut(per)
+                        .map(|g| sc.spawn(move || decode(g)))
+                        .collect();
+                    jobs.into_iter()
+                        .try_for_each(|j| j.join().expect("Deflate strip thread panicked"))
+                })?;
+            }
+        }
+        if have < strips {
+            return Err(Error::Format("image data is truncated".into()));
+        }
+        Ok(data)
+    }
+}
+
+/// Compressed bytes of Deflate strips read before they are inflated together.
+const DEFLATE_BATCH_BYTES: usize = 64 << 20;
+
+/// How the strips of one IFD are laid out.
+struct StripLayout {
+    order: ByteOrder,
+    bits: u16,
+    samples: usize,
+    row_bytes: usize,
+    /// Rows are horizontally differenced (predictor 2).
+    predict: bool,
+}
+
+impl StripLayout {
+    /// Appends the samples of uncompressed strip bytes.
+    fn samples_into(&self, strip: &[u8], data: &mut Vec<u16>) {
+        if self.bits == 16 {
+            data.extend(
+                strip
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|b| self.order.read_u16(b)),
+            );
+        } else {
+            data.extend(strip.iter().map(|&b| u16::from(b)));
+        }
+    }
+
+    /// Inflates one Deflate strip into `dst`, exactly as many samples as it holds.
+    fn inflate(&self, packed: &[u8], dst: &mut [u16]) -> Result<()> {
+        let want = dst.len() * usize::from(self.bits / 8);
+        let mut strip = Vec::with_capacity(want);
+        flate2::read::ZlibDecoder::new(packed)
+            .take(want as u64)
+            .read_to_end(&mut strip)
+            .map_err(|e| Error::Format(format!("bad Deflate strip: {e}")))?;
+        if strip.len() != want {
+            return Err(Error::Format("image data is truncated".into()));
+        }
+        if self.predict {
+            for row in strip.chunks_mut(self.row_bytes) {
+                unpredict_row(self.order, self.bits, self.samples, row);
+            }
+        }
+        if self.bits == 16 {
+            for (d, b) in dst.iter_mut().zip(strip.as_chunks::<2>().0) {
+                *d = self.order.read_u16(b);
+            }
+        } else {
+            for (d, &b) in dst.iter_mut().zip(&strip) {
+                *d = u16::from(b);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1135,6 +1234,153 @@ mod tests {
         let path = std::env::temp_dir().join(format!("fd-classic-{}.tif", std::process::id()));
         assert!(write_as(&path, ByteOrder::Little, TiffKind::Classic, vec![big]).is_err());
         assert!(!path.exists());
+    }
+
+    /// The serial Deflate decode `read_deflate` replaced, kept as the reference: IFD 0 of `t`.
+    fn inflate_serially(t: &mut TiffFile) -> Result<Vec<u16>> {
+        let (o, ifd) = (t.order, t.ifds[0].clone());
+        let width = ifd.uint(o, tag::IMAGE_WIDTH).unwrap() as usize;
+        let height = ifd.uint(o, tag::IMAGE_LENGTH).unwrap() as usize;
+        let samples = ifd.uint(o, tag::SAMPLES_PER_PIXEL).unwrap() as usize;
+        let bits = ifd.uint(o, tag::BITS_PER_SAMPLE).unwrap() as u16;
+        let predictor = ifd.uint(o, tag::PREDICTOR).unwrap_or(1);
+        let offsets = ifd.u64s(o, tag::STRIP_OFFSETS).unwrap();
+        let counts = ifd.u64s(o, tag::STRIP_BYTE_COUNTS).unwrap();
+        let rps = ifd
+            .uint(o, tag::ROWS_PER_STRIP)
+            .map_or(height, |r| (r as usize).clamp(1, height.max(1)));
+        let bytes_per = usize::from(bits / 8);
+        let row_bytes = width * samples * bytes_per;
+        let total = row_bytes * height;
+        let mut data: Vec<u16> = Vec::with_capacity(total / bytes_per);
+        let mut strip = Vec::new();
+        let mut packed = Vec::new();
+        for (s, (&off, &cnt)) in offsets.iter().zip(&counts).enumerate() {
+            if data.len() * bytes_per >= total {
+                break;
+            }
+            t.file.seek(SeekFrom::Start(off))?;
+            strip.clear();
+            let want = rps.min(height.saturating_sub(s * rps)) * row_bytes;
+            packed.resize(cnt as usize, 0);
+            t.file.read_exact(&mut packed)?;
+            flate2::read::ZlibDecoder::new(&packed[..])
+                .take(want as u64)
+                .read_to_end(&mut strip)
+                .map_err(|e| Error::Format(format!("bad Deflate strip: {e}")))?;
+            if strip.len() != want {
+                return Err(Error::Format("image data is truncated".into()));
+            }
+            if predictor == 2 {
+                for row in strip.chunks_mut(row_bytes) {
+                    unpredict_row(o, bits, samples, row);
+                }
+            }
+            if bits == 16 {
+                data.extend(strip.as_chunks::<2>().0.iter().map(|b| o.read_u16(b)));
+            } else {
+                data.extend(strip.iter().map(|&b| u16::from(b)));
+            }
+        }
+        if data.len() * bytes_per < total {
+            return Err(Error::Format("image data is truncated".into()));
+        }
+        Ok(data)
+    }
+
+    /// Smooth gradients with some noise, compressible like a scan.
+    fn scan_like(order: ByteOrder, w: usize, h: usize, bits: u16) -> Vec<u8> {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut out = Vec::with_capacity(w * h * 3 * usize::from(bits / 8));
+        for y in 0..h {
+            for x in 0..w {
+                for c in 0..3 {
+                    s ^= s << 13;
+                    s ^= s >> 7;
+                    s ^= s << 17;
+                    let v =
+                        (x * 40_000 / w.max(1) + y * 20_000 / h.max(1) + c * 3000) as u64 + s % 256;
+                    if bits == 16 {
+                        out.extend(order.u16(v.min(65535) as u16));
+                    } else {
+                        out.push((v >> 8) as u8);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn write_deflate(path: &Path, order: ByteOrder, w: u32, h: u32, bits: u16, rps: u32) {
+        let data = scan_like(order, w as usize, h as usize, bits);
+        let mut s = spec(order, &data, Some(rps), true);
+        (s.width, s.height, s.bits) = (w, h, bits);
+        write(path, order, vec![s]).unwrap();
+    }
+
+    #[test]
+    fn parallel_inflate_matches_the_serial_decode() {
+        let dir = std::env::temp_dir().join(format!("fd-inflate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for order in [ByteOrder::Big, ByteOrder::Little] {
+            for bits in [8, 16] {
+                for (w, h, rps) in [(5, 7, 3), (1, 1, 1), (33, 50, 1), (64, 100, 7), (9, 4, 99)] {
+                    let path = dir.join(format!("{order:?}-{bits}-{w}x{h}-{rps}.tif"));
+                    write_deflate(&path, order, w, h, bits, rps);
+                    let mut t = TiffFile::open(&path).unwrap();
+                    let want = inflate_serially(&mut t).unwrap();
+                    assert_eq!(want.len(), (w * h * 3) as usize);
+                    assert_eq!(t.read_pixels(0).unwrap().data, want, "{path:?}");
+                }
+            }
+        }
+
+        // A missing strip and a damaged one fail as before.
+        let path = dir.join("damaged.tif");
+        write_deflate(&path, ByteOrder::Little, 33, 50, 16, 4);
+        let mut t = TiffFile::open(&path).unwrap();
+        let o = t.order;
+        let full = t.ifds[0].clone();
+        let offsets = full.u64s(o, tag::STRIP_OFFSETS).unwrap();
+        for e in &mut t.ifds[0].entries {
+            if e.tag == tag::STRIP_OFFSETS || e.tag == tag::STRIP_BYTE_COUNTS {
+                let size = e.bytes.len() / e.count as usize;
+                e.bytes.truncate(e.bytes.len() - size);
+                e.count -= 1;
+            }
+        }
+        assert!(t.ifds[0].u64s(o, tag::STRIP_OFFSETS).unwrap().len() < offsets.len());
+        assert!(inflate_serially(&mut t).is_err());
+        assert!(t.read_pixels(0).is_err());
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[offsets[5] as usize + 4] ^= 0xff;
+        std::fs::write(&path, &bytes).unwrap();
+        let mut t = TiffFile::open(&path).unwrap();
+        assert!(inflate_serially(&mut t).is_err());
+        assert!(t.read_pixels(0).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Decode time of a Deflate 16-bit RGB TIFF of a 3F's size. Run with
+    /// `cargo test --release -p fff-format inflate_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn inflate_time() {
+        let path = std::env::temp_dir().join(format!("fd-inflate-time-{}.tif", std::process::id()));
+        let (w, h) = (7252, 5532);
+        write_deflate(&path, ByteOrder::Little, w, h, 16, strip_rows(w, 3, 16));
+        eprintln!("{} MB", std::fs::metadata(&path).unwrap().len() >> 20);
+        for _ in 0..2 {
+            let mut t = TiffFile::open(&path).unwrap();
+            let start = std::time::Instant::now();
+            let old = inflate_serially(&mut t).unwrap();
+            eprintln!("serial: {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
+            let start = std::time::Instant::now();
+            let new = t.read_pixels(0).unwrap().data;
+            eprintln!("parallel: {:.0} ms", start.elapsed().as_secs_f64() * 1000.0);
+            assert!(old == new);
+        }
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
