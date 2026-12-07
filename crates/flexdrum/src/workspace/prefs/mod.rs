@@ -50,6 +50,7 @@ impl Workspace {
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
         self.close_pending.clear();
+        self.round.clear_prompts();
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
@@ -103,6 +104,16 @@ impl Workspace {
                 "Unsaved Changes",
                 scrolled(self.close_unsaved_sheet(cx)),
                 420.,
+            ),
+            Sheet::UpdateExport => (
+                "Update Export",
+                scrolled(self.update_export_sheet(cx)),
+                460.,
+            ),
+            Sheet::SourceMissing => (
+                "Source Scan Not Found",
+                scrolled(self.source_missing_sheet(cx)),
+                460.,
             ),
         };
         let card = sheet_surface(cx)

@@ -472,6 +472,24 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(Self::pref_row(
+                "Round-trip editing",
+                Self::pref_check(
+                    "pref-link-exports",
+                    "Link exports to their scan",
+                    s.link_exports,
+                    |s| s.link_exports = !s.link_exports,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Off: exports are plain files. On: a TIFF, JPEG, PNG or WebP carries (AVIF \
+                     gets a small .xmp file beside it) the scan it came from and its setting, so \
+                     opening it here brings the scan back and Update Export rewrites it. Files \
+                     already linked keep working either way.",
+                    cx,
+                )),
+                cx,
+            ))
             .child(Self::pref_group("Color", cx))
             .child(Self::pref_row(
                 "Color space",

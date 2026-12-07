@@ -83,8 +83,13 @@
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
-//!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET and put its modification time
-//!                          back, as silent bit rot would (relative PATH: in the output folder)
+//!   flip-byte PATH OFFSET  flip one bit of the file at OFFSET (negative: from the end) and put
+//!                          its modification time back, as silent bit rot would (relative PATH:
+//!                          in the output folder)
+//!   delete PATH            remove a file (relative: in the output folder), e.g. a source scan
+//!   plant-keyword PATH WORD
+//!                          add a keyword and a 5-star rating to a JPEG export's XMP, as another
+//!                          program's catalog would (the image data stays as it was)
 //!   bench NAME FRAMES KIND [ARGS]
 //!                          frame-cost benchmark: FRAMES frames paced at 60 Hz, each one
 //!                          feeding KIND's input and then drawing the window (without the
@@ -1000,6 +1005,22 @@ impl Harness {
                 }
                 println!("file {} has {text}", path.display());
             }
+            "expect-file-lacks" => {
+                let (path, text) = rest
+                    .trim()
+                    .split_once(' ')
+                    .ok_or("expect-file-lacks: PATH TEXT")?;
+                let path = output_path(path);
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("expect-file-lacks {}: {e}", path.display()))?;
+                if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+                    return Err(format!(
+                        "expect-file-lacks {}: has {text:?}",
+                        path.display()
+                    ));
+                }
+                println!("file {} lacks {text}", path.display());
+            }
             "wait-for" => {
                 let end = Instant::now() + Duration::from_secs(30);
                 loop {
@@ -1059,12 +1080,25 @@ impl Harness {
                 copy_tree(&output_path(src), &output_path(dst))
                     .map_err(|e| format!("copy-tree: {e}"))?;
             }
+            "delete" => {
+                let path = output_path(&unquote(rest));
+                std::fs::remove_file(&path)
+                    .map_err(|e| format!("delete {}: {e}", path.display()))?;
+            }
+            "plant-keyword" => {
+                let args = split_args(rest)?;
+                let [path, word] = args.as_slice() else {
+                    return Err("plant-keyword PATH WORD".into());
+                };
+                plant_keyword(&output_path(path), word)
+                    .map_err(|e| format!("plant-keyword: {e}"))?;
+            }
             "flip-byte" => {
                 let args = split_args(rest)?;
                 let [path, offset] = args.as_slice() else {
                     return Err("flip-byte PATH OFFSET".into());
                 };
-                let offset: usize = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
+                let offset: i64 = offset.parse().map_err(|_| "flip-byte: bad OFFSET")?;
                 flip_byte(&output_path(path), offset).map_err(|e| format!("flip-byte: {e}"))?;
             }
             "restart" => {
@@ -1163,9 +1197,40 @@ fn copy_tree(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()
 }
 
 /// Flips one bit at `offset` and restores the file's modification time.
-fn flip_byte(path: &std::path::Path, offset: usize) -> std::io::Result<()> {
+/// What another program does to an export: adds a keyword and a rating to the JPEG's XMP packet
+/// (the scan data stays as it was).
+fn plant_keyword(path: &std::path::Path, word: &str) -> std::io::Result<()> {
+    let mut b = std::fs::read(path)?;
+    let id = b"http://ns.adobe.com/xap/1.0/\0";
+    let at = b
+        .windows(id.len())
+        .position(|w| w == id)
+        .ok_or_else(|| std::io::Error::other("no XMP packet"))?;
+    let seg = at - 4;
+    let len = usize::from(u16::from_be_bytes([b[seg + 2], b[seg + 3]]));
+    let end = seg + 2 + len;
+    let close = b"  </rdf:Description>";
+    let pos = b[at..end]
+        .windows(close.len())
+        .position(|w| w == close)
+        .ok_or_else(|| std::io::Error::other("no rdf:Description"))?
+        + at;
+    let add = format!(
+        "   <dc:subject><rdf:Bag><rdf:li>{word}</rdf:li></rdf:Bag></dc:subject>\n   \
+         <xmp:Rating>5</xmp:Rating>\n"
+    );
+    b.splice(pos..pos, add.bytes());
+    let len = (len + add.len()) as u16;
+    b[seg + 2..seg + 4].copy_from_slice(&len.to_be_bytes());
+    std::fs::write(path, b)
+}
+
+fn flip_byte(path: &std::path::Path, offset: i64) -> std::io::Result<()> {
     let mtime = std::fs::metadata(path)?.modified()?;
     let mut bytes = std::fs::read(path)?;
+    // A negative offset counts from the end of the file.
+    let offset = usize::try_from(offset)
+        .unwrap_or_else(|_| bytes.len().saturating_sub(offset.unsigned_abs() as usize));
     let b = bytes
         .get_mut(offset)
         .ok_or_else(|| std::io::Error::other("offset past the end of the file"))?;

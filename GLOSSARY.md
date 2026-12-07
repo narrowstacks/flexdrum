@@ -166,3 +166,12 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Inpainting**: filling the pixels of a mask from their surroundings. Flexdrum's run fill is
   FlexColor's; a **grain-aware fill** fills the smooth picture and the grain separately so the
   grain continues across the repair.
+- **Linked export**: an export (made with the **Link exports to their scan** setting on, which is
+  off by default) that records its source scan, setting and export choices in its
+  XMP (Flexdrum's namespace) or, for AVIF, a `.flexdrum.xmp` sidecar. **Edit in Flexdrum** opens
+  its source scan with that setting; **Update Export** renders again over the same file, keeping
+  the metadata other programs added.
+- **Export origin**: what a linked export records: source scan id, content hash and path, the
+  setting, the export choices and the pixel size.
+- **Image data hash**: SHA-256 of an export's encoded picture alone (not its metadata); a changed
+  hash means the picture was edited in another program.

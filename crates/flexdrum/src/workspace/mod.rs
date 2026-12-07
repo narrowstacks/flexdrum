@@ -34,6 +34,7 @@ mod names;
 mod nav_shortcuts;
 mod negative;
 mod notifications;
+mod open_urls;
 mod panels;
 mod paste_sheet;
 pub mod pick;
@@ -41,6 +42,7 @@ mod prefs;
 mod regions;
 mod rendering;
 mod roll;
+mod roundtrip;
 mod save_export;
 mod scan_jobs;
 mod scan_progress;
@@ -80,6 +82,7 @@ use crate::session::{Command, Session, Source};
 pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
+pub use open_urls::queue_open_urls;
 pub use prefs::AppSettings;
 use prefs::config_dir;
 
@@ -328,6 +331,10 @@ enum Sheet {
     PasteSelected,
     /// Closing documents with unsaved changes: keep them open, or discard.
     CloseUnsaved,
+    /// Updating an export that may have been edited in another program.
+    UpdateExport,
+    /// Opening an export whose source scan is not available.
+    SourceMissing,
 }
 
 impl Sheet {
@@ -340,7 +347,9 @@ impl Sheet {
             Sheet::Firmware => IconName::Cpu,
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
-            Sheet::CloseUnsaved => IconName::TriangleAlert,
+            Sheet::CloseUnsaved | Sheet::UpdateExport | Sheet::SourceMissing => {
+                IconName::TriangleAlert
+            }
         }
     }
 }
@@ -424,6 +433,8 @@ pub struct Workspace {
     paste_any_frame: bool,
     /// The documents a close is waiting on, while the unsaved-changes sheet is up.
     close_pending: Vec<u64>,
+    /// Round-trip editing: the exports documents are linked to.
+    round: roundtrip::RoundTripUi,
     /// Setting shared by the running batch (the target preview's); None fits each scan.
     batch_setting: Option<ImageSetting>,
     batch_film: Film,
@@ -653,6 +664,7 @@ impl Workspace {
             paste_groups: PasteGroups::look(),
             paste_any_frame: false,
             close_pending: Vec::new(),
+            round: Default::default(),
             batch_setting: None,
             batch_film: film,
             batch_engine: engine,
@@ -696,6 +708,7 @@ impl Workspace {
         ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
         ws.library_startup(cx);
+        Self::listen_for_open_requests(cx);
         ws.refresh_menus(cx);
         ws
     }

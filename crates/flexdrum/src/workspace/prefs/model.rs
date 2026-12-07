@@ -156,6 +156,9 @@ pub struct AppSettings {
     pub name_presets: NamePresets,
     /// Deflate-compress TIFF exports (lossless; 3F files are never compressed).
     pub compress_exports: bool,
+    /// Exports remember their source scan and setting, so they can be opened and updated in
+    /// Flexdrum again (round-trip editing). Off by default; links already in files keep working.
+    pub link_exports: bool,
     /// Export format, depth, quality, size and output sharpening.
     pub export: ExportSpec,
     /// How 16-bit samples become 8-bit ones in 8-bit exports.
@@ -323,6 +326,7 @@ impl Default for AppSettings {
             name_template: "{frame} {n}".into(),
             name_presets: NamePresets::default(),
             compress_exports: true,
+            link_exports: false,
             export: ExportSpec::default(),
             export_rounding: Rounding8::Round,
             max_flexcolor_compat: false,

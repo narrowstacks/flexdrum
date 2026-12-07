@@ -174,10 +174,22 @@ impl Workspace {
         });
     }
 
-    /// Opens 3F files, or TIFFs that hold FlexColor data (a 3F re-saved by another program).
+    /// Opens 3F files, or TIFFs that hold FlexColor data (a 3F re-saved by another program). An
+    /// export Flexdrum wrote opens the scan it was made from instead.
     pub fn open_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             for path in paths {
+                let p = path.clone();
+                // An export Flexdrum wrote opens its source scan ("Edit in Flexdrum").
+                let origin = cx
+                    .background_executor()
+                    .spawn(async move { flexdrum_imaging::roundtrip::read_origin(&p) })
+                    .await;
+                if let Some(origin) = origin {
+                    let path = path.clone();
+                    let _ = this.update(cx, |w, cx| w.open_export(path, origin, cx));
+                    continue;
+                }
                 let p = path.clone();
                 let loaded = cx
                     .background_executor()

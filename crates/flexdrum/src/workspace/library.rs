@@ -169,6 +169,16 @@ impl LibraryUi {
         self.linked.contains_key(&doc)
     }
 
+    /// The library scan a document is linked to.
+    pub(super) fn scan_of(&self, doc: u64) -> Option<i64> {
+        self.linked.get(&doc).map(|l| l.scan)
+    }
+
+    /// Names the next history step of a document (instead of the described change).
+    pub(super) fn set_next_label(&mut self, doc: u64, label: String) {
+        self.next_label.insert(doc, label);
+    }
+
     fn forget_thumb(&mut self, scan: i64) {
         self.thumbs.remove(&scan);
         self.requested.remove(&scan);
@@ -438,7 +448,7 @@ impl Workspace {
         .detach();
     }
 
-    fn choose_library_relink(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_library_relink(&mut self, cx: &mut Context<Self>) {
         pick_path(cx, PickKind::Folders, "Search Here", |w, dir, cx| {
             w.library_relink(Some(dir), cx)
         });
@@ -612,6 +622,16 @@ impl Workspace {
     /// Opens a library scan in the workspace with its settings and history; a scan already
     /// open is shown.
     pub fn library_open(&mut self, scan: i64, cx: &mut Context<Self>) {
+        self.library_open_with(scan, None, cx);
+    }
+
+    /// [`Self::library_open`], linking the document to the export it is opened from.
+    pub(super) fn library_open_with(
+        &mut self,
+        scan: i64,
+        link: Option<super::roundtrip::ExportLink>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
@@ -623,6 +643,9 @@ impl Workspace {
         }) {
             self.library.open = false;
             self.select(Some(i), cx);
+            if let Some(l) = link {
+                self.attach_export(self.docs[i].id, l, cx);
+            }
             return;
         }
         let Ok(Some(row)) = lib.scan(scan) else {
@@ -669,6 +692,9 @@ impl Workspace {
                         w.library.open = false;
                         w.select(Some(i), cx);
                         w.status = format!("Opened {}", row.title());
+                        if let Some(l) = link {
+                            w.attach_export(id, l, cx);
+                        }
                     }
                     Err(e) => w.status = format!("Could not open {}: {e}", row.path.display()),
                 }

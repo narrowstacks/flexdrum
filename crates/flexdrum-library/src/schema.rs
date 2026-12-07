@@ -133,6 +133,18 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX backup_files_hash ON backup_files(hash);
     "#,
+    // 3: round-trip editing. The exports Flexdrum wrote (or updated) and a hash of each file's
+    // image data when it did, so "Update export" can tell an outside retouch from a metadata edit.
+    r#"
+    CREATE TABLE exports (
+        path       TEXT PRIMARY KEY,
+        scan_id    INTEGER REFERENCES scans(id) ON DELETE SET NULL,
+        pixel_hash TEXT NOT NULL,             -- roundtrip::pixel_hash of the file as written
+        render     TEXT NOT NULL DEFAULT '',  -- the export choices (JSON)
+        exported   INTEGER NOT NULL
+    );
+    CREATE INDEX exports_scan ON exports(scan_id);
+    "#,
 ];
 
 /// The schema version this build writes.

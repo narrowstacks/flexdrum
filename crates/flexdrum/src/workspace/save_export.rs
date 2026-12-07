@@ -35,32 +35,16 @@ impl Workspace {
     }
 
     /// Exports the selected document to `path` with the export settings, in the background.
+    /// The file remembers its source scan and setting (round-trip editing).
     pub fn export_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let doc = self.docs[i].doc().clone();
         let spec = self.settings.export.clone();
         let opts = flexdrum_imaging::document::ExportOptions {
             rounding: self.settings.export_rounding,
             compress: self.settings.compress_exports,
             color: Some(self.export_color()),
         };
-        self.status = format!("Exporting {}...", spec.format.label());
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let p = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { doc.export(&p, &spec, &opts) })
-                .await;
-            let _ = this.update(cx, |w, cx| {
-                w.status = match result {
-                    Ok(()) => format!("Exported {}", path.display()),
-                    Err(e) => format!("Export failed: {e}"),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
+        self.run_export(i, path, spec, opts, cx);
     }
 
     /// The color management of exports, from Settings.

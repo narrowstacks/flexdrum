@@ -55,6 +55,11 @@ impl ConfigDir {
     }
 
     /// The name presets in `settings.json`, as the app sees them (see [`crate::settings`]).
+    /// Whether exports are linked to their scan, as the app has it set.
+    pub fn link_exports(&self) -> bool {
+        crate::settings::link_exports(&std::fs::read(self.settings()).unwrap_or_default())
+    }
+
     pub fn name_presets(&self) -> flexdrum_imaging::naming::NamePresets {
         crate::settings::name_presets(&std::fs::read(self.settings()).unwrap_or_default())
     }
