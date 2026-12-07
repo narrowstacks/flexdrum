@@ -5,7 +5,8 @@ mod develop;
 mod footer;
 mod scan;
 
-use gpui_kit::component::slider::SliderState;
+use flexdrum_imaging::knobs::{KnobId, knob};
+use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -112,22 +113,28 @@ impl Workspace {
         )
     }
 
-    /// A labelled slider whose Reset button puts it back at `neutral`.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::workspace) fn slider_row(
+    /// The row of a knob's slider, when the knob applies to `setting`.
+    pub(in crate::workspace) fn knob_row(
         &self,
-        id: &'static str,
-        label: &str,
-        value: String,
-        s: &Entity<SliderState>,
-        neutral: f32,
-        fill: Fill,
+        id: KnobId,
+        setting: &ImageSetting,
         cx: &mut Context<Self>,
-    ) -> Div {
-        let entity = s.clone();
-        let reset =
-            cx.listener(move |this, _, window, cx| this.reset_slider(&entity, neutral, window, cx));
-        slider_row(id, label, value, s, neutral, fill, reset, cx)
+    ) -> Option<Div> {
+        let k = knob(id);
+        if !k.shows(setting) {
+            return None;
+        }
+        let s = &self.sliders[&id];
+        let value = k.format.show(s.read(cx).value().start());
+        let fill = if k.centered {
+            Fill::Neutral
+        } else {
+            Fill::Left
+        };
+        let reset = cx.listener(move |this, _, window, cx| this.reset_knob(id, window, cx));
+        Some(slider_row(
+            k.test_id, k.label, value, s, k.neutral, fill, reset, cx,
+        ))
     }
 
     pub(in crate::workspace) fn right_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -2,9 +2,9 @@
 //! copied settings.
 
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, Film, GrayMix, Sharpening};
+use flexdrum_imaging::knobs::{KNOBS, KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
-use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
 
 use super::Workspace;
@@ -69,123 +69,30 @@ impl Workspace {
         changed
     }
 
+    /// Puts the selected document's values on the sliders of its engine's knobs.
     pub(super) fn sync_sliders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let a = develop::adjustments(&self.docs[i].setting());
+        let setting = self.docs[i].setting();
         self.syncing_sliders = true;
-        let set = |e: &Entity<SliderState>, v: f32, window: &mut Window, cx: &mut Context<Self>| {
-            e.update(cx, |st, cx| st.set_value(v, window, cx));
-        };
-        match a {
-            Adjustments::Classic {
-                saturation,
-                contrast,
-                brightness,
-                sharpen,
-            } => {
-                for (e, v) in [
-                    (&self.sliders.usm_amount, sharpen.amount),
-                    (&self.sliders.usm_radius, sharpen.radius),
-                    (&self.sliders.usm_threshold, sharpen.threshold),
-                    (&self.sliders.color_noise, sharpen.color_noise_radius),
-                ] {
-                    set(&e.clone(), v as f32, window, cx);
-                }
-                set(
-                    &self.sliders.saturation.clone(),
-                    saturation as f32,
-                    window,
-                    cx,
-                );
-                set(&self.sliders.contrast.clone(), contrast as f32, window, cx);
-                set(
-                    &self.sliders.brightness.clone(),
-                    brightness as f32,
-                    window,
-                    cx,
-                );
-            }
-            Adjustments::Negative {
-                exposure,
-                balance,
-                print_contrast,
-            } => {
-                set(&self.sliders.exposure.clone(), exposure, window, cx);
-                set(&self.sliders.red.clone(), balance[0], window, cx);
-                set(&self.sliders.green.clone(), balance[1], window, cx);
-                set(&self.sliders.blue.clone(), balance[2], window, cx);
-                if let Some(c) = print_contrast {
-                    set(&self.sliders.print_contrast.clone(), c, window, cx);
-                }
+        for k in KNOBS {
+            if let Some(v) = k.get(&setting) {
+                self.sliders[&k.id].update(cx, |st, cx| st.set_value(v, window, cx));
             }
         }
-        self.sync_dust(window, cx);
-        self.sync_negative(window, cx);
         self.syncing_sliders = false;
     }
 
-    pub(super) fn apply_sliders(
-        &mut self,
-        step: Step,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let v = |e: &Entity<SliderState>| e.read(cx).value().start();
-        let sl = &self.sliders;
-        let int = |e: &Entity<SliderState>| v(e).round() as i64;
-        let (saturation, contrast, brightness) =
-            (int(&sl.saturation), int(&sl.contrast), int(&sl.brightness));
-        let usm = [
-            int(&sl.usm_amount),
-            int(&sl.usm_radius),
-            int(&sl.usm_threshold),
-            int(&sl.color_noise),
-        ];
-        let exposure = v(&sl.exposure);
-        let balance = [v(&sl.red), v(&sl.green), v(&sl.blue)];
-        let contrast_value = v(&sl.print_contrast);
-        self.edit_selected(step, cx, |s| {
-            let a = match develop::adjustments(s) {
-                Adjustments::Classic { sharpen, .. } => Adjustments::Classic {
-                    saturation,
-                    contrast,
-                    brightness,
-                    // The toggles live in the setting; the sliders carry the numbers.
-                    sharpen: Sharpening {
-                        amount: usm[0],
-                        radius: usm[1],
-                        threshold: usm[2],
-                        color_noise_radius: usm[3],
-                        ..sharpen
-                    },
-                },
-                Adjustments::Negative { print_contrast, .. } => Adjustments::Negative {
-                    exposure,
-                    balance,
-                    print_contrast: print_contrast.map(|_| contrast_value),
-                },
-            };
-            develop::set_adjustments(s, &a);
-            true
-        });
+    /// Puts a knob's slider value into the selected document's setting.
+    pub(super) fn apply_knob(&mut self, id: KnobId, step: Step, cx: &mut Context<Self>) {
+        let v = self.sliders[&id].read(cx).value().start();
+        self.edit_selected(step, cx, |s| knob(id).set(s, v));
     }
 
-    /// Sets one slider back to its neutral value.
-    pub(super) fn reset_slider(
-        &mut self,
-        which: &Entity<SliderState>,
-        value: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        which.update(cx, |st, cx| st.set_value(value, window, cx));
-        if *which == self.dust_ui.level {
-            return self.apply_dust_level(Step::New, cx);
-        }
-        if *which == self.neg_ui.crosstalk {
-            return self.apply_crosstalk(Step::New, cx);
-        }
-        self.apply_sliders(Step::New, window, cx);
+    /// Sets one knob back to its neutral value.
+    pub(super) fn reset_knob(&mut self, id: KnobId, window: &mut Window, cx: &mut Context<Self>) {
+        let neutral = knob(id).neutral;
+        self.sliders[&id].update(cx, |st, cx| st.set_value(neutral, window, cx));
+        self.apply_knob(id, Step::New, cx);
     }
 
     pub(super) fn set_film(&mut self, f: Film, cx: &mut Context<Self>) {

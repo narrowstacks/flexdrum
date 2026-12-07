@@ -1,0 +1,589 @@
+//! The engines' adjustment knobs, described once: what each slider is called, its range, step
+//! and neutral value, how its number reads, and how it reads and writes a setting. The app builds
+//! its sliders, their sync, apply and reset, and the panel rows from [`KNOBS`].
+//!
+//! Values are in slider units: the classic engine's integers as FlexColor stores them, exposure
+//! in EV, balance as density offsets, crosstalk in percent.
+
+use crate::develop::{self, Adjustments, Sharpening};
+use crate::negative::{DEFAULT_CROSSTALK, MAX_CROSSTALK};
+use crate::settings::ImageSetting;
+
+/// One knob of [`KNOBS`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum KnobId {
+    Saturation,
+    Contrast,
+    Brightness,
+    UsmAmount,
+    UsmRadius,
+    UsmThreshold,
+    ColorNoise,
+    Exposure,
+    Red,
+    Green,
+    Blue,
+    PrintContrast,
+    Crosstalk,
+    DustLevel,
+}
+
+/// The inspector section a knob's row sits in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Adjust,
+    Sharpening,
+    Negative,
+    Dust,
+}
+
+/// How a knob's value reads next to its label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Integer,
+    Percent,
+    /// Tenths of a pixel, shown in pixels.
+    TenthsPx,
+    Ev,
+    Fixed2,
+    Signed3,
+}
+
+impl Format {
+    pub fn show(self, v: f32) -> String {
+        match self {
+            Format::Integer => format!("{v:.0}"),
+            Format::Percent => format!("{v:.0}%"),
+            Format::TenthsPx => format!("{:.1} px", v / 10.0),
+            Format::Ev => format!("{v:+.2} EV"),
+            Format::Fixed2 => format!("{v:.2}"),
+            Format::Signed3 => format!("{v:+.3}"),
+        }
+    }
+}
+
+/// A slider over one adjustment of a setting.
+#[derive(Clone, Copy, Debug)]
+pub struct Knob {
+    pub id: KnobId,
+    /// The row's id, which the UI tests address it by.
+    pub test_id: &'static str,
+    pub label: &'static str,
+    pub section: Section,
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+    /// Where Reset puts it.
+    pub neutral: f32,
+    pub format: Format,
+    /// The slider fills from the neutral point (values that go either way) rather than the left.
+    pub centered: bool,
+    /// A color adjustment, hidden for gray documents.
+    pub color: bool,
+    get: fn(&ImageSetting) -> Option<f32>,
+    set: fn(&mut ImageSetting, f32) -> bool,
+}
+
+impl Knob {
+    /// The knob's value in `s`, or None when the setting's engine has no such knob.
+    pub fn get(&self, s: &ImageSetting) -> Option<f32> {
+        (self.get)(s)
+    }
+
+    /// Stores `v` in `s` (integers rounded as FlexColor stores them). False when nothing was
+    /// stored: the engine has no such knob, or the dust level or crosstalk is already `v`.
+    pub fn set(&self, s: &mut ImageSetting, v: f32) -> bool {
+        (self.set)(s, v)
+    }
+
+    /// Whether the knob has a row for `s`: its engine has it, and it is not a color knob on a gray
+    /// document.
+    pub fn shows(&self, s: &ImageSetting) -> bool {
+        self.get(s).is_some() && !(self.color && develop::is_gray(s))
+    }
+}
+
+/// The knob described by `id`.
+pub fn knob(id: KnobId) -> &'static Knob {
+    KNOBS
+        .iter()
+        .find(|k| k.id == id)
+        .expect("every KnobId is in KNOBS")
+}
+
+/// The classic engine's adjustments, for [`classic_get`] and [`classic_set`].
+struct Classic {
+    saturation: i64,
+    contrast: i64,
+    brightness: i64,
+    sharpen: Sharpening,
+}
+
+/// The Print and Flat engines' adjustments, for [`negative_get`] and [`negative_set`].
+struct Negative {
+    exposure: f32,
+    balance: [f32; 3],
+    print_contrast: Option<f32>,
+}
+
+fn classic(s: &ImageSetting) -> Option<Classic> {
+    match develop::adjustments(s) {
+        Adjustments::Classic {
+            saturation,
+            contrast,
+            brightness,
+            sharpen,
+        } => Some(Classic {
+            saturation,
+            contrast,
+            brightness,
+            sharpen,
+        }),
+        Adjustments::Negative { .. } => None,
+    }
+}
+
+fn negative(s: &ImageSetting) -> Option<Negative> {
+    match develop::adjustments(s) {
+        Adjustments::Negative {
+            exposure,
+            balance,
+            print_contrast,
+        } => Some(Negative {
+            exposure,
+            balance,
+            print_contrast,
+        }),
+        Adjustments::Classic { .. } => None,
+    }
+}
+
+fn classic_get(s: &ImageSetting, field: fn(&mut Classic) -> &mut i64) -> Option<f32> {
+    classic(s).map(|mut c| *field(&mut c) as f32)
+}
+
+/// Rounds `v` to the integer FlexColor stores.
+fn classic_set(s: &mut ImageSetting, v: f32, field: fn(&mut Classic) -> &mut i64) -> bool {
+    let Some(mut c) = classic(s) else {
+        return false;
+    };
+    *field(&mut c) = v.round() as i64;
+    develop::set_adjustments(
+        s,
+        &Adjustments::Classic {
+            saturation: c.saturation,
+            contrast: c.contrast,
+            brightness: c.brightness,
+            sharpen: c.sharpen,
+        },
+    );
+    true
+}
+
+fn negative_get(s: &ImageSetting, field: fn(&mut Negative) -> Option<&mut f32>) -> Option<f32> {
+    negative(s).and_then(|mut n| field(&mut n).copied())
+}
+
+fn negative_set(
+    s: &mut ImageSetting,
+    v: f32,
+    field: fn(&mut Negative) -> Option<&mut f32>,
+) -> bool {
+    let Some(mut n) = negative(s) else {
+        return false;
+    };
+    let Some(f) = field(&mut n) else {
+        return false;
+    };
+    *f = v;
+    develop::set_adjustments(
+        s,
+        &Adjustments::Negative {
+            exposure: n.exposure,
+            balance: n.balance,
+            print_contrast: n.print_contrast,
+        },
+    );
+    true
+}
+
+/// The get and set of a classic engine knob stored in `field`.
+macro_rules! classic {
+    ($($field:ident).+) => {
+        (
+            |s| classic_get(s, |c| &mut c.$($field).+),
+            |s, v| classic_set(s, v, |c| &mut c.$($field).+),
+        )
+    };
+}
+
+/// The get and set of a Print and Flat engine knob; `field` projects to it, or None.
+macro_rules! negative {
+    (|$n:ident| $field:expr) => {
+        (
+            |s| negative_get(s, |$n| $field),
+            |s, v| negative_set(s, v, |$n| $field),
+        )
+    };
+}
+
+type Access = (
+    fn(&ImageSetting) -> Option<f32>,
+    fn(&mut ImageSetting, f32) -> bool,
+);
+
+const fn row(
+    id: KnobId,
+    test_id: &'static str,
+    label: &'static str,
+    section: Section,
+    (min, max, step, neutral): (f32, f32, f32, f32),
+    format: Format,
+    (get, set): Access,
+) -> Knob {
+    Knob {
+        id,
+        test_id,
+        label,
+        section,
+        min,
+        max,
+        step,
+        neutral,
+        format,
+        centered: false,
+        color: false,
+        get,
+        set,
+    }
+}
+
+const fn centered(k: Knob) -> Knob {
+    Knob {
+        centered: true,
+        ..k
+    }
+}
+
+const fn color(k: Knob) -> Knob {
+    Knob { color: true, ..k }
+}
+
+/// Every knob, in panel order within each section.
+pub const KNOBS: &[Knob] = &[
+    // Classic engine.
+    color(row(
+        KnobId::Saturation,
+        "sat",
+        "Saturation",
+        Section::Adjust,
+        (-50.0, 50.0, 1.0, 0.0),
+        Format::Integer,
+        classic!(saturation),
+    )),
+    row(
+        KnobId::Contrast,
+        "con",
+        "Contrast",
+        Section::Adjust,
+        (-50.0, 50.0, 1.0, 0.0),
+        Format::Integer,
+        classic!(contrast),
+    ),
+    row(
+        KnobId::Brightness,
+        "bri",
+        "Brightness",
+        Section::Adjust,
+        (-50.0, 50.0, 1.0, 0.0),
+        Format::Integer,
+        classic!(brightness),
+    ),
+    // Print and Flat engines.
+    centered(row(
+        KnobId::Exposure,
+        "exp",
+        "Exposure",
+        Section::Adjust,
+        (-2.0, 2.0, 0.05, 0.0),
+        Format::Ev,
+        negative!(|n| Some(&mut n.exposure)),
+    )),
+    row(
+        KnobId::PrintContrast,
+        "pcon",
+        "Contrast",
+        Section::Adjust,
+        (0.4, 2.5, 0.05, 1.0),
+        Format::Fixed2,
+        negative!(|n| n.print_contrast.as_mut()),
+    ),
+    color(centered(row(
+        KnobId::Red,
+        "red",
+        "Cyan / Red",
+        Section::Adjust,
+        (-0.3, 0.3, 0.005, 0.0),
+        Format::Signed3,
+        negative!(|n| Some(&mut n.balance[0])),
+    ))),
+    color(centered(row(
+        KnobId::Green,
+        "green",
+        "Magenta / Green",
+        Section::Adjust,
+        (-0.3, 0.3, 0.005, 0.0),
+        Format::Signed3,
+        negative!(|n| Some(&mut n.balance[1])),
+    ))),
+    color(centered(row(
+        KnobId::Blue,
+        "blue",
+        "Yellow / Blue",
+        Section::Adjust,
+        (-0.3, 0.3, 0.005, 0.0),
+        Format::Signed3,
+        negative!(|n| Some(&mut n.balance[2])),
+    ))),
+    // Classic engine sharpening.
+    row(
+        KnobId::UsmAmount,
+        "usm-amount",
+        "Amount",
+        Section::Sharpening,
+        (-100.0, 500.0, 5.0, 0.0),
+        Format::Percent,
+        classic!(sharpen.amount),
+    ),
+    row(
+        KnobId::UsmRadius,
+        "usm-radius",
+        "Radius",
+        Section::Sharpening,
+        (1.0, 50.0, 1.0, 10.0),
+        Format::TenthsPx,
+        classic!(sharpen.radius),
+    ),
+    row(
+        KnobId::UsmThreshold,
+        "usm-threshold",
+        "Threshold",
+        Section::Sharpening,
+        (0.0, 255.0, 1.0, 0.0),
+        Format::Integer,
+        classic!(sharpen.threshold),
+    ),
+    row(
+        KnobId::ColorNoise,
+        "cnf-strength",
+        "Filter strength",
+        Section::Sharpening,
+        (0.0, 40.0, 1.0, 0.0),
+        Format::TenthsPx,
+        classic!(sharpen.color_noise_radius),
+    ),
+    // Print and Flat engines' crosstalk correction.
+    color(row(
+        KnobId::Crosstalk,
+        "crosstalk",
+        "Crosstalk",
+        Section::Negative,
+        (0.0, MAX_CROSSTALK * 100.0, 5.0, DEFAULT_CROSSTALK * 100.0),
+        Format::Percent,
+        (
+            |s| develop::crosstalk(s).map(|c| c * 100.0),
+            |s, v| {
+                let v = v / 100.0;
+                if develop::crosstalk(s).is_none_or(|c| (c - v).abs() < 1e-4) {
+                    return false;
+                }
+                develop::set_crosstalk(s, v);
+                true
+            },
+        ),
+    )),
+    // Dust repair, any engine.
+    row(
+        KnobId::DustLevel,
+        "dust-level",
+        "Level",
+        Section::Dust,
+        (0.0, 100.0, 1.0, 50.0),
+        Format::Integer,
+        (
+            |s| Some(develop::dust(s).level as f32),
+            |s, v| {
+                let old = develop::dust(s);
+                let d = develop::Dust {
+                    level: v.round() as i64,
+                    ..old
+                };
+                if d == old {
+                    return false;
+                }
+                develop::set_dust(s, &d);
+                true
+            },
+        ),
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::develop::{EngineKind, Film, fit};
+    use crate::image::Image;
+    use crate::negative::MAX_CROSSTALK;
+    use crate::settings::{FromPlist, ToPlist};
+    use crate::workflow::default_setting;
+
+    fn scan() -> Image {
+        let mut img = Image::new(64, 48);
+        for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let t = 1.0 - 0.8 * i as f32 / (64.0 * 48.0);
+            *px = [0.80 * t, 0.55 * t, 0.30 * t].map(|v| (v * 16383.0) as u16);
+        }
+        img
+    }
+
+    /// A setting of each engine, and a gray one.
+    fn settings() -> Vec<(EngineKind, ImageSetting)> {
+        let scan = scan();
+        [
+            (Film::Positive, EngineKind::Classic),
+            (Film::ColorNegative, EngineKind::Print),
+            (Film::ColorNegative, EngineKind::Flat),
+            (Film::BwNegative, EngineKind::Print),
+        ]
+        .into_iter()
+        .map(|(f, e)| (e, fit(default_setting(f), e, &scan, false).unwrap()))
+        .collect()
+    }
+
+    #[test]
+    fn every_id_is_described_once_with_a_unique_test_id() {
+        for (i, k) in KNOBS.iter().enumerate() {
+            assert_eq!(knob(k.id).test_id, k.test_id);
+            assert!(
+                KNOBS[i + 1..]
+                    .iter()
+                    .all(|o| o.id != k.id && o.test_id != k.test_id),
+                "{:?}",
+                k.id
+            );
+        }
+    }
+
+    #[test]
+    fn neutral_is_within_the_range_and_on_a_step() {
+        for k in KNOBS {
+            assert!(k.min < k.max && k.step > 0.0, "{:?}", k.id);
+            assert!((k.min..=k.max).contains(&k.neutral), "{:?}", k.id);
+            let steps = (k.neutral - k.min) / k.step;
+            assert!((steps - steps.round()).abs() < 1e-3, "{:?}", k.id);
+        }
+    }
+
+    #[test]
+    fn set_then_get_returns_the_value_on_every_engine() {
+        for (e, s) in settings() {
+            let mut seen = 0;
+            for k in KNOBS {
+                if k.get(&s).is_none() {
+                    let mut t = s.clone();
+                    assert!(!k.set(&mut t, k.neutral), "{:?} on {e:?}", k.id);
+                    continue;
+                }
+                seen += 1;
+                for v in [k.neutral, k.min, k.max, k.min + k.step] {
+                    let mut t = s.clone();
+                    k.set(&mut t, v);
+                    let got = k.get(&t).unwrap();
+                    assert!((got - v).abs() < 1e-4, "{:?} on {e:?}: {got} for {v}", k.id);
+                    // Saved and read back, as a document does.
+                    let back = ImageSetting::from_plist(&t.to_plist()).unwrap();
+                    assert!((k.get(&back).unwrap() - v).abs() < 1e-4, "{:?}", k.id);
+                }
+            }
+            assert!(seen > 0, "{e:?}");
+        }
+    }
+
+    #[test]
+    fn knobs_follow_the_engine() {
+        let ids = |s: &ImageSetting| -> Vec<&str> {
+            KNOBS
+                .iter()
+                .filter(|k| k.shows(s))
+                .map(|k| k.test_id)
+                .collect()
+        };
+        let all = settings();
+        let [classic, print, flat, gray_print] = [0, 1, 2, 3].map(|i| ids(&all[i].1));
+        assert_eq!(
+            classic,
+            [
+                "sat",
+                "con",
+                "bri",
+                "usm-amount",
+                "usm-radius",
+                "usm-threshold",
+                "cnf-strength",
+                "dust-level"
+            ]
+        );
+        assert_eq!(
+            print,
+            [
+                "exp",
+                "pcon",
+                "red",
+                "green",
+                "blue",
+                "crosstalk",
+                "dust-level"
+            ]
+        );
+        assert_eq!(
+            flat,
+            ["exp", "red", "green", "blue", "crosstalk", "dust-level"]
+        );
+        assert_eq!(gray_print, ["exp", "pcon", "dust-level"]);
+    }
+
+    #[test]
+    fn classic_values_round_as_flexcolor_stores_them() {
+        let (_, mut s) = settings().remove(0);
+        let k = knob(KnobId::Contrast);
+        k.set(&mut s, 12.6);
+        assert_eq!(s.correction.contrast, Some(13));
+        k.set(&mut s, -3.4);
+        assert_eq!(s.correction.contrast, Some(-3));
+        let d = knob(KnobId::DustLevel);
+        assert!(d.set(&mut s, 70.4));
+        assert_eq!(s.correction.dust_level, Some(70));
+        assert!(!d.set(&mut s, 69.6), "already 70");
+    }
+
+    #[test]
+    fn ranges_match_what_the_engines_clamp_to() {
+        let (_, mut classic) = settings().remove(0);
+        let t = knob(KnobId::UsmThreshold);
+        t.set(&mut classic, t.max + 50.0);
+        assert_eq!(t.get(&classic), Some(t.max), "USMNoiseLimit clamps to 255");
+        let d = knob(KnobId::DustLevel);
+        d.set(&mut classic, d.max + 20.0);
+        assert_eq!(d.get(&classic), Some(d.max), "DustLevel clamps to 100");
+
+        let (_, mut print) = settings().remove(1);
+        let c = knob(KnobId::Crosstalk);
+        assert_eq!(c.max, MAX_CROSSTALK * 100.0);
+        c.set(&mut print, c.max + 50.0);
+        assert_eq!(
+            c.get(&print),
+            Some(c.max),
+            "crosstalk clamps to MAX_CROSSTALK"
+        );
+    }
+}

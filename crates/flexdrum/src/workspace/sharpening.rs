@@ -2,14 +2,14 @@
 //! noise filter, stored in FlexColor's own setting keys.
 
 use flexdrum_imaging::develop::{self, Adjustments, Sharpening};
-use gpui_kit::component::slider::SliderState;
+use flexdrum_imaging::knobs::KnobId;
 use gpui_kit::*;
 
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{Fill, switch};
+use crate::widgets::switch;
 
 impl Workspace {
     /// Collapsed by default. The modern engines have no sharpener yet, so they only get a note.
@@ -27,8 +27,8 @@ impl Workspace {
         if !open {
             return panel;
         }
-        let Adjustments::Classic { sharpen, .. } = develop::adjustments(&self.docs[i].setting())
-        else {
+        let setting = self.docs[i].setting();
+        let Adjustments::Classic { sharpen, .. } = develop::adjustments(&setting) else {
             return panel.child(
                 div()
                     .text_role(TextRole::Caption, cx)
@@ -36,9 +36,6 @@ impl Workspace {
                     .child("The Print and Flat engines have no sharpener yet."),
             );
         };
-        let s = &self.sliders;
-        let val = |e: &Entity<SliderState>, cx: &App| e.read(cx).value().start();
-        let tenths = |v: f32| format!("{:.1} px", v / 10.0);
         let toggle = |id: &'static str,
                       label: &'static str,
                       on: bool,
@@ -60,33 +57,9 @@ impl Workspace {
                 |u| u.usm = !u.usm,
                 cx,
             )))
-            .child(self.slider_row(
-                "usm-amount",
-                "Amount",
-                format!("{:.0}%", val(&s.usm_amount, cx)),
-                &s.usm_amount,
-                0.0,
-                Fill::Left,
-                cx,
-            ))
-            .child(self.slider_row(
-                "usm-radius",
-                "Radius",
-                tenths(val(&s.usm_radius, cx)),
-                &s.usm_radius,
-                10.0,
-                Fill::Left,
-                cx,
-            ))
-            .child(self.slider_row(
-                "usm-threshold",
-                "Threshold",
-                format!("{:.0}", val(&s.usm_threshold, cx)),
-                &s.usm_threshold,
-                0.0,
-                Fill::Left,
-                cx,
-            ))
+            .children(self.knob_row(KnobId::UsmAmount, &setting, cx))
+            .children(self.knob_row(KnobId::UsmRadius, &setting, cx))
+            .children(self.knob_row(KnobId::UsmThreshold, &setting, cx))
             .child(div().py_1().child(toggle(
                 "cnf-on",
                 "Color noise filter",
@@ -94,15 +67,7 @@ impl Workspace {
                 |u| u.color_noise = !u.color_noise,
                 cx,
             )))
-            .child(self.slider_row(
-                "cnf-strength",
-                "Filter strength",
-                tenths(val(&s.color_noise, cx)),
-                &s.color_noise,
-                0.0,
-                Fill::Left,
-                cx,
-            ))
+            .children(self.knob_row(KnobId::ColorNoise, &setting, cx))
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
