@@ -4,7 +4,7 @@
 //! UNVERIFIED ON HARDWARE. Every step follows FlexColor 4.8.13's protocol-2 path. Nothing in this
 //! module writes scanner flash or mode pages; firmware downloads only happen when called explicitly.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use flextight_transport::{DataPhase, ScsiDevice, TransportError};
 use log::{debug, info, warn};
@@ -21,10 +21,13 @@ use crate::lines::{LineAssembler, decode_samples};
 use crate::model::{Inquiry, Model, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
+use crate::retry::{self, RetryPolicy};
 use crate::{Error, Result};
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the scanner may stay busy after STOP before the scan counts as failed.
+const STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// Progress and cancellation hooks for long operations.
 pub trait Observer {
@@ -296,11 +299,45 @@ impl Scanner {
             TransportError::CheckCondition(s) => Error::Scanner {
                 code: s.flexcolor_code(),
             },
-            e => Error::Transport(e),
+            e => e.into(),
         })
     }
 
-    /// Vendor status (0xDF). Byte 0 == 0 means idle.
+    /// Runs `f` with the scanner's clock lent out, so a retry loop can sleep on it while `f`
+    /// sends commands.
+    fn with_clock<T>(&mut self, f: impl FnOnce(&mut Scanner, &dyn Clock) -> T) -> T {
+        let clock = std::mem::replace(&mut self.clock, Box::new(SystemClock::new()));
+        let r = f(self, &*clock);
+        self.clock = clock;
+        r
+    }
+
+    /// [`Scanner::exec`] for a read-only command ([`retry::resend_safe`]), resent while the
+    /// scanner answers BUSY (or, for READ, "line not ready"), up to `deadline`.
+    fn exec_busy(
+        &mut self,
+        c: &Cdb,
+        obs: &dyn Observer,
+        deadline: Duration,
+        what: &str,
+    ) -> Result<Vec<u8>> {
+        debug_assert!(retry::resend_safe(c.bytes[0]), "{:02x}", c.bytes[0]);
+        self.with_clock(|s, clock| {
+            RetryPolicy::busy(deadline).run(clock, obs, what, || {
+                match s.exec(c, None, TIMEOUT) {
+                    // "Line not ready" comes back as a payload starting FF FF FF FF
+                    // (`CheckCustomBusy`).
+                    Ok(d) if c.bytes[0] == 0x28 && d.len() >= 4 && d[..4] == [0xFF; 4] => Ok(None),
+                    Ok(d) => Ok(Some(d)),
+                    Err(Error::Transport(TransportError::Busy)) => Ok(None),
+                    Err(e) => Err(e),
+                }
+            })
+        })
+    }
+
+    /// Vendor status (0xDF). Byte 0 == 0 means idle. A BUSY status is an error here;
+    /// [`Scanner::wait_ready`] treats it as busy.
     pub fn status(&mut self) -> Result<[u8; 2]> {
         let r = self.exec(&cdb::status(), None, TIMEOUT)?;
         Ok([
@@ -309,31 +346,26 @@ impl Scanner {
         ])
     }
 
-    /// Polls 0xDF every 250 ms until idle (`WaitUnitReady` 0x392094).
+    /// Polls 0xDF every 250 ms until idle (`WaitUnitReady` 0x392094), at most `limit`.
     pub fn wait_ready(&mut self, obs: &dyn Observer, limit: Duration) -> Result<()> {
-        let start = Instant::now();
         let mut last = None;
-        loop {
-            match self.status() {
-                Ok([0, _]) => return Ok(()),
-                Ok(s) => {
-                    if last != Some(s) {
-                        debug!("busy, status {:02x} {:02x}", s[0], s[1]);
-                        last = Some(s);
+        self.with_clock(|s, clock| {
+            RetryPolicy::poll(limit).run(clock, obs, "waiting for the scanner", || {
+                match s.status() {
+                    Ok([0, _]) => Ok(Some(())),
+                    Ok(st) => {
+                        if last != Some(st) {
+                            debug!("busy, status {:02x} {:02x}", st[0], st[1]);
+                            last = Some(st);
+                        }
+                        Ok(None)
                     }
+                    Err(Error::Transport(TransportError::Busy)) => Ok(None),
+                    Err(Error::Scanner { code: 0x09F0 }) => Err(Error::Canceled),
+                    Err(e) => Err(e),
                 }
-                Err(Error::Transport(TransportError::Busy)) => {}
-                Err(Error::Scanner { code: 0x09F0 }) => return Err(Error::Canceled),
-                Err(e) => return Err(e),
-            }
-            if obs.canceled() {
-                return Err(Error::Canceled);
-            }
-            if start.elapsed() > limit {
-                return Err(Error::Protocol("scanner stayed busy".into()));
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
+            })
+        })
     }
 
     /// MODE SENSE for a scanner page, handling variable-length pages (`CModePage::Read` 0x33529c).
@@ -341,7 +373,12 @@ impl Scanner {
         let len = match pages::fixed_len(page) {
             Some(l) => l,
             None => {
-                let head = self.exec(&cdb::mode_sense(page, select as u8, 0x0C), None, TIMEOUT)?;
+                let head = self.exec_busy(
+                    &cdb::mode_sense(page, select as u8, 0x0C),
+                    &(),
+                    retry::BUSY_FLOOR,
+                    "reading a mode page",
+                )?;
                 if head.len() < 2 {
                     return Err(Error::Protocol(format!("page {page:#x}: short header")));
                 }
@@ -349,7 +386,12 @@ impl Scanner {
                 n + (n & 1)
             }
         };
-        let buf = self.exec(&cdb::mode_sense(page, select as u8, len), None, TIMEOUT)?;
+        let buf = self.exec_busy(
+            &cdb::mode_sense(page, select as u8, len),
+            &(),
+            retry::BUSY_FLOOR,
+            "reading a mode page",
+        )?;
         if buf.len() < 2 || u16::from_le_bytes([buf[0], buf[1]]) == 0 {
             return Err(Error::Protocol(format!(
                 "page {page:#x} select {select:?} is empty"
@@ -521,13 +563,16 @@ impl Scanner {
             .map(|_| ())
     }
 
-    /// Reads `count` raw lines of `samples` 16-bit values each, in blocks.
+    /// Reads `count` raw lines of `samples` 16-bit values each, in blocks. `line_us` is the
+    /// expected time per line in microseconds, which scales how long a busy READ may wait.
+    #[allow(clippy::too_many_arguments)] // one call per read kind; a struct would only rename them
     fn read_raw(
         &mut self,
         count: u32,
         samples: usize,
         per_read: u16,
         flag: u8,
+        line_us: u32,
         obs: &dyn Observer,
         mut sink: impl FnMut(&mut Self, Vec<u16>) -> Result<()>,
     ) -> Result<()> {
@@ -539,14 +584,16 @@ impl Scanner {
             }
             let n = left.min(u32::from(per_read)) as u16;
             let bytes = u32::from(n) * samples as u32 * 2;
-            let data = loop {
-                let d = self.exec(&cdb::read_lines(1, n, flag, bytes), None, TIMEOUT)?;
-                // "Line not ready" comes back as a payload starting FF FF FF FF (`CheckCustomBusy`).
-                if d.len() >= 4 && d[..4] == [0xFF; 4] {
-                    std::thread::sleep(Duration::from_millis(33));
-                    continue;
-                }
-                break d;
+            let deadline = retry::read_deadline(u32::from(n), line_us, samples);
+            let data = match self.exec_busy(
+                &cdb::read_lines(1, n, flag, bytes),
+                obs,
+                deadline,
+                "reading lines",
+            ) {
+                // Canceled with the scanner's own button (sense 0x09F0).
+                Err(Error::Scanner { code: 0x09F0 }) => return Err(Error::Canceled),
+                r => r?,
             };
             for line in data.chunks_exact(samples * 2) {
                 decode_samples(line, &mut decoded);
@@ -568,11 +615,49 @@ impl Scanner {
             self.load_calibration()?;
         }
         let plan = self.plan(req)?;
+        info!("scan plan {plan:?}");
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        // From here the scanner changes state, so it is always stopped at the end, whether the
+        // scan finished, failed or was canceled (FlexColor stops in `StartScanCalibrate` and
+        // `StopScan` the same way).
+        let result = self.scan_started(req, obs, plan, &mut on_line);
+        let settled = self.settle(result.as_ref().err());
+        let info = result?;
+        settled?;
+        obs.progress(1.0, "Done");
+        Ok(info)
+    }
+
+    /// Sends STOP and waits for idle after a scan, unless the scanner is gone. After a timeout
+    /// it only tries STOP: waiting on a scanner that does not answer would add another timeout.
+    fn settle(&mut self, failed: Option<&Error>) -> Result<()> {
+        if failed.is_some_and(Error::is_disconnect) {
+            return Ok(());
+        }
+        let r = self.exec(&cdb::stop(), None, TIMEOUT).and_then(|_| {
+            if matches!(failed, Some(Error::NotResponding(_))) {
+                Ok(())
+            } else {
+                self.wait_ready(&(), STOP_WAIT)
+            }
+        });
+        if let (Err(e), Some(first)) = (&r, failed) {
+            warn!("could not stop the scanner after \"{first}\": {e}");
+        }
+        r
+    }
+
+    /// The scan from the first command that changes scanner state up to the last line.
+    fn scan_started(
+        &mut self,
+        req: &ScanRequest,
+        obs: &mut dyn Observer,
+        plan: ScanPlan,
+        on_line: &mut impl FnMut(&[u16]) -> Result<()>,
+    ) -> Result<ScanInfo> {
         let take = plan.take;
         let special = f848::special_pixels(take);
         let gap = f848::line_gap(take);
-        info!("scan plan {plan:?}");
-        self.wait_ready(obs, Duration::from_secs(30))?;
 
         // Black offset (`UpdateBlackOffset`): the firmware recalibrates the ADC when the offsets
         // are unset, on the first scan and on FlexColor's back-off timer. That invalidates the
@@ -648,11 +733,12 @@ impl Scanner {
         let total = plan.lines;
         let mut emitted = 0u32;
         let raw_lines = plan.lines + 2 * gap + 1;
-        let result = self.read_raw(
+        self.read_raw(
             raw_lines,
             samples,
             f848::MAX_LINES_PER_READ,
             0,
+            line_us(integration, take),
             obs,
             |_, raw| {
                 if let Some(line) = asm.push(&raw)
@@ -663,14 +749,7 @@ impl Scanner {
                 }
                 Ok(())
             },
-        );
-        // Always stop the scan, even after an error or cancel.
-        let stop = self
-            .exec(&cdb::stop(), None, TIMEOUT)
-            .and_then(|_| self.wait_ready(&(), Duration::from_secs(60)));
-        result?;
-        stop?;
-        obs.progress(1.0, "Done");
+        )?;
         Ok(ScanInfo {
             plan,
             integration_time: integration,
@@ -708,12 +787,14 @@ impl Scanner {
         self.set_window(win)?;
 
         self.scan_mode(1, 2, obs)?;
+        let line = line_us(integration, take);
         let mut white = Vec::new();
         self.read_raw(
             u32::from(f848::WHITE_LINES),
             cal_samples,
             10,
             1,
+            line,
             obs,
             |_, l| {
                 white.push(l);
@@ -729,6 +810,7 @@ impl Scanner {
             cal_samples,
             10,
             1,
+            line,
             obs,
             |_, l| {
                 dark_lines.push(l);
@@ -756,6 +838,7 @@ impl Scanner {
                 cal_samples,
                 10,
                 1,
+                line,
                 obs,
                 |_, l| {
                     dark_lines.push(l);
@@ -830,7 +913,7 @@ impl Scanner {
             self.scan_mode(2, 0, obs)?;
             self.wait_ready(obs, Duration::from_secs(30))?;
             let mut line = Vec::new();
-            self.read_raw(1, samples, 1, 1, obs, |_, l| {
+            self.read_raw(1, samples, 1, 1, line_us(0, take), obs, |_, l| {
                 line = l;
                 Ok(())
             })?;
@@ -894,7 +977,7 @@ impl Scanner {
             self.set_shutter(shutter, min_int, take)?;
             self.scan_mode(1, 2, obs)?;
             let mut peak = 0;
-            self.read_raw(1, samples, 1, 0, obs, |_, l| {
+            self.read_raw(1, samples, 1, 0, line_us(min_int, take), obs, |_, l| {
                 peak = calibration::central_peak(&l);
                 Ok(())
             })?;
@@ -907,13 +990,23 @@ impl Scanner {
     }
 }
 
-/// Scan geometry, separated from I/O for testing.
+/// Expected time per raw line in microseconds: the integration time, or the take's longest
+/// before exposure has set one.
+fn line_us(integration: u32, take: u8) -> u32 {
+    if integration > 0 {
+        integration
+    } else {
+        f848::INTEGRATION[usize::from(take.clamp(1, 4)) - 1].1
+    }
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// Scan geometry, separated from I/O for testing.
 pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
     let frame = &req.frame;
     let frame_w = frame.width_mode1;

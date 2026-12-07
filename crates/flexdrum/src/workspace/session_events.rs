@@ -73,10 +73,13 @@ impl Workspace {
                 self.connected = Some((name, serial));
                 self.refresh_menus(cx);
             }
-            Event::Disconnected => {
+            Event::Disconnected { reason } => {
                 self.connected = None;
                 self.detected = None;
-                self.status = "Disconnected".into();
+                self.status = match reason {
+                    Some(r) => format!("Scanner connection lost. {r}"),
+                    None => "Disconnected".into(),
+                };
                 self.notify_disconnected(cx);
                 self.refresh_menus(cx);
                 // A connected scanner cannot be probed; look again now that it is free.
@@ -309,7 +312,8 @@ impl Workspace {
                     "removed" => JobState::Removed,
                     _ => JobState::Failed(error.clone()),
                 };
-                if !matches!(state, JobState::Removed) {
+                // Jobs a lost connection never started keep the connection message in view.
+                if !matches!(state, JobState::Removed) && error != crate::session::NOT_SCANNED {
                     self.status = match &state {
                         JobState::Canceled => format!("Scan {job} canceled"),
                         _ => format!("Scan {job} failed: {error}"),
@@ -344,6 +348,11 @@ impl Workspace {
     /// The simulator's speed multiplier (0 = instant).
     pub fn sim_speed(&self) -> f32 {
         self.session.sim_speed().get()
+    }
+
+    /// Faults for the simulator to play (unplug, stall, busy, sense errors), for tests.
+    pub fn sim_faults(&self) -> &flextight::sim::SimFaults {
+        self.session.sim_faults()
     }
 
     /// Sets the simulator's speed; a running scan picks it up from its next read.

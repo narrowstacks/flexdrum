@@ -143,6 +143,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Batch log**: `flexcolor-log.jsonl` in the output folder, one JSON line per job that ended
   (saved, failed, canceled, removed), shown in the queue popover's Log tab and used to estimate
   how long a job at a given dpi takes.
+- **Lost connection**: the scanner went away (cable, power) or stopped answering mid-command.
+  Flexdrum closes the connection, fails the running job with the reason and the queued jobs as
+  "not scanned", so Retry picks them up after reconnecting.
+- **Simulator fault**: misbehavior the simulator plays on request (busy, sense error, stall,
+  unplug, replug) to test the driver and the app without hardware (`SimFaults`).
 - **Retry**: queueing a failed job again as a new job with the same plan, name and crop; its log
   line names the job it retries.
 - **Stall**: a running batch that has made no progress (no rows, progress step or job change) for

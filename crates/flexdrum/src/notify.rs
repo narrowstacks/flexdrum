@@ -189,7 +189,8 @@ impl Tracker {
         match &outcome {
             Outcome::Removed => {}
             Outcome::Failed(cause) => {
-                if r.failure_notes < MAX_FAILURE_NOTES {
+                // Jobs a disconnect left unscanned are already in its note.
+                if r.failure_notes < MAX_FAILURE_NOTES && !r.disconnect_noted {
                     r.failure_notes += 1;
                     out.push(Notification {
                         kind: Kind::JobFailed,
@@ -558,6 +559,13 @@ mod tests {
         assert_eq!(kinds(&n), [Kind::Disconnected]);
         assert_eq!(n[0].body, "2 frames were not scanned.");
         assert!(t.disconnected(env(&p)).is_empty());
+        // The frames it left fail without a note each; the batch summary still comes.
+        let fail = || Outcome::Failed("not scanned".into());
+        assert!(t.job_ended(2, fail(), t0, env(&p)).is_empty());
+        assert_eq!(
+            kinds(&t.job_ended(3, fail(), t0, env(&p))),
+            [Kind::BatchDone]
+        );
     }
 
     #[test]
