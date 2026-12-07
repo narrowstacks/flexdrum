@@ -53,5 +53,5 @@ expect crop_mm: 11.9,68.4 12.0x8.5
 double-click 485 475
 expect view_zoom: 10.67
 drag-id crop-handle-e 30 0
-expect crop_mm: 11.9,68.4 12.4x8.5
+expect crop_mm: 11.9,68.4 12.5x8.5
 shot crop-handles-zoomed.png

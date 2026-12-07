@@ -113,7 +113,12 @@
 //!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
 //!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
 //!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
-//!                          `scan` (connects the simulator and draws while its preview runs)
+//!                          `sweep-id ID DX DY` (holds ID's center and moves DX DY points in
+//!                          even steps, one way: a long pan into parts not seen yet),
+//!                          `scan` (connects the simulator and draws while its preview runs).
+//!                          A second line gives the work per frame (renders of `Workspace`,
+//!                          of the other regions and of the viewer, tile jobs, new images) and
+//!                          how many frames resized the picture or a tile, or lacked a tile
 //!   restart                close the window and open a new one on the same config and output
 //!                          folders, as quitting and relaunching would
 //!
@@ -131,6 +136,13 @@
 //!   save-bounds ID...      remember where these ids are drawn
 //!   expect-bounds-same ID...
 //!                          fail unless each id is drawn exactly where `save-bounds` saw it
+//!   expect-sizes-same ID...
+//!                          fail unless each id is drawn at the size `save-bounds` saw (it
+//!                          may have moved)
+//!   work-mark              start counting the work frames do (see `bench`)
+//!   expect-work KIND MAX   fail when more than MAX of KIND happened since `work-mark`; KIND:
+//!                          `workspace`, `regions` (other than the viewer), `viewer`,
+//!                          `tile-jobs`, `images`
 //!   expect-left-of A B     fail unless A's right edge is at or left of B's left edge
 //!   expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT
 //!                          fail unless INNER's edges are these many points inside OUTER's
@@ -172,6 +184,8 @@ struct Harness {
     held: Option<Point<Pixels>>,
     /// Bounds `save-bounds` recorded, for `expect-bounds-same`.
     saved: std::collections::HashMap<String, Bounds<Pixels>>,
+    /// The work counts at `work-mark`.
+    work_mark: [u64; flexdrum_app::perf::KINDS],
 }
 
 /// Opens the app's window offscreen at `size` (points).
@@ -191,6 +205,32 @@ fn open_window(
         .expect("open offscreen window");
     let entity = slot.borrow_mut().take().expect("workspace entity");
     (window.into(), entity)
+}
+
+/// What `bench` sees of each frame that the timing does not: whether the picture or a tile
+/// changed size (a pan should move them whole), and whether tiles in view were missing.
+#[derive(Default)]
+struct FrameLook {
+    sizes: std::collections::HashMap<SharedString, Size<Pixels>>,
+    resized: usize,
+    holes: usize,
+}
+
+impl FrameLook {
+    fn frame(&mut self, h: &mut Harness) {
+        let mut resized = false;
+        for (id, p) in h.cx.read(TestIds::all) {
+            if id != "viewer-image" && !id.starts_with("tile-") {
+                continue;
+            }
+            let was = self.sizes.insert(id, p.bounds.size);
+            resized |= was.is_some_and(|w| w != p.bounds.size);
+        }
+        self.resized += resized as usize;
+        let state = h.cx.read(|cx| h.entity.read(cx).debug_state(cx));
+        let tiles = state.lines().find_map(|l| l.strip_prefix("tiles: "));
+        self.holes += tiles.is_some_and(|t| t.contains(" of ")) as usize;
+    }
 }
 
 impl Harness {
@@ -242,6 +282,8 @@ impl Harness {
         // Leave drawing to the platform's frame callback (draws only when the window is dirty).
         let natural = std::env::var_os("FLEXDRUM_BENCH_NATURAL").is_some();
         let mut per_frame = Vec::with_capacity(frames);
+        let mut look = FrameLook::default();
+        let work0 = flexdrum_app::perf::counts();
         let (wall0, cpu0) = (Instant::now(), flexdrum_app::platform::process_cpu_time());
         let mut next = Instant::now();
         for i in 0..frames {
@@ -255,6 +297,7 @@ impl Harness {
                     .map_err(|e| format!("bench: {e}"))?;
             }
             per_frame.push(flexdrum_app::platform::thread_cpu_time() - t0);
+            look.frame(self);
             next += period;
             if let Some(d) = next.checked_duration_since(Instant::now()) {
                 std::thread::sleep(d);
@@ -264,15 +307,27 @@ impl Harness {
         let proc_pct = (flexdrum_app::platform::process_cpu_time() - cpu0).as_secs_f64()
             / wall.as_secs_f64()
             * 100.0;
+        let work1 = flexdrum_app::perf::counts();
         per_frame.sort();
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         let pick = |q: f64| per_frame[((per_frame.len() - 1) as f64 * q).round() as usize];
+        let per = |k: usize| (work1[k] - work0[k]) as f64 / frames as f64;
         println!(
             "bench {name} frames={frames} median_ms={:.3} p95_ms={:.3} mean_ms={:.3} process_cpu_pct={proc_pct:.1} wall_s={:.2}",
             ms(pick(0.5)),
             ms(pick(0.95)),
             ms(per_frame.iter().sum::<Duration>()) / frames as f64,
             wall.as_secs_f64(),
+        );
+        println!(
+            "bench {name} per-frame: workspace_renders={:.2} region_renders={:.2} viewer_renders={:.2} tile_jobs={:.2} images={:.2}; frames with a resized picture or tile={} with tiles missing in view={}",
+            per(0),
+            per(1),
+            per(2),
+            per(3),
+            per(4),
+            look.resized,
+            look.holes,
         );
         Ok(())
     }
@@ -302,7 +357,13 @@ impl Harness {
                 .map_err(|e| format!("check-stale: {e}"))
         };
         let kept = grab(self, false)?;
+        let before = flexdrum_app::perf::counts();
         let fresh = grab(self, true)?;
+        // The full redraw is the check's work, not the script's: keep it out of `expect-work`.
+        let after = flexdrum_app::perf::counts();
+        for k in 0..flexdrum_app::perf::KINDS {
+            self.work_mark[k] += after[k] - before[k];
+        }
         if kept == fresh {
             return Ok(());
         }
@@ -753,6 +814,40 @@ impl Harness {
                     self.saved.insert(id.to_string(), b);
                 }
             }
+            "expect-sizes-same" => {
+                for id in rest.split_whitespace() {
+                    let was = self
+                        .saved
+                        .get(id)
+                        .ok_or(format!("{id} was not saved with save-bounds"))?
+                        .size;
+                    let now = self.placed(id)?.bounds.size;
+                    if was != now {
+                        return Err(format!("{id} changed size from {was:?} to {now:?}"));
+                    }
+                }
+            }
+            "work-mark" => self.work_mark = flexdrum_app::perf::counts(),
+            "expect-work" => {
+                let usage = "expect-work KIND MAX";
+                let mut a = rest.split_whitespace();
+                let kind = a.next().ok_or(usage)?;
+                let max: u64 = a
+                    .next()
+                    .ok_or(usage)?
+                    .parse()
+                    .map_err(|e| format!("expect-work: {e}"))?;
+                let k = ["workspace", "regions", "viewer", "tile-jobs", "images"]
+                    .iter()
+                    .position(|n| *n == kind)
+                    .ok_or(format!("expect-work: unknown kind {kind}"))?;
+                let n = flexdrum_app::perf::counts()[k] - self.work_mark[k];
+                if n > max {
+                    return Err(format!(
+                        "{n} {kind} since work-mark, at most {max} expected"
+                    ));
+                }
+            }
             "expect-bounds-same" => {
                 for id in rest.split_whitespace() {
                     let was = *self
@@ -1000,6 +1095,29 @@ impl Harness {
                         })?;
                         self.cx
                             .simulate_mouse_up(w, c, MouseButton::Left, Modifiers::default());
+                        self.pump(50);
+                    }
+                    "sweep-id" => {
+                        let id = args.first().ok_or(usage)?;
+                        let (dx, dy) = (num(1)?, num(2)?);
+                        let c = self.reveal(id)?.bounds.center();
+                        self.cx
+                            .simulate_mouse_move(w, c, None, Modifiers::default());
+                        self.cx
+                            .simulate_mouse_down(w, c, MouseButton::Left, Modifiers::default());
+                        self.bench(&name, frames, |h, i| {
+                            let t = (i + 1) as f32 / frames as f32;
+                            let p = point(c.x + px(dx * t), c.y + px(dy * t));
+                            h.cx.simulate_mouse_move(
+                                h.window,
+                                p,
+                                MouseButton::Left,
+                                Modifiers::default(),
+                            );
+                        })?;
+                        let end = point(c.x + px(dx), c.y + px(dy));
+                        self.cx
+                            .simulate_mouse_up(w, end, MouseButton::Left, Modifiers::default());
                         self.pump(50);
                     }
                     "scan" => {
@@ -1510,6 +1628,7 @@ fn main() {
         animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
         held: None,
         saved: Default::default(),
+        work_mark: Default::default(),
     };
     h.instant_sim();
     let e = h.entity.clone();

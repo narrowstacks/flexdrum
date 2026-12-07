@@ -399,6 +399,11 @@ pub fn tile_rect(size: (usize, usize), (tx, ty): TileId) -> Rect {
 /// x, y, w, h in points.
 pub type Area = (f32, f32, f32, f32);
 
+/// `v` points moved onto the nearest device pixel of a screen of `scale` pixels a point.
+pub fn snap(v: f32, scale: f32) -> f32 {
+    (v * scale).round() / scale
+}
+
 /// Where tile `rect` of a full render `full` pixels goes over the image drawn at `at` on a
 /// screen of `scale` pixels a point (`at` relative to a box whose origin is on a device
 /// pixel): the cell it fills, its edges on device pixels so neighbouring tiles share them (no
@@ -407,7 +412,7 @@ pub type Area = (f32, f32, f32, f32);
 pub fn place(full: (usize, usize), rect: Rect, at: Area, scale: f32) -> Option<(Area, Area)> {
     let (x, y, w, h) = at;
     let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
-    let snap = |v: f32| (v * scale).round() / scale;
+    let snap = |v: f32| snap(v, scale);
     let (l, r) = (
         snap(x + rect.0 as f32 * kx),
         snap(x + (rect.0 + rect.2) as f32 * kx),
@@ -768,6 +773,40 @@ mod tests {
             })
             .sum();
         assert_eq!(covered, 1300 * 600);
+    }
+
+    /// Over a pan in sub-pixel steps on a screen of `scale` pixels a point, how many steps
+    /// change the size (in device pixels) of the picture or of a tile, with the image's origin
+    /// snapped to a device pixel as `image_rect` does or not.
+    fn resizes_in_a_pan(scale: f32, snapped: bool) -> usize {
+        let full = (4771, 5384);
+        let (w, h) = (4771.0 * 0.731, 5384.0 * 0.731);
+        let dev = |v: f32| (v * scale).round() as i64;
+        let origin = |v: f32| if snapped { snap(v, scale) } else { v };
+        let mut was: Option<Vec<(i64, i64)>> = None;
+        let mut changes = 0;
+        for step in 0..200 {
+            let pan = -37.3 + step as f32 * 0.137;
+            let at = (origin(16.4 + pan), origin(9.8 - pan / 3.0), w, h);
+            // Layout snaps each edge of the picture's box.
+            let mut now = vec![(dev(at.0 + w) - dev(at.0), dev(at.1 + h) - dev(at.1))];
+            for id in [(0, 0), (1, 2), (5, 7), (9, 10)] {
+                let (cell, _) = place(full, tile_rect(full, id), at, scale).unwrap();
+                now.push((dev(cell.2), dev(cell.3)));
+            }
+            changes += was.as_ref().is_some_and(|w| *w != now) as usize;
+            was = Some(now);
+        }
+        changes
+    }
+
+    #[test]
+    fn a_pan_from_a_snapped_origin_keeps_every_size() {
+        for scale in [1.0, 1.5, 2.0] {
+            assert_eq!(resizes_in_a_pan(scale, true), 0, "scale {scale}");
+            // Unsnapped, the picture and tiles stretch a pixel back and forth.
+            assert!(resizes_in_a_pan(scale, false) > 50, "scale {scale}");
+        }
     }
 
     #[test]

@@ -28,8 +28,15 @@ pub(super) struct Region {
 }
 
 impl Render for Region {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let part = self.part;
+        if let Part::Viewer = part {
+            crate::perf::count(crate::perf::Work::ViewerRender);
+            // A pan draws the viewer alone, dropping tiles as it goes: free their textures.
+            crate::render::free_unused_images(window, cx);
+        } else {
+            crate::perf::count(crate::perf::Work::RegionRender);
+        }
         self.ws
             .update(cx, |ws, cx| match part {
                 Part::Left => ws.left_panel(cx).into_any_element(),
@@ -66,6 +73,11 @@ impl Regions {
             filmstrip: region(Part::Filmstrip),
             library: region(Part::Library),
         }
+    }
+
+    /// Draws the viewer again without the other regions.
+    pub(super) fn notify_viewer(&self, cx: &mut App) {
+        self.viewer.update(cx, |_, cx| cx.notify());
     }
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.

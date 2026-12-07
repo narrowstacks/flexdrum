@@ -1,0 +1,33 @@
+# Panning benchmark (docs/perf/panning.md). Run on a release build:
+#   cargo build --release -p flexdrum --features ui-test --bin flexdrum-uitest
+#   FLEXDRUM_BENCH_NATURAL=1 target/release/flexdrum-uitest tools/bench/pan.txt
+# A simulator scan (4771 x 5384) zoomed in. `drag-id` holds the viewer's middle and sweeps the
+# pointer 400 points either way (sub-point steps, the same parts again and again); `sweep-id`
+# pans one way into parts not seen yet, about 10 points a frame.
+sim
+idle 60
+drag 530 80 830 330
+keys secondary-r
+idle 300
+click-id doc-1
+idle 60
+click-id drawer-toggle
+# Twice the fit: the scaled view, no tiles.
+keys secondary-=
+idle 60
+bench pan-view 300 drag-id viewer-card 400
+# 100 %: tiles.
+keys secondary-0
+double-click 510 350
+idle 60
+wait-for tiles: all
+bench pan-100 300 drag-id viewer-card 400
+bench sweep-100 60 sweep-id viewer-card -500 -300
+# 200 %, with the highlight clipping overlay on its tiles.
+keys secondary-0
+double-click 510 350
+keys secondary-= secondary-= j
+idle 60
+wait-for tiles: all
+bench pan-200-clip 300 drag-id viewer-card 400
+bench sweep-200-clip 60 sweep-id viewer-card 500 300

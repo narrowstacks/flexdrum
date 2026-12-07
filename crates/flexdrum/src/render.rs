@@ -26,6 +26,7 @@ static LIVE_IMAGES: std::sync::Mutex<Vec<Arc<RenderImage>>> = std::sync::Mutex::
 /// Wraps a frame as a GPUI image and registers it for [`free_unused_images`]. Every image the
 /// app paints is made here (any thread).
 pub fn new_image(frame: image::RgbaImage) -> Arc<RenderImage> {
+    crate::perf::count(crate::perf::Work::Image);
     let img = Arc::new(RenderImage::new(vec![image::Frame::new(frame)]));
     LIVE_IMAGES
         .lock()

@@ -6,6 +6,7 @@ pub mod icons;
 pub mod joblog;
 pub mod naming;
 pub mod notify;
+pub mod perf;
 pub mod platform;
 pub mod render;
 pub mod session;
