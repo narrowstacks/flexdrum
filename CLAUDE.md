@@ -20,6 +20,10 @@ Issues live in GitHub Issues for narrowstacks/flexdrum (via `gh`). See `docs/age
 
 Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
 
+### Topic labels
+
+Label every issue and PR by area, goal and platform (`area: imaging`, `goal: feature parity`, `needs hardware`, ...). See `docs/agents/labels.md`.
+
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
