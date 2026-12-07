@@ -11,6 +11,8 @@
 //! roll fit (one set of film base and density ranges shared by every frame of a roll, see
 //! [`Roll`]).
 
+use std::sync::{Arc, Mutex};
+
 use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
@@ -331,7 +333,7 @@ impl NegativeParams {
 
 pub struct Modern {
     params: NegativeParams,
-    path: Path,
+    path: Arc<Path>,
     /// Gray output, and how it is mixed from the three channels.
     gray: Option<GrayMix>,
 }
@@ -352,9 +354,9 @@ const CURVE_LO: f32 = -1.0;
 const CURVE_HI: f32 = 2.0;
 const CURVE_STEPS: f32 = 2048.0;
 
-impl Modern {
-    pub fn new(params: NegativeParams, gray: Option<GrayMix>) -> Modern {
-        let path = if params.crosstalk.abs() < 1e-3 {
+impl Path {
+    fn build(params: &NegativeParams) -> Path {
+        if params.crosstalk.abs() < 1e-3 {
             Path::Lut(std::array::from_fn(|c| {
                 (0..16384u16)
                     .map(|v| {
@@ -373,7 +375,55 @@ impl Modern {
                     .map(|i| params.curve(CURVE_LO + i as f32 / CURVE_STEPS) * 16383.0)
                     .collect(),
             }
+        }
+    }
+
+    /// The tables for `params`, from a small cache of recent ones: every view render, export
+    /// and thumbnail of a frame uses the same few.
+    fn cached(params: &NegativeParams) -> Arc<Path> {
+        type Cache = Mutex<Vec<(PathKey, Arc<Path>)>>;
+        static CACHE: Cache = Mutex::new(Vec::new());
+        let key = PathKey::of(params);
+        if let Some(p) = CACHE.lock().unwrap().iter().find(|(k, _)| *k == key) {
+            return p.1.clone();
+        }
+        let path = Arc::new(Path::build(params));
+        let mut cache = CACHE.lock().unwrap();
+        if cache.len() >= CACHED_PATHS {
+            cache.remove(0);
+        }
+        cache.push((key, path.clone()));
+        path
+    }
+}
+
+/// Tables kept by [`Path::cached`] (each 100 to 220 KB).
+const CACHED_PATHS: usize = 16;
+
+/// Every parameter the tables depend on, as exact bits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PathKey([u32; 16]);
+
+impl PathKey {
+    fn of(p: &NegativeParams) -> PathKey {
+        let (print, contrast) = match p.output {
+            NegOutput::Flat => (0, 0.0),
+            NegOutput::Print { contrast } => (1, contrast),
         };
+        let mut k = [print; 16];
+        let values = [p.base, p.d_min, p.d_max, p.balance];
+        let values = values.iter().flatten();
+        let values = values.chain([&p.exposure, &contrast, &p.crosstalk]);
+        for (k, v) in k.iter_mut().zip(values) {
+            *k = v.to_bits();
+        }
+        PathKey(k)
+    }
+}
+
+impl Modern {
+    pub fn new(params: NegativeParams, gray: Option<GrayMix>) -> Modern {
+        let path = Path::cached(&params);
         Modern { params, path, gray }
     }
 
@@ -408,7 +458,7 @@ impl Modern {
             let src = &linear.data[y0 * line..y0 * line + band.len()];
             let pixels = src.chunks_exact(3).zip(band.chunks_exact_mut(3));
             // One loop per path, so the path is chosen once rather than for every pixel.
-            match &self.path {
+            match &*self.path {
                 Path::Lut(luts) => {
                     for (s, d) in pixels {
                         for c in 0..3 {
@@ -634,6 +684,117 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    fn same_tables(a: &Path, b: &Path) -> bool {
+        match (a, b) {
+            (Path::Lut(a), Path::Lut(b)) => a == b,
+            (
+                Path::Matrix { place, m, curve },
+                Path::Matrix {
+                    place: p2,
+                    m: m2,
+                    curve: c2,
+                },
+            ) => {
+                let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
+                (0..3).all(|c| bits(&place[c]) == bits(&p2[c]))
+                    && m == m2
+                    && bits(curve) == bits(c2)
+            }
+            _ => false,
+        }
+    }
+
+    /// Every parameter that feeds the tables, changed one at a time from `fit`.
+    fn variants(fit: &NegativeParams) -> Vec<NegativeParams> {
+        let mut out = vec![fit.clone()];
+        for c in 0..3 {
+            let mut p = fit.clone();
+            p.base[c] *= 0.9;
+            out.push(p);
+            let mut p = fit.clone();
+            p.d_min[c] += 0.01;
+            out.push(p);
+            let mut p = fit.clone();
+            p.d_max[c] -= 0.01;
+            out.push(p);
+            let mut p = fit.clone();
+            p.balance[c] = 0.02;
+            out.push(p);
+        }
+        let mut p = fit.clone();
+        p.exposure = 0.5;
+        out.push(p);
+        for output in [
+            NegOutput::Print { contrast: 1.4 },
+            NegOutput::Print { contrast: 1.5 },
+        ] {
+            out.push(NegativeParams {
+                output,
+                ..fit.clone()
+            });
+        }
+        for crosstalk in [0.7, 1.0] {
+            out.push(NegativeParams {
+                crosstalk,
+                ..fit.clone()
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn cached_tables_are_the_ones_built_for_the_parameters() {
+        let fit = NegativeParams::analyze(&negative(), None, NegOutput::Flat, 0.1);
+        let params = variants(&fit);
+        let keys: Vec<PathKey> = params.iter().map(PathKey::of).collect();
+        for (i, k) in keys.iter().enumerate() {
+            assert!(!keys[..i].contains(k), "variant {i} shares a key");
+        }
+        // Twice over, so the second round comes from the cache.
+        for _ in 0..2 {
+            for p in &params {
+                let e = Modern::new(p.clone(), None);
+                assert!(same_tables(&e.path, &Path::build(p)), "{p:?}");
+            }
+        }
+        // Settings that do not feed the tables share them.
+        let mut on_roll = fit.clone();
+        on_roll.join_roll("roll", 3, &fit);
+        on_roll.rebate_base = true;
+        assert!(Arc::ptr_eq(
+            &Modern::new(fit.clone(), None).path,
+            &Modern::new(on_roll, Some(GrayMix::Green)).path
+        ));
+    }
+
+    /// Run with `cargo test --release -p flexdrum-imaging modern_tables_time -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn modern_tables_time() {
+        let fit = NegativeParams::analyze(&negative(), None, NegOutput::Flat, 0.1);
+        for crosstalk in [0.0, 0.7] {
+            let p = NegativeParams {
+                crosstalk,
+                output: NegOutput::Print { contrast: 1.4 },
+                ..fit.clone()
+            };
+            let n = 20;
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                std::hint::black_box(Path::build(&p));
+            }
+            let build = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+            Modern::new(p.clone(), None);
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                std::hint::black_box(Modern::new(p.clone(), None));
+            }
+            let cached = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+            eprintln!("crosstalk {crosstalk}: build {build:.0} us, cached {cached:.2} us");
         }
     }
 
