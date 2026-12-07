@@ -9,8 +9,15 @@
 //! about a millimetre of the line (horizontal and vertical; the drum turns the film along one of
 //! them).
 //!
+//! Each speck candidate that is denser than all around it and about neutral is then scored on
+//! cues that tell dust from picture detail without infrared ([`score`]): contrast against the
+//! film around it, the sharpness and profile of its edge, a flat core, length, and on
+//! black-and-white film a tint against the silver. The level sets the least score. Candidates
+//! and scratches on a frame or film edge, or outside the pictures frame detection finds, are
+//! left out.
+//!
 //! Limitation, like FlexColor's test: small dense details of the picture (on a negative,
-//! specular highlights) look like dust.
+//! specular highlights, stars) can still look like dust, only less often.
 
 use crate::density::DensityScale;
 use crate::image::Image;
@@ -53,25 +60,118 @@ const SAMPLE: usize = 1024;
 /// bounded at full resolution. Each stage runs on every core, splitting only where pixels are
 /// independent, so the mask is the same on any number of cores.
 pub fn detect(linear: &Image, dpi: f64, level: f64) -> Mask {
+    detect_report(linear, dpi, level).0
+}
+
+/// What the speck search saw on a scan: how many candidates it weighed and why it dropped the
+/// ones it did. Each candidate counts once, under the first test it failed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub candidates: usize,
+    pub kept: usize,
+    /// Bigger than the largest dust.
+    pub too_big: usize,
+    /// Not denser than every direction around it, or not about as dense in each channel.
+    pub not_isolated: usize,
+    /// On a frame's edge or outside the pictures (rebate, holder).
+    pub frame_edge: usize,
+    /// Scored below the level's threshold (see [`Candidate::score`]).
+    pub low_score: usize,
+    /// Scratch pieces (a line's part in a band of rows) left out on frame or film edges.
+    pub edge_lines: usize,
+}
+
+/// [`detect`], and what the speck search kept and dropped.
+pub fn detect_report(linear: &Image, dpi: f64, level: f64) -> (Mask, Report) {
+    let (mut mask, cands, report) = search(linear, dpi, level);
+    let (w, h) = (mask.width, mask.height);
+    let mut speck = vec![false; w * h];
+    for c in cands.iter().filter(|c| c.kept) {
+        for &i in &c.pixels {
+            speck[i] = true;
+        }
+    }
+    // Each speck with a one pixel ring for its soft edge, over pixels not already scratches.
+    par_rows(&mut mask.data, w, band_rows(w, h), |y0, band| {
+        for (y, row) in (y0..).zip(band.chunks_exact_mut(w)) {
+            for (x, m) in row.iter_mut().enumerate() {
+                let ring = (y.saturating_sub(1)..(y + 2).min(h))
+                    .any(|yy| (x.saturating_sub(1)..(x + 2).min(w)).any(|xx| speck[yy * w + xx]));
+                if ring && *m == state::CLEAN {
+                    *m = state::DUST;
+                }
+            }
+        }
+    });
+    (mask, report)
+}
+
+/// Every speck candidate Auto weighed on a scan, with its cues and score, for measuring the
+/// detector (candidates rejected before scoring are left out).
+pub fn candidates(linear: &Image, dpi: f64, level: f64) -> Vec<Candidate> {
+    search(linear, dpi, level).1
+}
+
+/// The scratch mask, the scored speck candidates, and the counts.
+fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report) {
     let (w, h) = (linear.width, linear.height);
     let mut mask = Mask::new(w, h);
+    let mut report = Report::default();
     if w < 8 || h < 8 || dpi <= 0.0 || level <= 0.0 {
-        return mask;
+        return (mask, Vec::new(), report);
     }
     let t = threshold(level);
     let levels = Levels::measure(linear, dpi);
     let m = margin(dpi);
+    let film = Film::find(linear, dpi);
+    let mut cands = Vec::new();
     for y0 in (0..h).step_by(BAND) {
         let y1 = (y0 + BAND).min(h);
         let (c0, c1) = (y0.saturating_sub(m), (y1 + m).min(h));
         let d = density(linear, c0, c1);
         let mut band = Mask::new(w, c1 - c0);
-        scratches(&d, w, c1 - c0, dpi, t, &levels, &mut band);
+        // The scan's own border is where the film or the holder ends.
+        let reach = speck_reach(dpi);
+        let on_edge = |x: usize, y: usize| {
+            let border = x < reach || x + reach >= w || c0 + y < reach || c0 + y + reach >= h;
+            border
+                || film.on_edge(x as f32, (c0 + y) as f32)
+                || straight_edge(&d, w, c1 - c0, (x, y), dpi) > FRAME_STEP
+        };
+        report.edge_lines += scratches(&d, w, c1 - c0, dpi, t, &levels, &mut band, on_edge);
         let rgb = &linear.data[c0 * w * 3..c1 * w * 3];
-        specks(&d, rgb, w, c1 - c0, dpi, t, &levels, &mut band);
+        let found = specks(&d, rgb, w, c1 - c0, dpi, t, &levels);
+        for f in found {
+            // A speck near a band's seam is found from both bands; the band holding its first
+            // pixel keeps it.
+            let first = c0 + f.first / w;
+            if !(y0..y1).contains(&first) {
+                continue;
+            }
+            report.candidates += 1;
+            match f.measured {
+                None if f.too_big => report.too_big += 1,
+                None => report.not_isolated += 1,
+                Some(c) => cands.push(c.offset(c0 * w, w)),
+            }
+        }
         mask.data[y0 * w..y1 * w].copy_from_slice(&band.data[(y0 - c0) * w..(y1 - c0) * w]);
     }
-    mask
+    let silver = Silver::of(&cands, &levels);
+    let cut = score_threshold(level);
+    for c in &mut cands {
+        c.on_edge = film.on_edge(c.x, c.y) || c.step > FRAME_STEP;
+        c.score = score(c, silver.as_ref());
+        c.kept = !c.on_edge && c.score >= cut;
+        if c.on_edge {
+            report.frame_edge += 1;
+        } else if c.kept {
+            report.kept += 1;
+        } else {
+            report.low_score += 1;
+        }
+    }
+    (mask, cands, report)
 }
 
 /// Context rows a band needs: the widest blur, a speck's reach, half a scratch length.
@@ -89,6 +189,11 @@ struct Levels {
     /// Line responses, vertical then horizontal: per pixel, and averaged along the line.
     ridge: [f32; 2],
     along: [f32; 2],
+    /// Red and blue density less green, above the background (the grain's color noise), mean of
+    /// the two.
+    chroma: f32,
+    /// Differences of neighboring pixels along rows.
+    diff: f32,
 }
 
 impl Levels {
@@ -108,11 +213,29 @@ impl Levels {
         let raw = [true, false].map(|vertical| ridge(&d, w, h, vertical));
         let ridge = [0, 1].map(|i| noise(&raw[i]));
         let along = [0, 1].map(|i| noise(&along(&raw[i], w, h, ridge[i], dpi, i == 0)));
+        let chroma = [0, 2]
+            .map(|c| {
+                let dc: Vec<f32> = less_green(linear, c, y0, y0 + h)
+                    .chunks_exact(linear.width)
+                    .flat_map(|row| row[x0..x0 + w].to_vec())
+                    .collect();
+                noise(&self::excess(&dc, w, h, smax))
+            })
+            .iter()
+            .sum::<f32>()
+            / 2.0;
+        let diff = noise(
+            &d.chunks_exact(w)
+                .flat_map(|r| r.windows(2).map(|p| p[1] - p[0]))
+                .collect::<Vec<_>>(),
+        );
         Levels {
             dog,
             excess,
             ridge,
             along,
+            chroma,
+            diff,
         }
     }
 }
@@ -124,6 +247,17 @@ fn density(linear: &Image, y0: usize, y1: usize) -> Vec<f32> {
     par_fill(linear.width, y1 - y0, |y, row| {
         for (o, p) in row.iter_mut().zip(linear.row(y0 + y).as_chunks::<3>().0) {
             *o = (d(p[0]) + d(p[1]) + d(p[2])) / 3.0;
+        }
+    })
+}
+
+/// Density of channel `c` less green's, rows `y0..y1`.
+fn less_green(linear: &Image, c: usize, y0: usize, y1: usize) -> Vec<f32> {
+    let lut = SCALE.lut();
+    let d = |v: u16| lut[usize::from(v.min(16383))];
+    par_fill(linear.width, y1 - y0, |y, row| {
+        for (o, p) in row.iter_mut().zip(linear.row(y0 + y).as_chunks::<3>().0) {
+            *o = d(p[c]) - d(p[1]);
         }
     })
 }
@@ -272,10 +406,19 @@ fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     v
 }
 
-/// Seeds above `t` noise units at any scale. A speck is the seed's connected pixels that are
-/// denser than the background (a Gaussian wider than the largest speck) by more than three times the
-/// grain, plus a one pixel ring for its soft edge. Specks bigger than the largest dust are
-/// dropped, and so are pixels already marked as scratches.
+/// A connected region the speck search found in a band, and its cues when it passed the size and
+/// isolation tests.
+struct Found {
+    /// Its first pixel in scan order.
+    first: usize,
+    too_big: bool,
+    measured: Option<Candidate>,
+}
+
+/// Seeds above `t` noise units at any scale. A candidate is the seed's connected pixels that are
+/// denser than the background (a Gaussian wider than the largest speck) by more than three times
+/// the grain. Those bigger than the largest dust, or not
+/// [`isolated`], are dropped; the rest are measured for scoring.
 #[allow(clippy::too_many_arguments)]
 fn specks(
     d: &[f32],
@@ -285,8 +428,7 @@ fn specks(
     dpi: f64,
     t: f32,
     levels: &Levels,
-    mask: &mut Mask,
-) {
+) -> Vec<Found> {
     let k = px_per_um(dpi);
     let (smin, smax) = speck_sigmas(dpi);
     let mut z = vec![0f32; w * h];
@@ -323,53 +465,99 @@ fn specks(
     });
     let max_area =
         (std::f64::consts::PI * (SPECK_MAX_UM * k / 2.0).powi(2) * 2.0).max(9.0) as usize;
-    let mut speck = vec![false; w * h];
     let reach = speck_reach(dpi);
+    let mut out = Vec::new();
     for comp in components(&ext, w, h, f32::MAX / 2.0, 3.0) {
         // Dense picture areas (on a negative, the highlights) connect into regions far bigger
         // than any speck.
         let (x0, x1, y0, y1) = comp.iter().fold((w, 0, h, 0), |(a, b, c, d), &i| {
             (a.min(i % w), b.max(i % w), c.min(i / w), d.max(i / w))
         });
-        if comp.len() <= max_area
-            && x1 - x0 < 2 * reach
-            && y1 - y0 < 2 * reach
-            && isolated(d, rgb, w, h, &comp, n, t)
-        {
-            for i in comp {
-                speck[i] = true;
-            }
-        }
+        let too_big = comp.len() > max_area || x1 - x0 >= 2 * reach || y1 - y0 >= 2 * reach;
+        let measured = (!too_big)
+            .then(|| measure(d, rgb, w, h, &comp, levels, t))
+            .flatten();
+        out.push(Found {
+            first: comp[0],
+            too_big,
+            measured: measured.map(|mut c| {
+                c.step = straight_edge(d, w, h, (mx_px(&comp, w), my_px(&comp, w)), dpi);
+                c.pixels = comp;
+                c
+            }),
+        });
     }
-    par_rows(&mut mask.data, w, band_rows(w, h), |y0, band| {
-        for (y, row) in (y0..).zip(band.chunks_exact_mut(w)) {
-            for (x, m) in row.iter_mut().enumerate() {
-                let ring = (y.saturating_sub(1)..(y + 2).min(h))
-                    .any(|yy| (x.saturating_sub(1)..(x + 2).min(w)).any(|xx| speck[yy * w + xx]));
-                if ring && *m == state::CLEAN {
-                    *m = state::DUST;
-                }
-            }
-        }
-    });
+    out
 }
 
-/// Whether a candidate speck is denser than the film all around it: its densest pixel stands
-/// out against the densest of eight small patches just outside it (in every direction), by
+/// One speck candidate of Auto and its cues. Densities are of the scan (full scale); grain units
+/// are the pixel-level grain of the scan's excess density.
+#[derive(Clone, Debug, Default)]
+pub struct Candidate {
+    /// Centroid, pixels.
+    pub x: f32,
+    pub y: f32,
+    pub area: usize,
+    /// Densest pixel over the densest small patch around it, in units of the scan's grain.
+    pub contrast: f32,
+    /// Roughness of the film in a ring around it: differences of neighboring pixels there
+    /// against the same on the whole scan. About 1 on plain film, more in textured picture.
+    pub texture: f32,
+    /// Density step of a long straight edge along rows or columns next to it (a frame or film
+    /// edge, the holder), seen on both sides of the candidate along the edge.
+    pub step: f32,
+    /// Width of its edge (between the contours at 20 % and 80 % of its excess density), pixels.
+    pub edge_px: f32,
+    /// Edge width over the radius at half its excess: about 1 for a blurred point (a star, a
+    /// highlight), less for a blob with a plateau or a hard rim, more for a thin fiber.
+    pub edge: f32,
+    /// Roughness of its core (above 80 % of its excess, less its rim): differences of
+    /// neighboring pixels there against the same on the whole scan. None when the core is too
+    /// small to tell.
+    pub interior: Option<f32>,
+    /// Long axis over short axis.
+    pub elongation: f32,
+    /// How far its color is from the frame's silver, in units of the candidates' spread; None
+    /// unless the film's grain is about neutral (black-and-white).
+    pub chroma_dev: Option<f32>,
+    /// On a frame's edge or outside the pictures.
+    pub on_edge: bool,
+    /// 0 to 1, how much it looks like dust (see [`score`]).
+    pub score: f32,
+    pub kept: bool,
+    /// Excess density of red and blue over green, relative to the mean excess.
+    chroma: [f32; 2],
+    pixels: Vec<usize>,
+}
+
+impl Candidate {
+    /// Moved from band rows to scan rows: `off` pixels, `w` wide.
+    fn offset(mut self, off: usize, w: usize) -> Candidate {
+        self.y += (off / w) as f32;
+        self.pixels.iter_mut().for_each(|i| *i += off);
+        self
+    }
+}
+
+/// A candidate's cues if it is denser than the film all around it: its densest pixel stands out
+/// against the densest of eight small patches just outside it (in every direction), by
 /// [`min_excess`] and by four times the grain, and it is about as much denser in each channel as
 /// in the others (dust is opaque, so neutral). Picture detail (hair, an eye, a wire) continues
 /// in some direction, and is often colored; dust on the film is neither.
-fn isolated(
+fn measure(
     d: &[f32],
     rgb: &[u16],
     w: usize,
     h: usize,
     comp: &[usize],
-    grain: f32,
+    levels: &Levels,
     t: f32,
-) -> bool {
-    let top = comp.iter().copied().max_by(|&a, &b| d[a].total_cmp(&d[b]));
-    let Some(top) = top else { return false };
+) -> Option<Candidate> {
+    let grain = levels.excess;
+    let top = comp
+        .iter()
+        .copied()
+        .max_by(|&a, &b| d[a].total_cmp(&d[b]))?;
     let peak = d[top];
     let (sx, sy) = comp
         .iter()
@@ -402,7 +590,7 @@ fn isolated(
         .map(|&(dx, dy)| patch(cx + dx, cy + dy))
         .fold(f32::MIN, f32::max);
     if peak - around <= min_excess(t).max(4.0 * grain) {
-        return false;
+        return None;
     }
     // Per channel: the speck's densest pixel against the mean of the eight spots.
     let dens = |i: usize, c: usize| SCALE.density(f32::from(rgb[i * 3 + c]));
@@ -411,16 +599,367 @@ fn isolated(
         let y = (cy + dy).clamp(0, h as isize - 1) as usize;
         y * w + x
     };
-    let excess = [0, 1, 2].map(|c| {
-        let ring = spots
+    let ring = [0, 1, 2].map(|c| {
+        spots
             .iter()
             .map(|&(dx, dy)| dens(at(dx, dy), c))
             .sum::<f32>()
-            / 8.0;
-        dens(top, c) - ring
+            / 8.0
     });
+    let excess = [0, 1, 2].map(|c| dens(top, c) - ring[c]);
     let mean = excess.iter().sum::<f32>() / 3.0;
-    excess.iter().all(|&e| e >= 0.4 * mean)
+    if !excess.iter().all(|&e| e >= 0.4 * mean) {
+        return None;
+    }
+
+    // Edge and core: contours of the excess over the mean of the eight patches, counted in a
+    // window around the candidate.
+    let bg = spots
+        .iter()
+        .map(|&(dx, dy)| patch(cx + dx, cy + dy))
+        .sum::<f32>()
+        / 8.0;
+    let c = (peak - bg).max(1e-6);
+    let (x0, x1, y0, y1) = comp.iter().fold((w, 0, h, 0), |(a, b, c, d), &i| {
+        (a.min(i % w), b.max(i % w), c.min(i / w), d.max(i / w))
+    });
+    // Contours are counted within a few pixels of the candidate, so grain and picture further
+    // out do not count.
+    const NEAR: usize = 3;
+    let (wx0, wx1) = (x0.saturating_sub(NEAR), (x1 + NEAR + 1).min(w));
+    let (wy0, wy1) = (y0.saturating_sub(NEAR), (y1 + NEAR + 1).min(h));
+    let ww = wx1 - wx0;
+    let mut near = vec![false; ww * (wy1 - wy0)];
+    for &i in comp {
+        let (x, y) = (i % w, i / w);
+        for yy in y.saturating_sub(NEAR).max(wy0)..(y + NEAR + 1).min(wy1) {
+            for xx in x.saturating_sub(NEAR).max(wx0)..(x + NEAR + 1).min(wx1) {
+                near[(yy - wy0) * ww + xx - wx0] = true;
+            }
+        }
+    }
+    let above = |x: usize, y: usize, f: f32| {
+        (wx0..wx1).contains(&x)
+            && (wy0..wy1).contains(&y)
+            && near[(y - wy0) * ww + x - wx0]
+            && d[y * w + x] - bg > f * c
+    };
+    let mut n = [0usize; 3];
+    // Pixels over half the excess with a neighbor under it: the half contour's length.
+    let mut rim = 0usize;
+    for y in wy0..wy1 {
+        for x in wx0..wx1 {
+            for (n, f) in n.iter_mut().zip([0.2, 0.5, 0.8]) {
+                *n += usize::from(above(x, y, f));
+            }
+            if above(x, y, 0.5) {
+                let out = |xx: usize, yy: usize| !above(xx, yy, 0.5);
+                let edge = out(x.wrapping_sub(1), y)
+                    || out(x + 1, y)
+                    || out(x, y.wrapping_sub(1))
+                    || out(x, y + 1);
+                rim += usize::from(edge);
+            }
+        }
+    }
+    // The film in a ring just outside: how textured the picture is there, from differences of
+    // neighboring pixels (so a smooth gradient does not count) against the same on the scan.
+    let mut diffs = Vec::new();
+    let (inner, outer) = (NEAR + 1, NEAR + 5);
+    let (ry0, ry1) = (y0.saturating_sub(outer), (y1 + outer + 1).min(h));
+    let (rx0, rx1) = (x0.saturating_sub(outer), (x1 + outer).min(w - 1));
+    for y in ry0..ry1 {
+        for x in rx0..rx1 {
+            let inside = y + inner >= y0 && y <= y1 + inner && x + inner >= x0 && x <= x1 + inner;
+            if !inside {
+                diffs.push(d[y * w + x + 1] - d[y * w + x]);
+            }
+        }
+    }
+    let texture = (noise(&diffs) / levels.diff).max(0.5);
+    // The band between the 20 % and 80 % contours over the half contour's length; for a small
+    // round speck, whose rim is mostly corners, the difference of the contours' radii.
+    let radius = |n: usize| (n as f32 / std::f32::consts::PI).sqrt();
+    let edge_px = ((radius(n[0]) - radius(n[2])).max(0.0))
+        .min(n[0].saturating_sub(n[2]) as f32 / rim.max(1) as f32);
+    let edge = edge_px / radius(n[1]).max(0.5);
+
+    // Differences of neighboring pixels along rows inside its core, against the same on the
+    // scan: about 1 where grain shows through, less for an opaque blob.
+    // The core less its rim, where the blur of the edge still slopes.
+    let core = |i: usize| d[i] - bg > 0.8 * c;
+    let deep = |i: usize| {
+        let (x, y) = (i % w, i / w);
+        x > 0
+            && y > 0
+            && x + 1 < w
+            && y + 1 < h
+            && core(i)
+            && core(i - 1)
+            && core(i + 1)
+            && core(i - w)
+            && core(i + w)
+    };
+    let inside: Vec<f32> = comp
+        .iter()
+        .filter(|&&i| deep(i) && deep(i + 1))
+        .map(|&i| d[i + 1] - d[i])
+        .collect();
+    let interior = (inside.len() >= CORE_MIN).then(|| noise(&inside) / levels.diff);
+
+    // Shape from the second moments of its pixels.
+    let n = comp.len() as f32;
+    let (mx, my) = (sx as f32 / n, sy as f32 / n);
+    let (mut sxx, mut syy, mut sxy) = (1.0 / 12.0, 1.0 / 12.0, 0.0);
+    for &i in comp {
+        let (dx, dy) = ((i % w) as f32 - mx, (i / w) as f32 - my);
+        sxx += dx * dx / n;
+        syy += dy * dy / n;
+        sxy += dx * dy / n;
+    }
+    let (tr, det) = (sxx + syy, sxx * syy - sxy * sxy);
+    let disc = (tr * tr / 4.0 - det).max(0.0).sqrt();
+    let elongation = ((tr / 2.0 + disc) / (tr / 2.0 - disc).max(1e-6)).sqrt();
+
+    // Color of the excess, summed over the candidate.
+    let mut sum = [0f32; 3];
+    for &i in comp {
+        for (ch, s) in sum.iter_mut().enumerate() {
+            *s += dens(i, ch) - ring[ch];
+        }
+    }
+    let sm = (sum.iter().sum::<f32>() / 3.0).max(1e-6);
+    Some(Candidate {
+        x: mx,
+        y: my,
+        area: comp.len(),
+        contrast: (peak - around) / grain,
+        texture,
+        edge_px,
+        edge,
+        interior,
+        elongation,
+        chroma: [(sum[0] - sum[1]) / sm, (sum[2] - sum[1]) / sm],
+        ..Candidate::default()
+    })
+}
+
+/// Least density step of a straight edge next to a candidate for it to count as a frame or film
+/// edge: about a third of the light, more than picture edges along the scan's axes reach.
+const FRAME_STEP: f32 = 0.45;
+
+fn mx_px(comp: &[usize], w: usize) -> usize {
+    comp.iter().map(|&i| i % w).sum::<usize>() / comp.len()
+}
+
+fn my_px(comp: &[usize], w: usize) -> usize {
+    comp.iter().map(|&i| i / w).sum::<usize>() / comp.len()
+}
+
+/// The density step of the strongest straight edge along columns (or rows) passing within
+/// [`speck_reach`] and some pixels of `(cx, cy)`: the difference of the film's mean density
+/// either side of it (a few pixels off the edge, so a thin line is no step), over about a
+/// millimetre before and after the point along the edge. The lesser of those two, which must
+/// agree in sign. Frame and film edges and the holder run straight for centimetres; picture
+/// edges rarely do, and rarely along the scan's axes.
+fn straight_edge(d: &[f32], w: usize, h: usize, (cx, cy): (usize, usize), dpi: f64) -> f32 {
+    const GAP: isize = 3;
+    const SIDE: isize = 8;
+    let len = line_len(dpi);
+    let k = speck_reach(dpi) as isize + 4;
+    let mut best = 0f32;
+    for vertical in [true, false] {
+        // Along: the edge's direction; across: the profile's.
+        let (along, across, n_along, n_across) = if vertical {
+            (cy, cx, h, w)
+        } else {
+            (cx, cy, w, h)
+        };
+        let at = |a: usize, c: isize| {
+            let c = c.clamp(0, n_across as isize - 1) as usize;
+            if vertical { d[a * w + c] } else { d[c * w + a] }
+        };
+        let halves = [
+            along.saturating_sub(len)..along.saturating_sub(k as usize),
+            (along + k as usize + 1).min(n_along)..(along + len + 1).min(n_along),
+        ];
+        if halves.iter().any(|r| r.len() < len / 2) {
+            continue;
+        }
+        let reach = k + GAP + SIDE;
+        let profiles = halves.map(|r| {
+            let n = r.len() as f32;
+            (-reach..=reach)
+                .map(|o| r.clone().map(|a| at(a, across as isize + o)).sum::<f32>() / n)
+                .collect::<Vec<f32>>()
+        });
+        let side = |p: &[f32], i: isize, dir: isize| {
+            (GAP..GAP + SIDE)
+                .map(|o| p[(i + dir * o) as usize])
+                .sum::<f32>()
+                / SIDE as f32
+        };
+        for i in (GAP + SIDE)..(2 * reach + 1 - GAP - SIDE) {
+            let step = |p: &[f32]| side(p, i, 1) - side(p, i, -1);
+            let (a, b) = (step(&profiles[0]), step(&profiles[1]));
+            if a * b > 0.0 {
+                best = best.max(a.abs().min(b.abs()));
+            }
+        }
+    }
+    best
+}
+
+/// Least pairs of neighboring pixels in a candidate's core for its interior to be measured.
+const CORE_MIN: usize = 9;
+
+/// The film's own color of the candidates (their median chroma) and its spread, when the film's
+/// grain is about neutral (black-and-white film), against which dust's slight tint shows.
+struct Silver {
+    chroma: [f32; 2],
+    spread: [f32; 2],
+}
+
+impl Silver {
+    /// Grain whose color noise is under this share of its density noise counts as neutral.
+    const NEUTRAL: f32 = 0.5;
+
+    fn of(cands: &[Candidate], levels: &Levels) -> Option<Silver> {
+        if cands.len() < 8 || levels.chroma > Self::NEUTRAL * levels.excess {
+            return None;
+        }
+        let stats = |k: usize| {
+            let mut v: Vec<f32> = cands.iter().map(|c| c.chroma[k]).collect();
+            let mid = v.len() / 2;
+            let med = *v.select_nth_unstable_by(mid, f32::total_cmp).1;
+            let mut dev: Vec<f32> = v.iter().map(|x| (x - med).abs()).collect();
+            let mad = *dev.select_nth_unstable_by(mid, f32::total_cmp).1;
+            (med, (mad * 1.4826).max(1e-4))
+        };
+        let (r, b) = (stats(0), stats(1));
+        Some(Silver {
+            chroma: [r.0, b.0],
+            spread: [r.1, b.1],
+        })
+    }
+
+    /// How far a candidate's color is from the silver's, in units of the candidates' spread.
+    fn deviation(&self, c: &Candidate) -> f32 {
+        (0..2)
+            .map(|k| (c.chroma[k] - self.chroma[k]).abs() / self.spread[k])
+            .fold(0.0, f32::max)
+    }
+}
+
+/// A picture found on the scan, cm.
+struct Picture {
+    center: (f32, f32),
+    half: (f32, f32),
+    /// Sine and cosine of its skew.
+    turn: (f32, f32),
+}
+
+/// Where the pictures are on the scan, from frame detection (`detect`), to leave frame and film
+/// edges and the rebate out of the dust search.
+struct Film {
+    pictures: Vec<Picture>,
+    /// cm per pixel.
+    cm: f32,
+}
+
+impl Film {
+    /// How far inside a picture's edge a candidate must be, cm.
+    const EDGE_CM: f32 = 0.05;
+    /// Least confidence of a found picture to rely on: a picture found only in part would
+    /// leave real dust outside it.
+    const CONFIDENT: f32 = 0.5;
+    /// Shortest side of a picture to rely on, cm (Minox frames are 0.8 x 1.1 cm).
+    const SMALLEST_CM: f32 = 0.8;
+
+    fn find(linear: &Image, dpi: f64) -> Film {
+        let cm = (2.54 / dpi) as f32;
+        let found = crate::detect::detect(
+            linear,
+            &crate::detect::DetectOptions {
+                size_cm: (linear.width as f32 * cm, linear.height as f32 * cm),
+                positive: None,
+                nominal_cm: None,
+            },
+        );
+        let pictures = found
+            .pictures()
+            .filter(|f| {
+                f.confidence >= Self::CONFIDENT && f.size.0.min(f.size.1) >= Self::SMALLEST_CM
+            })
+            .map(|f| {
+                let (s, c) = f.skew_deg.to_radians().sin_cos();
+                Picture {
+                    center: f.center,
+                    half: (f.size.0 / 2.0, f.size.1 / 2.0),
+                    turn: (s, c),
+                }
+            })
+            .collect();
+        Film { pictures, cm }
+    }
+
+    /// Whether a point (pixels) is near a picture's edge or outside every picture. With no
+    /// picture found with confidence, nothing is.
+    fn on_edge(&self, x: f32, y: f32) -> bool {
+        let (x, y) = (x * self.cm, y * self.cm);
+        !self.pictures.is_empty()
+            && !self.pictures.iter().any(|p| {
+                let ((px, py), (hw, hh), (s, c)) = (p.center, p.half, p.turn);
+                let (dx, dy) = (x - px, y - py);
+                let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
+                hw - u.abs() > Self::EDGE_CM && hh - v.abs() > Self::EDGE_CM
+            })
+    }
+}
+
+/// The least score a candidate needs at a level (DustLevel / 100).
+fn score_threshold(level: f64) -> f32 {
+    (0.8 * (1.0 - level.clamp(0.0, 1.0))) as f32
+}
+
+/// The widest edge (pixels from 20 to 80 % of the excess) dust shows: the scanner's own spread.
+/// On the owner's 848 scans at 3200 dpi, 9 in 10 dust specks had edges under 2.5 to 2.7 px. The
+/// 848 zooms its lens to the scan's width, so this stays about the same in pixels at any dpi;
+/// a scan reduced after scanning has sharper edges in pixels, which only makes the cue milder.
+const SCANNER_EDGE_PX: f32 = 2.6;
+
+/// Edge width over the radius at half the excess of a blurred point (a Gaussian: 0.96; 0.9 to
+/// 1.15 counted in pixels). A
+/// defocused or opaque particle has a plateau or a hard rim (less), a fiber is thin (more).
+const POINT_EDGE: f32 = 1.0;
+
+/// How much a candidate looks like dust, 0 to 1: a hand-weighted logistic model of its cues.
+/// - Dust lies on the film whatever the picture, so it often sits on plain film and stands
+///   well above the grain around it; grain clumps and picture detail do not.
+/// - Dust is imaged only through the scanner's lens, so its edge is no wider than the
+///   scanner's spread ([`SCANNER_EDGE_PX`]), while stars and highlights also passed the
+///   camera's lens and the emulsion.
+/// - Fibers are long; dust is opaque, so its core has no grain; on black-and-white film it is
+///   slightly tinted against the silver.
+fn score(c: &mut Candidate, silver: Option<&Silver>) -> f32 {
+    c.chroma_dev = silver.map(|s| s.deviation(c));
+    let local = c.contrast / c.texture;
+    let mut z = -0.3;
+    z += 2.0 * (local / 4.5).ln().clamp(-2.0, 1.25);
+    z -= 0.8 * c.texture.ln().clamp(0.0, 2.0);
+    // Wider than the scanner's spread: a little against it in general, and much if the profile
+    // is a blurred point's.
+    let wide = (c.edge_px - SCANNER_EDGE_PX).max(0.0);
+    let point = 1.0 - ((c.edge - POINT_EDGE).abs() / 0.25).min(1.0);
+    z -= (1.0 * wide).min(2.0) + point * (3.0 * wide).min(8.0);
+    if let Some(i) = c.interior {
+        z -= (i - 1.0).clamp(-1.0, 2.0);
+    }
+    z += 0.3 * (c.elongation - 2.0).clamp(0.0, 3.0);
+    if let Some(dev) = c.chroma_dev {
+        z += 0.2 * (dev - 2.0).clamp(0.0, 2.0);
+    }
+    1.0 / (1.0 + (-z).exp())
 }
 
 /// Connected regions (8-neighbors) of pixels above `lo` that contain a pixel above `hi`.
@@ -491,9 +1030,21 @@ fn along(ridge: &[f32], w: usize, h: usize, noise: f32, dpi: f64, vertical: bool
     )
 }
 
-/// Thin dense lines along rows or columns, at least about a millimetre long.
-fn scratches(d: &[f32], w: usize, h: usize, dpi: f64, t: f32, levels: &Levels, mask: &mut Mask) {
+/// Thin dense lines along rows or columns, at least about a millimetre long, except those whose
+/// middle (pixels) `on_edge` puts on a frame or film edge. Returns how many it left out.
+#[allow(clippy::too_many_arguments)]
+fn scratches(
+    d: &[f32],
+    w: usize,
+    h: usize,
+    dpi: f64,
+    t: f32,
+    levels: &Levels,
+    mask: &mut Mask,
+    on_edge: impl Fn(usize, usize) -> bool,
+) -> usize {
     let len = line_len(dpi);
+    let mut dropped = 0;
     for (i, vertical) in [true, false].into_iter().enumerate() {
         let ridge = ridge(d, w, h, vertical);
         let n = levels.along[i];
@@ -512,6 +1063,10 @@ fn scratches(d: &[f32], w: usize, h: usize, dpi: f64, t: f32, levels: &Levels, m
             let extent = hi - lo + 1;
             // A line: long along its direction and only a few pixels across on average.
             if extent >= len && comp.len() <= extent * 4 {
+                if on_edge(mx_px(&comp, w), my_px(&comp, w)) {
+                    dropped += 1;
+                    continue;
+                }
                 for i in comp {
                     // Only the dense core: the box average smears the line along its length.
                     if ridge[i] > 0.0 && mask.data[i] == state::CLEAN {
@@ -521,6 +1076,7 @@ fn scratches(d: &[f32], w: usize, h: usize, dpi: f64, t: f32, levels: &Levels, m
             }
         }
     }
+    dropped
 }
 
 #[cfg(test)]
@@ -616,5 +1172,179 @@ mod tests {
         assert!(scratch > 0.9, "scratch coverage {scratch}");
         assert!(err(&out, &hit) < err(&img, &hit) * 0.1);
         assert!(err(&out, &line) < err(&img, &line) * 0.5);
+    }
+
+    /// What the fixture holds: (center x, center y) of each object, by kind.
+    struct Fixture {
+        img: Image,
+        dust: Vec<(usize, usize)>,
+        stars: Vec<(usize, usize)>,
+        specular: Vec<(usize, usize)>,
+    }
+
+    /// A grainy 3200 dpi scan with dust (sharp opaque specks of radius 1 to 4 px and short
+    /// fibers) on the left, stars (dense dots blurred by a camera lens, sigma 2.5 to 3.5 px) in the
+    /// middle, and specular dots (small blurred dense dots) in textured picture on the right,
+    /// all seen through a slightly soft scanner lens.
+    fn fixture() -> Fixture {
+        let (w, h) = (720, 540);
+        let mut img = grainy(w, h, 7);
+        // Multiplies a pixel's light by 10^-dd: dd density more.
+        let dense = |img: &mut Image, x: usize, y: usize, dd: f64| {
+            let i = (y * w + x) * 3;
+            for c in 0..3 {
+                img.data[i + c] = (f64::from(img.data[i + c]) * 10f64.powf(-dd)) as u16;
+            }
+        };
+        // Textured picture on the right: crossing waves of 0.25 D, some 12 px across.
+        for y in 0..h {
+            for x in 470..w {
+                let (fx, fy) = (x as f64, y as f64);
+                let t = (fx * 0.5).sin() * (fy * 0.43).cos() + (0.31 * fx + 0.37 * fy).sin();
+                dense(&mut img, x, y, 0.05 * (t + 2.0));
+            }
+        }
+        // Opaque dust lets through a fixed sliver of light, with no grain: a sixth of the film's
+        // mean level there.
+        let opaque = |img: &mut Image, x: usize, y: usize| {
+            let base = 5000.0 + 4000.0 * x as f64 / w as f64 + 1500.0 * y as f64 / h as f64;
+            let i = (y * w + x) * 3;
+            for (c, k) in [1.0, 0.8, 0.6].into_iter().enumerate() {
+                img.data[i + c] = (base * k / 6.0) as u16;
+            }
+        };
+        let mut dust = Vec::new();
+        for (k, y) in (80..h - 80).step_by(38).enumerate() {
+            for (j, x) in (80..240).step_by(40).enumerate() {
+                let r = 1 + (k + j) % 4;
+                let r2 = (r * r + r) as isize;
+                for dy in -(r as isize)..=r as isize {
+                    for dx in -(r as isize)..=r as isize {
+                        if dx * dx + dy * dy <= r2 {
+                            let (px, py) = ((x as isize + dx) as usize, (y as isize + dy) as usize);
+                            opaque(&mut img, px, py);
+                        }
+                    }
+                }
+                dust.push((x, y));
+            }
+        }
+        // Fibers: arcs one pixel wide, about 20 px long.
+        for (k, y) in (100..h - 100).step_by(90).enumerate() {
+            let (cx, cy) = (255.0, y as f64);
+            let at = |s: usize| {
+                let a = s as f64 / 24.0 * 2.0 + k as f64;
+                (
+                    (cx + 9.0 * a.cos()).round() as usize,
+                    (cy + 9.0 * a.sin()).round() as usize,
+                )
+            };
+            for s in 0..24 {
+                let (x, y) = at(s);
+                opaque(&mut img, x, y);
+            }
+            dust.push(at(12));
+        }
+        let blot = |img: &mut Image, (x, y): (usize, usize), sigma: f64, dd: f64| {
+            let r = (sigma * 3.0).ceil() as isize;
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    let g = (-((dx * dx + dy * dy) as f64) / (2.0 * sigma * sigma)).exp();
+                    let (px, py) = ((x as isize + dx) as usize, (y as isize + dy) as usize);
+                    dense(img, px, py, dd * g);
+                }
+            }
+        };
+        let mut stars = Vec::new();
+        for (k, y) in (80..h - 80).step_by(38).enumerate() {
+            for (j, x) in (290..450).step_by(40).enumerate() {
+                blot(&mut img, (x, y), [2.5, 3.0, 3.5][(k + j) % 3], 0.78);
+                stars.push((x, y));
+            }
+        }
+        let mut specular = Vec::new();
+        for y in (80..h - 80).step_by(38) {
+            for x in (500..650).step_by(40) {
+                blot(&mut img, (x, y), 1.5, 1.0);
+                specular.push((x, y));
+            }
+        }
+        // Everything passes the scanner's lens: a 3 x 3 binomial blur (sigma about 0.7 px).
+        let src = img.clone();
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                for c in 0..3 {
+                    let mut acc = 0u32;
+                    for (dy, ky) in [(0, 1), (1, 2), (2, 1)] {
+                        for (dx, kx) in [(0, 1), (1, 2), (2, 1)] {
+                            let i = ((y + dy - 1) * w + x + dx - 1) * 3 + c;
+                            acc += u32::from(src.data[i]) * ky * kx;
+                        }
+                    }
+                    img.data[(y * w + x) * 3 + c] = (acc / 16) as u16;
+                }
+            }
+        }
+        Fixture {
+            img,
+            dust,
+            stars,
+            specular,
+        }
+    }
+
+    /// Scoring keeps the dust and drops at least half the stars and specular dots that the
+    /// tests before scoring (a candidate denser than all around it and about neutral) let
+    /// through, and marks nothing on grain alone.
+    #[test]
+    fn scoring_keeps_dust_and_drops_look_alikes() {
+        let f = fixture();
+        let w = f.img.width;
+        let m = detect(&f.img, 3200.0, 0.5);
+        let cands = candidates(&f.img, 3200.0, 0.5);
+        let marked = |&(x, y): &(usize, usize)| {
+            (y - 2..=y + 2).any(|yy| (x - 2..=x + 2).any(|xx| m.data[yy * w + xx] == state::DUST))
+        };
+        // Before scoring, every candidate that passed the tests was kept.
+        let candidate = |&(x, y): &(usize, usize)| {
+            cands
+                .iter()
+                .any(|c| (c.x - x as f32).abs() <= 4.0 && (c.y - y as f32).abs() <= 4.0)
+        };
+        let count = |v: &[(usize, usize)], f: &dyn Fn(&(usize, usize)) -> bool| {
+            v.iter().filter(|p| f(p)).count()
+        };
+        let dust = count(&f.dust, &marked);
+        let stars = (count(&f.stars, &candidate), count(&f.stars, &marked));
+        let specular = (count(&f.specular, &candidate), count(&f.specular, &marked));
+        println!(
+            "dust {dust}/{} (candidates {}), stars {}/{} -> {}, specular {}/{} -> {}",
+            f.dust.len(),
+            count(&f.dust, &candidate),
+            stars.0,
+            f.stars.len(),
+            stars.1,
+            specular.0,
+            f.specular.len(),
+            specular.1
+        );
+        // Grain clumps: specks kept away from every object.
+        let objects: Vec<_> = f.dust.iter().chain(&f.stars).chain(&f.specular).collect();
+        let grain = cands
+            .iter()
+            .filter(|c| c.kept)
+            .filter(|c| {
+                !objects.iter().any(|&&(x, y)| {
+                    (c.x - x as f32).abs() <= 20.0 && (c.y - y as f32).abs() <= 20.0
+                })
+            })
+            .count();
+        assert_eq!(grain, 0, "{grain} specks kept on grain alone");
+        assert!(dust as f64 >= 0.95 * f.dust.len() as f64);
+        assert!(
+            stars.0 + specular.0 >= 10,
+            "too few look-alikes to test with"
+        );
+        assert!(2 * (stars.1 + specular.1) <= stars.0 + specular.0);
     }
 }

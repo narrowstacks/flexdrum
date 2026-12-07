@@ -1281,21 +1281,24 @@ pub(crate) mod tests {
         })
     }
 
-    /// The split cases' repairs and masks, both detectors, as the one-core pass on main (before
-    /// #65) gave them, so running on every core changed no pixel. A deliberate change to the
-    /// repair or the detector updates the hash.
+    /// The split cases' repairs and masks, each detector hashed apart, as the one-core pass on
+    /// main (before #65) gave them, so running on every core changed no pixel. A deliberate
+    /// change to the repair or a detector updates its hash.
     #[test]
     fn repair_matches_the_one_core_pass() {
-        let mut hash = 0xcbf2_9ce4_8422_2325;
+        let mut hash = [0xcbf2_9ce4_8422_2325u64; 2];
         let mut states = [0; 10];
         for (img, dpi, level) in split_cases() {
             for grain in [false, true] {
                 let p = Params { level, dpi, grain };
                 let auto = crate::dust::detect(&img, dpi, level);
-                for (out, mask) in [apply(&img, &p, None), apply(&img, &p, Some(auto))] {
+                for (k, (out, mask)) in [apply(&img, &p, None), apply(&img, &p, Some(auto))]
+                    .into_iter()
+                    .enumerate()
+                {
                     mask.data.iter().for_each(|&s| states[usize::from(s)] += 1);
-                    hash = fnv(hash, mask.data);
-                    hash = fnv(hash, out.data.iter().flat_map(|v| v.to_le_bytes()));
+                    hash[k] = fnv(hash[k], mask.data);
+                    hash[k] = fnv(hash[k], out.data.iter().flat_map(|v| v.to_le_bytes()));
                 }
             }
         }
@@ -1303,6 +1306,10 @@ pub(crate) mod tests {
         assert!(states[usize::from(state::DUST)] > 1000, "{states:?}");
         assert!(states[usize::from(state::GROWN)] > 100, "{states:?}");
         assert!(states[usize::from(state::SCRATCH)] > 50, "{states:?}");
-        assert_eq!(hash, 0x0be0_37bb_2f0e_e6b8);
+        // FlexColor's detector and repair (with both detectors' hashes together this was
+        // 0x0be0_37bb_2f0e_e6b8 before Auto's candidate scoring).
+        assert_eq!(hash[0], 0xe35d_7a1a_6cc6_e7da);
+        // Auto's mask and the repair of it; candidate scoring (#127) changed it.
+        assert_eq!(hash[1], 0xefb5_d094_13f4_7272);
     }
 }

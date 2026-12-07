@@ -166,6 +166,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   test) or Auto (Flexdrum's multi-scale detector).
 - **Dust candidate**: a connected group of pixels a detector finds before deciding whether it
   is dust or picture detail (stars, highlights, hair in the picture).
+- **Candidate score**: Auto's 0 to 1 judgment of how much a dust candidate looks like dust
+  (sharp edge, flat core, contrast against the film around it, length, on B&W a tint against
+  the silver). Level sets the least score kept.
 - **Infrared cleaning**: dust removal from an extra infrared scan (Digital ICE, iSRD, VueScan
   Infrared clean). Flextight scanners have no infrared channel, so Flexdrum never has one; it
   also fails on silver B&W film.
