@@ -42,6 +42,14 @@ drag 700 400 500 300
 idle 60
 expect navigator: (0.34,0.41)-(0.58,0.54)
 expect tiles: all
+# A pan draws the viewer alone, not the other regions, and moves the picture whole: a pan by a
+# fraction of a point leaves its size as it was.
+save-bounds viewer-image
+work-mark
+scroll 500 350 73.3
+expect-work regions 0
+expect-sizes-same viewer-image
+expect navigator: (0.34,0.42)-(0.58,0.55)
 # A click on the navigator's middle centers the view.
 click-id navigator
 expect navigator: (0.38,0.44)-(0.62,0.56)

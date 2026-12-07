@@ -62,7 +62,11 @@ impl Workspace {
         (bw / iw).min(bh / ih)
     }
 
-    /// Where the image sits inside the viewer (relative to its origin): x, y, w, h.
+    /// Where the image sits inside the viewer (relative to its origin): x, y, w, h. Zoomed in,
+    /// the origin is on a device pixel (the viewer's is), so a pan moves the picture and its
+    /// tiles by whole device pixels: their snapped edges keep their sizes instead of each
+    /// stretching a pixel back and forth as the pan's fraction changes. Fitted (no pan) it is
+    /// left where it falls, which crops drawn on the fitted picture are measured against.
     pub(super) fn image_rect(&self, iw: f32, ih: f32) -> (f32, f32, f32, f32) {
         let s = self.fit_scale(iw, ih) * self.view_zoom;
         if s <= 0.0 {
@@ -70,9 +74,16 @@ impl Workspace {
         }
         let (bw, bh) = self.viewer_size();
         let (w, h) = (iw * s, ih * s);
+        let snap = |v: f32| {
+            if self.view_zoom > 1.0 {
+                crate::tiles::snap(v, self.screen_scale)
+            } else {
+                v
+            }
+        };
         (
-            MARGIN + (bw - w) / 2.0 + self.pan.0,
-            MARGIN + (bh - h) / 2.0 + self.pan.1,
+            snap(MARGIN + (bw - w) / 2.0 + self.pan.0),
+            snap(MARGIN + (bh - h) / 2.0 + self.pan.1),
             w,
             h,
         )
@@ -535,8 +546,7 @@ impl Workspace {
                 }
             }
             Gesture::Pan { start, orig } => {
-                self.pan = (orig.0 + local.0 - start.0, orig.1 + local.1 - start.1);
-                self.clamp_pan();
+                return self.pan_to((orig.0 + local.0 - start.0, orig.1 + local.1 - start.1), cx);
             }
             Gesture::Split => {
                 if let Some((x, _, w, _)) = self.selected_rect() {
@@ -595,9 +605,25 @@ impl Workspace {
             let anchor = self.local(ev.position);
             self.zoom_by((dy * 0.01).exp(), Some(anchor), cx);
         } else if self.view_zoom > 1.0 {
-            self.pan = (self.pan.0 + dx, self.pan.1 + dy);
-            self.clamp_pan();
-            cx.notify();
+            self.pan_to((self.pan.0 + dx, self.pan.1 + dy), cx);
+        }
+    }
+
+    /// Pans to `pan` (clamped). Only the viewer shows the pan, so only it draws again: the
+    /// other regions are not built again on every pointer move of a drag.
+    pub(super) fn pan_to(&mut self, pan: (f32, f32), cx: &mut Context<Self>) {
+        self.pan = pan;
+        self.clamp_pan();
+        // `Workspace` asks for tiles as it draws, which it may not do for the viewer alone.
+        self.ensure_tiles(cx);
+        self.notify_viewer(cx);
+    }
+
+    /// Draws the viewer region again, not the others; for changes nothing else shows.
+    pub(super) fn notify_viewer(&self, cx: &mut Context<Self>) {
+        match &self.regions {
+            Some(r) => r.notify_viewer(cx),
+            None => cx.notify(),
         }
     }
 

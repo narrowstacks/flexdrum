@@ -170,7 +170,7 @@ impl Workspace {
                     tiles.land(done, &keep, &mut d.tile_repairs);
                 }
                 w.ensure_tiles(cx);
-                cx.notify();
+                w.notify_viewer(cx);
             });
         })
         .detach();
@@ -391,9 +391,7 @@ impl Workspace {
         );
         let (iw, ih) = display_size(&self.docs[i]);
         let (_, _, w, h) = self.image_rect(iw, ih);
-        self.pan = (w * (0.5 - f.0), h * (0.5 - f.1));
-        self.clamp_pan();
-        cx.notify();
+        self.pan_to((w * (0.5 - f.0), h * (0.5 - f.1)), cx);
     }
 
     /// The navigator: the whole picture small in the corner with the part in view outlined;
