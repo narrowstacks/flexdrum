@@ -11,6 +11,18 @@ onto it. The selected crop carries rotate left/right and flip buttons on the ima
 panel turns one or every crop, and the viewer bar turns the image itself. While a batch scans,
 the viewer shows only the crop being scanned.
 
+Done (2026-12-06, issue #95): handles on all 8 points, grabbed within 7 screen points (less on
+crops under three grabs across, so their middle still moves them), at any zoom including the
+full-resolution tiles. Shift on a handle keeps a free crop's aspect, Alt resizes about the
+center (Alt elsewhere still pans). With a preset, edge handles also work: the other side follows,
+centered. Presets take the selected crop's orientation and `X` (Swap Crop Orientation) turns it;
+the new Frame preset is the holder's nominal aspect. The Crops section has numeric entry for the
+selected crop: place and size on the film in mm, output size in px (Return or leaving a field
+applies it as one undo step), with the optical dpi under it; the crop's label on the image keeps
+showing size, dpi and pixels while it is dragged. `Crop::to_mm` / `with_mm` (`batch.rs`) is the
+one preview-to-mm conversion: scan requests (and so the scan's recorded crop) and numeric entry
+use it. Covered by unit tests (`batch.rs`, `doc.rs`, `viewer.rs`) and `tests/ui/crop-handles.txt`.
+
 ## Goal
 
 Precise, fast crop editing on previews: draw, move, resize from any edge or corner, aspect
@@ -27,21 +39,34 @@ presets, keyboard nudging, multiple crops per frame, and live true-dpi feedback.
 
 ## Follow-ups
 
-- Handles on all 8 points with a hit area that scales with zoom; Shift locks aspect, Alt resizes
-  from the center (common editor conventions).
-- Aspect presets orientation-aware (toggle portrait/landscape with `X`), plus "Frame" (the
-  holder's nominal aspect).
-- Numeric entry in mm and output pixels; show true optical dpi and pixel size while dragging
-  (`crop-aware-optical-zoom.md`).
+- Numeric entry in inches or cm, and a unit setting (FlexColor's Units menu); entry for several
+  crops at once.
 - Snap to detected frame edges (`auto-frame-detection.md`) with a modifier to disable snapping.
 - Rotated crops for deskew: a rotate handle that edits the fine angle, stored in Flexdrum metadata.
-- Convert 0..1 preview coordinates to mm through the frame geometry in one tested function, used
-  for both scanning and 3F `CropLeft..CropBottom`.
+- Write 3F `CropLeft..CropBottom` from `Crop::to_mm` once a FlexColor file with a nonzero crop
+  shows what FlexColor does with them (see Decisions).
 
 ## Open questions and risks
 
 - Preview coordinate precision: a 666 px FlexColor-size preview is coarse for 8000 dpi crops; the
   1998 px preview (`preview-cache.md`) helps.
+
+## Decisions
+
+- 3F `CropLeft..CropBottom` stay 0 (whole frame): a real FlexColor 4.8.13 scan (3200 dpi, a crop
+  of frame 11) stores all four as 0, and FlexColor's handling of nonzero values on open is
+  unknown. The crop goes into the 3F through Flexdrum's provenance (`crop_cm`, from the scan
+  request, which `Crop::to_mm` makes).
+- Numeric place and size are on the film as the scanner reads it (the same as the crop list's
+  "at" and `CropLeft`), output pixels as the scan comes out (after its turn).
+- Output pixels are reached by rescaling the crop a few times against the plan, since with the
+  lens zooming the dpi depends on the crop's width.
+- The handle hit area stays a fixed size on screen (so it scales with zoom in image terms) and
+  shrinks on small crops, rather than growing them out of reach of a move.
+- Presets follow the selected crop's orientation when picked; drawing a new crop uses the
+  current Landscape / Portrait choice (X or the panel switch).
+- Frame aspect comes from the frame's name (`24x36`, `60x70`, `4"x5"`, A4); frames without one
+  (35 mm Slide, Transmission) have Frame disabled.
 
 ## How to test
 

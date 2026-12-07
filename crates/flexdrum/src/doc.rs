@@ -32,11 +32,14 @@ const HISTORY: usize = 100;
 pub enum Aspect {
     Free,
     Ratio(f32, f32),
+    /// The holder frame's nominal picture aspect (6x7 for a 60x70 frame).
+    Frame,
 }
 
 impl Aspect {
-    pub const PRESETS: [(&'static str, Aspect); 8] = [
+    pub const PRESETS: [(&'static str, Aspect); 9] = [
         ("Free", Aspect::Free),
+        ("Frame", Aspect::Frame),
         ("1:1", Aspect::Ratio(1.0, 1.0)),
         ("5:4", Aspect::Ratio(5.0, 4.0)),
         ("4:3", Aspect::Ratio(4.0, 3.0)),
@@ -46,12 +49,32 @@ impl Aspect {
         ("65:24", Aspect::Ratio(65.0, 24.0)),
     ];
 
-    /// Width / height in cm, None when free.
-    pub fn ratio(self, portrait: bool) -> Option<f32> {
-        match self {
-            Aspect::Free => None,
-            Aspect::Ratio(a, b) => Some(if portrait { b / a } else { a / b }),
-        }
+    /// Width / height in cm, None when free (or Frame on a frame without a nominal size).
+    /// `frame` is the frame's [`frame_aspect`].
+    pub fn ratio(self, portrait: bool, frame: Option<(f32, f32)>) -> Option<f32> {
+        let (a, b) = match self {
+            Aspect::Free => return None,
+            Aspect::Ratio(a, b) => (a, b),
+            Aspect::Frame => frame?,
+        };
+        let (long, short) = (a.max(b), a.min(b));
+        Some(if portrait { short / long } else { long / short })
+    }
+}
+
+/// A holder frame's nominal picture size from its name ("60x70" is 60 by 70, "24x36x4" holds
+/// 24 by 36 pictures, `4"x5"` is 4 by 5, A4 is 210 by 297); None when the name has none.
+pub fn frame_aspect(name: &str) -> Option<(f32, f32)> {
+    if name.trim().eq_ignore_ascii_case("A4") {
+        return Some((210.0, 297.0));
+    }
+    let first = name.split(['/', ' ']).find(|w| !w.is_empty())?;
+    let mut parts = first
+        .split('x')
+        .map(|p| p.trim_matches('"').parse::<f32>().ok());
+    match (parts.next()??, parts.next()??) {
+        (a, b) if a > 0.0 && b > 0.0 => Some((a, b)),
+        _ => None,
     }
 }
 
@@ -611,6 +634,182 @@ pub fn constrain(
     Crop::from_points(anchor, (anchor.0 + sx * aw / wcm, anchor.1 + sy * ah / hcm))
 }
 
+/// Crop `orig` (0..1 of an image `size_cm` across) resized by dragging the handle on `edges`
+/// (left, top, right, bottom: one edge, or two for a corner) to `p`. With `ratio` (width /
+/// height in cm) a corner keeps it and an edge sets the other side to match, centered as it
+/// was; `from_center` moves the opposite side the other way, so the center stays put. The result
+/// stays inside the image, at least `min` (fractions) across where the image allows it.
+pub fn resize(
+    orig: Crop,
+    edges: [bool; 4],
+    p: (f32, f32),
+    ratio: Option<f32>,
+    from_center: bool,
+    size_cm: (f32, f32),
+    min: (f32, f32),
+) -> Crop {
+    let (wcm, hcm) = size_cm;
+    // Per axis in cm: (start, end) of the crop, the pointer, the image length, the minimum.
+    let axis = |lo: f32, len: f32, p: f32, size: f32, min: f32, low: bool, high: bool| {
+        let (a, b) = (lo * size, (lo + len) * size);
+        let p = p.clamp(0.0, 1.0) * size;
+        let c = (a + b) / 2.0;
+        // Where the crop grows from, which way, and how far it reaches.
+        if !(low || high) {
+            return Axis {
+                anchor: c,
+                dir: 0.0,
+                ext: b - a,
+                size,
+                min: min * size,
+            };
+        }
+        let anchor = if from_center {
+            c
+        } else if low {
+            b
+        } else {
+            a
+        };
+        let ext = (p - anchor).abs() * if from_center { 2.0 } else { 1.0 };
+        // At the anchor itself the crop stays on the side it was on.
+        let dir = if from_center {
+            0.0
+        } else if p > anchor || (p == anchor && high) {
+            1.0
+        } else {
+            -1.0
+        };
+        Axis {
+            anchor,
+            dir,
+            ext,
+            size,
+            min: min * size,
+        }
+    };
+    let x = axis(orig.x, orig.w, p.0, wcm, min.0, edges[0], edges[2]);
+    let y = axis(orig.y, orig.h, p.1, hcm, min.1, edges[1], edges[3]);
+    let (hx, hy) = (edges[0] || edges[2], edges[1] || edges[3]);
+    let (mut w, mut h) = (x.ext.max(x.min), y.ext.max(y.min));
+    if let Some(r) = ratio {
+        if hx && hy {
+            if w / h > r {
+                w = h * r;
+            } else {
+                h = w / r;
+            }
+        } else if hx {
+            h = w / r;
+        } else {
+            w = h * r;
+        }
+        // Shrink both sides together until the crop fits the image.
+        let k = (x.room() / w).min(y.room() / h).min(1.0);
+        w *= k;
+        h *= k;
+    } else {
+        w = w.min(x.room());
+        h = h.min(y.room());
+    }
+    let (l, t) = (x.start(w), y.start(h));
+    Crop {
+        x: l / wcm,
+        y: t / hcm,
+        w: w / wcm,
+        h: h / hcm,
+        ..orig
+    }
+    .clamped((0.0, 0.0))
+}
+
+/// A crop value typed in mm on the film.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CropSide {
+    Left,
+    Top,
+    Width,
+    Height,
+}
+
+/// Crop `c` (film coordinates, on a preview `size_cm` across) with one value typed in mm. The
+/// place moves the crop; a size keeps its left and top and, with `ratio` (width / height on the
+/// film, cm), sets the other side to match. The crop stays inside the image and at least `min`
+/// (fractions) across.
+pub fn with_mm_value(
+    c: Crop,
+    side: CropSide,
+    mm: f32,
+    ratio: Option<f32>,
+    size_cm: (f32, f32),
+    min: (f32, f32),
+) -> Crop {
+    let mut m = c.to_mm(size_cm);
+    let (fw, fh) = (size_cm.0 * 10.0, size_cm.1 * 10.0);
+    let (minw, minh) = (min.0 * fw, min.1 * fh);
+    let (mut w, mut h) = (m.width(), m.height());
+    match side {
+        CropSide::Left => m.left = mm.clamp(0.0, fw - w),
+        CropSide::Top => m.top = mm.clamp(0.0, fh - h),
+        CropSide::Width | CropSide::Height => {
+            if side == CropSide::Width {
+                w = mm.max(minw);
+                if let Some(r) = ratio {
+                    h = w / r;
+                }
+            } else {
+                h = mm.max(minh);
+                if let Some(r) = ratio {
+                    w = h * r;
+                }
+            }
+            // Too big for the image from here: move it back, then shrink it (both sides
+            // together when the aspect is locked).
+            let k = (fw / w).min(fh / h).min(1.0);
+            if ratio.is_some() {
+                (w, h) = (w * k, h * k);
+            } else {
+                (w, h) = (w.min(fw), h.min(fh));
+            }
+            m.left = m.left.min(fw - w);
+            m.top = m.top.min(fh - h);
+        }
+    }
+    let (w, h) = (w.max(0.0), h.max(0.0));
+    m.right = m.left + w;
+    m.bottom = m.top + h;
+    c.with_mm(m, size_cm)
+}
+
+/// One axis of a crop being resized, in cm: it grows from `anchor` toward `dir` (0: both
+/// ways, centered).
+struct Axis {
+    anchor: f32,
+    dir: f32,
+    ext: f32,
+    size: f32,
+    min: f32,
+}
+
+impl Axis {
+    /// The longest the crop can reach on this axis inside the image.
+    fn room(&self) -> f32 {
+        match self.dir {
+            d if d > 0.0 => self.size - self.anchor,
+            d if d < 0.0 => self.anchor,
+            _ => 2.0 * self.anchor.min(self.size - self.anchor),
+        }
+    }
+
+    fn start(&self, len: f32) -> f32 {
+        match self.dir {
+            d if d > 0.0 => self.anchor,
+            d if d < 0.0 => self.anchor - len,
+            _ => self.anchor - len / 2.0,
+        }
+    }
+}
+
 /// `c` reshaped to the width / height `ratio` in cm around its center, about the same area,
 /// inside the image.
 pub fn fit_to_aspect(c: Crop, ratio: f32, size_cm: (f32, f32)) -> Crop {
@@ -1158,6 +1357,219 @@ mod tests {
         assert!(
             (mw * size.0 - MIN_CROP_CM).abs() < 1e-6 && (mh * size.1 - MIN_CROP_CM).abs() < 1e-6
         );
+    }
+
+    fn near(a: Crop, b: (f32, f32, f32, f32)) -> bool {
+        [(a.x, b.0), (a.y, b.1), (a.w, b.2), (a.h, b.3)]
+            .iter()
+            .all(|(p, q)| (p - q).abs() < 1e-4)
+    }
+
+    #[test]
+    fn eight_handles_resize_their_sides() {
+        let size = (4.0, 4.0);
+        let none = (0.0, 0.0);
+        let c = Crop {
+            x: 0.2,
+            y: 0.2,
+            w: 0.4,
+            h: 0.4,
+            ..Crop::WHOLE
+        };
+        let l = [true, false, false, false];
+        let t = [false, true, false, false];
+        let br = [false, false, true, true];
+        // Free: an edge moves that side only, a corner both.
+        assert!(near(
+            resize(c, l, (0.1, 0.9), None, false, size, none),
+            (0.1, 0.2, 0.5, 0.4)
+        ));
+        assert!(near(
+            resize(c, t, (0.9, 0.3), None, false, size, none),
+            (0.2, 0.3, 0.4, 0.3)
+        ));
+        assert!(near(
+            resize(c, br, (0.7, 0.8), None, false, size, none),
+            (0.2, 0.2, 0.5, 0.6)
+        ));
+        // Dragging past the opposite side flips the crop over it.
+        assert!(near(
+            resize(c, l, (0.7, 0.5), None, false, size, none),
+            (0.6, 0.2, 0.1, 0.4)
+        ));
+        // From the center: the opposite side moves the other way.
+        assert!(near(
+            resize(c, l, (0.1, 0.5), None, true, size, none),
+            (0.1, 0.2, 0.6, 0.4)
+        ));
+        assert!(near(
+            resize(c, br, (0.7, 0.6), None, true, size, none),
+            (0.1, 0.2, 0.6, 0.4)
+        ));
+        // Held to the image.
+        assert!(near(
+            resize(c, br, (1.5, 1.5), None, false, size, none),
+            (0.2, 0.2, 0.8, 0.8)
+        ));
+        assert!(near(
+            resize(c, l, (-0.5, 0.5), None, true, size, none),
+            (0.0, 0.2, 0.8, 0.4)
+        ));
+        // And to the minimum size.
+        let min = (0.05, 0.05);
+        assert!(near(
+            resize(c, l, (0.6, 0.5), None, false, size, min),
+            (0.55, 0.2, 0.05, 0.4)
+        ));
+    }
+
+    #[test]
+    fn locked_aspect_handles_keep_the_ratio() {
+        let size = (6.0, 4.0);
+        let c = Crop {
+            x: 0.25,
+            y: 0.25,
+            w: 0.5,
+            h: 0.5,
+            ..Crop::WHOLE
+        };
+        let r = 3.0 / 2.0;
+        let ratio = |c: Crop| c.w * size.0 / (c.h * size.1);
+        let handles = [
+            [true, false, false, false],
+            [false, true, false, false],
+            [false, false, true, false],
+            [false, false, false, true],
+            [true, true, false, false],
+            [false, false, true, true],
+        ];
+        for edges in handles {
+            for center in [false, true] {
+                for p in [(0.1, 0.1), (0.9, 0.95), (1.4, -0.3), (0.6, 0.6)] {
+                    let n = resize(c, edges, p, Some(r), center, size, (0.0, 0.0));
+                    assert!((ratio(n) - r).abs() < 1e-3, "{edges:?} {p:?} {n:?}");
+                    assert!(n.x >= -1e-6 && n.y >= -1e-6, "{n:?}");
+                    assert!(n.x + n.w <= 1.0 + 1e-5 && n.y + n.h <= 1.0 + 1e-5, "{n:?}");
+                    if center {
+                        assert!((n.x + n.w / 2.0 - 0.5).abs() < 1e-4, "{n:?}");
+                        assert!((n.y + n.h / 2.0 - 0.5).abs() < 1e-4, "{n:?}");
+                    }
+                }
+            }
+        }
+        // An edge keeps the other side centered where it was.
+        let n = resize(
+            c,
+            [false, false, true, false],
+            (0.85, 0.5),
+            Some(r),
+            false,
+            size,
+            (0.0, 0.0),
+        );
+        assert!(
+            (n.x - 0.25).abs() < 1e-5 && (n.y + n.h / 2.0 - 0.5).abs() < 1e-5,
+            "{n:?}"
+        );
+    }
+
+    #[test]
+    fn typed_mm_values_place_and_size_the_crop() {
+        let size = (6.0, 4.0);
+        let none = (0.0, 0.0);
+        let c = Crop {
+            x: 0.1,
+            y: 0.1,
+            w: 0.5,
+            h: 0.5,
+            ..Crop::WHOLE
+        };
+        let mm = |c: Crop| {
+            let m = c.to_mm(size);
+            [m.left, m.top, m.width(), m.height()].map(|v| (v * 100.0).round() / 100.0)
+        };
+        assert_eq!(
+            mm(with_mm_value(c, CropSide::Left, 12.5, None, size, none)),
+            [12.5, 4.0, 30.0, 20.0]
+        );
+        // Past the far side: held inside.
+        assert_eq!(
+            mm(with_mm_value(c, CropSide::Top, 99.0, None, size, none)),
+            [6.0, 20.0, 30.0, 20.0]
+        );
+        assert_eq!(
+            mm(with_mm_value(c, CropSide::Width, 40.0, None, size, none)),
+            [6.0, 4.0, 40.0, 20.0]
+        );
+        // A width that does not fit from here moves the crop back.
+        assert_eq!(
+            mm(with_mm_value(c, CropSide::Width, 58.0, None, size, none)),
+            [2.0, 4.0, 58.0, 20.0]
+        );
+        // Locked aspect: the other side follows, and both shrink to fit.
+        assert_eq!(
+            mm(with_mm_value(
+                c,
+                CropSide::Height,
+                30.0,
+                Some(1.5),
+                size,
+                none
+            )),
+            [6.0, 4.0, 45.0, 30.0]
+        );
+        assert_eq!(
+            mm(with_mm_value(
+                c,
+                CropSide::Width,
+                90.0,
+                Some(1.5),
+                size,
+                none
+            )),
+            [0.0, 0.0, 60.0, 40.0]
+        );
+        // Never under the minimum.
+        assert_eq!(
+            mm(with_mm_value(
+                c,
+                CropSide::Height,
+                0.0,
+                None,
+                size,
+                (0.1, 0.1)
+            )),
+            [6.0, 4.0, 30.0, 4.0]
+        );
+    }
+
+    #[test]
+    fn frame_aspects_come_from_the_frame_names() {
+        let names: Vec<_> = FRAMES_848
+            .iter()
+            .map(|f| (f.name, frame_aspect(f.name)))
+            .collect();
+        for (name, want) in [
+            ("24x36 / 36x24", Some((24.0, 36.0))),
+            ("24x36x4 HiRes", Some((24.0, 36.0))),
+            ("60x70", Some((60.0, 70.0))),
+            ("4\"x5\"", Some((4.0, 5.0))),
+            ("A4", Some((210.0, 297.0))),
+            ("Transmission", None),
+            ("35 mm Slide", None),
+        ] {
+            assert!(
+                names.contains(&(name, want)),
+                "{name}: {:?}",
+                frame_aspect(name)
+            );
+        }
+        // Presets are long : short, turned by the orientation.
+        let f = frame_aspect("60x70");
+        assert_eq!(Aspect::Frame.ratio(false, f), Some(70.0 / 60.0));
+        assert_eq!(Aspect::Frame.ratio(true, f), Some(60.0 / 70.0));
+        assert_eq!(Aspect::Frame.ratio(false, None), None);
+        assert_eq!(Aspect::Ratio(4.0, 3.0).ratio(true, None), Some(0.75));
     }
 
     #[test]

@@ -1,0 +1,313 @@
+//! Numeric crop entry: the selected crop's place and size on the film in mm, and the size of
+//! its scan in pixels, typed in the Crops section.
+
+use flextight::optics::Calibration;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::Workspace;
+use super::testid::tid;
+use crate::batch::{self, Crop, ScanOptions};
+use crate::doc::{self, CropSide, Kind, Step};
+use crate::theme::{TextRole, TextRoleExt, palette};
+
+/// A numeric crop field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum CropField {
+    Mm(CropSide),
+    /// Output width (false) or height (true) in pixels, as the scan comes out.
+    Px(bool),
+}
+
+impl CropField {
+    const ALL: [CropField; 6] = [
+        CropField::Mm(CropSide::Left),
+        CropField::Mm(CropSide::Top),
+        CropField::Mm(CropSide::Width),
+        CropField::Mm(CropSide::Height),
+        CropField::Px(false),
+        CropField::Px(true),
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            CropField::Mm(CropSide::Left) => "crop-mm-x",
+            CropField::Mm(CropSide::Top) => "crop-mm-y",
+            CropField::Mm(CropSide::Width) => "crop-mm-w",
+            CropField::Mm(CropSide::Height) => "crop-mm-h",
+            CropField::Px(false) => "crop-px-w",
+            CropField::Px(true) => "crop-px-h",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            CropField::Mm(CropSide::Left) => "X",
+            CropField::Mm(CropSide::Top) => "Y",
+            CropField::Mm(CropSide::Width) | CropField::Px(false) => "W",
+            CropField::Mm(CropSide::Height) | CropField::Px(true) => "H",
+        }
+    }
+}
+
+/// A crop being entered: document id, crop index, the crop, its preview's frame and size in cm.
+type Target = (u64, usize, Crop, flextight::frames::Frame, (f32, f32));
+
+#[derive(Default)]
+pub(super) struct CropEntry {
+    inputs: Vec<(CropField, Entity<InputState>)>,
+    /// What the fields were last filled from: document, crop index, the crop, the scan options.
+    synced: Option<(u64, usize, Crop, ScanOptions)>,
+    /// The text each field was filled with: leaving a field unchanged edits nothing.
+    filled: Vec<(CropField, String)>,
+}
+
+impl Workspace {
+    fn scan_options(&self) -> ScanOptions {
+        ScanOptions {
+            resolution: self.resolution,
+            zoom: self.zoom,
+        }
+    }
+
+    /// The selected crop of the selected preview: document id, index, crop, frame, size in cm.
+    fn entry_target(&self) -> Option<Target> {
+        self.crop_target(self.docs[self.selected?].id, self.crop_sel?)
+    }
+
+    /// Crop `ci` of preview `id`, as [`Workspace::entry_target`] has it.
+    fn crop_target(&self, id: u64, ci: usize) -> Option<Target> {
+        let d = self.docs.iter().find(|d| d.id == id)?;
+        let Kind::Preview { frame, .. } = d.kind() else {
+            return None;
+        };
+        Some((d.id, ci, *d.crops().get(ci)?, *frame, d.size_cm()))
+    }
+
+    /// Creates the fields once and fills them when the selected crop changes. Called while
+    /// rendering, which has the window the fields need.
+    pub(super) fn sync_crop_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.crop_entry.inputs.is_empty() {
+            for f in CropField::ALL {
+                let input = cx.new(|cx| InputState::new(window, cx));
+                let sub = cx.subscribe_in(
+                    &input,
+                    window,
+                    move |this: &mut Self, input, ev: &InputEvent, window, cx| {
+                        if matches!(ev, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                            let v = input.read(cx).value().to_string();
+                            this.crop_field_entered(f, &v, cx);
+                        }
+                        // Return hands the keys back: arrows nudge, shortcuts work.
+                        if matches!(ev, InputEvent::PressEnter { .. }) {
+                            window.focus(&this.focus, cx);
+                        }
+                    },
+                );
+                self._subscriptions.push(sub);
+                self.crop_entry.inputs.push((f, input));
+            }
+        }
+        let Some((id, ci, c, frame, size)) = self.entry_target() else {
+            self.crop_entry.synced = None;
+            return;
+        };
+        let opts = self.scan_options();
+        let key = (id, ci, c, opts);
+        if self.crop_entry.synced == Some(key) {
+            return;
+        }
+        let m = c.to_mm(size);
+        let px = batch::plan_crop(frame, size, c, &opts, &Calibration::DEFAULT).output_px();
+        let values: Vec<(CropField, Entity<InputState>, String)> = self
+            .crop_entry
+            .inputs
+            .iter()
+            .map(|(f, input)| {
+                let v = match f {
+                    CropField::Mm(CropSide::Left) => format!("{:.1}", m.left),
+                    CropField::Mm(CropSide::Top) => format!("{:.1}", m.top),
+                    CropField::Mm(CropSide::Width) => format!("{:.1}", m.width()),
+                    CropField::Mm(CropSide::Height) => format!("{:.1}", m.height()),
+                    CropField::Px(h) => px
+                        .map(|(w, hh)| if *h { hh } else { w }.to_string())
+                        .unwrap_or_default(),
+                };
+                (*f, input.clone(), v)
+            })
+            .collect();
+        self.crop_entry.filled.clear();
+        for (f, input, v) in values {
+            if input.read(cx).value().as_ref() != v {
+                input.update(cx, |st, cx| st.set_value(v.clone(), window, cx));
+            }
+            self.crop_entry.filled.push((f, v));
+        }
+        self.crop_entry.synced = Some(key);
+    }
+
+    /// The selected crop as the fields show it, for the UI tests' state.
+    pub(super) fn crop_entry_state(&self) -> Option<String> {
+        let (_, _, c, frame, size) = self.entry_target()?;
+        let m = c.to_mm(size);
+        let (w, h) = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+            .output_px()
+            .unwrap_or_default();
+        Some(format!(
+            "crop_mm: {:.1},{:.1} {:.1}x{:.1} out={w}x{h}\n",
+            m.left,
+            m.top,
+            m.width(),
+            m.height()
+        ))
+    }
+
+    /// The width / height on the film the chosen aspect holds crop `c` to, None when free.
+    fn film_ratio(&self, c: Crop) -> Option<f32> {
+        let r = self.aspect.ratio(self.portrait, self.frame_aspect())?;
+        Some(if c.orient.swaps() { 1.0 / r } else { r })
+    }
+
+    /// A value typed in a crop field (Return or leaving the field): one undo step.
+    fn crop_field_entered(&mut self, f: CropField, text: &str, cx: &mut Context<Self>) {
+        // The crop the fields were filled from: a click elsewhere may already have picked
+        // another before this field lets go.
+        let Some((id, ci, ..)) = self.crop_entry.synced else {
+            return;
+        };
+        if self
+            .crop_entry
+            .filled
+            .iter()
+            .any(|(g, v)| *g == f && v == text.trim())
+        {
+            return;
+        }
+        let Some((_, ci, c, frame, size)) = self.crop_target(id, ci) else {
+            return;
+        };
+        let Ok(v) = text.trim().parse::<f32>() else {
+            // Not a number: show the crop's value again.
+            self.crop_entry.synced = None;
+            return cx.notify();
+        };
+        let ratio = self.film_ratio(c);
+        let min = doc::min_crop(size);
+        let n = match f {
+            CropField::Mm(side) => doc::with_mm_value(c, side, v, ratio, size, min),
+            CropField::Px(tall) => {
+                // Pixels follow from the planned dpi, which depends on the crop when the lens
+                // zooms: scale toward the target a few times.
+                let opts = self.scan_options();
+                let film_h = tall != c.orient.swaps();
+                let mut n = c;
+                for _ in 0..4 {
+                    let Some((w, h)) =
+                        batch::plan_crop(frame, size, n, &opts, &Calibration::DEFAULT).output_px()
+                    else {
+                        break;
+                    };
+                    let now = if tall { h } else { w } as f32;
+                    if now <= 0.0 || (now - v).abs() < 0.5 {
+                        break;
+                    }
+                    let m = n.to_mm(size);
+                    let (side, len) = if film_h {
+                        (CropSide::Height, m.height())
+                    } else {
+                        (CropSide::Width, m.width())
+                    };
+                    n = doc::with_mm_value(n, side, len * v / now, ratio, size, min);
+                }
+                n
+            }
+        };
+        self.crop_entry.synced = None;
+        if let Some(d) = self.docs.iter_mut().find(|d| d.id == id) {
+            d.edit_crop(ci, n, Step::New);
+        }
+        cx.notify();
+    }
+
+    /// The fields for the selected crop, under the crop list.
+    pub(super) fn crop_entry_rows(&self, cx: &App) -> Option<Div> {
+        let (_, _, c, frame, size) = self.entry_target()?;
+        let p = palette(cx);
+        let field = |f: CropField| {
+            let input = self
+                .crop_entry
+                .inputs
+                .iter()
+                .find(|(g, _)| *g == f)
+                .map(|(_, i)| i.clone());
+            div()
+                .h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(f.label()),
+                )
+                .when_some(input, |d, input| {
+                    d.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(tid(f.id(), Input::new(&input).xsmall())),
+                    )
+                })
+        };
+        let row = |label: &str, fields: &[CropField]| {
+            let mut r = div().h_flex().gap_2().items_center().py(px(1.)).child(
+                div()
+                    .w(px(64.))
+                    .flex_shrink_0()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(label.to_string()),
+            );
+            for f in fields {
+                r = r.child(field(*f));
+            }
+            r
+        };
+        let dpi = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
+            .plan
+            .map(|p| format!("{:.0} dpi optical", p.dpi))
+            .unwrap_or_default();
+        Some(
+            div()
+                .v_flex()
+                .mt_1p5()
+                .child(row(
+                    "Place mm",
+                    &[CropField::Mm(CropSide::Left), CropField::Mm(CropSide::Top)],
+                ))
+                .child(row(
+                    "Size mm",
+                    &[
+                        CropField::Mm(CropSide::Width),
+                        CropField::Mm(CropSide::Height),
+                    ],
+                ))
+                .child(row(
+                    "Output px",
+                    &[CropField::Px(false), CropField::Px(true)],
+                ))
+                .child(
+                    div()
+                        .pl(px(72.))
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(dpi),
+                ),
+        )
+    }
+}

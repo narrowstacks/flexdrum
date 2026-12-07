@@ -50,6 +50,7 @@ impl Render for Workspace {
             self.sync_sliders(window, cx);
         }
         self.sync_roll_inputs(window, cx);
+        self.sync_crop_inputs(window, cx);
         self.library_frame(window, cx);
         // Shortcuts need focus inside the window; nothing focused (at start, or after a field
         // went away) means the workspace takes it.

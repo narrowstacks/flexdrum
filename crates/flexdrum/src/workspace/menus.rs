@@ -48,6 +48,7 @@ actions!(
         NudgeUpBig,
         NudgeDownBig,
         CycleAspect,
+        SwapCropOrientation,
         UseSimulator,
         FindScanners,
         Disconnect,
@@ -207,6 +208,7 @@ impl Workspace {
                 item("Detect Frames", DetectFrames).disabled(!preview),
                 item("Add Detected Frames", AddDetectedFrames).disabled(!preview),
                 item("Next Crop Aspect", CycleAspect),
+                item("Swap Crop Orientation", SwapCropOrientation),
             ],
             disabled: false,
         };
@@ -450,6 +452,8 @@ impl Workspace {
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));
+        let d = on!(d, SwapCropOrientation, |this, window, cx| this
+            .swap_crop_orientation(cx));
         let d = on!(d, NextDocument, |this, window, cx| this
             .step_document(true, window, cx));
         let d = on!(d, PreviousDocument, |this, window, cx| this

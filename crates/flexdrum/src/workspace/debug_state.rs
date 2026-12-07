@@ -147,8 +147,11 @@ impl Workspace {
                 },
             );
         }
+        if let Some(line) = self.crop_entry_state() {
+            out += &line;
+        }
         out += &format!(
-            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
+            "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.inspector_tab,
             if self.holder_open { "open" } else { "closed" },
             if self.drawer_open { "open" } else { "closed" },
@@ -156,6 +159,7 @@ impl Workspace {
             self.settings.clip_highlights,
             self.crop_sel,
             self.aspect,
+            self.portrait,
             self.view_zoom,
             self.compare,
             self.sheet,

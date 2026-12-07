@@ -9,6 +9,7 @@
 mod adjust;
 mod appearance;
 mod contact_sheet;
+mod crop_entry;
 mod debug_state;
 mod densitometer;
 mod documents;
@@ -435,6 +436,7 @@ pub struct Workspace {
     focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
     roll_ui: roll::RollUi,
+    crop_entry: crop_entry::CropEntry,
     library: library::LibraryUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
@@ -650,6 +652,7 @@ impl Workspace {
             focus_ui: Default::default(),
             neg_ui: Default::default(),
             roll_ui,
+            crop_entry: Default::default(),
             library,
             fw: firmware::FirmwareUi::load(),
             sheet: None,

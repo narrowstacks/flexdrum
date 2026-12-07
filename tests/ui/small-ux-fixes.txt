@@ -45,6 +45,8 @@ click-id zoom
 # Aspect cycles through the presets and back to Free.
 expect aspect: Free
 keys a
+expect aspect: Frame
+keys a
 expect aspect: Ratio(1.0, 1.0)
 keys a a a a a a a
 expect aspect: Free

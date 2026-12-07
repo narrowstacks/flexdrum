@@ -20,8 +20,11 @@ use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, tool_button};
 
 /// Margin around the fitted image, points.
 const MARGIN: f32 = 16.0;
-/// How close (points) the pointer must be to a crop edge to grab it.
+/// How close (points) the pointer must be to a crop edge to grab it. On screen, so the same at
+/// any zoom; smaller crops get less so their middle still moves them.
 const GRAB: f32 = 7.0;
+/// Side of a drawn crop handle, points.
+const HANDLE: f32 = 9.0;
 /// Most magnification over fitting the image, unless [`MAX_PERCENT`] allows more.
 const MAX_ZOOM: f32 = 16.0;
 /// Zooming in always reaches this magnification of the scan's own pixels.
@@ -226,8 +229,16 @@ impl Workspace {
     /// the output's: a crop turned a quarter against the screen gets the inverse on screen.
     fn aspect_ratio(&self, rel: Orient) -> Option<f32> {
         self.aspect
-            .ratio(self.portrait)
+            .ratio(self.portrait, self.frame_aspect())
             .map(|r| if rel.swaps() { 1.0 / r } else { r })
+    }
+
+    /// The nominal picture size of the selected preview's holder frame, for the Frame preset.
+    pub(super) fn frame_aspect(&self) -> Option<(f32, f32)> {
+        match self.docs[self.selected?].kind() {
+            Kind::Preview { frame, .. } => doc::frame_aspect(frame.name),
+            Kind::Scan { .. } => None,
+        }
     }
 
     /// The selected document's size in cm as shown.
@@ -267,9 +278,34 @@ impl Workspace {
         }
     }
 
+    /// Picks an aspect preset. It takes the selected crop's orientation (a tall crop gets the
+    /// portrait ratio), then fits the crop to it.
     pub(super) fn set_aspect(&mut self, a: Aspect, cx: &mut Context<Self>) {
+        if a == Aspect::Frame && self.frame_aspect().is_none() {
+            return;
+        }
         self.aspect = a;
+        if let Some(c) = self.crop_sel.and_then(|ci| self.view_crop(ci)) {
+            let (vw, vh) = self.selected_cm();
+            let (w, h) = c.relative_to(self.display()).size((c.w * vw, c.h * vh));
+            if (w - h).abs() > 1e-3 {
+                self.portrait = h > w;
+            }
+        }
         self.fit_selected_crop(cx);
+    }
+
+    /// Swaps the aspect between landscape and portrait (and the selected crop with it).
+    pub(super) fn swap_crop_orientation(&mut self, cx: &mut Context<Self>) {
+        self.status = format!(
+            "Crop orientation: {}",
+            if self.portrait {
+                "landscape"
+            } else {
+                "portrait"
+            }
+        );
+        self.set_portrait(!self.portrait, cx);
     }
 
     pub(super) fn set_portrait(&mut self, portrait: bool, cx: &mut Context<Self>) {
@@ -342,7 +378,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Which edges of the selected crop the pointer is on: left, top, right, bottom.
+    /// Which edges of the selected crop the pointer is on (left, top, right, bottom): one for
+    /// an edge, two for a corner. Eight handles, whatever the aspect.
     fn grab_edges(&self, p: (f32, f32)) -> Option<(usize, [bool; 4])> {
         let ci = self.crop_sel?;
         let c = self.view_crop(ci)?;
@@ -353,21 +390,8 @@ impl Workspace {
             x + (c.x + c.w) * w,
             y + (c.y + c.h) * h,
         );
-        let in_y = p.1 > t - GRAB && p.1 < b + GRAB;
-        let in_x = p.0 > l - GRAB && p.0 < r + GRAB;
-        let edges = [
-            (p.0 - l).abs() < GRAB && in_y,
-            (p.1 - t).abs() < GRAB && in_x,
-            (p.0 - r).abs() < GRAB && in_y,
-            (p.1 - b).abs() < GRAB && in_x,
-        ];
-        let corner = (edges[0] || edges[2]) && (edges[1] || edges[3]);
-        // With a fixed aspect only corners resize; an edge would break the ratio.
-        if corner || (self.aspect == Aspect::Free && edges.iter().any(|e| *e)) {
-            Some((ci, edges))
-        } else {
-            None
-        }
+        let edges = grab_edges(p, (l, t, r, b));
+        edges.iter().any(|e| *e).then_some((ci, edges))
     }
 
     fn crop_at(&self, p: (f32, f32)) -> Option<usize> {
@@ -386,7 +410,11 @@ impl Workspace {
             return;
         };
         self.docs[i].end_step();
-        let pan = ev.button == MouseButton::Middle || ev.modifiers.alt;
+        let grab = (ev.button == MouseButton::Left && self.docs[i].is_preview())
+            .then(|| self.grab_edges(local))
+            .flatten();
+        // Alt on a handle resizes from the center; anywhere else it pans.
+        let pan = ev.button == MouseButton::Middle || (ev.modifiers.alt && grab.is_none());
         if !pan && self.neg_ui.picking {
             if let Some(p) = self.to_image_coords(ev.position) {
                 self.wb_pick_at(p, cx);
@@ -426,7 +454,7 @@ impl Workspace {
         let Some(p) = self.to_image_coords(ev.position) else {
             return;
         };
-        if let Some((index, edges)) = self.grab_edges(local)
+        if let Some((index, edges)) = grab
             && let Some(orig) = self.view_crop(index)
         {
             self.gesture = Some(Gesture::Resize { index, edges, orig });
@@ -491,21 +519,18 @@ impl Workspace {
                 self.edit_crop(index, n, Step::Continue);
             }
             Gesture::Resize { index, edges, orig } => {
-                let rel = orig.relative_to(self.display());
-                let n = if self.aspect_ratio(rel).is_some() {
-                    // Corner drag: the opposite corner stays put.
-                    let ax = if edges[0] { orig.x + orig.w } else { orig.x };
-                    let ay = if edges[1] { orig.y + orig.h } else { orig.y };
-                    self.constrained((ax, ay), p, rel)
-                } else {
-                    let l = if edges[0] { p.0 } else { orig.x };
-                    let t = if edges[1] { p.1 } else { orig.y };
-                    let r = if edges[2] { p.0 } else { orig.x + orig.w };
-                    let b = if edges[3] { p.1 } else { orig.y + orig.h };
-                    Crop::from_points((l, t), (r, b))
-                };
+                // Shift keeps a free crop's own aspect; Alt resizes about the center.
+                let size = self.selected_cm();
+                let ratio = self
+                    .aspect_ratio(orig.relative_to(self.display()))
+                    .or_else(|| {
+                        ev.modifiers
+                            .shift
+                            .then(|| orig.w * size.0 / (orig.h * size.1).max(1e-6))
+                    });
                 let min = self.min_crop();
-                if n.w >= min.0 && n.h >= min.1 {
+                let n = doc::resize(orig, edges, p, ratio, ev.modifiers.alt, size, min);
+                if n.w >= min.0 - 1e-5 && n.h >= min.1 - 1e-5 {
                     self.edit_crop(index, n, Step::Continue);
                 }
             }
@@ -815,7 +840,7 @@ impl Workspace {
                             .border_color(light)
                             .map(|b| if selected { b.border_2() } else { b.border_1() }),
                     );
-                let label_w = (cw - 30.0).max(18.0);
+                let label_w = (cw - 30.0 - GRAB).max(18.0);
                 let label = if self.settings.show_crop_labels || selected || idx.is_none() {
                     self.crop_label(d, c.from_view(display), idx, label_w)
                 } else {
@@ -829,12 +854,22 @@ impl Workspace {
                 } else {
                     (tab_s, tab_l)
                 };
-                // Just outside the edge, centered on it.
+                // Outside the edge past the handle, centered on it.
                 let (tx, ty) = (
                     ux * cw - tw / 2.0
-                        + (ux - 0.5).signum() * if ux == 0.5 { 0.0 } else { tw / 2.0 + 1.0 },
+                        + (ux - 0.5).signum()
+                            * if ux == 0.5 {
+                                0.0
+                            } else {
+                                tw / 2.0 + HANDLE / 2.0 + 1.0
+                            },
                     uy * ch - th / 2.0
-                        + (uy - 0.5).signum() * if uy == 0.5 { 0.0 } else { th / 2.0 + 1.0 },
+                        + (uy - 0.5).signum()
+                            * if uy == 0.5 {
+                                0.0
+                            } else {
+                                th / 2.0 + HANDLE / 2.0 + 1.0
+                            },
                 );
                 b = b.child(
                     div()
@@ -873,8 +908,9 @@ impl Workspace {
                         div()
                             .id(("crop-x", n))
                             .absolute()
-                            .top(px(0.))
-                            .right(px(0.))
+                            .top(px(2.))
+                            // Clear of the corner handle.
+                            .right(px(GRAB + 2.0))
                             .size(px(22.))
                             .flex()
                             .items_center()
@@ -984,17 +1020,22 @@ impl Workspace {
                                     )),
                             )),
                     );
-                    for (hx, hy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
-                        b = b.child(
-                            div()
-                                .absolute()
-                                .left(px(hx * cw - 5.0))
-                                .top(px(hy * ch - 5.0))
-                                .size(px(9.))
-                                .bg(light)
-                                .border_1()
-                                .border_color(dark),
-                        );
+                    for (name, hx, hy) in HANDLES {
+                        let handle = div()
+                            .absolute()
+                            .left(px(hx * cw - HANDLE / 2.0))
+                            .top(px(hy * ch - HANDLE / 2.0))
+                            .size(px(HANDLE))
+                            .bg(light)
+                            .border_1()
+                            .border_color(dark);
+                        let handle = match name {
+                            "n" | "s" => handle.cursor_ns_resize(),
+                            "w" | "e" => handle.cursor_ew_resize(),
+                            "nw" | "se" => handle.cursor_nwse_resize(),
+                            _ => handle.cursor_nesw_resize(),
+                        };
+                        b = b.child(tid(format_args!("crop-handle-{name}"), handle));
                     }
                 }
                 b
@@ -1501,6 +1542,32 @@ fn fit_label(num: Option<&str>, parts: &[String], max_w: f32) -> String {
 /// The crops' two tones, light and dark: a near-white line on the crop's edge with a near-black
 /// one just outside it, so a crop reads on bright and dark parts of any picture. The same in
 /// every theme and accent, with no tint.
+/// The eight crop handles: name and place on the crop (0..1 across, 0..1 down).
+const HANDLES: [(&str, f32, f32); 8] = [
+    ("nw", 0.0, 0.0),
+    ("n", 0.5, 0.0),
+    ("ne", 1.0, 0.0),
+    ("w", 0.0, 0.5),
+    ("e", 1.0, 0.5),
+    ("sw", 0.0, 1.0),
+    ("s", 0.5, 1.0),
+    ("se", 1.0, 1.0),
+];
+
+/// The edges (left, top, right, bottom) a pointer at `p` holds on a crop drawn at `ltrb`
+/// (points): within [`GRAB`] of an edge, less on a crop under three grabs across.
+fn grab_edges(p: (f32, f32), (l, t, r, b): (f32, f32, f32, f32)) -> [bool; 4] {
+    let g = GRAB.min((r - l).min(b - t) / 3.0);
+    let in_y = p.1 > t - g && p.1 < b + g;
+    let in_x = p.0 > l - g && p.0 < r + g;
+    [
+        (p.0 - l).abs() < g && in_y,
+        (p.1 - t).abs() < g && in_x,
+        (p.0 - r).abs() < g && in_y,
+        (p.1 - b).abs() < g && in_x,
+    ]
+}
+
 pub(super) fn crop_ink() -> (Hsla, Hsla) {
     (white().opacity(0.9), black().opacity(0.75))
 }
@@ -1572,5 +1639,30 @@ mod label_tests {
         );
         assert_eq!(fit_label(Some("#1"), &parts(), 60.0), "#1\n3200 dpi");
         assert_eq!(fit_label(Some("#12"), &parts(), 16.0), "");
+    }
+}
+
+#[cfg(test)]
+mod grab_tests {
+    use super::{GRAB, grab_edges};
+
+    #[test]
+    fn eight_handles_on_a_crop_on_screen() {
+        let r = (100.0, 100.0, 300.0, 200.0);
+        let none = [false; 4];
+        assert_eq!(grab_edges((100.0, 100.0), r), [true, true, false, false]);
+        assert_eq!(grab_edges((200.0, 98.0), r), [false, true, false, false]);
+        assert_eq!(grab_edges((303.0, 150.0), r), [false, false, true, false]);
+        assert_eq!(grab_edges((299.0, 201.0), r), [false, false, true, true]);
+        assert_eq!(grab_edges((200.0, 150.0), r), none);
+        assert_eq!(grab_edges((100.0 - GRAB - 1.0, 150.0), r), none);
+    }
+
+    #[test]
+    fn a_small_crop_on_screen_keeps_its_middle_for_moving() {
+        // 12 points across: the grab shrinks to 4, so the middle moves the crop.
+        let r = (100.0, 100.0, 112.0, 112.0);
+        assert_eq!(grab_edges((106.0, 106.0), r), [false; 4]);
+        assert_eq!(grab_edges((101.0, 106.0), r), [true, false, false, false]);
     }
 }
