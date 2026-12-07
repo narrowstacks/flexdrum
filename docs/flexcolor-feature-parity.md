@@ -70,15 +70,15 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 69 |
-| partial | 23 |
+| done | 70 |
+| partial | 22 |
 | planned | 2 |
 | not started | 16 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 51 | 6 | 1 | 0 | 0 |
+| Must | 58 | 52 | 5 | 1 | 0 | 0 |
 | Should | 51 | 17 | 17 | 1 | 16 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
@@ -108,8 +108,7 @@ every scanner row marked "(sim)".
 5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
 6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
 7. Done: **Batch render and export of many scans** (FC-OUT-09), File > Export Marked.
-8. **Per-crop settings in batch scans** (FC-SCN-07): mixed holders need different film types
-   per frame.
+8. Done: **Per-crop settings in batch scans** (FC-SCN-07), film type and conversion per crop.
 9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
    the whole frame today.
 10. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
@@ -202,7 +201,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-SCN-04 | Lock crop proportions; show cropped size | rsrc STR# 2300 "Lock crop proportions", "Cropped width", "Cropped height" | done | Aspect presets incl. Frame, orientation follows the crop, X swaps (`app/doc.rs`); Shift on a handle keeps a free crop's aspect; View > Crop Details (`menus.rs:268`) | Must | Exact aspect crops | Common need | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-05 | Numeric crop entry in cm, inch or pixels | rsrc STR# 1014 "Width / Height"; CMNU 1048 Units | partial | Crops section: place and size in mm, output size in px (`app/workspace/crop_entry.rs`); no inch or cm units | Should | Repeatable crops (full gate, fixed margins) | Precision beyond dragging | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-06 | Batch scan of several crops | rsrc CMNU 5 "Batch Scan"; `TBatchWindow`, `CBatchItem`; msg ScannerProgress "Batch Scan - #" | done | `app/batch.rs` (`plan_batch`), `app/workspace/scan_jobs.rs` (`start_scan`), the queue popover (`app/workspace/drawer.rs`); `tests/ui/batch-scan.txt` | Must | Scan a whole holder unattended | The owner's core workflow | [batch-queue](roadmap/batch-queue.md) |
-| FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | partial | Per-crop rotation and skew go into jobs (`app/batch.rs` `Crop`); one develop setting and film type per preview (`batch_setting` in `app/workspace/mod.rs`) | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
+| FC-SCN-07 | Per-item settings in a batch | rsrc STR# 1013 "Individual settings & cropping / Current setting & cropping"; CMNU 128 "Batch Scan Update" | done | Each crop carries its own rotation, skew, film type and conversion (`app/batch.rs` `Crop`, `CropLook`), set under the crop list ("Crop N develops as"); a crop with its own look is fitted on its own scan, the rest share the preview's setting (`app/workspace/scan_jobs.rs` `job_look`); `tests/ui/crop-look.txt`. Per-crop tone adjustments before the scan are not offered: adjust the scans afterwards (Paste Adjustments) | Must | Mixed holders (a slide and a negative), per-frame engine | Without it mixed batches need separate runs | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-08 | Cancel the current scan or the rest of a batch | rsrc View 1025 "All Remaining / Current" | done | Scanner > Cancel (`menus.rs`); remove from queue (`app/workspace/drawer.rs`, `job-remove-N`) | Must | Stop a wrong scan | Basic control | [batch-queue](roadmap/batch-queue.md) |
 | FC-SCN-09 | Scan progress in the preview | `CProgressInPreviewMac` | done | Rows fill in live (`app/workspace/live.rs`) | Must | See the scan arrive | Flexdrum shows real rows, not a bar | [live-scan-preview](roadmap/live-scan-preview.md) |
 | FC-SCN-10 | Scan time and file size estimate | rsrc STR# 1014 "Est. time"; STR# 2300 "Size of saved file" | done | `app/batch.rs` (`estimate`, `estimate_batch_measured`); the Scan section readout (`app/workspace/inspector/scan.rs` `resolution_readout`) | Must | Plan an overnight batch | Drum scans are slow | [small-ideas](roadmap/small-ideas.md) item 14 |
@@ -439,3 +438,4 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   each preview, film type Auto, resolution %, size limit, Preview and Scan); no separate window.
 - 2026-12-07: FC-OUT-09 done: batch export of marked documents (Normal, Preview, DNG) with a checked,
   opt-in move of the source 3F to the Trash.
+- 2026-12-07: FC-SCN-07 done: film type and conversion per crop in a batch.

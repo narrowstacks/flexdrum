@@ -3,6 +3,7 @@
 //! One place owns the crop to request math, so the batch list, the queue and the crop labels
 //! on the preview always agree. No UI types here.
 
+pub use flexdrum_imaging::develop::{EngineKind, Film};
 pub use flexdrum_imaging::orient::Orient;
 use flextight::frames::Frame;
 use flextight::model::f848;
@@ -48,6 +49,30 @@ pub struct Crop {
     /// that is what is scanned, and the scan is straightened back by this (Flexdrum's own state,
     /// `develop::skew`).
     pub skew: f32,
+    /// The film type and conversion its scan starts with, when not the batch's.
+    pub look: CropLook,
+}
+
+/// A crop's own film type and conversion, for a batch whose frames differ (FlexColor's
+/// individual settings per batch item). `None` takes the batch's (the preview's). The 3F's
+/// pixels are the same either way: this only picks the setting saved with the scan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CropLook {
+    pub film: Option<Film>,
+    pub engine: Option<EngineKind>,
+}
+
+impl CropLook {
+    /// The batch's film type and conversion.
+    pub const BATCH: CropLook = CropLook {
+        film: None,
+        engine: None,
+    };
+
+    /// The film type and conversion a scan starts with, given the batch's.
+    pub fn resolve(self, film: Film, engine: EngineKind) -> (Film, EngineKind) {
+        (self.film.unwrap_or(film), self.engine.unwrap_or(engine))
+    }
 }
 
 impl Crop {
@@ -58,6 +83,7 @@ impl Crop {
         h: 1.0,
         orient: Orient::IDENTITY,
         skew: 0.0,
+        look: CropLook::BATCH,
     };
 
     pub fn from_points(a: (f32, f32), b: (f32, f32)) -> Crop {
@@ -70,6 +96,7 @@ impl Crop {
             h: y1 - y0,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         }
     }
 
@@ -95,6 +122,7 @@ impl Crop {
             orient: self.orient,
             // A flip turns the tilt the other way; quarter turns keep it.
             skew: if o.mirror { -self.skew } else { self.skew },
+            look: self.look,
         }
     }
 
@@ -710,6 +738,22 @@ mod tests {
     }
 
     #[test]
+    fn a_crop_look_overrides_only_what_it_sets() {
+        let (f, e) = (Film::ColorNegative, EngineKind::Print);
+        assert_eq!(CropLook::BATCH.resolve(f, e), (f, e));
+        let film = CropLook {
+            film: Some(Film::BwNegative),
+            ..CropLook::BATCH
+        };
+        assert_eq!(film.resolve(f, e), (Film::BwNegative, e));
+        let engine = CropLook {
+            engine: Some(EngineKind::Flat),
+            ..CropLook::BATCH
+        };
+        assert_eq!(engine.resolve(f, e), (f, EngineKind::Flat));
+    }
+
+    #[test]
     fn preview_fractions_map_to_film_mm_for_every_frame() {
         for f in FRAMES_848 {
             let size = (f.width_mode1, f.height);
@@ -794,6 +838,7 @@ mod tests {
             h: 0.2,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         assert!(!job.request.zoom_to_crop);
@@ -811,6 +856,7 @@ mod tests {
             h: 0.3,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         let job = plan_crop(frame(), size(), crop, &opts(true), &Calibration::DEFAULT);
         if job.request.zoom_to_crop {
@@ -829,6 +875,7 @@ mod tests {
             h: 0.2,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert!(job.note.is_none());
@@ -843,6 +890,7 @@ mod tests {
             h: 0.0,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         let job = plan_crop(frame(), size(), crop, &opts(false), &Calibration::DEFAULT);
         assert_eq!(job.request.crop_width, MIN_CROP_CM);
@@ -858,6 +906,7 @@ mod tests {
             h: 0.4,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         let o = ScanOptions {
             resolution: Resolution::Dpi(1000.0),
@@ -896,6 +945,7 @@ mod tests {
             h: 0.5,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         }
     }
 
@@ -996,6 +1046,7 @@ mod tests {
             h: 0.375,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: CropLook::BATCH,
         };
         for o in all_orients() {
             assert_eq!(exact.to_view(o).from_view(o), exact, "{o:?}");

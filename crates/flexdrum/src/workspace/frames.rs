@@ -58,6 +58,7 @@ pub(crate) fn crops_for(
                 h: y1 - y0,
                 orient,
                 skew,
+                look: crate::batch::CropLook::BATCH,
             })
         })
         .collect()
@@ -362,6 +363,7 @@ mod tests {
             h: 0.2,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: crate::batch::CropLook::BATCH,
         };
         let near = Crop { x: 0.12, ..a };
         let far = Crop { y: 0.6, ..a };

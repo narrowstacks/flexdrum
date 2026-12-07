@@ -234,6 +234,37 @@ impl Workspace {
     }
 
     /// The fields for the selected crop, under the crop list.
+    /// Gives crop `n` of the selected preview its own film type and conversion (or the batch's
+    /// back). One undo step.
+    pub(in crate::workspace) fn set_crop_look(
+        &mut self,
+        n: usize,
+        look: crate::batch::CropLook,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) else {
+            return;
+        };
+        let Some(&c) = self.docs[i].crops().get(n) else {
+            return;
+        };
+        self.docs[i].edit_crop(n, Crop { look, ..c }, crate::doc::Step::New);
+        let (film, engine) = look.resolve(self.film, self.engine);
+        self.status = format!(
+            "Crop {} scans as {}, {}{}",
+            n + 1,
+            super::film_name(film),
+            super::inspector::scan::engine_name(engine),
+            if look == crate::batch::CropLook::BATCH {
+                " (as the batch)"
+            } else {
+                ""
+            }
+        );
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
     pub(super) fn crop_entry_rows(&self, cx: &App) -> Option<Div> {
         let (_, _, c, frame, size) = self.entry_target()?;
         let p = palette(cx);

@@ -458,6 +458,7 @@ impl OpenDoc {
             i,
             Crop {
                 orient: old.orient,
+                look: old.look,
                 ..c.from_view(o)
             },
             step,
@@ -848,6 +849,7 @@ pub fn fit_to_aspect(c: Crop, ratio: f32, size_cm: (f32, f32)) -> Crop {
         h: h / hcm,
         orient: c.orient,
         skew: c.skew,
+        look: c.look,
     }
     .clamped((0.0, 0.0))
 }
@@ -910,11 +912,33 @@ mod tests {
             h: 0.2,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: crate::batch::CropLook::BATCH,
         }
     }
 
     fn rotation(d: &OpenDoc) -> Option<i64> {
         d.setting().description.and_then(|x| x.rotation)
+    }
+
+    /// Moving or resizing a crop on the view keeps its own film type and conversion.
+    #[test]
+    fn editing_a_crop_on_the_view_keeps_its_look() {
+        use crate::batch::{CropLook, EngineKind, Film};
+        let mut d = preview();
+        let own = CropLook {
+            film: Some(Film::BwNegative),
+            engine: Some(EngineKind::Flat),
+        };
+        d.add_crop(Crop {
+            look: own,
+            ..crop(0.1)
+        });
+        d.rotate(1, false);
+        // A rectangle redrawn on the view, as a drag makes it: no look of its own.
+        d.edit_view_crop(0, Crop::from_points((0.2, 0.2), (0.6, 0.5)), Step::New);
+        assert_eq!(d.crops()[0].look, own);
+        assert!(d.undo());
+        assert_eq!(d.crops()[0].look, own);
     }
 
     #[test]
@@ -1240,6 +1264,7 @@ mod tests {
             h: 0.25,
             orient: Orient::IDENTITY,
             skew: 0.0,
+            look: crate::batch::CropLook::BATCH,
         };
         for k in 0..8u8 {
             let o = Orient {

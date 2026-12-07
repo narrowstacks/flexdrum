@@ -5,7 +5,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use crate::batch::{self, Resolution};
+use crate::batch::{self, CropLook, EngineKind, Film, Resolution};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
@@ -141,6 +141,130 @@ impl Workspace {
             menu
         });
         tid("size-limit", div().child(trigger)).into_any_element()
+    }
+
+    /// The selected crop's own film type and conversion: two dropdowns, "As batch" first.
+    fn crop_look_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let n = self.crop_sel?;
+        let i = self.selected?;
+        let look = self.docs[i].crops().get(n)?.look;
+        let films: Vec<(&'static str, String, Option<Film>)> = std::iter::once((
+            "batch",
+            format!("As batch ({})", super::super::film_name(self.film)),
+            None,
+        ))
+        .chain(
+            FILMS
+                .iter()
+                .map(|&(k, f)| (k, super::super::film_name(f).to_string(), Some(f))),
+        )
+        .collect();
+        let engines: Vec<(&'static str, String, Option<EngineKind>)> = std::iter::once((
+            "batch",
+            format!("As batch ({})", engine_name(self.engine)),
+            None,
+        ))
+        .chain(
+            ENGINES
+                .iter()
+                .map(|&(k, e)| (k, engine_name(e).to_string(), Some(e))),
+        )
+        .collect();
+        let film_label = films
+            .iter()
+            .find(|(_, _, f)| *f == look.film)
+            .map(|(_, l, _)| l.clone())
+            .unwrap_or_default();
+        let engine_label = engines
+            .iter()
+            .find(|(_, _, e)| *e == look.engine)
+            .map(|(_, l, _)| l.clone())
+            .unwrap_or_default();
+        let this = cx.entity().downgrade();
+        let film_menu = {
+            let this = this.clone();
+            select_chrome(
+                button("crop-film", ButtonKind::Ghost, ButtonSize::Small, cx),
+                false,
+                cx,
+            )
+            .child(select_content(IconName::Film, false, film_label, cx))
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+                menu = menu.min_w(px(200.));
+                for (key, name, film) in films.clone() {
+                    let this = this.clone();
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, cx| {
+                            let p = palette(cx);
+                            tid(
+                                format!("crop-film-{key}"),
+                                div().text_role_with(TextRole::Body, &p).child(name.clone()),
+                            )
+                        })
+                        .checked(look.film == film)
+                        .on_click(move |_, _, cx| {
+                            this.update(cx, |this, cx| {
+                                this.set_crop_look(n, CropLook { film, ..look }, cx)
+                            })
+                            .ok();
+                        }),
+                    );
+                }
+                menu
+            })
+        };
+        let engine_menu = select_chrome(
+            button("crop-engine", ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(IconName::Layers, false, engine_label, cx))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(200.));
+            for (key, name, engine) in engines.clone() {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        let p = palette(cx);
+                        tid(
+                            format!("crop-engine-{key}"),
+                            div().text_role_with(TextRole::Body, &p).child(name.clone()),
+                        )
+                    })
+                    .checked(look.engine == engine)
+                    .on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.set_crop_look(n, CropLook { engine, ..look }, cx)
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let p = palette(cx);
+        Some(
+            div()
+                .v_flex()
+                .mt_1()
+                .gap_0p5()
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(format!("Crop {} develops as", n + 1)),
+                )
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .child(tid("crop-film", div().flex_1().min_w_0().child(film_menu)))
+                        .child(tid(
+                            "crop-engine",
+                            div().flex_1().min_w_0().child(engine_menu),
+                        )),
+                ),
+        )
     }
 
     /// The resolution as a dropdown like the holder's: the current dpi on the button, every
@@ -482,12 +606,20 @@ impl Workspace {
                                     .cursor_pointer()
                                     .selected_row(sel, cx)
                                     .when(!sel, |d| d.hover(|d| d.bg(p.hover)))
-                                    .child({
+                                    .child(div().flex_1().min_w_0().truncate().child({
                                         // Size as the scan comes out, place on the film.
                                         let (ow, oh) = c.output_cm((wcm, hcm));
                                         let turn = c.orient.label();
+                                        let own = [
+                                            c.look.film.map(short_film),
+                                            c.look.engine.map(engine_name),
+                                        ]
+                                        .into_iter()
+                                        .flatten()
+                                        .collect::<Vec<_>>()
+                                        .join(", ");
                                         format!(
-                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}{}",
+                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}{}{}",
                                             n + 1,
                                             c.x * wcm,
                                             c.y * hcm,
@@ -500,9 +632,14 @@ impl Workspace {
                                                 String::new()
                                             } else {
                                                 format!("   {:+.1}°", c.skew)
+                                            },
+                                            if own.is_empty() {
+                                                String::new()
+                                            } else {
+                                                format!("   {own}")
                                             }
                                         )
-                                    })
+                                    }))
                                     .child(
                                         div()
                                             .h_flex()
@@ -564,6 +701,9 @@ impl Workspace {
                     if let Some(rows) = self.crop_entry_rows(cx) {
                         panel = panel.child(rows);
                     }
+                    if let Some(row) = self.crop_look_row(cx) {
+                        panel = panel.child(row);
+                    }
                 }
             }
         }
@@ -620,5 +760,39 @@ impl Workspace {
                 .child(self.names_link(cx));
         }
         panel
+    }
+}
+
+/// Film types a crop can take, with their test id keys.
+const FILMS: [(&str, Film); 4] = [
+    ("positive", Film::Positive),
+    ("negative", Film::ColorNegative),
+    ("bw-negative", Film::BwNegative),
+    ("bw-positive", Film::BwPositive),
+];
+
+/// Conversions a crop can take, with their test id keys.
+const ENGINES: [(&str, EngineKind); 3] = [
+    ("classic", EngineKind::Classic),
+    ("print", EngineKind::Print),
+    ("flat", EngineKind::Flat),
+];
+
+/// The conversion as the Develop tab names it.
+pub(in crate::workspace) fn engine_name(e: EngineKind) -> &'static str {
+    match e {
+        EngineKind::Classic => "FlexColor",
+        EngineKind::Print => "Print",
+        EngineKind::Flat => "Flat",
+    }
+}
+
+/// The film type as the Develop tab's segments name it.
+fn short_film(f: Film) -> &'static str {
+    match f {
+        Film::Positive => "Positive",
+        Film::ColorNegative => "Color neg",
+        Film::BwNegative => "B&W neg",
+        Film::BwPositive => "B&W pos",
     }
 }

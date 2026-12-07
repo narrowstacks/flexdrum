@@ -569,10 +569,13 @@ impl Workspace {
                 self.preview_display(self.frame.id),
             ),
             LiveTarget::Job(job) => (
-                LiveLook {
-                    setting: self.batch_setting.clone(),
-                    film: self.batch_film,
-                    engine: self.batch_engine,
+                {
+                    let (setting, film, engine) = self.job_look(job);
+                    LiveLook {
+                        setting,
+                        film,
+                        engine,
+                    }
                 },
                 self.job_crops.get(&job).copied(),
                 self.job_orients.get(&job).copied().unwrap_or_default(),

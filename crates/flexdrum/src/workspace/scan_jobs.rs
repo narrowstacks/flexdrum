@@ -5,9 +5,11 @@ use flextight::optics::{self, Calibration};
 use gpui_kit::*;
 
 use super::{JobState, QueueItem, Workspace};
-use crate::batch::{self, Crop, Resolution};
+use crate::batch::{self, Crop, CropLook, Resolution};
 use crate::doc::Kind;
 use crate::session::{Command, ScanJob};
+use flexdrum_imaging::develop::{EngineKind, Film};
+use flexdrum_imaging::settings::ImageSetting;
 
 impl Workspace {
     // ---- scanning ------------------------------------------------------------------------
@@ -147,6 +149,18 @@ impl Workspace {
         };
         self.refresh_menus(cx);
         cx.notify();
+    }
+
+    /// The setting, film type and conversion job `job`'s scan starts with: the batch's, or its
+    /// crop's own (`CropLook`), then without the preview's setting, which is for another look.
+    pub(super) fn job_look(&self, job: u64) -> (Option<ImageSetting>, Film, EngineKind) {
+        let look = self
+            .job_crops
+            .get(&job)
+            .map_or(CropLook::BATCH, |(_, c)| c.look);
+        let (film, engine) = look.resolve(self.batch_film, self.batch_engine);
+        let shared = film == self.batch_film && engine == self.batch_engine;
+        (self.batch_setting.clone().filter(|_| shared), film, engine)
     }
 
     pub(super) fn start_scan(&mut self, cx: &mut Context<Self>) {

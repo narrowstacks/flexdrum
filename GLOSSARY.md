@@ -10,6 +10,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   retried.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Crop look**: a crop's own film type and conversion in a batch ("Crop N develops as"); "As
+  batch" takes the preview's. Only the setting saved with the scan changes, never the 3F's pixels.
 - **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,
   Frame, 1:1 ... 65:24), landscape or portrait. **Frame** is the holder frame's nominal picture
   aspect, read from its name (6:7 for 60x70).
