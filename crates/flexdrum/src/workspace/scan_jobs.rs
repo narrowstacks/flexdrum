@@ -4,7 +4,7 @@
 use flextight::optics::{self, Calibration};
 use gpui_kit::*;
 
-use super::{JobState, QueueItem, Workspace, drawer, scan_progress};
+use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, Crop, Resolution, ScanOptions};
 use crate::doc::Kind;
 use crate::session::{Command, ScanJob};
@@ -159,7 +159,11 @@ impl Workspace {
             .enumerate()
             .filter(|(_, job)| !self.skip_existing(job))
             .collect();
+        let skipped = total - planned.len();
         let first_job = self.next_job;
+        self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
+        self.batch_film = self.film;
+        self.batch_engine = self.engine;
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {
@@ -174,32 +178,32 @@ impl Workspace {
                 self.roll_for_job(id);
                 self.remember_job_name(id, n + 1, &job);
                 self.next_job += 1;
-                let line = drawer::job_line(&job, self.output_format());
-                let (name, request) = (job.name, job.request);
+                let scan = ScanJob {
+                    id,
+                    name: job.name.clone(),
+                    request: job.request.clone(),
+                };
                 self.queue.push(QueueItem {
                     id,
-                    name: name.clone(),
-                    line,
+                    name: job.name.clone(),
+                    job,
+                    frame: self.frame.name.to_string(),
                     state: JobState::Waiting,
                     focus_warning: None,
+                    started: None,
+                    warnings: Vec::new(),
+                    retry_of: None,
+                    again: self.again_for(id),
                 });
-                ScanJob { id, name, request }
+                scan
             })
             .collect();
-        self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
-        self.batch_film = self.film;
-        self.batch_engine = self.engine;
-        self.scan_run = Some(scan_progress::ScanRun::new(first_job..self.next_job));
-        self.notify_batch_started(first_job, cx);
-        self.busy = true;
-        self.collapsed.remove("Queue");
-        self.peek_drawer(cx);
-        self.status = format!("Scanning {} frame(s)...", jobs.len());
-        if jobs.len() < total {
-            self.status += &format!(" ({} skipped: their files exist)", total - jobs.len());
+        let status = format!("Scanning {} frame(s)...", jobs.len());
+        self.launch_batch(first_job, jobs, cx);
+        self.status = status;
+        if skipped > 0 {
+            self.status += &format!(" ({skipped} skipped: their files exist)");
         }
-        self.session.send(Command::Scan(jobs));
-        self.refresh_menus(cx);
         cx.notify();
     }
 

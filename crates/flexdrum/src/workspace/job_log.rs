@@ -1,0 +1,411 @@
+//! The batch log and the queue's second half: the log pane, retrying failed jobs, reordering
+//! waiting ones, and the time estimates measured from earlier jobs.
+
+use std::path::PathBuf;
+
+use flexdrum_imaging::catalog::Catalog;
+use flexdrum_imaging::develop::{EngineKind, Film};
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::*;
+
+use super::testid::tid;
+use super::{ImageSetting, JobState, QueueItem, Workspace, scan_progress};
+use crate::batch::{self, Crop};
+use crate::icons::IconName;
+use crate::joblog::{self, Record, Status};
+use crate::naming::NameFields;
+use crate::notify::plain_cause;
+use crate::session::ScanJob;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::popover_surface;
+use crate::widgets::tone::row_muted;
+
+/// What retrying a job needs besides its plan, kept from when its batch started (the per-job
+/// tables are emptied as a job is scanned or fails).
+#[derive(Clone, Default)]
+pub(super) struct Again {
+    crop: Option<(u64, Crop)>,
+    names: Option<NameFields>,
+    catalog: Option<Catalog>,
+    setting: Option<ImageSetting>,
+    film: Option<Film>,
+    engine: Option<EngineKind>,
+}
+
+/// The log as read from the output folder, and which tab the queue popover shows.
+#[derive(Default)]
+pub(super) struct LogState {
+    /// The last records of the folder's log, oldest first.
+    pub(super) records: Vec<Record>,
+    /// The folder they were read from.
+    dir: Option<PathBuf>,
+    /// The popover shows the log instead of the queue.
+    pub(super) show: bool,
+}
+
+impl Workspace {
+    /// Reads the output folder's log when it is not the one held (first use, or another folder).
+    pub(super) fn load_log(&mut self) {
+        let dir = self.output_dir();
+        if self.joblog.dir.as_ref() != Some(&dir) {
+            self.joblog.records = joblog::read_tail(&dir, joblog::KEEP);
+            self.joblog.dir = Some(dir);
+        }
+    }
+
+    /// What Again holds for the job `id` that is about to be queued.
+    pub(super) fn again_for(&self, id: u64) -> Again {
+        Again {
+            crop: self.job_crops.get(&id).copied(),
+            names: self.job_name_fields(id),
+            catalog: self.roll_ui.jobs.get(&id).cloned(),
+            setting: self.batch_setting.clone(),
+            film: Some(self.batch_film),
+            engine: Some(self.batch_engine),
+        }
+    }
+
+    /// A job ended: one line in the log, and in the list the estimates and the log pane read.
+    pub(super) fn log_job_end(&mut self, job: u64, state: &JobState) {
+        let status = match state {
+            JobState::Done(_) => Status::Saved,
+            JobState::Failed(_) => Status::Failed,
+            JobState::Canceled => Status::Canceled,
+            JobState::Removed => Status::Removed,
+            _ => return,
+        };
+        let Some(q) = self.queue.iter().find(|q| q.id == job) else {
+            return;
+        };
+        let record = Record {
+            time: joblog::now(),
+            job,
+            retry_of: q.retry_of,
+            name: q.name.clone(),
+            frame: q.frame.clone(),
+            dpi: q.job.plan.as_ref().ok().map(|p| p.dpi),
+            status,
+            file: match state {
+                JobState::Done(p) => Some(p.display().to_string()),
+                _ => None,
+            },
+            duration_s: q.started.map(|t| t.elapsed().as_secs_f64()),
+            warnings: q.warnings.clone(),
+            error: match state {
+                JobState::Failed(e) => Some(plain_cause(e)),
+                _ => None,
+            },
+        };
+        let dir = self.output_dir();
+        if let Err(e) = joblog::append(&dir, &record) {
+            log::warn!("batch log {}: {e}", joblog::path(&dir).display());
+        }
+        self.load_log();
+        let records = &mut self.joblog.records;
+        records.push(record);
+        if records.len() > joblog::KEEP {
+            records.remove(0);
+        }
+    }
+
+    /// How long a job at `dpi` takes by the earlier jobs in the log: seconds and how many.
+    pub(super) fn measured_for(&self, dpi: f32) -> Option<(f64, usize)> {
+        joblog::measured_seconds(&self.joblog.records, dpi)
+    }
+
+    /// The `~3 min` a queue line shows for `job` when earlier jobs at its dpi say how long it
+    /// takes; otherwise the line keeps the model's estimate.
+    pub(super) fn measured_time(&self, job: &batch::PlannedJob) -> Option<String> {
+        let dpi = job.plan.as_ref().ok()?.dpi;
+        let (secs, _) = self.measured_for(dpi)?;
+        Some(format!("~{}", batch::format_duration(secs as f32)))
+    }
+
+    // ---- retry ---------------------------------------------------------------------------
+
+    pub(super) fn failed_jobs(&self) -> Vec<u64> {
+        self.queue
+            .iter()
+            .filter(|q| matches!(q.state, JobState::Failed(_)))
+            .map(|q| q.id)
+            .collect()
+    }
+
+    /// Queues failed jobs `ids` again, as a batch of their own. Each retry is a new job (the
+    /// failed one leaves the list; its line stays in the log) with the same plan, name, roll
+    /// frame and crop. Needs an idle, connected scanner.
+    pub(super) fn retry_jobs(&mut self, ids: &[u64], cx: &mut Context<Self>) {
+        if !self.can_scan() {
+            return;
+        }
+        let old: Vec<QueueItem> = self
+            .queue
+            .iter()
+            .filter(|q| ids.contains(&q.id) && matches!(q.state, JobState::Failed(_)))
+            .cloned()
+            .collect();
+        let Some(first_old) = old.first() else {
+            return;
+        };
+        self.load_log();
+        let again = first_old.again.clone();
+        self.batch_setting = again.setting.clone();
+        self.batch_film = again.film.unwrap_or(self.batch_film);
+        self.batch_engine = again.engine.unwrap_or(self.batch_engine);
+        self.queue
+            .retain(|q| !old.iter().any(|o| o.id == q.id && q.state == o.state));
+        let first = self.next_job;
+        let jobs: Vec<ScanJob> = old
+            .into_iter()
+            .map(|o| {
+                let id = self.next_job;
+                self.next_job += 1;
+                self.job_crops.remove(&o.id);
+                self.job_orients.remove(&o.id);
+                self.job_skews.remove(&o.id);
+                self.roll_ui.jobs.remove(&o.id);
+                self.forget_job_name(o.id);
+                if let Some(c) = o.again.crop {
+                    self.job_crops.insert(id, c);
+                }
+                self.job_orients.insert(id, o.job.orient);
+                self.job_skews.insert(id, o.job.skew);
+                if let Some(c) = &o.again.catalog {
+                    self.roll_ui.jobs.insert(id, c.clone());
+                }
+                if let Some(f) = &o.again.names {
+                    self.set_job_name_fields(id, f.clone());
+                }
+                let scan = ScanJob {
+                    id,
+                    name: o.job.name.clone(),
+                    request: o.job.request.clone(),
+                };
+                self.queue.push(QueueItem {
+                    id,
+                    state: JobState::Waiting,
+                    started: None,
+                    warnings: Vec::new(),
+                    retry_of: Some(o.id),
+                    ..o
+                });
+                scan
+            })
+            .collect();
+        self.status = format!("Retrying {} failed job(s)...", jobs.len());
+        self.launch_batch(first, jobs, cx);
+    }
+
+    pub(super) fn retry_failed(&mut self, cx: &mut Context<Self>) {
+        let ids = self.failed_jobs();
+        self.retry_jobs(&ids, cx);
+    }
+
+    /// Whether the Retry buttons work now: a scanner that can take a scan.
+    pub(super) fn can_retry(&self) -> bool {
+        self.can_scan()
+    }
+
+    // ---- reorder -------------------------------------------------------------------------
+
+    /// Moves waiting job `job` to where waiting job `onto` is: before it when dragged up, after
+    /// it when dragged down, so every place in the list can be reached.
+    pub(super) fn move_job(&mut self, job: u64, onto: u64, cx: &mut Context<Self>) {
+        let waiting = |w: &Self, id: u64| {
+            w.queue
+                .iter()
+                .any(|q| q.id == id && q.state == JobState::Waiting)
+        };
+        if job == onto || !waiting(self, job) || !waiting(self, onto) {
+            return;
+        }
+        let pos = |w: &Self, id: u64| w.queue.iter().position(|q| q.id == id);
+        let (Some(from), Some(to)) = (pos(self, job), pos(self, onto)) else {
+            return;
+        };
+        let item = self.queue.remove(from);
+        let at = pos(self, onto).map_or(self.queue.len(), |p| p + usize::from(from < to));
+        self.queue.insert(at, item);
+        if let Some(run) = self.scan_run.as_mut() {
+            run.move_job(job, onto);
+        }
+        let order: Vec<u64> = self
+            .queue
+            .iter()
+            .filter(|q| q.state == JobState::Waiting)
+            .map(|q| q.id)
+            .collect();
+        self.session.reorder(&order);
+        cx.notify();
+    }
+
+    /// Starts the batch of `jobs` (queued from `first` on) on the scanner.
+    pub(super) fn launch_batch(&mut self, first: u64, jobs: Vec<ScanJob>, cx: &mut Context<Self>) {
+        self.scan_run = Some(scan_progress::ScanRun::new(first..self.next_job));
+        self.notify_batch_started(first, cx);
+        self.busy = true;
+        self.collapsed.remove("Queue");
+        self.load_log();
+        self.peek_drawer(cx);
+        self.session.send(crate::session::Command::Scan(jobs));
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    /// The popover's log tab or queue tab was picked.
+    pub(super) fn show_log(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.joblog.show = on;
+        if on {
+            self.joblog.dir = None;
+            self.load_log();
+        }
+        cx.notify();
+    }
+
+    /// The part of the state dump about the log.
+    pub(super) fn log_state(&self) -> String {
+        let mut out = format!(
+            "log: {} lines in {}{}\n",
+            self.joblog.records.len(),
+            joblog::path(&self.output_dir()).display(),
+            if self.joblog.show { " (shown)" } else { "" },
+        );
+        let ids = |it: Vec<u64>| it.iter().map(u64::to_string).collect::<Vec<_>>().join(" ");
+        out += &format!(
+            "queue order: {}\nlog order: {}\n",
+            ids(self.queue.iter().map(|q| q.id).collect()),
+            ids(self.joblog.records.iter().map(|r| r.job).collect()),
+        );
+        if let Some(dpi) = self
+            .jobs()
+            .first()
+            .and_then(|j| j.plan.as_ref().ok())
+            .map(|p| p.dpi)
+        {
+            out += &match self.measured_for(dpi) {
+                Some((s, n)) => format!("measured at {dpi:.0} dpi: {s:.1} s from {n} jobs\n"),
+                None => format!("measured at {dpi:.0} dpi: none\n"),
+            };
+        }
+        for r in &self.joblog.records {
+            out += &format!(
+                "log {}: {} {}{} dpi={:?} warnings={:?} error={:?}\n",
+                r.job,
+                r.status.label(),
+                r.name,
+                r.retry_of
+                    .map_or(String::new(), |j| format!(" retry_of={j}")),
+                r.dpi,
+                r.warnings,
+                r.error,
+            );
+        }
+        out
+    }
+}
+
+/// What a queue row being dragged carries.
+#[derive(Clone)]
+pub(super) struct DragJob {
+    pub(super) id: u64,
+    pub(super) name: String,
+}
+
+/// The name under the pointer while a row is dragged.
+pub(super) struct DragGhost(pub(super) String);
+
+impl Render for DragGhost {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        popover_surface(cx)
+            .px_3()
+            .py_1()
+            .text_role(TextRole::Caption, cx)
+            .text_color(p.fg)
+            .child(self.0.clone())
+    }
+}
+
+impl Workspace {
+    /// The log tab: one row per job that ended, newest first.
+    pub(super) fn log_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let p = palette(cx);
+        let now = chrono::Local::now();
+        let mut list = div()
+            .id("log-list")
+            .v_flex()
+            .flex_shrink(1.)
+            .min_h_0()
+            .pb_2()
+            .overflow_y_scroll();
+        if self.joblog.records.is_empty() {
+            return list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child("No jobs logged yet. Every scan that ends is added here."),
+            );
+        }
+        for r in self.joblog.records.iter().rev() {
+            let (ic, color) = match r.status {
+                Status::Saved => (IconName::CircleCheck, p.ok),
+                Status::Failed => (IconName::CircleX, p.danger),
+                _ => (IconName::CircleX, p.muted),
+            };
+            let mut parts: Vec<String> = Vec::new();
+            match (&r.error, r.status) {
+                (Some(e), _) => parts.push(e.clone()),
+                (None, Status::Saved) => {}
+                (None, s) => parts.push(s.label().to_string()),
+            }
+            if let Some(d) = r.dpi {
+                parts.push(format!("{d:.0} dpi"));
+            }
+            if let Some(s) = r.duration_s {
+                parts.push(batch::format_duration(s as f32));
+            }
+            parts.extend(r.warnings.iter().cloned());
+            if r.retry_of.is_some() {
+                parts.push("retry".into());
+            }
+            let line = parts.join(" \u{b7} ");
+            list = list.child(tid(
+                format_args!("log-row-{}", r.job),
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .px_3()
+                    .h(px(24.))
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .hover(|d| d.bg(p.hover))
+                    .child(icon(ic).xsmall().text_color(color))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_shrink_0()
+                            .text_color(p.muted)
+                            .child(joblog::short_time(&r.time, now)),
+                    )
+                    .child(
+                        div()
+                            .w(px(96.))
+                            .flex_shrink_0()
+                            .truncate()
+                            .child(r.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_color(row_muted(&p))
+                            .child(line),
+                    ),
+            ));
+        }
+        list
+    }
+}

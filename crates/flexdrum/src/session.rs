@@ -2,7 +2,7 @@
 //! sends `Command`s and receives `Event`s. Nothing here is platform specific; the transport crate
 //! picks the OS backend.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -234,6 +234,8 @@ pub struct Session {
     cancel: Arc<AtomicBool>,
     /// Queued jobs the user removed before they started.
     skipped: Arc<Mutex<HashSet<u64>>>,
+    /// Jobs queued and not yet started, in the order they run (see [`Session::reorder`]).
+    pending: Arc<Mutex<VecDeque<ScanJob>>>,
     /// Test hook: jobs that fail when the scanner reaches them (see [`Session::fail_job`]).
     failing: Arc<Mutex<HashSet<u64>>>,
     /// Pace of the simulator when it is the source.
@@ -274,6 +276,8 @@ impl Session {
         let cancel = Arc::new(AtomicBool::new(false));
         let skipped: Arc<Mutex<HashSet<u64>>> = Default::default();
         let failing: Arc<Mutex<HashSet<u64>>> = Default::default();
+        let pending: Arc<Mutex<VecDeque<ScanJob>>> = Default::default();
+        let worker_pending = pending.clone();
         let (worker_cancel, worker_skipped) = (cancel.clone(), skipped.clone());
         let worker_failing = failing.clone();
         let worker_speed = sim_speed.clone();
@@ -288,6 +292,7 @@ impl Session {
                     worker_cancel,
                     worker_skipped,
                     worker_failing,
+                    worker_pending,
                     worker_speed,
                     worker_hold,
                 )
@@ -298,6 +303,7 @@ impl Session {
                 commands: tx,
                 cancel,
                 skipped,
+                pending,
                 failing,
                 sim_speed,
                 hold,
@@ -308,7 +314,29 @@ impl Session {
 
     pub fn send(&self, c: Command) {
         self.cancel.store(false, Ordering::Relaxed);
+        // Scan jobs wait in a shared list from here on, so they can be reordered before they
+        // start; the worker is told to run whatever the list holds.
+        let c = match c {
+            Command::Scan(jobs) => {
+                self.pending.lock().unwrap().extend(jobs);
+                Command::Scan(Vec::new())
+            }
+            c => c,
+        };
         let _ = self.commands.send(c);
+    }
+
+    /// Puts the queued jobs that have not started in the order of `ids` (ids that are not queued
+    /// are ignored; queued jobs not named keep their order, after the named ones).
+    pub fn reorder(&self, ids: &[u64]) {
+        let mut q = self.pending.lock().unwrap();
+        let mut rest: Vec<ScanJob> = q.drain(..).collect();
+        for id in ids {
+            if let Some(i) = rest.iter().position(|j| j.id == *id) {
+                q.push_back(rest.remove(i));
+            }
+        }
+        q.extend(rest);
     }
 
     pub fn cancel(&self) {
@@ -372,12 +400,15 @@ fn open(source: &Source, speed: &SimSpeed) -> flextight::Result<Scanner> {
     }
 }
 
+// The shared handles come from `Session::start_with`; a struct for them would only rename them.
+#[allow(clippy::too_many_arguments)]
 fn worker(
     rx: std::sync::mpsc::Receiver<Command>,
     events: async_channel::Sender<Event>,
     cancel: Arc<AtomicBool>,
     skipped: Arc<Mutex<HashSet<u64>>>,
     failing: Arc<Mutex<HashSet<u64>>>,
+    pending: Arc<Mutex<VecDeque<ScanJob>>>,
     sim_speed: SimSpeed,
     hold: ScanHold,
 ) {
@@ -468,13 +499,18 @@ fn worker(
                 }
                 send(Event::Idle);
             }
-            Command::Scan(jobs) => {
+            Command::Scan(_) => {
                 let Some(s) = scanner.as_mut() else {
                     send(Event::Error("No scanner connected".into()));
                     continue;
                 };
-                let n = jobs.len().max(1) as f32;
-                for (i, job) in jobs.into_iter().enumerate() {
+                let n = pending.lock().unwrap().len().max(1) as f32;
+                let mut i = 0;
+                loop {
+                    let Some(job) = pending.lock().unwrap().pop_front() else {
+                        break;
+                    };
+                    i += 1;
                     if cancel.load(Ordering::Relaxed) {
                         send(Event::JobFailed {
                             job: job.id,
@@ -500,7 +536,7 @@ fn worker(
                     let mut obs = Progress {
                         events: events.clone(),
                         cancel: cancel.clone(),
-                        base: i as f32 / n,
+                        base: (i - 1) as f32 / n,
                         span: 1.0 / n,
                     };
                     match acquire_live(
@@ -574,6 +610,21 @@ mod tests {
             name: format!("job {id}"),
             request,
         }
+    }
+
+    #[test]
+    fn reorder_puts_named_jobs_first_in_order_and_keeps_the_rest() {
+        let (session, _events) = Session::start_with(SimSpeed::new(0.0));
+        session.pending.lock().unwrap().extend((1..=5).map(job));
+        session.reorder(&[4, 2, 99, 1]);
+        let ids: Vec<u64> = session
+            .pending
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|j| j.id)
+            .collect();
+        assert_eq!(ids, [4, 2, 1, 3, 5]);
     }
 
     #[test]

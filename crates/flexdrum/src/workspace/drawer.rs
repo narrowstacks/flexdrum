@@ -7,16 +7,19 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::job_log::{DragGhost, DragJob};
 use super::panels::{GAP, inspector_reach};
 use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
+use crate::joblog;
+use crate::notify::plain_cause;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
-    ButtonKind, ButtonSize, SelectionExt, button, float, popover_surface, tool_button,
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, button, float, popover_surface, tool_button,
 };
 
 /// Width of the queue popover.
@@ -28,8 +31,13 @@ const STRIP_H: Pixels = px(128.);
 /// How long the popover stays open on its own when a scan starts.
 const AUTO_OPEN: Duration = Duration::from_secs(4);
 
-/// "3200 dpi · 5518 x 5304 px · 176 MB · 3 min", or why the job can't be planned.
-pub(in crate::workspace) fn job_line(job: &PlannedJob, out: OutputFormat) -> String {
+/// "3200 dpi · 5518 x 5304 px · 176 MB · 3 min", or why the job can't be planned. `time`
+/// replaces the model's estimate (a measured one, or how long the job took).
+pub(in crate::workspace) fn job_line(
+    job: &PlannedJob,
+    out: OutputFormat,
+    time: Option<String>,
+) -> String {
     let Ok(plan) = &job.plan else {
         return job.detail();
     };
@@ -40,7 +48,7 @@ pub(in crate::workspace) fn job_line(job: &PlannedJob, out: OutputFormat) -> Str
             e.output.0,
             e.output.1,
             batch::format_bytes(e.bytes_3f),
-            batch::format_duration(e.job_s)
+            time.unwrap_or_else(|| batch::format_duration(e.job_s))
         );
     }
     line
@@ -95,6 +103,30 @@ impl Workspace {
             Vec::new()
         };
         let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done);
+        let failed = self.failed_jobs().len();
+        let show_log = self.joblog.show;
+        let tab = |id: &'static str, label: &str, on: bool, log: bool| {
+            tid(
+                id,
+                button(
+                    id,
+                    if on {
+                        ButtonKind::Secondary
+                    } else {
+                        ButtonKind::Ghost
+                    },
+                    ButtonSize::XSmall,
+                    cx,
+                )
+                .label(label.to_string())
+                .on_click(cx.listener(move |this, _, _, cx| this.show_log(log, cx))),
+            )
+        };
+        let tabs = div()
+            .h_flex()
+            .gap_1()
+            .child(tab("drawer-tab-queue", "Queue", !show_log, false))
+            .child(tab("drawer-tab-log", "Log", show_log, true));
         let header = div()
             .h_flex()
             .gap_2()
@@ -102,21 +134,54 @@ impl Workspace {
             .py_2()
             .text_role(TextRole::Caption, cx)
             .numeric()
-            .child(div().flex_1().font_semibold().child({
-                let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
-                let parts: Vec<String> = [
-                    (n(Phase::Running), "running"),
-                    (n(Phase::Queued), "queued"),
-                    (ready.len(), "ready"),
-                    (n(Phase::Done), "done"),
-                ]
-                .into_iter()
-                .filter(|(c, _)| *c > 0)
-                .map(|(c, w)| format!("{c} {w}"))
-                .collect();
-                parts.join(" \u{b7} ")
+            .child(tabs)
+            .child(div().flex_1().min_w_0().truncate().font_semibold().child({
+                if show_log {
+                    match self.joblog.records.len() {
+                        1 => "1 job".to_string(),
+                        n => format!("{n} jobs"),
+                    }
+                } else {
+                    let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
+                    let parts: Vec<String> = [
+                        (n(Phase::Running), "running"),
+                        (n(Phase::Queued), "queued"),
+                        (ready.len(), "ready"),
+                        (n(Phase::Done), "done"),
+                    ]
+                    .into_iter()
+                    .filter(|(c, _)| *c > 0)
+                    .map(|(c, w)| format!("{c} {w}"))
+                    .collect();
+                    parts.join(" \u{b7} ")
+                }
             }))
-            .when(finished, |d| {
+            .when(!show_log && failed > 0, |d| {
+                d.child(tid(
+                    "queue-retry-failed",
+                    button(
+                        "queue-retry-failed",
+                        ButtonKind::Ghost,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .label(format!("Retry failed ({failed})"))
+                    .unavailable(!self.can_retry())
+                    .on_click(cx.listener(|this, _, _, cx| this.retry_failed(cx))),
+                ))
+            })
+            .when(show_log, |d| {
+                d.child(tid(
+                    "log-reveal",
+                    button("log-reveal", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .label("Show file")
+                        .unavailable(!joblog::path(&self.output_dir()).exists())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.reveal_path(&joblog::path(&this.output_dir()))
+                        })),
+                ))
+            })
+            .when(!show_log && finished, |d| {
                 d.child(tid(
                     "queue-clear",
                     button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -168,7 +233,10 @@ impl Workspace {
             .min_h_0()
             .pb_2()
             .overflow_y_scroll();
-        for (ph, title) in [(Phase::Running, "Running"), (Phase::Queued, "Queued")] {
+        for (ph, title) in [
+            (Phase::Running, "Running"),
+            (Phase::Queued, "Queued \u{b7} drag to reorder"),
+        ] {
             let items: Vec<&QueueItem> =
                 self.queue.iter().filter(|q| self.phase(q) == ph).collect();
             if items.is_empty() {
@@ -182,7 +250,11 @@ impl Workspace {
                     Phase::Running => (IconName::LoaderCircle, p.accent),
                     _ => (IconName::Clock, p.muted),
                 };
-                let mut r = row(key.clone(), ic, color, q.name.clone(), q.line.clone());
+                let time = (ph == Phase::Queued)
+                    .then(|| self.measured_time(&q.job))
+                    .flatten();
+                let line = job_line(&q.job, self.output_format(), time);
+                let mut r = row(key.clone(), ic, color, q.name.clone(), line);
                 if ph == Phase::Running
                     && let Some(f) = self.job_fraction_shown(q)
                 {
@@ -197,6 +269,16 @@ impl Workspace {
                     );
                 }
                 if ph == Phase::Queued {
+                    let name = q.name.clone();
+                    r =
+                        r.cursor_grab()
+                            .on_drag(DragJob { id, name }, |d, _, _, cx| {
+                                cx.new(|_| DragGhost(d.name.clone()))
+                            })
+                            .drag_over::<DragJob>(move |s, _, _, _| s.bg(p.hover))
+                            .on_drop(cx.listener(move |this, d: &DragJob, _, cx| {
+                                this.move_job(d.id, id, cx)
+                            }));
                     r = r.child(
                         div()
                             .opacity(0.)
@@ -215,7 +297,7 @@ impl Workspace {
                             )),
                     );
                 }
-                list = list.child(r);
+                list = list.child(tid(format_args!("job-row-{id}"), r));
             }
         }
         if !ready.is_empty() {
@@ -228,7 +310,7 @@ impl Workspace {
                     IconName::ScanLine,
                     if warn { p.warn } else { p.muted },
                     job.name.clone(),
-                    job_line(job, out),
+                    job_line(job, out, self.measured_time(job)),
                 ));
             }
         }
@@ -243,11 +325,14 @@ impl Workspace {
                 let id = q.id;
                 let key: SharedString = format!("job-{id}").into();
                 let (ic, color, line) = match &q.state {
-                    JobState::Done(_) => match &q.focus_warning {
-                        Some(w) => (IconName::TriangleAlert, p.warn, format!("{w} · {}", q.line)),
-                        None => (IconName::CircleCheck, p.ok, q.line.clone()),
-                    },
-                    JobState::Failed(e) => (IconName::CircleX, p.danger, e.clone()),
+                    JobState::Done(_) => {
+                        let line = job_line(&q.job, self.output_format(), None);
+                        match &q.focus_warning {
+                            Some(w) => (IconName::TriangleAlert, p.warn, format!("{w} · {line}")),
+                            None => (IconName::CircleCheck, p.ok, line),
+                        }
+                    }
+                    JobState::Failed(e) => (IconName::CircleX, p.danger, plain_cause(e)),
                     JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
                     _ => (IconName::CircleX, p.muted, "removed".into()),
                 };
@@ -270,10 +355,22 @@ impl Workspace {
                             )),
                     );
                 }
+                if matches!(q.state, JobState::Failed(_)) {
+                    r = r.child(tid(
+                        format_args!("job-retry-{id}"),
+                        tool_button(("job-retry", id as usize), IconName::RotateCcw, "Retry")
+                            .xsmall()
+                            .unavailable(!self.can_retry())
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.retry_jobs(&[id], cx)),
+                            ),
+                    ));
+                }
                 list = list.child(r);
             }
         }
-        let empty = self.queue.is_empty() && ready.is_empty();
+        let list = if show_log { self.log_list(cx) } else { list };
+        let empty = !show_log && self.queue.is_empty() && ready.is_empty();
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {

@@ -3,6 +3,7 @@ pub mod display;
 pub mod doc;
 pub mod holder_editor;
 pub mod icons;
+pub mod joblog;
 pub mod naming;
 pub mod notify;
 pub mod platform;

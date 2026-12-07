@@ -22,14 +22,36 @@ use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 pub(super) struct ScanRun {
     started: Instant,
     jobs: Range<u64>,
+    /// The jobs in the order the scanner takes them (the drag-reordered one), for each job's
+    /// share of the run's progress.
+    order: Vec<u64>,
 }
 
 impl ScanRun {
     pub(super) fn new(jobs: Range<u64>) -> Self {
         Self {
             started: Instant::now(),
+            order: jobs.clone().collect(),
             jobs,
         }
+    }
+
+    /// Job `job` now runs where `onto` does: before it when it came from below, after it when it
+    /// came from above.
+    pub(super) fn move_job(&mut self, job: u64, onto: u64) {
+        let (Some(from), Some(to)) = (
+            self.order.iter().position(|j| *j == job),
+            self.order.iter().position(|j| *j == onto),
+        ) else {
+            return;
+        };
+        self.order.remove(from);
+        let at = self
+            .order
+            .iter()
+            .position(|j| *j == onto)
+            .map_or(self.order.len(), |p| p + usize::from(from < to));
+        self.order.insert(at, job);
     }
 }
 
@@ -182,8 +204,9 @@ impl Workspace {
     fn job_fraction(&self, job: u64) -> Option<f32> {
         let run = self.scan_run.as_ref().filter(|r| r.jobs.contains(&job))?;
         let (f, _) = self.progress.as_ref()?;
-        let n = (run.jobs.end - run.jobs.start) as f32;
-        Some((f * n - (job - run.jobs.start) as f32).clamp(0.0, 1.0))
+        let n = run.order.len() as f32;
+        let at = run.order.iter().position(|j| *j == job)? as f32;
+        Some((f * n - at).clamp(0.0, 1.0))
     }
 
     /// Where job `job` is, or None when it is not in the queue (or was removed from it).

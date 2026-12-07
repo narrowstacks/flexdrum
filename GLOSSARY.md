@@ -120,5 +120,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Job notification**: a text-only message about an unattended batch (done, failed, stalled,
   scanner disconnected), shown by the OS or only recorded in the UI harness. The rules live in
   `flexdrum::notify`; nothing leaves the Mac.
+- **Batch log**: `flexcolor-log.jsonl` in the output folder, one JSON line per job that ended
+  (saved, failed, canceled, removed), shown in the queue popover's Log tab and used to estimate
+  how long a job at a given dpi takes.
+- **Retry**: queueing a failed job again as a new job with the same plan, name and crop; its log
+  line names the job it retries.
 - **Stall**: a running batch that has made no progress (no rows, progress step or job change) for
   the stall time in Settings. Judged from time alone; the scanner reports no stall state.
