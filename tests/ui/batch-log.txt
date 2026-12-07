@@ -71,6 +71,16 @@ shot reorder-before.png
 drag-id job-row-11 0 24
 expect queue order: 10 12 11
 shot reorder-after.png
+# Saves finish in no fixed order, so the log order is only checked where the script holds the
+# scanner: each job is held mid-scan until the one before it has its log line.
+sim-step 0.4
+wait-for live: Job(12) partial
+wait-for log 10: saved
+expect-not log 11:
+sim-step 0.7
+wait-for live: Job(11) partial
+wait-for log 12: saved
 sim-release
 idle 300
-expect log order: 2 1 3 4 5 7 6 8 9 10 12 11
+expect log 11: saved
+expect-end log order: | 10 12 11

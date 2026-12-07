@@ -165,6 +165,14 @@ impl ScanHold {
         self.0.1.notify_all();
     }
 
+    /// Lets a held scan continue and holds again at the first band that takes the run to
+    /// `fraction`. Without a gap in between, so a fast scan cannot slip past the next hold.
+    pub fn release_to(&self, fraction: f32) {
+        *self.1.lock().unwrap() = fraction;
+        *self.0.0.lock().unwrap() = HoldState::Armed;
+        self.0.1.notify_all();
+    }
+
     pub fn state(&self) -> HoldState {
         *self.0.0.lock().unwrap()
     }
