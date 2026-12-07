@@ -478,7 +478,7 @@ impl Harness {
             match word {
                 "shift" => m.shift = true,
                 "alt" => m.alt = true,
-                "secondary" if cfg!(target_os = "macos") => m.platform = true,
+                "secondary" if flexdrum_app::platform::MAC => m.platform = true,
                 "secondary" => m.control = true,
                 other => return Err(format!("unknown modifier {other}")),
             }

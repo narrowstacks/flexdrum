@@ -15,7 +15,7 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 - One path per job: before writing an export, naming, develop or render helper, search for the existing one (app, `flexctl` and batch share it). Exports go through one path that links, records and verifies.
 - Compute once and pass it down: the time, ICC transforms, LUTs and developed tiles. Cache by key; never redo work just to get a by-product.
 - Keep `impl Workspace` thin: put rules in plain functions or modules that test without GPUI.
-- Platform code lives behind `platform/` with the same functions on every OS; no `target_os` checks elsewhere. The app crate cannot be checked for Windows from macOS, so keep Windows-only code small and self-contained.
+- Platform code lives behind `platform/` with the same functions on every OS; no `target_os` checks elsewhere. The app crate cannot be checked for Windows from macOS, so keep Windows-only code small and self-contained; `tools/check-platform.sh` type-checks `platform/` for Windows and Linux. Labels and key choices read `platform::MAC`.
 - Shared imaging helpers (percentile, median, luma, 8-bit conversion, blur) live in one module.
 
 ## Parallel work

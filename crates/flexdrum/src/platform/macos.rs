@@ -6,6 +6,19 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub const MAC: bool = true;
+
+/// `open -a <app> <file>`, or `open <file>` for the default app.
+pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
+    let mut c = std::process::Command::new("open");
+    if let Some(app) = app {
+        c.arg("-a").arg(app);
+    }
+    c
+}
+
+pub const DONE_SOUND: (&str, &[&str]) = ("afplay", &["/System/Library/Sounds/Glass.aiff"]);
+
 pub fn resident_memory() -> Option<u64> {
     let mut info: libc::mach_task_basic_info = unsafe { std::mem::zeroed() };
     let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;

@@ -78,7 +78,7 @@ impl Accent {
 
     /// Whether this platform has a system accent to follow.
     pub fn available(self) -> bool {
-        self != Accent::System || cfg!(target_os = "macos")
+        self != Accent::System || crate::platform::MAC
     }
 }
 

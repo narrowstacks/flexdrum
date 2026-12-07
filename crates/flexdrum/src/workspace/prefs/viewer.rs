@@ -210,7 +210,7 @@ impl Workspace {
             .child(format!(
                 "{}. {}",
                 capitalize(&self.display_origin.label()),
-                if cfg!(target_os = "macos") {
+                if crate::platform::MAC {
                     "Follows the window to another screen."
                 } else {
                     "Choose your monitor's profile if it is not close to sRGB."
