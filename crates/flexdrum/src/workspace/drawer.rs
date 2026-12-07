@@ -470,7 +470,8 @@ impl Workspace {
         } else {
             list.into_any_element()
         };
-        let empty = queue_tab && self.queue.is_empty() && ready.is_empty() && self.bx.items.is_empty();
+        let empty =
+            queue_tab && self.queue.is_empty() && ready.is_empty() && self.bx.items.is_empty();
         let bottom = STATUS_H
             + GAP * 2.
             + if self.settings.show_filmstrip {
