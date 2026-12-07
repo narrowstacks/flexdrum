@@ -151,7 +151,8 @@
 //!   work-mark              start counting the work frames do (see `bench`)
 //!   expect-work KIND MAX   fail when more than MAX of KIND happened since `work-mark`; KIND:
 //!                          `workspace`, `regions` (other than the viewer), `viewer`,
-//!                          `tile-jobs`, `images`
+//!                          `tile-jobs`, `images`, `tiles-rendered`, `tile-develops` (tile
+//!                          pictures developed)
 //!   expect-left-of A B     fail unless A's right edge is at or left of B's left edge
 //!   expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT
 //!                          fail unless INNER's edges are these many points inside OUTER's
@@ -862,10 +863,18 @@ impl Harness {
                     .ok_or(usage)?
                     .parse()
                     .map_err(|e| format!("expect-work: {e}"))?;
-                let k = ["workspace", "regions", "viewer", "tile-jobs", "images"]
-                    .iter()
-                    .position(|n| *n == kind)
-                    .ok_or(format!("expect-work: unknown kind {kind}"))?;
+                let k = [
+                    "workspace",
+                    "regions",
+                    "viewer",
+                    "tile-jobs",
+                    "images",
+                    "tiles-rendered",
+                    "tile-develops",
+                ]
+                .iter()
+                .position(|n| *n == kind)
+                .ok_or(format!("expect-work: unknown kind {kind}"))?;
                 let n = flexdrum_app::perf::counts()[k] - self.work_mark[k];
                 if n > max {
                     return Err(format!(

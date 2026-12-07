@@ -126,8 +126,10 @@ struct Doc {
     /// `rendered` as dimmed gray under the focus map, with the `rendered` it was made from.
     focus_backdrop: Option<(Arc<RenderImage>, Arc<RenderImage>)>,
     drawing_backdrop: bool,
-    /// What renders of the view keep for the next: the half-size draft of the view, dust repairs.
+    /// The half-size draft of the view that slider drags render.
     view_cache: render::ViewCache,
+    /// The dust repairs renders of the view, its draft and its tiles keep for the next.
+    repairs: render::RepairCache,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
@@ -147,8 +149,6 @@ struct Doc {
     /// and the view color's), setting and full size. Set with `before`.
     before_tiles: crate::tiles::Tiles,
     before_setting: Option<(u64, ImageSetting, (usize, usize))>,
-    /// The whole-scan dust repairs both sets of tiles use.
-    tile_repairs: crate::tiles::Repairs,
     /// `rendered` box-filtered down for the navigator.
     nav_thumb: Option<Arc<RenderImage>>,
 }
@@ -199,6 +199,7 @@ impl Doc {
             focus_backdrop: None,
             drawing_backdrop: false,
             view_cache: render::ViewCache::default(),
+            repairs: render::RepairCache::default(),
             rendered_key: 0,
             rendering: false,
             before: None,
@@ -208,9 +209,8 @@ impl Doc {
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
             tiles: crate::tiles::Tiles::default(),
-            before_tiles: crate::tiles::Tiles::default(),
+            before_tiles: crate::tiles::Tiles::bare(),
             before_setting: None,
-            tile_repairs: crate::tiles::Repairs::default(),
             nav_thumb: None,
         }
     }

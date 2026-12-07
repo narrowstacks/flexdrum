@@ -97,16 +97,14 @@ impl Workspace {
         }
         d.rendering = true;
         let view = d.view().clone();
-        let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
-        let scale = view_scale(&view, d.doc());
+        let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         let doc_id = d.id;
-        let cache = d.view_cache.clone();
+        let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         cx.spawn(async move |this, cx| {
             let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    let (r, cache) =
-                        cache.render(&view, draft, &setting, dark, dpi, scale, &color, clip);
+                    let (r, cache) = cache.render(&view, draft, &input, clip, &repairs);
                     let thumb = render::box_thumbnail(&r.image, super::tile_view::NAV_THUMB_SIDE);
                     ((r, thumb), cache)
                 })
@@ -200,20 +198,19 @@ impl Workspace {
         }
         d.rendering_before = true;
         let (view, setting, doc_id) = (d.view().clone(), d.render_before(kind), d.id);
-        let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
-        let scale = view_scale(&view, d.doc());
-        let cache = d.view_cache.clone();
+        let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         let tiles_of = (
             render::setting_key(&setting) ^ key,
             setting.clone(),
             tile::output_size(&d.doc().image, &setting),
         );
+        let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         cx.spawn(async move |this, cx| {
             let image = cx
                 .background_executor()
                 .spawn(async move {
                     let clip = (false, false);
-                    cache.render(&view, false, &setting, dark, dpi, scale, &color, clip)
+                    cache.render(&view, false, &input, clip, &repairs)
                 })
                 .await
                 .0
