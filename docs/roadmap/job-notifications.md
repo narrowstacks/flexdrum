@@ -1,6 +1,6 @@
 # Job notifications (done-partly)
 
-Status: done-partly (webhook and holder-change notifications deferred) | Size: S | Group: UI and workflow
+Status: done-partly (webhook deferred) | Size: S | Group: UI and workflow
 Depends on: batch-queue, robust-transport (failure and stall states)
 
 ## Goal
@@ -60,16 +60,15 @@ stalled, or the holder needs turning over. They should not have to come back to 
 - Quiet when frontmost: the doc does not ask for it, so the default is to notify anyway; Settings
   has "Only while Flexdrum is in the background". A stall nobody was told about stays open and is
   told on the next tick once the app is in the background.
-- Scanner disconnected: sent when the scanner goes away with jobs unfinished, once per batch. The
-  session only reports `Disconnected` for a user disconnect today, which cannot interrupt a
-  running batch, so this fires for real only once robust transport reports unplugs. It is unit
-  tested.
+- Scanner disconnected: sent when the scanner goes away with jobs unfinished, once per batch.
+  Robust transport now reports unplugs mid-batch, so it fires for real (simulator-verified).
 - Click: opens the queue popover with the job's row highlighted, and selects its document when
   the job saved one. Done and stall notes name a job; the batch summary opens the queue only.
 - Webhook or ntfy: deferred (see Follow-ups). No HTTP client is in the app, and adding one only
   for this is a larger change than the rest of the item. Until then nothing leaves the Mac, which
   Settings says.
-- Holder changed: deferred; the session has no holder-change event during a batch yet.
+- Holder changed: sent when the holder in the scanner is not the one the queued jobs need, once
+  per batch (see "Holder changed" below).
 - macOS: `UNUserNotificationCenter` through `objc2-user-notifications` (already built for GPUI,
   now also a direct macOS dependency in `platform/macos.rs`). Permission is asked when the first
   batch starts, not at launch. A bare executable has no bundle identifier and the center raises
@@ -90,6 +89,7 @@ stalled, or the holder needs turning over. They should not have to come back to 
 
 - `crates/flexdrum/src/notify.rs`: pure `Tracker` (done, failed, stalled, disconnected, dedupe,
   prefs, frontmost rule) with unit tests, including the stall detector at several speeds.
+- Holder changed event and notification (#118), see above.
 - Settings > Notifications: each kind, stall time, background-only, sound, Dock badge.
 - macOS delivery, click-to-open and Dock badge in `platform/macos.rs`.
 - Harness: failure injection, recorded notifications, `tests/ui/job-notifications.txt` (a
@@ -100,12 +100,43 @@ Acceptance: done, failed and stalled batches each produce one clear notification
 opens the job (met; the click path on macOS is code-complete but not exercised, see below).
 Nothing is sent off the machine (no webhook exists yet).
 
+## Holder changed (#118)
+
+If the holder is changed or removed while a batch is queued or running, the batch does not scan
+frames meant for another holder.
+
+- Opt-in: Settings > Scanning > "Check the holder before each batch scan", off by default. As far
+  as our RE shows, FlexColor's batch (`CBatchItem` -> `DoScanNew`, `docs/re/scan-flow.md`) does not
+  re-identify the holder between items, so the check is a Flexdrum extra and costs a holder read
+  per job. Off: no read between jobs, behaviour as before. The setting is stamped on each job when
+  the batch starts (`ScanJob::check_holder`), so a retry follows the setting at that time. The
+  Notifications > Holder switch only matters when the check is on.
+- Where (when on): the session reads the holder (`Scanner::detect_holder`, FlexColor's `ScanFrameID`, the
+  same read the preview uses) before each job starts, never during a scan, and sends no command
+  beyond that read. A read costs one full-width line, a few seconds on hardware.
+- What a job expects: the code the app detected for its frame (`ScanJob::holder`, kept for
+  retries); when holder detection was not used, the holder found before the batch's first job.
+- Outcome: an empty drum or a different code gives `Event::HolderChanged` (status line and a
+  `holder` notification, once per batch), then the job and every queued job fail with "not
+  scanned: the holder changed: expected the 60x60 / 60x45 holder, found no holder. ...". The
+  connection stays up. "Retry failed" checks again before the first job, so it only scans once the
+  right holder is back.
+- A read that finds no code (`Unreadable`) or fails for another reason does not stop the batch:
+  it proves nothing about the holder, and a flaky read must not block a long unattended batch.
+  A lost connection is handled as a disconnect.
+- Fail rather than pause: the queue has no paused state, and failed jobs plus Retry is the path
+  robust transport already uses.
+- Settings > Notifications has a "Holder" switch. The simulator swaps holders with `sim-fault
+  holder=CODE|none` and `holder-after=READS:CODE|none` (`SimFaults`).
+- Tests: `session.rs` (swap and removal, retry after the right holder is back, no check when the setting is off), `notify.rs`,
+  `sim.rs`, `tests/ui/holder-event.txt`. Hardware check still open (needs hardware): swap a holder
+  mid-batch on the 848 and confirm the strip reads on the first try between jobs.
+
 ## Follow-ups
 
 - Optional phone delivery (ntfy topic or webhook, HTTPS only, opt-in, counts and status only,
   shown exactly as sent) once the app has an HTTP client.
-- Holder changed notification; real unplug detection from robust transport (disconnect and
-  explicit stall states replace the time-based stall).
+- Explicit stall state from robust transport to replace the time-based stall.
 - Windows toasts and Linux `org.freedesktop.Notifications`.
 - Not verified on a signed app bundle: posting and clicking real macOS notifications needs a
   signed bundle (`universal-macos-build.md`); the unbundled build was checked for the fallback.

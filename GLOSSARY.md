@@ -4,6 +4,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 
 - **Preview**: a low-resolution (take 4) scan of a whole frame, used to place crops.
 - **Frame**: one opening (aperture) of a film holder, with its size in cm.
+- **Holder check**: an opt-in setting (off by default; FlexColor has no equivalent). When on, a
+  batch reads the holder's code strip before each job, never during a scan. A different holder or
+  an empty drum stops the batch ("holder changed") and the jobs not scanned fail and can be
+  retried.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
 - **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,

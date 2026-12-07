@@ -150,6 +150,16 @@ impl Workspace {
         self.deliver(notes, cx);
     }
 
+    /// The holder in the scanner is not the one the next job was queued for.
+    pub(super) fn notify_holder_changed(&mut self, left: usize, cx: &mut Context<Self>) {
+        let prefs = self.settings.notify.prefs();
+        let notes = self
+            .notify
+            .tracker
+            .holder_changed(left, Self::notify_env(&prefs, cx));
+        self.deliver(notes, cx);
+    }
+
     /// Hands the queue's state changes since the last call to the tracker and shows what it asks
     /// for.
     pub(super) fn drain_notifications(&mut self, cx: &mut Context<Self>) {
@@ -283,11 +293,12 @@ impl Workspace {
         );
         let n = &self.settings.notify;
         out += &format!(
-            "notify settings: done={} failed={} stalled={} disconnected={} background_only={} sound={} badge={} stall_min={}\n",
+            "notify settings: done={} failed={} stalled={} disconnected={} holder={} background_only={} sound={} badge={} stall_min={}\n",
             n.done,
             n.failed,
             n.stalled,
             n.disconnected,
+            n.holder,
             n.background_only,
             n.sound,
             n.badge,

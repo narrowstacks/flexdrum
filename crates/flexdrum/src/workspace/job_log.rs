@@ -30,6 +30,7 @@ pub(super) struct Again {
     setting: Option<ImageSetting>,
     film: Option<Film>,
     engine: Option<EngineKind>,
+    holder: Option<u16>,
 }
 
 /// The log as read from the output folder, and which tab the queue popover shows.
@@ -62,7 +63,15 @@ impl Workspace {
             setting: self.batch_setting.clone(),
             film: Some(self.batch_film),
             engine: Some(self.batch_engine),
+            holder: self.holder_for_job(),
         }
+    }
+
+    /// The detected holder's code, when it is the one the chosen frame belongs to.
+    pub(super) fn holder_for_job(&self) -> Option<u16> {
+        self.detected_holder
+            .filter(|(_, id)| *id == self.frame.id)
+            .map(|(c, _)| c)
     }
 
     /// A job ended: one line in the log, and in the list the estimates and the log pane read.
@@ -194,6 +203,8 @@ impl Workspace {
                     id,
                     name: o.job.name.clone(),
                     request: o.job.request.clone(),
+                    holder: o.again.holder,
+                    check_holder: false,
                 };
                 self.queue.push(QueueItem {
                     id,
@@ -255,7 +266,16 @@ impl Workspace {
     }
 
     /// Starts the batch of `jobs` (queued from `first` on) on the scanner.
-    pub(super) fn launch_batch(&mut self, first: u64, jobs: Vec<ScanJob>, cx: &mut Context<Self>) {
+    pub(super) fn launch_batch(
+        &mut self,
+        first: u64,
+        mut jobs: Vec<ScanJob>,
+        cx: &mut Context<Self>,
+    ) {
+        for j in &mut jobs {
+            j.check_holder = self.settings.check_holder;
+        }
+        self.holder_note = None;
         self.scan_run = Some(scan_progress::ScanRun::new(first..self.next_job));
         self.notify_batch_started(first, cx);
         self.busy = true;

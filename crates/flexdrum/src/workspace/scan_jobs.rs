@@ -128,6 +128,7 @@ impl Workspace {
         if !detect {
             // A by-hand pick: the last holder reading no longer describes what is previewed.
             self.detected = None;
+            self.detected_holder = None;
         }
         let custom = detect.then(|| {
             let store = &self.profiles.read(cx).store;
@@ -182,6 +183,8 @@ impl Workspace {
                     id,
                     name: job.name.clone(),
                     request: job.request.clone(),
+                    holder: self.holder_for_job(),
+                    check_holder: false,
                 };
                 self.queue.push(QueueItem {
                     id,

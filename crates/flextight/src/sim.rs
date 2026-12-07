@@ -604,6 +604,10 @@ struct Faults {
     stall_after: Option<u32>,
     /// Image READs left before the cable comes out.
     unplug_after: Option<u32>,
+    /// The holder in the drum when it is not the one the simulator was built with (`Some(None)`
+    /// is an empty drum), and a swap to play after N more image READs.
+    holder: Option<Option<u16>>,
+    swap_after: Option<(u32, Option<u16>)>,
     stalled: bool,
     unplugged: bool,
 }
@@ -618,6 +622,18 @@ enum Injected {
     BusyPoll,
     /// READ answers "line not ready".
     NotReady,
+}
+
+/// A holder fault's holder: `none` for an empty drum, else a hex code. The outer `None` is a
+/// parse failure.
+fn parse_holder_fault(v: &str) -> Option<Option<u16>> {
+    if v == "none" {
+        Some(None)
+    } else {
+        u16::from_str_radix(v.trim_start_matches("0x"), 16)
+            .ok()
+            .map(Some)
+    }
 }
 
 /// "forever" or a count.
@@ -667,6 +683,21 @@ impl SimFaults {
         self.0.lock().unwrap().unplug_after = Some(reads);
     }
 
+    /// Swaps the holder in the drum now: a code, or `None` for an empty drum.
+    pub fn swap_holder(&self, holder: Option<u16>) {
+        self.0.lock().unwrap().holder = Some(holder);
+    }
+
+    /// Swaps the holder after `reads` more image READs, so a swap lands inside a scan.
+    pub fn swap_holder_after(&self, reads: u32, holder: Option<u16>) {
+        self.0.lock().unwrap().swap_after = Some((reads, holder));
+    }
+
+    /// The swapped-in holder, when there was a swap.
+    fn holder_override(&self) -> Option<Option<u16>> {
+        self.0.lock().unwrap().holder
+    }
+
     pub fn stall(&self) {
         self.0.lock().unwrap().stalled = true;
     }
@@ -686,7 +717,8 @@ impl SimFaults {
 
     /// Applies one fault by name: `busy=N`, `busy-reads=N`, `busy-status=[OP:]N` (N a count or
     /// `forever`), `sense=[OP:]CODE[,CODE...]` (OP and CODE in hex, e.g. `sense=f0:0900,0902`),
-    /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`.
+    /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`,
+    /// `holder=CODE|none` (swap the holder now; CODE in hex) and `holder-after=READS:CODE|none`.
     pub fn apply(&self, spec: &str) -> std::result::Result<(), String> {
         let bad = || format!("bad simulator fault {spec:?}");
         match spec.trim().split_once('=') {
@@ -708,6 +740,14 @@ impl SimFaults {
                 }
                 "stall-after" => self.stall_after(v.parse().map_err(|_| bad())?),
                 "unplug-after" => self.unplug_after(v.parse().map_err(|_| bad())?),
+                "holder" => self.swap_holder(parse_holder_fault(v).ok_or_else(bad)?),
+                "holder-after" => {
+                    let (n, h) = v.split_once(':').ok_or_else(bad)?;
+                    self.swap_holder_after(
+                        n.parse().map_err(|_| bad())?,
+                        parse_holder_fault(h).ok_or_else(bad)?,
+                    );
+                }
                 "sense" => {
                     let (op, codes) = match v.split_once(':') {
                         Some((op, codes)) => {
@@ -750,6 +790,14 @@ impl SimFaults {
             }
             if fires(&mut f.stall_after) {
                 f.stalled = true;
+            }
+            if let Some((n, h)) = f.swap_after {
+                if n == 0 {
+                    f.holder = Some(h);
+                    f.swap_after = None;
+                } else {
+                    f.swap_after = Some((n - 1, h));
+                }
             }
         }
         if f.unplugged {
@@ -1050,7 +1098,8 @@ impl Sim848 {
     /// Light through the holder's code strip at `x_cm` across the field: a dark holder body with
     /// bright cells, or open light when no holder is inserted.
     fn strip_transmission(&self, x_cm: f32, take: u32, dpi: f32) -> f32 {
-        let Some(code) = self.holder else { return 1.0 };
+        let held = self.faults.holder_override().unwrap_or(self.holder);
+        let Some(code) = held else { return 1.0 };
         let field = (f848::CCD_PIXELS / take) as f32 * 2.54 / dpi;
         let left = (field - crate::holders::CELLS as f32 * crate::holders::CELL_CM) / 2.0;
         let k = ((x_cm - left) / crate::holders::CELL_CM).floor();
@@ -1643,6 +1692,27 @@ mod tests {
         empty.holder = None;
         let mut scanner = Scanner::open(Box::new(empty)).unwrap();
         assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Empty);
+    }
+
+    #[test]
+    fn holder_swap_faults_change_what_the_strip_shows_and_replug_clears_them() {
+        use crate::holders::Detection;
+        let faults = SimFaults::default();
+        let mut sim = Sim848::new(test_chart);
+        sim.holder = Some(0x760a);
+        sim.faults = faults.clone();
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Code(0x760a));
+        faults.apply("holder=7707").unwrap();
+        assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Code(0x7707));
+        faults.apply("holder=none").unwrap();
+        assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Empty);
+        faults.apply("holder-after=3:760a").unwrap();
+        assert!(faults.apply("holder-after=x").is_err());
+        assert!(faults.apply("holder=zz").is_err());
+        assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Empty);
+        faults.replug();
+        assert_eq!(scanner.detect_holder(&()).unwrap(), Detection::Code(0x760a));
     }
 
     #[test]

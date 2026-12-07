@@ -26,6 +26,12 @@ pub struct ScanJob {
     pub id: u64,
     pub name: String,
     pub request: ScanRequest,
+    /// Code of the holder the job's frame was queued for. Checked before the job starts; `None`
+    /// (holder detection was not used) expects the holder that was in when the batch began.
+    pub holder: Option<u16>,
+    /// Read the holder before this job (a Settings choice; off by default, as FlexColor does
+    /// not re-identify the holder between batch items).
+    pub check_holder: bool,
 }
 
 pub enum Command {
@@ -214,6 +220,14 @@ pub enum Event {
     Progress {
         fraction: f32,
         message: String,
+    },
+    /// The holder in the scanner is not the one the next job was queued for, so the batch
+    /// stopped before scanning it. `message` says what was expected and found. It comes before
+    /// the jobs fail with [`HOLDER_CHANGED`] (the unscanned jobs are retryable).
+    HolderChanged {
+        message: String,
+        /// Jobs not scanned because of it, the one that was next included.
+        left: usize,
     },
     /// Result of reading the holder code; `frame` is the holder that will be previewed.
     HolderDetected {
@@ -569,6 +583,8 @@ fn worker(
                 };
                 let n = pending.lock().unwrap().len().max(1) as f32;
                 let mut i = 0;
+                // What the drum held when the batch began, for jobs that name no holder.
+                let mut baseline: Option<Detection> = None;
                 loop {
                     let Some(job) = pending.lock().unwrap().pop_front() else {
                         break;
@@ -587,6 +603,62 @@ fn worker(
                             error: "removed".into(),
                         });
                         continue;
+                    }
+                    let holder_obs = Progress {
+                        events: events.clone(),
+                        cancel: cancel.clone(),
+                        base: (i - 1) as f32 / n,
+                        span: 0.0,
+                    };
+                    match if job.check_holder {
+                        check_holder(s, &job, &mut baseline, &holder_obs)
+                    } else {
+                        Ok(None)
+                    } {
+                        Ok(None) => {}
+                        Ok(Some(message)) => {
+                            send(Event::HolderChanged {
+                                message: message.clone(),
+                                left: 1 + pending.lock().unwrap().len(),
+                            });
+                            let error = format!("{HOLDER_CHANGED}: {message}");
+                            send(Event::JobFailed {
+                                job: job.id,
+                                error: error.clone(),
+                            });
+                            let rest: Vec<ScanJob> = pending.lock().unwrap().drain(..).collect();
+                            for j in rest {
+                                skipped.lock().unwrap().remove(&j.id);
+                                send(Event::JobFailed {
+                                    job: j.id,
+                                    error: error.clone(),
+                                });
+                            }
+                            break;
+                        }
+                        Err(e) if connection_lost(&e) => {
+                            send(Event::JobFailed {
+                                job: job.id,
+                                error: e.to_string(),
+                            });
+                            lose(
+                                &mut scanner,
+                                &mut why,
+                                format!("Reading the holder failed: {e}"),
+                            );
+                            let rest: Vec<ScanJob> = pending.lock().unwrap().drain(..).collect();
+                            for j in rest {
+                                skipped.lock().unwrap().remove(&j.id);
+                                send(Event::JobFailed {
+                                    job: j.id,
+                                    error: NOT_SCANNED.into(),
+                                });
+                            }
+                            break;
+                        }
+                        // A failed read proves nothing about the holder; the scan reports a
+                        // scanner that really is in trouble.
+                        Err(e) => log::warn!("holder check before job {} failed: {e}", job.id),
                     }
                     send(Event::JobStarted { job: job.id });
                     if failing.lock().unwrap().remove(&job.id) {
@@ -654,6 +726,54 @@ fn worker(
 /// Why queued jobs fail when the connection is lost before they start.
 pub const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
 
+/// Why queued jobs fail when the holder was changed before they started.
+pub const HOLDER_CHANGED: &str = "not scanned: the holder changed";
+
+/// Reads the holder before `job` and says what is wrong when it is not the one the job was
+/// queued for (`None` when all is well). This is the one place a batch looks at the holder:
+/// between jobs, never during a scan. A read that finds no code (a holder the strip does not
+/// name) proves nothing and lets the job go on; only an empty drum or a different code stops it.
+fn check_holder(
+    s: &mut Scanner,
+    job: &ScanJob,
+    baseline: &mut Option<Detection>,
+    obs: &Progress,
+) -> flextight::Result<Option<String>> {
+    let found = s.detect_holder(obs)?;
+    if found == Detection::Unreadable {
+        return Ok(None);
+    }
+    let expected = match job.holder {
+        Some(c) => Detection::Code(c),
+        None => *baseline.get_or_insert(found),
+    };
+    if expected == found {
+        return Ok(None);
+    }
+    let want = match (job.holder, expected) {
+        (Some(_), _) => format!("the {} holder", job.request.frame.name),
+        (None, d) => describe_holder(d),
+    };
+    Ok(Some(format!(
+        "expected {want}, found {}. Put the right holder back, then retry the failed jobs",
+        describe_holder(found)
+    )))
+}
+
+/// "no holder", "the 60x60 holder" or "an unknown holder (7707)".
+fn describe_holder(d: Detection) -> String {
+    match d {
+        Detection::Empty => "no holder".into(),
+        Detection::Unreadable => "a holder that could not be read".into(),
+        Detection::Code(c) => match holders::holder_frame(c)
+            .and_then(|id| flextight::frames::FRAMES_848.iter().find(|f| f.id == id))
+        {
+            Some(f) => format!("the {} holder", f.name),
+            None => format!("an unknown holder ({c:04X})"),
+        },
+    }
+}
+
 /// The scanner is gone or wedged: talking to it again needs a new connection.
 fn connection_lost(e: &flextight::Error) -> bool {
     matches!(
@@ -703,6 +823,8 @@ mod tests {
             id,
             name: format!("job {id}"),
             request,
+            holder: None,
+            check_holder: false,
         }
     }
 
@@ -905,6 +1027,7 @@ mod tests {
                 Event::Scanned { job, .. } => format!("scanned {job}"),
                 Event::Preview { .. } => "preview".into(),
                 Event::Error(e) => format!("error {e}"),
+                Event::HolderChanged { message, .. } => format!("holder {message}"),
                 Event::Idle => "idle".into(),
                 Event::Rows(_) | Event::Progress { .. } | Event::HolderDetected { .. } => {
                     continue;
@@ -914,6 +1037,95 @@ mod tests {
                 return out;
             }
         }
+    }
+
+    fn job_for(id: u64, holder: Option<u16>) -> ScanJob {
+        ScanJob {
+            holder,
+            check_holder: true,
+            ..job(id)
+        }
+    }
+
+    #[test]
+    fn swapped_holder_stops_the_batch_before_the_next_job_and_retry_works_with_the_right_one() {
+        let (session, events) = Session::start_with(SimSpeed::new(0.0));
+        session.send(Command::Connect(Source::Simulator));
+        // The holder comes out during job 1 and a different one goes in.
+        session.sim_faults().swap_holder_after(2, Some(0x7707));
+        session.send(Command::Scan(vec![
+            job_for(1, Some(0x760a)),
+            job_for(2, Some(0x760a)),
+            job_for(3, Some(0x760a)),
+        ]));
+        let got = until_idle(&events);
+        assert_eq!(got[..3], ["connected", "started 1", "scanned 1"], "{got:?}");
+        assert!(
+            got[3].starts_with("holder expected the 60x60 holder, found "),
+            "{got:?}"
+        );
+        for id in [2, 3] {
+            assert!(
+                got.iter()
+                    .any(|l| l.starts_with(&format!("failed {id}: {HOLDER_CHANGED}"))),
+                "{got:?}"
+            );
+        }
+        assert!(!got.iter().any(|l| l.starts_with("started 2")), "{got:?}");
+        assert_eq!(got.last().unwrap(), "idle");
+        // The connection stays: the right holder back and the failed jobs scan.
+        session.sim_faults().swap_holder(Some(0x760a));
+        session.send(Command::Scan(vec![
+            job_for(4, Some(0x760a)),
+            job_for(5, Some(0x760a)),
+        ]));
+        assert_eq!(
+            until_idle(&events),
+            ["started 4", "scanned 4", "started 5", "scanned 5", "idle"]
+        );
+    }
+
+    #[test]
+    fn a_swap_does_not_stop_a_batch_that_does_not_check() {
+        let (session, events) = Session::start_with(SimSpeed::new(0.0));
+        session.send(Command::Connect(Source::Simulator));
+        session.sim_faults().swap_holder_after(2, None);
+        session.send(Command::Scan(vec![
+            ScanJob {
+                holder: Some(0x760a),
+                ..job(1)
+            },
+            ScanJob {
+                holder: Some(0x760a),
+                ..job(2)
+            },
+        ]));
+        assert_eq!(
+            until_idle(&events),
+            [
+                "connected",
+                "started 1",
+                "scanned 1",
+                "started 2",
+                "scanned 2",
+                "idle"
+            ]
+        );
+    }
+
+    #[test]
+    fn removed_holder_stops_a_batch_that_named_no_holder() {
+        let (session, events) = Session::start_with(SimSpeed::new(0.0));
+        session.send(Command::Connect(Source::Simulator));
+        session.sim_faults().swap_holder_after(2, None);
+        session.send(Command::Scan(vec![job_for(1, None), job_for(2, None)]));
+        let got = until_idle(&events);
+        assert_eq!(got[..3], ["connected", "started 1", "scanned 1"], "{got:?}");
+        assert!(
+            got[3].starts_with("holder expected the 60x60 / 60x45 holder, found no holder."),
+            "{got:?}"
+        );
+        assert!(got[4].starts_with(&format!("failed 2: {HOLDER_CHANGED}")));
     }
 
     #[test]

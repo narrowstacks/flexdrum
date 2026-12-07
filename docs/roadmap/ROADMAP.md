@@ -98,7 +98,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Rotate and mirror](rotate-and-mirror.md) | Rotate/flip for scans stored as FlexColor does; follow-up: fine rotation | done | S | none |
 | [Per-crop rotation](per-crop-rotation.md) | Quarter turns and flip per crop, carried into the batch scans; preview, overlays and live scan display rotate too | done | M | crop editing, live scan preview |
 | [Device enumeration](device-enumeration.md) | Background enumeration; follow-ups: hot-plug notifications | done | M | robust transport |
-| [Job notifications](job-notifications.md) | System notifications for batch done, job failed, stalled or disconnected; optional webhook to a phone | done-partly | S | batch queue, robust transport |
+| [Job notifications](job-notifications.md) | System notifications for batch done, job failed, stalled, disconnected or holder changed; optional webhook to a phone | done-partly | S | batch queue, robust transport |
 
 ## Library and workflow
 
