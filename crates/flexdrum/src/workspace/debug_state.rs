@@ -113,6 +113,7 @@ impl Workspace {
             );
         }
         out += &self.dust_state();
+        out += &self.focus_state();
         if let Some(Adjustments::Classic { sharpen: u, .. }) = self
             .selected
             .map(|i| develop::adjustments(&self.docs[i].setting()))
@@ -177,7 +178,11 @@ impl Workspace {
             hex(viewer::crop_ink().1),
         );
         for q in &self.queue {
-            out += &format!("job {}: {} {:?}\n", q.id, q.name, q.state);
+            out += &format!("job {}: {} {:?}", q.id, q.name, q.state);
+            if let Some(w) = &q.focus_warning {
+                out += &format!(" focus: {w}");
+            }
+            out += "\n";
         }
         out += &self.scan_progress_state(cx);
         out += &self.densitometer_state();

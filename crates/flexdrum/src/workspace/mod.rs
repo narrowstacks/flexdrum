@@ -17,6 +17,7 @@ mod dust;
 mod empty_states;
 mod filmstrip;
 mod firmware;
+mod focus;
 mod frames;
 mod fx;
 mod holder_popover;
@@ -93,6 +94,12 @@ struct Doc {
     histogram: Option<Arc<Histogram>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
+    /// The scan's focus map and peaking, measured once when first needed.
+    focus: Option<Arc<render::Focus>>,
+    measuring_focus: bool,
+    /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
+    focus_overlay: Option<render::FocusOverlay>,
+    drawing_focus: bool,
     /// What renders of the view keep for the next: the half-size draft of the view, dust repairs.
     view_cache: render::ViewCache,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
@@ -131,6 +138,10 @@ impl Doc {
             histogram: None,
             clipping: None,
             dust: None,
+            focus: None,
+            measuring_focus: false,
+            focus_overlay: None,
+            drawing_focus: false,
             view_cache: render::ViewCache::default(),
             rendered_key: 0,
             rendering: false,
@@ -200,6 +211,8 @@ struct QueueItem {
     /// One dense line for the queue popover: dpi, px, size, time.
     line: String,
     state: JobState,
+    /// The scan's focus check found one side of the frame softer (`sharpness::FocusMap::check`).
+    focus_warning: Option<String>,
 }
 
 /// What a mouse drag in the viewer is doing.
@@ -349,6 +362,7 @@ pub struct Workspace {
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     dens: densitometer::Densi,
     dust_ui: dust::DustUi,
+    focus_ui: focus::FocusUi,
     neg_ui: negative::NegUi,
     roll_ui: roll::RollUi,
     library: library::LibraryUi,
@@ -557,6 +571,7 @@ impl Workspace {
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             dens: Default::default(),
             dust_ui: Default::default(),
+            focus_ui: Default::default(),
             neg_ui: Default::default(),
             roll_ui,
             library,

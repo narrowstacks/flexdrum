@@ -6,6 +6,7 @@
 mod contact_sheet;
 mod detect;
 mod firmware;
+mod focus;
 mod library;
 mod names;
 mod negative;
@@ -310,6 +311,8 @@ enum Cmd {
     },
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
+    /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
+    Focus(focus::FocusArgs),
     /// Import the scanner firmware from a FlexColor download, or show the imported set.
     #[command(subcommand)]
     Firmware(firmware::FirmwareCmd),
@@ -768,6 +771,7 @@ fn run(cli: Cli) -> Result<()> {
             write_outputs(&doc, &out, Some(&output), info.frame.name)?;
         }
         Cmd::Detect(args) => detect::run(args)?,
+        Cmd::Focus(args) => focus::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Negative(args) => negative::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,

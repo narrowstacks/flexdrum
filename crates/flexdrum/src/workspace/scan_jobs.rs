@@ -181,6 +181,7 @@ impl Workspace {
                     name: name.clone(),
                     line,
                     state: JobState::Waiting,
+                    focus_warning: None,
                 });
                 ScanJob { id, name, request }
             })

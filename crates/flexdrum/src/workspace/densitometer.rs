@@ -394,6 +394,9 @@ impl Workspace {
         let m = meter(d.doc());
         let base = self.base_now(d);
         let r = self.shown(point(&m, &d.doc().image, film, self.dens.radius()), &base);
+        let peaks = Self::focus_overlay(d)
+            .filter(|_| self.focus_ui.peaking)
+            .map(|o| o.peaks.clone());
         // Beside the pointer, flipped to stay inside the viewer.
         let b = self.viewer_bounds.get();
         let total_h = LOUPE + 26.0;
@@ -436,6 +439,15 @@ impl Workspace {
                                 .h(px(mh))
                                 .child(img(ImageSource::Render(src)).size_full()),
                         )
+                        .children(peaks.map(|peaks| {
+                            div()
+                                .absolute()
+                                .left(px(c - vx * mw))
+                                .top(px(c - vy * mh))
+                                .w(px(mw))
+                                .h(px(mh))
+                                .child(img(ImageSource::Render(peaks)).size_full())
+                        }))
                         .child(
                             div()
                                 .absolute()
@@ -585,6 +597,17 @@ impl Workspace {
                             this.dens.relative = !this.dens.relative;
                             cx.notify();
                         })),
+                )),
+            )
+            .child(
+                div().py_0p5().child(tid(
+                    "dens-peaking",
+                    checkbox("dens-peaking")
+                        .label("Focus peaking in the loupe")
+                        .checked(self.focus_ui.peaking)
+                        .on_click(
+                            cx.listener(|this, _: &bool, _, cx| this.toggle_focus_peaking(cx)),
+                        ),
                 )),
             );
 

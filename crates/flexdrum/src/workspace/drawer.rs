@@ -236,7 +236,10 @@ impl Workspace {
                 let id = q.id;
                 let key: SharedString = format!("job-{id}").into();
                 let (ic, color, line) = match &q.state {
-                    JobState::Done(_) => (IconName::CircleCheck, p.ok, q.line.clone()),
+                    JobState::Done(_) => match &q.focus_warning {
+                        Some(w) => (IconName::TriangleAlert, p.warn, format!("{w} · {}", q.line)),
+                        None => (IconName::CircleCheck, p.ok, q.line.clone()),
+                    },
                     JobState::Failed(e) => (IconName::CircleX, p.danger, e.clone()),
                     JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
                     _ => (IconName::CircleX, p.muted, "removed".into()),

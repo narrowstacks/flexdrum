@@ -485,6 +485,9 @@ pub struct SimConfig {
     /// Code of the inserted holder; None = empty drum.
     pub holder: Option<u16>,
     pub speed: SimSpeed,
+    /// Film tilted against the focal plane (see [`Sim848::focus_tilt`]), blur radius in mm at
+    /// the right edge of the field.
+    pub focus_tilt_mm: f32,
 }
 
 impl Default for SimConfig {
@@ -494,6 +497,7 @@ impl Default for SimConfig {
             strip: None,
             holder: Sim848::DEFAULT_HOLDER,
             speed: SimSpeed::default(),
+            focus_tilt_mm: 0.0,
         }
     }
 }
@@ -503,6 +507,8 @@ impl SimConfig {
     /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
     ///   ([`SimStrip::parse`]).
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
+    /// - `FLEXDRUM_SIM_FOCUS_TILT=0.3` tilts the film: sharp at the left edge of the field,
+    ///   blurred by 0.3 mm at the right.
     ///
     /// Speed (`FLEXDRUM_SIM_SPEED`, [`SimSpeed::from_env`]) and the image
     /// ([`SimConfig::image_path_from_env`]) are left to the caller.
@@ -517,6 +523,13 @@ impl SimConfig {
         }
         if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {
             c.holder = parse_holder(&v);
+        }
+        if let Some(mm) = std::env::var("FLEXDRUM_SIM_FOCUS_TILT")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|mm| mm.is_finite() && *mm >= 0.0)
+        {
+            c.focus_tilt_mm = mm;
         }
         c
     }
@@ -538,6 +551,7 @@ impl SimConfig {
         }
         sim.holder = self.holder;
         sim.speed = self.speed.clone();
+        sim.focus_tilt = self.focus_tilt_mm / 10.0;
         sim
     }
 }
@@ -570,6 +584,9 @@ pub struct Sim848 {
     pub vendor: [u8; 8],
     /// Pace against [`timing`]; instant unless set.
     pub speed: SimSpeed,
+    /// Film tilted against the focal plane: in focus at the left edge of the field, blurred
+    /// more and more toward the right, by this radius (cm) at the right edge. 0 = flat film.
+    pub focus_tilt: f32,
     /// When the modeled scanner finishes its current work, in wall-clock time.
     busy_until: Option<Instant>,
 }
@@ -592,6 +609,7 @@ impl Sim848 {
             log: Vec::new(),
             vendor: *b"Imacon  ",
             speed: SimSpeed::default(),
+            focus_tilt: 0.0,
             busy_until: None,
         }
     }
@@ -732,12 +750,70 @@ impl Sim848 {
         }
     }
 
+    /// Transmission of the film at a point, before focus.
+    fn film_at(&self, x_cm: f32, y_cm: f32, c: usize) -> f32 {
+        match (&self.strip, &self.image) {
+            (Some(s), _) => s.transmission(x_cm, y_cm, c),
+            // Around a real image the film is plain base, like a rebate.
+            (None, Some(i)) => i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c]),
+            (None, None) => (self.film)(x_cm, y_cm, c),
+        }
+    }
+
+    /// Film transmission of channel `c` along `n` pixels of a CCD line from pixel `x0`, at
+    /// `y_cm`, as the lens sees it: with a tilt, each pixel is a box average over the blur
+    /// there (columns averaged down, then across), a pixel apart so no stepping shows.
+    fn focused_line(&self, x0: u32, n: u32, y_cm: f32, c: usize, take: u32, dpi: f32) -> Vec<f32> {
+        const MAX_BLUR_PX: i64 = 16;
+        let pitch = 2.54 / dpi;
+        let x_cm = |px: i64| px as f32 * pitch;
+        let (x0, n) = (i64::from(x0), i64::from(n));
+        if self.focus_tilt <= 0.0 {
+            return (x0..x0 + n)
+                .map(|px| self.film_at(x_cm(px), y_cm, c))
+                .collect();
+        }
+        let field = (f848::CCD_PIXELS / take) as f32 * pitch;
+        let radius = |px: i64| {
+            let r = self.focus_tilt * (x_cm(px) / field).clamp(0.0, 1.0) / pitch;
+            (r.round() as i64).min(MAX_BLUR_PX)
+        };
+        let lo = x0 - MAX_BLUR_PX;
+        let mut prefix = vec![0.0f64];
+        for px in lo..x0 + n + MAX_BLUR_PX {
+            let r = radius(px);
+            let col: f32 = (-r..=r)
+                .map(|j| self.film_at(x_cm(px), y_cm + j as f32 * pitch, c))
+                .sum();
+            prefix.push(prefix[prefix.len() - 1] + f64::from(col / (2 * r + 1) as f32));
+        }
+        (x0..x0 + n)
+            .map(|px| {
+                let r = radius(px);
+                let (a, b) = ((px - r - lo) as usize, (px + r + 1 - lo) as usize);
+                ((prefix[b] - prefix[a]) / (2 * r + 1) as f64) as f32
+            })
+            .collect()
+    }
+
     fn raw_line(&self, out: &mut Vec<u8>) {
         let w = &self.window;
         let take = u32::from(w.take.max(1));
         let special = f848::special_pixels(w.take.max(1));
         let gap = f848::line_gap(w.take.max(1));
         let dpi = w.resolution as f32 / 10000.0;
+        // The film under each channel's row: B row sees film line i, G line i - g, R line i - 2g.
+        let film: Vec<Vec<f32>> = if self.mode == Mode::Image {
+            (0..3)
+                .map(|c| {
+                    let film_line = (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
+                    let y_cm = film_line.max(0.0) * 2.54 / dpi;
+                    self.focused_line(w.x, w.width, y_cm, c, take, dpi)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         for px in 0..(w.width + special) {
             for c in 0..3 {
                 let v = if px < special || self.mode == Mode::Dark {
@@ -749,21 +825,7 @@ impl Sim848 {
                             take,
                             dpi,
                         ),
-                        Mode::Image => {
-                            // B row sees film line i, G line i - g, R line i - 2g.
-                            let film_line =
-                                (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
-                            let x_cm = (w.x + px - special) as f32 * 2.54 / dpi;
-                            let y_cm = film_line.max(0.0) * 2.54 / dpi;
-                            match (&self.strip, &self.image) {
-                                (Some(s), _) => s.transmission(x_cm, y_cm, c),
-                                // Around a real image the film is plain base, like a rebate.
-                                (None, Some(i)) => {
-                                    i.transmission(x_cm, y_cm, c).unwrap_or(i.base[c])
-                                }
-                                (None, None) => (self.film)(x_cm, y_cm, c),
-                            }
-                        }
+                        Mode::Image => film.get(c).map_or(1.0, |f| f[(px - special) as usize]),
                         _ => 1.0,
                     };
                     // Mild vignetting so flat-field correction matters.
@@ -1174,6 +1236,23 @@ mod tests {
             );
         }
         assert_eq!(neg[2], pos[2]);
+    }
+
+    #[test]
+    fn focus_tilt_blurs_toward_the_right_edge() {
+        // Stripes 1 mm wide: sharp steps between 0 and 1, so blur leaves values in between.
+        let stripes: Film = |x, _, _| if (x * 5.0).fract() < 0.5 { 0.0 } else { 1.0 };
+        let mut sim = Sim848::new(stripes);
+        let dpi = 1000.0;
+        let n = f848::CCD_PIXELS;
+        let between = |line: &[f32]| line.iter().filter(|v| **v > 0.05 && **v < 0.95).count();
+        let flat = sim.focused_line(0, n, 0.0, 0, 1, dpi);
+        assert_eq!(between(&flat), 0);
+        sim.focus_tilt = 0.03;
+        let tilted = sim.focused_line(0, n, 0.0, 0, 1, dpi);
+        let third = n as usize / 3;
+        let (left, right) = (between(&tilted[..third]), between(&tilted[2 * third..]));
+        assert!(right > 4 * left.max(1), "left {left}, right {right}");
     }
 
     #[test]
