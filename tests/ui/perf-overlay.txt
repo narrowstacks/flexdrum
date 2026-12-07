@@ -1,0 +1,58 @@
+# Settings > Developer: the performance overlay at each detail level over a picture zoomed into
+# full-resolution tiles, tile outlines, and the repaint flash. Off, none of them is drawn.
+checker-fixture checker.fff
+open out:checker.fff
+idle 60
+double-click 510 350
+idle 60
+wait-for tiles: all
+expect view_percent: 100
+expect-hidden perf-overlay
+expect-hidden tile-bound-1-1
+keys secondary-,
+click-id pref-pane-developer
+click-id pref-perf-fps
+expect overlay=Fps
+keys escape
+drag 700 400 600 330
+idle 60
+expect-visible perf-overlay
+expect-hidden perf-graph
+shot perf-overlay-fps.png
+keys secondary-,
+click-id pref-perf-graph
+keys escape
+drag 600 330 700 400
+idle 60
+expect-visible perf-graph
+shot perf-overlay-graph.png
+keys secondary-,
+click-id pref-perf-full
+click-id pref-dev-tiles
+expect overlay=Full tile_bounds=true
+keys escape
+drag 700 400 600 330
+idle 60
+wait-for tiles: all
+expect-visible perf-overlay
+expect-visible perf-graph
+expect-visible tile-bound-2-2
+shot perf-overlay-full.png
+# The repaint flash rings regions as they draw again.
+keys secondary-,
+click-id pref-dev-flash
+expect flash=true
+keys escape
+drag 600 330 700 400
+idle 60
+shot repaint-flash.png
+# Off again: nothing over the viewer.
+keys secondary-,
+click-id pref-perf-off
+click-id pref-dev-tiles
+click-id pref-dev-flash
+expect developer: overlay=Off tile_bounds=false flash=false
+keys escape
+idle 30
+expect-hidden perf-overlay
+expect-hidden tile-bound-1-1

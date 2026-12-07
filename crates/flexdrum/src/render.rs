@@ -35,6 +35,11 @@ pub fn new_image(frame: image::RgbaImage) -> Arc<RenderImage> {
     img
 }
 
+/// Images handed to GPUI and not freed yet (each may hold a GPU texture).
+pub fn live_images() -> usize {
+    LIVE_IMAGES.lock().unwrap_or_else(|e| e.into_inner()).len()
+}
+
 /// Frees the GPU textures of images nothing but the registry holds any more. Called at the
 /// start of each workspace render: an image no one holds cannot be painted in this frame.
 pub fn free_unused_images(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {

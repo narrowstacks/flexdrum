@@ -4,6 +4,26 @@ use gpui_kit::Window;
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub fn resident_memory() -> Option<u64> {
+    // statm: total and resident pages.
+    let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
+    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    // SAFETY: sysconf only reads system configuration.
+    let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    (size > 0).then(|| pages * size as u64)
+}
+
+pub fn os_version() -> String {
+    std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+                .map(|v| v.trim_matches('"').to_string())
+        })
+        .unwrap_or_else(|| "Linux".into())
+}
+
 pub fn display_icc(_window: &Window) -> Option<Vec<u8>> {
     None
 }

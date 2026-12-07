@@ -24,12 +24,17 @@ enum Part {
 pub(super) struct Region {
     ws: WeakEntity<Workspace>,
     part: Part,
+    /// Times this region was asked to draw again, for the repaint flash's color. Counted on the
+    /// request, not the render, so redrawing the same state keeps the same color.
+    redraws: u64,
     _observe: Subscription,
 }
 
 impl Render for Region {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let part = self.part;
+        let timed = matches!(part, Part::Viewer) && crate::perf::recording();
+        let start = timed.then(std::time::Instant::now);
         if let Part::Viewer = part {
             crate::perf::count(crate::perf::Work::ViewerRender);
             // A pan draws the viewer alone, dropping tiles as it goes: free their textures.
@@ -37,15 +42,42 @@ impl Render for Region {
         } else {
             crate::perf::count(crate::perf::Work::RegionRender);
         }
-        self.ws
-            .update(cx, |ws, cx| match part {
-                Part::Left => ws.left_panel(cx).into_any_element(),
-                Part::Right => ws.right_panel(cx).into_any_element(),
-                Part::Viewer => ws.viewer(cx).into_any_element(),
-                Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
-                Part::Library => ws.library_view(cx).into_any_element(),
+        let (el, flash) = self
+            .ws
+            .update(cx, |ws, cx| {
+                let el = match part {
+                    Part::Left => ws.left_panel(cx).into_any_element(),
+                    Part::Right => ws.right_panel(cx).into_any_element(),
+                    Part::Viewer => ws.viewer(cx).into_any_element(),
+                    Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
+                    Part::Library => ws.library_view(cx).into_any_element(),
+                };
+                (el, ws.settings.dev.flash_repaints)
             })
-            .unwrap_or_else(|_| div().into_any_element())
+            .unwrap_or_else(|_| (div().into_any_element(), false));
+        if let Some(start) = start {
+            crate::perf::frame(start, start.elapsed());
+        }
+        if !flash {
+            return el;
+        }
+        // Settings > Developer: a border whose color changes each time this region is redrawn.
+        let hue = (self.redraws as f32 * 0.17).fract();
+        div()
+            .relative()
+            .flex()
+            .size_full()
+            .child(el)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .border_4()
+                    .border_color(hsla(hue, 0.9, 0.55, 0.9)),
+            )
+            .into_any_element()
     }
 }
 
@@ -63,7 +95,11 @@ impl Regions {
             cx.new(|cx| Region {
                 ws: ws.downgrade(),
                 part,
-                _observe: cx.observe(ws, |_, _, cx| cx.notify()),
+                redraws: 0,
+                _observe: cx.observe(ws, |r: &mut Region, _, cx| {
+                    r.redraws += 1;
+                    cx.notify()
+                }),
             })
         };
         Self {
@@ -77,7 +113,10 @@ impl Regions {
 
     /// Draws the viewer again without the other regions.
     pub(super) fn notify_viewer(&self, cx: &mut App) {
-        self.viewer.update(cx, |_, cx| cx.notify());
+        self.viewer.update(cx, |r, cx| {
+            r.redraws += 1;
+            cx.notify()
+        });
     }
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.

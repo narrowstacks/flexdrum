@@ -305,6 +305,21 @@ impl Workspace {
             self.settings.export_rounding,
             e.dng_content,
         );
+        let dev = &self.settings.dev;
+        out += &format!(
+            "developer: overlay={:?} tile_bounds={} flash={} slow_frames={} log={:?} transport={} imaging={} batch={} ui={} scsi={} redact={}\n",
+            dev.perf_overlay,
+            dev.tile_bounds,
+            dev.flash_repaints,
+            dev.warn_slow_frames,
+            dev.log.level,
+            dev.log.transport,
+            dev.log.imaging,
+            dev.log.batch,
+            dev.log.ui,
+            dev.log.scsi_trace,
+            dev.redact_paths,
+        );
         out += &format!(
             "scanner prefs: calibrate_every_scan={} idle_minutes={} include_serial={}\ninfo_section: {}\n",
             self.settings.calibrate_every_scan,

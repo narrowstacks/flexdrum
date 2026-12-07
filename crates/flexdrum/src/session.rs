@@ -206,6 +206,8 @@ pub enum Event {
     Connected {
         name: String,
         serial: String,
+        /// Firmware revision from the inquiry, e.g. "R185".
+        firmware: String,
         /// The simulator, not a real scanner.
         simulated: bool,
     },
@@ -485,6 +487,7 @@ fn worker(
                     send(Event::Connected {
                         name: name.to_owned(),
                         serial: serial.to_owned(),
+                        firmware: s.inquiry.revision(),
                         simulated: matches!(source, Source::Simulator),
                     });
                     scanner = Some(s);

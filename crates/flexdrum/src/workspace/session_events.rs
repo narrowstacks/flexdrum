@@ -63,9 +63,11 @@ impl Workspace {
             Event::Connected {
                 name,
                 serial,
+                firmware,
                 simulated,
             } => {
                 self.simulated = simulated;
+                self.firmware_revision = firmware;
                 if simulated {
                     self.simulator_connected();
                 }

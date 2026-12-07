@@ -312,7 +312,7 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-PRF-03 | Units: cm, inch, pixels | rsrc CMNU 1048; STR# 7000 "Show units in cm"; STR# 803 | not started | none | Should | Inch users | Low priority | none |
 | FC-PRF-04 | Default byline and copyright | rsrc STR# 7001 "Default IPTC Info / Byline / Copyright" | partial | Per-roll copyright (`app/workspace/roll.rs:107`); no app-wide default found | Should | Credit every file | Saves typing | [roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md) |
 | FC-PRF-05 | Setup menu customization | rsrc View 7006 "SetupMenu Preferences" | won't do | none | Not needed | none | A preset list does not need its own editor | none |
-| FC-PRF-06 | Translation tools, debug commands, memory configuration | rsrc STR# 7002 "Translation / Debug Commands"; View 1058 | won't do | none | Not needed | none | Developer and classic Mac OS memory tools | none |
+| FC-PRF-06 | Translation tools, debug commands, memory configuration | rsrc STR# 7002 "Translation / Debug Commands"; View 1058 | won't do | none | Not needed | none | Developer and classic Mac OS memory tools. Flexdrum has its own Developer pane (overlay, log, diagnostics) | [developer-options](developer-options.md) |
 
 ### UI and windows (FC-UI)
 

@@ -1,0 +1,81 @@
+# Settings > Developer: the pane and its defaults, the log level and area filters applied at
+# runtime, the SCSI command trace, choices kept across a restart, and diagnostics copied and
+# saved as a bundle.
+expect developer: overlay=Off tile_bounds=false flash=false slow_frames=false log=Warn transport=true imaging=true batch=true ui=true scsi=false redact=true
+keys secondary-,
+expect sheet: Some(Preferences)
+click-id pref-pane-developer
+expect settings pane: Developer
+expect-visible pref-perf-off
+expect-visible pref-log-warn
+shot developer-pane.png
+scroll-to pref-diag-copy
+expect-visible pref-log-reveal
+expect-visible pref-diag-save
+shot developer-pane-bug-reports.png
+# Warnings reach the log file by default; info only once the level asks for it.
+log warn a-default-warning
+expect-log a-default-warning
+log info before-info-level
+expect-log-not before-info-level
+click-id pref-log-info
+expect log=Info
+log info after-info-level
+expect-log after-info-level
+log debug a-debug-line
+expect-log-not a-debug-line
+# An area switched off keeps only warnings and errors (the harness logs as the interface).
+click-id pref-log-ui
+expect ui=false
+log info ui-off-info
+expect-log-not ui-off-info
+log warn ui-off-warn
+expect-log ui-off-warn
+click-id pref-log-ui
+expect ui=true
+# The SCSI trace logs each command the scanner gets, whatever the level.
+expect-log-not flextight::scsi
+click-id pref-log-scsi
+expect scsi=true
+click-id pref-dev-tiles
+click-id pref-dev-slow
+click-id pref-perf-graph
+expect developer: overlay=Graph tile_bounds=true flash=false slow_frames=true log=Info
+keys escape
+sim
+idle 60
+expect-log flextight::scsi: cdb [df, 00, 00, 00, 02, 00] -> 2 bytes [00, 00]
+# Copy diagnostics: version, commit, system, scanner, settings and the recent log.
+keys secondary-,
+click-id pref-diag-copy
+expect status: Diagnostics copied
+expect-clipboard Flexdrum diagnostics
+expect-clipboard commit:
+expect-clipboard os:
+expect-clipboard arch:
+expect-clipboard scanner: Imacon Flextight 848 (simulator)
+expect-clipboard firmware: R
+expect-clipboard log level: Info
+expect-clipboard perf overlay: Graph
+expect-clipboard recent log (
+expect-clipboard flextight::scsi: cdb
+# Redacted by default: no serial number.
+click-id pref-diag-redact
+expect redact=false
+click-id pref-diag-copy
+expect-clipboard serial
+click-id pref-diag-redact
+expect redact=true
+# The bundle: the report, the settings file and the log.
+answer out:diag
+click-id pref-diag-save
+wait-for status: Diagnostics saved
+expect-file diag/diagnostics.txt
+expect-file-has diag/diagnostics.txt commit:
+expect-file-has diag/settings.json "perf_overlay": "Graph"
+expect-file-has diag/flexdrum.log after-info-level
+# Everything chosen here is kept.
+restart
+expect developer: overlay=Graph tile_bounds=true flash=false slow_frames=true log=Info transport=true imaging=true batch=true ui=true scsi=true redact=true
+keys secondary-,
+expect settings pane: Developer
