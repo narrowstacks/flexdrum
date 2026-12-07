@@ -351,29 +351,48 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             brightness,
             sharpen,
         } => {
+            // Only values that change are written, so an absent key whose default is kept stays
+            // absent and writing a setting's own adjustments back changes nothing.
+            fn put<T: Copy + PartialEq>(key: &mut Option<T>, default: T, v: T) {
+                if key.unwrap_or(default) != v {
+                    *key = Some(v);
+                }
+            }
+            let n = Sharpening::NEUTRAL;
             let c = &mut s.correction;
-            c.saturation = Some(saturation);
-            c.contrast = Some(contrast);
-            c.brightness = Some(brightness);
-            c.apply_usm = Some(sharpen.usm);
-            c.usm_amount = Some(sharpen.amount);
-            c.usm_radius = Some(sharpen.radius);
-            c.usm_noise_limit = Some(sharpen.threshold.clamp(0, 255));
-            c.apply_color_noise = Some(sharpen.color_noise);
-            c.color_noise_radius = Some(sharpen.color_noise_radius);
+            put(&mut c.saturation, 0, saturation);
+            put(&mut c.contrast, 0, contrast);
+            put(&mut c.brightness, 0, brightness);
+            put(&mut c.apply_usm, n.usm, sharpen.usm);
+            put(&mut c.usm_amount, n.amount, sharpen.amount);
+            put(&mut c.usm_radius, n.radius, sharpen.radius);
+            if c.usm_noise_limit.unwrap_or(n.threshold) != sharpen.threshold {
+                c.usm_noise_limit = Some(sharpen.threshold.clamp(0, 255));
+            }
+            put(&mut c.apply_color_noise, n.color_noise, sharpen.color_noise);
+            put(
+                &mut c.color_noise_radius,
+                n.color_noise_radius,
+                sharpen.color_noise_radius,
+            );
         }
         Adjustments::Negative {
             exposure,
             balance,
             print_contrast,
         } => {
-            let EngineChoice::Modern(mut p) = choice(s) else {
+            let EngineChoice::Modern(old) = choice(s) else {
                 return;
             };
+            let mut p = old.clone();
             p.exposure = exposure;
             p.balance = balance;
             if let (NegOutput::Print { .. }, Some(contrast)) = (p.output, print_contrast) {
                 p.output = NegOutput::Print { contrast };
+            }
+            // Left as stored when nothing changes: serializing again could reformat the key.
+            if p == old {
+                return;
             }
             // Serializing NegativeParams to a plist cannot fail.
             let _ = set_choice(s, &EngineChoice::Modern(p));
@@ -980,6 +999,34 @@ mod tests {
         }
     }
 
+    /// Every film type and engine, fitted and unfitted: writing a setting's own adjustments back
+    /// leaves it unchanged.
+    #[test]
+    fn writing_unchanged_adjustments_is_a_no_op() {
+        let scan = negative_scan();
+        let films = [
+            Film::Positive,
+            Film::ColorNegative,
+            Film::BwNegative,
+            Film::BwPositive,
+        ];
+        let engines = [EngineKind::Classic, EngineKind::Flat, EngineKind::Print];
+        for f in films {
+            let mut settings = vec![default_setting(f)];
+            for e in engines {
+                for auto_levels in [false, true] {
+                    settings.push(fit(default_setting(f), e, &scan, auto_levels).unwrap());
+                }
+            }
+            for s in settings {
+                let mut t = s.clone();
+                set_adjustments(&mut t, &adjustments(&s));
+                assert_eq!(t.to_plist(), s.to_plist(), "{f:?} {:?}", engine(&s));
+                assert_eq!(t, s, "{f:?} {:?}", engine(&s));
+            }
+        }
+    }
+
     #[test]
     fn sharpening_is_stored_in_flexcolors_keys_and_changes_the_render() {
         // A hard vertical edge, which the unsharp mask overshoots.
@@ -1035,9 +1082,10 @@ mod tests {
             (c.usm_amount, c.usm_radius, c.usm_noise_limit),
             (Some(250), Some(20), Some(7))
         );
+        // ApplyUSM is on by default, so it stays absent.
         assert_eq!(
             (c.apply_usm, c.apply_color_noise, c.color_noise_radius),
-            (Some(true), Some(false), Some(12))
+            (None, Some(false), Some(12))
         );
         // FlexColor reads the same keys, and they survive a save.
         for t in [s.clone(), flexcolor_setting(&s)] {

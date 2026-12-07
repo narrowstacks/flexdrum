@@ -770,7 +770,7 @@ mod tests {
         d.set_setting(s, Step::New);
         assert_eq!(d.history_len(), (2, 0));
         assert!(d.undo());
-        assert_eq!(d.setting().correction.apply_usm, Some(true));
+        assert!(d.setting().correction.apply_usm());
         assert!(d.undo());
         assert!(d.setting() == before);
         assert!(d.redo());
