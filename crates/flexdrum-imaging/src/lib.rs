@@ -16,6 +16,7 @@ pub mod dng;
 pub mod document;
 pub mod dust;
 pub mod export;
+pub mod exposure;
 mod host;
 pub mod icc;
 pub mod knobs;

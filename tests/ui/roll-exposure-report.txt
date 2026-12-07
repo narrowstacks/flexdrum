@@ -1,0 +1,38 @@
+# Roll exposure report: a roll of synthetic negatives shot one stop under (frame 1 fogged, frame 5
+# half a stop over) reads underexposed with fog and metering warnings; the chart and table show
+# every frame, a click opens one, and the table saves as CSV.
+exposure-fixture rolls
+library-fixture rolls
+click-id library
+library-import rolls
+wait-for Library: 14 added
+expect roll report: open=false
+click-id lib-roll-0
+expect shown=8
+click-id lib-report
+wait-for roll report: open=true roll=Some("R0000A050") loading=false frames=8
+expect skipped=0 base_frames=8 warnings=2 verdict="Underexposed, about 1 stop"
+expect report frame 1: band=normal
+expect report frame 3: band=thin
+expect report frame 5: band=normal
+shot roll-exposure-report.png
+# The table as CSV.
+answer out:report.csv
+click-id report-csv
+wait-for Exposure report saved to
+expect-file-has report.csv frame,shadow,mid,highlight
+# Another roll: the report follows it. Three frames scanned without rebate: no verdict.
+click-id lib-roll-2
+wait-for roll report: open=true roll=Some("R0000A041") loading=false frames=3
+expect verdict="No exposure verdict"
+expect report frame 1: band=-
+shot roll-exposure-report-few.png
+# Back to the scans, then open a frame from the report's chart.
+click-id report-back
+expect roll report: open=false
+click-id lib-roll-0
+click-id lib-report
+wait-for frames=8
+click-id report-frame-3
+wait-for linked doc
+expect library: ok open=false

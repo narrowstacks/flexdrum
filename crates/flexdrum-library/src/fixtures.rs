@@ -133,6 +133,46 @@ pub fn write_roll(dir: &Path, frames: u32) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Writes a roll of synthetic color negatives (`flexdrum_imaging::exposure::synthetic`) to
+/// `dir/2026-050/` for the exposure report: eight frames of Portra 400 shot one stop under, the
+/// first fogged, frame 5 half a stop over. Returns the files.
+pub fn write_exposure_roll(dir: &Path) -> Result<Vec<PathBuf>> {
+    use flexdrum_imaging::exposure::synthetic::{self, Shot};
+    let mut r = roll(
+        "R0000A050",
+        "2026-050",
+        "Portra 400",
+        "Nikon FM2",
+        "2026-06-20",
+    );
+    r.ei = Some(800);
+    let sub = dir.join(&r.label);
+    std::fs::create_dir_all(&sub)?;
+    let mut out = Vec::new();
+    for n in 1..=8u32 {
+        let shot = Shot {
+            scene: n,
+            ev: if n == 5 { 0.5 } else { -1.0 },
+            fog: if n == 1 { 0.1 } else { 0.0 },
+            ..Shot::default()
+        };
+        let (img, cm) = synthetic::frame(&shot);
+        let dpi = f64::from(img.width as f32 * 2.54 / cm.0);
+        let mut doc = ScanDocument::new(
+            img,
+            dpi,
+            workflow::default_setting(Film::ColorNegative),
+            flexdrum_metadata(dpi),
+            SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+        );
+        doc.set_catalog(Some(&Catalog::new(r.clone(), Some(n.to_string()))));
+        let path = sub.join(format!("{} {n:02}.fff", r.label));
+        doc.save(&path, Flavor::Flexdrum)?;
+        out.push(path);
+    }
+    Ok(out)
+}
+
 impl crate::Library {
     /// Fills the library with `scans` made-up rows on `rolls` rolls (no files on disk), for
     /// the benchmark. Each scan gets one history step.

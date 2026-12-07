@@ -98,6 +98,12 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Name preset**: a named file name template (variables like `{roll}`, `{frame_no:2}`,
   `{seq:4}`) with a conflict policy; built-in or the user's. One names batch scans, one exports.
 - **Conflict policy**: what a preset does when its file exists: add a number, skip, or replace.
+- **Exposure report**: a roll's negatives measured frame by frame (shadow, mid and highlight
+  density over the roll's film base) with a plain verdict: normal, underexposed or overexposed
+  about N stops, possibly pushed, plus warnings for metering that varied and film base that
+  drifts (fog, light leaks). Library > roll > Exposure report, `flexctl roll report`.
+- **Thin, normal, dense**: where a frame's shadows sit over the film base in the exposure
+  report: thin under 0.06 D, dense over 0.40 D.
 - **Roll sheet**: a roll and its frames as CSV or JSON, for logging shots in other apps
   (`flexctl roll sheet` and `apply`).
 - **Contact sheet**: a roll (or the Library's filtered scans) printed as a grid of frames with

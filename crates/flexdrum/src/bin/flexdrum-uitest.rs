@@ -65,6 +65,8 @@
 //!   echo TEXT              print TEXT
 //!   library-fixture DIR    write made-up 3F scans on two rolls to DIR (relative: in the output
 //!                          folder) for library-import
+//!   exposure-fixture DIR   write a roll of synthetic negatives (one stop under, a fogged first
+//!                          frame, one frame over) to DIR for the exposure report
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
@@ -927,6 +929,12 @@ impl Harness {
                 let files = flexdrum_library::fixtures::write_folder(&output_path(&unquote(rest)))
                     .map_err(|e| format!("library-fixture: {e}"))?;
                 println!("library-fixture {} files", files.len());
+            }
+            "exposure-fixture" => {
+                let files =
+                    flexdrum_library::fixtures::write_exposure_roll(&output_path(&unquote(rest)))
+                        .map_err(|e| format!("exposure-fixture: {e}"))?;
+                println!("exposure-fixture {} files", files.len());
             }
             "library-import" => {
                 let path = output_path(&unquote(rest));
