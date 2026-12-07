@@ -4,6 +4,7 @@
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
 mod bringup;
+mod choices;
 mod contact_sheet;
 mod detect;
 mod firmware;
@@ -96,58 +97,12 @@ enum Film {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum RoundingArg {
-    /// FlexColor's `v >> 6`.
-    Truncate,
-    Round,
-    /// Ordered (Bayer 8x8) dither.
-    Dither,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
 enum GrayMixArg {
     /// FlexColor's luminance weights.
     Luminance,
     Red,
     Green,
     Blue,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum SpaceArg {
-    Srgb,
-    AdobeRgb,
-    Prophoto,
-    DisplayP3,
-    /// No conversion: the developed pixels, tagged with the profile they are in.
-    None,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum GrayArg {
-    Gamma22,
-    Gamma18,
-    /// No conversion: tagged with the synthesized scanner gray profile.
-    None,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum FormatArg {
-    Tiff,
-    Jpeg,
-    Png,
-    Webp,
-    Avif,
-    /// Same as --dng (uses --dng-content).
-    Dng,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum SharpenArg {
-    Off,
-    Low,
-    Standard,
-    High,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -205,33 +160,33 @@ struct Output {
     #[arg(long, requires = "export")]
     link: bool,
     /// Format of --export (default: from its extension).
-    #[arg(long, value_enum, requires = "export")]
-    export_format: Option<FormatArg>,
+    #[arg(long, value_parser = choices::export_format(), requires = "export")]
+    export_format: Option<Format>,
     /// Bit depth of --export for formats with 16-bit samples (TIFF, PNG); others write 8.
-    #[arg(long, default_value_t = 16, requires = "export")]
+    #[arg(long, default_value_t = ExportSpec::default().bits, requires = "export")]
     export_bits: u16,
     /// Quality of lossy --export formats (JPEG, WebP, AVIF), 1 to 100.
-    #[arg(long, default_value_t = 90, requires = "export")]
+    #[arg(long, default_value_t = ExportSpec::default().quality, requires = "export")]
     quality: u8,
     /// Longest side of --export in pixels (never enlarges).
     #[arg(long, requires = "export")]
     long_edge: Option<u32>,
     /// Output sharpening of --export, after resizing.
-    #[arg(long, value_enum, default_value = "off", requires = "export")]
-    output_sharpening: SharpenArg,
+    #[arg(long, value_parser = choices::sharpening(), default_value = "off", requires = "export")]
+    output_sharpening: OutputSharpening,
     /// How 8-bit TIFF samples are made from 14-bit ones. Default: round, or truncate (as
     /// FlexColor does) with --flexcolor.
-    #[arg(long, value_enum)]
-    rounding: Option<RoundingArg>,
+    #[arg(long, value_parser = choices::rounding())]
+    rounding: Option<Rounding8>,
     /// Write TIFF exports without Deflate compression (default: compressed unless --flexcolor).
     #[arg(long)]
     no_compress: bool,
     /// Color space of RGB TIFF exports. Default: adobe-rgb, or none with --flexcolor.
-    #[arg(long, value_enum)]
-    output_space: Option<SpaceArg>,
+    #[arg(long, value_parser = choices::output_space())]
+    output_space: Option<OutputSpace>,
     /// Gray space of gray TIFF exports. Default: gamma22, or none with --flexcolor.
-    #[arg(long, value_enum)]
-    gray_output: Option<GrayArg>,
+    #[arg(long, value_parser = choices::gray_output())]
+    gray_output: Option<GrayOutput>,
     /// RGB output profile (.icc) to convert to and embed, instead of --output-space.
     #[arg(long, conflicts_with = "output_space")]
     output_profile: Option<PathBuf>,
@@ -269,22 +224,13 @@ struct Output {
     #[arg(long)]
     dng: Option<PathBuf>,
     /// What the DNG holds.
-    #[arg(long, value_enum, default_value = "scan")]
-    dng_content: DngContentArg,
+    #[arg(long, value_parser = choices::dng_content(), default_value = "scan")]
+    dng_content: DngContent,
     /// Write the roll's GPS coordinates to exports (off by default; place names always go).
     #[arg(long)]
     gps: bool,
     #[command(flatten)]
     naming: names::NameArgs,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum DngContentArg {
-    /// The linear scan as calibrated: a positive for slides, a raw negative (to invert in the
-    /// editor) for negatives.
-    Scan,
-    /// Negatives: the Flat/Print engine's scene-linear positive, before its output curve.
-    Positive,
 }
 
 #[derive(Subcommand)]
@@ -594,12 +540,12 @@ fn write_outputs(
         )?;
         eprintln!("wrote {}", p.display());
     }
-    if out.tiff.is_some() || out.export.is_some() {
-        let opts = export_options(out)?;
+    let resolved = Resolved::new(out)?;
+    if let Some(opts) = &resolved.opts {
         if let Some(p) = &out.tiff
             && let Some(p) = place(p, "tif")?
         {
-            doc.export_tiff_with(&p, out.bits, &opts)?;
+            doc.export_tiff_with(&p, out.bits, opts)?;
             eprintln!("wrote {}", p.display());
         }
         if let Some(p) = &out.export {
@@ -610,12 +556,12 @@ fn write_outputs(
                     Some(src) => {
                         let (sref, lib) = roundtrip::source_ref(src, None);
                         let done = flexdrum_imaging::roundtrip::export_with_origin(
-                            doc, &p, &spec, &opts, &sref,
+                            doc, &p, &spec, opts, &sref,
                         )?;
-                        let render = flexdrum_imaging::roundtrip::Render::of(&spec, &opts);
+                        let render = flexdrum_imaging::roundtrip::Render::of(&spec, opts);
                         roundtrip::record(lib.as_ref(), &p, sref.scan, &done, &render);
                     }
-                    None => doc.export(&p, &spec, &opts)?,
+                    None => doc.export(&p, &spec, opts)?,
                 }
                 eprintln!("wrote {}", p.display());
             }
@@ -632,7 +578,11 @@ fn write_outputs(
     {
         let opts = LutOptions {
             size: usize::from(out.lut_size),
-            color: export_options(out)?.color.unwrap_or_default(),
+            color: resolved
+                .opts
+                .as_ref()
+                .and_then(|o| o.color.clone())
+                .unwrap_or_default(),
         };
         let title = p.file_stem().unwrap_or_default().to_string_lossy();
         let r = lut::export(doc, &p, &title, &opts)?;
@@ -657,15 +607,8 @@ fn write_outputs(
         let opts = DngOptions {
             gps: out.gps,
             credit: credit(out),
-            content: match out.dng_content {
-                DngContentArg::Scan => DngContent::Scan,
-                DngContentArg::Positive => DngContent::LinearPositive,
-            },
-            input: out
-                .input_profile
-                .as_ref()
-                .map(|p| InputProfile::from_file(p).map(Arc::new))
-                .transpose()?,
+            content: out.dng_content,
+            input: resolved.input.clone(),
         };
         let r = doc.export_dng(p, &opts)?;
         for n in &r.notes {
@@ -690,8 +633,37 @@ fn write_outputs(
     Ok(())
 }
 
+/// The output choices resolved once per run: the scanner profile loaded from --input-profile
+/// (None when not given), and, when a TIFF, export or LUT is asked for, the export options.
+struct Resolved {
+    input: Option<Arc<InputProfile>>,
+    opts: Option<ExportOptions>,
+}
+
+impl Resolved {
+    fn new(out: &Output) -> Result<Resolved> {
+        let wants_opts = out.tiff.is_some() || out.export.is_some() || out.lut.is_some();
+        let input = if wants_opts || out.dng.is_some() {
+            load_input_profile(out.input_profile.as_deref())?
+        } else {
+            None
+        };
+        let opts = wants_opts
+            .then(|| export_options(out, input.clone()))
+            .transpose()?;
+        Ok(Resolved { input, opts })
+    }
+}
+
+/// Loads --input-profile when given.
+pub(crate) fn load_input_profile(path: Option<&Path>) -> Result<Option<Arc<InputProfile>>> {
+    Ok(path
+        .map(|p| InputProfile::from_file(p).map(Arc::new))
+        .transpose()?)
+}
+
 /// Color, rounding and compression for TIFF and other exports, from the options.
-fn export_options(out: &Output) -> Result<ExportOptions> {
+fn export_options(out: &Output, input: Option<Arc<InputProfile>>) -> Result<ExportOptions> {
     let mut opts = if out.flexcolor {
         ExportOptions::flexcolor()
     } else {
@@ -701,21 +673,11 @@ fn export_options(out: &Output) -> Result<ExportOptions> {
         opts.compress = false;
     }
     if let Some(r) = out.rounding {
-        opts.rounding = match r {
-            RoundingArg::Truncate => Rounding8::Truncate,
-            RoundingArg::Round => Rounding8::Round,
-            RoundingArg::Dither => Rounding8::Dither,
-        };
+        opts.rounding = r;
     }
     let color = opts.color.get_or_insert_with(ColorOptions::default);
     if let Some(s) = out.output_space {
-        color.rgb = match s {
-            SpaceArg::Srgb => OutputSpace::Srgb,
-            SpaceArg::AdobeRgb => OutputSpace::AdobeRgb,
-            SpaceArg::Prophoto => OutputSpace::ProPhoto,
-            SpaceArg::DisplayP3 => OutputSpace::DisplayP3,
-            SpaceArg::None => OutputSpace::Unconverted,
-        };
+        color.rgb = s;
     }
     if let Some(path) = &out.output_profile {
         color.rgb = OutputSpace::custom(path)?;
@@ -724,14 +686,10 @@ fn export_options(out: &Output) -> Result<ExportOptions> {
         color.gray = GrayOutput::custom(path)?;
     }
     if let Some(g) = out.gray_output {
-        color.gray = match g {
-            GrayArg::Gamma22 => GrayOutput::Gamma22,
-            GrayArg::Gamma18 => GrayOutput::Gamma18,
-            GrayArg::None => GrayOutput::Unconverted,
-        };
+        color.gray = g;
     }
-    if let Some(path) = &out.input_profile {
-        color.input = Some(Arc::new(InputProfile::from_file(path)?));
+    if input.is_some() {
+        color.input = input;
     }
     let input = color.input();
     if input.is_approximate() {
@@ -743,12 +701,7 @@ fn export_options(out: &Output) -> Result<ExportOptions> {
 /// The --export format and choices; the format comes from --export-format or the extension.
 fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
     let format = match out.export_format {
-        Some(FormatArg::Tiff) => Format::Tiff,
-        Some(FormatArg::Jpeg) => Format::Jpeg,
-        Some(FormatArg::Png) => Format::Png,
-        Some(FormatArg::Webp) => Format::WebP,
-        Some(FormatArg::Avif) => Format::Avif,
-        Some(FormatArg::Dng) => Format::Dng,
+        Some(f) => f,
         None => path
             .extension()
             .and_then(|e| Format::from_extension(&e.to_string_lossy()))
@@ -766,16 +719,8 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
         long_edge: out.long_edge,
         scale_percent: None,
         ppi: None,
-        sharpening: match out.output_sharpening {
-            SharpenArg::Off => OutputSharpening::Off,
-            SharpenArg::Low => OutputSharpening::Low,
-            SharpenArg::Standard => OutputSharpening::Standard,
-            SharpenArg::High => OutputSharpening::High,
-        },
-        dng_content: match out.dng_content {
-            DngContentArg::Scan => DngContent::Scan,
-            DngContentArg::Positive => DngContent::LinearPositive,
-        },
+        sharpening: out.output_sharpening,
+        dng_content: out.dng_content,
         gps: out.gps,
         credit: credit(out),
     })
@@ -1338,5 +1283,68 @@ fn today() -> flextight::usage::Date {
         year: d.year() as u16,
         month: d.month() as u8,
         day: d.day() as u8,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn convert(extra: &[&str]) -> Output {
+        let mut args = vec!["flexctl", "convert", "in.3f"];
+        args.extend_from_slice(extra);
+        match Cli::try_parse_from(args).unwrap().cmd {
+            Cmd::Convert { out, .. } => out,
+            _ => unreachable!(),
+        }
+    }
+
+    /// The flags' defaults are the library's, which the app starts from too.
+    #[test]
+    fn flag_defaults_are_the_export_defaults() {
+        let out = convert(&["--export", "x.tif"]);
+        let spec = export_spec(&out, Path::new("x.tif")).unwrap();
+        assert_eq!(spec, ExportSpec::default());
+    }
+
+    #[test]
+    fn flag_spellings_parse_to_the_variants() {
+        let out = convert(&[
+            "--export",
+            "x.out",
+            "--export-format",
+            "webp",
+            "--output-space",
+            "display-p3",
+            "--gray-output",
+            "gamma18",
+            "--rounding",
+            "dither",
+            "--output-sharpening",
+            "high",
+            "--dng-content",
+            "positive",
+            "--conflict",
+            "skip",
+        ]);
+        assert_eq!(out.export_format, Some(Format::WebP));
+        assert_eq!(out.output_space, Some(OutputSpace::DisplayP3));
+        assert_eq!(out.gray_output, Some(GrayOutput::Gamma18));
+        assert_eq!(out.rounding, Some(Rounding8::Dither));
+        assert_eq!(out.output_sharpening, OutputSharpening::High);
+        assert_eq!(out.dng_content, DngContent::LinearPositive);
+        assert_eq!(
+            out.naming.conflict,
+            Some(flexdrum_imaging::naming::Conflict::Skip)
+        );
+        let none = convert(&["--output-space", "none", "--gray-output", "none"]);
+        assert_eq!(none.output_space, Some(OutputSpace::Unconverted));
+        assert_eq!(none.gray_output, Some(GrayOutput::Unconverted));
+    }
+
+    #[test]
+    fn unknown_spellings_are_refused() {
+        assert!(Cli::try_parse_from(["flexctl", "convert", "a", "--output-space", "x"]).is_err());
+        assert!(Cli::try_parse_from(["flexctl", "convert", "a", "--rounding", "Round"]).is_err());
     }
 }

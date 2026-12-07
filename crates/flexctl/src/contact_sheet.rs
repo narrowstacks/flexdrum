@@ -2,11 +2,10 @@
 //! pages (`flexdrum_library`'s `export_contact_sheet`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use clap::{Args, ValueEnum};
 use flexdrum_imaging::contact_sheet::{Layout, Paper, SheetFormat, SheetOptions};
-use flexdrum_imaging::icc::{InputProfile, OutputSpace};
+use flexdrum_imaging::icc::OutputSpace;
 use flexdrum_library::Filter;
 
 use crate::Result;
@@ -57,8 +56,8 @@ pub struct ContactSheetArgs {
     /// Resolution of the frames and of JPEG pages.
     #[arg(long, default_value_t = 300.0)]
     ppi: f32,
-    #[arg(long, value_enum, default_value = "srgb")]
-    space: SpaceArg,
+    #[arg(long, value_parser = crate::choices::sheet_space(), default_value = "srgb")]
+    space: OutputSpace,
     /// JPEG quality (1 to 100), for the frames in a PDF too.
     #[arg(long, default_value_t = 90)]
     quality: u8,
@@ -96,14 +95,6 @@ enum LayoutArg {
     Medium120,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum SpaceArg {
-    Srgb,
-    AdobeRgb,
-    Prophoto,
-    DisplayP3,
-}
-
 pub fn run(a: ContactSheetArgs) -> Result<()> {
     let format = match a.format {
         Some(FormatArg::Pdf) => SheetFormat::Pdf,
@@ -131,12 +122,7 @@ pub fn run(a: ContactSheetArgs) -> Result<()> {
             (None, LayoutArg::Medium120) => Layout::Medium120,
         },
         ppi: a.ppi,
-        space: match a.space {
-            SpaceArg::Srgb => OutputSpace::Srgb,
-            SpaceArg::AdobeRgb => OutputSpace::AdobeRgb,
-            SpaceArg::Prophoto => OutputSpace::ProPhoto,
-            SpaceArg::DisplayP3 => OutputSpace::DisplayP3,
-        },
+        space: a.space,
         quality: a.quality,
         captions: !a.no_captions,
     };
@@ -164,11 +150,7 @@ pub fn run(a: ContactSheetArgs) -> Result<()> {
     if rows.is_empty() {
         return Err("no scans match".into());
     }
-    let input = a
-        .input_profile
-        .as_ref()
-        .map(|p| InputProfile::from_file(p).map(Arc::new))
-        .transpose()?;
+    let input = crate::load_input_profile(a.input_profile.as_deref())?;
     let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
     let rep = lib.export_contact_sheet(
         &rows,
