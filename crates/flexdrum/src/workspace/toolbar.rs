@@ -132,14 +132,14 @@ impl Workspace {
             }
             None => {
                 for (i, d) in self.devices.iter().enumerate() {
-                    let info = d.clone();
+                    let scanner = d.clone();
                     bar = bar.child(tid(
                         format_args!("dev-{i}"),
                         button(("dev", i), ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
-                            .label(format!("Connect {} {}", d.vendor, d.product))
+                            .label(format!("Connect {}", d.name))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.connect_device(info.clone(), window, cx)
+                                this.connect_device(scanner.clone(), window, cx)
                             })),
                     ));
                 }

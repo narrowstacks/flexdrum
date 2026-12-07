@@ -106,12 +106,12 @@ impl Workspace {
     /// Connects a real scanner, or asks for the firmware first when none is stored.
     pub(super) fn connect_device(
         &mut self,
-        info: flextight_transport::DeviceInfo,
+        scanner: flextight::Candidate,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.fw.ready() {
-            self.session.send(Command::Connect(Source::Device(info)));
+            self.session.send(Command::Connect(Source::Device(scanner)));
         } else {
             self.status = "Import the scanner firmware from FlexColor first.".into();
             self.open_sheet(Sheet::Firmware, window, cx);

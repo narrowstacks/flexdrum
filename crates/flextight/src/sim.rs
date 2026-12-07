@@ -473,6 +473,84 @@ pub fn parse_speed(v: &str) -> Option<f32> {
     (n.is_finite() && n >= 0.0).then_some(n)
 }
 
+/// What the simulated 848 has loaded: everything [`SimSource`](crate::discovery::SimSource)
+/// needs to build a fresh [`Sim848`] for each connection.
+#[derive(Clone, Debug)]
+pub struct SimConfig {
+    /// A real image on the film in place of the test chart (see [`Sim848::with_image`]). The
+    /// caller decodes it; [`SimConfig::image_path_from_env`] names the file.
+    pub image: Option<SimImage>,
+    /// A synthetic strip in place of the film model.
+    pub strip: Option<SimStrip>,
+    /// Code of the inserted holder; None = empty drum.
+    pub holder: Option<u16>,
+    pub speed: SimSpeed,
+}
+
+impl Default for SimConfig {
+    fn default() -> SimConfig {
+        SimConfig {
+            image: None,
+            strip: None,
+            holder: Sim848::DEFAULT_HOLDER,
+            speed: SimSpeed::default(),
+        }
+    }
+}
+
+impl SimConfig {
+    /// The default config changed by the simulator's environment variables:
+    /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
+    ///   ([`SimStrip::parse`]).
+    /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
+    ///
+    /// Speed (`FLEXDRUM_SIM_SPEED`, [`SimSpeed::from_env`]) and the image
+    /// ([`SimConfig::image_path_from_env`]) are left to the caller.
+    pub fn from_env() -> SimConfig {
+        let mut c = SimConfig::default();
+        if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
+            .ok()
+            .and_then(|v| SimStrip::parse(&v))
+        {
+            c.strip = Some(strip);
+            c.holder = Some(holder);
+        }
+        if let Ok(v) = std::env::var("FLEXDRUM_SIM_HOLDER") {
+            c.holder = parse_holder(&v);
+        }
+        c
+    }
+
+    /// `FLEXDRUM_SIM_IMAGE`: a scan file (3F or TIFF) for the simulator to scan instead of its
+    /// test chart. Decoding it is up to the caller.
+    pub fn image_path_from_env() -> Option<std::path::PathBuf> {
+        std::env::var_os("FLEXDRUM_SIM_IMAGE").map(Into::into)
+    }
+
+    /// A simulator in this state, as it is after power-on.
+    pub fn build(&self) -> Sim848 {
+        let mut sim = Sim848::new(test_chart);
+        if let Some(image) = &self.image {
+            sim = sim.with_image(image.clone());
+        }
+        if let Some(strip) = &self.strip {
+            sim = sim.with_strip(strip.clone());
+        }
+        sim.holder = self.holder;
+        sim.speed = self.speed.clone();
+        sim
+    }
+}
+
+/// A holder code in hex (`7707`, `0x7707`), or `none` for an empty drum.
+fn parse_holder(v: &str) -> Option<u16> {
+    if v == "none" {
+        None
+    } else {
+        u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()
+    }
+}
+
 pub struct Sim848 {
     film: Film,
     /// Real image on the film in place of the film model inside its area.
@@ -497,6 +575,9 @@ pub struct Sim848 {
 }
 
 impl Sim848 {
+    /// The holder a new simulator has inserted: the 60x60 / 60x45 holder.
+    pub const DEFAULT_HOLDER: Option<u16> = Some(0x760a);
+
     pub fn new(film: Film) -> Sim848 {
         Sim848 {
             film,
@@ -507,7 +588,7 @@ impl Sim848 {
             line: 0,
             dark_level: 120,
             white_level: 15200,
-            holder: Some(0x760a),
+            holder: Self::DEFAULT_HOLDER,
             log: Vec::new(),
             vendor: *b"Imacon  ",
             speed: SimSpeed::default(),
