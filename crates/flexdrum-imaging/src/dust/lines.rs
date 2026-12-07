@@ -14,10 +14,9 @@
 //! regardless of it). Lines less dense than the film (a dark wire against the sky, on a negative)
 //! are never candidates.
 
-use super::{FRAME_STEP, Film, density, gauss, noise, straight_edge};
+use super::{Dens, FRAME_STEP, Film, cropped, gauss, noise, px_density, straight_edge};
 use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
-use crate::repair::{Mask, state};
 
 /// Shortest line kept, mm.
 pub(super) const MIN_LEN_MM: f64 = 3.0;
@@ -174,8 +173,7 @@ pub struct Line {
     pub kept: bool,
 }
 
-/// Searches `linear` for lines at any angle, marking kept ones as scratches where the mask is
-/// clean. Returns every line weighed whose middle is in the band, and how many were left out on
+/// Searches `linear` for lines at any angle, adding the pixels of kept ones to `scratch`. Returns every line weighed whose middle is in the band, and how many were left out on
 /// an edge.
 pub(super) fn search(
     linear: &Image,
@@ -184,7 +182,7 @@ pub(super) fn search(
     t: f32,
     film: &Film,
     dpi: f64,
-    mask: &mut Mask,
+    scratch: &mut Vec<usize>,
 ) -> (Vec<Line>, usize) {
     let (w, h) = (linear.width, linear.height);
     let mut out = Vec::new();
@@ -196,8 +194,8 @@ pub(super) fn search(
     for y0 in (0..h).step_by(BAND) {
         let y1 = (y0 + BAND).min(h);
         let (c0, c1) = (y0.saturating_sub(m), (y1 + m).min(h));
-        let d = density(linear, c0, c1);
-        let lines = band(&d, w, c1 - c0, g, levels, t, dpi);
+        let d = Dens::new(linear, c0);
+        let lines = band(linear, (c0, c1), g, levels, t, dpi);
         let reach = (4 * g.f) as f32;
         let border = |x: f32, y: f32| {
             x < reach || y < reach || x + reach >= w as f32 || y + reach >= h as f32
@@ -208,7 +206,7 @@ pub(super) fn search(
         for mut line in lines {
             let mid = line.points[line.points.len() / 2];
             let at = (mid.0 as usize, mid.1 as usize);
-            line.on_edge = straight_edge(&d, w, c1 - c0, at, dpi) > FRAME_STEP
+            line.on_edge = straight_edge(d, w, c1 - c0, at, dpi) > FRAME_STEP
                 || line.points.iter().all(|&(x, y)| {
                     let y = y + c0 as f32;
                     border(x, y) || film.scratch_on_edge(x, y)
@@ -219,7 +217,7 @@ pub(super) fn search(
             }
             line.kept &= !line.on_edge;
             if line.kept {
-                mark(mask, &line, c0, (c0, c1), film);
+                mark(scratch, (w, h), &line, c0, (c0, c1), film);
             }
             if counted {
                 for p in &mut line.points {
@@ -232,10 +230,16 @@ pub(super) fn search(
     (out, dropped)
 }
 
-/// Marks a kept line's pixels in scan rows `rows` (the line's points are in band rows from
-/// `c0`), left out where they are outside the pictures or near a frame edge.
-fn mark(mask: &mut Mask, line: &Line, c0: usize, rows: (usize, usize), film: &Film) {
-    let (w, h) = (mask.width, mask.height);
+/// Adds a kept line's pixels in scan rows `rows` to `scratch` (the line's points are in band
+/// rows from `c0`), left out where they are outside the pictures or near a frame edge.
+fn mark(
+    scratch: &mut Vec<usize>,
+    (w, h): (usize, usize),
+    line: &Line,
+    c0: usize,
+    rows: (usize, usize),
+    film: &Film,
+) {
     let half = (line.width_px / 2.0).max(1.0);
     for pair in line.points.windows(2) {
         let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
@@ -259,26 +263,23 @@ fn mark(mask: &mut Mask, line: &Line, c0: usize, rows: (usize, usize), film: &Fi
                 if !(rows.0..rows.1).contains(&y) || film.scratch_on_edge(x as f32, y as f32) {
                     continue;
                 }
-                let i = y * w + x;
-                if mask.data[i] == state::CLEAN {
-                    mask.data[i] = state::SCRATCH;
-                }
+                scratch.push(y * w + x);
             }
         }
     }
 }
 
-/// The lines in one band of density `d` (`w` x `h` scan pixels), in band coordinates.
+/// The lines in rows `c0..c1` of `linear`, in band coordinates.
 fn band(
-    d: &[f32],
-    w: usize,
-    h: usize,
+    linear: &Image,
+    (c0, c1): (usize, usize),
     g: &Geometry,
     levels: &Levels,
     t: f32,
     dpi: f64,
 ) -> Vec<Line> {
-    let (dr, wr, hr) = reduce(d, w, h, g.f);
+    let (w, h, d) = (linear.width, c1 - c0, Dens::new(linear, c0));
+    let (dr, wr, hr) = reduced(linear, (c0, c1), g.f);
     let (z, k) = strongest(&dr, wr, hr, g, levels);
     let n = g.slopes.len();
     let angle: Vec<f32> = (0..2 * n)
@@ -530,7 +531,7 @@ fn components(
 
 /// The mean density profile across the line, and its contrast, symmetry, width and how evenly
 /// it holds along the line.
-fn profile(d: &[f32], w: usize, h: usize, g: &Geometry, line: &mut Line, normals: &[(f32, f32)]) {
+fn profile(d: Dens, w: usize, h: usize, g: &Geometry, line: &mut Line, normals: &[(f32, f32)]) {
     let reach = (g.max_width / 2.0).ceil() as i32 + 1;
     let side = (g.r * g.f) as i32 + 2;
     let outer = (OUTER_UM * g.px_per_um).round() as i32;
@@ -540,8 +541,8 @@ fn profile(d: &[f32], w: usize, h: usize, g: &Geometry, line: &mut Line, normals
         let (xi, yi) = (x as usize, y as usize);
         let (fx, fy) = (x - xi as f32, y - yi as f32);
         let i = yi * w + xi;
-        (d[i] * (1.0 - fx) + d[i + 1] * fx) * (1.0 - fy)
-            + (d[i + w] * (1.0 - fx) + d[i + w + 1] * fx) * fy
+        (d.at(i) * (1.0 - fx) + d.at(i + 1) * fx) * (1.0 - fy)
+            + (d.at(i + w) * (1.0 - fx) + d.at(i + w + 1) * fx) * fy
     };
     // Move each point onto the line's own peak (the reduced copy places it only within a
     // reduced pixel), smoothed along the line.
@@ -653,6 +654,37 @@ fn profile(d: &[f32], w: usize, h: usize, g: &Geometry, line: &mut Line, normals
     line.clutter = clutter / contrast.max(1e-6);
 }
 
+/// [`reduce`] of the density of rows `c0..c1` of `linear`, without a full-size copy of it.
+fn reduced(linear: &Image, (c0, c1): (usize, usize), f: usize) -> (Vec<f32>, usize, usize) {
+    let (w, h) = (linear.width, c1 - c0);
+    let lut = super::lut();
+    if f == 1 {
+        return (
+            cropped(linear, (0, w), (c0, c1), |p| px_density(lut, p)),
+            w,
+            h,
+        );
+    }
+    let (wr, hr) = (w / f, h / f);
+    let norm = 1.0 / (f * f) as f32;
+    let v = par_fill(wr, hr, |y, row| {
+        let rows: Vec<&[[u16; 3]]> = (c0 + y * f..c0 + y * f + f)
+            .map(|yy| linear.row(yy).as_chunks::<3>().0)
+            .collect();
+        for (x, o) in row.iter_mut().enumerate() {
+            let mut s = 0.0;
+            for r in &rows {
+                s += r[x * f..x * f + f]
+                    .iter()
+                    .map(|p| px_density(lut, p))
+                    .sum::<f32>();
+            }
+            *o = s * norm;
+        }
+    });
+    (v, wr, hr)
+}
+
 /// Mean of each `f` x `f` block of `d` (`w` x `h`), and the reduced size.
 fn reduce(d: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     if f == 1 {
@@ -715,10 +747,10 @@ fn roughness(d: &[f32], w: usize, h: usize, diff: f32) -> Vec<f32> {
 fn strongest(d: &[f32], w: usize, h: usize, g: &Geometry, levels: &Levels) -> (Vec<f32>, Vec<u8>) {
     let n = g.slopes.len();
     let clamp = 3.0 * levels.ridge;
-    let (mut z, k) = family(d, w, h, g, clamp, levels.along, 0);
-    let dt = transpose(d, w, h);
-    let (zt, kt) = family(&dt, h, w, g, clamp, levels.along, n as u8);
+    // Each working copy is dropped as soon as it is used.
     let rough = gauss(&roughness(d, w, h, levels.diff), w, h, g.e as f32);
+    let (mut z, k) = family(d, w, h, g, clamp, levels.along, 0);
+    let (zt, kt) = family(&transpose(d, w, h), h, w, g, clamp, levels.along, n as u8);
     let k = par_fill(w, h, |y, row| {
         for (x, o) in row.iter_mut().enumerate() {
             let (i, j) = (y * w + x, x * h + y);
@@ -755,55 +787,74 @@ fn family(
     let tasks = strips * groups;
     let rg = ridge_rows(d, w, h, g.r, clamp);
     let next = std::sync::atomic::AtomicUsize::new(0);
-    type Part = (usize, Vec<f32>, Vec<u8>);
-    let mut done: Vec<Part> = std::thread::scope(|s| {
-        let work = || {
-            let mut out = Vec::new();
-            loop {
-                let task = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if task >= tasks {
-                    break out;
-                }
-                let (si, gi) = (task / groups, task % groups);
-                let (x0, x1) = (si * STRIP, ((si + 1) * STRIP).min(w));
-                let sw = x1 - x0;
-                let which: Vec<usize> = (gi * n / groups..(gi + 1) * n / groups).collect();
-                let mut z = vec![f32::MIN; sw * h];
-                let mut k = vec![0u8; sw * h];
-                strip(&rg, w, h, g, (x0, x1), &which, |ki, x, y, a| {
-                    let i = y * sw + x - x0;
-                    if a > z[i] {
-                        z[i] = a;
-                        k[i] = k0 + ki as u8;
-                    }
-                });
-                out.push((task, z, k));
-            }
-        };
-        let handles: Vec<_> = (1..threads.min(tasks)).map(|_| s.spawn(work)).collect();
-        let mut all = work();
-        for h in handles {
-            all.extend(h.join().unwrap_or_default());
-        }
-        all
+    // Parts are merged into the whole in task (slope) order, as one pass over all slopes would
+    // keep them, each as soon as those before it are in.
+    struct Merged {
+        z: Vec<f32>,
+        k: Vec<u8>,
+        next: usize,
+        waiting: Vec<(usize, Vec<f32>, Vec<u8>)>,
+    }
+    let merged = std::sync::Mutex::new(Merged {
+        z: vec![f32::MIN; w * h],
+        k: vec![0u8; w * h],
+        next: 0,
+        waiting: Vec::new(),
     });
-    // In slope order, as one pass over all slopes would keep them.
-    done.sort_by_key(|p| p.0);
-    let mut z = vec![f32::MIN; w * h];
-    let mut k = vec![0u8; w * h];
-    for (task, zs, ks) in done {
+    let merge = |m: &mut Merged, task: usize, zs: &[f32], ks: &[u8]| {
         let x0 = task / groups * STRIP;
         let sw = zs.len() / h.max(1);
         for y in 0..h {
             for x in 0..sw {
                 let (i, j) = (y * w + x0 + x, y * sw + x);
-                if zs[j] > z[i] {
-                    z[i] = zs[j];
-                    k[i] = ks[j];
+                if zs[j] > m.z[i] {
+                    m.z[i] = zs[j];
+                    m.k[i] = ks[j];
                 }
             }
         }
-    }
+        m.next += 1;
+    };
+    std::thread::scope(|s| {
+        let work = || loop {
+            let task = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if task >= tasks {
+                break;
+            }
+            let (si, gi) = (task / groups, task % groups);
+            let (x0, x1) = (si * STRIP, ((si + 1) * STRIP).min(w));
+            let sw = x1 - x0;
+            let which: Vec<usize> = (gi * n / groups..(gi + 1) * n / groups).collect();
+            let mut z = vec![f32::MIN; sw * h];
+            let mut k = vec![0u8; sw * h];
+            strip(&rg, w, h, g, (x0, x1), &which, |ki, x, y, a| {
+                let i = y * sw + x - x0;
+                if a > z[i] {
+                    z[i] = a;
+                    k[i] = k0 + ki as u8;
+                }
+            });
+            let mut m = merged.lock().unwrap_or_else(|e| e.into_inner());
+            if m.next == task {
+                merge(&mut m, task, &z, &k);
+                while let Some(p) = m.waiting.iter().position(|p| p.0 == m.next) {
+                    let (t, z, k) = m.waiting.swap_remove(p);
+                    merge(&mut m, t, &z, &k);
+                }
+            } else {
+                m.waiting.push((task, z, k));
+            }
+        };
+        let handles: Vec<_> = (1..threads.min(tasks)).map(|_| s.spawn(work)).collect();
+        work();
+        for h in handles {
+            if let Err(e) = h.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+    });
+    let Merged { mut z, k, .. } = merged.into_inner().unwrap_or_else(|e| e.into_inner());
+    drop(rg);
     let inv = 1.0 / noise;
     z.iter_mut().for_each(|v| *v *= inv);
     (z, k)

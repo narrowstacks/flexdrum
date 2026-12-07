@@ -101,7 +101,12 @@ impl Marks {
     }
 
     /// `at` in raster order, each with its state (none clean).
-    fn from_sorted(width: usize, height: usize, at: Vec<usize>, states: Vec<u8>) -> Marks {
+    pub(crate) fn from_sorted(
+        width: usize,
+        height: usize,
+        at: Vec<usize>,
+        states: Vec<u8>,
+    ) -> Marks {
         let mut bits = vec![0u64; (width * height).div_ceil(64)];
         for &i in &at {
             bits[i / 64] |= 1 << (i % 64);

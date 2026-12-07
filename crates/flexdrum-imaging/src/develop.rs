@@ -597,12 +597,12 @@ pub(crate) fn plan_mask(linear: &Image, plan: &RepairPlan) -> Option<Mask> {
     Some(m)
 }
 
-/// [`plan_mask`] for a whole-scan [`repair::Patch`], held as [`Marks`]: FlexColor's detector
-/// never makes a full-size mask.
+/// [`plan_mask`] for a whole-scan [`repair::Patch`], held as [`Marks`]: neither detector makes a
+/// full-size mask.
 pub(crate) fn plan_marks(linear: &Image, plan: &RepairPlan) -> Marks {
     let mut m = match plan.detector {
         DustDetector::Classic => repair::detect_marks(linear, &plan.p),
-        DustDetector::Auto => Marks::of(&crate::dust::detect(linear, plan.p.dpi, plan.p.level)),
+        DustDetector::Auto => crate::dust::detect_marks(linear, plan.p.dpi, plan.p.level),
     };
     if let Some(e) = &plan.edits {
         e.apply_marks(&mut m);

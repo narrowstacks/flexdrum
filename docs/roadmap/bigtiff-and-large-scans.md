@@ -32,6 +32,13 @@ Implemented (2026-12-05):
   (`export_with_dust_repair_stays_near_the_scan_size`, now held to 25 %): an 80 Mpx scan adds
   16 % to peak RSS (was 49 to 53 %), a 160 Mpx scan 10 to 11 % (was 34 %); export time is
   unchanged or slightly shorter. Output pixels are bit-identical.
+- Auto dust detector (#174): marks the compact mask directly (no full-size byte mask or speck
+  map), runs its band filters (the speck search's Gaussians, the scratch averages) a row at a
+  time on a thread each, reads density from the scan instead of a band copy, builds the line
+  search's 800 dpi copy straight from the scan, and frame detection resamples without a
+  full-height intermediate. An 80 Mpx Auto export adds 48 to 51 % to peak RSS (was 133 to
+  187 %), 160 Mpx 27 to 31 % (was 56 to 76 %); export time unchanged within noise. Masks are
+  bit-identical.
 - Pre-scan estimate (`crates/flexdrum/src/batch.rs`): the scan estimate panel warns when a TIFF
   will be BigTIFF and when the batch needs more than half the machine's memory (every finished
   scan stays open, the largest one counted twice).
@@ -43,8 +50,13 @@ Implemented (2026-12-05):
 
 ## Follow-ups
 
-- The Auto detector still builds a full-size mask (and its own working images) before the
-  repair converts it to `Marks`; measure Auto exports on large scans.
+- Auto exports (#174) still add about 50 % to peak RSS at 80 Mpx and 30 % at 160 Mpx
+  (`export_with_auto_dust_stays_near_the_scan_size`, held to 60 %). Auto now marks `Marks`
+  directly and runs its band filters a row at a time, so its live working set is small, but frame
+  detection's work copy (about 60 MB), the noise levels' crop (25 MB) and the line search's
+  reduced bands (about 55 MB live) are freed in buffers of many sizes, and macOS's allocator
+  keeps each size's freed memory resident rather than reusing it for another size. Next: the line
+  search's `strongest` in place or in strips, and fewer distinct buffer sizes.
 
 - Quarter-turn exports still hold one full-size output image (the turned rows are only known once
   every input band is rendered), so they peak at about twice the scan. Fix with tiled TIFF output
