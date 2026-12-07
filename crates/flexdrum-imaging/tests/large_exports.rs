@@ -113,6 +113,22 @@ fn export_memory_stays_near_the_scan_size() {
 #[test]
 #[ignore = "allocates about 1.2 GB and writes 1 GB to the temp dir"]
 fn export_with_dust_repair_stays_near_the_scan_size() {
+    export_with_dust(DustDetector::Classic, 25);
+}
+
+/// The same with Auto finding the dust (#174): it marks the compact mask directly and filters its
+/// bands a row at a time, but its frame detection, noise levels and line search still hold
+/// working copies that the allocator keeps resident once freed, about 230 MB on a full-width
+/// scan. So it gets 60 % (it adds about 50 % at 80 Mpx, 30 % at 160 Mpx).
+#[test]
+#[ignore = "allocates about 1.2 GB and writes 1 GB to the temp dir"]
+fn export_with_auto_dust_stays_near_the_scan_size() {
+    export_with_dust(DustDetector::Auto, 60);
+}
+
+/// Exports a full-width scan with specks under `detector`, asserting it adds less than `budget`
+/// percent of the scan to peak memory.
+fn export_with_dust(detector: DustDetector, budget: u64) {
     let lines: usize = std::env::var("FLEXDRUM_BIG_LINES")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -141,7 +157,7 @@ fn export_with_dust_repair_stays_near_the_scan_size() {
             on: true,
             level: 50,
             grain: true,
-            detector: DustDetector::Classic,
+            detector,
         },
     );
     let doc = doc_with(img, setting);
@@ -161,5 +177,8 @@ fn export_with_dust_repair_stays_near_the_scan_size() {
         t.elapsed().as_secs_f64(),
         grew as f64 * 100.0 / scan as f64
     );
-    assert!(grew * 4 < scan, "export grew peak memory by {grew} bytes");
+    assert!(
+        grew * 100 < scan * budget,
+        "export grew peak memory by {grew} bytes"
+    );
 }

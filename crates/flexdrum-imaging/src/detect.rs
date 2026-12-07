@@ -105,10 +105,10 @@ impl Map {
         let k = (WORK_SIDE as f32 / long as f32).min(1.0);
         let w = ((image.width as f32 * k).round() as usize).max(1);
         let h = ((image.height as f32 * k).round() as usize).max(1);
-        let lin = area_resample(image, w, h);
         let scale = DensityScale::scanner();
-        let t: Vec<[f32; 3]> = lin
-            .iter()
+        // In place of the resampled copy.
+        let t: Vec<[f32; 3]> = area_resample(image, w, h)
+            .into_iter()
             .map(|v| v.map(|x| scale.transmittance(x).min(1.2)))
             .collect();
         let d: Vec<[f32; 3]> = t
@@ -273,26 +273,28 @@ fn area_resample(img: &Image, w: usize, h: usize) -> Vec<[f32; 3]> {
             .collect()
     };
     let (tx, ty) = (taps(img.width, w), taps(img.height, h));
-    // Columns first, per input row.
-    let mut rows: Vec<[f32; 3]> = Vec::with_capacity(w * img.height);
-    for y in 0..img.height {
+    // Columns first, per input row, each row then added to the output rows it covers (in input
+    // order, as a pass over all of them would), so no column-reduced copy is held.
+    let mut into: Vec<Vec<(usize, f32)>> = vec![Vec::new(); img.height];
+    for (oy, t) in ty.iter().enumerate() {
+        for &(iy, k) in t {
+            into[iy].push((oy, k));
+        }
+    }
+    let mut row = vec![[0f32; 3]; w];
+    let mut out = vec![[0f32; 3]; w * h];
+    for (y, into) in into.iter().enumerate() {
         let r = img.row(y);
-        for t in &tx {
-            let mut acc = [0f32; 3];
+        for (acc, t) in row.iter_mut().zip(&tx) {
+            *acc = [0f32; 3];
             for &(i, k) in t {
                 for c in 0..3 {
                     acc[c] += k * f32::from(r[i * 3 + c]);
                 }
             }
-            rows.push(acc);
         }
-    }
-    let mut out = vec![[0f32; 3]; w * h];
-    for (oy, t) in ty.iter().enumerate() {
-        for &(iy, k) in t {
-            for x in 0..w {
-                let s = rows[iy * w + x];
-                let o = &mut out[oy * w + x];
+        for &(oy, k) in into {
+            for (o, s) in out[oy * w..(oy + 1) * w].iter_mut().zip(&row) {
                 for c in 0..3 {
                     o[c] += k * s[c];
                 }
