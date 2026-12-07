@@ -507,12 +507,19 @@ fn worker(
     };
     let report_usage = |usage: flextight::Result<Usage>,
                         scanner: &mut Option<Scanner>,
-                        why: &mut Option<String>| {
+                        why: &mut Option<String>,
+                        watch: &mut Option<Watch>,
+                        last: &Option<Source>| {
         match usage {
             Ok(u) => send(Event::Usage(Ok(u))),
-            Err(e) if connection_lost(&e) => {
-                lose(scanner, why, format!("Reading the usage log failed: {e}"))
-            }
+            Err(e) if connection_lost(&e) => lose(
+                scanner,
+                why,
+                watch,
+                last,
+                &e,
+                format!("Reading the usage log failed: {e}"),
+            ),
             Err(e) => {
                 log::warn!("usage log: {e}");
                 send(Event::Usage(Err(e.to_string())));
@@ -574,9 +581,9 @@ fn worker(
                     let usage = s.usage();
                     scanner = Some(s);
                     why = None;
-                    report_usage(usage, &mut scanner, &mut why);
                     last = Some(source);
                     watch = None;
+                    report_usage(usage, &mut scanner, &mut why, &mut watch, &last);
                 }
                 Err(e) => {
                     let what = format!("Could not connect: {e}");
@@ -618,7 +625,7 @@ fn worker(
             Command::ReadUsage => {
                 if let Some(s) = scanner.as_mut() {
                     let usage = s.usage();
-                    report_usage(usage, &mut scanner, &mut why);
+                    report_usage(usage, &mut scanner, &mut why, &mut watch, &last);
                 }
             }
             Command::Disconnect => {
