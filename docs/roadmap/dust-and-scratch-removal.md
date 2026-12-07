@@ -53,8 +53,9 @@ Implemented (2026-12-05): the classic port, an automatic detector, and a minimal
   every third row or column, enabled at radius 4 and up) is not ported; Auto finds scratches.
 - Editable masks (brush to add or remove), mask storage in Flexdrum metadata, inpainting for
   larger areas (the run fill smears texture across specks wider than about 8 px).
-- Repair only the visible region at 100 % in the background, and cache the Auto mask per
-  document (Auto takes about 0.6 s per view render).
+- Repair only the visible region at 100 % in the background. The view's repair (image and mask)
+  is cached per open document (`render::DustCache`), so only a change to the dust settings or
+  the view repairs again; Auto takes about 0.6 s when it does.
 - Exactness gaps against FlexColor: no sliding-sum drift in `CheckGoodPixels`; the vertical run
   search is capped at `2r + 50` rows (FlexColor's chunk length, inferred); texture of length 1 or
   less reuses the last value instead of FlexColor's stale buffer; the grain filter treats rows

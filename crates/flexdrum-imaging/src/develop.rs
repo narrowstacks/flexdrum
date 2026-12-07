@@ -502,6 +502,38 @@ fn run_repair(linear: &Image, p: &repair::Params, detector: DustDetector) -> (Im
     repair::apply(linear, p, mask)
 }
 
+/// Everything a dust repair reads besides the pixels: the setting's dust settings and the
+/// resolution it runs at. A repair of the same pixels under an equal key is the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RepairKey {
+    pub dust: Dust,
+    pub dpi: f64,
+}
+
+/// The key of the repair a setting asks for on an image of `dpi`, None when it changes nothing.
+pub fn repair_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
+    repair_params(s, dpi).map(|_| RepairKey { dust: dust(s), dpi })
+}
+
+/// Linear data repaired of dust, and the mask the repair used (not oriented).
+pub struct Repaired {
+    pub key: RepairKey,
+    pub image: Image,
+    pub mask: Mask,
+}
+
+/// The dust repair a setting asks for on linear data at `dpi`; None when it changes nothing.
+/// The first stage of [`develop_scaled`]: nothing runs before it.
+pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
+    let (p, detector) = repair_params(s, dpi)?;
+    let (image, mask) = run_repair(linear, &p, detector);
+    Some(Repaired {
+        key: RepairKey { dust: dust(s), dpi },
+        image,
+        mask,
+    })
+}
+
 /// The dust mask a setting finds on linear data at `dpi` (unrepaired, not oriented); None when
 /// the setting's dust removal is off.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
@@ -578,12 +610,24 @@ pub fn develop_scaled(
     orient: bool,
     scale: f32,
 ) -> Developed {
+    let repaired = repair(linear, s, dpi * f64::from(scale));
+    develop_repaired(linear, repaired.as_ref(), s, dark_std_dev, orient, scale)
+}
+
+/// [`develop_scaled`] after its dust repair: `repaired` is [`repair`] of `linear` with the
+/// setting at the view's dpi (None when the setting repairs nothing), so a caller can keep it
+/// while only later stages change.
+pub fn develop_repaired(
+    linear: &Image,
+    repaired: Option<&Repaired>,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    orient: bool,
+    scale: f32,
+) -> Developed {
     let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
-    let (image, dust) = match repair_params(s, dpi * f64::from(scale)) {
-        Some((p, detector)) => {
-            let (repaired, mask) = run_repair(linear, &p, detector);
-            (engine.render(&repaired), Some(mask))
-        }
+    let (image, dust) = match repaired {
+        Some(r) => (engine.render(&r.image), Some(r.mask.clone())),
         None => (engine.render(linear), None),
     };
     if orient {
