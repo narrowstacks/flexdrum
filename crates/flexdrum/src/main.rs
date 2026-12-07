@@ -11,7 +11,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 
 fn main() {
-    env_logger::init();
+    flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
     let mut simulator = false;
     let mut files = Vec::new();
     for arg in std::env::args_os().skip(1) {

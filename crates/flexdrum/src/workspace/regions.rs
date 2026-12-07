@@ -24,12 +24,16 @@ enum Part {
 pub(super) struct Region {
     ws: WeakEntity<Workspace>,
     part: Part,
+    /// Renders so far, for the repaint flash's color.
+    renders: u64,
     _observe: Subscription,
 }
 
 impl Render for Region {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let part = self.part;
+        let timed = matches!(part, Part::Viewer) && crate::perf::recording();
+        let start = timed.then(std::time::Instant::now);
         if let Part::Viewer = part {
             crate::perf::count(crate::perf::Work::ViewerRender);
             // A pan draws the viewer alone, dropping tiles as it goes: free their textures.
@@ -37,15 +41,43 @@ impl Render for Region {
         } else {
             crate::perf::count(crate::perf::Work::RegionRender);
         }
-        self.ws
-            .update(cx, |ws, cx| match part {
-                Part::Left => ws.left_panel(cx).into_any_element(),
-                Part::Right => ws.right_panel(cx).into_any_element(),
-                Part::Viewer => ws.viewer(cx).into_any_element(),
-                Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
-                Part::Library => ws.library_view(cx).into_any_element(),
+        let (el, flash) = self
+            .ws
+            .update(cx, |ws, cx| {
+                let el = match part {
+                    Part::Left => ws.left_panel(cx).into_any_element(),
+                    Part::Right => ws.right_panel(cx).into_any_element(),
+                    Part::Viewer => ws.viewer(cx).into_any_element(),
+                    Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
+                    Part::Library => ws.library_view(cx).into_any_element(),
+                };
+                (el, ws.settings.dev.flash_repaints)
             })
-            .unwrap_or_else(|_| div().into_any_element())
+            .unwrap_or_else(|_| (div().into_any_element(), false));
+        if let Some(start) = start {
+            crate::perf::frame(start, start.elapsed());
+        }
+        if !flash {
+            return el;
+        }
+        // Settings > Developer: a border whose color changes on every render of this region.
+        self.renders += 1;
+        let hue = (self.renders as f32 * 0.17).fract();
+        div()
+            .relative()
+            .flex()
+            .size_full()
+            .child(el)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .border_4()
+                    .border_color(hsla(hue, 0.9, 0.55, 0.9)),
+            )
+            .into_any_element()
     }
 }
 
@@ -63,6 +95,7 @@ impl Regions {
             cx.new(|cx| Region {
                 ws: ws.downgrade(),
                 part,
+                renders: 0,
                 _observe: cx.observe(ws, |_, _, cx| cx.notify()),
             })
         };

@@ -129,6 +129,7 @@ impl Render for Workspace {
                     }),
             )
             .child(self.status_bar(cx))
+            .children(self.perf_overlay_layer())
             // Sheets draw under deferred popovers, so the queue steps aside for them.
             .when(
                 self.drawer_open && !in_library && self.sheet.is_none(),

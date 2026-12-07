@@ -14,8 +14,9 @@ fit (no tiles), at 100 % and at 200 % with the highlight clipping overlay on its
   way in sub-point steps, 300 frames.
 - `sweep-id viewer-card DX DY` pans one way, 60 frames, into parts not seen yet.
 
-`bench` now prints a second line per run (counters in `crates/flexdrum/src/perf.rs`, compiled in
-only with the `ui-test` feature):
+`bench` now prints a second line per run (counters in `crates/flexdrum/src/perf.rs`, relaxed
+atomics that are always on; the performance overlay in Settings > Developer shows them too, see
+[../developer-options.md](../developer-options.md)):
 
 - renders per frame of `Workspace`, of the regions other than the viewer, and of the viewer;
 - tile jobs started and GPUI images made per frame (each image is uploaded when first painted);

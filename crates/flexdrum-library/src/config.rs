@@ -54,6 +54,11 @@ impl ConfigDir {
         self.root.join("settings.json")
     }
 
+    /// The app's log files (Settings > Developer).
+    pub fn logs(&self) -> PathBuf {
+        self.root.join("Logs")
+    }
+
     /// The name presets in `settings.json`, as the app sees them (see [`crate::settings`]).
     /// Whether exports are linked to their scan, as the app has it set.
     pub fn link_exports(&self) -> bool {

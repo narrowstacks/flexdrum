@@ -6,6 +6,34 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub fn resident_memory() -> Option<u64> {
+    let mut info: libc::mach_task_basic_info = unsafe { std::mem::zeroed() };
+    let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+    // SAFETY: `info` and `count` are valid out pointers sized for MACH_TASK_BASIC_INFO.
+    // mach_task_self is deprecated in libc only in favor of the mach2 crate.
+    #[allow(deprecated)]
+    let r = unsafe {
+        libc::task_info(
+            libc::mach_task_self(),
+            libc::MACH_TASK_BASIC_INFO,
+            (&raw mut info).cast(),
+            &mut count,
+        )
+    };
+    (r == libc::KERN_SUCCESS).then_some(info.resident_size)
+}
+
+pub fn os_version() -> String {
+    let v = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    format!("macOS {v}").trim_end().to_string()
+}
+
 /// GPUI's live NSView for the window.
 fn ns_view(window: &Window) -> Option<&NSView> {
     let handle = HasWindowHandle::window_handle(window).ok()?;

@@ -201,3 +201,15 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   setting, the export choices and the pixel size.
 - **Image data hash**: SHA-256 of an export's encoded picture alone (not its metadata); a changed
   hash means the picture was edited in another program.
+- **Developer pane**: Settings > Developer: the performance overlay, tile outlines, the repaint
+  flash, the log file and bug report helpers (docs/developer-options.md). Off by default.
+- **Performance overlay**: frame rate, a frame time graph and the work behind the viewer's
+  frames, in the viewer's corner (Off, FPS, Graph, Full).
+- **Viewer frame**: one render of the viewer region; what the overlay's frame rate counts.
+- **Log file**: `Logs/flexdrum.log` in the config folder, at the level and areas chosen in the
+  Developer pane, rotated at 5 MB.
+- **SCSI trace**: a log line for every command sent to the scanner, switched on in the
+  Developer pane.
+- **Diagnostics**: a text report for bug reports (version, commit, system, scanner, settings,
+  recent log); a **diagnostics bundle** is a folder with it, the settings file and the logs.
+  Never any image data.

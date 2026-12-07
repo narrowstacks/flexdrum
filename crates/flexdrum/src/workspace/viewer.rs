@@ -771,6 +771,7 @@ impl Workspace {
         v = self.dust_layer(v, d, (x, y, w, h));
         // Full-resolution tiles, with their own overlays, over the view's.
         v = self.tile_layer(v, (x, y, w, h));
+        v = self.tile_bounds_layer(v, (x, y, w, h), cx);
         v = self.focus_layer(v, d, (x, y, w, h), cx);
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {

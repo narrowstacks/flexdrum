@@ -48,16 +48,18 @@ pub enum SettingsPane {
     Viewer,
     Notifications,
     Shortcuts,
+    Developer,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 6] = [
+    pub const ALL: [SettingsPane; 7] = [
         SettingsPane::Appearance,
         SettingsPane::Scanning,
         SettingsPane::Output,
         SettingsPane::Viewer,
         SettingsPane::Notifications,
         SettingsPane::Shortcuts,
+        SettingsPane::Developer,
     ];
 
     pub fn label(self) -> &'static str {
@@ -68,6 +70,7 @@ impl SettingsPane {
             SettingsPane::Viewer => "Viewer",
             SettingsPane::Notifications => "Notifications",
             SettingsPane::Shortcuts => "Shortcuts",
+            SettingsPane::Developer => "Developer",
         }
     }
 
@@ -87,6 +90,7 @@ impl SettingsPane {
             SettingsPane::Viewer => IconName::Eye,
             SettingsPane::Notifications => IconName::Bell,
             SettingsPane::Shortcuts => IconName::Keyboard,
+            SettingsPane::Developer => IconName::Bug,
         }
     }
 
@@ -240,6 +244,71 @@ pub struct AppSettings {
     /// What to tell the user about an unattended batch (Settings > Notifications).
     #[serde(default)]
     pub notify: NotifySettings,
+    /// Debugging and bug-report aids (Settings > Developer).
+    #[serde(default)]
+    pub dev: DevSettings,
+}
+
+/// How much the performance overlay shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PerfOverlay {
+    #[default]
+    Off,
+    /// Frame rate and frame time.
+    Fps,
+    /// And a graph of the last frames' times.
+    Graph,
+    /// And the work behind them: tiles, images, memory, jobs.
+    Full,
+}
+
+impl PerfOverlay {
+    pub const ALL: [PerfOverlay; 4] = [
+        PerfOverlay::Off,
+        PerfOverlay::Fps,
+        PerfOverlay::Graph,
+        PerfOverlay::Full,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PerfOverlay::Off => "Off",
+            PerfOverlay::Fps => "FPS",
+            PerfOverlay::Graph => "Graph",
+            PerfOverlay::Full => "Full",
+        }
+    }
+}
+
+/// Settings > Developer. Everything is off by default except the error and warning log and
+/// redacting paths from diagnostics.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct DevSettings {
+    pub perf_overlay: PerfOverlay,
+    /// Outline each full-resolution tile in the viewer.
+    pub tile_bounds: bool,
+    /// Ring each region in a new color whenever it draws again.
+    pub flash_repaints: bool,
+    /// Log viewer frames slower than `perf::SLOW_FRAME` to build.
+    pub warn_slow_frames: bool,
+    /// What the log file keeps; see `crate::logging`.
+    pub log: crate::logging::LogConfig,
+    /// Leave the home folder and user name out of copied and saved diagnostics.
+    pub redact_paths: bool,
+}
+
+impl Default for DevSettings {
+    fn default() -> Self {
+        DevSettings {
+            perf_overlay: PerfOverlay::Off,
+            tile_bounds: false,
+            flash_repaints: false,
+            warn_slow_frames: false,
+            log: Default::default(),
+            redact_paths: true,
+        }
+    }
 }
 
 /// Which job notifications to show; see `crate::notify`.
@@ -378,6 +447,7 @@ impl Default for AppSettings {
             inspector_tab: Default::default(),
             section_defaults_v2: false,
             notify: NotifySettings::default(),
+            dev: DevSettings::default(),
         }
     }
 }
@@ -500,7 +570,8 @@ mod tests {
         assert_eq!(back.settings_pane, SettingsPane::Output);
         assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
         assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
-        assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Shortcuts);
+        assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Developer);
+        assert_eq!(SettingsPane::Developer.step(1), SettingsPane::Developer);
     }
 
     #[test]
@@ -512,6 +583,27 @@ mod tests {
             serde_json::from_str(r#"{"notify": {"done": false, "stall_minutes": 9}}"#).unwrap();
         assert!(!part.notify.done && part.notify.failed && part.notify.stalled);
         assert_eq!(part.notify.prefs().stall_after, Duration::from_secs(540));
+    }
+
+    #[test]
+    fn developer_options_are_off_by_default_and_persist() {
+        use super::{DevSettings, PerfOverlay};
+        use crate::logging::Level;
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.dev, DevSettings::default());
+        let d = &old.dev;
+        assert_eq!(d.perf_overlay, PerfOverlay::Off);
+        assert!(!d.tile_bounds && !d.flash_repaints && !d.warn_slow_frames);
+        assert!(!d.log.scsi_trace && d.redact_paths);
+        assert_eq!(d.log.level, Level::Warn);
+        let mut s = AppSettings::default();
+        s.dev.perf_overlay = PerfOverlay::Graph;
+        s.dev.tile_bounds = true;
+        s.dev.log.level = Level::Trace;
+        s.dev.log.scsi_trace = true;
+        s.dev.log.imaging = false;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.dev, s.dev);
     }
 
     #[test]

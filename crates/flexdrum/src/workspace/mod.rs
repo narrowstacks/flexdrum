@@ -38,6 +38,7 @@ mod notifications;
 mod open_urls;
 mod panels;
 mod paste_sheet;
+mod perf_overlay;
 pub mod pick;
 mod prefs;
 mod regions;
@@ -380,6 +381,8 @@ impl Sheet {
 pub struct Workspace {
     session: Session,
     connected: Option<(String, String)>,
+    /// The connected scanner's firmware revision, for diagnostics.
+    firmware_revision: String,
     /// The connected scanner is the simulator.
     simulated: bool,
     /// The running scan as it fills in.
@@ -425,6 +428,9 @@ pub struct Workspace {
     editor: Option<(Entity<HolderEditor>, Subscription)>,
     /// The regions drawn as views of their own; made on the first render.
     regions: Option<regions::Regions>,
+    /// The performance overlay and its refresh timer, while Settings > Developer shows it.
+    perf_view: Option<Entity<perf_overlay::PerfOverlayView>>,
+    perf_ticker: Option<Task<()>>,
     /// The Scan button's glow, a view of its own so its pulse redraws only itself; made on the
     /// first render.
     scan_glow: Option<Entity<crate::widgets::ScanGlow>>,
@@ -641,6 +647,7 @@ impl Workspace {
         let mut ws = Workspace {
             session,
             connected: None,
+            firmware_revision: String::new(),
             simulated: false,
             live: None,
             live_ticking: false,
@@ -667,6 +674,8 @@ impl Workspace {
             holder_note: None,
             editor: None,
             regions: None,
+            perf_view: None,
+            perf_ticker: None,
             scan_glow: None,
             scan_spinner: None,
             making_clip_overlays: false,
@@ -741,6 +750,7 @@ impl Workspace {
         ws.library_startup(cx);
         Self::listen_for_open_requests(cx);
         ws.refresh_menus(cx);
+        ws.apply_dev_settings(cx);
         ws
     }
 
@@ -752,6 +762,7 @@ impl Workspace {
         self.refresh_badge();
         self.refresh_menus(cx);
         self.view_color_changed(cx);
+        self.apply_dev_settings(cx);
         cx.notify();
     }
 }

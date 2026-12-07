@@ -99,6 +99,7 @@ impl Workspace {
             let missing = d.tiles.missing(&wanted, want);
             if !missing.is_empty() {
                 d.tiles.busy = true;
+                let n = missing.len();
                 let doc = d.doc().clone();
                 let job = d.tiles.job(
                     doc,
@@ -108,7 +109,7 @@ impl Workspace {
                     want,
                     &d.tile_repairs,
                 );
-                self.run_tiles(job, false, cx);
+                self.run_tiles(job, false, n, cx);
                 return;
             }
         }
@@ -135,25 +136,29 @@ impl Workspace {
             return;
         }
         d.before_tiles.busy = true;
+        let n = missing.len();
         let doc = d.doc().clone();
         let job = d
             .before_tiles
             .job(doc, setting, color, missing, none, &d.tile_repairs);
-        self.run_tiles(job, true, cx);
+        self.run_tiles(job, true, n, cx);
     }
 
-    /// Runs a job of the selected document's tiles (its "before" tiles with `before`) on a
+    /// Runs a job of the selected document's `n` tiles (its "before" tiles with `before`) on a
     /// worker and lands it.
-    fn run_tiles(&mut self, job: tiles::TileJob, before: bool, cx: &mut Context<Self>) {
+    fn run_tiles(&mut self, job: tiles::TileJob, before: bool, n: usize, cx: &mut Context<Self>) {
         let Some(doc_id) = self.selected.map(|i| self.docs[i].id) else {
             return;
         };
         crate::perf::count(crate::perf::Work::TileJob);
+        crate::perf::tiles_queued(n as i64);
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move { job.run() })
                 .await;
+            crate::perf::tiles_queued(-(n as i64));
+            crate::perf::add(crate::perf::Work::TileRendered, n as u64);
             let _ = this.update(cx, |w, cx| {
                 let plan = if before {
                     w.before_plan()
@@ -303,6 +308,61 @@ impl Workspace {
             .left_0()
             .size_full(),
         )
+    }
+
+    /// Settings > Developer: an outline around each tile in view, white when it is ready and
+    /// red while it is still missing, with its column and row.
+    pub(super) fn tile_bounds_layer(
+        &self,
+        mut v: Stateful<Div>,
+        rect: (f32, f32, f32, f32),
+        cx: &App,
+    ) -> Stateful<Div> {
+        if !self.settings.dev.tile_bounds {
+            return v;
+        }
+        let (Some(i), Some((full, wanted))) = (self.selected, self.tile_plan()) else {
+            return v;
+        };
+        let d = &self.docs[i];
+        let current = d.tiles.key() == d.rendered_key && d.tiles.size() == full;
+        for id in wanted {
+            let Some((cell, _)) =
+                tiles::place(full, tiles::tile_rect(full, id), rect, self.screen_scale)
+            else {
+                continue;
+            };
+            let ready = current && d.tiles.get(id).is_some();
+            let ink = if ready {
+                gpui_kit::white().opacity(0.85)
+            } else {
+                hsla(0.0, 0.85, 0.55, 0.95)
+            };
+            v = v.child(tid(
+                format!("tile-bound-{}-{}", id.0, id.1),
+                div()
+                    .absolute()
+                    .left(px(cell.0))
+                    .top(px(cell.1))
+                    .w(px(cell.2))
+                    .h(px(cell.3))
+                    .border_1()
+                    .border_color(ink)
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(2.))
+                            .top(px(2.))
+                            .px_1()
+                            .rounded(px(3.))
+                            .bg(gpui_kit::black().opacity(0.6))
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(ink)
+                            .child(format!("{},{}", id.0, id.1)),
+                    ),
+            ));
+        }
+        v
     }
 
     /// Tiles in view that are ready, and how many are in view; None when the view is enough.

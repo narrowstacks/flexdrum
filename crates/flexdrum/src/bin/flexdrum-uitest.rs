@@ -121,6 +121,10 @@
 //!                          A second line gives the work per frame (renders of `Workspace`,
 //!                          of the other regions and of the viewer, tile jobs, new images) and
 //!                          how many frames resized the picture or a tile, or lacked a tile
+//!   expect-clipboard TEXT  fail unless the clipboard's text contains TEXT
+//!   log LEVEL TEXT         log TEXT at LEVEL (error, warn, info, debug, trace) from the app
+//!   expect-log TEXT        fail unless the app's log file (Settings > Developer) contains TEXT
+//!   expect-log-not TEXT    fail when it does
 //!   restart                close the window and open a new one on the same config and output
 //!                          folders, as quitting and relaunching would
 //!
@@ -1451,6 +1455,38 @@ impl Harness {
                 self.instant_sim();
                 self.pump(200);
             }
+            "expect-clipboard" => {
+                let text = self
+                    .cx
+                    .read(|cx| cx.read_from_clipboard())
+                    .and_then(|c| c.text())
+                    .unwrap_or_default();
+                if !text.contains(rest.trim()) {
+                    return Err(format!(
+                        "expected {:?} on the clipboard:\n{text}",
+                        rest.trim()
+                    ));
+                }
+            }
+            "log" => {
+                let (level, text) = rest.trim().split_once(' ').ok_or("log LEVEL TEXT")?;
+                let level: log::Level = level.parse().map_err(|_| "log: bad LEVEL")?;
+                log::log!(target: "flexdrum_app::uitest", level, "{text}");
+            }
+            "expect-log" | "expect-log-not" => {
+                let path = flexdrum_app::logging::current_file().ok_or("no log file")?;
+                let log = std::fs::read_to_string(&path).unwrap_or_default();
+                let want = cmd == "expect-log";
+                if log.contains(rest.trim()) != want {
+                    let lines: Vec<&str> = log.lines().collect();
+                    let tail = lines[lines.len().saturating_sub(30)..].join("\n");
+                    return Err(format!(
+                        "{cmd} {:?}: {} ends:\n{tail}",
+                        rest.trim(),
+                        path.display()
+                    ));
+                }
+            }
             "echo" => println!("{rest}"),
             other => return Err(format!("unknown command {other:?}")),
         }
@@ -1589,7 +1625,6 @@ fn output_path(p: &str) -> std::path::PathBuf {
 }
 
 fn main() {
-    env_logger::init();
     // Folders this run made for itself; removed at exit (a full-frame scan is hundreds of MB)
     // unless FLEXDRUM_UITEST_KEEP is set.
     let mut throwaway = Vec::new();
@@ -1609,6 +1644,8 @@ fn main() {
         // SAFETY: as above.
         unsafe { std::env::set_var("FLEXDRUM_CONFIG_DIR", &dir) };
     }
+    // The app's logger, writing to the run's config folder.
+    flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
     // Scripts start on the bare window, not the first-run firmware sheet, unless they ask.
     if std::env::var_os("FLEXDRUM_SKIP_ONBOARDING").is_none() {
         // SAFETY: as above.

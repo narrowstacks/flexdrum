@@ -7,6 +7,8 @@
 //! - `screen_fps(window)`: refresh rate of that screen.
 //! - `system_accent()`: the OS accent color as 0xRRGGBB.
 //! - `physical_memory()`: installed RAM in bytes.
+//! - `resident_memory()`: the app's resident memory in bytes, for the performance overlay.
+//! - `os_version()`: the OS name and version, for diagnostics.
 //! - `reveal_label()`: the file manager's name in the "Show in ..." button.
 //! - `thread_cpu_time()` / `process_cpu_time()`: CPU clocks for the UI test bench.
 //! - Job notifications (see `crate::notify`): `prepare_notifications()` asks for permission when

@@ -61,6 +61,15 @@ pub fn process_cpu_time() -> Duration {
     filetime(k) + filetime(u)
 }
 
+/// Not read on Windows yet.
+pub fn resident_memory() -> Option<u64> {
+    None
+}
+
+pub fn os_version() -> String {
+    "Windows".into()
+}
+
 pub fn prepare_notifications() {}
 
 /// No desktop notification code on Windows yet.

@@ -24,6 +24,9 @@ use crate::pages::{self, Select};
 use crate::retry::{self, RetryPolicy};
 use crate::{Error, Result};
 
+/// Log target of the SCSI command trace: one line per command with its reply's length.
+pub const SCSI_TARGET: &str = "flextight::scsi";
+
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the scanner may stay busy after STOP before the scan counts as failed.
@@ -266,7 +269,23 @@ impl Scanner {
     }
 
     fn exec(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
-        debug!("cdb {:02x?}", c.bytes);
+        let r = self.exec_untraced(c, out, timeout);
+        // The app's SCSI command trace (Settings > Developer). Short replies (status, small mode
+        // pages) are shown; never image lines, what is sent (calibration, firmware) or the longer
+        // pages, which hold the serial number.
+        if log::log_enabled!(target: SCSI_TARGET, log::Level::Debug) {
+            match &r {
+                Ok(d) if c.bytes[0] != 0x28 && !d.is_empty() && d.len() <= 16 => {
+                    debug!(target: SCSI_TARGET, "cdb {:02x?} -> {} bytes {:02x?}", c.bytes, d.len(), d)
+                }
+                Ok(d) => debug!(target: SCSI_TARGET, "cdb {:02x?} -> {} bytes", c.bytes, d.len()),
+                Err(e) => debug!(target: SCSI_TARGET, "cdb {:02x?} -> {e}", c.bytes),
+            }
+        }
+        r
+    }
+
+    fn exec_untraced(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
         let r = match c.dir {
             Dir::None => self
                 .dev

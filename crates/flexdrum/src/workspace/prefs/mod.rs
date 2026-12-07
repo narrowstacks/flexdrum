@@ -2,6 +2,7 @@
 //! The settings file is in `model`, each Settings pane in a file of its own, and the rows they
 //! are built from in `rows`.
 
+mod developer;
 mod model;
 mod notifications;
 mod output;
@@ -19,7 +20,7 @@ use crate::widgets::{SelectionExt, sheet_header, sheet_surface, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Sheet, Workspace};
 
-pub use model::{AppSettings, SettingsPane, speed_label};
+pub use model::{AppSettings, PerfOverlay, SettingsPane, speed_label};
 pub(super) use model::{config_dir, load_input_profile};
 
 actions!(settings_sheet, [PreviousPane, NextPane]);
@@ -214,6 +215,7 @@ impl Workspace {
             SettingsPane::Viewer => (None, self.viewer_pane(cx)),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),
             SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
+            SettingsPane::Developer => (None, self.developer_pane(cx)),
         };
         let content = div()
             .flex_1()
