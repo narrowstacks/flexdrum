@@ -428,7 +428,8 @@ impl Workspace {
         ));
         let d = on!(d, ZoomFit, |this, window, cx| this.zoom_fit(cx));
         let d = on!(d, ZoomActual, |this, window, cx| this.zoom_actual(cx));
-        let d = on!(d, ResolutionUp, |this, window, cx| this.step_resolution(true, cx));
+        let d = on!(d, ResolutionUp, |this, window, cx| this
+            .step_resolution(true, cx));
         let d = on!(d, ResolutionDown, |this, window, cx| this
             .step_resolution(false, cx));
         let d = on!(d, CycleAspect, |this, window, cx| this.cycle_aspect(cx));

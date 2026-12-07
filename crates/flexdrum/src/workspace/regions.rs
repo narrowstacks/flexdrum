@@ -70,12 +70,18 @@ impl Regions {
 
     /// Each style matches the root of the region's builder: a cached view is laid out at it.
     pub(super) fn left(&self) -> AnyElement {
-        let style = StyleRefinement::default().w(px(232.)).flex_shrink_0().h_full();
+        let style = StyleRefinement::default()
+            .w(px(232.))
+            .flex_shrink_0()
+            .h_full();
         self.left.clone().cached(style).into_any_element()
     }
 
     pub(super) fn right(&self) -> AnyElement {
-        let style = StyleRefinement::default().w(px(300.)).flex_shrink_0().h_full();
+        let style = StyleRefinement::default()
+            .w(px(300.))
+            .flex_shrink_0()
+            .h_full();
         self.right.clone().cached(style).into_any_element()
     }
 
@@ -85,7 +91,10 @@ impl Regions {
     }
 
     pub(super) fn filmstrip(&self) -> AnyElement {
-        let style = StyleRefinement::default().w_full().h(px(128.)).flex_shrink_0();
+        let style = StyleRefinement::default()
+            .w_full()
+            .h(px(128.))
+            .flex_shrink_0();
         self.filmstrip.clone().cached(style).into_any_element()
     }
 

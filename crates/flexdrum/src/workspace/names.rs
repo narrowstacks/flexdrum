@@ -19,8 +19,8 @@ use crate::batch::PlannedJob;
 use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
-    Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target,
-    Template, VARS, engine_code, film_code, reserve, rotation_code,
+    Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Target, Template, VARS,
+    engine_code, film_code, reserve, rotation_code,
 };
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};

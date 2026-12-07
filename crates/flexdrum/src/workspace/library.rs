@@ -1212,7 +1212,11 @@ impl Workspace {
                     .gap_1()
                     .rounded(px(6.))
                     .border_1()
-                    .border_color(if selected { selection_ring(&p) } else { p.border })
+                    .border_color(if selected {
+                        selection_ring(&p)
+                    } else {
+                        p.border
+                    })
                     .when(selected, |d| d.bg(selection_fill(&p)))
                     .cursor_pointer()
                     .hover(|d| d.bg(p.hover))

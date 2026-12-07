@@ -149,7 +149,10 @@ impl Workspace {
             .iter()
             .position(|q| matches!(q.state, JobState::Scanning | JobState::Waiting))
             .map_or(jobs.len(), |i| i + 1);
-        let fraction = self.progress.as_ref().map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
+        let fraction = self
+            .progress
+            .as_ref()
+            .map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
         Some(BatchProgress {
             index,
             total: jobs.len(),
