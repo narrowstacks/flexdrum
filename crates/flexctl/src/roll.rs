@@ -62,6 +62,29 @@ enum RollCmd {
     },
     /// List film stocks, optionally those matching a name.
     Stocks { query: Option<String> },
+    /// Exposure report of a roll's negatives: shadow, mid and highlight density over the film
+    /// base per frame, and a plain verdict (underexposed, overexposed, possibly pushed, metering
+    /// that varied, fog). Give the roll's scan files, or --library-roll for a library roll.
+    Report {
+        /// Scans of one roll (ordered by their frame numbers).
+        #[arg(
+            required_unless_present = "library_roll",
+            conflicts_with = "library_roll"
+        )]
+        files: Vec<PathBuf>,
+        /// A roll in the library, by label or id.
+        #[arg(long)]
+        library_roll: Option<String>,
+        /// The library database (default: the app's).
+        #[arg(long, requires = "library_roll")]
+        library: Option<PathBuf>,
+        /// Print JSON instead of text.
+        #[arg(long)]
+        json: bool,
+        /// Also write the frame table as CSV here.
+        #[arg(long)]
+        csv: Option<PathBuf>,
+    },
 }
 
 /// Fields `roll set` can change. Empty text clears a field.
@@ -403,6 +426,37 @@ pub fn run(args: RollArgs) -> Result<()> {
                     c.frame.frame_no.as_deref().unwrap_or("-")
                 );
                 write(&doc, f, out.as_deref(), flexdrum)?;
+            }
+        }
+        RollCmd::Report {
+            files,
+            library_roll,
+            library,
+            json,
+            csv,
+        } => {
+            let rep = match library_roll {
+                Some(r) => {
+                    let path = library.unwrap_or_else(flexdrum_library::default_path);
+                    let lib = flexdrum_library::Library::open(&path)?;
+                    let id = lib
+                        .rolls()?
+                        .into_iter()
+                        .find(|s| s.roll.id == r || s.roll.label == r)
+                        .map(|s| s.roll.id)
+                        .ok_or_else(|| format!("no roll {r:?} in {}", path.display()))?;
+                    lib.exposure_report(&id)?
+                }
+                None => flexdrum_library::exposure::report_files(&files),
+            };
+            if let Some(p) = &csv {
+                std::fs::write(p, rep.to_csv())?;
+                eprintln!("wrote {}", p.display());
+            }
+            if json {
+                println!("{}", rep.to_json());
+            } else {
+                print!("{}", rep.to_text());
             }
         }
         RollCmd::Stocks { query } => {

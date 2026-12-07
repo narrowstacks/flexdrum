@@ -13,6 +13,7 @@
 
 pub mod config;
 mod contact_sheet;
+pub mod exposure;
 mod fixity;
 pub mod fixtures;
 mod history;

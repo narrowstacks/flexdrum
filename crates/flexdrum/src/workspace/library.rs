@@ -42,6 +42,8 @@ use crate::widgets::{
 };
 use flexdrum_imaging::ScanDocumentExt;
 
+mod roll_report;
+
 /// Scans the grid shows at most; the count above it says how many matched.
 const SHOWN: usize = 500;
 /// History steps listed in the History section (newest first).
@@ -90,6 +92,7 @@ pub(super) struct LibraryUi {
     check_cancel: Option<Arc<AtomicBool>>,
     /// The Contact sheet section's choices.
     pub(super) sheet: super::contact_sheet::SheetUi,
+    report: roll_report::RollReportUi,
 }
 
 impl LibraryUi {
@@ -141,6 +144,7 @@ impl LibraryUi {
             backups: Vec::new(),
             check_cancel: None,
             sheet: Default::default(),
+            report: Default::default(),
         }
     }
 
@@ -316,6 +320,7 @@ impl Workspace {
     fn set_library_filter(&mut self, f: impl FnOnce(&mut Filter), cx: &mut Context<Self>) {
         f(&mut self.library.filter);
         self.refresh_library(cx);
+        self.roll_report_follow(cx);
     }
 
     /// Imports files and folders of scans in the background.
@@ -1097,9 +1102,15 @@ impl Workspace {
             .size_full()
             .min_w_0()
             .child(self.library_sidebar(cx))
-            .child(self.library_grid(cx))
-            // Nothing to show details of until the library has scans.
-            .when(ui.counts.1 > 0, |d| d.child(self.library_detail(cx)))
+            .child(if ui.report.open {
+                self.roll_report_view(cx)
+            } else {
+                self.library_grid(cx)
+            })
+            // Nothing to show details of until the library has scans; a report takes the room.
+            .when(ui.counts.1 > 0 && !ui.report.open, |d| {
+                d.child(self.library_detail(cx))
+            })
     }
 
     fn library_sidebar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1596,6 +1607,7 @@ impl Workspace {
         }
         let head = div()
             .h_flex()
+            .justify_between()
             .px_3()
             .pt_3()
             .text_role(TextRole::Caption, cx)
@@ -1608,7 +1620,8 @@ impl Workspace {
                 )
             } else {
                 format!("{} scan{}", ui.total, if ui.total == 1 { "" } else { "s" })
-            });
+            })
+            .children(self.roll_report_button(cx));
         let empty = ui.results.is_empty().then(|| {
             div()
                 .p_6()
@@ -1859,6 +1872,7 @@ impl Workspace {
                 r.backup_copies,
             );
         }
+        out += &self.roll_report_state();
         let mut linked: Vec<_> = ui.linked.iter().collect();
         linked.sort_by_key(|(d, _)| **d);
         for (doc, l) in linked {
