@@ -59,16 +59,16 @@ struct Linked {
 }
 
 pub(super) struct LibraryUi {
-    lib: Option<Arc<Library>>,
+    pub(super) lib: Option<Arc<Library>>,
     /// Why the library could not be opened (rolls then stay in JSON files).
     error: Option<String>,
     /// The Library view is shown instead of the scanning workspace.
     pub open: bool,
-    filter: Filter,
+    pub(super) filter: Filter,
     results: Vec<ScanRow>,
-    total: usize,
+    pub(super) total: usize,
     counts: (i64, i64, i64),
-    rolls: Vec<(String, String, i64)>,
+    pub(super) rolls: Vec<(String, String, i64)>,
     stocks: Vec<String>,
     thumbs: HashMap<i64, Arc<RenderImage>>,
     /// Thumbnails asked for (loaded, loading, or none stored).
@@ -88,6 +88,8 @@ pub(super) struct LibraryUi {
     backups: Vec<PathBuf>,
     /// Set while an archive check runs; setting it stops the check.
     check_cancel: Option<Arc<AtomicBool>>,
+    /// The Contact sheet section's choices.
+    pub(super) sheet: super::contact_sheet::SheetUi,
 }
 
 impl LibraryUi {
@@ -138,6 +140,7 @@ impl LibraryUi {
             problems: Vec::new(),
             backups: Vec::new(),
             check_cancel: None,
+            sheet: Default::default(),
         }
     }
 
@@ -1319,6 +1322,7 @@ impl Workspace {
             )),
         );
         side.child(self.archive_health(cx))
+            .child(self.contact_sheet_section(cx))
     }
 
     /// Archive health: how much of the archive was verified, files with something wrong, and
@@ -1839,6 +1843,7 @@ impl Workspace {
                 p.backup_copies
             );
         }
+        out += &ui.sheet.state();
         for (k, r) in ui.results.iter().enumerate().take(40) {
             out += &format!(
                 "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={} \

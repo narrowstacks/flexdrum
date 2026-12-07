@@ -1,0 +1,41 @@
+# Contact sheet: the Library's Contact sheet section exports the scans it shows (a roll, or what
+# the filters match) as a PDF or JPEG pages; layout, paper, orientation and format are choices.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+expect sheet: layout=Strip35 paper=A4 landscape=false format=Pdf
+# One roll: its three frames to a PDF.
+click-id lib-roll-1
+expect shown=3
+scroll-to lib-sheet-export
+shot contact-sheet-section.png
+answer out:roll.pdf
+click-id lib-sheet-export
+wait-for Contact sheet: 3 frame(s) in
+expect-file roll.pdf %PDF-1.4
+expect-file-has roll.pdf /Subtype /TrueType
+# Choices: 120 layout on US Letter, landscape, as JPEG.
+click-id lib-sheet-120
+click-id lib-sheet-letter
+click-id lib-sheet-landscape
+click-id lib-sheet-jpeg
+expect sheet: layout=Medium120 paper=Letter landscape=true format=Jpeg
+# A custom grid starts at five columns; the stepper changes it.
+click-id lib-sheet-custom
+expect layout=Custom { columns: 5, rows: None }
+click-id lib-sheet-cols-less
+click-id lib-sheet-cols-less
+expect layout=Custom { columns: 3, rows: None }
+# Fit to frames has no orientation.
+click-id lib-sheet-fit
+expect paper=Fit
+scroll-to lib-sheet-export
+shot contact-sheet-custom.png
+# Every scan (both rolls and the loose one) as one JPEG page.
+click-id lib-roll-all
+expect shown=6
+answer out:all.jpg
+click-id lib-sheet-export
+wait-for Contact sheet: 6 frame(s) in
+expect-file all.jpg JFIF

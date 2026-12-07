@@ -7,6 +7,7 @@
 
 pub mod catalog;
 pub mod color;
+pub mod contact_sheet;
 pub mod curves;
 pub mod density;
 pub mod detect;

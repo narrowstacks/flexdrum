@@ -96,6 +96,43 @@ pub fn write_folder(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Writes a roll of `frames` color negative scans to `dir` (`2026-050 01.fff`...): Portra 400 at
+/// EI 800 in a Nikon F3, pushed a stop, with a caption on frame 2 and a rating on frame 3.
+pub fn write_roll(dir: &Path, frames: u32) -> Result<Vec<PathBuf>> {
+    let mut r = roll(
+        "R0000A050",
+        "2026-050",
+        "Portra 400",
+        "Nikon F3",
+        "2026-06-01",
+    );
+    r.ei = Some(800);
+    r.lens = Some("Nikkor 50mm f/1.4".into());
+    r.shot_to = Some("2026-06-09".into());
+    r.development.process = Some("C-41".into());
+    r.development.push_pull = Some(1.0);
+    r.location = Some(flexdrum_imaging::catalog::Place {
+        name: Some("Lisbon".into()),
+        ..Default::default()
+    });
+    std::fs::create_dir_all(dir)?;
+    let mut out = Vec::new();
+    for n in 1..=frames {
+        let mut doc = scan(n + 10, Film::ColorNegative);
+        let mut c = Catalog::new(r.clone(), Some(n.to_string()));
+        match n {
+            2 => c.frame.caption = Some("Tram 28 at dusk".into()),
+            3 => c.frame.rating = Some(4),
+            _ => {}
+        }
+        doc.set_catalog(Some(&c));
+        let path = dir.join(format!("{} {n:02}.fff", r.label));
+        doc.save(&path, Flavor::Flexdrum)?;
+        out.push(path);
+    }
+    Ok(out)
+}
+
 impl crate::Library {
     /// Fills the library with `scans` made-up rows on `rolls` rolls (no files on disk), for
     /// the benchmark. Each scan gets one history step.

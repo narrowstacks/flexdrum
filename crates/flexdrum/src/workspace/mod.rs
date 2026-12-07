@@ -8,6 +8,7 @@
 
 mod adjust;
 mod appearance;
+mod contact_sheet;
 mod debug_state;
 mod densitometer;
 mod documents;

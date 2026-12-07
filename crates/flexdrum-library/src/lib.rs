@@ -12,6 +12,7 @@
 //! file.
 
 pub mod config;
+mod contact_sheet;
 mod fixity;
 pub mod fixtures;
 mod history;
@@ -28,6 +29,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub use config::ConfigDir;
+pub use contact_sheet::SheetReport;
 pub use fixity::{
     BackupReport, FixityOptions, FixityProblem, FixityReport, FixityStatus, FixitySummary,
 };

@@ -3,6 +3,7 @@
 //! Every hardware command accepts `--sim` to run against the built-in simulated 848, which scans
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
+mod contact_sheet;
 mod detect;
 mod firmware;
 mod library;
@@ -321,6 +322,9 @@ enum Cmd {
     Names(names::NamesArgs),
     /// The scan library: import folders, list and search scans, find moved files, history.
     Library(library::LibraryArgs),
+    /// A roll (or other library scans) as a contact sheet: a PDF or JPEG pages of frames with
+    /// their numbers and the roll's details.
+    ContactSheet(contact_sheet::ContactSheetArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -769,6 +773,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Roll(args) => roll::run(args)?,
         Cmd::Names(args) => names::run(args)?,
         Cmd::Library(args) => library::run(args)?,
+        Cmd::ContactSheet(args) => contact_sheet::run(args)?,
         Cmd::Profile { input } => {
             let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
