@@ -73,8 +73,82 @@ fn auto_on_real_scans() {
             let cands = dust::candidates(&doc.image, doc.dpi, level / 100.0);
             write_csv(&dir.join(format!("{stem}.csv")), &cands);
             write_sheets(&dir, &stem, &doc.image, &cands);
+            let mask = dust::detect(&doc.image, doc.dpi, level / 100.0);
+            let lines = dust::lines(&doc.image, doc.dpi, level / 100.0);
+            for l in &lines {
+                let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
+                println!(
+                    "  line ({:.0}, {:.0}) to ({:.0}, {:.0}): {:.1} mm, straightness {:.2}, contrast {:.3}, asymmetry {:.2}, width {:.0} px, significance {:.0}, evenness {:.2}, clutter {:.2}, on edge {}, kept {}",
+                    a.0,
+                    a.1,
+                    b.0,
+                    b.1,
+                    l.length_mm,
+                    l.straightness,
+                    l.contrast,
+                    l.asymmetry,
+                    l.width_px,
+                    l.significance,
+                    l.evenness,
+                    l.clutter,
+                    l.on_edge,
+                    l.kept
+                );
+            }
+            let kept: Vec<&dust::Line> = lines.iter().filter(|l| l.kept).collect();
+            let mut rejected: Vec<&dust::Line> =
+                lines.iter().filter(|l| !l.kept && !l.on_edge).collect();
+            rejected.sort_by(|a, b| b.significance.total_cmp(&a.significance));
+            write_line_sheet(
+                &dir.join(format!("{stem}-lines.png")),
+                &doc.image,
+                &mask,
+                &kept,
+            );
+            write_line_sheet(
+                &dir.join(format!("{stem}-lines-rejected.png")),
+                &doc.image,
+                &mask,
+                &rejected,
+            );
         }
     }
+}
+
+/// Auto's detection time on a simulated 10000 x 8000 px grainy scan at 3200 dpi (best of 3):
+///
+///   cargo test --release -p flexdrum-imaging --test dust_bench large -- --ignored --nocapture
+#[test]
+#[ignore = "allocates about 1 GB and runs for seconds"]
+fn auto_on_a_large_simulated_scan() {
+    let (w, h) = (10_000, 8_000);
+    let mut img = flexdrum_imaging::image::Image::new(w, h);
+    let mut s = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 40) as f64 / (1u64 << 24) as f64
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let base = 5000.0 + 4000.0 * x as f64 / w as f64 + 1500.0 * y as f64 / h as f64;
+            let g = (next() + next() + next() - 1.5) * 120.0;
+            let i = (y * w + x) * 3;
+            for (c, k) in [1.0, 0.8, 0.6].into_iter().enumerate() {
+                img.data[i + c] = ((base + g) * k) as u16;
+            }
+        }
+    }
+    let best = (0..3)
+        .map(|_| {
+            let t = Instant::now();
+            let m = dust::detect(&img, 3200.0, 0.5);
+            std::hint::black_box(m);
+            t.elapsed().as_secs_f64()
+        })
+        .fold(f64::MAX, f64::min);
+    println!("{w}x{h} at 3200 dpi: Auto detection {best:.2} s (best of 3)");
 }
 
 fn write_csv(path: &std::path::Path, cands: &[dust::Candidate]) {
@@ -105,6 +179,65 @@ fn write_csv(path: &std::path::Path, cands: &[dust::Candidate]) {
         .unwrap();
     }
     std::fs::write(path, out).unwrap();
+}
+
+/// Up to 16 lines, each as a square crop around it (positive, local stretch), plain on the
+/// left and with Auto's scratch marks in red on the right.
+fn write_line_sheet(
+    path: &std::path::Path,
+    img: &flexdrum_imaging::image::Image,
+    mask: &flexdrum_imaging::repair::Mask,
+    lines: &[&dust::Line],
+) {
+    const CELL: usize = 320;
+    if lines.is_empty() {
+        let _ = std::fs::remove_file(path);
+        return;
+    }
+    let lines = &lines[..lines.len().min(16)];
+    let cols = 2;
+    let rows = lines.len().div_ceil(cols);
+    let mut sheet =
+        image::RgbImage::new((cols * (2 * CELL + 8)) as u32, (rows * (CELL + 4)) as u32);
+    for (k, l) in lines.iter().enumerate() {
+        let (x0, x1, y0, y1) = l.points.iter().fold(
+            (f32::MAX, f32::MIN, f32::MAX, f32::MIN),
+            |(a, b, c, d), &(x, y)| (a.min(x), b.max(x), c.min(y), d.max(y)),
+        );
+        let side = ((x1 - x0).max(y1 - y0) + 64.0).clamp(128.0, 1600.0);
+        let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let at = |u: usize, v: usize| {
+            let x = (cx - side / 2.0 + side * u as f32 / CELL as f32) as isize;
+            let y = (cy - side / 2.0 + side * v as f32 / CELL as f32) as isize;
+            let x = x.clamp(0, img.width as isize - 1) as usize;
+            let y = y.clamp(0, img.height as isize - 1) as usize;
+            let r = img.row(y);
+            let d = (0..3)
+                .map(|c| -(f32::from(r[x * 3 + c].max(1)) / 16383.0).log10())
+                .sum::<f32>()
+                / 3.0;
+            (d, mask.data[y * img.width + x] == state::SCRATCH)
+        };
+        let mut v: Vec<f32> = (0..CELL * CELL).map(|i| at(i % CELL, i / CELL).0).collect();
+        let cell = v.clone();
+        v.sort_by(f32::total_cmp);
+        let (lo, hi) = (v[v.len() / 100], v[v.len() - 1 - v.len() / 100]);
+        let (ox, oy) = ((k % cols) * (2 * CELL + 8), (k / cols) * (CELL + 4));
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let g = (255.0 * (hi - cell[y * CELL + x]) / (hi - lo).max(1e-3)).clamp(0.0, 255.0)
+                    as u8;
+                sheet.put_pixel((ox + x) as u32, (oy + y) as u32, image::Rgb([g, g, g]));
+                let red = if at(x, y).1 {
+                    [255, g / 3, g / 3]
+                } else {
+                    [g, g, g]
+                };
+                sheet.put_pixel((ox + CELL + 2 + x) as u32, (oy + y) as u32, image::Rgb(red));
+            }
+        }
+    }
+    sheet.save(path).unwrap();
 }
 
 /// Sheets of 8 x 8 crops, 40 px each at 4x: the kept candidates with the highest scores, an even

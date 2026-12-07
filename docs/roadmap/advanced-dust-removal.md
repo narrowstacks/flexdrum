@@ -1,6 +1,6 @@
 # Advanced dust removal without infrared
 
-Status: done-partly (candidate scoring and frame edges, #127) | Size: L | Group: Image processing and color
+Status: done-partly (candidate scoring and frame edges, #127; scratches at any angle, #142) | Size: L | Group: Image processing and color
 Depends on: dust-and-scratch-removal (detectors, repair), #107 (whole-scan repair, `repair::Patch`),
 #111 (editable dust masks with a brush); channel-registration only if the B&W validation needs it
 
@@ -220,6 +220,62 @@ Every speck that came back was checked by eye on crops: dust on plain film just 
 The texture the band used to drop (146 candidates on one infrared frame, 14 on a 35 mm frame) is
 now scored out instead.
 
+## Done (#142)
+
+Auto finds long scratches at any angle, straight or gently curved (`dust/lines.rs`), next to
+the axis-aligned scratch filter, which is unchanged:
+
+- On the density reduced to about 800 dpi (4 x 4 pixels at 3200 dpi), a ridge (the pixel over
+  both pixels about 60 microns to either side, the lesser of the two, so the dense side of an
+  edge scores nothing) is averaged along 0.5 mm segments at 2 x 11 angles (running sums along
+  sheared rows, in strips of columns on every core), and the strongest angle kept, in grain
+  units and divided by the local roughness where the picture is rougher than grain.
+- Strong pixels seed at 0.8 of the level's threshold (the reduced copy blurs a faint scratch),
+  and each centre point is moved onto the scan's own peak before the line is measured.
+- Strong pixels at about one angle form pieces; pieces that continue one another across gaps up
+  to 0.3 mm (where texture crosses the line) are linked into a line.
+- A line is kept when it is at least 3 mm long, about straight (span over length 0.75 and up),
+  and the scan's density across it, averaged along it, shows a peak at most 90 microns wide at
+  half height with the same film on both sides (asymmetry at most 0.3), significant along the
+  line (twice the level's threshold), present in each quarter of it, at least the speck
+  search's least excess, and with no other line or edge within 0.3 mm beside it stronger than
+  0.15 of its contrast ("clutter").
+- Lines on a frame or film edge (the straight-edge test at its middle) or wholly outside the
+  pictures are dropped; marks are clipped to the pictures like the axis scratch pieces.
+- `dust::lines` lists every line weighed with its cues; `Report::lines` counts the kept ones.
+  The bench prints them and, with `FLEXDRUM_DUST_OUT`, writes contact sheets of the kept and the
+  strongest rejected lines.
+
+Synthetic fixture (`dust::lines::tests::scratches_at_any_angle_are_marked_and_picture_lines_are_not`,
+1800 x 1500 px at 3200 dpi with grain of 0.04 D a pixel): a faint diagonal scratch (0.06 D) across
+sky and rippled water 98 % covered, a curved one (radius 8 mm) 100 %; nothing marked near a
+diagonal picture edge, a thin dark wire or a horizon with a bright rim, and nothing in the
+ripples or foliage.
+
+On the owner's scans at level 50 (numbers only), share of pixels marked and lines kept, before
+and after:
+
+| Scan | Marked before | Marked after | Lines kept |
+| --- | --- | --- | --- |
+| B&W 35 mm, 3222 dpi, 1 (the issue's scratch) | 0.017 % | 0.068 % | 1 |
+| B&W 35 mm, 2 | 0.036 % | 0.036 % | 0 |
+| B&W 35 mm, 3 | 0.043 % | 0.043 % | 0 |
+| B&W 35 mm, 4 | 0.020 % | 0.020 % | 0 |
+| B&W infrared, 3200 dpi, 1 | 0.060 % | 0.060 % | 0 |
+| B&W infrared, 2 | 0.011 % | 0.011 % | 0 |
+| B&W infrared, 3 | 0.018 % | 0.018 % | 0 |
+| Color, 3200 dpi | 0.038 % | 0.038 % | 0 |
+
+The issue's scratch (a faint, slightly curved diagonal across water, 0.12 to 0.2 D and 6 to 8 px
+wide at half height) is marked over 6.6 mm of its length. No other line is kept.
+
+Time: Auto detection on a simulated 10000 x 8000 px grainy scan at 3200 dpi
+(`auto_on_a_large_simulated_scan` in the bench, best of 3) took 3.3 to 4.6 s before and 4.2 to
+6.3 s after, measured interleaved on a machine shared with other builds (load average 37 to 77),
+so the wall times are noisy; CPU time for the whole run of 3 rose from about 41 s to 44 s, about
+1 s (8 %) a detection. An earlier version on the density halved each way cost about 50 % more
+CPU and was dropped for this one.
+
 ## Decisions
 
 - Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
@@ -247,9 +303,30 @@ now scored out instead.
 - Stars of the scanner's own blur size (sigma at or below about 2 px at 3200 dpi) look like
   small dust on every cue here; the fixture's stars are 2.5 to 3.5 px.
 - Nothing new is stored: the score is recomputed from the scan.
+- Scratches at any angle (#142) are a separate search on a reduced density rather than more
+  directions of the axis filter: a scratch 6 to 8 px wide needs a ridge reaching 60 microns,
+  and reducing to about 800 dpi keeps the signal of a line along its length at a sixteenth of
+  the work (halving cost about 50 % more CPU than Auto had). The
+  axis filter stays for thin lines along the transport, so its marks and FlexColor's
+  detector are unchanged.
+- The averaged ridge's noise is one value for all angles, the lower quartile of 12 angles on
+  the central crop: on grain every angle gives the same, while picture lines and texture along
+  some angles (a horizon, water) would make those angles deaf.
+- What tells a scratch from a picture line is mostly "clutter": on the owner's scans, every long
+  thin dense line of the picture 3 mm or longer (shorelines, roads, piers, object outlines) had
+  another line or edge beside it at 0.2 to 1.7 of its contrast, the issue's scratch 0.07.
+  Asymmetry (0.3) drops edges with a rim. A dense, symmetric, straight line of the picture alone
+  on plain film (a sunlit cable on a negative, a dark wire on a slide) can not be told from a
+  scratch by these cues and is marked. Wires darker than the sky on a negative are less dense and
+  never candidates (seen on the owner's frames).
+- Linking pieces across 0.3 mm gaps is what keeps a scratch across texture whole: where ripples
+  cross it, their angle wins the per-pixel maximum, so the line breaks into pieces.
 
 ## Follow-ups
 
+- Scratches less dense than the film (emulsion scratches; idea 2) are not looked for, and a
+  scratch across very strong texture (texture as dense as the scratch every few pixels) still
+  breaks into pieces too short to link.
 - Ideas 2 to 6: lighter colored scratches, learning from brush edits, the grain-aware fill,
   the optional LaMa fill, and the downsampled pyramid if detection becomes the bottleneck.
 - Idea 7, the B&W RGB-cue validation with labels (the bench's CSV is the tool); until then the
