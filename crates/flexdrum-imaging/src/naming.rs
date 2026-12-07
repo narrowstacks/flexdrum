@@ -21,18 +21,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ScanDocumentExt;
 use crate::catalog::{Resolved, When};
+use crate::host::MAX_PATH_BYTES;
 use crate::orient::Orient;
 
 /// Longest folder or file name written, in bytes (most file systems allow 255).
 pub const MAX_COMPONENT_BYTES: usize = 200;
-
-/// Longest whole path written, in bytes (Windows' classic MAX_PATH less the terminator).
-#[cfg(windows)]
-pub const MAX_PATH_BYTES: usize = 259;
-#[cfg(target_os = "macos")]
-pub const MAX_PATH_BYTES: usize = 1023;
-#[cfg(not(any(windows, target_os = "macos")))]
-pub const MAX_PATH_BYTES: usize = 4095;
 
 /// The name used when a template expands to nothing.
 pub const EMPTY_NAME: &str = "scan";

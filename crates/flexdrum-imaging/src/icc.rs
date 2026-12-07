@@ -23,6 +23,8 @@ use lcms2::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::host;
+
 use crate::image::Image;
 use crate::{Error, Result};
 
@@ -117,7 +119,7 @@ impl InputProfile {
 
     /// The 848's profile from `$FLEXDRUM_INPUT_PROFILE`, else the first of [`FLEXTIGHT_848_FILES`]
     /// in `extra` folders, then the system profile folders a FlexColor install uses
-    /// ([`system_profile_dirs`]); [`InputProfile::approximate`] when none is found or readable.
+    /// ([`host::system_profile_dirs`]); [`InputProfile::approximate`] when none is found or readable.
     pub fn locate(extra: &[PathBuf]) -> InputProfile {
         if let Some(p) = std::env::var_os(INPUT_PROFILE_ENV) {
             match InputProfile::from_file(Path::new(&p)) {
@@ -128,7 +130,7 @@ impl InputProfile {
         extra
             .iter()
             .cloned()
-            .chain(system_profile_dirs())
+            .chain(host::system_profile_dirs())
             .find_map(|dir| {
                 let path = find_848(&dir)?;
                 InputProfile::from_file(&path)
@@ -179,28 +181,6 @@ impl InputProfile {
     pub fn id(&self) -> u64 {
         self.id
     }
-}
-
-/// The folders where a FlexColor install leaves its ColorSync / ICM profiles.
-pub fn system_profile_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    if cfg!(target_os = "macos") {
-        if let Some(home) = std::env::var_os("HOME") {
-            dirs.push(Path::new(&home).join("Library/ColorSync/Profiles"));
-        }
-        dirs.push("/Library/ColorSync/Profiles".into());
-    } else if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        dirs.push(Path::new(&root).join("System32\\spool\\drivers\\color"));
-    } else {
-        if let Some(home) = std::env::var_os("HOME") {
-            dirs.push(Path::new(&home).join(".local/share/icc"));
-            dirs.push(Path::new(&home).join(".color/icc"));
-        }
-        dirs.push("/usr/share/color/icc".into());
-        dirs.push("/usr/local/share/color/icc".into());
-    }
-    dirs
 }
 
 /// The 848 profile in `dir` (one level of subfolders too, as ColorSync allows), any letter case.
