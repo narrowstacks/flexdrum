@@ -14,6 +14,7 @@
 
 use crate::density::DensityScale;
 use crate::image::Image;
+use crate::pipeline::{band_rows, par_fill, par_rows};
 use crate::repair::{Mask, state};
 
 /// Speck densities are relative, so full scale serves.
@@ -49,7 +50,8 @@ const SAMPLE: usize = 1024;
 ///
 /// The noise levels come from a central crop and the image is worked on in bands of a fixed
 /// size, so the mask of a scan is the same however its render is split up, and memory stays
-/// bounded at full resolution.
+/// bounded at full resolution. Each stage runs on every core, splitting only where pixels are
+/// independent, so the mask is the same on any number of cores.
 pub fn detect(linear: &Image, dpi: f64, level: f64) -> Mask {
     let (w, h) = (linear.width, linear.height);
     let mut mask = Mask::new(w, h);
@@ -100,10 +102,7 @@ impl Levels {
             .collect();
         let (smin, smax) = speck_sigmas(dpi);
         let dog = dog_scales(smin, smax)
-            .map(|(fine, coarse)| {
-                let (a, b) = (gauss(&d, w, h, fine), gauss(&d, w, h, coarse));
-                noise(&a.iter().zip(&b).map(|(a, b)| a - b).collect::<Vec<_>>())
-            })
+            .map(|(fine, coarse)| noise(&sub(&gauss(&d, w, h, fine), &gauss(&d, w, h, coarse), w)))
             .collect();
         let excess = noise(&excess(&d, w, h, smax));
         let raw = [true, false].map(|vertical| ridge(&d, w, h, vertical));
@@ -122,12 +121,29 @@ impl Levels {
 fn density(linear: &Image, y0: usize, y1: usize) -> Vec<f32> {
     let lut = SCALE.lut();
     let d = |v: u16| lut[usize::from(v.min(16383))];
-    linear.data[y0 * linear.width * 3..y1 * linear.width * 3]
-        .as_chunks::<3>()
-        .0
-        .iter()
-        .map(|p| (d(p[0]) + d(p[1]) + d(p[2])) / 3.0)
-        .collect()
+    par_fill(linear.width, y1 - y0, |y, row| {
+        for (o, p) in row.iter_mut().zip(linear.row(y0 + y).as_chunks::<3>().0) {
+            *o = (d(p[0]) + d(p[1]) + d(p[2])) / 3.0;
+        }
+    })
+}
+
+/// `a - b`, rows `w` wide.
+fn sub(a: &[f32], b: &[f32], w: usize) -> Vec<f32> {
+    par_fill(w, a.len() / w.max(1), |y, row| {
+        for ((o, a), b) in row.iter_mut().zip(&a[y * w..]).zip(&b[y * w..]) {
+            *o = a - b;
+        }
+    })
+}
+
+/// `f` of each sample of `v`, rows `w` wide.
+fn map(v: &[f32], w: usize, f: impl Fn(f32) -> f32 + Sync) -> Vec<f32> {
+    par_fill(w, v.len() / w.max(1), |y, row| {
+        for (o, &v) in row.iter_mut().zip(&v[y * w..]) {
+            *o = f(v);
+        }
+    })
 }
 
 /// Smallest and largest Gaussian of the speck search at `dpi`.
@@ -149,8 +165,7 @@ fn background_sigma(smax: f32) -> f32 {
 
 /// Density above a background wider than the largest speck.
 fn excess(d: &[f32], w: usize, h: usize, smax: f32) -> Vec<f32> {
-    let background = gauss(d, w, h, background_sigma(smax));
-    d.iter().zip(&background).map(|(a, b)| a - b).collect()
+    sub(d, &gauss(d, w, h, background_sigma(smax)), w)
 }
 
 /// Half the largest speck, in pixels, plus one.
@@ -193,27 +208,56 @@ fn boxes(sigma: f32) -> [usize; 3] {
     [0, 1, 2].map(|i| if i < m { wl } else { wu })
 }
 
-/// Box blur of width `2r + 1` along rows (`horizontal`) or columns, edges clamped.
+/// Box blur of width `2r + 1` along rows (`horizontal`) or columns, edges clamped. Rows (or
+/// columns) are split across cores; each is summed in the same order as on one.
 fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Vec<f32> {
     if r == 0 {
         return src.to_vec();
     }
-    let mut out = vec![0f32; src.len()];
-    // Index of sample `i` along `line`: a line is a row, or a column.
-    let (lines, len, step, stride) = if horizontal {
-        (h, w, 1, w)
-    } else {
-        (w, h, w, 1)
-    };
-    let at = |line: usize, i: usize| line * stride + i * step;
     let norm = 1.0 / (2 * r + 1) as f32;
-    for line in 0..lines {
-        let get = |i: isize| src[at(line, i.clamp(0, len as isize - 1) as usize)];
-        let mut acc: f32 = (-(r as isize)..=r as isize).map(get).sum();
-        for i in 0..len {
-            out[at(line, i)] = acc * norm;
-            acc += get(i as isize + r as isize + 1) - get(i as isize - r as isize);
+    let r = r as isize;
+    if horizontal {
+        return par_fill(w, h, |y, out| {
+            let line = &src[y * w..(y + 1) * w];
+            let get = |i: isize| line[i.clamp(0, w as isize - 1) as usize];
+            let mut acc: f32 = (-r..=r).map(get).sum();
+            for (i, o) in out.iter_mut().enumerate() {
+                *o = acc * norm;
+                acc += get(i as isize + r + 1) - get(i as isize - r);
+            }
+        });
+    }
+    // Columns, in strips of `cols` (bands of the transposed image), each strip running down the
+    // rows with one sum per column.
+    let mut out = vec![0f32; src.len()];
+    let cols = band_rows(h, w).max(1);
+    let mut strips: Vec<Vec<&mut [f32]>> = (0..w.div_ceil(cols)).map(|_| Vec::new()).collect();
+    for row in out.chunks_exact_mut(w) {
+        for (strip, part) in strips.iter_mut().zip(row.chunks_mut(cols)) {
+            strip.push(part);
         }
+    }
+    let column = |x0: usize, rows: Vec<&mut [f32]>| {
+        let get = |x: usize, i: isize| src[i.clamp(0, h as isize - 1) as usize * w + x];
+        let mut acc: Vec<f32> = (x0..(x0 + cols).min(w))
+            .map(|x| (-r..=r).map(|i| get(x, i)).sum())
+            .collect();
+        for (i, row) in rows.into_iter().enumerate() {
+            for ((x, o), acc) in (x0..).zip(row).zip(&mut acc) {
+                *o = *acc * norm;
+                *acc += get(x, i as isize + r + 1) - get(x, i as isize - r);
+            }
+        }
+    };
+    if strips.len() == 1 {
+        column(0, strips.pop().unwrap_or_default());
+    } else {
+        std::thread::scope(|s| {
+            for (k, rows) in strips.into_iter().enumerate() {
+                let column = &column;
+                s.spawn(move || column(k * cols, rows));
+            }
+        });
     }
     out
 }
@@ -252,28 +296,31 @@ fn specks(
         // Clamped edges bias a blur within about three sigmas of the border; that scale does
         // not look there.
         let b = ((sc * 3.0).ceil() as usize).min(w / 2).min(h / 2);
-        for y in b..h - b {
-            for x in b..w - b {
-                let i = y * w + x;
-                z[i] = z[i].max((fine[i] - coarse[i]) / n);
+        par_rows(&mut z, w, band_rows(w, h), |y0, band| {
+            for (y, z) in (y0..).zip(band.chunks_exact_mut(w)) {
+                if y < b || y >= h - b {
+                    continue;
+                }
+                let (fine, coarse) = (&fine[y * w..], &coarse[y * w..]);
+                for x in b..w - b {
+                    z[x] = z[x].max((fine[x] - coarse[x]) / n);
+                }
             }
-        }
+        });
         fine = coarse;
     }
     let excess = excess(d, w, h, smax);
     let n = levels.excess;
     // Seeds keep their place even when the pixel itself is barely above the grain.
-    let ext: Vec<f32> = excess
-        .iter()
-        .zip(&z)
-        .map(|(&e, &z)| {
-            if z > t && e > min_excess(t) {
+    let ext = par_fill(w, h, |y, row| {
+        for ((o, &e), &z) in row.iter_mut().zip(&excess[y * w..]).zip(&z[y * w..]) {
+            *o = if z > t && e > min_excess(t) {
                 f32::MAX
             } else {
                 e / n
-            }
-        })
-        .collect();
+            };
+        }
+    });
     let max_area =
         (std::f64::consts::PI * (SPECK_MAX_UM * k / 2.0).powi(2) * 2.0).max(9.0) as usize;
     let mut speck = vec![false; w * h];
@@ -294,16 +341,17 @@ fn specks(
             }
         }
     }
-    for y in 0..h {
-        for x in 0..w {
-            let ring = (y.saturating_sub(1)..(y + 2).min(h))
-                .any(|yy| (x.saturating_sub(1)..(x + 2).min(w)).any(|xx| speck[yy * w + xx]));
-            let i = y * w + x;
-            if ring && mask.data[i] == state::CLEAN {
-                mask.data[i] = state::DUST;
+    par_rows(&mut mask.data, w, band_rows(w, h), |y0, band| {
+        for (y, row) in (y0..).zip(band.chunks_exact_mut(w)) {
+            for (x, m) in row.iter_mut().enumerate() {
+                let ring = (y.saturating_sub(1)..(y + 2).min(h))
+                    .any(|yy| (x.saturating_sub(1)..(x + 2).min(w)).any(|xx| speck[yy * w + xx]));
+                if ring && *m == state::CLEAN {
+                    *m = state::DUST;
+                }
             }
         }
-    }
+    });
 }
 
 /// Whether a candidate speck is denser than the film all around it: its densest pixel stands
@@ -409,9 +457,8 @@ fn components(z: &[f32], w: usize, h: usize, hi: f32, lo: f32) -> Vec<Vec<usize>
 /// horizontal) line: the lesser of the two differences, so the dense side of an edge scores
 /// nothing.
 fn ridge(d: &[f32], w: usize, h: usize, vertical: bool) -> Vec<f32> {
-    let mut ridge = vec![0f32; w * h];
-    for y in 0..h {
-        for x in 0..w {
+    par_fill(w, h, |y, row| {
+        for (x, out) in row.iter_mut().enumerate() {
             let (a, b) = if vertical {
                 (
                     x.checked_sub(2).map(|x| y * w + x),
@@ -425,19 +472,23 @@ fn ridge(d: &[f32], w: usize, h: usize, vertical: bool) -> Vec<f32> {
             };
             if let (Some(a), Some(b)) = (a, b) {
                 let c = d[y * w + x];
-                ridge[y * w + x] = (c - d[a]).min(c - d[b]);
+                *out = (c - d[a]).min(c - d[b]);
             }
         }
-    }
-    ridge
+    })
 }
 
 /// `ridge` averaged along the line, each sample first limited to three times the grain so a
 /// single speck on the line's path cannot pass for a line.
 fn along(ridge: &[f32], w: usize, h: usize, noise: f32, dpi: f64, vertical: bool) -> Vec<f32> {
     let c = 3.0 * noise;
-    let clipped: Vec<f32> = ridge.iter().map(|v| v.clamp(-c, c)).collect();
-    box_pass(&clipped, w, h, line_len(dpi) / 2, !vertical)
+    box_pass(
+        &map(ridge, w, |v| v.clamp(-c, c)),
+        w,
+        h,
+        line_len(dpi) / 2,
+        !vertical,
+    )
 }
 
 /// Thin dense lines along rows or columns, at least about a millimetre long.
@@ -446,10 +497,11 @@ fn scratches(d: &[f32], w: usize, h: usize, dpi: f64, t: f32, levels: &Levels, m
     for (i, vertical) in [true, false].into_iter().enumerate() {
         let ridge = ridge(d, w, h, vertical);
         let n = levels.along[i];
-        let z: Vec<f32> = along(&ridge, w, h, levels.ridge[i], dpi, vertical)
-            .iter()
-            .map(|v| v / n)
-            .collect();
+        let z = map(
+            &along(&ridge, w, h, levels.ridge[i], dpi, vertical),
+            w,
+            |v| v / n,
+        );
         for comp in components(&z, w, h, t, t * 0.6) {
             let (mut lo, mut hi) = (usize::MAX, 0);
             for &i in &comp {

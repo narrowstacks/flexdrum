@@ -26,6 +26,7 @@
 //! stream in; we repair the whole image at once and bound the vertical search to the same length.
 
 use crate::image::Image;
+use crate::pipeline::{band_rows, par_fill, par_rows};
 
 /// Pixel states, FlexColor's `ePixStateType` values.
 pub mod state {
@@ -133,30 +134,38 @@ fn from_work(v: u16) -> u16 {
 
 /// Runs the stage on linear 14-bit RGB: finds dust (or uses `mask` when given, e.g. from
 /// Flexdrum's own detector), repairs it, then applies the grain filter. Returns the repaired
-/// image and the mask used.
+/// image and the mask used. The detection test, the grain filter and the conversions run on
+/// every core; the growth passes and the repair, whose pixels depend on ones they changed
+/// earlier in the scan, run on one.
 pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
     let (w, h) = (linear.width, linear.height);
-    let mut buf: Vec<u16> = linear.data.iter().map(|&v| to_work(v)).collect();
+    let mut buf = par_fill(w * 3, h, |y, row| {
+        for (o, &v) in row.iter_mut().zip(linear.row(y)) {
+            *o = to_work(v);
+        }
+    });
     let mask = match mask {
         Some(m) => m,
         None if p.finds_dust() => find_dust(&buf, w, h, radius(p.dpi), p.level),
         None => Mask::new(w, h),
     };
     let mut changed = vec![false; w * h];
-    if mask.marked() > 0 {
-        repair(&mut buf, &mask, run_limit(radius(p.dpi)), &mut changed);
-    }
+    repair(&mut buf, &mask, run_limit(radius(p.dpi)), &mut changed);
     if p.grain {
         buf = grain_filter(&buf, w, h);
-        changed.iter_mut().for_each(|c| *c = true);
     }
-    let mut out = linear.clone();
-    for (i, _) in changed.iter().enumerate().filter(|(_, c)| **c) {
-        for c in 0..3 {
-            out.data[i * 3 + c] = from_work(buf[i * 3 + c]);
+    let out = par_fill(w * 3, h, |y, row| {
+        let src = linear.row(y);
+        for (x, px) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let i = y * w + x;
+            *px = if p.grain || changed[i] {
+                [0, 1, 2].map(|c| from_work(buf[i * 3 + c]))
+            } else {
+                [src[x * 3], src[x * 3 + 1], src[x * 3 + 2]]
+            };
         }
-    }
-    (out, mask)
+    });
+    (Image::from_interleaved(w, out), mask)
 }
 
 /// Smallest `s` with `2^s >= n`: FlexColor shifts samples right by this before summing windows.
@@ -182,60 +191,100 @@ pub fn find_dust(buf: &[u16], w: usize, h: usize, r: usize, level: f64) -> Mask 
     let kk = k * k / (nn - 1.0);
     let at = |x: usize, y: usize, c: usize| u32::from(buf[(y * w + x) * 3 + c] >> shift);
 
-    // Column sums of the samples and their squares over the window's rows.
-    let mut sum = vec![0u32; w * 3];
-    let mut sq = vec![0u32; w * 3];
-    for y in 0..n {
-        for i in 0..w * 3 {
-            let v = at(i / 3, y, i % 3);
-            sum[i] += v;
-            sq[i] += v * v;
+    // Rows are tested in bands, each on its own core. A band starts its column sums (of the
+    // samples and their squares over the window's rows) afresh; they are exact integers, so
+    // they equal the running sums of one pass.
+    par_rows(&mut mask.data, w, band_rows(w, h), |y0, band| {
+        // FlexColor updates the column sums before testing, so its first tested row is r + 1.
+        let first = y0.max(r + 1);
+        let end = (y0 + band.len() / w).min(h - r);
+        if first >= end {
+            return;
         }
-    }
-    // FlexColor updates the column sums before testing, so its first tested row is r + 1.
-    for y in r + 1..h - r {
-        for i in 0..w * 3 {
-            let (old, new) = (at(i / 3, y - r - 1, i % 3), at(i / 3, y + r, i % 3));
-            sum[i] = sum[i] - old + new;
-            sq[i] = sq[i] - old * old + new * new;
-        }
-        let mut s = [0f64; 3];
-        let mut q = [0f64; 3];
-        for x in 0..2 * r {
-            for c in 0..3 {
-                s[c] += f64::from(sum[x * 3 + c]);
-                q[c] += f64::from(sq[x * 3 + c]);
+        let mut sum = vec![0u32; w * 3];
+        let mut sq = vec![0u32; w * 3];
+        for y in first - r - 1..first + r {
+            for i in 0..w * 3 {
+                let v = at(i / 3, y, i % 3);
+                sum[i] += v;
+                sq[i] += v * v;
             }
         }
-        for x in r..w - r {
-            for c in 0..3 {
-                s[c] += f64::from(sum[(x + r) * 3 + c]);
-                q[c] += f64::from(sq[(x + r) * 3 + c]);
+        for y in first..end {
+            for i in 0..w * 3 {
+                let (old, new) = (at(i / 3, y - r - 1, i % 3), at(i / 3, y + r, i % 3));
+                sum[i] = sum[i] - old + new;
+                sq[i] = sq[i] - old * old + new * new;
             }
-            let dust = (0..3).all(|c| {
-                let v = f64::from(at(x, y, c));
-                let mu = s[c] / nn;
-                if mu <= v {
-                    return false;
+            let row = &mut band[(y - y0) * w..(y - y0 + 1) * w];
+            let mut s = [0f64; 3];
+            let mut q = [0f64; 3];
+            for x in 0..2 * r {
+                for c in 0..3 {
+                    s[c] += f64::from(sum[x * 3 + c]);
+                    q[c] += f64::from(sq[x * 3 + c]);
                 }
-                let d = (mu - v) as u32;
-                let var = (q[c] - mu * mu * nn) * kk;
-                f64::from((d * d) as i32) > var
-            });
-            if dust {
-                mask.data[y * w + x] = state::DUST;
             }
-            for c in 0..3 {
-                s[c] -= f64::from(sum[(x - r) * 3 + c]);
-                q[c] -= f64::from(sq[(x - r) * 3 + c]);
+            for x in r..w - r {
+                for c in 0..3 {
+                    s[c] += f64::from(sum[(x + r) * 3 + c]);
+                    q[c] += f64::from(sq[(x + r) * 3 + c]);
+                }
+                let dust = (0..3).all(|c| {
+                    let v = f64::from(at(x, y, c));
+                    let mu = s[c] / nn;
+                    if mu <= v {
+                        return false;
+                    }
+                    let d = (mu - v) as u32;
+                    let var = (q[c] - mu * mu * nn) * kk;
+                    f64::from((d * d) as i32) > var
+                });
+                if dust {
+                    row[x] = state::DUST;
+                }
+                for c in 0..3 {
+                    s[c] -= f64::from(sum[(x - r) * 3 + c]);
+                    q[c] -= f64::from(sq[(x - r) * 3 + c]);
+                }
             }
         }
-    }
+    });
     grow(buf, &mut mask, r, k);
     mask
 }
 
-/// The two growth passes after detection.
+/// Indices `i` of a `w` x `h` image where `f(i)` holds, in raster order, found on every core.
+fn par_find(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> {
+    let rows = band_rows(w, h).max(1);
+    let band =
+        |y0: usize| -> Vec<usize> { (y0 * w..(y0 + rows).min(h) * w).filter(|&i| f(i)).collect() };
+    if rows >= h {
+        return band(0);
+    }
+    std::thread::scope(|s| {
+        let bands: Vec<_> = (0..h)
+            .step_by(rows)
+            .map(|y0| s.spawn(move || band(y0)))
+            .collect();
+        bands
+            .into_iter()
+            .flat_map(|b| b.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+/// Pixels off the image's border where `f(i)` holds, in raster order.
+fn interior(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> {
+    par_find(w, h, |i| {
+        let (x, y) = (i % w, i / w);
+        x > 0 && x + 1 < w && y > 0 && y + 1 < h && f(i)
+    })
+}
+
+/// The two growth passes after detection. Each visits, in raster order, only the pixels it
+/// could mark (found on every core first): its result at a pixel depends on pixels it marked
+/// earlier in the scan, so the visits run on one.
 fn grow(buf: &[u16], mask: &mut Mask, r: usize, k: f64) {
     let (w, h) = (mask.width, mask.height);
     if w < 3 || h < 3 {
@@ -243,54 +292,55 @@ fn grow(buf: &[u16], mask: &mut Mask, r: usize, k: f64) {
     }
     let red = |x: usize, y: usize| f64::from(buf[(y * w + x) * 3]);
     // A clean pixel beside dust is dust too if it is dark against the clean pixels around it.
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let i = y * w + x;
-            if mask.data[i] >= 2 {
-                continue;
-            }
-            let near = [i - w, i - 1, i + 1, i + w]
+    // The pass marks only GROWN, so which pixels are beside dust is known before it starts.
+    let m = &mask.data;
+    let beside_dust = interior(w, h, |i| {
+        m[i] < 2
+            && [i - w, i - 1, i + 1, i + w]
                 .iter()
-                .any(|&j| mask.data[j] == state::DUST);
-            if !near {
-                continue;
-            }
-            let (mut n, mut s, mut q) = (0usize, 0f64, 0f64);
-            for yy in y.saturating_sub(r)..(y + r + 1).min(h) {
-                for xx in x.saturating_sub(r)..(x + r + 1).min(w) {
-                    if mask.data[yy * w + xx] == state::CLEAN {
-                        let v = red(xx, yy);
-                        n += 1;
-                        s += v;
-                        q += v * v;
-                    }
-                }
-            }
-            if n > 1 {
-                let mean = s / n as f64;
-                let v = red(x, y);
-                let var = (q - n as f64 * mean * mean) / (n - 1) as f64;
-                if v < mean && var * k * k < (mean - v) * (mean - v) {
-                    mask.data[i] = state::GROWN;
+                .any(|&j| m[j] == state::DUST)
+    });
+    for i in beside_dust {
+        let (x, y) = (i % w, i / w);
+        let (mut n, mut s, mut q) = (0usize, 0f64, 0f64);
+        for yy in y.saturating_sub(r)..(y + r + 1).min(h) {
+            for xx in x.saturating_sub(r)..(x + r + 1).min(w) {
+                if mask.data[yy * w + xx] == state::CLEAN {
+                    let v = red(xx, yy);
+                    n += 1;
+                    s += v;
+                    q += v * v;
                 }
             }
         }
-    }
-    // Fill in: three or four marked 4-neighbors.
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let i = y * w + x;
-            if mask.data[i] >= 2 {
-                continue;
-            }
-            let dusty = |j: usize| matches!(mask.data[j], state::DUST | state::GROWN);
-            let count = [i - w, i + w, i - 1, i + 1]
-                .into_iter()
-                .filter(|&j| dusty(j))
-                .count();
-            if count > 2 {
+        if n > 1 {
+            let mean = s / n as f64;
+            let v = red(x, y);
+            let var = (q - n as f64 * mean * mean) / (n - 1) as f64;
+            if v < mean && var * k * k < (mean - v) * (mean - v) {
                 mask.data[i] = state::GROWN;
             }
+        }
+    }
+    // Fill in: three or four marked 4-neighbors. The neighbors below and to the right are not
+    // visited yet, so a pixel the pass marks had a marked neighbor before it started.
+    let dusty = |m: &[u8], j: usize| matches!(m[j], state::DUST | state::GROWN);
+    let m = &mask.data;
+    let near_marks = interior(w, h, |i| {
+        m[i] < 2
+            && [i - w, i + w, i - 1, i + 1]
+                .into_iter()
+                .any(|j| dusty(m, j))
+    });
+    for i in near_marks {
+        let m = &mask.data;
+        if [i - w, i + w, i - 1, i + 1]
+            .into_iter()
+            .filter(|&j| dusty(m, j))
+            .count()
+            > 2
+        {
+            mask.data[i] = state::GROWN;
         }
     }
 }
@@ -335,10 +385,16 @@ fn two_brightest(
     }
 }
 
-/// `CFilmRepairDust2::Repair` over the whole image. `changed` gets the pixels written.
+/// `CFilmRepairDust2::Repair` over the whole image. `changed` gets the pixels written. Each
+/// pass visits the marked pixels (found on every core) in raster order, on one core: a fill
+/// reads pixels filled before it.
 fn repair(buf: &mut [u16], mask: &Mask, limit: usize, changed: &mut [bool]) {
     let (w, h) = (mask.width, mask.height);
     let m = &mask.data;
+    let marked = par_find(w, h, |i| m[i] != state::CLEAN);
+    if marked.is_empty() {
+        return;
+    }
     let mut done = vec![false; w * h];
     let mut set = |buf: &mut [u16], i: usize, px: [u16; 3], done: &mut Vec<bool>| {
         buf[i * 3..i * 3 + 3].copy_from_slice(&px);
@@ -348,82 +404,77 @@ fn repair(buf: &mut [u16], mask: &Mask, limit: usize, changed: &mut [bool]) {
 
     // Pass 1: specks and the edges of larger marks, from their clean neighbors.
     let mut left = false;
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            match m[i] {
-                state::DUST | state::GROWN | 1 => {
-                    match two_brightest(buf, x, y, w, h, |j| m[j] == state::CLEAN) {
-                        Some(px) => set(buf, i, px, &mut done),
-                        None => left = true,
-                    }
+    for &i in &marked {
+        let (x, y) = (i % w, i / w);
+        match m[i] {
+            state::DUST | state::GROWN | 1 => {
+                match two_brightest(buf, x, y, w, h, |j| m[j] == state::CLEAN) {
+                    Some(px) => set(buf, i, px, &mut done),
+                    None => left = true,
                 }
-                state::CLEAN => {}
-                _ => left = true,
             }
+            _ => left = true,
         }
     }
 
     // Pass 2: interpolate across the shorter run of marked pixels, adding grain.
     let mut stuck = false;
     if left {
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
-                if m[i] == state::CLEAN || done[i] {
+        for &i in &marked {
+            let (x, y) = (i % w, i / w);
+            if done[i] {
+                continue;
+            }
+            let clean = |xx: usize, yy: usize| m[yy * w + xx] == state::CLEAN;
+            let horizontal = (0..x).rev().find(|&xx| clean(xx, y)).and_then(|xl| {
+                (x + 1..w)
+                    .find(|&xx| clean(xx, y))
+                    .map(|xr| (xl, xr, xr - xl - 1))
+            });
+            // FlexColor stops the downward search one row short of the end of its chunk.
+            let vertical = (y.saturating_sub(limit)..y)
+                .rev()
+                .find(|&yy| clean(x, yy))
+                .and_then(|yu| {
+                    (y + 1..(y + limit + 1).min(h - 1))
+                        .find(|&yy| clean(x, yy))
+                        .map(|yd| (yu, yd, yd - yu - 1))
+                });
+            let ((xs, ys), (xe, ye)) = match (horizontal, vertical) {
+                (None, None) => {
+                    stuck = true;
                     continue;
                 }
-                let clean = |xx: usize, yy: usize| m[yy * w + xx] == state::CLEAN;
-                let horizontal = (0..x).rev().find(|&xx| clean(xx, y)).and_then(|xl| {
-                    (x + 1..w)
-                        .find(|&xx| clean(xx, y))
-                        .map(|xr| (xl, xr, xr - xl - 1))
-                });
-                // FlexColor stops the downward search one row short of the end of its chunk.
-                let vertical = (y.saturating_sub(limit)..y)
-                    .rev()
-                    .find(|&yy| clean(x, yy))
-                    .and_then(|yu| {
-                        (y + 1..(y + limit + 1).min(h - 1))
-                            .find(|&yy| clean(x, yy))
-                            .map(|yd| (yu, yd, yd - yu - 1))
+                (Some((xl, xr, _)), None) => ((xl, y), (xr, y)),
+                (Some((xl, xr, hs)), Some((_, _, vs))) if hs <= vs => ((xl, y), (xr, y)),
+                (_, Some((yu, yd, _))) => ((x, yu), (x, yd)),
+            };
+            let rgb =
+                |xx: usize, yy: usize| [0, 1, 2].map(|c| f64::from(buf[(yy * w + xx) * 3 + c]));
+            let (c0, c1) = (rgb(xs, ys), rgb(xe, ye));
+            let len = if ys > 8 { 8 } else { ys.saturating_sub(1) };
+            let texture = (len > 1).then(|| rgb_texture(buf, w, xs, ys, len));
+            let (dx, dy) = (usize::from(xs < xe), usize::from(ys < ye));
+            let (mut px, mut py) = (xs + dx, ys + dy);
+            let mut step = 1;
+            while (px, py) != (xe, ye) {
+                let j = py * w + px;
+                if !done[j] {
+                    let t = if xs < xe {
+                        (px - xs) as f64 / (xe - xs) as f64
+                    } else {
+                        (py - ys) as f64 / (ye - ys) as f64
+                    };
+                    let v = [0, 1, 2].map(|c| {
+                        let g = texture.as_ref().map_or(0.0, |tx| tx[step % len][c]);
+                        let v = c0[c] + (c1[c] - c0[c]) * t + g;
+                        if v > 0.0 { v.min(65535.0) as u16 } else { 0 }
                     });
-                let ((xs, ys), (xe, ye)) = match (horizontal, vertical) {
-                    (None, None) => {
-                        stuck = true;
-                        continue;
-                    }
-                    (Some((xl, xr, _)), None) => ((xl, y), (xr, y)),
-                    (Some((xl, xr, hs)), Some((_, _, vs))) if hs <= vs => ((xl, y), (xr, y)),
-                    (_, Some((yu, yd, _))) => ((x, yu), (x, yd)),
-                };
-                let rgb =
-                    |xx: usize, yy: usize| [0, 1, 2].map(|c| f64::from(buf[(yy * w + xx) * 3 + c]));
-                let (c0, c1) = (rgb(xs, ys), rgb(xe, ye));
-                let len = if ys > 8 { 8 } else { ys.saturating_sub(1) };
-                let texture = (len > 1).then(|| rgb_texture(buf, w, xs, ys, len));
-                let (dx, dy) = (usize::from(xs < xe), usize::from(ys < ye));
-                let (mut px, mut py) = (xs + dx, ys + dy);
-                let mut step = 1;
-                while (px, py) != (xe, ye) {
-                    let j = py * w + px;
-                    if !done[j] {
-                        let t = if xs < xe {
-                            (px - xs) as f64 / (xe - xs) as f64
-                        } else {
-                            (py - ys) as f64 / (ye - ys) as f64
-                        };
-                        let v = [0, 1, 2].map(|c| {
-                            let g = texture.as_ref().map_or(0.0, |tx| tx[step % len][c]);
-                            let v = c0[c] + (c1[c] - c0[c]) * t + g;
-                            if v > 0.0 { v.min(65535.0) as u16 } else { 0 }
-                        });
-                        set(buf, j, v, &mut done);
-                    }
-                    step += 1;
-                    px += dx;
-                    py += dy;
+                    set(buf, j, v, &mut done);
                 }
+                step += 1;
+                px += dx;
+                py += dy;
             }
         }
     }
@@ -434,17 +485,15 @@ fn repair(buf: &mut [u16], mask: &Mask, limit: usize, changed: &mut [bool]) {
             break;
         }
         stuck = false;
-        for y in 0..h {
-            for x in 0..w {
-                let i = y * w + x;
-                if m[i] == state::CLEAN || done[i] {
-                    continue;
-                }
-                let usable = |j: usize| m[j] == state::CLEAN || done[j];
-                match two_brightest(buf, x, y, w, h, usable) {
-                    Some(px) => set(buf, i, px, &mut done),
-                    None => stuck = true,
-                }
+        for &i in &marked {
+            let (x, y) = (i % w, i / w);
+            if done[i] {
+                continue;
+            }
+            let usable = |j: usize| m[j] == state::CLEAN || done[j];
+            match two_brightest(buf, x, y, w, h, usable) {
+                Some(px) => set(buf, i, px, &mut done),
+                None => stuck = true,
             }
         }
     }
@@ -502,21 +551,24 @@ fn grain_filter(buf: &[u16], w: usize, h: usize) -> Vec<u16> {
         let i = (y * w + x) * 3;
         [buf[i], buf[i + 1], buf[i + 2]]
     };
-    let mut vert = vec![[0u16; 3]; w];
-    for y in 1..h - 1 {
-        for (x, v) in vert.iter_mut().enumerate() {
-            *v = median3_rgb(px(x, y - 1), px(x, y), px(x, y + 1));
+    par_rows(&mut out, w * 3, band_rows(w, h), |y0, band| {
+        let mut vert = vec![[0u16; 3]; w];
+        for (y, row) in (y0..).zip(band.chunks_exact_mut(w * 3)) {
+            if y == 0 || y == h - 1 {
+                continue;
+            }
+            for (x, v) in vert.iter_mut().enumerate() {
+                *v = median3_rgb(px(x, y - 1), px(x, y), px(x, y + 1));
+            }
+            for (x, o) in row.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+                *o = if x == 0 || x + 1 == w {
+                    vert[x]
+                } else {
+                    median3_rgb(vert[x - 1], vert[x], vert[x + 1])
+                };
+            }
         }
-        for x in 0..w {
-            let v = if x == 0 || x + 1 == w {
-                vert[x]
-            } else {
-                median3_rgb(vert[x - 1], vert[x], vert[x + 1])
-            };
-            let i = (y * w + x) * 3;
-            out[i..i + 3].copy_from_slice(&v);
-        }
-    }
+    });
     out
 }
 
@@ -809,5 +861,108 @@ pub(crate) mod tests {
             assert!(precision > 0.5, "{dpi}: precision {precision}");
             assert!(err(&out, &small) < err(&img, &small) * 0.2);
         }
+    }
+
+    /// A grainy scan with specks, a blot and faint lines across it, so the growth passes and
+    /// every repair pass take part.
+    pub(crate) fn dusty(w: usize, h: usize, seed: u64) -> Image {
+        let mut img = grainy(w, h, seed);
+        if w < 12 || h < 12 {
+            return img;
+        }
+        let specks: Vec<_> = (0..(w * h / 150).max(1))
+            .map(|k| (4 + (k * 37) % (w - 8), 4 + (k * 53) % (h - 8), 1 + k % 3))
+            .collect();
+        add_specks(&mut img, &specks);
+        let mut darken = |x: usize, y: usize, by: u16| {
+            let i = (y * w + x) * 3;
+            img.data[i..i + 3].iter_mut().for_each(|v| *v = *v * 5 / by);
+        };
+        for y in h / 3..(h / 3 + 9).min(h) {
+            for x in 5..(17).min(w - 5) {
+                darken(x, y, 20);
+            }
+        }
+        for y in 2..h - 2 {
+            darken(w / 2, y, 6);
+        }
+        for x in 1..w - 1 {
+            darken(x, h / 2, 15);
+        }
+        img
+    }
+
+    /// Images, resolutions and levels for the split tests: tiny ones (smaller than a band, or
+    /// than the detection window) and dusty ones.
+    pub(crate) fn split_cases() -> Vec<(Image, f64, f64)> {
+        let mut v = Vec::new();
+        for (w, h) in [(1, 1), (3, 2), (2, 40), (9, 8), (16, 15)] {
+            v.push((grainy(w, h, 3), 3200.0, 0.5));
+        }
+        for (k, (w, h)) in [(61, 47), (40, 97), (97, 64)].into_iter().enumerate() {
+            let img = dusty(w, h, k as u64 + 1);
+            v.push((img.clone(), 3200.0, 0.5));
+            v.push((img.clone(), 2400.0, 0.95));
+            v.push((img, 1200.0, 0.3));
+        }
+        // Long enough for the Auto detector's scratches.
+        v.push((dusty(60, 160, 4), 1200.0, 0.6));
+        v
+    }
+
+    /// Bands put anywhere give the repair of one band on the calling thread, with either
+    /// detector, with and without the grain filter.
+    #[test]
+    fn repair_is_the_same_on_any_split() {
+        use crate::pipeline::{TEST_BAND_ROWS, tests::band_splits};
+        for (img, dpi, level) in split_cases() {
+            let h = img.height;
+            for grain in [false, true] {
+                let p = Params { level, dpi, grain };
+                let run = |rows: usize| {
+                    TEST_BAND_ROWS.set(Some(rows));
+                    let auto = crate::dust::detect(&img, dpi, level);
+                    let out = (apply(&img, &p, None), apply(&img, &p, Some(auto)));
+                    TEST_BAND_ROWS.set(None);
+                    out
+                };
+                let one = run(h + 7);
+                for rows in band_splits(h) {
+                    assert!(run(rows) == one, "{}x{h} {p:?} rows {rows}", img.width);
+                }
+            }
+        }
+    }
+
+    /// FNV-1a over masks and images, little-endian.
+    pub(crate) fn fnv(hash: u64, bytes: impl IntoIterator<Item = u8>) -> u64 {
+        bytes.into_iter().fold(hash, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    }
+
+    /// The split cases' repairs and masks, both detectors, as the one-core pass on main (before
+    /// #65) gave them, so running on every core changed no pixel. A deliberate change to the
+    /// repair or the detector updates the hash.
+    #[test]
+    fn repair_matches_the_one_core_pass() {
+        let mut hash = 0xcbf2_9ce4_8422_2325;
+        let mut states = [0; 10];
+        for (img, dpi, level) in split_cases() {
+            for grain in [false, true] {
+                let p = Params { level, dpi, grain };
+                let auto = crate::dust::detect(&img, dpi, level);
+                for (out, mask) in [apply(&img, &p, None), apply(&img, &p, Some(auto))] {
+                    mask.data.iter().for_each(|&s| states[usize::from(s)] += 1);
+                    hash = fnv(hash, mask.data);
+                    hash = fnv(hash, out.data.iter().flat_map(|v| v.to_le_bytes()));
+                }
+            }
+        }
+        // Every state the repair handles takes part: dust, grown and scratches.
+        assert!(states[usize::from(state::DUST)] > 1000, "{states:?}");
+        assert!(states[usize::from(state::GROWN)] > 100, "{states:?}");
+        assert!(states[usize::from(state::SCRATCH)] > 50, "{states:?}");
+        assert_eq!(hash, 0x0be0_37bb_2f0e_e6b8);
     }
 }
