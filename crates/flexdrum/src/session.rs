@@ -1041,6 +1041,49 @@ mod tests {
     use super::*;
     use flextight::frames::FRAMES_848;
 
+    thread_local! {
+        /// Events this test has received, for the failure message when one never arrives.
+        static SEEN: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn kind(e: &Event) -> &'static str {
+        match e {
+            Event::Connected { .. } => "Connected",
+            Event::Disconnected { .. } => "Disconnected",
+            Event::JobStarted { .. } => "JobStarted",
+            Event::JobFailed { .. } => "JobFailed",
+            Event::Scanned { .. } => "Scanned",
+            Event::Preview { .. } => "Preview",
+            Event::Error(_) => "Error",
+            Event::HolderChanged { .. } => "HolderChanged",
+            Event::Idle => "Idle",
+            Event::Rows(_) => "Rows",
+            Event::Progress { .. } => "Progress",
+            Event::HolderDetected { .. } => "HolderDetected",
+            Event::Usage(_) => "Usage",
+        }
+    }
+
+    /// The next event, failing the test (with the kinds seen so far) if none comes in 10 s, so a
+    /// missing event cannot hang the suite.
+    fn recv(events: &async_channel::Receiver<Event>) -> Event {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match events.try_recv() {
+                Ok(e) => {
+                    SEEN.with(|s| s.borrow_mut().push(kind(&e)));
+                    return e;
+                }
+                Err(async_channel::TryRecvError::Closed) => panic!("the scanner thread is gone"),
+                Err(async_channel::TryRecvError::Empty) if Instant::now() >= deadline => {
+                    let seen = SEEN.with(|s| s.borrow().clone());
+                    panic!("no event within 10 s; events so far: {seen:?}");
+                }
+                Err(async_channel::TryRecvError::Empty) => thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
     fn job(id: u64) -> ScanJob {
         let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
         let mut request = ScanRequest::whole_frame(frame);
@@ -1107,7 +1150,7 @@ mod tests {
         let mut bands = Vec::new();
         let start = Instant::now();
         loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Rows(b) => {
                     assert_eq!(b.target, LiveTarget::Job(1));
                     assert_eq!(b.first, next, "bands in order, no gaps or repeats");
@@ -1144,7 +1187,7 @@ mod tests {
         session.send(Command::Connect(Source::Simulator));
         session.send(Command::Scan(vec![job(1)]));
         let (mut rows, total) = loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Rows(b) => break (b.rows(), b.total),
                 Event::Error(e) => panic!("{e}"),
                 _ => {}
@@ -1161,7 +1204,7 @@ mod tests {
         assert!(events.is_empty(), "nothing arrives while held");
         session.hold().release();
         loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Rows(b) => rows += b.rows(),
                 Event::Error(e) => panic!("{e}"),
                 Event::Idle => break,
@@ -1182,7 +1225,7 @@ mod tests {
         let mut scanned = Vec::new();
         let mut removed = Vec::new();
         loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Progress { fraction, .. } => {
                     assert!(fraction >= last, "progress went {last} -> {fraction}");
                     last = fraction;
@@ -1216,7 +1259,7 @@ mod tests {
         session.send(Command::Scan(vec![job(1), job(2)]));
         let mut reused = Vec::new();
         loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Scanned { info, .. } => reused.push(info.calibration.reused),
                 Event::Error(e) => panic!("{e}"),
                 Event::Idle => break,
@@ -1233,7 +1276,7 @@ mod tests {
         session.send(Command::Scan(vec![job(1), job(2)]));
         let mut reused = Vec::new();
         loop {
-            match events.recv_blocking().expect("worker alive") {
+            match recv(&events) {
                 Event::Scanned { info, .. } => reused.push(info.calibration.reused),
                 Event::Idle => break,
                 _ => {}
@@ -1246,7 +1289,7 @@ mod tests {
     fn until_idle(events: &async_channel::Receiver<Event>) -> Vec<String> {
         let mut out = Vec::new();
         loop {
-            let e = events.recv_blocking().expect("the scanner thread is alive");
+            let e = recv(events);
             out.push(match e {
                 Event::Connected {
                     reconnected: false, ..
@@ -1394,7 +1437,7 @@ mod tests {
         session.send(Command::Scan(vec![job(4)]));
         session.send(Command::Connect(Source::Simulator));
         session.send(Command::Disconnect);
-        let next = || match events.recv_blocking().unwrap() {
+        let next = || match recv(&events) {
             Event::Error(e) => e,
             Event::Disconnected { reason: None, .. } => "disconnected".into(),
             _ => "other".into(),
@@ -1422,7 +1465,7 @@ mod tests {
         session.send(Command::Connect(Source::Simulator));
         session.send(Command::Scan(vec![job(1)]));
         loop {
-            match events.recv_blocking().unwrap() {
+            match recv(&events) {
                 Event::Rows(_) => break,
                 Event::Idle => panic!("finished before the unplug"),
                 _ => {}
@@ -1431,7 +1474,7 @@ mod tests {
         let pulled = Instant::now();
         session.sim_faults().unplug();
         loop {
-            if let Event::Disconnected { reason, .. } = events.recv_blocking().unwrap() {
+            if let Event::Disconnected { reason, .. } = recv(&events) {
                 assert!(reason.unwrap().contains("check its cable and power"));
                 break;
             }
@@ -1487,7 +1530,7 @@ mod tests {
     /// The next event that is not progress or rows, as `until_idle` names it.
     fn next_named(events: &async_channel::Receiver<Event>) -> String {
         loop {
-            let ev = events.recv_blocking().unwrap();
+            let ev = recv(events);
             if matches!(ev, Event::Rows(_) | Event::Progress { .. }) {
                 continue;
             }
@@ -1577,6 +1620,9 @@ mod tests {
         assert_eq!(next_named(&events), "error No scanner to reconnect to");
         session.send(Command::Connect(Source::Simulator));
         assert_eq!(next_named(&events), "connected");
+        // Connecting reads the usage log next; unplugging before that read finishes would lose
+        // the connection there, and the Preview would find no scanner and never send Idle.
+        while !matches!(recv(&events), Event::Usage(_)) {}
         session.sim_faults().unplug();
         session.send(Command::Preview {
             frame: FRAMES_848[0],
