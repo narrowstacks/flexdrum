@@ -115,15 +115,20 @@ pub fn candidates(linear: &Image, dpi: f64, level: f64) -> Vec<Candidate> {
 /// The scratch mask, the scored speck candidates, and the counts.
 fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report) {
     let (w, h) = (linear.width, linear.height);
+    if w < 8 || h < 8 || dpi <= 0.0 || level <= 0.0 {
+        return (Mask::new(w, h), Vec::new(), Report::default());
+    }
+    search_in(linear, dpi, level, &Film::find(linear, dpi))
+}
+
+/// [`search`] with the pictures already found.
+fn search_in(linear: &Image, dpi: f64, level: f64, film: &Film) -> (Mask, Vec<Candidate>, Report) {
+    let (w, h) = (linear.width, linear.height);
     let mut mask = Mask::new(w, h);
     let mut report = Report::default();
-    if w < 8 || h < 8 || dpi <= 0.0 || level <= 0.0 {
-        return (mask, Vec::new(), report);
-    }
     let t = threshold(level);
     let levels = Levels::measure(linear, dpi);
     let m = margin(dpi);
-    let film = Film::find(linear, dpi);
     let mut cands = Vec::new();
     for y0 in (0..h).step_by(BAND) {
         let y1 = (y0 + BAND).min(h);
@@ -135,7 +140,7 @@ fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report
         let on_edge = |x: usize, y: usize| {
             let border = x < reach || x + reach >= w || c0 + y < reach || c0 + y + reach >= h;
             border
-                || film.on_edge(x as f32, (c0 + y) as f32)
+                || film.scratch_on_edge(x as f32, (c0 + y) as f32)
                 || straight_edge(&d, w, c1 - c0, (x, y), dpi) > FRAME_STEP
         };
         report.edge_lines += scratches(&d, w, c1 - c0, dpi, t, &levels, &mut band, on_edge);
@@ -160,7 +165,7 @@ fn search(linear: &Image, dpi: f64, level: f64) -> (Mask, Vec<Candidate>, Report
     let silver = Silver::of(&cands, &levels);
     let cut = score_threshold(level);
     for c in &mut cands {
-        c.on_edge = film.on_edge(c.x, c.y) || c.step > FRAME_STEP;
+        c.on_edge = film.outside(c.x, c.y) || c.step > FRAME_STEP;
         c.score = score(c, silver.as_ref());
         c.kept = !c.on_edge && c.score >= cut;
         if c.on_edge {
@@ -865,11 +870,14 @@ struct Film {
     pictures: Vec<Picture>,
     /// cm per pixel.
     cm: f32,
+    /// How precisely detection places a picture's edge, cm: one pixel of its work copy.
+    precision: f32,
 }
 
 impl Film {
-    /// How far inside a picture's edge a candidate must be, cm.
-    const EDGE_CM: f32 = 0.05;
+    /// How far inside a picture's edge a scratch piece must be, cm. Scratches are not scored,
+    /// so lines along a frame edge that the straight-edge test misses are left out this way.
+    const SCRATCH_EDGE_CM: f32 = 0.05;
     /// Least confidence of a found picture to rely on: a picture found only in part would
     /// leave real dust outside it.
     const CONFIDENT: f32 = 0.5;
@@ -900,19 +908,36 @@ impl Film {
                 }
             })
             .collect();
-        Film { pictures, cm }
+        let long = linear.width.max(linear.height) as f32;
+        let precision = cm * (long / crate::detect::WORK_SIDE as f32).max(1.0);
+        Film {
+            pictures,
+            cm,
+            precision,
+        }
     }
 
-    /// Whether a point (pixels) is near a picture's edge or outside every picture. With no
-    /// picture found with confidence, nothing is.
-    fn on_edge(&self, x: f32, y: f32) -> bool {
+    /// Whether a speck at a point (pixels) is outside every picture, or too near an edge to
+    /// tell (within detection's precision). With no picture found with confidence, nothing is.
+    /// Inside, scoring and the straight-edge test tell dust from picture and frame edge.
+    fn outside(&self, x: f32, y: f32) -> bool {
+        self.within(x, y, self.precision)
+    }
+
+    /// Whether a scratch piece at a point (pixels) is outside every picture or near an edge.
+    fn scratch_on_edge(&self, x: f32, y: f32) -> bool {
+        self.within(x, y, Self::SCRATCH_EDGE_CM.max(self.precision))
+    }
+
+    /// Whether a point (pixels) is less than `inset` cm inside every picture.
+    fn within(&self, x: f32, y: f32, inset: f32) -> bool {
         let (x, y) = (x * self.cm, y * self.cm);
         !self.pictures.is_empty()
             && !self.pictures.iter().any(|p| {
                 let ((px, py), (hw, hh), (s, c)) = (p.center, p.half, p.turn);
                 let (dx, dy) = (x - px, y - py);
                 let (u, v) = (dx * c + dy * s, -dx * s + dy * c);
-                hw - u.abs() > Self::EDGE_CM && hh - v.abs() > Self::EDGE_CM
+                hw - u.abs() > inset && hh - v.abs() > inset
             })
     }
 }
@@ -1346,5 +1371,153 @@ mod tests {
             "too few look-alikes to test with"
         );
         assert!(2 * (stars.1 + specular.1) <= stars.0 + specular.0);
+    }
+
+    /// What the framed fixture holds: object centers by kind, and where the picture is.
+    struct Framed {
+        img: Image,
+        film: Film,
+        inside: Vec<(usize, usize)>,
+        rebate: Vec<(usize, usize)>,
+        /// Columns of textured picture within 0.5 mm of the right edge, and the picture's rows.
+        band: std::ops::Range<usize>,
+        rows: std::ops::Range<usize>,
+    }
+
+    /// A grainy 3200 dpi negative with one picture, 600 px square, 0.1 D denser than the clear
+    /// rebate 150 px wide around it: opaque dust 40 to 54 px inside the picture's left and top
+    /// edges (within the 0.5 mm the edge band used to drop), dust in the rebate beside them,
+    /// and textured picture (dense clumps) along the inside of the right edge. The picture is
+    /// given, as frame detection would find it to about a pixel.
+    fn framed() -> Framed {
+        let (w, h) = (900, 900);
+        let picture = 150..750;
+        let texture = 640..750;
+        // Pixels inside the picture's nearest edge along one axis (negative outside).
+        let depth = |v: usize| (v as f64 - picture.start as f64).min(picture.end as f64 - v as f64);
+        let mut rng = crate::repair::tests::Rng::new(5);
+        // Texture: dense clumps of sigma 2.5 to 3.5 px and 0.1 to 0.3 D, about 9 px apart.
+        let bumps: Vec<(f64, f64, f64, f64)> = (0..h / 9)
+            .flat_map(|j| (0..texture.len() / 9).map(move |i| (i, j)))
+            .map(|(i, j)| {
+                let x = (texture.start + i * 9) as f64 + 9.0 * rng.next();
+                let y = (j * 9) as f64 + 9.0 * rng.next();
+                (x, y, 2.5 + rng.next(), 0.1 + 0.2 * rng.next())
+            })
+            .collect();
+        let clumps = |x: usize, y: usize| {
+            bumps
+                .iter()
+                .filter(|b| (b.0 - x as f64).abs() < 10.0 && (b.1 - y as f64).abs() < 10.0)
+                .map(|&(bx, by, s, a)| {
+                    let r2 = (bx - x as f64).powi(2) + (by - y as f64).powi(2);
+                    a * (-r2 / (2.0 * s * s)).exp()
+                })
+                .sum::<f64>()
+        };
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let inset = depth(x).min(depth(y));
+                let mut dd = 0.1 * (inset + 0.5).clamp(0.0, 1.0);
+                if inset > 0.0 && x >= texture.start {
+                    dd += clumps(x, y);
+                }
+                let base = 12000.0 * 10f64.powf(-dd);
+                let shared = rng.normal() * 0.6;
+                let i = (y * w + x) * 3;
+                for (c, k) in [1.0, 0.8, 0.6].into_iter().enumerate() {
+                    let g = (shared + rng.normal() * 0.8) * 100.0;
+                    img.data[i + c] = ((base + g) * k).clamp(0.0, 16383.0) as u16;
+                }
+            }
+        }
+        let inside: Vec<(usize, usize)> = (250..700)
+            .step_by(75)
+            .enumerate()
+            .flat_map(|(k, at)| {
+                let d = picture.start + 40 + (k * 7) % 21;
+                [(d, at), (at, d)]
+            })
+            .collect();
+        let rebate: Vec<(usize, usize)> = (250..700)
+            .step_by(75)
+            .flat_map(|at| [(75, at), (at, 75)])
+            .collect();
+        for (k, &(x, y)) in inside.iter().chain(&rebate).enumerate() {
+            let r = 2 + k % 2;
+            let r2 = (r * r + r) as isize;
+            for dy in -(r as isize)..=r as isize {
+                for dx in -(r as isize)..=r as isize {
+                    if dx * dx + dy * dy <= r2 {
+                        let i = ((y as isize + dy) as usize * w + (x as isize + dx) as usize) * 3;
+                        for c in 0..3 {
+                            img.data[i + c] /= 6;
+                        }
+                    }
+                }
+            }
+        }
+        let cm = (2.54 / 3200.0) as f32;
+        let mid = (picture.start + picture.end) as f32 / 2.0 * cm;
+        let half = picture.len() as f32 / 2.0 * cm;
+        Framed {
+            img,
+            film: Film {
+                pictures: vec![Picture {
+                    center: (mid, mid),
+                    half: (half, half),
+                    turn: (0.0, 1.0),
+                }],
+                cm,
+                precision: cm,
+            },
+            inside,
+            rebate,
+            band: picture.end - 63..picture.end,
+            rows: picture,
+        }
+    }
+
+    /// Dust just inside a frame edge is repaired; dust in the rebate is dropped, and textured
+    /// picture along the edge is scored and not kept.
+    #[test]
+    fn dust_inside_a_frame_edge_is_kept() {
+        let f = framed();
+        let (_, cands, report) = search_in(&f.img, 3200.0, 0.5, &f.film);
+        let at = |p: &(usize, usize)| {
+            cands
+                .iter()
+                .find(|c| (c.x - p.0 as f32).abs() <= 3.0 && (c.y - p.1 as f32).abs() <= 3.0)
+        };
+        let inside = f
+            .inside
+            .iter()
+            .filter(|p| at(p).is_some_and(|c| c.kept))
+            .count();
+        let rebate = f
+            .rebate
+            .iter()
+            .filter(|p| at(p).is_some_and(|c| c.on_edge))
+            .count();
+        let texture: Vec<&Candidate> = cands
+            .iter()
+            .filter(|c| f.band.contains(&(c.x as usize)) && f.rows.contains(&(c.y as usize)))
+            .collect();
+        let texture_scored = texture.iter().filter(|c| !c.on_edge).count();
+        let texture_kept = texture.iter().filter(|c| c.kept).count();
+        println!(
+            "inside {inside}/{}, rebate dropped {rebate}/{}, texture: {} candidates, {texture_scored} scored, {texture_kept} kept; {report:?}",
+            f.inside.len(),
+            f.rebate.len(),
+            texture.len()
+        );
+        assert_eq!(inside, f.inside.len());
+        assert_eq!(rebate, f.rebate.len());
+        assert!(
+            texture_scored >= 5,
+            "too little texture reaches scoring to test with"
+        );
+        assert_eq!(texture_kept, 0);
     }
 }

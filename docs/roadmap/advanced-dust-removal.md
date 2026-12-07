@@ -194,6 +194,32 @@ On the owner's scans (numbers only), share of pixels marked at level 50, before 
 Every B&W frame is under 0.2 %. Detection time is about the same on 35 mm frames and up to
 about 0.6 s slower on the 7000 px wide frames (frame detection and the cues), best of 5.
 
+## Done (#141)
+
+Real specks just inside a frame edge are repaired again: specks are dropped only outside the
+picture (see Decisions). Synthetic fixture
+(`dust::tests::dust_inside_a_frame_edge_is_kept`): 12 of 12 specks 40 to 54 px inside a frame
+edge kept (0 of 12 with the old band), 12 of 12 in the rebate dropped, and 16 texture candidates
+within 0.5 mm of the edge scored, none kept. Golden hashes unchanged.
+
+On the owner's scans at level 50 (numbers only), frame-edge drops, kept specks and share marked,
+before and after:
+
+| Frame | On an edge | Kept | Marked |
+| --- | --- | --- | --- |
+| B&W 35 mm, 3222 dpi, 1 | 29 to 11 | 30 to 34 | 0.015 to 0.017 % |
+| B&W 35 mm, 2 | 48 to 36 | 52 to 58 | 0.035 to 0.036 % |
+| B&W 35 mm, 3 (no confident picture) | 100 to 100 | 81 to 81 | 0.043 % |
+| B&W 35 mm, 4 (no confident picture) | 4 to 4 | 55 to 55 | 0.020 % |
+| B&W infrared, 3200 dpi, 1 | 45 to 35 | 243 to 253 | 0.059 to 0.060 % |
+| B&W infrared, 2 | 11 to 9 | 58 to 58 | 0.011 % |
+| B&W infrared, 3 | 387 to 241 | 75 to 75 | 0.018 % |
+| Color negative, 3200 dpi (control) | 120 to 81 | 752 to 788 | 0.036 to 0.038 % |
+
+Every speck that came back was checked by eye on crops: dust on plain film just inside the edge.
+The texture the band used to drop (146 candidates on one infrared frame, 14 on a 35 mm frame) is
+now scored out instead.
+
 ## Decisions
 
 - Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
@@ -204,6 +230,16 @@ about 0.6 s slower on the 7000 px wide frames (frame detection and the cues), be
 - Frame edges: frame detection's pictures are used only at confidence 0.5 and above and at least
   0.8 cm a side (a wrong frame would drop real dust), plus a local test for a straight density
   step of 0.45 D along about a millimetre on both sides of the candidate, and the scan's border.
+- Specks are dropped only outside the detected picture, or within detection's precision of its
+  edge (one pixel of its 1400 px work copy: 3.5 to 6 scan pixels on 35 mm to 6 x 7 frames), not
+  in a 0.5 mm band inside it (#141). Of the issue's ideas this is the one that keeps the most
+  dust without bringing texture back: the band was dropping real dust 5 to 65 px inside the
+  frame, while the picture texture it also dropped scores far below any level's cut (under 0.11
+  on the B&W 35 mm frame), so scoring already handles it; the straight-edge test still covers
+  the frame edge's own structure. A narrower band would still drop dust in it, and keeping only
+  high scores inside the band would drop dust scored 0.4 to 0.6 there and add a second cut
+  that Level does not set. Scratch pieces keep the 0.5 mm band: they are not scored, so the band
+  is what keeps lines along a frame edge out.
 - The RGB term is applied only when the grain's chroma noise is under half its luminance noise
   (B&W), and is small (at most 0.4 of the logit): the larger validation (idea 7) is not done, and
   on the owner's frames it changes at most 2 kept specks per frame.
