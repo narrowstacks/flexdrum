@@ -44,6 +44,7 @@ pub enum SettingsPane {
     #[default]
     Appearance,
     Scanning,
+    Scanner,
     Output,
     Viewer,
     Notifications,
@@ -52,9 +53,10 @@ pub enum SettingsPane {
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 7] = [
+    pub const ALL: [SettingsPane; 8] = [
         SettingsPane::Appearance,
         SettingsPane::Scanning,
+        SettingsPane::Scanner,
         SettingsPane::Output,
         SettingsPane::Viewer,
         SettingsPane::Notifications,
@@ -66,6 +68,7 @@ impl SettingsPane {
         match self {
             SettingsPane::Appearance => "Appearance",
             SettingsPane::Scanning => "Scanning",
+            SettingsPane::Scanner => "Scanner",
             SettingsPane::Output => "Output",
             SettingsPane::Viewer => "Viewer",
             SettingsPane::Notifications => "Notifications",
@@ -86,6 +89,7 @@ impl SettingsPane {
         match self {
             SettingsPane::Appearance => IconName::Palette,
             SettingsPane::Scanning => IconName::ScanLine,
+            SettingsPane::Scanner => IconName::ChartColumn,
             SettingsPane::Output => IconName::HardDriveDownload,
             SettingsPane::Viewer => IconName::Eye,
             SettingsPane::Notifications => IconName::Bell,
@@ -249,6 +253,36 @@ pub struct AppSettings {
     /// Debugging and bug-report aids (Settings > Developer).
     #[serde(default)]
     pub dev: DevSettings,
+    /// Settings > Scanner: what the statistics show, and cleaning reminders.
+    #[serde(default)]
+    pub stats: StatsSettings,
+}
+
+/// Settings > Scanner. Reminders are off until the user sets one.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct StatsSettings {
+    pub period: flexdrum_library::stats::Period,
+    /// What the breakdown groups by.
+    pub by: flexdrum_library::stats::Dimension,
+    /// Count the simulator's passes too (they are always recorded, flagged).
+    pub include_simulator: bool,
+    /// Remind to clean the drum and glass every this many scans; 0 is off.
+    pub clean_every_scans: u32,
+    /// And every this many days; 0 is off.
+    pub clean_every_days: u32,
+}
+
+impl Default for StatsSettings {
+    fn default() -> Self {
+        StatsSettings {
+            period: flexdrum_library::stats::Period::Month,
+            by: flexdrum_library::stats::Dimension::Resolution,
+            include_simulator: false,
+            clean_every_scans: 0,
+            clean_every_days: 0,
+        }
+    }
 }
 
 /// How much the performance overlay shows.
@@ -451,6 +485,7 @@ impl Default for AppSettings {
             section_defaults_v2: false,
             notify: NotifySettings::default(),
             dev: DevSettings::default(),
+            stats: StatsSettings::default(),
         }
     }
 }
@@ -572,6 +607,7 @@ mod tests {
         let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(back.settings_pane, SettingsPane::Output);
         assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
+        assert_eq!(SettingsPane::Scanning.step(1), SettingsPane::Scanner);
         assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
         assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Developer);
         assert_eq!(SettingsPane::Developer.step(1), SettingsPane::Developer);
@@ -607,6 +643,25 @@ mod tests {
         s.dev.log.imaging = false;
         let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
         assert_eq!(back.dev, s.dev);
+    }
+
+    #[test]
+    fn scanner_stats_choices_default_to_real_scanners_without_reminders_and_persist() {
+        use flexdrum_library::stats::{Dimension, Period};
+        let old: AppSettings = serde_json::from_str(r#"{"collapsed": []}"#).unwrap();
+        assert_eq!(old.stats, super::StatsSettings::default());
+        assert!(!old.stats.include_simulator);
+        assert_eq!(
+            (old.stats.clean_every_scans, old.stats.clean_every_days),
+            (0, 0)
+        );
+        let mut s = AppSettings::default();
+        s.stats.period = Period::All;
+        s.stats.by = Dimension::Stock;
+        s.stats.include_simulator = true;
+        s.stats.clean_every_scans = 50;
+        let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
+        assert_eq!(back.stats, s.stats);
     }
 
     #[test]

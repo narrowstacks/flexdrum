@@ -7,6 +7,7 @@ mod model;
 mod notifications;
 mod output;
 mod rows;
+mod scanner;
 mod scanning;
 mod viewer;
 
@@ -211,6 +212,7 @@ impl Workspace {
         let (fixed, body) = match current {
             SettingsPane::Appearance => (None, self.appearance_pane(cx)),
             SettingsPane::Scanning => (None, self.scanning_pane(cx)),
+            SettingsPane::Scanner => (None, self.scanner_pane(cx)),
             SettingsPane::Output => (None, self.output_pane(cx)),
             SettingsPane::Viewer => (None, self.viewer_pane(cx)),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),

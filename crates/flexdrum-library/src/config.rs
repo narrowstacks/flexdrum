@@ -65,6 +65,11 @@ impl ConfigDir {
         crate::settings::link_exports(&std::fs::read(self.settings()).unwrap_or_default())
     }
 
+    /// Whether the app lets the scanner's serial number into files.
+    pub fn include_serial(&self) -> bool {
+        crate::settings::include_serial(&std::fs::read(self.settings()).unwrap_or_default())
+    }
+
     pub fn name_presets(&self) -> flexdrum_imaging::naming::NamePresets {
         crate::settings::name_presets(&std::fs::read(self.settings()).unwrap_or_default())
     }
@@ -94,6 +99,11 @@ impl ConfigDir {
 
     pub fn library(&self) -> PathBuf {
         self.root.join(crate::FILE_NAME)
+    }
+
+    /// Scanner usage statistics (Settings > Scanner, `flexctl stats`).
+    pub fn stats(&self) -> PathBuf {
+        self.root.join(crate::stats::FILE_NAME)
     }
 
     pub fn themes(&self) -> PathBuf {

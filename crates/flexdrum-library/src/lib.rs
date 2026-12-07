@@ -23,6 +23,7 @@ mod roundtrip;
 mod scans;
 mod schema;
 pub mod settings;
+pub mod stats;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

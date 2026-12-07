@@ -88,6 +88,7 @@ impl Workspace {
         };
         let took = q.started.map(|t| t.elapsed().as_secs_f64());
         q.took = took;
+        let ended = q.clone();
         let record = Record {
             time: joblog::now(),
             job,
@@ -107,6 +108,13 @@ impl Workspace {
                 _ => None,
             },
         };
+        let film = ended.again.film.map(|f| format!("{f:?}"));
+        let stock = ended
+            .again
+            .catalog
+            .as_ref()
+            .and_then(|c| c.roll.stock.clone());
+        self.stats_job_end(&ended, state, film, stock);
         let dir = self.output_dir();
         if let Err(e) = joblog::append(&dir, &record) {
             log::warn!("batch log {}: {e}", joblog::path(&dir).display());

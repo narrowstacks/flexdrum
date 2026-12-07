@@ -31,6 +31,15 @@ pub fn link_exports(bytes: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether the scanner's serial number may go into files: `include_serial` in `settings.json`,
+/// on when missing (the app's default), off when the file says so.
+pub fn include_serial(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()
+        .and_then(|v| v.get("include_serial").and_then(|b| b.as_bool()))
+        .unwrap_or(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,6 +69,13 @@ mod tests {
         assert!(!link_exports(br#"{"output_dir":null}"#));
         assert!(!link_exports(br#"{"link_exports":false}"#));
         assert!(link_exports(br#"{"link_exports":true}"#));
+    }
+
+    #[test]
+    fn the_serial_goes_into_files_unless_the_file_says_not() {
+        assert!(include_serial(b""));
+        assert!(include_serial(br#"{"output_dir":null}"#));
+        assert!(!include_serial(br#"{"include_serial":false}"#));
     }
 
     #[test]

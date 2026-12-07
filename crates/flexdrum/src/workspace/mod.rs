@@ -53,6 +53,7 @@ mod settings_links;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
+mod stats;
 pub mod testid;
 mod tile_view;
 mod toolbar;
@@ -510,6 +511,8 @@ pub struct Workspace {
     library: library::LibraryUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
+    /// Scanner usage statistics and the cleaning reminder.
+    stats: stats::StatsUi,
     sheet: Option<Sheet>,
     /// The Settings sidebar, focused while Settings is open so Up and Down switch panes.
     pane_focus: FocusHandle,
@@ -734,6 +737,7 @@ impl Workspace {
             crop_entry: Default::default(),
             library,
             fw: firmware::FirmwareUi::load(),
+            stats: stats::StatsUi::open(),
             sheet: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
@@ -748,6 +752,7 @@ impl Workspace {
         ws.view_color_key = ws.view_color().key();
         ws.first_run_firmware();
         ws.library_startup(cx);
+        ws.stats_startup(cx);
         Self::listen_for_open_requests(cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
@@ -763,6 +768,7 @@ impl Workspace {
         self.refresh_menus(cx);
         self.view_color_changed(cx);
         self.apply_dev_settings(cx);
+        self.refresh_cleaning();
         cx.notify();
     }
 }
