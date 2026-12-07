@@ -10,9 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
     Conflict, Counters, NameFields, NamePreset, NamePresets, Target, Template, VARS, reserve,
-    rotation_code,
 };
-use flexdrum_imaging::orient::Orient;
 
 use flexdrum_library::ConfigDir;
 
@@ -139,13 +137,9 @@ impl Namer {
     }
 }
 
-/// What `doc` is named from, `{rotation}` included: the orientation its setting asks for.
+/// What `doc` is named from (`{rotation}` included).
 fn fields(doc: &ScanDocument, name: &str) -> NameFields {
-    let s = doc.current();
-    NameFields {
-        rotation: Some(rotation_code(Orient::of_setting(&s))),
-        ..NameFields::of_document(doc, &s, name, None)
-    }
+    NameFields::of_document(doc, &doc.current(), name, None)
 }
 
 /// `p` as given without a namer, else the named file in folder `p` (None when skipped).
@@ -256,4 +250,32 @@ pub fn run(args: NamesArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flexdrum_imaging::develop::Film;
+    use flexdrum_imaging::image::Image;
+    use flexdrum_imaging::orient::Orient;
+    use flexdrum_imaging::workflow::{self, ScanDetails};
+
+    #[test]
+    fn a_rotated_document_is_named_with_its_rotation() {
+        let details = ScanDetails {
+            dpi: 400.0,
+            frame_name: "Test".into(),
+            ..Default::default()
+        };
+        let mut doc = workflow::document_from_scan(
+            Image::new(40, 30),
+            &details,
+            workflow::default_setting(Film::ColorNegative),
+        );
+        let t = Template::parse("{name}_{rotation}").unwrap();
+        assert_eq!(t.expand(&fields(&doc, "a")).display(""), "a_");
+        let turned = Orient::IDENTITY.rotated(1).apply_to(doc.current());
+        *doc.settings.current_mut().unwrap() = turned;
+        assert_eq!(t.expand(&fields(&doc, "a")).display(""), "a_r90");
+    }
 }

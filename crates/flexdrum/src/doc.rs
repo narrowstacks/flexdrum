@@ -180,6 +180,16 @@ impl OpenDoc {
         self.doc.current()
     }
 
+    /// What this document is named from for an export or save (`{rotation}` from its orientation).
+    pub fn name_fields(&self, long_edge: Option<u32>) -> flexdrum_imaging::naming::NameFields {
+        flexdrum_imaging::naming::NameFields::of_document(
+            self.doc(),
+            &self.setting(),
+            &self.name,
+            long_edge,
+        )
+    }
+
     pub fn set_setting(&mut self, s: ImageSetting, step: Step) {
         if s == self.setting() {
             return;
@@ -992,5 +1002,16 @@ mod tests {
         assert!(
             (mw * size.0 - MIN_CROP_CM).abs() < 1e-6 && (mh * size.1 - MIN_CROP_CM).abs() < 1e-6
         );
+    }
+
+    #[test]
+    fn export_names_carry_the_rotation() {
+        let mut d = scan();
+        assert_eq!(d.name_fields(None).rotation.as_deref(), Some(""));
+        d.rotate(1, false);
+        assert_eq!(d.name_fields(None).rotation.as_deref(), Some("r90"));
+        d.rotate(0, true);
+        let t = flexdrum_imaging::naming::Template::parse("{name}_{rotation}").unwrap();
+        assert_eq!(t.expand(&d.name_fields(None)).display(""), "test_r270m");
     }
 }
