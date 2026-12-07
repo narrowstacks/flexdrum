@@ -158,6 +158,7 @@ fn export_with_dust(detector: DustDetector, budget: u64) {
             level: 50,
             grain: true,
             detector,
+            fill: None,
         },
     );
     let doc = doc_with(img, setting);

@@ -33,6 +33,8 @@
 use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
 
+mod texture;
+
 /// Pixel states, FlexColor's `ePixStateType` values.
 pub mod state {
     pub const CLEAN: u8 = 0;
@@ -202,6 +204,16 @@ pub fn radius(dpi: f64) -> usize {
     }
 }
 
+/// How the repair fills the marked pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Fill {
+    /// FlexColor's `Repair`: neighbor means and interpolation along rows or columns.
+    #[default]
+    FlexColor,
+    /// Healing from nearby clean film, grain included ([`texture`]).
+    Texture,
+}
+
 /// What the stage does to an image.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
@@ -211,6 +223,7 @@ pub struct Params {
     pub dpi: f64,
     /// FlexColor's GrainReduction.
     pub grain: bool,
+    pub fill: Fill,
 }
 
 impl Params {
@@ -263,6 +276,10 @@ fn from_work(v: u16) -> u16 {
 pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
     let (w, h) = (linear.width, linear.height);
     let mask = find_mask(linear, p, mask);
+    if p.fill == Fill::Texture {
+        let (patch, _) = Patch::find(linear, p, Some(Marks::of(&mask)));
+        return (patch.apply(linear, 0, p), mask);
+    }
     let mut work = Dense {
         buf: par_fill(w * 3, h, |y, row| {
             for (o, &v) in row.iter_mut().zip(linear.row(y)) {
@@ -325,6 +342,15 @@ impl Patch {
     /// mask either). Returns the patch and the marks used.
     pub fn find(linear: &Image, p: &Params, marks: Option<Marks>) -> (Patch, Marks) {
         let marks = marks.unwrap_or_else(|| detect_marks(linear, p));
+        if p.fill == Fill::Texture {
+            let (at, px) = texture::fill(linear, &marks);
+            let patch = Patch {
+                width: linear.width,
+                at,
+                px,
+            };
+            return (patch, marks);
+        }
         let marked = &marks.at;
         let rows = (0..=linear.height)
             .map(|y| marked.partition_point(|&i| i < y * linear.width))
@@ -1031,6 +1057,7 @@ pub(crate) mod tests {
             level: 0.5,
             dpi: 1800.0,
             grain: false,
+            fill: Fill::FlexColor,
         };
         let (out, mask) = apply(&img, &p, None);
         assert_eq!(mask.get(30, 30), state::DUST);
@@ -1055,6 +1082,7 @@ pub(crate) mod tests {
                 level: 0.9,
                 dpi: 1800.0,
                 grain: false,
+                fill: Fill::FlexColor,
             },
             None,
         );
@@ -1070,11 +1098,13 @@ pub(crate) mod tests {
                 level: 0.0,
                 dpi: 3200.0,
                 grain: false,
+                fill: Fill::FlexColor,
             },
             Params {
                 level: 0.5,
                 dpi: 150.0,
                 grain: false,
+                fill: Fill::FlexColor,
             },
         ] {
             assert!(!p.active());
@@ -1101,6 +1131,7 @@ pub(crate) mod tests {
             level: 0.5,
             dpi: 1800.0,
             grain: false,
+            fill: Fill::FlexColor,
         };
         let (out, _) = apply(&img, &p, Some(mask));
         assert!(out.data.iter().all(|&v| v.abs_diff(8000) <= 1), "flat fill");
@@ -1186,6 +1217,7 @@ pub(crate) mod tests {
                 level: 0.0,
                 dpi: 0.0,
                 grain: true,
+                fill: Fill::FlexColor,
             },
             None,
         );
@@ -1209,6 +1241,7 @@ pub(crate) mod tests {
                 level: 0.5,
                 dpi,
                 grain: false,
+                fill: Fill::FlexColor,
             };
             let (out, mask) = apply(&img, &p, None);
             let recall = |size: usize| {
@@ -1313,18 +1346,31 @@ pub(crate) mod tests {
     }
 
     /// Bands put anywhere give the repair of one band on the calling thread, with either
-    /// detector, with and without the grain filter.
+    /// detector and Auto with either fill, with and without the grain filter.
     #[test]
     fn repair_is_the_same_on_any_split() {
         use crate::pipeline::{TEST_BAND_ROWS, tests::band_splits};
         for (img, dpi, level) in split_cases() {
             let h = img.height;
             for grain in [false, true] {
-                let p = Params { level, dpi, grain };
+                let p = Params {
+                    level,
+                    dpi,
+                    grain,
+                    fill: Fill::FlexColor,
+                };
+                let tx = Params {
+                    fill: Fill::Texture,
+                    ..p
+                };
                 let run = |rows: usize| {
                     TEST_BAND_ROWS.set(Some(rows));
                     let auto = crate::dust::detect(&img, dpi, level);
-                    let out = (apply(&img, &p, None), apply(&img, &p, Some(auto)));
+                    let out = (
+                        apply(&img, &p, None),
+                        apply(&img, &p, Some(auto.clone())),
+                        apply(&img, &tx, Some(auto)),
+                    );
                     TEST_BAND_ROWS.set(None);
                     out
                 };
@@ -1410,6 +1456,7 @@ pub(crate) mod tests {
             level: 0.6,
             dpi: 2400.0,
             grain: false,
+            fill: Fill::FlexColor,
         };
         let r = radius(p.dpi);
         let context = 3 * (r + 3 + run_limit(r) + 14);
@@ -1446,8 +1493,16 @@ pub(crate) mod tests {
         ));
         for (img, mask, dpi, level) in cases {
             let (w, h) = (img.width, img.height);
-            for grain in [false, true] {
-                let p = Params { level, dpi, grain };
+            for (grain, fill) in [false, true]
+                .into_iter()
+                .flat_map(|g| [(g, Fill::FlexColor), (g, Fill::Texture)])
+            {
+                let p = Params {
+                    level,
+                    dpi,
+                    grain,
+                    fill,
+                };
                 let (whole, _) = apply(&img, &p, mask.clone());
                 let (patch, _) = Patch::find(&img, &p, mask.as_ref().map(Marks::of));
                 for rows in [1, 7, 64] {
@@ -1479,11 +1534,15 @@ pub(crate) mod tests {
             (grainy(w, h, 3), Some(blot_ladder(w, h, 4, h - 4))),
         ];
         for (img, mask) in cases {
-            for grain in [false, true] {
+            for (grain, fill) in [false, true]
+                .into_iter()
+                .flat_map(|g| [(g, Fill::FlexColor), (g, Fill::Texture)])
+            {
                 let p = Params {
                     level: 0.6,
                     dpi: 2400.0,
                     grain,
+                    fill,
                 };
                 let (whole, _) = apply(&img, &p, mask.clone());
                 let (patch, _) = Patch::find(&img, &p, mask.as_ref().map(Marks::of));
@@ -1509,7 +1568,7 @@ pub(crate) mod tests {
                                 assert_eq!(
                                     out.data[o..o + (x1 - x0) * 3],
                                     whole.row(y)[x0 * 3..x1 * 3],
-                                    "grain {grain} side {side} at ({x0}, {y})"
+                                    "grain {grain} {fill:?} side {side} at ({x0}, {y})"
                                 );
                             }
                         }
@@ -1526,20 +1585,33 @@ pub(crate) mod tests {
         })
     }
 
-    /// The split cases' repairs and masks, each detector hashed apart, as the one-core pass on
+    /// The split cases' repairs and masks, each detector and fill hashed apart, as the one-core pass on
     /// main (before #65) gave them, so running on every core changed no pixel. A deliberate
     /// change to the repair or a detector updates its hash.
     #[test]
     fn repair_matches_the_one_core_pass() {
-        let mut hash = [0xcbf2_9ce4_8422_2325u64; 2];
+        let mut hash = [0xcbf2_9ce4_8422_2325u64; 3];
         let mut states = [0; 10];
         for (img, dpi, level) in split_cases() {
             for grain in [false, true] {
-                let p = Params { level, dpi, grain };
+                let p = Params {
+                    level,
+                    dpi,
+                    grain,
+                    fill: Fill::FlexColor,
+                };
+                let tx = Params {
+                    fill: Fill::Texture,
+                    ..p
+                };
                 let auto = crate::dust::detect(&img, dpi, level);
-                for (k, (out, mask)) in [apply(&img, &p, None), apply(&img, &p, Some(auto))]
-                    .into_iter()
-                    .enumerate()
+                for (k, (out, mask)) in [
+                    apply(&img, &p, None),
+                    apply(&img, &p, Some(auto.clone())),
+                    apply(&img, &tx, Some(auto)),
+                ]
+                .into_iter()
+                .enumerate()
                 {
                     mask.data.iter().for_each(|&s| states[usize::from(s)] += 1);
                     hash[k] = fnv(hash[k], mask.data);
@@ -1556,5 +1628,7 @@ pub(crate) mod tests {
         assert_eq!(hash[0], 0xe35d_7a1a_6cc6_e7da);
         // Auto's mask and the repair of it; candidate scoring (#127) changed it.
         assert_eq!(hash[1], 0xefb5_d094_13f4_7272);
+        // Auto's mask and the texture fill Auto uses by default (#203).
+        assert_eq!(hash[2], 0x669a_d7d2_086f_9d83, "{:#x}", hash[2]);
     }
 }

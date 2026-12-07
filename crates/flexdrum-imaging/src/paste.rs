@@ -6,7 +6,9 @@
 
 use plist::Value;
 
-use crate::develop::{DUST_DETECTOR_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SKEW_KEY};
+use crate::develop::{
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SKEW_KEY,
+};
 use crate::settings::{ImageDescription, ImageSetting};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,7 +194,7 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);
     }
     if groups.contains(PasteGroup::Dust) {
-        copy_extra(from, &mut s, &[GRAIN_KEY, DUST_DETECTOR_KEY]);
+        copy_extra(from, &mut s, &[GRAIN_KEY, DUST_DETECTOR_KEY, DUST_FILL_KEY]);
     }
     if groups.contains(PasteGroup::Orientation) {
         let (rotation, mirror) = from

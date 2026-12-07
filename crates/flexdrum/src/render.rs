@@ -1394,6 +1394,7 @@ mod tests {
                 level: 50,
                 grain: false,
                 detector,
+                fill: None,
             };
             develop::set_dust(&mut s, &dust);
             let n = repairs();

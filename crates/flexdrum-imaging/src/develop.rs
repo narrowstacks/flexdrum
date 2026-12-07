@@ -17,7 +17,7 @@ use crate::orient::Orient;
 use crate::pipeline::{self, EngineChoice};
 use crate::rebate::{self, FilmSample};
 use crate::reference;
-use crate::repair::{self, Marks, Mask};
+use crate::repair::{self, Fill, Marks, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::straighten;
@@ -35,6 +35,9 @@ pub(crate) const SKEW_KEY: &str = "FlexdrumSkew";
 pub(crate) const GRAIN_KEY: &str = "FlexdrumGrainFilter";
 /// Settings key choosing Flexdrum's dust detector over FlexColor's. Dropped like `ENGINE_KEY`.
 pub(crate) const DUST_DETECTOR_KEY: &str = "FlexdrumDustDetector";
+/// Settings key choosing how the dust repair fills, when not the detector's default ("Classic"
+/// or "Texture", see [`Dust::fill`]). Dropped like `ENGINE_KEY`.
+pub(crate) const DUST_FILL_KEY: &str = "FlexdrumDustFill";
 /// Settings key holding the brush edits of the dust mask (`dust_edits`). Belongs to the frame like
 /// the skew; dropped like `ENGINE_KEY`.
 pub(crate) const DUST_EDITS_KEY: &str = "FlexdrumDustEdits";
@@ -556,6 +559,19 @@ pub struct Dust {
     pub level: i64,
     pub grain: bool,
     pub detector: DustDetector,
+    /// How marked pixels are filled; None follows the detector (see [`Dust::fill`]).
+    pub fill: Option<Fill>,
+}
+
+impl Dust {
+    /// The fill the repair uses: the one chosen, else FlexColor's with FlexColor's detector (as
+    /// FlexColor repairs) and the texture fill with Auto.
+    pub fn fill(&self) -> Fill {
+        self.fill.unwrap_or(match self.detector {
+            DustDetector::Classic => Fill::FlexColor,
+            DustDetector::Auto => Fill::Texture,
+        })
+    }
 }
 
 pub fn dust(s: &ImageSetting) -> Dust {
@@ -572,6 +588,11 @@ pub fn dust(s: &ImageSetting) -> Dust {
         {
             Some("Auto") => DustDetector::Auto,
             _ => DustDetector::Classic,
+        },
+        fill: match s.extra.get(DUST_FILL_KEY).and_then(plist::Value::as_string) {
+            Some("Classic") => Some(Fill::FlexColor),
+            Some("Texture") => Some(Fill::Texture),
+            _ => None,
         },
     }
 }
@@ -590,6 +611,19 @@ pub fn set_dust(s: &mut ImageSetting, d: &Dust) {
         DustDetector::Auto => s.extra.insert(
             DUST_DETECTOR_KEY.into(),
             plist::Value::String("Auto".into()),
+        ),
+    };
+    match d.fill {
+        None => s.extra.remove(DUST_FILL_KEY),
+        Some(f) => s.extra.insert(
+            DUST_FILL_KEY.into(),
+            plist::Value::String(
+                match f {
+                    Fill::FlexColor => "Classic",
+                    Fill::Texture => "Texture",
+                }
+                .into(),
+            ),
         ),
     };
 }
@@ -626,6 +660,7 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
         level: d.level as f64 / 100.0,
         dpi,
         grain: d.grain,
+        fill: d.fill(),
     };
     let edits = dust_edits(s);
     (d.on && (p.active() || (edits.is_some() && dpi > 0.0))).then_some(RepairPlan {
@@ -1485,6 +1520,7 @@ mod tests {
                     level: 60,
                     grain: true,
                     detector,
+                    fill: None,
                 },
             );
             assert_eq!(dust(&s).detector, detector);
@@ -1588,6 +1624,7 @@ mod tests {
                     level: 60,
                     grain: false,
                     detector,
+                    fill: None,
                 },
             );
             let plain = develop(&scan, &s, 2.0, dpi, false);
@@ -1627,6 +1664,7 @@ mod tests {
                 level: 0,
                 grain: false,
                 detector: DustDetector::Classic,
+                fill: None,
             },
         );
         assert!(develop(&scan, &s, 2.0, dpi, false).dust.is_none());
@@ -1728,6 +1766,7 @@ mod tests {
                         level: 60,
                         grain,
                         detector,
+                        fill: None,
                     },
                 );
                 let whole = develop(scan, &s, 2.0, dpi, true);
@@ -1760,7 +1799,8 @@ mod tests {
                 on: false,
                 level: 50,
                 grain: false,
-                detector: DustDetector::Classic
+                detector: DustDetector::Classic,
+                fill: None,
             }
         );
         let d = Dust {
@@ -1768,6 +1808,7 @@ mod tests {
             level: 70,
             grain: true,
             detector: DustDetector::Auto,
+            fill: None,
         };
         set_dust(&mut s, &d);
         assert_eq!(dust(&s), d);
@@ -1782,10 +1823,37 @@ mod tests {
             &Dust {
                 grain: false,
                 detector: DustDetector::Classic,
+                fill: None,
                 ..d
             },
         );
         assert!(!s.extra.contains_key(GRAIN_KEY) && !s.extra.contains_key(DUST_DETECTOR_KEY));
+        // The fill follows the detector unless chosen; a choice is kept apart from FlexColor's.
+        assert_eq!(dust(&s).fill(), Fill::FlexColor);
+        assert_eq!(
+            Dust {
+                detector: DustDetector::Auto,
+                ..d
+            }
+            .fill(),
+            Fill::Texture
+        );
+        let chosen = Dust {
+            fill: Some(Fill::Texture),
+            ..dust(&s)
+        };
+        set_dust(&mut s, &chosen);
+        assert_eq!(dust(&s), chosen);
+        assert_eq!(dust(&s).fill(), Fill::Texture);
+        assert!(!flexcolor_setting(&s).extra.contains_key(DUST_FILL_KEY));
+        set_dust(
+            &mut s,
+            &Dust {
+                fill: None,
+                ..chosen
+            },
+        );
+        assert!(!s.extra.contains_key(DUST_FILL_KEY));
         // Off, or no resolution: the stage is skipped and no mask is reported.
         let scan = crate::repair::tests::grainy(40, 40, 1);
         assert!(develop(&scan, &s, 2.0, 0.0, false).dust.is_none());

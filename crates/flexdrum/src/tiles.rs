@@ -540,6 +540,7 @@ mod tests {
                 level: 60,
                 grain: false,
                 detector,
+                fill: None,
             },
         );
         develop::set_dust_edits(
