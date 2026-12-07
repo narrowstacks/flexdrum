@@ -121,6 +121,7 @@
 //!   expect-visible ID      fail unless ID is drawn and its center is inside its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
 //!   expect-same-size A B   fail unless A and B are drawn at the same width and height
+//!   style rich|flat        switch the style (Settings no longer offers Rich; this turns it on)
 //!   save-bounds ID...      remember where these ids are drawn
 //!   expect-bounds-same ID...
 //!                          fail unless each id is drawn exactly where `save-bounds` saw it
@@ -630,6 +631,17 @@ impl Harness {
                 if pa != pb {
                     return Err(format!("{a} is {pa:?} but {b} is {pb:?}"));
                 }
+            }
+            "style" => {
+                let style = match rest.trim() {
+                    "rich" => flexdrum_app::theme::Style::Rich,
+                    "flat" => flexdrum_app::theme::Style::Flat,
+                    other => return Err(format!("style rich|flat, not {other:?}")),
+                };
+                let e = self.entity.clone();
+                self.cx
+                    .update(|cx| e.update(cx, |w, cx| w.test_set_style(style, cx)));
+                self.pump(30);
             }
             "save-bounds" => {
                 for id in rest.split_whitespace() {

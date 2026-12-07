@@ -103,8 +103,9 @@ themes) or darkened until it reads at 4.5:1 there, which a unit test checks in e
 
 ## Style
 
-Settings > Appearance > Style picks Rich (the default) or Flat, whatever the theme and accent. A
-theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
+Rich is hidden for now: the app always draws Flat (Settings has no Style choice, a saved or theme-file Rich is drawn as Flat, and `theme::enable_rich` is how tests and the UI harness turn it back on). The rest of this section describes Rich as built.
+
+The Style setting picks Rich or Flat, whatever the theme and accent. A theme file's `style` key overrides it. Shapes are the same in both styles. Every effect comes from
 one module, `crates/flexdrum/src/theme/effects.rs`, which returns nothing in Flat, so no widget
 checks the style itself.
 

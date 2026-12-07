@@ -1,9 +1,6 @@
 # The histogram counts the selected crop alone, or the raw linear scan data; before/after's
 # "before" is the last saved setting or the film defaults. The coordinates are those of
 # crop-editing.txt (inspector docked beside the viewer, Flat).
-keys secondary-,
-click-id pref-style-flat
-keys escape
 sim
 idle 60
 expect histogram view: source=Output scope=Frame

@@ -6,11 +6,11 @@ idle 60
 keys secondary-,
 expect settings pane: Appearance
 expect look: Dark Amber Normal theme=None surround=DarkGray
-expect style: setting=Rich drawn=Rich
+# Rich is hidden for now: Flat is the default and Settings has no Style choice.
+expect style: setting=Flat drawn=Flat
+expect-hidden pref-style-flat
 # Dark amber with near-black on it; crops are two-tone white and black in every theme, not the accent.
 expect colors: accent=#f2a93b on_accent=#17171a accent_text=#f2a93b crop=#ffffff/#000000
-click-id pref-style-flat
-expect style: setting=Flat drawn=Flat
 click-id pref-bright-light
 expect look: Light Amber Normal theme=None
 # Light has its own deep amber with white on it, readable as text on the panel.
@@ -23,8 +23,8 @@ click-id pref-accent-teal
 expect look: Light Teal Normal
 click-id pref-theme-darkroom-red
 expect theme=Some("Darkroom Red")
-# The theme file sets its own style; the setting is kept for the built-in themes.
-expect style: setting=Flat drawn=Rich
+# The theme file asks for Rich, which is hidden for now: still drawn Flat.
+expect style: setting=Flat drawn=Flat
 shot appearance-user-theme.png
 click-id pref-surround-gray18
 expect surround=Gray18
