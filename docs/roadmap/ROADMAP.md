@@ -83,7 +83,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Crop editing](crop-editing.md) | Select, move, resize, aspect presets, arrow nudge, delete, undo/redo; follow-ups: snapping, numeric entry, rotated crops | done | M | none |
+| [Crop editing](crop-editing.md) | Select, move, resize from 8 handles (Shift, Alt), aspect presets incl. Frame (X swaps), numeric entry in mm and px, arrow nudge, delete, undo/redo; follow-ups: snapping, rotated crops | done | M | none |
 | [Batch queue with log](batch-queue.md) | Per-job state, remove, reveal, persistent log, retry, drag reorder, measured times; follow-ups: CPU queue | done | M | batch raw scanning |
 | [Live scan preview](live-scan-preview.md) | Rows fill in on screen during previews and batch scans; realistic simulator timing with a speed control; placeholder effects | done | M | batch queue |
 | [Filmstrip selection and settings](filmstrip-selection-and-settings.md) | Cmd/Shift multi-select, copy/paste/apply adjustments, close; selective paste by group, badges, one close prompt | done | S | preview cache |

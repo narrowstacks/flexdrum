@@ -6,6 +6,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Frame**: one opening (aperture) of a film holder, with its size in cm.
 - **Crop**: a rectangle on a preview, stored as fractions (0 to 1) of the preview in film
   orientation, plus the quarter turns and mirror of the scan it makes (its output orientation).
+- **Aspect preset**: the width to height a crop is held to while drawing and resizing (Free,
+  Frame, 1:1 ... 65:24), landscape or portrait. **Frame** is the holder frame's nominal picture
+  aspect, read from its name (6:7 for 60x70).
 - **Skew**: a crop's fine angle in degrees (clockwise as shown), measured by frame detection.
   The crop's rectangle is the box holding the turned picture; development straightens it.
   Flexdrum state (`FlexdrumSkew`), never written to FlexColor's keys.

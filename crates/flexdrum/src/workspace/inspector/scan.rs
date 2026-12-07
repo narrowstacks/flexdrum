@@ -232,7 +232,7 @@ impl Workspace {
             );
             panel = panel.child(head);
             if open {
-                // Eight presets: two rows of four in one control.
+                // Nine presets: three rows of three in one control.
                 let mut aspects = segmented(cx).flex_wrap();
                 for (label, a) in Aspect::PRESETS {
                     aspects = aspects.child(
@@ -241,10 +241,10 @@ impl Workspace {
                             label,
                             None,
                             self.aspect == a,
-                            false,
+                            a == Aspect::Frame && self.frame_aspect().is_none(),
                             cx,
                         )
-                        .min_w(px(56.))
+                        .min_w(px(80.))
                         .on_click(cx.listener(move |this, _, _, cx| this.set_aspect(a, cx))),
                     );
                 }
@@ -400,6 +400,9 @@ impl Workspace {
                                         cx.notify();
                                     })),
                             ));
+                    }
+                    if let Some(rows) = self.crop_entry_rows(cx) {
+                        panel = panel.child(rows);
                     }
                 }
             }

@@ -14,7 +14,8 @@
 //! Script commands, one per line (`#` starts a comment; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
-//!   drag X1 Y1 X2 Y2       left-button drag in 12 steps
+//!   drag X1 Y1 X2 Y2 [MODS]
+//!                          left-button drag in 12 steps, MODS held throughout
 //!   move X Y               mouse move
 //!   scroll X Y DY          scroll the area under X Y down by DY points (negative: up), as a
 //!                          trackpad does (pixel deltas)
@@ -109,7 +110,9 @@
 //!   expect-inset OUTER INNER TOP RIGHT BOTTOM LEFT
 //!                          fail unless INNER's edges are these many points inside OUTER's
 //!                          (`-` skips an edge)
-//!   drag-id ID DX DY       left-button drag from the center of ID by DX DY points (sliders)
+//!   drag-id ID DX DY [MODS]
+//!                          left-button drag from the center of ID by DX DY points (sliders,
+//!                          crop handles), MODS held throughout
 //!   hold-id ID DX DY       drag-id without letting go: the drag stays under way until `release`
 //!   release                let go of what `hold-id` holds
 //!   ids                    list every tagged id currently drawn, with its bounds
@@ -390,30 +393,28 @@ impl Harness {
         self.pump(50);
     }
 
-    fn drag_between(&mut self, a: Point<Pixels>, b: Point<Pixels>) {
-        self.press_and_move(a, b);
-        self.release_at(b);
+    fn drag_between(&mut self, a: Point<Pixels>, b: Point<Pixels>, m: Modifiers) {
+        self.press_and_move(a, b, m);
+        self.release_at(b, m);
     }
 
-    /// Presses the left button at `a` and moves to `b` in 12 steps, without letting go.
-    fn press_and_move(&mut self, a: Point<Pixels>, b: Point<Pixels>) {
+    /// Presses the left button at `a` and moves to `b` in 12 steps with modifiers `m` held,
+    /// without letting go.
+    fn press_and_move(&mut self, a: Point<Pixels>, b: Point<Pixels>, m: Modifiers) {
         let w = self.window;
-        self.cx
-            .simulate_mouse_move(w, a, None, Modifiers::default());
-        self.cx
-            .simulate_mouse_down(w, a, MouseButton::Left, Modifiers::default());
+        self.cx.simulate_mouse_move(w, a, None, m);
+        self.cx.simulate_mouse_down(w, a, MouseButton::Left, m);
         for i in 1..=12 {
             let t = i as f32 / 12.0;
             let p = point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-            self.cx
-                .simulate_mouse_move(w, p, MouseButton::Left, Modifiers::default());
+            self.cx.simulate_mouse_move(w, p, MouseButton::Left, m);
             self.pump(5);
         }
     }
 
-    fn release_at(&mut self, b: Point<Pixels>) {
+    fn release_at(&mut self, b: Point<Pixels>, m: Modifiers) {
         self.cx
-            .simulate_mouse_up(self.window, b, MouseButton::Left, Modifiers::default());
+            .simulate_mouse_up(self.window, b, MouseButton::Left, m);
         self.pump(50);
     }
 
@@ -609,27 +610,28 @@ impl Harness {
             }
             "drag-id" | "hold-id" => {
                 let mut parts = rest.split_whitespace();
-                let id = parts.next().ok_or("drag-id ID DX DY")?;
+                let id = parts.next().ok_or("drag-id ID DX DY [MODS]")?;
                 let mut d = [0f32; 2];
                 for v in &mut d {
                     *v = parts
                         .next()
-                        .ok_or("drag-id ID DX DY")?
+                        .ok_or("drag-id ID DX DY [MODS]")?
                         .parse()
                         .map_err(|e| format!("drag-id: {e}"))?;
                 }
+                let m = Self::modifiers(parts)?;
                 let from = self.reveal(id)?.bounds.center();
                 let to = point(from.x + px(d[0]), from.y + px(d[1]));
                 if cmd == "hold-id" {
-                    self.press_and_move(from, to);
+                    self.press_and_move(from, to, m);
                     self.held = Some(to);
                 } else {
-                    self.drag_between(from, to);
+                    self.drag_between(from, to, m);
                 }
             }
             "release" => {
                 let at = self.held.take().ok_or("release: nothing held")?;
-                self.release_at(at);
+                self.release_at(at, Modifiers::default());
             }
             "ids" => {
                 self.redraw_all_ids();
@@ -646,8 +648,17 @@ impl Harness {
                 self.pump(20);
             }
             "drag" => {
-                let n = nums()?;
-                self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]));
+                let mut parts = rest.split_whitespace();
+                let mut n = [0f32; 4];
+                for v in &mut n {
+                    *v = parts
+                        .next()
+                        .ok_or("drag X1 Y1 X2 Y2 [MODS]")?
+                        .parse()
+                        .map_err(|e| format!("drag: {e}"))?;
+                }
+                let m = Self::modifiers(parts)?;
+                self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]), m);
             }
             "double-click" => {
                 let n = nums()?;

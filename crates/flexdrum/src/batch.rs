@@ -12,6 +12,27 @@ use flextight::scanner::{ScanPlan, ScanRequest, plan_scan};
 /// Smallest crop edge sent to the scanner, in cm.
 const MIN_CROP_CM: f32 = 0.1;
 
+/// A crop's edges on the film in millimeters from the frame's top left, as the scanner reads it:
+/// the convention of FlexColor's `CropLeft`, `CropTop`, `CropRight`, `CropBottom` (right and
+/// bottom are edges, not margins).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropMm {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl CropMm {
+    pub fn width(&self) -> f32 {
+        self.right - self.left
+    }
+
+    pub fn height(&self) -> f32 {
+        self.bottom - self.top
+    }
+}
+
 /// A crop on a preview, in 0..1 of the preview image in film orientation (as the scanner reads
 /// it), plus the orientation of the scan it makes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +112,32 @@ impl Crop {
         } else {
             flexdrum_imaging::straighten::inner_size(w, h, self.skew)
         })
+    }
+
+    /// The crop on the film in mm, on a preview `size_cm` across (the frame geometry the preview
+    /// was taken with). The one conversion from preview fractions to film mm: scan requests
+    /// and the scan's recorded crop both come from it.
+    pub fn to_mm(&self, size_cm: (f32, f32)) -> CropMm {
+        let (wmm, hmm) = (size_cm.0 * 10.0, size_cm.1 * 10.0);
+        CropMm {
+            left: self.x * wmm,
+            top: self.y * hmm,
+            right: (self.x + self.w) * wmm,
+            bottom: (self.y + self.h) * hmm,
+        }
+    }
+
+    /// This crop moved to `mm` on a preview `size_cm` across (orientation and skew kept), the
+    /// inverse of [`Crop::to_mm`].
+    pub fn with_mm(self, mm: CropMm, size_cm: (f32, f32)) -> Crop {
+        let (wmm, hmm) = (size_cm.0 * 10.0, size_cm.1 * 10.0);
+        Crop {
+            x: mm.left / wmm,
+            y: mm.top / hmm,
+            w: mm.width() / wmm,
+            h: mm.height() / hmm,
+            ..self
+        }
     }
 
     /// The crop's orientation relative to a preview shown in orientation `display`: how the
@@ -250,12 +297,12 @@ pub fn plan_crop(
     opts: &ScanOptions,
     cal: &Calibration,
 ) -> PlannedJob {
-    let (wcm, hcm) = size_cm;
+    let mm = crop.to_mm(size_cm);
     let mut req = ScanRequest::whole_frame(frame);
-    req.crop_left = crop.x * wcm;
-    req.crop_top = crop.y * hcm;
-    req.crop_width = (crop.w * wcm).max(MIN_CROP_CM);
-    req.crop_height = (crop.h * hcm).max(MIN_CROP_CM);
+    req.crop_left = mm.left / 10.0;
+    req.crop_top = mm.top / 10.0;
+    req.crop_width = (mm.width() / 10.0).max(MIN_CROP_CM);
+    req.crop_height = (mm.height() / 10.0).max(MIN_CROP_CM);
     req.dpi = match opts.resolution {
         Resolution::Native => None,
         Resolution::Dpi(d) => Some(d),
@@ -590,6 +637,49 @@ mod tests {
         ScanOptions {
             resolution: Resolution::Native,
             zoom,
+        }
+    }
+
+    #[test]
+    fn preview_fractions_map_to_film_mm_for_every_frame() {
+        for f in FRAMES_848 {
+            let size = (f.width_mode1, f.height);
+            // The whole frame is the frame's own size.
+            let whole = Crop::WHOLE.to_mm(size);
+            assert_eq!((whole.left, whole.top), (0.0, 0.0));
+            assert!(
+                (whole.right - f.width_mode1 * 10.0).abs() < 1e-3,
+                "{}",
+                f.name
+            );
+            assert!((whole.bottom - f.height * 10.0).abs() < 1e-3, "{}", f.name);
+            let c = Crop {
+                x: 0.125,
+                y: 0.25,
+                w: 0.5,
+                h: 0.375,
+                ..Crop::WHOLE
+            };
+            let mm = c.to_mm(size);
+            assert!((mm.left - 0.125 * size.0 * 10.0).abs() < 1e-3);
+            assert!((mm.height() - 0.375 * size.1 * 10.0).abs() < 1e-3);
+            // And back.
+            let back = Crop::WHOLE.with_mm(mm, size);
+            for (a, b) in [(back.x, c.x), (back.y, c.y), (back.w, c.w), (back.h, c.h)] {
+                assert!((a - b).abs() < 1e-5, "{}: {a} vs {b}", f.name);
+            }
+            // The scan request is the same rectangle in cm.
+            let job = plan_crop(*f, size, c, &opts(false), &Calibration::DEFAULT);
+            let q = &job.request;
+            let got = [q.crop_left, q.crop_top, q.crop_width, q.crop_height];
+            let want = [mm.left, mm.top, mm.width(), mm.height()].map(|v| v / 10.0);
+            for (g, w) in got.iter().zip(want) {
+                assert!(
+                    (g - w.max(0.0)).abs() < 1e-4,
+                    "{}: {got:?} vs {want:?}",
+                    f.name
+                );
+            }
         }
     }
 

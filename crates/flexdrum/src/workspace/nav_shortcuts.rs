@@ -42,14 +42,18 @@ impl Workspace {
         }
     }
 
-    /// Picks the next crop aspect preset (after the last, Free again) and fits the selected
+    /// Picks the next crop aspect preset (after the last, Free again; Frame needs a frame size) and fits the selected
     /// crop to it.
     pub(super) fn cycle_aspect(&mut self, cx: &mut Context<Self>) {
         let presets = Aspect::PRESETS;
-        let i = presets
+        let mut i = presets
             .iter()
             .position(|(_, a)| *a == self.aspect)
             .map_or(0, |i| (i + 1) % presets.len());
+        // Frame only on a frame with a nominal size.
+        if presets[i].1 == Aspect::Frame && self.frame_aspect().is_none() {
+            i = (i + 1) % presets.len();
+        }
         let (label, a) = presets[i];
         self.status = format!("Crop aspect: {label}");
         self.set_aspect(a, cx);
