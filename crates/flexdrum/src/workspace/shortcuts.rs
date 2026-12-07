@@ -60,6 +60,7 @@ impl Overrides {
 pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("Flexdrum", "About", "About Flexdrum"),
     ("Flexdrum", "Preferences", "Settings"),
+    ("Flexdrum", "ToggleHelp", "Flexdrum Help"),
     ("Flexdrum", "ShowShortcuts", "Keyboard Shortcuts"),
     ("Flexdrum", "HideApp", "Hide Flexdrum"),
     ("Flexdrum", "HideOthers", "Hide Others"),
@@ -164,6 +165,7 @@ const GLOBAL: &[&str] = &["Quit", "HideApp", "HideOthers", "ShowAll"];
 const DEFAULTS: &[(&str, &str)] = &[
     ("secondary-,", "Preferences"),
     ("secondary-/", "ShowShortcuts"),
+    ("f1", "ToggleHelp"),
     ("secondary-q", "Quit"),
     ("secondary-o", "Open"),
     ("secondary-s", "Save"),

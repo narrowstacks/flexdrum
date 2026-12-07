@@ -5,6 +5,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::help_panel::help_id;
 use super::testid::tid;
 use crate::theme::{effects, palette, texture};
 use crate::widgets::{card, inspector_card, picture_card};
@@ -85,7 +86,7 @@ impl Render for Workspace {
                 div().v_flex().justify_end().child(footer)
             };
             let col = col.w(RIGHT_W).flex_shrink_0().h_full();
-            tid("inspector", col)
+            tid("inspector", help_id("inspector", col.id("inspector-help")))
         });
         let center = if self.library.open {
             picture_card(r.library(), &p)
@@ -95,6 +96,14 @@ impl Render for Workspace {
                 None => picture_card(tid("viewer-card", r.viewer()).into_any_element(), &p),
             }
         };
+        let viewer_showing = !self.library.open && self.editor.is_none();
+        let center = center.id("center-help");
+        let center = if viewer_showing {
+            help_id("viewer-card", center)
+        } else {
+            center
+        };
+        let help = self.help_column(cx);
         let main = div()
             .relative()
             .h_flex()
@@ -102,6 +111,7 @@ impl Render for Workspace {
             .min_h_0()
             .gap(GAP)
             .child(center.flex_1().min_w_0().h_full())
+            .children(help)
             .children(column);
         let in_library = self.library.open;
         let holder = (self.holder_open && !in_library).then(|| self.holder_scrim(cx));

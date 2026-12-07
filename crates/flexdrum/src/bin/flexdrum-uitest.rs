@@ -922,6 +922,12 @@ impl Harness {
                     println!("{id} {:?}", p.bounds);
                 }
             }
+            "hover-id" => {
+                let placed = self.reveal(rest.trim())?;
+                self.cx
+                    .simulate_mouse_move(w, placed.bounds.center(), None, Modifiers::default());
+                self.pump(20);
+            }
             "move" => {
                 let n = nums()?;
                 self.cx
