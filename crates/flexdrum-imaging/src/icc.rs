@@ -376,7 +376,7 @@ impl ColorOptions {
         if let Some(c) = cache.lock().unwrap().get(&key) {
             return Ok(c.clone());
         }
-        let c = Arc::new(Conversion::build(&input, source, key.out)?);
+        let c = Arc::new(Conversion::build(&input, key)?);
         cache.lock().unwrap().insert(key, c.clone());
         Ok(c)
     }
@@ -401,6 +401,9 @@ enum Op {
     None,
     Rgb {
         transform: RgbTransform,
+        /// The source profile and intent, to join this conversion to a display's.
+        src_icc: Arc<[u8]>,
+        intent: Intent,
         /// Kept alive for the transform (Little CMS frees through it); never used directly.
         _ctx: Mutex<ThreadContext>,
     },
@@ -410,6 +413,7 @@ enum Op {
 
 /// A ready conversion from a developed image to an output space, and the profile to embed.
 pub struct Conversion {
+    key: Key,
     op: Op,
     icc: Arc<[u8]>,
     description: String,
@@ -426,9 +430,9 @@ impl std::fmt::Debug for Conversion {
 }
 
 impl Conversion {
-    fn build(input: &InputProfile, source: Source, out: Out) -> Result<Conversion> {
-        let ctx = ThreadContext::new();
-        match out {
+    fn build(input: &InputProfile, key: Key) -> Result<Conversion> {
+        let (source, ctx) = (key.source, ThreadContext::new());
+        match key.out {
             Out::Rgb(space) => {
                 let (src, src_icc) = match source {
                     Source::Scanner => (
@@ -445,6 +449,7 @@ impl Conversion {
                     || (source == Source::Srgb && space == OutputSpace::Srgb)
                 {
                     return Ok(Conversion {
+                        key,
                         op: Op::None,
                         description: describe(&src).unwrap_or_default(),
                         icc: src_icc,
@@ -465,8 +470,11 @@ impl Conversion {
                 )
                 .map_err(cms)?;
                 Ok(Conversion {
+                    key,
                     op: Op::Rgb {
                         transform,
+                        src_icc,
+                        intent,
                         _ctx: Mutex::new(ctx),
                     },
                     description: describe(&dst).unwrap_or_default(),
@@ -483,6 +491,7 @@ impl Conversion {
                     // Nothing to convert: the source profile is embedded.
                     _ => {
                         return Ok(Conversion {
+                            key,
                             op: Op::None,
                             description: describe(&src).unwrap_or_default(),
                             icc: src_icc,
@@ -513,6 +522,7 @@ impl Conversion {
                 t.transform_pixels(&src16, &mut out16);
                 drop(t);
                 Ok(Conversion {
+                    key,
                     op: Op::Gray(out16.iter().map(|&v| to14(v)).collect()),
                     description: describe(&dst).unwrap_or_default(),
                     icc,
@@ -559,6 +569,25 @@ impl Conversion {
                         s.spawn(move || convert(part));
                     }
                 });
+            }
+        }
+    }
+
+    /// [`Conversion::apply`] on 16-bit samples (14-bit `<< 2`), in place, the results `<< 2`
+    /// again.
+    fn convert16(&self, px: &mut [[u16; 3]]) {
+        match &self.op {
+            Op::None => {}
+            Op::Gray(lut) => {
+                for p in px {
+                    *p = p.map(|v| lut[usize::from(v >> 2)] << 2);
+                }
+            }
+            Op::Rgb { transform, .. } => {
+                transform.transform_in_place(px);
+                for p in px {
+                    *p = p.map(|v| to14(v) << 2);
+                }
             }
         }
     }
@@ -788,34 +817,245 @@ impl DisplayTransform {
     /// A 14-bit image (developed or converted to an output space) as display BGRA, opaque, in
     /// `out` (`4 * width * height` bytes). Rows are shared out over the machine's cores.
     pub fn to_bgra(&self, img: &Image, out: &mut [u8]) {
-        let px = img.width * img.height;
-        assert_eq!(out.len(), px * 4);
-        let per = per_thread(px);
-        let src = img.data.as_chunks::<3>().0;
-        std::thread::scope(|s| {
-            for (src, out) in src.chunks(per).zip(out.chunks_mut(per * 4)) {
-                s.spawn(move || {
-                    let mut buf16 = Vec::with_capacity(4096);
-                    let mut buf8 = vec![[0u8; 3]; 4096];
-                    for (src, out) in src.chunks(4096).zip(out.chunks_mut(4096 * 4)) {
-                        buf16.clear();
-                        buf16.extend(src.iter().map(|p| {
-                            [
-                                p[0].min(16383) << 2,
-                                p[1].min(16383) << 2,
-                                p[2].min(16383) << 2,
-                            ]
-                        }));
-                        let rgb = &mut buf8[..src.len()];
-                        self.convert16(&buf16, rgb);
-                        for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgb.iter()) {
-                            *d = [s[2], s[1], s[0], 255];
-                        }
-                    }
-                });
-            }
-        });
+        to_bgra(img, out, |src, dst| self.convert16(src, dst));
     }
+}
+
+/// `img`'s pixels as 16-bit samples (14-bit `<< 2`), 4096 at a time and shared out over the
+/// cores, through `convert` (which may scribble on the samples) to opaque display BGRA in `out`.
+fn to_bgra(img: &Image, out: &mut [u8], convert: impl Fn(&mut [[u16; 3]], &mut [[u8; 3]]) + Sync) {
+    let px = img.width * img.height;
+    assert_eq!(out.len(), px * 4);
+    let per = per_thread(px);
+    let src = img.data.as_chunks::<3>().0;
+    let convert = &convert;
+    std::thread::scope(|s| {
+        for (src, out) in src.chunks(per).zip(out.chunks_mut(per * 4)) {
+            s.spawn(move || {
+                let mut buf16 = Vec::with_capacity(4096);
+                let mut buf8 = vec![[0u8; 3]; 4096];
+                for (src, out) in src.chunks(4096).zip(out.chunks_mut(4096 * 4)) {
+                    buf16.clear();
+                    buf16.extend(src.iter().map(|p| {
+                        [
+                            p[0].min(16383) << 2,
+                            p[1].min(16383) << 2,
+                            p[2].min(16383) << 2,
+                        ]
+                    }));
+                    let rgb = &mut buf8[..src.len()];
+                    convert(&mut buf16, rgb);
+                    for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgb.iter()) {
+                        *d = [s[2], s[1], s[0], 255];
+                    }
+                }
+            });
+        }
+    });
+}
+
+/// `img` (14-bit, in the profile `source`) on `display` as [`DisplayTransform`] converts it, but
+/// through Little CMS in floating point with no lookup-table approximation, rounded to 8-bit RGB.
+/// Slow; a yardstick for the viewer's transforms.
+pub fn exact_display_rgb(
+    source: &[u8],
+    display: &DisplayProfile,
+    img: &Image,
+) -> Result<Vec<[u8; 3]>> {
+    let src = Profile::new_icc(source).map_err(cms)?;
+    let dst = Profile::new_icc(display.icc()).map_err(cms)?;
+    let (from, to) = match src.color_space() {
+        lcms2::ColorSpaceSignature::GrayData => (PixelFormat::GRAY_DBL, PixelFormat::RGB_DBL),
+        _ => (PixelFormat::RGB_DBL, PixelFormat::RGB_DBL),
+    };
+    let unit = |v: u16| f64::from(v.min(16383) << 2) / 65535.0;
+    let mut out = vec![[0.0f64; 3]; img.width * img.height];
+    let px = img.data.as_chunks::<3>().0;
+    if from == PixelFormat::GRAY_DBL {
+        let t: Transform<f64, [f64; 3]> = Transform::new_flags(
+            &src,
+            from,
+            &dst,
+            to,
+            Intent::RelativeColorimetric,
+            Flags::BLACKPOINT_COMPENSATION,
+        )
+        .map_err(cms)?;
+        let gray: Vec<f64> = px.iter().map(|p| unit(p[0])).collect();
+        t.transform_pixels(&gray, &mut out);
+    } else {
+        let t: Transform<[f64; 3], [f64; 3]> = Transform::new_flags(
+            &src,
+            from,
+            &dst,
+            to,
+            Intent::RelativeColorimetric,
+            Flags::BLACKPOINT_COMPENSATION,
+        )
+        .map_err(cms)?;
+        let rgb: Vec<[f64; 3]> = px.iter().map(|p| p.map(unit)).collect();
+        t.transform_pixels(&rgb, &mut out);
+    }
+    Ok(out
+        .iter()
+        .map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
+        .collect())
+}
+
+/// Developed pixels straight to a display: an export's [`Conversion`] and then the
+/// [`DisplayTransform`] of its profile, in one Little CMS pass where they can be joined.
+pub struct ViewTransform {
+    op: ViewOp,
+}
+
+enum ViewOp {
+    /// The two steps, a chunk at a time: exactly the 16-bit export's pixels on the display.
+    Steps(Arc<Conversion>, Arc<DisplayTransform>),
+    /// One transform from the source profile through the output space to the display. It skips
+    /// the export's rounding to 14 bits between the two, so it is not bit for bit the steps'
+    /// result; against an exact conversion of the export it is as close or closer
+    /// (`joined_view_transforms_show_the_export`).
+    Link {
+        transform: Transform<[u16; 3], [u8; 3], ThreadContext, DisallowCache>,
+        /// Kept alive for the transform (Little CMS frees through it); never used directly.
+        _ctx: Mutex<ThreadContext>,
+    },
+    /// Display RGB of each developed 14-bit gray level: both lookup tables in one.
+    Gray(Box<[[u8; 3]]>),
+}
+
+impl std::fmt::Debug for ViewTransform {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let op = match self.op {
+            ViewOp::Steps(..) => "steps",
+            ViewOp::Link { .. } => "link",
+            ViewOp::Gray(_) => "gray",
+        };
+        f.debug_struct("ViewTransform").field("op", &op).finish()
+    }
+}
+
+impl ViewTransform {
+    /// From developed pixels through `conv` to `display`, cached per pair.
+    pub fn new(conv: &Arc<Conversion>, display: &DisplayProfile) -> Result<Arc<ViewTransform>> {
+        type Cache = Mutex<HashMap<(Key, u64), Arc<ViewTransform>>>;
+        static CACHE: OnceLock<Cache> = OnceLock::new();
+        let cache = CACHE.get_or_init(Default::default);
+        let key = (conv.key, display.id);
+        if let Some(t) = cache.lock().unwrap().get(&key) {
+            return Ok(t.clone());
+        }
+        let t = Arc::new(ViewTransform::build(conv, display, true)?);
+        cache.lock().unwrap().insert(key, t.clone());
+        Ok(t)
+    }
+
+    /// The two steps, never joined: what [`ViewTransform::new`] stands in for.
+    pub fn steps(conv: &Arc<Conversion>, display: &DisplayProfile) -> Result<ViewTransform> {
+        ViewTransform::build(conv, display, false)
+    }
+
+    fn build(
+        conv: &Arc<Conversion>,
+        display: &DisplayProfile,
+        join: bool,
+    ) -> Result<ViewTransform> {
+        if let Op::Rgb {
+            src_icc, intent, ..
+        } = &conv.op
+            && join
+            && conv.icc() != display.icc()
+        {
+            return link(src_icc, *intent, conv.icc(), display);
+        }
+        let shown = DisplayTransform::new(conv.icc(), display)?;
+        let op = match (&conv.op, &shown.op) {
+            (Op::Gray(lut), DisplayOp::Gray(rgb)) => {
+                ViewOp::Gray(lut.iter().map(|&v| rgb[usize::from(v)]).collect())
+            }
+            _ => ViewOp::Steps(conv.clone(), shown),
+        };
+        Ok(ViewTransform { op })
+    }
+
+    /// Whether it does the work in one pass rather than two.
+    pub fn is_joined(&self) -> bool {
+        !matches!(self.op, ViewOp::Steps(..))
+    }
+
+    /// A developed 14-bit image as display BGRA, opaque, in `out` (`4 * width * height` bytes).
+    pub fn to_bgra(&self, img: &Image, out: &mut [u8]) {
+        to_bgra(img, out, |src, dst| self.convert16(src, dst));
+    }
+
+    /// Display RGB of developed 16-bit samples (14-bit `<< 2`); `src` is left converted.
+    pub fn convert16(&self, src: &mut [[u16; 3]], dst: &mut [[u8; 3]]) {
+        match &self.op {
+            ViewOp::Steps(conv, shown) => {
+                conv.convert16(src);
+                shown.convert16(src, dst);
+            }
+            ViewOp::Link { transform, .. } => transform.transform_pixels(src, dst),
+            ViewOp::Gray(lut) => {
+                for (d, s) in dst.iter_mut().zip(src.iter()) {
+                    *d = lut[usize::from(s[0] >> 2)];
+                }
+            }
+        }
+    }
+}
+
+/// Grid points per side of the joined transform's lookup table. At Little CMS's high-resolution
+/// size (49) a real negative through the 848 profile to Adobe RGB and an sRGB display came out up
+/// to 8 levels off an exact conversion of the export, 3.4% of pixels past one level (the two
+/// steps: 12 and 2.4%); 65 gives 6 and 1.7% and builds in about 0.1 s (97: 4 and 0.4%, 0.3 s).
+const LINK_GRID: u32 = 65;
+
+/// One transform from `src_icc` to `out_icc` as an export converts (its intent, no black point
+/// compensation) and on to `display` as [`DisplayTransform`] shows it.
+fn link(
+    src_icc: &[u8],
+    intent: Intent,
+    out_icc: &[u8],
+    display: &DisplayProfile,
+) -> Result<ViewTransform> {
+    // The export's leg goes in as a device link, which keeps its own intent; Little CMS then
+    // treats the output profile as the source of the display leg.
+    let export: Transform<[u16; 3], [u16; 3]> = Transform::new(
+        &Profile::new_icc(src_icc).map_err(cms)?,
+        PixelFormat::RGB_16,
+        &Profile::new_icc(out_icc).map_err(cms)?,
+        PixelFormat::RGB_16,
+        intent,
+    )
+    .map_err(cms)?;
+    let device_link = Profile::new_device_link(&export, 4.3, Flags::default())
+        .and_then(|p| p.icc())
+        .map_err(cms)?;
+    drop(export);
+    let ctx = ThreadContext::new();
+    let profiles = [
+        Profile::new_icc_context(&ctx, &device_link).map_err(cms)?,
+        Profile::new_icc_context(&ctx, out_icc).map_err(cms)?,
+        Profile::new_icc_context(&ctx, display.icc()).map_err(cms)?,
+    ];
+    let mut flags = Flags::NO_CACHE | Flags::BLACKPOINT_COMPENSATION;
+    flags.0 |= LINK_GRID << 16; // cmsFLAGS_GRIDPOINTS
+    let transform = Transform::new_multiprofile_context(
+        &ctx,
+        &profiles.each_ref(),
+        PixelFormat::RGB_16,
+        PixelFormat::RGB_8,
+        Intent::RelativeColorimetric,
+        flags,
+    )
+    .map_err(cms)?;
+    Ok(ViewTransform {
+        op: ViewOp::Link {
+            transform,
+            _ctx: Mutex::new(ctx),
+        },
+    })
 }
 
 /// The tone curve of developed pixels from `source`: sRGB's, or for the scanner profile the
@@ -1486,6 +1726,114 @@ mod tests {
         // Not an RGB profile, or not a display one.
         assert!(DisplayProfile::from_icc(gray.to_vec()).is_err());
         assert!(DisplayProfile::from_icc(vec![1, 2, 3]).is_err());
+    }
+
+    /// How far display RGB `got` (BGRA) is from `want`, per pixel: the largest channel's
+    /// difference in 8-bit levels.
+    fn levels_off(got: &[u8], want: &[[u8; 3]]) -> Vec<u8> {
+        got.chunks(4)
+            .zip(want)
+            .map(|(p, q)| {
+                [p[2], p[1], p[0]]
+                    .into_iter()
+                    .zip(*q)
+                    .map(|(a, b)| a.abs_diff(b))
+                    .max()
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    /// The viewer's one-pass transform against an exact (floating point) conversion of the
+    /// 16-bit export to the display, over a grid of 14-bit RGB and a finer one of the shadows, for
+    /// every output space, both sources, two displays, the approximate scanner profile and (when
+    /// present) the real 848's. From matrix profiles it is within one 8-bit level, where the two
+    /// passes it replaces strayed up to 30 in saturated shadows; through the 848's lookup tables
+    /// it is never further off than the two passes. Gray is joined exactly.
+    #[test]
+    fn joined_view_transforms_show_the_export() {
+        let cube = |n: u32, top: u32| {
+            (0..=n)
+                .flat_map(move |r| (0..=n).flat_map(move |g| (0..=n).map(move |b| [r, g, b])))
+                .map(move |p| p.map(|v| (v * top / n) as u16))
+        };
+        // 47 steps: off the nodes of Little CMS's tables, where the errors are.
+        let grid: Vec<[u16; 3]> = cube(47, 16383).chain(cube(16, 2000)).collect();
+        let img = Image::from_interleaved(grid.len(), grid.concat());
+        let p3 =
+            DisplayProfile::from_icc(rgb_icc(OutputSpace::DisplayP3).unwrap().to_vec()).unwrap();
+        let displays = [DisplayProfile::srgb(), Arc::new(p3)];
+        let inputs: Vec<_> = [Some(InputProfile::approximate()), vendor_848()]
+            .into_iter()
+            .flatten()
+            .map(Arc::new)
+            .collect();
+        let shown = |t: &ViewTransform| {
+            let mut out = vec![0u8; img.width * 4];
+            t.to_bgra(&img, &mut out);
+            out
+        };
+        let mut joined = 0;
+        for input in &inputs {
+            for source in [Source::Scanner, Source::Srgb] {
+                for space in OutputSpace::ALL {
+                    let c = ColorOptions {
+                        rgb: space,
+                        gray: GrayOutput::Gamma22,
+                        input: Some(input.clone()),
+                    }
+                    .conversion(source, false)
+                    .unwrap();
+                    for display in &displays {
+                        let t = ViewTransform::new(&c, display).unwrap();
+                        let steps = ViewTransform::steps(&c, display).unwrap();
+                        assert!(!steps.is_joined());
+                        if !t.is_joined() {
+                            continue;
+                        }
+                        joined += 1;
+                        let mut export = img.clone();
+                        c.apply(&mut export);
+                        let want = exact_display_rgb(c.icc(), display, &export).unwrap();
+                        let (one, two) = (
+                            levels_off(&shown(&t), &want),
+                            levels_off(&shown(&steps), &want),
+                        );
+                        let stray = |e: &[u8]| e.iter().filter(|&&v| v > 1).count();
+                        let worst = |e: &[u8]| *e.iter().max().unwrap();
+                        let what = format!(
+                            "{} {source:?} {space:?} {}: joined {} levels, {} past 1; steps {}, {}",
+                            input.name(),
+                            display.name(),
+                            worst(&one),
+                            stray(&one),
+                            worst(&two),
+                            stray(&two),
+                        );
+                        eprintln!("{what}");
+                        if input.is_approximate() || source == Source::Srgb {
+                            assert!(worst(&one) <= 1, "{what}");
+                        } else {
+                            assert!(worst(&one) <= worst(&two), "{what}");
+                            assert!(stray(&one) <= stray(&two), "{what}");
+                        }
+                    }
+                }
+                let c = ColorOptions {
+                    input: Some(input.clone()),
+                    ..ColorOptions::default()
+                }
+                .conversion(source, true)
+                .unwrap();
+                let t = ViewTransform::new(&c, &displays[1]).unwrap();
+                assert!(t.is_joined());
+                let steps = ViewTransform::steps(&c, &displays[1]).unwrap();
+                assert_eq!(shown(&t), shown(&steps));
+            }
+        }
+        // Per input profile: 4 converting spaces from the scanner and 3 from sRGB on 2 displays,
+        // less sRGB and P3 exports on their own displays (nothing for the CMM to do there).
+        assert_eq!(joined, 11 * inputs.len());
     }
 
     /// The real 848 profile from a local vendor folder (`FLEXDRUM_VENDOR_DIR`, else the repo's

@@ -56,8 +56,9 @@ impl Overlays {
 #[derive(Clone)]
 pub struct Tile {
     pub image: Arc<RenderImage>,
-    /// Which of its pixels are clipped, in the output space.
-    clip: Arc<ClipMap>,
+    /// Which of its pixels are clipped, in the output space; made with the first clipping
+    /// overlay.
+    clip: Option<Arc<ClipMap>>,
     pub shadows: Option<Arc<RenderImage>>,
     pub highlights: Option<Arc<RenderImage>>,
     pub dust: Option<Arc<RenderImage>>,
@@ -325,7 +326,8 @@ impl TileMaker<'_> {
     /// pixels repeated where it has none.
     fn make(&self, rect: Rect, have: Option<Tile>, want: Overlays) -> Tile {
         let (outer, lack) = apron(rect, self.size);
-        let mut t = have.unwrap_or_else(|| {
+        let clipping = want.shadows || want.highlights;
+        let develop = || {
             let (img, gray) = tile::develop_rect(
                 self.linear,
                 self.setting,
@@ -335,19 +337,26 @@ impl TileMaker<'_> {
                 outer,
             );
             let img = pad_image(img, lack);
-            let (image, out) = self
-                .color
-                .show(img, develop::color_source(self.setting), gray);
+            self.color
+                .show(img, develop::color_source(self.setting), gray)
+        };
+        let mut t = have.unwrap_or_else(|| {
+            let (image, out) = develop();
             Tile {
                 image,
-                clip: Arc::new(ClipMap::of(&out)),
+                clip: clipping.then(|| out.clip().get()),
                 shadows: None,
                 highlights: None,
                 dust: None,
                 made: Overlays::default(),
             }
         });
-        let clip = |hi: bool| t.clip.any(hi).then(|| t.clip.overlay(hi));
+        // A tile rendered before the overlays were on develops again for its clip map.
+        if clipping && t.clip.is_none() {
+            t.clip = Some(develop().1.clip().get());
+        }
+        let map = t.clip.clone();
+        let clip = |hi: bool| map.as_ref().filter(|m| m.any(hi)).map(|m| m.overlay(hi));
         if want.shadows && !t.made.shadows {
             t.shadows = clip(false);
         }
@@ -568,25 +577,41 @@ mod tests {
 
     /// Every tile's picture and overlays equal the matching part of the full-size render's,
     /// a pixel past the tile on every side (the image's edge pixels repeated past its edges),
-    /// in every orientation and skewed: so tiles side by side meet as the whole render does.
+    /// in every orientation and skewed, on an unmanaged display and through the viewer's joined
+    /// transform to a P3 one: so tiles side by side meet as the whole render does.
     #[test]
     fn tile_overlays_equal_the_full_size_overlays() {
+        use flexdrum_imaging::icc::{ColorOptions, DisplayProfile, InputProfile, OutputSpace};
         let linear = scan(160, 120);
-        let color = ViewColor::unmanaged();
+        let p3 = flexdrum_imaging::icc::output_profile(OutputSpace::DisplayP3).unwrap();
+        let managed = ViewColor {
+            color: ColorOptions {
+                input: Some(Arc::new(InputProfile::approximate())),
+                ..ColorOptions::default()
+            },
+            format: flexdrum_imaging::export::Format::Tiff,
+            display: Some(Arc::new(DisplayProfile::from_icc(p3.to_vec()).unwrap())),
+        };
         let all = Overlays {
             shadows: true,
             highlights: true,
             dust: true,
         };
-        for detector in [DustDetector::Classic, DustDetector::Auto] {
+        for (color, detector) in [ViewColor::unmanaged(), managed]
+            .into_iter()
+            .flat_map(|c| [DustDetector::Classic, DustDetector::Auto].map(|d| (c.clone(), d)))
+        {
             for (rotation, mirror, skew) in [(0, false, 0.0), (1, true, 0.0), (3, false, 3.5)] {
-                let what = format!("{detector:?} r{rotation} m{mirror} skew {skew}");
+                let what = format!(
+                    "{detector:?} r{rotation} m{mirror} skew {skew} managed {}",
+                    color.display.is_some()
+                );
                 let s = setting(detector, rotation, mirror, skew);
                 let whole = develop(&linear, &s, 2.0, 2400.0, true);
                 let size = (whole.image.width, whole.image.height);
                 let source = develop::color_source(&s);
                 let (shown, out) = color.show(whole.image, source, whole.gray);
-                let clip = ClipMap::of(&out);
+                let clip = out.clip().get();
                 let mask = whole.dust.expect("the setting repairs");
                 assert!(mask.marked() > 0, "{what}");
                 // The whole render with a ring of its edge pixels, so a tile's rect plus its
@@ -667,6 +692,17 @@ mod tests {
         };
         let right = maker.make((112, 0, 48, 48), None, lo);
         assert!(right.shadows.is_none() && right.made.covers(lo));
+        // A tile rendered with no clipping overlay gets its clip map when one is switched on,
+        // the same as a tile rendered with it.
+        assert!(t.clip.is_none() && right.clip.is_some());
+        let left = (0, 0, 48, 48);
+        let late = maker.make(left, Some(maker.make(left, None, none)), lo);
+        let fresh = maker.make(left, None, lo);
+        assert_eq!(
+            late.shadows.as_deref().map(bytes),
+            fresh.shadows.as_deref().map(bytes)
+        );
+        assert!(late.shadows.is_some());
         let tiles = Tiles {
             key: 1,
             size: (160, 120),
