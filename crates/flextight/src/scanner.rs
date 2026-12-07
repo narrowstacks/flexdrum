@@ -22,6 +22,7 @@ use crate::model::{Inquiry, Model, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
 use crate::retry::{self, RetryPolicy};
+use crate::usage::{self, ServiceRecord, Usage, UsageLog};
 use crate::{Error, Result};
 
 /// Log target of the SCSI command trace: one line per command with its reply's length.
@@ -433,6 +434,55 @@ impl Scanner {
 
     pub fn mainboard(&mut self) -> Result<pages::Mainboard> {
         pages::Mainboard::parse(&self.read_page(pages::MAINBOARD, Select::Live)?)
+    }
+
+    /// The scanner's usage counters, LOG SENSE page 0x30 (`CLogPage::Read`). Read-only.
+    pub fn usage_log(&mut self) -> Result<UsageLog> {
+        let buf = self.exec_busy(
+            &cdb::log_sense(usage::LOG_PAGE, usage::LOG_LEN),
+            &(),
+            retry::BUSY_FLOOR,
+            "reading the usage log",
+        )?;
+        UsageLog::parse(&buf)
+    }
+
+    /// The service record, one NVRAM byte per command. Like `PreventiveMaintenanceNeeded`, it
+    /// reads the record three times and only trusts it when all three agree. Never written.
+    pub fn service_record(&mut self) -> Result<ServiceRecord> {
+        let mut last: Option<Vec<u8>> = None;
+        for _ in 0..3 {
+            let mut b = Vec::with_capacity(usage::SERVICE_LEN);
+            for i in 0..usage::SERVICE_LEN as u8 {
+                let r = self.exec(&cdb::nvram_read(usage::SERVICE_ADDR + i), None, TIMEOUT)?;
+                b.push(
+                    *r.first()
+                        .ok_or_else(|| Error::Protocol("NVRAM read returned no data".into()))?,
+                );
+            }
+            if last.as_ref().is_some_and(|l| *l != b) {
+                return Err(Error::Protocol(
+                    "the service record changed between reads".into(),
+                ));
+            }
+            last = Some(b);
+        }
+        ServiceRecord::parse(&last.unwrap_or_default())
+    }
+
+    /// The usage log and, if it reads, the service record. Only for when the scanner is idle:
+    /// the app reads it on connecting and when the Scanner pane opens, never during a scan.
+    pub fn usage(&mut self) -> Result<Usage> {
+        let log = self.usage_log()?;
+        let service = match self.service_record() {
+            Ok(s) => Some(s),
+            Err(e) if e.is_disconnect() || matches!(e, Error::NotResponding(_)) => return Err(e),
+            Err(e) => {
+                warn!("service record: {e}");
+                None
+            }
+        };
+        Ok(Usage { log, service })
     }
 
     /// Compares the scanner against the firmware files (`CheckFirmware` 0x3ac6f0, `CheckFPGA` 0x3a8232).

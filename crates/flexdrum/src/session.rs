@@ -15,6 +15,7 @@ use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
 use flextight::scanner::{Observer, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
+use flextight::usage::Usage;
 
 #[derive(Clone, Debug)]
 pub enum Source {
@@ -46,6 +47,8 @@ pub enum Command {
     Scan(Vec<ScanJob>),
     /// How the scanner reuses its dark and white calibration; kept across connections.
     SetCalPolicy(CalPolicy),
+    /// Read the scanner's usage log and service record (read-only). Also done on connecting.
+    ReadUsage,
 }
 
 /// What a band of live rows belongs to.
@@ -254,6 +257,8 @@ pub enum Event {
         job: u64,
         error: String,
     },
+    /// The scanner's own usage counters and service record, or why they could not be read.
+    Usage(Result<Usage, String>),
     Idle,
     Error(String),
 }
@@ -467,6 +472,20 @@ fn worker(
         *why = Some(what.clone());
         send(Event::Disconnected { reason: Some(what) });
     };
+    let report_usage = |usage: flextight::Result<Usage>,
+                        scanner: &mut Option<Scanner>,
+                        why: &mut Option<String>| {
+        match usage {
+            Ok(u) => send(Event::Usage(Ok(u))),
+            Err(e) if connection_lost(&e) => {
+                lose(scanner, why, format!("Reading the usage log failed: {e}"))
+            }
+            Err(e) => {
+                log::warn!("usage log: {e}");
+                send(Event::Usage(Err(e.to_string())));
+            }
+        }
+    };
     let mut scanner: Option<Scanner> = None;
     // Why there is no connection, when it was not the user's choice: repeated when asked to
     // scan without one, so the cause stays in view.
@@ -490,8 +509,10 @@ fn worker(
                         firmware: s.inquiry.revision(),
                         simulated: matches!(source, Source::Simulator),
                     });
+                    let usage = s.usage();
                     scanner = Some(s);
                     why = None;
+                    report_usage(usage, &mut scanner, &mut why);
                 }
                 Err(e) => {
                     let what = format!("Could not connect: {e}");
@@ -503,6 +524,12 @@ fn worker(
                 policy = p;
                 if let Some(s) = scanner.as_mut() {
                     s.cal_policy = p;
+                }
+            }
+            Command::ReadUsage => {
+                if let Some(s) = scanner.as_mut() {
+                    let usage = s.usage();
+                    report_usage(usage, &mut scanner, &mut why);
                 }
             }
             Command::Disconnect => {
@@ -1032,7 +1059,10 @@ mod tests {
                 Event::Error(e) => format!("error {e}"),
                 Event::HolderChanged { message, .. } => format!("holder {message}"),
                 Event::Idle => "idle".into(),
-                Event::Rows(_) | Event::Progress { .. } | Event::HolderDetected { .. } => {
+                Event::Rows(_)
+                | Event::Progress { .. }
+                | Event::HolderDetected { .. }
+                | Event::Usage(_) => {
                     continue;
                 }
             });

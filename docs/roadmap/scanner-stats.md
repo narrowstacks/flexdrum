@@ -86,9 +86,18 @@ simulator, whose usage is recorded separately and left out by default.
 - Cleaning reminders are off by default; steps are 5 to 500 scans and 7 to 365 days, whichever
   comes first. Later hides the strip until the next launch or the next change of the reminder
   settings; Mark cleaned records a cleaning and starts the count again.
-- Hardware usage counters: none are shown. The commands the driver already sends (inquiry, the Conf and
-  Mainboard pages, calibration and scan commands) carry no counters, and no command was
-  added.
+- Hardware usage counters (#197): the usage log (LOG SENSE page 0x30) and the service record
+  (22 one-byte NVRAM reads) are read when the scanner connects and when the Scanner pane opens,
+  never during a scan (the app only asks while idle, and the session thread runs one command at
+  a time). Both are read-only; FlexColor's rewrite of an invalid service record, Postpone and
+  Reset are not done. Layout and rule: docs/re/scsi-commands.md section 3.4.
+- The log's times are shown as raw numbers: FlexColor shows them without a unit and the unit is
+  not confirmed (#146). "Transm. light on" is shown as the film light-on time, labeled as time
+  spent scanning film, the closest the scanner keeps to lamp hours.
+- Official intervals: the hint under "Clean every" gives Imacon's service interval and says it
+  gives no fixed cleaning interval (sources below). "Every 12 months, like service" sets the
+  days step to 365 and leaves the scan step alone: the scan steps stop at 500, far below 25,000,
+  and service is not cleaning.
 - Exports are recorded as passes without scanner time, so bytes written and the Format breakdown
   include them; they count for the simulator only when the simulator was the last scanner
   connected.
@@ -111,11 +120,42 @@ simulator, whose usage is recorded separately and left out by default.
   batches with a failure and a retry, counts, the pane, the reminder after 5 scans, Later, Mark
   cleaned, exports, restart, reset).
 
+## Done (#197)
+
+- `flextight::usage`: usage log and service record parsing, FlexColor's maintenance rule;
+  `Scanner::usage` (LOG SENSE plus NVRAM reads); the simulator answers both.
+- Settings > Scanner: power-on time and power-ups, film scans with light-on time, reflective,
+  flatbed and feeder counts when non-zero, last service with FlexColor's verdict; Imacon's
+  intervals under "Clean every" and an "Every 12 months, like service" preset. `flexctl info`
+  prints the same. Test: `tests/ui/scanner-usage.txt`.
+
+## Official cleaning and service intervals (#197)
+
+What the sources say, and nothing more:
+
+- Service: "All Flextight scanners should be serviced every 25,000 scans or every 12 months,
+  whichever comes first. If a Feeder is mounted, the recommended number of scans is 15,000
+  provided that the feeder is mounted for all scans. Please note that previews are also counted
+  as scans." Same wording in the Flextight X5/X1 User Manual v1.5, "Preventive maintenance"
+  (p. 4, galerie-photo.com/manuels/x1-x5-scanner-manual-v1.5_eng.pdf), the Hasselblad 848 Batch
+  Feeder User Guide, "Preventive Maintenance" (manualslib.com/manual/66535, p. 33) and the
+  FlexColor 4.0 Software Reference for Flextight Scanners, "Preventive maintenance" (p. 127,
+  galerie-photo.com/manuels/Flexcolor-Manual-Scanners.pdf).
+- FlexColor 4.8.13 (`messages.xml`): "Service is recommended at least once a year." and the due,
+  overdue and recommended messages; the code counts 365 days and weighs feeder scans 5/3, which
+  matches the manuals' 25,000 / 15,000 (docs/re/scsi-commands.md section 3.4).
+- Cleaning: no source gives a cleaning interval. The X5/X1 manual says to clean the outside with
+  a damp cloth (no solvents), and FlexColor says "The first 22 mm of the flatbed is used for
+  calibration, and must be kept free and clean." Related intervals that are not cleaning: focus
+  calibration "not more than once every three months" and, for reflectives on the X5, white
+  calibration "every six months or so" (X5/X1 manual, pp. 12-13; FlexColor's external white
+  calibration text says the same).
+- The 848, 646 and 343 user manuals were not found online; the 848 feeder guide and the FlexColor
+  reference cover "All Flextight scanners".
+
 ## Follow-ups
 
-- Usage counters: find the page `PreventiveMaintenanceNeeded` (0x398c72) reads (FlexColor's
-  "Power on time / Power ups / Transm. scans / Last service date", rsrc STR# 1014). If it is a
-  mode page read with MODE SENSE, it is read-only and could be shown here.
+- Confirm the usage log and service record on the 848 and the unit of the times (#146).
 - The ExtConf page (0x25) has CCD and outside temperatures and is read-only; reading it once per
   connection (or with each calibration) would give a temperature column for the
   [scanner health dashboard](scanner-health.md). Not sent on connect today, so not added.

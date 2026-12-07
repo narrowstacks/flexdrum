@@ -11,6 +11,7 @@ use flexdrum_library::stats::{
     self, Event, EventKind, FileFacts, Outcome, Pass, PassKind, SerialView, Stats, Summary,
 };
 use flextight::scanner::ScanInfo;
+use flextight::usage::{self, Usage};
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
@@ -73,6 +74,9 @@ pub(super) struct StatsUi {
     pub dismissed: bool,
     /// Reset was clicked once; a second click resets.
     pub confirm_reset: bool,
+    /// The connected scanner's own usage log and service record, or why they could not be
+    /// read. None until read (on connecting, and again when the Scanner pane opens).
+    pub usage: Option<Result<Usage, String>>,
 }
 
 impl StatsUi {
@@ -247,11 +251,13 @@ impl Workspace {
             connection,
         });
         self.stats.last_calibration = None;
+        self.stats.usage = None;
         self.record_event(EventKind::Connected, format!("firmware {firmware}"), None);
     }
 
     /// The connection ended; `reason` is set when it was lost rather than asked for.
     pub(super) fn stats_disconnected(&mut self, reason: Option<&str>) {
+        self.stats.usage = None;
         if let Some(r) = reason {
             if self.stats.preview_started.is_some() {
                 self.stats.preview_error = Some(r.to_string());
@@ -407,6 +413,20 @@ impl Workspace {
             cleaned,
             due,
         });
+    }
+
+    /// Reads the scanner's usage log again, unless nothing is connected or it is scanning.
+    pub(super) fn request_usage(&mut self) {
+        if self.connected.is_some() && !self.busy {
+            self.session.send(crate::session::Command::ReadUsage);
+        }
+    }
+
+    /// Sets the cleaning reminder to a year, Imacon's service interval.
+    pub(super) fn clean_yearly(&mut self, cx: &mut Context<Self>) {
+        self.settings.stats.clean_every_days = 365;
+        self.stats.dismissed = false;
+        self.save_settings(cx);
     }
 
     pub(super) fn mark_cleaned(&mut self, cx: &mut Context<Self>) {
@@ -596,10 +616,12 @@ impl Workspace {
         let mut out = line("real", false) + &line("all", true);
         let s = &self.settings.stats;
         out += &format!(
-            "stats shown: period={} by={} simulator={}\n",
+            "stats shown: period={} by={} simulator={} clean_scans={} clean_days={}\n",
             s.period.code(),
             s.by.code(),
-            s.include_simulator
+            s.include_simulator,
+            s.clean_every_scans,
+            s.clean_every_days
         );
         out += &match self.stats.cleaning {
             Some(c) => format!(
@@ -612,7 +634,50 @@ impl Workspace {
             ),
             None => "cleaning: none\n".into(),
         };
+        out += &self.usage_state();
         out
+    }
+
+    fn usage_state(&self) -> String {
+        let u = match &self.stats.usage {
+            None => return "usage: none\n".into(),
+            Some(Err(e)) => return format!("usage: error {e}\n"),
+            Some(Ok(u)) => u,
+        };
+        let l = &u.log;
+        let mut out = format!(
+            "usage: power_on={} power_ups={} film={} film_light={} reflective={} feeder={}",
+            l.power_on_time,
+            l.power_ups,
+            l.transmission_scans,
+            l.transmission_time,
+            l.reflective_scans,
+            l.frame_feeder_scans + l.slide_feeder_scans,
+        );
+        match (u.service.filter(|s| s.valid()), u.maintenance(today())) {
+            (Some(s), Some(m)) => {
+                out += &format!(
+                    " service={} since={} percent={} state={:?}\n",
+                    s.date(),
+                    m.scans_without_feeder + m.scans_with_feeder,
+                    m.percent,
+                    m.state
+                )
+            }
+            _ => out += " service=none\n",
+        }
+        out
+    }
+}
+
+/// The local date, for the service interval.
+pub(super) fn today() -> usage::Date {
+    use chrono::Datelike;
+    let d = chrono::Local::now().date_naive();
+    usage::Date {
+        year: d.year() as u16,
+        month: d.month() as u8,
+        day: d.day() as u8,
     }
 }
 

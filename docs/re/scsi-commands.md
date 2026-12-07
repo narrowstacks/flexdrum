@@ -40,6 +40,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | 2A | WRITE(10) firmware/FPGA | `2A 00 TT 00 00 01 LL LL LL 00` | out | `WriteData` 0038fe7e, `DownloadP8000Firmware` 003a7ff2 | Download = one 8-byte header to target `TT-1` (capped at 0x70): `LE32 length, LE32 byte-sum`, then 0x1000-byte chunks to target `TT`. Targets: 6 = OS code, 2 = main FPGA, 4 = CCD FPGA. **C** |
 | 3B | WRITE BUFFER | `3B 01 00 00 00 00 LL LL LL 00` | out, payload+10 | `WriteCodeNew` 003905d4 | 10-byte header `[0]=cmd char [1..4]=BE32 address [5..7]=0 [8]=p6 [9]=p7` + payload. Used by P1 firmware download (cmd 1, address `0x3000+off/16`), P1 flash write (cmd '0' (0x30) at 0xE0000000/0xD8000000) and `PowerDown` 00390fe8 (cmd 1, address 0x03180000, 1 data byte 0). `PowerDown` has no callers found. **C** |
 | 3C | READ BUFFER | `3C 00 A3 A2 A1 A0 LL LL LL 00` | in | `ReadBuffer` 003900e2, `GetCCDImprint` 003a9c46, `CheckFlashForCCDImprint` 003aad96, `Register` 003aae6c, `ReadFlashPositions` 003aaf7e, `WriteFlash` 003ab566, `ReadSerialNo` 003b179a, `ValidateDevice` 0039b3c8 | Address is a 32-bit flash address (0xD8000037 = 10-byte serial, 0xD8000400 = "Faul Pixs" CCD imprint, 0xE0000400, 0xD8000000 len 0x42 = "IMACON    "+serial). All of these are on the non-P2 branch. On P2 the same data comes from mode pages. **C** |
+| 4D | LOG SENSE(10) | `4D 00 30 00 00 00 00 00 34 00` | in, 0x34 | `CLogPage::Read` 0032fcca, via `CLogPageInfo` (page 0x30) | Byte 2 = page code with PC bits 0; length BE16 in bytes 7..8. The usage log, section 3.4. Read by Scanner Info (`TScannerInfoWindow::GetData` 000f1e9e) and by `PreventiveMaintenanceScans` 003988aa on connect. Flexdrum reads it on connecting and when Settings > Scanner opens. **C** |
 | 55 | MODE SELECT(10) | `55 01 00 SS 00 00 LL LL LL 00` | out, whole page buffer | `CModePage::Write` 00334d08, via `CScannerSCSI::WriteModePage` 00392a66 | `SS` = page select (1 or 2) OR 0x10 when the bool argument is set. Byte 1 = 0x01. Section 3. **C** |
 | 5A | MODE SENSE(10) | `5A 00 PP SS 00 00 LL LL LL 00` | in | `CModePage::Read` 0033529c | `PP` = raw page code (no PC bits), `SS` = page select (default 1). Section 3. **C** |
 
@@ -59,7 +60,7 @@ Notation: `aa` = argument byte, `LL..` = length, all CDB multi-byte fields big-e
 | E1 | Read motor position | `E1 00 00 00 ff mm 00 00 04 00` | in, 4: **LE32** | `CurrentMotorPos(motor, flag)` 003956ee (P2) | Result parsed LSB-first. **C** |
 | E3 | Read register | `E3 00 RRhi RRlo ww 00 00 00 nn 00` | in, `nn` = 1 or 2 | `ReadRegisterValue(reg, word)` 00393a52 (P2) | `ww`=1 for 16-bit read. The 16-bit result is assembled **big-endian** (`b0<<8|b1`). Only seen with reg 0x31C (feeder switches). **C** |
 | E4 | Write register list | `E4 00 00 00 01 00 00 00 LL 00` | out, LL = 4*n | `SetCCDShutterTime` 00392350, `LowLevelPowerDown` 003933e8 (both P2) | Payload is 4-byte records. Shutter: `05 04 1h ll`, `05 04 2h ll`, `05 04 3h ll` (one per channel, 16-bit value added into bytes 2-3, BE). Power-down: `07 03 00 01`. Records = `{device, register, BE16 value}`: **I** |
-| EE | NVRAM byte access | write: `EE 00 vv 01 01 aa 00 00 00 00`; read: `EE 00 00 00 01 aa 00 00 01 00` | write none; read in, 1 | `WriteServiceValues` 00397aca, `ReadServiceValues` 003986d0, `ResetLogPage` 003935a4 | One byte per command. Service record = 22 bytes at addresses 4..25: 4x LE32, u8, u8, u16, u16. `ResetLogPage` writes 0xFF to address 0x20. **C**. Byte 3 = write flag, byte 4 = bank: **I** |
+| EE | NVRAM byte access | write: `EE 00 vv 01 01 aa 00 00 00 00`; read: `EE 00 00 00 01 aa 00 00 01 00` | write none; read in, 1 | `WriteServiceValues` 00397aca, `ReadServiceValues` 003986d0, `ResetLogPage` 003935a4 | One byte per command. Service record = 22 bytes at addresses 4..25: 4x LE32, u8, u8, u16, u16. `ResetLogPage` writes 0xFF to address 0x20. Section 3.4. **C**. Byte 3 = write flag, byte 4 = bank: **I** |
 | EF | Motor setup | `EF 00 a b c t ?? ?? ?? ??` | none | `SetupMotor(type, a, b, c)` 0039222a | `a` clamped 0..0x40, `b` 0..0xFF, `c` 0..100, `t` = motor type. Bytes 6-9 are uninitialized stack (the caller builds 6 bytes, the transport sends 10). Only called from `ExecuteDebugProcedure`. **C**. Send zeros for 6-9: **I** |
 | F0 | Scan mode | `F0 00 h mm l bb 00 00 02 00` | **out**, 2 zero bytes | `ScanMode(mode, sub, bool)` 003925c4 (P2) | `h = sub>>1`, `l = sub&1`, `mm` = eScanMode, `bb` = bool. Observed (mode,sub): (0,0) (0,2) (1,0) (2,0) (4,0) (5,0), bool always 1. Waits until `DF` reports idle before sending. **C**. Mode meanings: unknown |
 
@@ -251,6 +252,63 @@ Camera-only pages (out of scope; codes collide with the scanner pages, so the me
 | 42 | u8 | 1 if base model 2 and frame category 5 (never for 848) |
 
 Mode 100 zeroes the CCD and optic positions. For base model 2 / category 5 / not-foil, both positions get +0x42AA. **C**
+
+### 3.4 Usage log (LOG SENSE page 0x30) and service record
+
+**Usage log**, `CLogPageInfo` (CLogPageInfo.c). The constructor asks for 0x34 bytes of page 0x30. The
+getters read each field as **LE32** (they start at the field's last byte and shift left), at:
+
+| Off | Getter | FlexColor label (Scanner Info) |
+|---|---|---|
+| 00-03 | (header, never read) | |
+| 04 | `GetTransmissionTime` 0032fda4 | "Transm. light on" |
+| 08 | `GetReflectiveTime` 0032fdce | "Reflective light on" |
+| 0C | `GetTransmissionScans` 0032fdf8 | "Transm. scans" |
+| 10 | `GetReflectiveScans` 0032fe4c | "Reflective scans" |
+| 14 | `GetTotalPowerUps` 0032fe22 | "Power ups" |
+| 18 | `GetPowerOnTime` 0032fe76 | "Power on time" |
+| 1C | `GetFlatbedTransmissionTime` 0032fea0 | (not shown) |
+| 20 | `GetFlatbedReflectiveTime` 0032feca | (not shown) |
+| 24 | `GetFlatbedTransmissionScans` 0032fef4 | (not shown) |
+| 28 | `GetFlatbedReflectiveScans` 0032ff1e | (not shown) |
+| 2C | `GetFrameFeederScans` 0032ff48 | (not shown) |
+| 30 | `GetSlideFeederScans` 0032fd7a | (not shown) |
+
+**C** for offsets and labels (labels from `Localized.rsrc`, view 0x426). FlexColor shows the times
+with `ViewSetVal` and no unit, so the unit (seconds, minutes, hours) is **unknown** until read on
+hardware (#146). `ResetLogPage` 003935a4 clears the log with an NVRAM write (`EE`, 0xFF to address
+0x20), behind authorisation and a confirm; Flexdrum never sends it.
+
+**Service record**, `ReadServiceValues` 003986d0: 22 `EE` reads of NVRAM addresses 4..25, one byte
+each. Layout (`WriteServiceValues` 00397aca, `ResetServiceValues` 00398a90): LE32 transmission, reflective,
+frame feeder and slide feeder scan counts at the last service, u8 day, u8 month, LE16 year, LE16
+postponed days. **C**
+
+**Preventive maintenance** (all **C**):
+
+- `PreventiveMaintenanceScans` 003988aa: each baseline that is negative or above the current log
+  counter is replaced by the counter (the log was reset). `scans = (transm + refl) - baselines`,
+  `fed = (frame + slide feeder) - baselines`, `with_feeder = min(scans, fed)`, `without = scans - with_feeder`.
+  The PM window shows them as "Scans without feeder" (`nssc`) and "Scans with feeder" (`nfsc`).
+- `PreventiveMaintenanceNeeded` 00398c72 (called at the end of `SetHWInterface` 003b1918, so on every
+  connect): only when the computer's year is 2005..2100. Reads the service record until three reads
+  agree; if any counter is 0xFFFFFFFF, the day is not 1..31, the month not 1..12 or the year not
+  2005..2100 it **writes** a fresh record (`ResetServiceValues(0)`: current counters, today). Then
+  `percent = (with_feeder * 5 / 3 + without) / 250` (the call passes `without` first, `with_feeder`
+  second, disassembly at 00398e45), so 100 % is 25,000 scans or 15,000 feeder scans, the figures in
+  the Flextight manuals. Needed when `percent > 91` or the date check fails.
+- Date check, `CScannerSCSIMac::PreventiveMaintenanceServiceDateExpiredWarning` 0004aa3a: if now is after the
+  service date (00:00) and the year <= 2100, `days_left = 365 - whole days since`; the postponed days
+  are added only when `days_left + postponed <= 30`; expired when that sum < 1. `PostponeService`
+  000d0dc2 writes `30 - days_left` as postponed days ("Postpone the automatic warning for another
+  month?").
+- PM window, `IPreventiveMaintenanceWindow` 000d0ec8: a message shows when needed or `days_left < 1`:
+  over 91 % and (over 100 % or `days_left < 1`) "The scanner is overdue for preventive maintenance!",
+  over 91 % otherwise "...is due...", else "Service is recommended!" (Scanner messages 33, 34, 35).
+  The indicator is `percent` clamped to 0..125.
+
+Flexdrum reads both (read-only, never the reset or the rewrite) and shows them in Settings > Scanner
+(`flextight::usage`).
 
 ## 4. INQUIRY and model detection
 

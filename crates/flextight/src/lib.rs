@@ -18,6 +18,7 @@ pub mod profiles;
 pub mod retry;
 pub mod scanner;
 pub mod sim;
+pub mod usage;
 
 pub use discovery::{Candidate, Discovery, ScannerSource, ScsiSource, SimSource, discover};
 pub use flextight_transport as transport;

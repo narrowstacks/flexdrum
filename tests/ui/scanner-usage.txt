@@ -1,0 +1,24 @@
+# Settings > Scanner: the scanner's own usage log (LOG SENSE page 0x30) and service record,
+# read when it connects and when the pane opens, and Imacon's service interval under the
+# cleaning reminder with a one-click yearly preset. The simulator was serviced on 2025-03-14
+# at 9,218 scans and has made 18,342 film and 126 reflective scans since it was built.
+expect usage: none
+sim
+wait-for usage: power_on=412800 power_ups=1287 film=18342 film_light=96500 reflective=126 feeder=0
+expect service=2025-03-14 since=9250 percent=37 state=Recommended
+keys secondary-,
+click-id pref-pane-scanner
+expect settings pane: Scanner
+scroll-to pref-scanner-film-scans
+expect-visible pref-scanner-power-on
+expect-visible pref-scanner-film-scans
+shot scanner-usage.png
+scroll-to pref-scanner-service
+expect-visible pref-scanner-service
+expect-visible pref-clean-official
+shot scanner-service.png
+# The preset sets the reminder to a year and leaves the scan count alone.
+expect clean_scans=0 clean_days=0
+click-id pref-clean-yearly
+expect clean_scans=0 clean_days=365
+keys escape

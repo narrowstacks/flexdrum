@@ -198,7 +198,7 @@ This is also reached through `FindScanner` (0x3b1bb8) and `StartScan` when `+0x6
 | 5 | `SetHWInterface` | (X5 only) raw `D2 00 00 01 00 00` | Not the 848. |
 | 6 | Registration | Conf page read, maybe Registry page write | Runs unless `+0x459` and `HasRegistrationBeenChecked()`. See section 5. |
 | 7 | `ReadSerialNo` (0x3b179a) | Conf page read (sel 0) | Caches ScannerID in `+0xec` as "registration checked". |
-| 8 | `PreventiveMaintenanceNeeded` (0x398c72) | reads service counters | If due and model != 0xb, shows the maintenance dialog (`vtable+0xb4`). Not a gate (**inferred**). |
+| 8 | `PreventiveMaintenanceNeeded` (0x398c72) | `EE` NVRAM reads (service record, x3), LOG SENSE page 0x30; `EE` writes if the record is invalid | If due and model != 0xb, shows the maintenance dialog (`vtable+0xb4`). Not a gate (**inferred**). Rule and layouts: scsi-commands.md section 3.4 (**confirmed**). Flexdrum reads the same after connecting but never rewrites the record. |
 
 ### 2.3 `SetCCDInfo` (0x3944e2)
 

@@ -17,7 +17,9 @@ use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, segment, segmented, tool_button,
 };
 use crate::workspace::Workspace;
+use crate::workspace::stats::today;
 use crate::workspace::testid::tid;
+use flextight::usage::ServiceState;
 
 /// Cleaning reminder steps: scans, and days (0 is off).
 const CLEAN_SCANS: [u32; 8] = [0, 5, 10, 25, 50, 100, 250, 500];
@@ -170,8 +172,183 @@ impl Workspace {
                 Self::text(calibration, cx),
                 Some(Self::note(policy, cx)),
                 cx,
-            ));
+            ))
+            .child(self.usage_rows(cx));
         d
+    }
+
+    /// The scanner's own counters (LOG SENSE page 0x30), as FlexColor's Scanner Info shows them.
+    fn usage_rows(&self, cx: &mut Context<Self>) -> Div {
+        let d = div().v_flex();
+        let u = match &self.stats.usage {
+            Some(Ok(u)) => u,
+            other => {
+                let (value, note) = match other {
+                    Some(Err(e)) => (
+                        "Not available".to_string(),
+                        format!("Could not read them: {e}"),
+                    ),
+                    _ => (
+                        "Reading...".to_string(),
+                        "Read from the scanner when it connects and when this pane opens.".into(),
+                    ),
+                };
+                return d.child(tid(
+                    "pref-scanner-usage",
+                    Self::pref_row(
+                        "Scanner counters",
+                        Self::text(value, cx),
+                        Some(Self::note(note, cx)),
+                        cx,
+                    ),
+                ));
+            }
+        };
+        let l = &u.log;
+        let n = |v: u32| count(u64::from(v));
+        let mut d = d
+            .child(tid(
+                "pref-scanner-power-on",
+                Self::pref_row(
+                    "Power-on time",
+                    Self::text(n(l.power_on_time), cx),
+                    Some(Self::note(
+                        format!(
+                            "{}. From the scanner's own log, which service can reset; FlexColor shows these times without a unit, and the unit is not confirmed yet.",
+                            plural(u64::from(l.power_ups), "power-up", "power-ups")
+                        ),
+                        cx,
+                    )),
+                    cx,
+                ),
+            ))
+            .child(tid(
+                "pref-scanner-film-scans",
+                Self::pref_row(
+                    "Film scans",
+                    Self::text(n(l.transmission_scans), cx),
+                    Some(Self::note(
+                        format!(
+                            "Light on for film: {}. FlexColor's \"Transm. light on\": time spent scanning film, the closest the scanner keeps to lamp hours.",
+                            n(l.transmission_time)
+                        ),
+                        cx,
+                    )),
+                    cx,
+                ),
+            ));
+        if l.reflective_scans > 0 || l.reflective_time > 0 {
+            d = d.child(Self::pref_row(
+                "Reflective scans",
+                Self::text(n(l.reflective_scans), cx),
+                Some(Self::note(
+                    format!("Light on for reflectives: {}.", n(l.reflective_time)),
+                    cx,
+                )),
+                cx,
+            ));
+        }
+        if l.flatbed_transmission_scans > 0 || l.flatbed_reflective_scans > 0 {
+            d = d.child(Self::pref_row(
+                "Flatbed scans",
+                Self::text(
+                    format!(
+                        "{} film, {} reflective",
+                        n(l.flatbed_transmission_scans),
+                        n(l.flatbed_reflective_scans)
+                    ),
+                    cx,
+                ),
+                Some(Self::note(
+                    format!(
+                        "Light on: {} film, {} reflective.",
+                        n(l.flatbed_transmission_time),
+                        n(l.flatbed_reflective_time)
+                    ),
+                    cx,
+                )),
+                cx,
+            ));
+        }
+        if l.frame_feeder_scans > 0 || l.slide_feeder_scans > 0 {
+            d = d.child(Self::pref_row(
+                "Feeder scans",
+                Self::text(
+                    format!(
+                        "{} batch feeder, {} slide feeder",
+                        n(l.frame_feeder_scans),
+                        n(l.slide_feeder_scans)
+                    ),
+                    cx,
+                ),
+                None,
+                cx,
+            ));
+        }
+        d
+    }
+
+    /// Last service and FlexColor's verdict on it, from the service record in the scanner.
+    fn service_row(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let Some(Ok(u)) = &self.stats.usage else {
+            return None;
+        };
+        let row = |value: String, note: String, cx: &mut Context<Self>| {
+            div().child(tid(
+                "pref-scanner-service",
+                Self::pref_row(
+                    "Last service",
+                    Self::text(value, cx),
+                    Some(Self::note(note, cx)),
+                    cx,
+                ),
+            ))
+        };
+        let (Some(svc), Some(m)) = (u.service.filter(|s| s.valid()), u.maintenance(today())) else {
+            return Some(row(
+                "Not recorded".into(),
+                "The scanner holds no valid service date. FlexColor would write a fresh one; Flexdrum only reads it.".into(),
+                cx,
+            ));
+        };
+        let date =
+            chrono::NaiveDate::from_ymd_opt(svc.year.into(), svc.month.into(), svc.day.into())
+                .map_or(svc.date().to_string(), |d| {
+                    d.format("%b %-d, %Y").to_string()
+                });
+        let verdict = match m.state {
+            ServiceState::Ok => "Not due yet".to_string(),
+            ServiceState::Recommended => "Service is recommended: a year has passed".into(),
+            ServiceState::Due => "Due for preventive maintenance".into(),
+            ServiceState::Overdue => "Overdue for preventive maintenance".into(),
+        };
+        let days = match m.days_left {
+            Some(d) if d >= 0 => format!(
+                ", {} to the yearly service",
+                plural(d as u64, "day", "days")
+            ),
+            Some(d) => format!(
+                ", the yearly service was due {} ago",
+                plural(d.unsigned_abs(), "day", "days")
+            ),
+            None => String::new(),
+        };
+        let mut scans = plural(
+            (m.scans_without_feeder + m.scans_with_feeder).max(0) as u64,
+            "scan",
+            "scans",
+        );
+        if m.scans_with_feeder > 0 {
+            scans += &format!(" ({} with a feeder)", count(m.scans_with_feeder as u64));
+        }
+        Some(row(
+            format!("{date}: {verdict}"),
+            format!(
+                "{scans} since, {} % of the service interval{days}. FlexColor's rule: due over 91 %, overdue over 100 % or after a year.",
+                m.percent
+            ),
+            cx,
+        ))
     }
 
     /// Holders and resolutions: the same with or without a scanner (the driver knows the 848).
@@ -366,6 +543,13 @@ impl Workspace {
                         "A reminder over the status bar when the drum and glass are due for cleaning; whichever comes first.",
                         cx,
                     ))
+                    .child(tid(
+                        "pref-clean-official",
+                        Self::note(
+                            "Imacon recommends service every 25,000 scans or every 12 months, whichever comes first (15,000 scans if every scan goes through a feeder; previews count). It gives no fixed cleaning interval.",
+                            cx,
+                        ),
+                    ))
                     .child(Self::note(note, cx))
                     .into_any_element(),
             ),
@@ -373,29 +557,36 @@ impl Workspace {
         ))
         .child(Self::pref_row(
             "",
-            tid(
-                "pref-stats-cleaned",
-                button(
+            div()
+                .h_flex()
+                .gap_2()
+                .child(tid(
                     "pref-stats-cleaned",
-                    ButtonKind::Secondary,
-                    ButtonSize::Small,
-                    cx,
-                )
-                .label("Mark cleaned now")
-                .on_click(cx.listener(|this, _, _, cx| this.mark_cleaned(cx))),
-            ),
+                    button(
+                        "pref-stats-cleaned",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label("Mark cleaned now")
+                    .on_click(cx.listener(|this, _, _, cx| this.mark_cleaned(cx))),
+                ))
+                .child(tid(
+                    "pref-clean-yearly",
+                    button(
+                        "pref-clean-yearly",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label("Every 12 months, like service")
+                    .unavailable(s.clean_every_days == 365)
+                    .on_click(cx.listener(|this, _, _, cx| this.clean_yearly(cx))),
+                )),
             None,
             cx,
         ))
-        .child(Self::pref_row(
-            "Usage counters",
-            Self::text("Not read", cx),
-            Some(Self::note(
-                "The 848 keeps its own power-on hours and scan counts, but not where the commands Flexdrum sends can read them. The counts here are Flexdrum's own.",
-                cx,
-            )),
-            cx,
-        ))
+        .children(self.service_row(cx))
     }
 
     /// Minus and plus through the cleaning steps, showing "Off" for zero.

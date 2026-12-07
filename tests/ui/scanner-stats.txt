@@ -30,8 +30,9 @@ keys secondary-,
 click-id pref-pane-scanner
 expect settings pane: Scanner
 expect-visible pref-scanner-serial
-expect-visible pref-stats-calibrations
 shot scanner-info.png
+scroll-to pref-stats-calibrations
+expect-visible pref-stats-calibrations
 scroll-to pref-stats-sim
 expect-visible pref-stats-empty
 click-id pref-stats-sim

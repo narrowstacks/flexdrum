@@ -881,6 +881,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None => None,
             };
             let factory = s.load_calibration()? != Calibration::DEFAULT;
+            let usage = s.usage().map_err(|e| e.to_string());
+            let maintenance = usage.as_ref().ok().and_then(|u| u.maintenance(today()));
             if json {
                 print_json(&serde_json::json!({
                     "vendor": s.inquiry.vendor(),
@@ -891,6 +893,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "serial_error": serial.as_ref().err(),
                     "fpgas": fpgas.map(|(m, c)| serde_json::json!({ "main": m, "ccd": c })),
                     "optics": if factory { "factory" } else { "defaults" },
+                    "usage": usage.as_ref().ok().map(|u| serde_json::json!({
+                        "power_on_time_raw": u.log.power_on_time,
+                        "power_ups": u.log.power_ups,
+                        "transmission_scans": u.log.transmission_scans,
+                        "transmission_time_raw": u.log.transmission_time,
+                        "reflective_scans": u.log.reflective_scans,
+                        "reflective_time_raw": u.log.reflective_time,
+                        "flatbed_transmission_scans": u.log.flatbed_transmission_scans,
+                        "flatbed_reflective_scans": u.log.flatbed_reflective_scans,
+                        "frame_feeder_scans": u.log.frame_feeder_scans,
+                        "slide_feeder_scans": u.log.slide_feeder_scans,
+                        "last_service": u.service.filter(|s| s.valid()).map(|s| s.date().to_string()),
+                    })),
+                    "usage_error": usage.as_ref().err(),
+                    "maintenance": maintenance.map(|m| serde_json::json!({
+                        "scans_without_feeder": m.scans_without_feeder,
+                        "scans_with_feeder": m.scans_with_feeder,
+                        "percent": m.percent,
+                        "days_left": m.days_left,
+                        "state": format!("{:?}", m.state),
+                    })),
                     "firmware_files": files.as_ref().map(|(os, main, ccd, needs)| {
                         serde_json::json!({
                             "os": os,
@@ -928,6 +951,34 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "defaults (no usable factory data)"
                 }
             );
+            match &usage {
+                Ok(u) => {
+                    let l = &u.log;
+                    println!(
+                        "usage     power-on {} (raw unit), {} power-ups; film {} scans, light on {}; reflective {} scans, light on {}; feeder {} frame {} slide",
+                        l.power_on_time,
+                        l.power_ups,
+                        l.transmission_scans,
+                        l.transmission_time,
+                        l.reflective_scans,
+                        l.reflective_time,
+                        l.frame_feeder_scans,
+                        l.slide_feeder_scans
+                    );
+                    match (u.service.filter(|s| s.valid()), maintenance) {
+                        (Some(svc), Some(m)) => println!(
+                            "service   last {}; {} scans since ({} with feeder), {} % of the interval; {:?}",
+                            svc.date(),
+                            m.scans_without_feeder + m.scans_with_feeder,
+                            m.scans_with_feeder,
+                            m.percent,
+                            m.state
+                        ),
+                        _ => println!("service   no service record"),
+                    }
+                }
+                Err(e) => println!("usage     unavailable: {e}"),
+            }
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
@@ -1206,5 +1257,16 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The local date, for the service interval.
+fn today() -> flextight::usage::Date {
+    use chrono::Datelike;
+    let d = chrono::Local::now().date_naive();
+    flextight::usage::Date {
+        year: d.year() as u16,
+        month: d.month() as u8,
+        day: d.day() as u8,
     }
 }
