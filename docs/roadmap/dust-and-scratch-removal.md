@@ -72,6 +72,9 @@ Editable masks (2026-12-06, issue #98):
 
 ## Follow-ups
 
+- Next step: [advanced-dust-removal.md](advanced-dust-removal.md) (Proposed), better detection
+  and filling without infrared, from the research in
+  [../research/dust-removal-without-ir.md](../research/dust-removal-without-ir.md).
 - Golden check against a FlexColor export with ApplyDust on (none of the owner's files have it).
 - Classic scratch tracer (`TraceScratch`, `SetScratch`, `IsScratch`: scratch states 2 to 5 on
   every third row or column, enabled at radius 4 and up) is not ported; Auto finds scratches.
