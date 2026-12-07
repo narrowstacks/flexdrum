@@ -711,8 +711,9 @@ impl Workspace {
         on.then(|| self.settings.effects_rate.interval(full, self.native_fps))
     }
 
-    /// Redraws while an animated scan runs (not with reduced motion), at the chosen rate (Auto:
-    /// about 60 times a second with full effects, 30 with light ones). Under Auto, frames that keep arriving late step
+    /// Redraws the live view while an animated scan runs (not with reduced motion), at the chosen
+    /// rate (Auto: about 60 times a second with full effects, 30 with light ones). Only that view
+    /// is notified per frame, not `Workspace`. Under Auto, frames that keep arriving late step
     /// the effects down to light for the rest of the session.
     pub(super) fn ensure_live_ticker(&mut self, cx: &mut Context<Self>) {
         if self.live_ticking || self.live_frame_interval(cx).is_none() {
@@ -744,10 +745,13 @@ impl Workspace {
                             log::info!("live effects: frames running late, stepping down to light");
                             w.fx_throttled = true;
                             late = 0;
+                            cx.notify();
                         }
                         let on = w.live_frame_interval(cx).is_some();
                         if on {
-                            cx.notify();
+                            if let Some(view) = w.live_view.clone() {
+                                view.update(cx, |_, cx| cx.notify());
+                            }
                         } else {
                             w.live_ticking = false;
                         }

@@ -589,7 +589,10 @@ impl Workspace {
             let (bw, bh) = self.viewer_size();
             let (w, h) = (lw * s, lh * s);
             let area = (MARGIN + (bw - w) / 2.0, MARGIN + (bh - h) / 2.0, w, h);
-            v = v.children(self.live_layers(l, area, cx));
+            if let Some(view) = &self.live_view {
+                view.update(cx, |view, cx| view.set_area(area, cx));
+                v = v.child(view.clone().cached(super::live_view::LiveView::layout()));
+            }
             if let LiveTarget::Job(job) = l.target {
                 let name = self
                     .queue

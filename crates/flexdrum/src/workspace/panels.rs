@@ -62,6 +62,9 @@ impl Render for Workspace {
         if self.regions.is_none() {
             self.regions = Some(super::regions::Regions::new(&cx.entity(), cx));
         }
+        if self.live_view.is_none() {
+            self.live_view = Some(super::live_view::LiveView::new(&cx.entity(), cx));
+        }
         if self.scan_glow.is_none() {
             self.scan_glow = Some(cx.new(|_| crate::widgets::ScanGlow::default()));
         }

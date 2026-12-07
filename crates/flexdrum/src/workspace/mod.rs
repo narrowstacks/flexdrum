@@ -24,6 +24,7 @@ mod info;
 mod inspector;
 mod library;
 mod live;
+mod live_view;
 mod menus;
 mod names;
 mod nav_shortcuts;
@@ -269,6 +270,9 @@ pub struct Workspace {
     live: Option<live::LiveScan>,
     /// A live effects redraw timer is running.
     live_ticking: bool,
+    /// The live scan over the viewer, a view of its own so its animation redraws only itself;
+    /// made on the first render.
+    live_view: Option<Entity<live_view::LiveView>>,
     /// Auto stepped the live effects down to light after frames kept running late.
     fx_throttled: bool,
     /// Batch jobs' places on their preview: job -> (document id, crop).
@@ -533,6 +537,7 @@ impl Workspace {
             simulated: false,
             live: None,
             live_ticking: false,
+            live_view: None,
             fx_throttled: false,
             job_crops: HashMap::new(),
             job_orients: HashMap::new(),
