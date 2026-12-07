@@ -771,6 +771,9 @@ impl ScanDocument {
             return Err(Error::Format("unexpected preview layout".into()));
         }
         // IFD2 holds v*4 + (v >> 12) of the gamma-2 14-bit values, so v >> 2 recovers them.
+        // FlexColor skips the shift when IFD2 carries SMinSampleValue (0x0154), but only camera
+        // files (device type 1) write that tag; scanner 3F files never do (docs/re/3f-format.md
+        // 5.3, and a real Flextight 848 file has no 0x0154 in IFD2), so no special case is needed.
         let lin = u.data.iter().map(|&v| gamma2_to_linear(v >> 2)).collect();
         Ok((
             Image {
