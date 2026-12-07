@@ -22,6 +22,15 @@ pub fn name_presets(bytes: &[u8]) -> NamePresets {
     p
 }
 
+/// Whether exports are linked to their scan (round-trip editing): `link_exports` in
+/// `settings.json`, off when missing or unreadable.
+pub fn link_exports(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(bytes)
+        .ok()
+        .and_then(|v| v.get("link_exports").and_then(|b| b.as_bool()))
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +52,14 @@ mod tests {
         q.scans = "Roll and frame".into();
         let json = serde_json::json!({ "name_presets": q, "name_template": "ignored" });
         assert_eq!(name_presets(json.to_string().as_bytes()), q);
+    }
+
+    #[test]
+    fn linking_exports_is_off_unless_the_file_says_so() {
+        assert!(!link_exports(b""));
+        assert!(!link_exports(br#"{"output_dir":null}"#));
+        assert!(!link_exports(br#"{"link_exports":false}"#));
+        assert!(link_exports(br#"{"link_exports":true}"#));
     }
 
     #[test]

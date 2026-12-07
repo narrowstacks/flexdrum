@@ -59,6 +59,11 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
 
 ## Done
 
+- Opt-in: **Settings, Output, Round-trip editing, "Link exports to their scan"** (`link_exports`
+  in `settings.json`), off by default. Off, exports are exactly what they were before this
+  feature: no `flexdrum:` link properties, no AVIF sidecar, no packet added to a scan without a
+  roll, and the library records nothing about them. Opening a file with no link behaves as it
+  always did. Everything below describes the on state.
 - Link in the file (`crates/flexdrum-imaging/src/roundtrip.rs`): exports from the app, `flexctl
   --export` and `flexctl convert` write a block of properties in Flexdrum's XMP namespace
   (`FLEXDRUM_NS`): `RoundTrip` (format version), `SourceScan` (library id), `SourceHash` (SHA-256
@@ -103,8 +108,9 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
 
 ## Using it with Lightroom Classic and Capture One
 
-Flexdrum has to be told to write the link: export from Flexdrum (the exports it writes from a
-scan on disk carry it) and import that file into the catalog.
+Turn on Settings > Output > Round-trip editing > Link exports to their scan first (it is off by
+default), then export from Flexdrum (an export of a scan on disk carries the link) and import that
+file into the catalog. `flexctl convert --export FILE --link` links one export without the setting.
 
 - Lightroom Classic: Preferences > External Editing > Additional External Editor > Choose, pick
   `Flexdrum.app`, format and color space as the export's. In the Library, Photo > Edit In > Flexdrum,
@@ -146,6 +152,22 @@ scan on disk carry it) and import that file into the catalog.
 - The setting an update renders is the document's current one (the app) or the library's current
   setting of the scan (`flexctl`); opening an export loads the setting stored in it as a new
   history step, so the library keeps both.
+- Opt-in, off by default: the link is a behavior change to every export (extra XMP, a sidecar for
+  AVIF, a packet on exports that had none), and many users never round-trip. The setting stays
+  in the app's `settings.json` with the other export choices.
+- Links already in files are always honored: turning the setting off only stops new links.
+  Opening a linked export (Edit in Flexdrum), Update Export, `flexctl export-info` and
+  `flexctl update-export` do not look at the setting, and Update Export keeps writing the link
+  into the file it updates, so a file never loses its link by accident (Unlink in the Scan tab
+  does that on purpose). Updates still record the new image data hash in the library, which is
+  what lets the next update tell a retouch from a metadata edit.
+- `flexctl` follows the app's setting (it reads `link_exports` from the config folder's
+  `settings.json`; off when the file or key is missing), and `--link` on `--export` forces it on
+  for one call. There is no `--no-link`: off is the default and the setting is the way to change it.
+- The Info.plist document types stay. They are Alternate rank, so Flexdrum is never the default
+  handler and only shows in Open With and Edit In lists; they do not change any export, and
+  without them Open With greys Flexdrum out for the very files a user links. Registration is
+  not gated on the setting (an app bundle cannot follow a preference).
 - Registered as an editor (Alternate rank) for the formats Flexdrum writes, in the Mac app
   bundle's Info.plist; never the default handler.
 

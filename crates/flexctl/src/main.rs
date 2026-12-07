@@ -191,6 +191,10 @@ struct Output {
     /// --input-profile.
     #[arg(long)]
     export: Option<PathBuf>,
+    /// Link --export to its source scan (round-trip editing), even when the app's setting
+    /// "Link exports to their scan" is off. Without this flag the app's setting decides.
+    #[arg(long, requires = "export")]
+    link: bool,
     /// Format of --export (default: from its extension).
     #[arg(long, value_enum, requires = "export")]
     export_format: Option<FormatArg>,
@@ -521,7 +525,8 @@ fn write_outputs(
         if let Some(p) = &out.export {
             let spec = export_spec(out, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
-                match source.as_deref().filter(|s| s.is_file()) {
+                let linked = out.link || flexdrum_library::ConfigDir::resolve().link_exports();
+                match source.as_deref().filter(|s| s.is_file() && linked) {
                     Some(src) => {
                         let (sref, lib) = roundtrip::source_ref(src, None);
                         let done = flexdrum_imaging::roundtrip::export_with_origin(

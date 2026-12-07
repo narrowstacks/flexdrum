@@ -115,7 +115,8 @@ impl Workspace {
     ) {
         let doc = self.docs[i].doc().clone();
         let id = self.docs[i].id;
-        let source = self.export_source(i);
+        // Linking is opt-in; off, the export is a plain file and the library is not involved.
+        let source = self.export_source(i).filter(|_| self.settings.link_exports);
         let lib = self.library.lib.clone();
         self.status = format!("Exporting {}...", spec.format.label());
         cx.notify();

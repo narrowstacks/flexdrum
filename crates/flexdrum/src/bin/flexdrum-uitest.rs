@@ -1005,6 +1005,22 @@ impl Harness {
                 }
                 println!("file {} has {text}", path.display());
             }
+            "expect-file-lacks" => {
+                let (path, text) = rest
+                    .trim()
+                    .split_once(' ')
+                    .ok_or("expect-file-lacks: PATH TEXT")?;
+                let path = output_path(path);
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| format!("expect-file-lacks {}: {e}", path.display()))?;
+                if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+                    return Err(format!(
+                        "expect-file-lacks {}: has {text:?}",
+                        path.display()
+                    ));
+                }
+                println!("file {} lacks {text}", path.display());
+            }
             "wait-for" => {
                 let end = Instant::now() + Duration::from_secs(30);
                 loop {
