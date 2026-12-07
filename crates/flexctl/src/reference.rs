@@ -11,7 +11,6 @@ use flexdrum_imaging::develop::{self, EngineKind, FitHints};
 use flexdrum_imaging::document::{ExportOptions, Flavor};
 use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::reference::Reference;
-use flexdrum_imaging::workflow;
 
 use crate::Result;
 
@@ -40,7 +39,7 @@ pub struct MatchArgs {
 const WORK_SIDE: usize = 2400;
 
 pub fn run(a: MatchArgs) -> Result<()> {
-    let mut doc = workflow::open_scan_file(&a.input)?;
+    let mut doc = crate::open_scan(&a.input)?;
     let full = doc.image.clone();
     let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
     let size_cm = (cm(full.width), cm(full.height));

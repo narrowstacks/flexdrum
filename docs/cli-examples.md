@@ -96,9 +96,10 @@ examples/scripts/convert-folder.sh roll converted
 ```
 
 For each `.fff` under the input folder it writes a 16-bit TIFF and a 1600 px JPEG with
-`convert --keep-settings`. `--keep-settings` matters: without it `convert` develops the file again
-as a positive by default, which is wrong for a negative. The script skips files that already have
-a TIFF, logs failures per file and exits 1 if any failed, so it can be run again.
+`convert --keep-settings`, so each file is rendered exactly as saved. (Without `--keep-settings`,
+`convert` derives a fresh correction and takes the film type from the file, or from `--film`.)
+The script skips files that already have a TIFF, logs failures per file and exits 1 if any failed,
+so it can be run again.
 
 One-liner for a single file, with 8-bit sRGB output for the web:
 

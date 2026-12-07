@@ -7,7 +7,6 @@ use clap::Args;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::sharpness::FocusMap;
-use flexdrum_imaging::workflow;
 use flextight::SimSource;
 use flextight::scanner::ScanRequest;
 use flextight::sim::SimConfig;
@@ -28,7 +27,7 @@ pub struct FocusArgs {
 
 fn load(a: &FocusArgs) -> Result<Image> {
     if let Some(path) = &a.input {
-        let doc = workflow::open_scan_file(path)?;
+        let doc = crate::open_scan(path)?;
         return Ok(std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|i| (*i).clone()));
     }
     let config = SimConfig {

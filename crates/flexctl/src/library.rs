@@ -59,9 +59,15 @@ enum LibraryCmd {
         rolls: bool,
     },
     /// Find missing files: near where they were, and under the given folders.
-    Relink { folders: Vec<PathBuf> },
+    Relink {
+        /// Extra folders to search for moved files.
+        folders: Vec<PathBuf>,
+    },
     /// Show a scan's edit history and snapshots (by id, from `list`).
-    History { scan: i64 },
+    History {
+        /// Scan id, from `library list`.
+        scan: i64,
+    },
     /// Re-hash files and report any that changed without Flexdrum writing them (bit rot, a
     /// bad copy, a sync tool). Reads only. Exits 2 when something is wrong, for cron.
     Verify {
@@ -79,7 +85,10 @@ enum LibraryCmd {
         backups: bool,
     },
     /// Accept a scan's file as it is now after a reported change (records its current hash).
-    Accept { scan: i64 },
+    Accept {
+        /// Scan id, from `library list`.
+        scan: i64,
+    },
     /// Backup folders: add or remove some, then find the copies in them and show how many
     /// scans have none, one or more verified copies.
     Backups {

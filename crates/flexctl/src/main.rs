@@ -161,9 +161,10 @@ enum ImportArg {
 
 #[derive(Args, Clone)]
 struct Output {
-    /// Film type, picks default settings.
-    #[arg(long, value_enum, default_value = "positive")]
-    film: Film,
+    /// Film type, picks default settings. Default: positive for `scan`; for `convert`, the
+    /// film stored in the file (positive, with a warning, when it has none).
+    #[arg(long, value_enum)]
+    film: Option<Film>,
     /// Rendering engine for the setting stored in the file and for TIFF exports.
     #[arg(long, value_enum, default_value = "classic")]
     engine: EngineArg,
@@ -266,8 +267,12 @@ enum DngContentArg {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// List SCSI devices the transport can see.
-    List,
+    /// List SCSI devices the transport can see (with --sim, the simulated scanner).
+    List {
+        /// List the simulated Flextight 848 instead of looking for hardware.
+        #[arg(long)]
+        sim: bool,
+    },
     /// List the 848's frames (holder apertures).
     Frames,
     /// Identify a scanner and read its configuration.
@@ -373,6 +378,16 @@ fn parse_crop(s: &str) -> std::result::Result<[f32; 4], String> {
         .map_err(|_| "crop needs four values: left,top,width,height".into())
 }
 
+/// Opens a 3F or TIFF; errors name the file, since the format errors do not.
+fn open_doc(path: &Path) -> Result<ScanDocument> {
+    ScanDocument::open(path).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
+/// Like [`open_doc`], for any scan file the app opens (3F, TIFF, DNG).
+fn open_scan(path: &Path) -> Result<ScanDocument> {
+    workflow::open_scan_file(path).map_err(|e| format!("{}: {e}", path.display()).into())
+}
+
 fn find_frame(name: &str) -> Result<Frame> {
     FRAMES_848
         .iter()
@@ -455,12 +470,33 @@ fn base_setting(out: &Output) -> Result<ImageSetting> {
     if let Some(p) = &out.preset {
         return Ok(ImageSetting::load_preset(p)?);
     }
-    Ok(workflow::default_setting(match out.film {
-        Film::Positive => develop::Film::Positive,
-        Film::Negative => develop::Film::ColorNegative,
-        Film::Bw => develop::Film::BwNegative,
-        Film::BwPositive => develop::Film::BwPositive,
-    }))
+    Ok(workflow::default_setting(
+        out.film.map_or(develop::Film::Positive, Film::develop),
+    ))
+}
+
+impl Film {
+    fn develop(self) -> develop::Film {
+        match self {
+            Film::Positive => develop::Film::Positive,
+            Film::Negative => develop::Film::ColorNegative,
+            Film::Bw => develop::Film::BwNegative,
+            Film::BwPositive => develop::Film::BwPositive,
+        }
+    }
+}
+
+/// The setting `convert` re-derives from: `--film` when given, else the film stored in the file
+/// (a warning and positive when the file stores none).
+fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Result<ImageSetting> {
+    if out.film.is_some() || out.preset.is_some() {
+        return base_setting(out);
+    }
+    if imported || doc.settings.current().is_none() {
+        eprintln!("warning: the file stores no film type; developing as positive (give --film)");
+        return base_setting(out);
+    }
+    Ok(workflow::default_setting(develop::film(&doc.current())))
 }
 
 /// Derives levels / negative parameters from the scan itself.
@@ -700,8 +736,17 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
 
 fn run(cli: Cli) -> Result<()> {
     match cli.cmd {
-        Cmd::List => {
-            for d in flextight_transport::enumerate()? {
+        Cmd::List { sim } => {
+            if sim {
+                let c = sim_source().candidate();
+                println!("{}\t{}\tsimulated", c.id, c.name);
+                return Ok(());
+            }
+            let devices = flextight_transport::enumerate()?;
+            if devices.is_empty() {
+                eprintln!("no SCSI devices found (is the scanner on? use --sim for the simulator)");
+            }
+            for d in devices {
                 println!(
                     "{}\t{} {} {}\ttype {}",
                     d.id, d.vendor, d.product, d.revision, d.peripheral_type
@@ -798,6 +843,14 @@ fn run(cli: Cli) -> Result<()> {
             let acq = s.acquire(&req, &mut Progress)?;
             eprintln!();
             let info = &acq.info;
+            if let Some(want) = geo.dpi
+                && (info.plan.dpi - want).abs() > 0.5
+            {
+                eprintln!(
+                    "note: the optics cannot deliver {want:.0} dpi here; scanned at {:.0} dpi",
+                    info.plan.dpi
+                );
+            }
             let details = flexdrum_acquisition::scan_details(info, !no_serial);
             let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
@@ -821,7 +874,8 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::ExportInfo(args) => roundtrip::info(args)?,
         Cmd::UpdateExport(args) => roundtrip::update(args)?,
         Cmd::Profile { input } => {
-            let t = flexdrum_imaging::tiff::TiffFile::open(&input)?;
+            let t = flexdrum_imaging::tiff::TiffFile::open(&input)
+                .map_err(|e| format!("{}: {e}", input.display()))?;
             match t.ifds[0].get(flexdrum_imaging::tiff::tag::ICC_PROFILE) {
                 Some(e) => println!(
                     "{} ({} bytes)",
@@ -832,7 +886,7 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
         Cmd::Inspect { input, compare } => {
-            let doc = ScanDocument::open(&input)?;
+            let doc = open_doc(&input)?;
             let src = &doc.source;
             println!(
                 "image     {} x {} px, {:.0} dpi",
@@ -898,7 +952,8 @@ fn run(cli: Cli) -> Result<()> {
             }
             if let Some(dir) = compare {
                 std::fs::create_dir_all(&dir)?;
-                let (theirs, uncorrected) = ScanDocument::read_previews(&input)?;
+                let (theirs, uncorrected) = ScanDocument::read_previews(&input)
+                    .map_err(|e| format!("{}: {e}", input.display()))?;
                 let classic = develop::flexcolor_setting(&doc.current());
                 let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
                 let ours =
@@ -965,13 +1020,14 @@ fn run(cli: Cli) -> Result<()> {
             import,
         } => {
             let mut doc = match import {
-                None => ScanDocument::open(&input)?,
+                None => open_doc(&input)?,
                 Some(i) => {
                     let enc = match i {
                         ImportArg::Flexcolor => PixelEncoding::FlexColorGamma2,
                         ImportArg::Linear => PixelEncoding::Linear16,
                     };
-                    ScanDocument::import_tiff(&input, enc, base_setting(&out)?)?
+                    ScanDocument::import_tiff(&input, enc, base_setting(&out)?)
+                        .map_err(|e| format!("{}: {e}", input.display()))?
                 }
             };
             eprintln!(
@@ -982,7 +1038,8 @@ fn run(cli: Cli) -> Result<()> {
                 doc.dpi
             );
             if !keep_settings {
-                let s = fit_setting(base_setting(&out)?, &out, &doc.image)?;
+                let base = convert_base_setting(&out, &doc, import.is_some())?;
+                let s = fit_setting(base, &out, &doc.image)?;
                 doc.settings.settings.push(s);
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }
@@ -999,7 +1056,18 @@ fn run(cli: Cli) -> Result<()> {
     Ok(())
 }
 
+/// Rust ignores SIGPIPE, so printing to a closed pipe (`flexctl ... | head`) would panic.
+/// Restore the default so the process ends quietly, as other command line tools do.
+fn restore_sigpipe() {
+    #[cfg(unix)]
+    // SAFETY: setting a signal disposition to the default, before any threads exist.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
 fn main() -> ExitCode {
+    restore_sigpipe();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,

@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::roundtrip::{self, Origin, SourceRef, read_origin};
-use flexdrum_imaging::workflow;
 use flexdrum_library::{ExportState, Library, SourceLookup, source_ref_of};
 
 use crate::Result;
@@ -211,7 +210,7 @@ pub fn update(a: UpdateArgs) -> Result<()> {
         );
     }
 
-    let mut doc: ScanDocument = workflow::open_scan_file(&source_path)?;
+    let mut doc: ScanDocument = crate::open_scan(&source_path)?;
     let chosen = match a.setting {
         SettingArg::Library => scan
             .and_then(|id| {

@@ -10,7 +10,6 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::dx::{self, DxOptions};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::stocks;
-use flexdrum_imaging::workflow;
 use flextight::SimSource;
 use flextight::holders::{self, Detection as Holder};
 use flextight::scanner::ScanRequest;
@@ -59,7 +58,7 @@ fn parse_size(s: &str) -> std::result::Result<(f32, f32), String> {
 /// The image to look at, its dpi, frame name and whether it is slide film.
 fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
     if let Some(path) = &a.input {
-        let doc = workflow::open_scan_file(path)?;
+        let doc = crate::open_scan(path)?;
         let frame = doc
             .settings
             .metadata
