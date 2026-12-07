@@ -252,6 +252,60 @@ impl TileJob {
     }
 }
 
+/// The rect a tile's pictures cover: `rect` with a pixel more of the picture on every side,
+/// and how many pixels each side (left, top, right, bottom) still lacks at the image's edges.
+/// The viewer draws only `rect`; the ring lets the GPU's bilinear filter at the tile's edge
+/// blend with the neighbouring tile's pixels, not with whatever the texture atlas holds there.
+fn apron(rect: Rect, size: (usize, usize)) -> (Rect, [usize; 4]) {
+    let outer = tile::grow(rect, 1, size);
+    let lack = [
+        1 - (rect.0 - outer.0),
+        1 - (rect.1 - outer.1),
+        1 - (outer.0 + outer.2 - rect.0 - rect.2),
+        1 - (outer.1 + outer.3 - rect.1 - rect.3),
+    ];
+    (outer, lack)
+}
+
+/// `data`, `w` x `h` pixels of `ch` values, with its edge pixels repeated outward `lack`
+/// (left, top, right, bottom) times.
+fn pad<T: Copy>(data: &[T], (w, h): (usize, usize), ch: usize, lack: [usize; 4]) -> Vec<T> {
+    let [l, t, r, b] = lack;
+    let mut out = Vec::with_capacity((w + l + r) * (h + t + b) * ch);
+    for y in 0..h + t + b {
+        let row = &data[y.saturating_sub(t).min(h - 1) * w * ch..][..w * ch];
+        for _ in 0..l {
+            out.extend_from_slice(&row[..ch]);
+        }
+        out.extend_from_slice(row);
+        for _ in 0..r {
+            out.extend_from_slice(&row[(w - 1) * ch..]);
+        }
+    }
+    out
+}
+
+fn pad_image(img: Image, lack: [usize; 4]) -> Image {
+    if lack == [0; 4] {
+        return img;
+    }
+    Image {
+        width: img.width + lack[0] + lack[2],
+        height: img.height + lack[1] + lack[3],
+        data: pad(&img.data, (img.width, img.height), 3, lack),
+    }
+}
+
+fn pad_rgba(img: image::RgbaImage, lack: [usize; 4]) -> image::RgbaImage {
+    if lack == [0; 4] {
+        return img;
+    }
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let data = pad(img.as_raw(), (w, h), 4, lack);
+    let (w, h) = (w + lack[0] + lack[2], h + lack[1] + lack[3]);
+    image::RgbaImage::from_raw(w as u32, h as u32, data).expect("padded size")
+}
+
 /// What a tile is made from.
 struct TileMaker<'a> {
     linear: &'a Image,
@@ -267,8 +321,10 @@ struct TileMaker<'a> {
 
 impl TileMaker<'_> {
     /// The tile at `rect`: `have` or a new render, with the overlays `want` asks for that it
-    /// lacks.
+    /// lacks. Its pictures cover [`apron`]: `rect` and a pixel around it, the image's edge
+    /// pixels repeated where it has none.
     fn make(&self, rect: Rect, have: Option<Tile>, want: Overlays) -> Tile {
+        let (outer, lack) = apron(rect, self.size);
         let mut t = have.unwrap_or_else(|| {
             let (img, gray) = tile::develop_rect(
                 self.linear,
@@ -276,8 +332,9 @@ impl TileMaker<'_> {
                 self.dark,
                 self.dpi,
                 self.shared.map(|r| &r.patch),
-                rect,
+                outer,
             );
+            let img = pad_image(img, lack);
             let (image, out) = self
                 .color
                 .show(img, develop::color_source(self.setting), gray);
@@ -300,8 +357,8 @@ impl TileMaker<'_> {
         if want.dust && !t.made.dust {
             t.dust = self
                 .shared
-                .and_then(|r| dust_rgba(r, self.setting, self.size, rect))
-                .map(render::new_image);
+                .and_then(|r| dust_rgba(r, self.setting, self.size, outer))
+                .map(|d| render::new_image(pad_rgba(d, lack)));
         }
         t.made = t.made.or(want);
         t
@@ -337,6 +394,36 @@ pub fn tile_rect(size: (usize, usize), (tx, ty): TileId) -> Rect {
         TILE.min(size.0.saturating_sub(x)),
         TILE.min(size.1.saturating_sub(y)),
     )
+}
+
+/// x, y, w, h in points.
+pub type Area = (f32, f32, f32, f32);
+
+/// Where tile `rect` of a full render `full` pixels goes over the image drawn at `at` on a
+/// screen of `scale` pixels a point (`at` relative to a box whose origin is on a device
+/// pixel): the cell it fills, its edges on device pixels so neighbouring tiles share them (no
+/// gap, no overlap), and the box its picture ([`apron`]: a pixel more each side) is drawn in,
+/// so that the tile's own pixels fill the cell exactly. None when the cell is empty.
+pub fn place(full: (usize, usize), rect: Rect, at: Area, scale: f32) -> Option<(Area, Area)> {
+    let (x, y, w, h) = at;
+    let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
+    let snap = |v: f32| (v * scale).round() / scale;
+    let (l, r) = (
+        snap(x + rect.0 as f32 * kx),
+        snap(x + (rect.0 + rect.2) as f32 * kx),
+    );
+    let (t, b) = (
+        snap(y + rect.1 as f32 * ky),
+        snap(y + (rect.1 + rect.3) as f32 * ky),
+    );
+    if r <= l || b <= t {
+        return None;
+    }
+    let (sx, sy) = ((r - l) / rect.2 as f32, (b - t) / rect.3 as f32);
+    Some((
+        (l, t, r - l, b - t),
+        (l - sx, t - sy, r - l + 2.0 * sx, b - t + 2.0 * sy),
+    ))
 }
 
 /// The tiles covering `part` (x0, y0, x1, y1 in 0..1 of an image `size` pixels), those
@@ -475,7 +562,8 @@ mod tests {
     }
 
     /// Every tile's picture and overlays equal the matching part of the full-size render's,
-    /// in every orientation and skewed.
+    /// a pixel past the tile on every side (the image's edge pixels repeated past its edges),
+    /// in every orientation and skewed: so tiles side by side meet as the whole render does.
     #[test]
     fn tile_overlays_equal_the_full_size_overlays() {
         let linear = scan(160, 120);
@@ -496,11 +584,14 @@ mod tests {
                 let clip = ClipMap::of(&out);
                 let mask = whole.dust.expect("the setting repairs");
                 assert!(mask.marked() > 0, "{what}");
+                // The whole render with a ring of its edge pixels, so a tile's rect plus its
+                // apron is the same rect, a pixel wider each side, of this.
+                let ring = |px: Vec<u8>| pad(&px, size, 4, [1; 4]);
                 let full = [
-                    (bytes(&shown), "picture"),
-                    (clip.rgba(false).into_raw(), "shadows"),
-                    (clip.rgba(true).into_raw(), "highlights"),
-                    (render::dust_rgba(&mask).into_raw(), "dust"),
+                    (ring(bytes(&shown)), "picture"),
+                    (ring(clip.rgba(false).into_raw()), "shadows"),
+                    (ring(clip.rgba(true).into_raw()), "highlights"),
+                    (ring(render::dust_rgba(&mask).into_raw()), "dust"),
                 ];
                 for (px, name) in &full[1..] {
                     assert!(px.iter().any(|&b| b != 0), "{what}: no {name} to compare");
@@ -520,7 +611,8 @@ mod tests {
                     for tx in (0..size.0).step_by(side) {
                         let r = (tx, ty, side.min(size.0 - tx), side.min(size.1 - ty));
                         let t = maker.make(r, None, all);
-                        let empty = vec![0; r.2 * r.3 * 4];
+                        let outer = (r.0, r.1, r.2 + 2, r.3 + 2);
+                        let empty = vec![0; outer.2 * outer.3 * 4];
                         let parts = [
                             Some(bytes(&t.image)),
                             t.shadows.as_deref().map(bytes),
@@ -528,7 +620,7 @@ mod tests {
                             t.dust.as_deref().map(bytes),
                         ];
                         for (part, (px, name)) in parts.into_iter().zip(&full) {
-                            let want = crop(px, size.0, r);
+                            let want = crop(px, size.0 + 2, outer);
                             let got = part.unwrap_or_else(|| empty.clone());
                             assert!(got == want, "{what}: {name} of tile {r:?}");
                         }
@@ -578,6 +670,87 @@ mod tests {
         };
         assert!(tiles.missing(&[(2, 0)], lo).is_empty());
         assert_eq!(tiles.missing(&[(2, 0)], dust), [(2, 0)]);
+    }
+
+    /// Tiles placed over an image at any zoom, pan and screen scale meet edge to edge on
+    /// device pixels, and the part of each picture GPUI draws in the cell (whole texels of the
+    /// picture box, as `Window::paint_image` picks them) is exactly the tile's own pixels.
+    #[test]
+    fn placed_tiles_meet_on_device_pixels_and_fill_their_cells_exactly() {
+        let full: (usize, usize) = (4771, 5384);
+        for scale in [1.0f32, 1.5, 2.0] {
+            for (x, y, k) in [
+                (-7391.0, -9440.0, 4.0),
+                (-1234.37, -987.61, 2.731),
+                (13.3, -2000.7, 1.37),
+                (-30000.5, -41000.25, 8.6),
+            ] {
+                // The working copy's rounding leaves the two axes' scales a little apart.
+                let at = (x, y, full.0 as f32 * k, full.1 as f32 * k * 1.0004);
+                let what = format!("scale {scale} at {at:?}");
+                let dev = |v: f32| v * scale;
+                let on_pixel = |v: f32| (dev(v) - dev(v).round()).abs() < 1e-3;
+                let cols = full.0.div_ceil(TILE) as u32;
+                let rows = full.1.div_ceil(TILE) as u32;
+                let place_of = |c, r| place(full, tile_rect(full, (c, r)), at, scale).unwrap();
+                for r in 0..rows {
+                    for c in 0..cols {
+                        let (cell, pic) = place_of(c, r);
+                        let rect = tile_rect(full, (c, r));
+                        for v in [cell.0, cell.1, cell.0 + cell.2, cell.1 + cell.3] {
+                            assert!(on_pixel(v), "{what}: tile {c},{r} edge {v}");
+                        }
+                        if c + 1 < cols {
+                            let (next, _) = place_of(c + 1, r);
+                            let (a, b) = (dev(cell.0 + cell.2).round(), dev(next.0).round());
+                            assert_eq!(a, b, "{what}: tile {c},{r} right");
+                        }
+                        if r + 1 < rows {
+                            let (next, _) = place_of(c, r + 1);
+                            let (a, b) = (dev(cell.1 + cell.3).round(), dev(next.1).round());
+                            assert_eq!(a, b, "{what}: tile {c},{r} bottom");
+                        }
+                        // GPUI's sub-texture of a picture `n` texels across.
+                        let texels = |off: f32, len: f32, plo: f32, plen: f32, n: usize| {
+                            let n = n as f32;
+                            (
+                                ((off - plo) / plen * n).round() as usize,
+                                (len / plen * n).round() as usize,
+                            )
+                        };
+                        let tx = texels(cell.0, cell.2, pic.0, pic.2, rect.2 + 2);
+                        let ty = texels(cell.1, cell.3, pic.1, pic.3, rect.3 + 2);
+                        assert_eq!((tx, ty), ((1, rect.2), (1, rect.3)), "{what}: {c},{r}");
+                    }
+                }
+                // The cells span the image as drawn, to the nearest device pixel.
+                let (first, _) = place_of(0, 0);
+                let (last, _) = place_of(cols - 1, rows - 1);
+                assert!((dev(first.0) - dev(at.0)).abs() <= 0.5, "{what}");
+                assert!(
+                    (dev(last.1 + last.3) - dev(at.1 + at.3)).abs() <= 0.5,
+                    "{what}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn aprons_repeat_the_image_edge() {
+        let size = (1300, 600);
+        assert_eq!(
+            apron((512, 0, 512, 512), size),
+            ((511, 0, 514, 513), [0, 1, 0, 0])
+        );
+        assert_eq!(
+            apron(tile_rect(size, (2, 1)), size),
+            ((1023, 511, 277, 89), [0, 0, 1, 1])
+        );
+        // A 2 x 2 picture of 1-channel pixels, a ring added on the left and bottom.
+        assert_eq!(
+            pad(&[1, 2, 3, 4], (2, 2), 1, [1, 0, 0, 1]),
+            [1, 1, 2, 3, 3, 4, 3, 3, 4]
+        );
     }
 
     #[test]
