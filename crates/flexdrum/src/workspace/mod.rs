@@ -72,9 +72,9 @@ use gpui_kit::*;
 
 use crate::batch::{Crop, Orient, Resolution};
 pub(crate) use crate::doc::Aspect;
-use crate::doc::{Clip, Kind, OpenDoc, Step};
+use crate::doc::{BeforeKind, Clip, Kind, OpenDoc, Step};
 use crate::holder_editor::{HolderEditor, Profiles};
-use crate::render::{self, Histogram, VIEW_SIDE};
+use crate::render::{self, HistSource, Histogram, VIEW_SIDE};
 use crate::session::{Command, Session, Source};
 
 pub use appearance::apply_look;
@@ -98,6 +98,10 @@ struct Doc {
     open: OpenDoc,
     rendered: Option<Arc<RenderImage>>,
     histogram: Option<Arc<Histogram>>,
+    /// The rendered picture in the output space, for the histogram of a crop.
+    output: Option<Arc<Image>>,
+    /// The last histogram of a crop or of raw data, with what it was counted from.
+    hist_cache: RefCell<Option<(HistKey, Arc<Histogram>)>>,
     clipping: Option<render::Clipping>,
     dust: Option<render::DustOverlay>,
     /// The scan's focus map and peaking, measured once when first needed.
@@ -115,6 +119,8 @@ struct Doc {
     rendered_key: u64,
     rendering: bool,
     before: Option<Arc<RenderImage>>,
+    /// What `before` shows: the choice and the film type its defaults were for.
+    before_for: Option<(BeforeKind, Film)>,
     rendering_before: bool,
     save: SaveState,
     /// The flavor of this session's last write of the document (any destination).
@@ -126,6 +132,18 @@ struct Doc {
     tiles: crate::tiles::Tiles,
     /// `rendered` box-filtered down for the navigator.
     nav_thumb: Option<Arc<RenderImage>>,
+}
+
+/// What a cached histogram of a crop or of raw data was counted from.
+#[derive(Clone, Copy, PartialEq)]
+struct HistKey {
+    source: HistSource,
+    /// The render it counted (0 for raw data).
+    render: u64,
+    /// The region, as the bits of x, y, width, height.
+    rect: [u32; 4],
+    /// The working copy it counted.
+    view: usize,
 }
 
 /// A crop thumbnail and what it was cut from.
@@ -151,6 +169,8 @@ impl Doc {
             open: OpenDoc::new(id, name, kind, doc, view),
             rendered: None,
             histogram: None,
+            output: None,
+            hist_cache: RefCell::new(None),
             clipping: None,
             dust: None,
             focus: None,
@@ -163,6 +183,7 @@ impl Doc {
             rendered_key: 0,
             rendering: false,
             before: None,
+            before_for: None,
             rendering_before: false,
             save: SaveState::None,
             written: None,
@@ -428,6 +449,10 @@ pub struct Workspace {
     pan: (f32, f32),
     /// Before/after: the share of the image (from the left) showing the original setting.
     compare: Option<f32>,
+    /// What the "before" half of before/after shows.
+    before_kind: BeforeKind,
+    /// What the histogram counts.
+    hist_source: HistSource,
     viewer_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// Screen pixels per point where the window is.
     screen_scale: f32,
@@ -645,6 +670,8 @@ impl Workspace {
             view_zoom: 1.0,
             pan: (0.0, 0.0),
             compare: None,
+            before_kind: BeforeKind::default(),
+            hist_source: HistSource::default(),
             viewer_bounds: Rc::new(Cell::new(Bounds::default())),
             screen_scale: 1.0,
             dens: Default::default(),

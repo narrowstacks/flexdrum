@@ -10,13 +10,13 @@ use super::shortcuts;
 use super::testid::tid;
 use super::{Aspect, Doc, Gesture, Workspace};
 use crate::batch::{self, Crop, Orient, ScanOptions};
-use crate::doc::{self, Kind, MIN_CROP_CM, Step};
+use crate::doc::{self, BeforeKind, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
-use crate::render::{BINS, Histogram};
+use crate::render::{BINS, HistSource, Histogram};
 use crate::session::{Command, LiveTarget, Source};
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
-use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, tool_button};
+use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, segment, segmented, tool_button};
 
 /// Margin around the fitted image, points.
 const MARGIN: f32 = 16.0;
@@ -764,6 +764,7 @@ impl Workspace {
                 );
             }
             let lx = x + w * split;
+            let before_menu = self.before_menu(cx);
             let tag = |t: &str| {
                 div()
                     .px_1p5()
@@ -798,7 +799,7 @@ impl Workspace {
                         .absolute()
                         .left(px(x + 8.0))
                         .top(px(y + 8.0))
-                        .child(tag("Before")),
+                        .child(before_menu),
                 )
                 .child(
                     div()
@@ -1115,7 +1116,7 @@ impl Workspace {
         v.child(self.view_controls(cx)).when_some(
             // With the adjustments panel open the histogram lives at its top instead.
             (self.settings.show_histogram && !self.settings.show_right)
-                .then(|| d.histogram.clone())
+                .then(|| self.histogram_data())
                 .flatten(),
             |v, hist| {
                 v.child(
@@ -1380,10 +1381,37 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The "Before" label of before/after with the choice of what it shows.
+    fn before_menu(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = palette(cx);
+        let mut seg = segmented(cx).w(px(150.));
+        for (id, label, kind) in [
+            ("before-saved", "Saved", BeforeKind::Saved),
+            ("before-defaults", "Defaults", BeforeKind::Defaults),
+        ] {
+            seg = seg.child(
+                segment(id, label, None, self.before_kind == kind, false, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_before_kind(kind, cx))),
+            );
+        }
+        div()
+            .h_flex()
+            .gap_1p5()
+            .items_center()
+            .p_1()
+            .rounded(px(8.))
+            .bg(p.panel.opacity(0.9))
+            .border_1()
+            .border_color(p.border)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(div().text_role(TextRole::Caption, cx).child("Before"))
+            .child(seg)
+    }
+
     /// RGB histogram; its corner buttons warn of clipping and toggle each overlay, as in Lightroom.
     pub(super) fn histogram_view(
         &self,
-        hist: std::sync::Arc<Histogram>,
+        (hist, scope): (std::sync::Arc<Histogram>, String),
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = palette(cx);
@@ -1422,6 +1450,17 @@ impl Workspace {
         let (lo, hi) = hist.clipped();
         let warn = |v: Vec<f32>| v.iter().any(|x| *x > 0.005);
         let (clip_lo, clip_hi) = (warn(lo), warn(hi));
+        let raw = self.hist_source == HistSource::Raw;
+        let mut source_chips = segmented(cx).w(px(112.));
+        for (id, label, source) in [
+            ("hist-output", "Output", HistSource::Output),
+            ("hist-raw", "Raw", HistSource::Raw),
+        ] {
+            source_chips = source_chips.child(
+                segment(id, label, None, self.hist_source == source, false, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_hist_source(source, cx))),
+            );
+        }
         div()
             .id("histogram")
             .v_flex()
@@ -1432,6 +1471,20 @@ impl Workspace {
             .border_1()
             .border_color(p.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .child(scope),
+                    )
+                    .child(source_chips),
+            )
             .child(
                 canvas(
                     |_, _, _| {},
@@ -1480,30 +1533,44 @@ impl Workspace {
                     .justify_between()
                     .text_role(TextRole::Caption, cx)
                     .numeric()
-                    .child(corner(
-                        "hist-lo",
-                        if clip_lo {
-                            "Shadows clipped"
-                        } else {
-                            "Shadows"
-                        },
-                        clip_lo,
-                        self.settings.clip_shadows,
-                        false,
-                        cx,
-                    ))
-                    .child(corner(
-                        "hist-hi",
-                        if clip_hi {
-                            "Highlights clipped"
-                        } else {
-                            "Highlights"
-                        },
-                        clip_hi,
-                        self.settings.clip_highlights,
-                        true,
-                        cx,
-                    )),
+                    .when(raw, |d| {
+                        d.child(tid(
+                            "hist-raw-note",
+                            div()
+                                .text_color(if clip_hi { p.warn } else { p.muted })
+                                .child(if clip_hi {
+                                    "Linear scan data, saturated"
+                                } else {
+                                    "Linear scan data"
+                                }),
+                        ))
+                    })
+                    .when(!raw, |d| {
+                        d.child(corner(
+                            "hist-lo",
+                            if clip_lo {
+                                "Shadows clipped"
+                            } else {
+                                "Shadows"
+                            },
+                            clip_lo,
+                            self.settings.clip_shadows,
+                            false,
+                            cx,
+                        ))
+                        .child(corner(
+                            "hist-hi",
+                            if clip_hi {
+                                "Highlights clipped"
+                            } else {
+                                "Highlights"
+                            },
+                            clip_hi,
+                            self.settings.clip_highlights,
+                            true,
+                            cx,
+                        ))
+                    }),
             )
     }
 }

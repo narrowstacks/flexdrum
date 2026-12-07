@@ -199,6 +199,14 @@ impl Workspace {
                 i32::from(size.height)
             );
         }
+        let hist = self.histogram_data();
+        out += &format!(
+            "histogram view: source={:?} scope={} counted={}\nbefore: {:?}\n",
+            self.hist_source,
+            hist.as_ref().map_or("none", |h| h.1.as_str()),
+            hist.as_ref().map_or(0, |h| h.0.total()),
+            self.before_kind,
+        );
         let p = crate::theme::palette(cx);
         let hex = |c: Hsla| {
             let c = Rgba::from(c);

@@ -1,0 +1,38 @@
+# The histogram counts the selected crop alone, or the raw linear scan data; before/after's
+# "before" is the last saved setting or the film defaults. The coordinates are those of
+# crop-editing.txt (inspector docked beside the viewer, Flat).
+keys secondary-,
+click-id pref-style-flat
+keys escape
+sim
+idle 60
+expect histogram view: source=Output scope=Frame
+drag 403.9 80 696.6 324.1
+expect crop_sel: Some(0)
+expect scope=Crop 1
+shot histogram-crop.png
+# The raw mode counts the same crop of the scan data, and the frame when the crop is deselected.
+click-id hist-raw
+expect source=Raw scope=Crop 1
+expect-visible hist-raw-note
+shot histogram-raw.png
+click-id hist-output
+expect source=Output scope=Crop 1
+# Deleting the crop goes back to the whole frame.
+keys backspace
+expect scope=Frame
+# Before/after: the choice shows with the split and is kept per window.
+click-id compare
+expect compare: Some
+expect-visible before-saved
+expect-visible before-defaults
+expect before: Saved
+click-id before-defaults
+expect before: Defaults
+idle 60
+shot before-defaults.png
+click-id before-saved
+expect before: Saved
+click-id compare
+expect compare: None
+expect-hidden before-defaults

@@ -88,7 +88,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Live scan preview](live-scan-preview.md) | Rows fill in on screen during previews and batch scans; realistic simulator timing with a speed control; placeholder effects | done | M | batch queue |
 | [Filmstrip selection and settings](filmstrip-selection-and-settings.md) | Cmd/Shift multi-select, copy/paste/apply adjustments, close; selective paste by group, badges, one close prompt | done | S | preview cache |
 | [Zoom and pan](zoom-and-pan.md) | Cmd-scroll, wheel and pinch zoom, Alt/middle-drag pan, before/after split, full-resolution tiles at 100 %, navigator, double-click fit/100 %; follow-ups: space-drag, loupe | done | M | preview cache |
-| [Histogram and before/after](histogram-and-before-after.md) | Histogram with clipping notes, clipping overlay (J), split compare; follow-ups: crop/raw histogram | done | S | ICC |
+| [Histogram and before/after](histogram-and-before-after.md) | Histogram with clipping notes, clipping overlay (J), split compare; crop and raw histograms, before choice; follow-up: side-by-side | done | S | ICC |
 | [Output folder and naming](output-folder-and-naming.md) | Folder picker, name template, no overwrites; presets move to file-name-presets | done | S | none |
 | [Panels and empty states](panels-and-empty-states.md) | Collapsible panels and sections, empty states | done | S | theme |
 | [Theme and icons](theme-and-icons.md) | Lucide icons, neutral theme with brightness/accent/text size; follow-up: contrast checks | done | S | none |

@@ -5,8 +5,11 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use super::{Workspace, view_scale};
-use crate::render;
+use flexdrum_imaging::develop;
+
+use super::{HistKey, Workspace, view_scale};
+use crate::doc::BeforeKind;
+use crate::render::{self, HistSource, Histogram};
 
 /// Mixed into the render key of a draft, so the full-size render on release is not taken
 /// for one already done.
@@ -115,12 +118,17 @@ impl Workspace {
                     d.rendered = Some(r.image);
                     d.nav_thumb = thumb;
                     d.histogram = Some(r.histogram);
+                    d.output = Some(r.output);
                     d.clipping = Some(r.clipping);
                     d.dust = r.dust;
                     d.view_cache = cache;
                     d.rendered_key = key;
                     // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
+                    // A film type change moves the defaults a "before" shows.
+                    if w.compare.is_some() && w.selected == Some(i) {
+                        w.ensure_before(i, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -178,16 +186,19 @@ impl Workspace {
         .detach();
     }
 
-    /// Renders the document's original setting once, for before/after.
+    /// Renders the document's "before" (per `before_kind`) once, for before/after. It renders
+    /// again when the display, the "before" choice or (for defaults) the film type changed.
     pub(super) fn ensure_before(&mut self, i: usize, cx: &mut Context<Self>) {
         let color = self.view_color();
         let key = color.key();
+        let kind = self.before_kind;
         let d = &mut self.docs[i];
-        if d.before.is_some() || d.rendering_before {
+        let want = (kind, develop::film(&d.setting()));
+        if (d.before.is_some() && d.before_for == Some(want)) || d.rendering_before {
             return;
         }
         d.rendering_before = true;
-        let (view, setting, doc_id) = (d.view().clone(), d.render_original(), d.id);
+        let (view, setting, doc_id) = (d.view().clone(), d.render_before(kind), d.id);
         let (dark, dpi) = (d.doc().dark_std_dev(), d.doc().dpi);
         let scale = view_scale(&view, d.doc());
         let cache = d.view_cache.clone();
@@ -202,14 +213,15 @@ impl Workspace {
                 .0
                 .image;
             let _ = this.update(cx, |w, cx| {
-                let current = w.view_color().key() == key;
+                let current = w.view_color().key() == key && w.before_kind == kind;
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering_before = false;
-                    if current {
+                    if current && develop::film(&d.setting()) == want.1 {
                         d.before = Some(image);
+                        d.before_for = Some(want);
                     } else if w.compare.is_some() && w.selected == Some(i) {
-                        // The display or output space changed while this rendered.
+                        // The display, output space or choice changed while this rendered.
                         w.ensure_before(i, cx);
                     }
                 }
@@ -217,5 +229,80 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// The document was written: its setting is the new "saved" a before/after compares with.
+    pub(super) fn mark_saved(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(i) = self.docs.iter().position(|d| d.id == id) else {
+            return;
+        };
+        self.docs[i].mark_saved();
+        self.docs[i].before = None;
+        if self.compare.is_some() && self.selected == Some(i) {
+            self.ensure_before(i, cx);
+        }
+    }
+
+    /// Chooses what the "before" half of before/after shows.
+    pub(super) fn set_before_kind(&mut self, kind: BeforeKind, cx: &mut Context<Self>) {
+        if self.before_kind == kind {
+            return;
+        }
+        self.before_kind = kind;
+        for d in &mut self.docs {
+            d.before = None;
+        }
+        if let (Some(i), Some(_)) = (self.selected, self.compare) {
+            self.ensure_before(i, cx);
+        }
+        cx.notify();
+    }
+
+    /// The histogram of the selected document as the viewer shows it, with what it counts: the
+    /// selected crop alone when there is one, else the whole frame; the rendered picture or the
+    /// raw scan data per `hist_source`.
+    pub(super) fn histogram_data(&self) -> Option<(Arc<Histogram>, String)> {
+        let d = &self.docs[self.selected?];
+        let crop = self.crop_sel.and_then(|n| Some((n, *d.crops().get(n)?)));
+        let scope = match crop {
+            Some((n, _)) => format!("Crop {}", n + 1),
+            None => "Frame".to_string(),
+        };
+        let whole = (0.0, 0.0, 1.0, 1.0);
+        let (key, rect) = match (self.hist_source, crop) {
+            // The whole rendered picture was counted with the render.
+            (HistSource::Output, None) => return Some((d.histogram.clone()?, scope)),
+            (HistSource::Output, Some((_, c))) => {
+                let c = c.to_view(d.orientation());
+                (d.rendered_key, (c.x, c.y, c.w, c.h))
+            }
+            // The scan data keeps the film's orientation, as crops do.
+            (HistSource::Raw, c) => (0, c.map_or(whole, |(_, c)| (c.x, c.y, c.w, c.h))),
+        };
+        let key = HistKey {
+            source: self.hist_source,
+            render: key,
+            rect: [rect.0, rect.1, rect.2, rect.3].map(f32::to_bits),
+            view: Arc::as_ptr(d.view()) as usize,
+        };
+        if let Some((k, h)) = &*d.hist_cache.borrow()
+            && *k == key
+        {
+            return Some((h.clone(), scope));
+        }
+        let hist = match self.hist_source {
+            HistSource::Output => {
+                Histogram::of_region(d.output.as_ref()?, d.histogram.as_ref()?.gray, rect)
+            }
+            HistSource::Raw => Histogram::of_region(d.view(), false, rect),
+        };
+        let hist = Arc::new(hist);
+        *d.hist_cache.borrow_mut() = Some((key, hist.clone()));
+        Some((hist, scope))
+    }
+
+    pub(super) fn set_hist_source(&mut self, source: HistSource, cx: &mut Context<Self>) {
+        self.hist_source = source;
+        cx.notify();
     }
 }

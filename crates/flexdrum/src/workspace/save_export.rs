@@ -152,9 +152,11 @@ impl Workspace {
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
                     if result.is_ok() {
-                        d.mark_saved();
                         d.written = Some(Flavor::Flexdrum);
                     }
+                }
+                if result.is_ok() {
+                    w.mark_saved(id, cx);
                 }
                 if result.is_ok() {
                     w.library_file_saved(path.clone(), cx);
@@ -191,13 +193,13 @@ impl Workspace {
                     .spawn(async move { doc.save_with(&p, flavor, opts) })
                     .await;
                 let _ = this.update(cx, |w, cx| {
-                    if result.is_ok()
-                        && let Some(d) = w.docs.iter_mut().find(|d| d.id == id)
-                    {
-                        if flavor == Flavor::Flexdrum {
-                            d.mark_saved();
+                    if result.is_ok() {
+                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                            d.written = Some(flavor);
                         }
-                        d.written = Some(flavor);
+                        if flavor == Flavor::Flexdrum {
+                            w.mark_saved(id, cx);
+                        }
                     }
                     w.status = match result {
                         Ok(()) => format!("Saved {}", path.display()),
