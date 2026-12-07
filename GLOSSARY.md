@@ -55,6 +55,14 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   rating; no pixels are copied.
 - **Content hash**: SHA-256 of a scan file; how the library recognizes a file that was moved or
   renamed (**relinking**).
+- **Fixity check**: re-hashing library files to find ones whose bytes changed without Flexdrum
+  writing them. Read-only. Results per file: verified, **possibly damaged** (other bytes, same
+  size and modification time), **metadata changed** (other bytes, same scan data, newer time),
+  **changed outside Flexdrum** (other scan data, newer time), or missing.
+- **Scan data hash**: SHA-256 over the strips of a file's first image (IFD0, the scan itself),
+  kept next to the content hash; the stored preview and settings tags are metadata.
+- **Backup folder**: a folder with copies of scans. A file in it whose hash equals a library
+  file's recorded content hash is a **verified backup copy** of it.
 - **Acquisition**: one finished scan's pixels plus everything known about how it was made.
 - **Dark noise level** (dark std dev): the scanner's dark-signal standard deviation, which drives the classic engine's dark color filter.
 - **Density**: `D = -log10(T)` per channel, with T the transmittance relative to open light

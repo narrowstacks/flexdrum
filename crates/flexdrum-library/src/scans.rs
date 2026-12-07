@@ -38,6 +38,13 @@ pub struct ScanRow {
     pub modified: i64,
     /// Steps in the edit history.
     pub steps: i64,
+    /// What the last fixity check found ("ok", "damaged", "metadata", "changed"), `None` when
+    /// the file was never checked.
+    pub fixity: Option<String>,
+    /// When the file's content was last verified (seconds).
+    pub verified_at: Option<i64>,
+    /// Copies in the backup folders that match the file's recorded content.
+    pub backup_copies: i64,
 }
 
 impl ScanRow {
@@ -80,7 +87,8 @@ pub(crate) const SELECT: &str = "SELECT s.id, s.file_id, f.path, f.missing, s.na
     s.copy_name, s.roll_id, r.label, s.frame_no, COALESCE(r.stock, s.stock),
     COALESCE(s.camera, r.camera), s.caption, s.film, s.engine, s.width, s.height, s.dpi,
     s.rating, s.captured, s.scanned, s.imported, s.modified,
-    (SELECT count(*) FROM history h WHERE h.scan_id = s.id)
+    (SELECT count(*) FROM history h WHERE h.scan_id = s.id), f.fixity, f.verified_at,
+    (SELECT count(*) FROM backup_files b WHERE b.hash = f.content_hash AND b.path <> f.path)
     FROM scans s JOIN files f ON f.id = s.file_id LEFT JOIN rolls r ON r.id = s.roll_id";
 
 pub(crate) fn row(r: &Row) -> rusqlite::Result<ScanRow> {
@@ -111,6 +119,9 @@ pub(crate) fn row(r: &Row) -> rusqlite::Result<ScanRow> {
         imported: r.get(21)?,
         modified: r.get(22)?,
         steps: r.get(23)?,
+        fixity: r.get(24)?,
+        verified_at: r.get(25)?,
+        backup_copies: r.get(26)?,
     })
 }
 

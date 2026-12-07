@@ -1,0 +1,712 @@
+//! Archive fixity (docs/roadmap/archive-fixity.md): re-hash library files and report the ones
+//! whose bytes changed without Flexdrum writing them, and count the verified copies of each file
+//! found in backup folders.
+//!
+//! Checks only read. Nothing here writes to a scan file or a backup file; the results go into
+//! the library database. Flexdrum's own writes go through [`Library::refresh_file`], which
+//! records the new hash as verified, so a save never looks like damage.
+
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use flexdrum_imaging::tiff::{TiffFile, tag};
+use rusqlite::params;
+use sha2::{Digest, Sha256};
+
+use crate::import::{mtime_secs, walk};
+use crate::{Error, Library, Result, now};
+
+/// Days after which a file is due for another check, unless set otherwise.
+pub const DEFAULT_INTERVAL_DAYS: u32 = 90;
+/// A file written less than this many seconds ago may still be being saved: left for later.
+const SETTLE_SECS: i64 = 30;
+
+const DAYS_KEY: &str = "fixity_days";
+const BACKUPS_KEY: &str = "backup_folders";
+const LAST_RUN_KEY: &str = "fixity_last_run";
+
+/// What a check found out about one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixityStatus {
+    Ok,
+    /// Different bytes with the same size and modification time: nothing wrote them.
+    Damaged,
+    /// A different file whose image data is unchanged: another program edited the metadata.
+    MetadataChanged,
+    /// A different file (new modification time) with different image data.
+    ChangedOutside,
+    Missing,
+}
+
+impl FixityStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FixityStatus::Ok => "ok",
+            FixityStatus::Damaged => "damaged",
+            FixityStatus::MetadataChanged => "metadata",
+            FixityStatus::ChangedOutside => "changed",
+            FixityStatus::Missing => "missing",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<FixityStatus> {
+        Some(match s {
+            "ok" => FixityStatus::Ok,
+            "damaged" => FixityStatus::Damaged,
+            "metadata" => FixityStatus::MetadataChanged,
+            "changed" => FixityStatus::ChangedOutside,
+            "missing" => FixityStatus::Missing,
+            _ => return None,
+        })
+    }
+
+    /// Words for lists and messages.
+    pub fn label(self) -> &'static str {
+        match self {
+            FixityStatus::Ok => "Verified",
+            FixityStatus::Damaged => "Possibly damaged",
+            FixityStatus::MetadataChanged => "Metadata changed outside Flexdrum",
+            FixityStatus::ChangedOutside => "Changed outside Flexdrum",
+            FixityStatus::Missing => "Missing",
+        }
+    }
+}
+
+/// How much to check in one run.
+#[derive(Clone, Debug)]
+pub struct FixityOptions {
+    /// Check files not verified for this many days (and never checked ones); `None` checks
+    /// every file.
+    pub due_days: Option<u32>,
+    /// Stop after hashing about this many bytes, so a large archive is spread over several
+    /// runs (the least recently verified files go first).
+    pub max_bytes: Option<u64>,
+}
+
+impl Default for FixityOptions {
+    fn default() -> Self {
+        FixityOptions {
+            due_days: Some(DEFAULT_INTERVAL_DAYS),
+            max_bytes: None,
+        }
+    }
+}
+
+/// A file with something to look at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FixityProblem {
+    pub file_id: i64,
+    /// The file's own (non-copy) scan, when it has one.
+    pub scan_id: Option<i64>,
+    pub path: PathBuf,
+    pub status: FixityStatus,
+    pub verified_at: Option<i64>,
+    pub backup_copies: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FixityReport {
+    /// Files read and compared.
+    pub checked: usize,
+    pub ok: usize,
+    /// What was found wrong in this run.
+    pub problems: Vec<FixityProblem>,
+    /// Online-only cloud placeholders, left unread (reading would download them).
+    pub skipped_cloud: Vec<PathBuf>,
+    /// Files on a volume that is not mounted.
+    pub skipped_offline: usize,
+    /// Files being written or unreadable right now, left for the next run.
+    pub skipped_busy: usize,
+    /// Files still due after the byte budget ran out or the run was cancelled.
+    pub remaining: usize,
+    pub bytes: u64,
+    pub cancelled: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FixitySummary {
+    pub files: i64,
+    pub never_checked: i64,
+    /// Files due for a check now (never checked, or older than the interval).
+    pub due: i64,
+    pub ok: i64,
+    pub damaged: i64,
+    pub metadata_changed: i64,
+    pub changed_outside: i64,
+    pub missing: i64,
+    /// Files with no, one, and more than one verified backup copy.
+    pub no_backup: i64,
+    pub one_backup: i64,
+    pub many_backups: i64,
+    /// When the oldest still-trusted check happened, and when a run last finished.
+    pub oldest_verified: Option<i64>,
+    pub last_run: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BackupReport {
+    /// Backup folders that could not be read (not mounted).
+    pub unavailable: Vec<PathBuf>,
+    /// Files hashed in this run, and known ones kept from earlier runs.
+    pub hashed: usize,
+    pub cached: usize,
+    pub cancelled: bool,
+}
+
+/// Byte ranges of the strips of the main image (IFD0, the scan data). The corrected preview
+/// and thumbnail are derived from the settings, so they count as metadata.
+fn strip_ranges(path: &Path) -> Option<Vec<(u64, u64)>> {
+    let t = TiffFile::open(path).ok()?;
+    let ifd = t.ifds.first()?;
+    let offs = ifd.u64s(t.order, tag::STRIP_OFFSETS)?;
+    let lens = ifd.u64s(t.order, tag::STRIP_BYTE_COUNTS)?;
+    (offs.len() == lens.len()).then(|| offs.into_iter().zip(lens).collect())
+}
+
+fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// SHA-256 of the whole file and, for a TIFF, of its scan data alone (a digest over the
+/// digest of each strip in order, so moving the strips around in the file, as a
+/// metadata editor may, does not change it). One pass over the file. `None` when `cancelled`
+/// turned true before the end.
+pub(crate) fn hash_file(
+    path: &Path,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<(String, Option<String>)>> {
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    // Strips in logical order, each with its place in the file; sorted by place to stream.
+    let logical = strip_ranges(path).filter(|r| {
+        let mut by_pos: Vec<_> = r.iter().filter(|s| s.1 > 0).collect();
+        by_pos.sort();
+        !r.is_empty()
+            && by_pos.iter().all(|s| s.0.saturating_add(s.1) <= len)
+            && by_pos.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0)
+    });
+    let mut order: Vec<usize> = Vec::new();
+    if let Some(r) = &logical {
+        order = (0..r.len()).filter(|&i| r[i].1 > 0).collect();
+        order.sort_by_key(|&i| r[i].0);
+    }
+    let mut digests: Vec<Option<[u8; 32]>> = vec![None; logical.as_ref().map_or(0, Vec::len)];
+    let mut whole = Sha256::new();
+    let mut strip = Sha256::new();
+    let mut at = 0usize; // index into `order`
+    let mut pos = 0u64;
+    let mut buf = vec![0u8; 1 << 20];
+    f.seek(SeekFrom::Start(0))?;
+    loop {
+        if cancelled() {
+            return Ok(None);
+        }
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        whole.update(&buf[..n]);
+        if let Some(r) = &logical {
+            let (chunk_start, chunk_end) = (pos, pos + n as u64);
+            while at < order.len() {
+                let (off, cnt) = r[order[at]];
+                if off >= chunk_end {
+                    break;
+                }
+                let from = off.max(chunk_start);
+                let to = (off + cnt).min(chunk_end);
+                if to > from {
+                    strip.update(&buf[(from - chunk_start) as usize..(to - chunk_start) as usize]);
+                }
+                if off + cnt <= chunk_end {
+                    digests[order[at]] = Some(strip.finalize_reset().into());
+                    at += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        pos += n as u64;
+    }
+    let pixel = logical.map(|_| {
+        let mut all = Sha256::new();
+        for d in &digests {
+            all.update(d.unwrap_or([0; 32]));
+        }
+        hex(&all.finalize())
+    });
+    Ok(Some((hex(&whole.finalize()), pixel)))
+}
+
+/// A file on a macOS volume that is not mounted (`/Volumes/<name>` is gone).
+fn on_unmounted_volume(path: &Path) -> bool {
+    let mut it = path.components();
+    let (a, b, c) = (it.next(), it.next(), it.next());
+    match (a, b, c) {
+        (Some(_), Some(v), Some(name)) if v.as_os_str() == "Volumes" => {
+            !Path::new("/Volumes").join(name.as_os_str()).exists()
+        }
+        _ => false,
+    }
+}
+
+/// An online-only placeholder of a cloud-synced folder: reading it would download it.
+fn is_cloud_placeholder(meta: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        const SF_DATALESS: u32 = 0x4000_0000;
+        meta.st_flags() & SF_DATALESS != 0
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+struct Row {
+    id: i64,
+    path: String,
+    size: i64,
+    mtime: i64,
+    hash: String,
+    pixel: Option<String>,
+}
+
+impl Library {
+    /// Days after which a file is due for another check.
+    pub fn fixity_interval_days(&self) -> u32 {
+        self.meta(DAYS_KEY)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(DEFAULT_INTERVAL_DAYS)
+    }
+
+    pub fn set_fixity_interval_days(&self, days: u32) -> Result<()> {
+        self.set_meta(DAYS_KEY, &days.to_string())
+    }
+
+    /// Re-hashes the files that are due and records what it finds. Read-only on the files.
+    /// `progress` gets (files done, files due, current file); setting `cancel` stops after
+    /// the current chunk of the current file, which is then left unchecked.
+    pub fn verify_fixity(
+        &self,
+        opts: &FixityOptions,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(usize, usize, &Path),
+    ) -> Result<FixityReport> {
+        let cutoff = opts
+            .due_days
+            .map_or(i64::MAX, |d| now() - i64::from(d) * 86_400);
+        let due: Vec<Row> = {
+            let db = self.db();
+            let mut st = db.prepare(
+                "SELECT id, path, size, mtime, content_hash, pixel_hash FROM files
+                 WHERE verified_at IS NULL OR verified_at < ?1
+                 ORDER BY verified_at IS NOT NULL, verified_at, id",
+            )?;
+            st.query_map([cutoff], |r| {
+                Ok(Row {
+                    id: r.get(0)?,
+                    path: r.get(1)?,
+                    size: r.get(2)?,
+                    mtime: r.get(3)?,
+                    hash: r.get(4)?,
+                    pixel: r.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?
+        };
+        let total = due.len();
+        let mut rep = FixityReport::default();
+        for (i, row) in due.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                rep.cancelled = true;
+                rep.remaining = total - i;
+                break;
+            }
+            if opts.max_bytes.is_some_and(|m| rep.bytes >= m) {
+                rep.remaining = total - i;
+                break;
+            }
+            let path = Path::new(&row.path);
+            progress(i, total, path);
+            match self.check_file(row, cancel, &mut rep)? {
+                Checked::Done => {}
+                Checked::Cancelled => {
+                    rep.cancelled = true;
+                    rep.remaining = total - i;
+                    break;
+                }
+            }
+        }
+        progress(total - rep.remaining, total, Path::new(""));
+        if !rep.cancelled {
+            self.set_meta(LAST_RUN_KEY, &now().to_string())?;
+        }
+        Ok(rep)
+    }
+
+    fn check_file(
+        &self,
+        row: &Row,
+        cancel: &AtomicBool,
+        rep: &mut FixityReport,
+    ) -> Result<Checked> {
+        let path = Path::new(&row.path);
+        let before = match std::fs::metadata(path) {
+            Ok(m) if m.is_file() => m,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if on_unmounted_volume(path) {
+                    rep.skipped_offline += 1;
+                } else {
+                    self.db()
+                        .execute("UPDATE files SET missing = 1 WHERE id = ?1", [row.id])?;
+                    rep.problems
+                        .push(self.problem(row.id, FixityStatus::Missing, None)?);
+                }
+                return Ok(Checked::Done);
+            }
+            _ => {
+                rep.skipped_busy += 1;
+                return Ok(Checked::Done);
+            }
+        };
+        if is_cloud_placeholder(&before) {
+            rep.skipped_cloud.push(path.to_path_buf());
+            return Ok(Checked::Done);
+        }
+        let (size, mtime) = (before.len() as i64, mtime_secs(&before));
+        if now() - mtime < SETTLE_SECS && mtime != row.mtime {
+            rep.skipped_busy += 1;
+            return Ok(Checked::Done);
+        }
+        let hashed = match hash_file(path, &|| cancel.load(Ordering::Relaxed)) {
+            Ok(Some(h)) => h,
+            Ok(None) => return Ok(Checked::Cancelled),
+            Err(_) => {
+                rep.skipped_busy += 1;
+                return Ok(Checked::Done);
+            }
+        };
+        rep.bytes += size as u64;
+        // A file rewritten while it was read is judged next time.
+        let after = std::fs::metadata(path).ok();
+        if after
+            .as_ref()
+            .is_none_or(|m| m.len() as i64 != size || mtime_secs(m) != mtime)
+        {
+            rep.skipped_busy += 1;
+            return Ok(Checked::Done);
+        }
+        let (hash, pixel) = hashed;
+        rep.checked += 1;
+        let status = if hash == row.hash {
+            FixityStatus::Ok
+        } else if size == row.size && mtime == row.mtime {
+            FixityStatus::Damaged
+        } else if pixel.is_some() && pixel == row.pixel {
+            FixityStatus::MetadataChanged
+        } else {
+            FixityStatus::ChangedOutside
+        };
+        // Only while the row is as it was read: a save that refreshed it meanwhile wins.
+        let n = if status == FixityStatus::Ok {
+            self.db().execute(
+                "UPDATE files SET verified_at = ?2, fixity = 'ok', missing = 0, mtime = ?3,
+                    pixel_hash = COALESCE(?4, pixel_hash)
+                 WHERE id = ?1 AND content_hash = ?5 AND mtime = ?6",
+                params![row.id, now(), mtime, pixel, row.hash, row.mtime],
+            )?
+        } else {
+            self.db().execute(
+                "UPDATE files SET verified_at = ?2, fixity = ?3, missing = 0
+                 WHERE id = ?1 AND content_hash = ?4 AND mtime = ?5",
+                params![row.id, now(), status.as_str(), row.hash, row.mtime],
+            )?
+        };
+        if n == 0 {
+            rep.checked -= 1;
+            rep.skipped_busy += 1;
+        } else if status == FixityStatus::Ok {
+            rep.ok += 1;
+        } else {
+            rep.problems
+                .push(self.problem(row.id, status, Some(now()))?);
+        }
+        Ok(Checked::Done)
+    }
+
+    fn problem(
+        &self,
+        file: i64,
+        status: FixityStatus,
+        verified_at: Option<i64>,
+    ) -> Result<FixityProblem> {
+        let db = self.db();
+        Ok(db.query_row(
+            "SELECT f.path, f.verified_at,
+                (SELECT id FROM scans WHERE file_id = f.id AND copy_of IS NULL),
+                (SELECT count(*) FROM backup_files b WHERE b.hash = f.content_hash
+                    AND b.path <> f.path)
+             FROM files f WHERE f.id = ?1",
+            [file],
+            |r| {
+                Ok(FixityProblem {
+                    file_id: file,
+                    scan_id: r.get(2)?,
+                    path: PathBuf::from(r.get::<_, String>(0)?),
+                    status,
+                    verified_at: verified_at.or(r.get(1)?),
+                    backup_copies: r.get(3)?,
+                })
+            },
+        )?)
+    }
+
+    /// Every file with something wrong: missing, damaged, or changed outside Flexdrum.
+    pub fn fixity_problems(&self) -> Result<Vec<FixityProblem>> {
+        let ids: Vec<(i64, FixityStatus)> = {
+            let db = self.db();
+            let mut st = db.prepare(
+                "SELECT id, missing, fixity FROM files
+                 WHERE missing = 1 OR fixity IN ('damaged', 'metadata', 'changed')
+                 ORDER BY path",
+            )?;
+            st.query_map([], |r| {
+                let missing: bool = r.get(1)?;
+                let f: Option<String> = r.get(2)?;
+                let status = if missing {
+                    FixityStatus::Missing
+                } else {
+                    f.as_deref()
+                        .and_then(FixityStatus::parse)
+                        .unwrap_or(FixityStatus::Ok)
+                };
+                Ok((r.get(0)?, status))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+        };
+        ids.into_iter()
+            .map(|(id, s)| self.problem(id, s, None))
+            .collect()
+    }
+
+    /// Counts for the Archive health view.
+    pub fn fixity_summary(&self) -> Result<FixitySummary> {
+        let cutoff = now() - i64::from(self.fixity_interval_days()) * 86_400;
+        let db = self.db();
+        let mut s = db.query_row(
+            "SELECT count(*),
+                coalesce(sum(verified_at IS NULL), 0),
+                coalesce(sum(verified_at IS NULL OR verified_at < ?1), 0),
+                coalesce(sum(missing = 0 AND coalesce(fixity, 'ok') = 'ok'), 0),
+                coalesce(sum(missing = 0 AND fixity = 'damaged'), 0),
+                coalesce(sum(missing = 0 AND fixity = 'metadata'), 0),
+                coalesce(sum(missing = 0 AND fixity = 'changed'), 0),
+                coalesce(sum(missing = 1), 0),
+                min(verified_at)
+             FROM files",
+            [cutoff],
+            |r| {
+                Ok(FixitySummary {
+                    files: r.get(0)?,
+                    never_checked: r.get(1)?,
+                    due: r.get(2)?,
+                    ok: r.get(3)?,
+                    damaged: r.get(4)?,
+                    metadata_changed: r.get(5)?,
+                    changed_outside: r.get(6)?,
+                    missing: r.get(7)?,
+                    oldest_verified: r.get(8)?,
+                    ..Default::default()
+                })
+            },
+        )?;
+        let (n0, n1, n2): (i64, i64, i64) = db.query_row(
+            "SELECT coalesce(sum(n = 0), 0), coalesce(sum(n = 1), 0), coalesce(sum(n > 1), 0) FROM (
+                SELECT (SELECT count(*) FROM backup_files b WHERE b.hash = f.content_hash
+                        AND b.path <> f.path) AS n FROM files f)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        (s.no_backup, s.one_backup, s.many_backups) = (n0, n1, n2);
+        s.last_run = db
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [LAST_RUN_KEY],
+                |r| r.get::<_, String>(0),
+            )
+            .ok()
+            .and_then(|v| v.parse().ok());
+        Ok(s)
+    }
+
+    /// Accepts a changed file as it is now: its current content becomes the recorded one.
+    /// Reads the file; never writes it.
+    pub fn accept_current(&self, file: i64) -> Result<()> {
+        let path: String =
+            self.db()
+                .query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))?;
+        let p = Path::new(&path);
+        let meta = std::fs::metadata(p)?;
+        let (hash, pixel) =
+            hash_file(p, &|| false)?.ok_or_else(|| Error::Other("cancelled".into()))?;
+        self.db().execute(
+            "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, pixel_hash = ?5,
+                missing = 0, verified_at = ?6, fixity = 'ok' WHERE id = ?1",
+            params![
+                file,
+                meta.len() as i64,
+                mtime_secs(&meta),
+                hash,
+                pixel,
+                now()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// The backup folders: copies of scans found under them are counted.
+    pub fn backup_folders(&self) -> Vec<PathBuf> {
+        self.meta(BACKUPS_KEY)
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn add_backup_folder(&self, dir: &Path) -> Result<()> {
+        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let mut all = self.backup_folders();
+        if !all.contains(&dir) {
+            all.push(dir);
+            self.save_backup_folders(&all)?;
+        }
+        Ok(())
+    }
+
+    pub fn remove_backup_folder(&self, dir: &Path) -> Result<()> {
+        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let mut all = self.backup_folders();
+        all.retain(|d| *d != dir);
+        self.save_backup_folders(&all)?;
+        self.forget_backups_outside(&all)
+    }
+
+    fn save_backup_folders(&self, all: &[PathBuf]) -> Result<()> {
+        let json = serde_json::to_string(all).map_err(|e| Error::Other(e.to_string()))?;
+        self.set_meta(BACKUPS_KEY, &json)
+    }
+
+    fn forget_backups_outside(&self, folders: &[PathBuf]) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let paths: Vec<String> = {
+            let mut st = tx.prepare("SELECT path FROM backup_files")?;
+            st.query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for p in paths {
+            if !folders.iter().any(|f| Path::new(&p).starts_with(f)) {
+                tx.execute("DELETE FROM backup_files WHERE path = ?1", [p])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Hashes the scan files found under the backup folders that could be copies of a library
+    /// file (same size), skipping the ones already hashed with the same size and time.
+    /// Read-only on the backups. `progress` gets (files done, files to look at, current file).
+    pub fn scan_backups(
+        &self,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(usize, usize, &Path),
+    ) -> Result<BackupReport> {
+        let folders = self.backup_folders();
+        let mut rep = BackupReport::default();
+        let sizes: HashSet<i64> = {
+            let db = self.db();
+            let mut st = db.prepare("SELECT DISTINCT size FROM files")?;
+            st.query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut found = Vec::new();
+        for f in &folders {
+            if f.is_dir() {
+                walk(f, 32, &mut found);
+            } else {
+                rep.unavailable.push(f.clone());
+            }
+        }
+        let known: HashMap<String, (i64, i64)> = {
+            let db = self.db();
+            let mut st = db.prepare("SELECT path, size, mtime FROM backup_files")?;
+            st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let total = found.len();
+        let mut present: HashSet<String> = HashSet::new();
+        for (i, p) in found.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                rep.cancelled = true;
+                break;
+            }
+            progress(i, total, p);
+            let path_s = p.to_string_lossy().into_owned();
+            present.insert(path_s.clone());
+            let Ok(meta) = std::fs::metadata(p) else {
+                continue;
+            };
+            let (size, mtime) = (meta.len() as i64, mtime_secs(&meta));
+            if !sizes.contains(&size) || is_cloud_placeholder(&meta) {
+                continue;
+            }
+            if known.get(&path_s) == Some(&(size, mtime)) {
+                rep.cached += 1;
+                continue;
+            }
+            match hash_file(p, &|| cancel.load(Ordering::Relaxed)) {
+                Ok(Some((hash, _))) => {
+                    self.db().execute(
+                        "INSERT INTO backup_files(path, size, mtime, hash) VALUES (?1, ?2, ?3, ?4)
+                         ON CONFLICT(path) DO UPDATE SET size = excluded.size,
+                            mtime = excluded.mtime, hash = excluded.hash",
+                        params![path_s, size, mtime, hash],
+                    )?;
+                    rep.hashed += 1;
+                }
+                Ok(None) => {
+                    rep.cancelled = true;
+                    break;
+                }
+                Err(_) => {}
+            }
+        }
+        progress(total, total, Path::new(""));
+        if !rep.cancelled {
+            // Forget copies that are gone, or no longer under a backup folder; keep those of a
+            // folder that is not mounted right now.
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            for p in known.keys() {
+                let under = folders.iter().find(|f| Path::new(p).starts_with(f));
+                let drop = match under {
+                    None => true,
+                    Some(f) => f.is_dir() && !present.contains(p),
+                };
+                if drop {
+                    tx.execute("DELETE FROM backup_files WHERE path = ?1", [p])?;
+                }
+            }
+            tx.commit()?;
+        }
+        Ok(rep)
+    }
+}
+
+enum Checked {
+    Done,
+    Cancelled,
+}

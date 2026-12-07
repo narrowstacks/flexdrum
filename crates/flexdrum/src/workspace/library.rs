@@ -11,13 +11,15 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use flexdrum_imaging::catalog::RollStore;
 use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flexdrum_library::{
-    Filter, History, HistoryStep, Library, Rolls, ScanRow, Snapshot, Thumb, describe,
+    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, HistoryStep,
+    Library, Rolls, ScanRow, Snapshot, Thumb, describe,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -80,6 +82,12 @@ pub(super) struct LibraryUi {
     snapshots: HashMap<i64, Vec<Snapshot>>,
     /// Labels for the next step of a document (a restore), instead of the described change.
     next_label: HashMap<u64, String>,
+    /// Archive health: counts, files with something wrong, the backup folders.
+    fixity: FixitySummary,
+    problems: Vec<FixityProblem>,
+    backups: Vec<PathBuf>,
+    /// Set while an archive check runs; setting it stops the check.
+    check_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl LibraryUi {
@@ -126,6 +134,10 @@ impl LibraryUi {
             linked: HashMap::new(),
             snapshots: HashMap::new(),
             next_label: HashMap::new(),
+            fixity: FixitySummary::default(),
+            problems: Vec::new(),
+            backups: Vec::new(),
+            check_cancel: None,
         }
     }
 
@@ -250,6 +262,9 @@ impl Workspace {
         ui.counts = lib.counts().unwrap_or_default();
         ui.rolls = lib.roll_counts().unwrap_or_default();
         ui.stocks = lib.stocks().unwrap_or_default();
+        ui.fixity = lib.fixity_summary().unwrap_or_default();
+        ui.problems = lib.fixity_problems().unwrap_or_default();
+        ui.backups = lib.backup_folders();
         if ui
             .selected
             .is_some_and(|s| !ui.results.iter().any(|r| r.id == s))
@@ -411,6 +426,135 @@ impl Workspace {
         pick_path(cx, PickKind::Folders, "Search Here", |w, dir, cx| {
             w.library_relink(Some(dir), cx)
         });
+    }
+
+    /// Looks for copies in the backup folders (after adding `backup`) and re-hashes every
+    /// library file when `verify`, in the background, with progress and a way to stop.
+    fn library_archive_task(
+        &mut self,
+        backup: Option<PathBuf>,
+        verify: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        if self.library.check_cancel.is_some() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.library.check_cancel = Some(cancel.clone());
+        self.library.busy = Some("Checking the archive...".into());
+        cx.notify();
+        let (tx, rx) = async_channel::unbounded::<String>();
+        cx.spawn(async move |this, cx| {
+            while let Ok(msg) = rx.recv().await {
+                if this
+                    .update(cx, |w, cx| {
+                        w.library.busy = Some(msg);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            let out = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(dir) = backup {
+                        lib.add_backup_folder(&dir)?;
+                    }
+                    let name = |f: &std::path::Path| {
+                        f.file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    };
+                    let tx2 = tx.clone();
+                    lib.scan_backups(&cancel, &mut |done, total, f| {
+                        let _ = tx2
+                            .try_send(format!("Looking at backups: {done} of {total} {}", name(f)));
+                    })?;
+                    if !verify || cancel.load(Ordering::Relaxed) {
+                        return Ok(None);
+                    }
+                    let opts = FixityOptions {
+                        due_days: None,
+                        max_bytes: None,
+                    };
+                    lib.verify_fixity(&opts, &cancel, &mut |done, total, f| {
+                        let _ = tx.try_send(format!("Checking {done} of {total} {}", name(f)));
+                    })
+                    .map(Some)
+                })
+                .await;
+            let _: Result<(), _> = this.update(cx, |w, cx| {
+                w.library.busy = None;
+                w.library.check_cancel = None;
+                w.status = match out {
+                    Ok(Some(r)) if r.cancelled => format!(
+                        "Archive check stopped after {} file(s); {} left",
+                        r.checked, r.remaining
+                    ),
+                    Ok(Some(r)) => format!(
+                        "Archive checked: {} file(s) fine, {} with problems, {} skipped",
+                        r.ok,
+                        r.problems.len(),
+                        r.skipped_cloud.len() + r.skipped_offline + r.skipped_busy
+                    ),
+                    Ok(None) => "Backup folders looked at".to_string(),
+                    Err(e) => format!("Archive check failed: {e}"),
+                };
+                w.refresh_library(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn stop_archive_check(&mut self, cx: &mut Context<Self>) {
+        if let Some(c) = &self.library.check_cancel {
+            c.store(true, Ordering::Relaxed);
+            self.library.busy = Some("Stopping...".into());
+            cx.notify();
+        }
+    }
+
+    fn choose_backup_folder(&mut self, cx: &mut Context<Self>) {
+        pick_path(cx, PickKind::Folders, "Use as Backup", |w, dir, cx| {
+            w.library_archive_task(Some(dir), false, cx)
+        });
+    }
+
+    fn remove_backup_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if let Some(lib) = &self.library.lib
+            && let Err(e) = lib.remove_backup_folder(&dir)
+        {
+            self.status = format!("Library: {e}");
+        }
+        self.refresh_library(cx);
+    }
+
+    /// Accepts a changed file as it is now (reads it again; the file is not written).
+    fn accept_changed_file(&mut self, file: i64, cx: &mut Context<Self>) {
+        let Some(lib) = self.library.lib.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move { lib.accept_current(file) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Err(e) = r {
+                    w.status = format!("Library: {e}");
+                }
+                w.refresh_library(cx);
+            });
+        })
+        .detach();
     }
 
     fn select_library_scan(&mut self, scan: i64, open: bool, cx: &mut Context<Self>) {
@@ -1162,7 +1306,7 @@ impl Workspace {
         }
         side = side.child(stars);
         let missing_only = f.missing_only;
-        side.child(
+        side = side.child(
             div().pt_2().child(tid(
                 "lib-missing",
                 button("lib-missing", ButtonKind::Ghost, ButtonSize::XSmall, cx)
@@ -1173,7 +1317,184 @@ impl Workspace {
                         this.set_library_filter(|f| f.missing_only = !missing_only, cx)
                     })),
             )),
-        )
+        );
+        side.child(self.archive_health(cx))
+    }
+
+    /// Archive health: how much of the archive was verified, files with something wrong, and
+    /// how many verified backup copies the scans have.
+    fn archive_health(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let ui = &self.library;
+        let s = &ui.fixity;
+        let checking = ui.check_cancel.is_some();
+        let caption = |text: String| {
+            div()
+                .text_role(TextRole::Caption, cx)
+                .numeric()
+                .text_color(p.muted)
+                .child(text)
+        };
+        let mut sec = div().v_flex().gap_1().child(section_header(
+            "lib-archive",
+            "Archive health",
+            Some(IconName::CircleCheck),
+            None,
+            cx,
+        ));
+        let verified = s.ok + s.metadata_changed + s.changed_outside + s.damaged;
+        sec = sec.child(caption(match s.oldest_verified {
+            _ if s.files == 0 => "No files yet.".to_string(),
+            _ if s.never_checked == s.files => "Not checked yet.".to_string(),
+            Some(t) => format!(
+                "{verified} of {} files checked; the oldest {}.",
+                s.files,
+                when(t)
+            ),
+            None => format!("{verified} of {} files checked.", s.files),
+        }));
+        if let Some(t) = s.last_run {
+            sec = sec.child(caption(format!("Last full run {}.", when(t))));
+        }
+        sec = sec.child(caption(format!(
+            "Backup copies: {} none, {} one, {} more.",
+            s.no_backup, s.one_backup, s.many_backups
+        )));
+        let bad = ui.problems.len();
+        sec = sec.child(
+            div()
+                .text_role(TextRole::Caption, cx)
+                .text_color(if bad > 0 { p.danger } else { p.muted })
+                .child(if bad == 0 {
+                    "Nothing wrong found.".to_string()
+                } else {
+                    format!("{bad} file(s) need a look:")
+                }),
+        );
+        for (k, pr) in ui.problems.iter().enumerate().take(8) {
+            let name = pr
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let path = pr.path.clone();
+            let file = pr.file_id;
+            let accept = !matches!(pr.status, FixityStatus::Missing);
+            let danger = matches!(pr.status, FixityStatus::Damaged | FixityStatus::Missing);
+            sec =
+                sec.child(
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .items_center()
+                        .child(
+                            div()
+                                .v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .text_role(TextRole::Caption, cx)
+                                .child(div().truncate().child(name))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_color(if danger { p.danger } else { p.warn })
+                                        .child(pr.status.label()),
+                                ),
+                        )
+                        .child(tid(
+                            format_args!("fix-reveal-{k}"),
+                            button(
+                                SharedString::from(format!("fix-reveal-{k}")),
+                                ButtonKind::Ghost,
+                                ButtonSize::XSmall,
+                                cx,
+                            )
+                            .icon(icon(IconName::FolderOpen))
+                            .tooltip(crate::platform::reveal_label())
+                            .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                        ))
+                        .when(accept, |d| {
+                            d.child(tid(
+                                format_args!("fix-accept-{k}"),
+                                button(
+                                    SharedString::from(format!("fix-accept-{k}")),
+                                    ButtonKind::Ghost,
+                                    ButtonSize::XSmall,
+                                    cx,
+                                )
+                                .icon(icon(IconName::Check))
+                                .tooltip("Accept the file as it is now")
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.accept_changed_file(file, cx),
+                                )),
+                            ))
+                        }),
+                );
+        }
+        if bad > 8 {
+            sec = sec.child(caption(format!(
+                "and {} more (flexctl library verify)",
+                bad - 8
+            )));
+        }
+        sec = sec.child(div().h_flex().gap_1().pt_1().child(tid(
+            "fix-check",
+            if checking {
+                button("fix-check", ButtonKind::Danger, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::SquareDashed))
+                    .label("Stop")
+                    .on_click(cx.listener(|this, _, _, cx| this.stop_archive_check(cx)))
+            } else {
+                button("fix-check", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::CircleCheck))
+                    .label("Check all files")
+                    .tooltip("Re-read every file and compare it with what was recorded")
+                    .disabled(ui.busy.is_some())
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.library_archive_task(None, true, cx)),
+                    )
+            },
+        )));
+        for (k, dir) in ui.backups.iter().enumerate() {
+            let d = dir.clone();
+            sec = sec.child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .items_center()
+                    .text_role(TextRole::Caption, cx)
+                    .child(icon(IconName::HardDriveDownload).xsmall())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(dir.display().to_string()),
+                    )
+                    .child(tid(
+                        format_args!("fix-backup-remove-{k}"),
+                        button(
+                            SharedString::from(format!("fix-backup-remove-{k}")),
+                            ButtonKind::Ghost,
+                            ButtonSize::XSmall,
+                            cx,
+                        )
+                        .label("Remove")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.remove_backup_folder(d.clone(), cx)
+                        })),
+                    )),
+            );
+        }
+        sec.child(tid(
+            "fix-backup-add",
+            button("fix-backup-add", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                .icon(icon(IconName::HardDriveDownload))
+                .label("Add backup folder...")
+                .tooltip("A folder with copies of the scans; matching files count as backups")
+                .disabled(ui.busy.is_some())
+                .on_click(cx.listener(|this, _, _, cx| this.choose_backup_folder(cx))),
+        ))
     }
 
     fn library_grid(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1385,6 +1706,24 @@ impl Workspace {
                 panel = panel.child(line(k, v));
             }
         }
+        let status = r.fixity.as_deref().and_then(FixityStatus::parse);
+        panel = panel
+            .child(line(
+                "Verified",
+                match (r.verified_at, status) {
+                    (Some(t), Some(FixityStatus::Ok) | None) => when(t),
+                    (_, Some(st)) => st.label().to_string(),
+                    (None, _) => "not yet".to_string(),
+                },
+            ))
+            .child(line(
+                "Backups",
+                match r.backup_copies {
+                    0 => "no verified copy".to_string(),
+                    1 => "1 verified copy".to_string(),
+                    n => format!("{n} verified copies"),
+                },
+            ));
         if r.missing {
             panel = panel.child(
                 div()
@@ -1473,9 +1812,37 @@ impl Workspace {
             ui.total,
             ui.selected,
         );
+        let f = &ui.fixity;
+        out += &format!(
+            "archive: files={} checked={} ok={} damaged={} metadata={} changed={} missing={} \
+             backups={}/{}/{} checking={}\n",
+            f.files,
+            f.files - f.never_checked,
+            f.ok,
+            f.damaged,
+            f.metadata_changed,
+            f.changed_outside,
+            f.missing,
+            f.no_backup,
+            f.one_backup,
+            f.many_backups,
+            ui.check_cancel.is_some(),
+        );
+        for p in &ui.problems {
+            out += &format!(
+                "archive problem: {} | {} | copies={}\n",
+                p.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy())
+                    .unwrap_or_default(),
+                p.status.as_str(),
+                p.backup_copies
+            );
+        }
         for (k, r) in ui.results.iter().enumerate().take(40) {
             out += &format!(
-                "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={}\n",
+                "lib {k}: {} | stock={} film={} rating={} steps={} missing={} thumb={} \
+                 fixity={} backups={}\n",
                 r.title(),
                 r.stock.clone().unwrap_or_default(),
                 r.film,
@@ -1483,6 +1850,8 @@ impl Workspace {
                 r.steps,
                 r.missing,
                 ui.thumbs.contains_key(&r.id),
+                r.fixity.as_deref().unwrap_or("-"),
+                r.backup_copies,
             );
         }
         let mut linked: Vec<_> = ui.linked.iter().collect();

@@ -7,7 +7,7 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
-use flexdrum_library::{Filter, Library};
+use flexdrum_library::{Filter, FixityOptions, Library};
 
 use crate::Result;
 
@@ -62,6 +62,52 @@ enum LibraryCmd {
     Relink { folders: Vec<PathBuf> },
     /// Show a scan's edit history and snapshots (by id, from `list`).
     History { scan: i64 },
+    /// Re-hash files and report any that changed without Flexdrum writing them (bit rot, a
+    /// bad copy, a sync tool). Reads only. Exits 2 when something is wrong, for cron.
+    Verify {
+        /// Check every file now, not only those not verified for the interval.
+        #[arg(long)]
+        all: bool,
+        /// Verify files not checked for this many days (default: the library's setting, 90).
+        #[arg(long, conflicts_with = "all")]
+        days: Option<u32>,
+        /// Stop after about this many GB, so a large archive is spread over several runs.
+        #[arg(long)]
+        budget_gb: Option<f64>,
+        /// Also look for copies in the backup folders first.
+        #[arg(long)]
+        backups: bool,
+    },
+    /// Accept a scan's file as it is now after a reported change (records its current hash).
+    Accept { scan: i64 },
+    /// Backup folders: add or remove some, then find the copies in them and show how many
+    /// scans have none, one or more verified copies.
+    Backups {
+        /// A folder holding copies of the scans.
+        #[arg(long)]
+        add: Vec<PathBuf>,
+        /// Stop using this backup folder.
+        #[arg(long)]
+        remove: Vec<PathBuf>,
+        /// Only show the folders and counts; do not hash anything.
+        #[arg(long)]
+        no_scan: bool,
+    },
+}
+
+fn progress_line(tty: bool, done: usize, total: usize, file: &Path) {
+    if tty && !file.as_os_str().is_empty() {
+        eprint!("\r{done}/{total} {}\x1b[K", file.display());
+    }
+}
+
+fn backup_summary(lib: &Library) -> Result<()> {
+    let s = lib.fixity_summary()?;
+    println!(
+        "{} files: {} without a backup copy, {} with one, {} with more",
+        s.files, s.no_backup, s.one_backup, s.many_backups
+    );
+    Ok(())
 }
 
 fn film_name(s: &str) -> Result<String> {
@@ -182,6 +228,97 @@ pub fn run(args: LibraryArgs) -> Result<()> {
                 rep.relinked.len(),
                 rep.still_missing
             );
+        }
+        LibraryCmd::Verify {
+            all,
+            days,
+            budget_gb,
+            backups,
+        } => {
+            let tty = std::io::stderr().is_terminal();
+            let never = std::sync::atomic::AtomicBool::new(false);
+            if backups {
+                lib.scan_backups(&never, &mut |d, t, f| progress_line(tty, d, t, f))?;
+            }
+            let opts = FixityOptions {
+                due_days: if all {
+                    None
+                } else {
+                    Some(days.unwrap_or_else(|| lib.fixity_interval_days()))
+                },
+                max_bytes: budget_gb.map(|g| (g * 1e9) as u64),
+            };
+            let rep =
+                lib.verify_fixity(&opts, &never, &mut |d, t, f| progress_line(tty, d, t, f))?;
+            if tty {
+                eprint!("\r\x1b[K");
+            }
+            for p in &lib.fixity_problems()? {
+                let copies = match p.backup_copies {
+                    0 => "no backup copy".to_string(),
+                    n => format!("{n} backup cop{}", if n == 1 { "y" } else { "ies" }),
+                };
+                println!(
+                    "{}\t{}\t{}\t{copies}",
+                    p.scan_id.map_or("-".to_string(), |i| i.to_string()),
+                    p.status.label(),
+                    p.path.display()
+                );
+            }
+            for f in &rep.skipped_cloud {
+                eprintln!("skipped, online-only: {}", f.display());
+            }
+            println!(
+                "{} checked ({:.1} GB), {} fine, {} with problems, {} left for later, {} skipped",
+                rep.checked,
+                rep.bytes as f64 / 1e9,
+                rep.ok,
+                rep.problems.len(),
+                rep.remaining,
+                rep.skipped_cloud.len() + rep.skipped_offline + rep.skipped_busy
+            );
+            backup_summary(&lib)?;
+            if !lib.fixity_problems()?.is_empty() {
+                std::process::exit(2);
+            }
+        }
+        LibraryCmd::Accept { scan } => {
+            let row = lib
+                .scan(scan)?
+                .ok_or_else(|| format!("no scan {scan} in the library"))?;
+            lib.accept_current(row.file_id)?;
+            println!("{} accepted as it is now", row.path.display());
+        }
+        LibraryCmd::Backups {
+            add,
+            remove,
+            no_scan,
+        } => {
+            for d in &add {
+                if !d.is_dir() {
+                    return Err(format!("{} is not a folder", d.display()).into());
+                }
+                lib.add_backup_folder(d)?;
+            }
+            for d in &remove {
+                lib.remove_backup_folder(d)?;
+            }
+            for d in lib.backup_folders() {
+                println!("{}", d.display());
+            }
+            if !no_scan {
+                let tty = std::io::stderr().is_terminal();
+                let never = std::sync::atomic::AtomicBool::new(false);
+                let rep = lib.scan_backups(&never, &mut |d, t, f| progress_line(tty, d, t, f))?;
+                if tty {
+                    eprint!("\r\x1b[K");
+                }
+                for d in &rep.unavailable {
+                    eprintln!("not available: {}", d.display());
+                }
+                println!("{} copies hashed, {} already known", rep.hashed, rep.cached);
+            }
+            backup_summary(&lib)?;
         }
         LibraryCmd::History { scan } => {
             let row = lib

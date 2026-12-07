@@ -1,0 +1,36 @@
+# Archive health in the Library: a check of every file finds nothing wrong, a backup folder gives
+# each scan a verified copy, one flipped bit (same size and modification time, as bit rot leaves
+# a file) shows as possibly damaged with its backup copy counted, and accepting the file as it is
+# clears it.
+library-fixture scans
+click-id library
+library-import scans
+wait-for Library: 6 added
+click-id fix-check
+wait-for Archive checked: 6 file(s) fine, 0 with problems
+expect archive: files=6 checked=6 ok=6 damaged=0
+expect backups=6/0/0
+# A backup folder with copies of everything.
+copy-tree scans backup
+answer out:backup
+click-id fix-backup-add
+wait-for backups=0/6/0
+click-id lib-scan-0
+expect fixity=ok backups=1
+shot archive-health.png
+# One bit rots in the first scan's data; the backup copy is still the recorded content.
+flip-byte "scans/2026-041/2026-041 01.fff" 1000
+click-id fix-check
+wait-for Archive checked: 5 file(s) fine, 1 with problems
+expect archive: files=6 checked=6 ok=5 damaged=1
+expect archive problem: 2026-041 01.fff | damaged | copies=1
+expect-visible fix-reveal-0
+expect-visible fix-accept-0
+shot archive-damaged.png
+# Accepting the file as it is makes the flipped content the recorded one: no longer a verified
+# copy in the backup, and nothing to report.
+click-id fix-accept-0
+wait-for damaged=0
+expect archive: files=6 checked=6 ok=6 damaged=0
+expect backups=1/5/0
+expect-not archive problem
