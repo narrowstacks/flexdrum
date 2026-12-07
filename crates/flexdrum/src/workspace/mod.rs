@@ -133,6 +133,12 @@ struct Doc {
     crop_thumbs: RefCell<Vec<Option<CropThumb>>>,
     /// Full-resolution tiles for zoom past the view's resolution.
     tiles: crate::tiles::Tiles,
+    /// Full-resolution tiles of `before`, and what they render: `before`'s key (its setting's
+    /// and the view color's), setting and full size. Set with `before`.
+    before_tiles: crate::tiles::Tiles,
+    before_setting: Option<(u64, ImageSetting, (usize, usize))>,
+    /// The whole-scan dust repairs both sets of tiles use.
+    tile_repairs: crate::tiles::Repairs,
     /// `rendered` box-filtered down for the navigator.
     nav_thumb: Option<Arc<RenderImage>>,
 }
@@ -192,8 +198,22 @@ impl Doc {
             written: None,
             crop_thumbs: RefCell::new(Vec::new()),
             tiles: crate::tiles::Tiles::default(),
+            before_tiles: crate::tiles::Tiles::default(),
+            before_setting: None,
+            tile_repairs: crate::tiles::Repairs::default(),
             nav_thumb: None,
         }
+    }
+
+    /// The tiles of `before`, when they are of it: the picture's own when it is unedited.
+    fn before_tiles(&self) -> Option<&crate::tiles::Tiles> {
+        let key = self.before_setting.as_ref()?.0;
+        let tiles = if key == self.rendered_key {
+            &self.tiles
+        } else {
+            &self.before_tiles
+        };
+        (tiles.key() == key).then_some(tiles)
     }
 
     /// The flavor of the 3F this scan is in: the last write of this session, else what the file
@@ -519,6 +539,7 @@ impl Workspace {
                     && d.rendered.is_some()
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
+                    && !d.before_tiles.busy
             })
     }
 

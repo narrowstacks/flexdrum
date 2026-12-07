@@ -753,11 +753,19 @@ pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Eng
 
 /// A mask oriented like [`orient_image`].
 fn orient_mask(m: Mask, s: &ImageSetting) -> Mask {
-    let img = Image::from_interleaved(
+    image_mask(orient_image(mask_image(&m), s))
+}
+
+/// A mask as an image to orient, its states in the first channel.
+pub(crate) fn mask_image(m: &Mask) -> Image {
+    Image::from_interleaved(
         m.width.max(1),
         m.data.iter().flat_map(|&v| [u16::from(v), 0, 0]).collect(),
-    );
-    let img = orient_image(img, s);
+    )
+}
+
+/// The mask [`mask_image`] holds.
+pub(crate) fn image_mask(img: Image) -> Mask {
     Mask {
         width: img.width,
         height: img.height,

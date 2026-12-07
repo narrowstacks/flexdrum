@@ -724,7 +724,6 @@ impl Workspace {
                     .child(img(ImageSource::Render(img_src)).size_full()),
             ));
         }
-        v = self.tile_layer(v, (x, y, w, h));
         if let Some(c) = d.clipping.clone() {
             for (on, mask) in [
                 (self.settings.clip_shadows, c.shadows),
@@ -744,6 +743,8 @@ impl Workspace {
             }
         }
         v = self.dust_layer(v, d, (x, y, w, h));
+        // Full-resolution tiles, with their own overlays, over the view's.
+        v = self.tile_layer(v, (x, y, w, h));
         v = self.focus_layer(v, d, (x, y, w, h), cx);
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {
@@ -762,6 +763,7 @@ impl Workspace {
                                 .child(img(ImageSource::Render(before)).size_full()),
                         ),
                 );
+                v = self.before_tile_layer(v, (x, y, w, h), split);
             }
             let lx = x + w * split;
             let before_menu = self.before_menu(cx);

@@ -8,6 +8,9 @@ Implemented (2026-12-05): zoom in/out/fit/100 %, Cmd-scroll zoom, pan with Alt-d
 Implemented (2026-12-06, #93): full-resolution tiles past the view's resolution, the navigator,
 double-click fit/100 %, mouse-wheel and pinch zoom about the pointer, the preview resolution hint.
 
+Implemented (2026-12-06, #119): the clipping, dust mask and before/after overlays come from tiles
+too.
+
 ## Goal
 
 Inspect previews and full-resolution scans at any zoom, with smooth pan, 100 % view for judging
@@ -30,8 +33,17 @@ sharpness, grain and dust, and a loupe for focus checks.
   under the render key and dropped when it changes; a slider drag (draft) hides them.
 - `tile::develop_rect` renders only the scan pixels a rect depends on (the engine's and the dust
   repair's margins, the bicubic taps of a skew) and equals a crop of `develop` exactly, in every
-  orientation, skewed, sharpened and dust-repaired (unit tests). The Auto dust detector's mask is
-  found once on the whole scan and shared by every tile.
+  orientation, skewed, sharpened and dust-repaired (unit tests). The dust repair and its mask are
+  found once on the whole scan (`tile::shared_repair`, the mask kept as its marked pixels) and
+  shared by every tile, and by the "before" tiles when their repair is the same.
+- Overlays per tile: each tile keeps the clipping map of its own output-space pixels and makes
+  the shadows and highlights overlays from it; its dust mask overlay is the whole-scan mask
+  through orientation and skew (`tile::mask_rect`), read a pixel past the tile for the overlay's
+  growing. Overlays are made on the worker with the tile, or added to a tile already rendered
+  when switched on later (once each; one with nothing to show is not kept). Unit tests check
+  every tile's picture and overlays equal the matching crop of the full-size render's.
+- Before/after past the view's resolution: the "before" left of the split has tiles of its own,
+  rendered with the "before" setting after the picture's tiles in view are done.
 - 100 % (Actual Pixels, double-click) is one scan pixel per point; zoom in reaches at least
   400 % of the scan's pixels.
 - Navigator: while zoomed in, the whole picture small above the view controls with the part in
@@ -42,7 +54,8 @@ sharpness, grain and dust, and a loupe for focus checks.
 - A preview shown past 100 % of its own pixels shows "Preview resolution: scan a crop to see more
   detail" at the viewer's top left.
 - Offscreen UI test `tests/ui/zoom-navigator.txt`; harness commands `double-click`, `wheel` and
-  `pinch`; state lines `view_percent`, `tiles`, `navigator`, `preview hint`.
+  `pinch`; state lines `view_percent`, `tiles`, `tile overlays`, `before tiles`, `navigator`,
+  `preview hint`.
 
 ## Decisions
 
@@ -61,7 +74,6 @@ sharpness, grain and dust, and a loupe for focus checks.
 
 - Space-drag to pan.
 - A loupe for focus checks (see [focus-map](focus-map.md)).
-- Draw the clipping, dust mask and before/after overlays from tiles too (they use the view).
 - Coarser tile levels (for example half resolution) if large scans pan slowly between 25 and
   50 %.
 

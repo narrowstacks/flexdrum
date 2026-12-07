@@ -7,7 +7,7 @@ use super::testid::tid;
 use super::viewer::display_size;
 use super::{Gesture, Workspace};
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::tiles::{self, TileId};
+use crate::tiles::{self, Overlays, TileId};
 use crate::widgets::dock::INSET;
 use flexdrum_imaging::tile;
 
@@ -31,59 +31,140 @@ impl Workspace {
     /// The full render's size, and the tiles the viewer shows of the selected document now;
     /// None when the scaled view is enough.
     fn tile_plan(&self) -> Option<((usize, usize), Vec<TileId>)> {
+        let d = &self.docs[self.selected?];
+        let full = tile::output_size(&d.doc().image, &d.render_setting());
+        self.plan_for(full, 1.0)
+    }
+
+    /// [`Self::tile_plan`] for the "before" left of the before/after split; None when it is
+    /// not shown or not rendered yet.
+    fn before_plan(&self) -> Option<((usize, usize), Vec<TileId>)> {
+        let split = self.compare?;
+        let d = &self.docs[self.selected?];
+        d.before.as_ref()?;
+        let (_, _, full) = d.before_setting.as_ref()?;
+        self.plan_for(*full, split)
+    }
+
+    /// The tiles of a full render `full` pixels shown in the image's part left of `right`
+    /// (0..1 across it).
+    fn plan_for(&self, full: (usize, usize), right: f32) -> Option<((usize, usize), Vec<TileId>)> {
         if self.view_zoom <= 1.0 || self.live.is_some() {
             return None;
         }
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         let rect = self.image_rect(iw, ih);
-        let full = tile::output_size(&d.doc().image, &d.render_setting());
         if !tiles::wants_tiles(rect.2, iw as usize, full.0, self.screen_scale) {
             return None;
         }
         let b = self.viewer_bounds.get().size;
-        let part = tiles::visible_part((f32::from(b.width), f32::from(b.height)), rect)?;
+        let mut part = tiles::visible_part((f32::from(b.width), f32::from(b.height)), rect)?;
+        part.2 = part.2.min(right);
         Some((full, tiles::visible_tiles(full, part)))
     }
 
-    /// Renders, on a worker, the tiles in view the selected document lacks, a batch at a
-    /// time; each batch landing asks for the next. Other documents let go of theirs.
+    /// The overlays switched on that tiles carry.
+    fn tile_overlays(&self) -> Overlays {
+        Overlays {
+            shadows: self.settings.clip_shadows,
+            highlights: self.settings.clip_highlights,
+            dust: self.dust_ui.show,
+        }
+    }
+
+    /// Renders, on a worker, the tiles in view the selected document lacks (or the overlays
+    /// they lack), a batch at a time, then those of the "before" in a before/after; each batch
+    /// landing asks for the next. Other documents let go of theirs.
     pub(super) fn ensure_tiles(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         for (j, d) in self.docs.iter_mut().enumerate() {
-            if j != i && !d.tiles.busy {
+            if j != i && !d.tiles.busy && !d.before_tiles.busy {
                 d.tiles.reset(0, (0, 0));
+                d.before_tiles.reset(0, (0, 0));
             }
         }
         let d = &self.docs[i];
         // Tiles follow a finished render of the current setting, not a draft or one on the way.
-        if d.tiles.busy || d.rendering || d.in_gesture() || d.rendered.is_none() {
+        if d.tiles.busy || d.before_tiles.busy || d.rendering || d.in_gesture() {
             return;
         }
-        let Some((full, wanted)) = self.tile_plan() else {
+        let color = self.view_color();
+        let want = self.tile_overlays();
+        if let (Some((full, wanted)), true) = (self.tile_plan(), d.rendered.is_some()) {
+            let d = &mut self.docs[i];
+            d.tiles.reset(d.rendered_key, full);
+            let missing = d.tiles.missing(&wanted, want);
+            if !missing.is_empty() {
+                d.tiles.busy = true;
+                let doc = d.doc().clone();
+                let job = d.tiles.job(
+                    doc,
+                    d.render_setting(),
+                    color,
+                    missing,
+                    want,
+                    &d.tile_repairs,
+                );
+                self.run_tiles(job, false, cx);
+                return;
+            }
+        }
+        let d = &self.docs[i];
+        if d.rendering_before {
+            return;
+        }
+        let Some((full, wanted)) = self.before_plan() else {
             return;
         };
-        let color = self.view_color();
         let d = &mut self.docs[i];
-        d.tiles.reset(d.rendered_key, full);
-        let missing = d.tiles.missing(&wanted);
+        let Some((key, setting, _)) = d.before_setting.clone() else {
+            return;
+        };
+        // An unedited "before" is the picture: its tiles are the picture's.
+        if key == d.rendered_key {
+            return;
+        }
+        d.before_tiles.reset(key, full);
+        // The "before" is drawn without overlays.
+        let none = Overlays::default();
+        let missing = d.before_tiles.missing(&wanted, none);
         if missing.is_empty() {
             return;
         }
-        d.tiles.busy = true;
+        d.before_tiles.busy = true;
+        let doc = d.doc().clone();
         let job = d
-            .tiles
-            .job(d.doc().clone(), d.render_setting(), color, missing);
-        let doc_id = d.id;
+            .before_tiles
+            .job(doc, setting, color, missing, none, &d.tile_repairs);
+        self.run_tiles(job, true, cx);
+    }
+
+    /// Runs a job of the selected document's tiles (its "before" tiles with `before`) on a
+    /// worker and lands it.
+    fn run_tiles(&mut self, job: tiles::TileJob, before: bool, cx: &mut Context<Self>) {
+        let Some(doc_id) = self.selected.map(|i| self.docs[i].id) else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
                 .spawn(async move { job.run() })
                 .await;
             let _ = this.update(cx, |w, cx| {
-                let keep = w.tile_plan().map(|p| p.1).unwrap_or_default();
+                let plan = if before {
+                    w.before_plan()
+                } else {
+                    w.tile_plan()
+                };
+                let keep = plan.map(|p| p.1).unwrap_or_default();
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == doc_id) {
-                    d.tiles.land(done, &keep);
+                    let tiles = if before {
+                        &mut d.before_tiles
+                    } else {
+                        &mut d.tiles
+                    };
+                    tiles.land(done, &keep, &mut d.tile_repairs);
                 }
                 w.ensure_tiles(cx);
                 cx.notify();
@@ -93,7 +174,7 @@ impl Workspace {
     }
 
     /// The selected document's tiles that are ready and in view, at their place over the
-    /// image drawn at `rect`.
+    /// image drawn at `rect`, each with the overlays switched on.
     pub(super) fn tile_layer(
         &self,
         mut v: Stateful<Div>,
@@ -110,23 +191,84 @@ impl Workspace {
         if full != d.tiles.size() {
             return v;
         }
+        let want = self.tile_overlays();
         let (x, y, w, h) = rect;
         let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
         for id in wanted {
-            if let Some(tile) = d.tiles.get(id) {
-                let (tx, ty, tw, th) = tiles::tile_rect(full, id);
-                v = v.child(
-                    div()
-                        .absolute()
-                        .left(px(x + tx as f32 * kx))
-                        .top(px(y + ty as f32 * ky))
-                        .w(px(tw as f32 * kx))
-                        .h(px(th as f32 * ky))
-                        .child(img(ImageSource::Render(tile.clone())).size_full()),
-                );
+            let Some(t) = d.tiles.get(id) else { continue };
+            let (tx, ty, tw, th) = tiles::tile_rect(full, id);
+            let mut cell = div()
+                .absolute()
+                .left(px(x + tx as f32 * kx))
+                .top(px(y + ty as f32 * ky))
+                .w(px(tw as f32 * kx))
+                .h(px(th as f32 * ky))
+                .child(img(ImageSource::Render(t.image.clone())).size_full());
+            for (on, layer) in [
+                (want.shadows, &t.shadows),
+                (want.highlights, &t.highlights),
+                (want.dust, &t.dust),
+            ] {
+                if let (true, Some(layer)) = (on, layer) {
+                    cell = cell.child(
+                        img(ImageSource::Render(layer.clone()))
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                    );
+                }
             }
+            v = v.child(cell);
         }
         v
+    }
+
+    /// The "before" tiles that are ready and in view, over the "before" drawn left of
+    /// `split` (0..1 across the image at `rect`).
+    pub(super) fn before_tile_layer(
+        &self,
+        v: Stateful<Div>,
+        rect: (f32, f32, f32, f32),
+        split: f32,
+    ) -> Stateful<Div> {
+        let Some(i) = self.selected else { return v };
+        let d = &self.docs[i];
+        let Some(tiles) = d.before_tiles() else {
+            return v;
+        };
+        if tiles.is_empty() {
+            return v;
+        }
+        let Some((full, wanted)) = self.before_plan() else {
+            return v;
+        };
+        if full != tiles.size() {
+            return v;
+        }
+        let (x, y, w, h) = rect;
+        let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
+        let mut part = div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w * split))
+            .h(px(h))
+            .overflow_hidden();
+        for id in wanted {
+            let Some(t) = tiles.get(id) else { continue };
+            let (tx, ty, tw, th) = tiles::tile_rect(full, id);
+            part = part.child(
+                div()
+                    .absolute()
+                    .left(px(tx as f32 * kx))
+                    .top(px(ty as f32 * ky))
+                    .w(px(tw as f32 * kx))
+                    .h(px(th as f32 * ky))
+                    .child(img(ImageSource::Render(t.image.clone())).size_full()),
+            );
+        }
+        v.child(part)
     }
 
     /// Tiles in view that are ready, and how many are in view; None when the view is enough.
@@ -142,6 +284,32 @@ impl Workspace {
             0
         };
         Some((ready, wanted.len()))
+    }
+
+    /// "Before" tiles in view that are ready, and how many are in view; None when none are
+    /// wanted.
+    pub(super) fn before_tile_counts(&self) -> Option<(usize, usize)> {
+        let d = &self.docs[self.selected?];
+        let (_, wanted) = self.before_plan()?;
+        let ready = d.before_tiles().map_or(0, |tiles| {
+            wanted.iter().filter(|&&id| tiles.get(id).is_some()).count()
+        });
+        Some((ready, wanted.len()))
+    }
+
+    /// Of the ready tiles in view, how many show each overlay: shadows, highlights, dust.
+    pub(super) fn tile_overlay_counts(&self) -> (usize, usize, usize) {
+        let (Some(i), Some((_, wanted))) = (self.selected, self.tile_plan()) else {
+            return (0, 0, 0);
+        };
+        let d = &self.docs[i];
+        let tiles: Vec<_> = wanted.iter().filter_map(|&id| d.tiles.get(id)).collect();
+        let count = |f: fn(&tiles::Tile) -> bool| tiles.iter().filter(|t| f(t)).count();
+        (
+            count(|t| t.shadows.is_some()),
+            count(|t| t.highlights.is_some()),
+            count(|t| t.dust.is_some()),
+        )
     }
 
     /// The part of the selected image the viewer shows (x0, y0, x1, y1 in 0..1) while

@@ -276,6 +276,14 @@ const YELLOW: [u8; 4] = [0x00, 0xe6, 0xff, 0xff];
 const MAGENTA: [u8; 4] = [0xff, 0x30, 0xf0, 0xff];
 
 pub fn dust_overlay(m: &Mask) -> DustOverlay {
+    DustOverlay {
+        image: new_image(dust_rgba(m)),
+        marked: m.marked(),
+    }
+}
+
+/// The picture of [`dust_overlay`].
+pub fn dust_rgba(m: &Mask) -> image::RgbaImage {
     let (w, h) = (m.width, m.height);
     let mut buf = image::RgbaImage::new(w as u32, h as u32);
     {
@@ -300,10 +308,7 @@ pub fn dust_overlay(m: &Mask) -> DustOverlay {
             }
         }
     }
-    DustOverlay {
-        image: new_image(buf),
-        marked: m.marked(),
-    }
+    buf
 }
 
 /// A document's focus measurements: the [`FocusMap`] of its full-size scan and focus peaking on
@@ -538,6 +543,17 @@ impl ClipMap {
     /// The highlights overlay (red where any channel is blown) or the shadows one (blue where
     /// every channel is at black), transparent elsewhere.
     pub fn overlay(&self, highlights: bool) -> Arc<RenderImage> {
+        new_image(self.rgba(highlights))
+    }
+
+    /// Whether any pixel is clipped the way the highlights or the shadows overlay shows.
+    pub fn any(&self, highlights: bool) -> bool {
+        let mark = if highlights { CLIPPED_HI } else { CLIPPED_LO };
+        self.data.contains(&mark)
+    }
+
+    /// The picture of [`ClipMap::overlay`].
+    pub fn rgba(&self, highlights: bool) -> image::RgbaImage {
         let (mark, color) = if highlights {
             (CLIPPED_HI, RED)
         } else {
@@ -550,7 +566,7 @@ impl ClipMap {
                 px.copy_from_slice(&color);
             }
         }
-        new_image(buf)
+        buf
     }
 }
 

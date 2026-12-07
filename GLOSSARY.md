@@ -155,7 +155,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **View**: the downscaled linear copy of a document (at most 2400 px on the long side) that every
   edit re-renders on screen.
 - **Tile**: a 512 px square of a document's full-resolution render, drawn over the view when the
-  viewer zooms past the view's resolution; tiles are kept until the setting or display changes.
+  viewer zooms past the view's resolution, with its own clipping and dust mask overlays; the
+  "before" of a before/after has tiles too. Tiles are kept until the setting or display changes.
 - **Navigator**: the small picture of the whole image the viewer shows while zoomed in, with the
   part in view outlined; clicking or dragging on it moves the view.
 - **100 %** (Actual Pixels): one of the scan's own pixels per screen point.
