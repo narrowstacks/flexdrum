@@ -1,0 +1,16 @@
+//! macOS: ColorSync profile folders; PATH_MAX is 1024.
+
+use std::path::{Path, PathBuf};
+
+/// Longest whole path written, in bytes (PATH_MAX less the terminator).
+pub const MAX_PATH_BYTES: usize = 1023;
+
+/// The folders where a FlexColor install leaves its ColorSync profiles.
+pub fn system_profile_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(Path::new(&home).join("Library/ColorSync/Profiles"));
+    }
+    dirs.push("/Library/ColorSync/Profiles".into());
+    dirs
+}
