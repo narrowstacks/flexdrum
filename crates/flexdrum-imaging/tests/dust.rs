@@ -81,6 +81,7 @@ fn real_scan_dust_detection() {
                     level,
                     grain: false,
                     detector,
+                    fill: None,
                 },
             );
             for (name, img, dpi) in [

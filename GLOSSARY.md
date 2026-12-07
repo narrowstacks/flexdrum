@@ -231,6 +231,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Inpainting**: filling the pixels of a mask from their surroundings. Flexdrum's run fill is
   FlexColor's; a **grain-aware fill** fills the smooth picture and the grain separately so the
   grain continues across the repair.
+- **Dust fill**: how the dust repair fills the dust mask, chosen in the Dust section: **FlexColor**
+  (FlexColor's run fill: neighbor means, then interpolation along a row or column) or
+  **Texture** (the **texture fill**: each defect healed from a nearby piece of clean film whose
+  surroundings match, grain and structure included, blended into its edge). Follows the detector
+  unless chosen: FlexColor's detector uses FlexColor's fill, Auto the texture fill.
 - **Linked export**: an export (made with the **Link exports to their scan** setting on, which is
   off by default) that records its source scan, setting and export choices in its
   XMP (Flexdrum's namespace) or, for AVIF, a `.flexdrum.xmp` sidecar. **Edit in Flexdrum** opens

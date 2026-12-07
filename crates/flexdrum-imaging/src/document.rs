@@ -515,6 +515,7 @@ mod tests {
             level: 40,
             grain: false,
             detector: DustDetector::Auto,
+            fill: None,
         };
         develop::set_dust(&mut s, &dust);
         let edits = DustEdits {

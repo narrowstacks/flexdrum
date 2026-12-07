@@ -308,6 +308,7 @@ mod tests {
                 level: 60,
                 grain,
                 detector,
+                fill: None,
             },
         );
         s

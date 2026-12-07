@@ -1,5 +1,5 @@
 # The Dust section: FlexColor's dust repair (ApplyDust, DustLevel), the grain filter, the Auto
-# detector and the mask overlay. The fixture is a 2400 dpi positive with specks and a scratch.
+# detector, the fill and the mask overlay. The fixture is a 2400 dpi positive with specks and a scratch.
 open tests/ui/fixtures/dusty.tif
 idle 30
 click-id tab-develop
@@ -7,6 +7,7 @@ click-id film-pos
 idle 30
 expect engine: Classic
 expect dust: on=false level=50 grain=false detector=Classic show=false marked=0
+expect fill=FlexColor
 scroll 1290 400 3000
 shot dust-off.png
 # Turning it on repairs on screen and is one undo step.
@@ -41,6 +42,15 @@ idle 30
 expect detector=Auto
 expect-not marked=0
 shot dust-mask-auto.png
+# Auto heals from nearby film by default; FlexColor's fill stays a choice, one undo step.
+expect fill=Texture
+click-id dust-fill-flexcolor
+idle 30
+expect fill=FlexColor
+shot dust-fill-flexcolor.png
+keys secondary-z
+idle 30
+expect fill=Texture
 click-id dust-grain
 idle 30
 expect grain=true

@@ -1355,6 +1355,7 @@ mod tests {
                 level: 0.5,
                 dpi: 3200.0,
                 grain: false,
+                fill: repair::Fill::FlexColor,
             },
             Some(m.clone()),
         );

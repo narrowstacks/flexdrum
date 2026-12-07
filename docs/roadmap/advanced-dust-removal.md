@@ -1,6 +1,6 @@
 # Advanced dust removal without infrared
 
-Status: done-partly (candidate scoring and frame edges, #127; scratches at any angle, #142) | Size: L | Group: Image processing and color
+Status: done-partly (candidate scoring and frame edges, #127; scratches at any angle, #142; texture fill, #203) | Size: L | Group: Image processing and color
 Depends on: dust-and-scratch-removal (detectors, repair), #107 (whole-scan repair, `repair::Patch`),
 #111 (editable dust masks with a brush); channel-registration only if the B&W validation needs it
 
@@ -276,6 +276,20 @@ so the wall times are noisy; CPU time for the whole run of 3 rose from about 41 
 1 s (8 %) a detection. An earlier version on the density halved each way cost about 50 % more
 CPU and was dropped for this one.
 
+## Done (#203)
+
+Idea 4 in another form: the **texture fill** (`repair/texture.rs`), Auto's default fill. Repaired
+dust looked stretched or pixelated because FlexColor's fill interpolates each pixel along the
+shorter of its row and column runs (blocks), repeats 8 samples of one column as grain
+(herringbone), stretches the grain of two end pixels across each run (streaks) and knows
+nothing of edges. The texture fill heals each defect (long ones in overlapping 32 px pieces)
+from the nearby clean patch whose ring best matches its own, plus a harmonic correction to the
+ring, so grain and structure come from real film. Diagnosis, numbers and timings:
+[dust-fill-quality.md](../research/dust-fill-quality.md). On synthetic defects its grain is
+within 10 % of the film's (the 32 px criterion above asks 15 %), and its error on edges and
+texture is 5 to 9 times lower; on 160 Mpx it takes 0.6 s at 0.1 % marked. The Dust section has
+a Fill choice (FlexColor or Texture); FlexColor's detector keeps FlexColor's fill.
+
 ## Decisions
 
 - Scoring sits after today's tests (size, isolated and neutral): it can only remove marks, so
@@ -321,16 +335,25 @@ CPU and was dropped for this one.
   never candidates (seen on the owner's frames).
 - Linking pieces across 0.3 mm gaps is what keeps a scratch across texture whole: where ripples
   cross it, their angle wins the per-pixel maximum, so the line breaks into pieces.
+- The fill (#203) is a healing step per piece (one source offset found on a ring of clean
+  pixels, plus a harmonic correction) rather than a smooth layer plus synthesized grain: copying
+  real film nearby brings structure and grain together, needs no grain model, and stays exact
+  across bands and tiles because it reads only unmarked pixels.
+- The fill follows the detector unless chosen (FlexColor's detector, FlexColor's fill), so
+  FlexColor mode is unchanged; the choice is its own Flexdrum key.
 
 ## Follow-ups
 
 - Scratches less dense than the film (emulsion scratches; idea 2) are not looked for, and a
   scratch across very strong texture (texture as dense as the scratch every few pixels) still
   breaks into pieces too short to link.
-- Ideas 2 to 6: lighter colored scratches, learning from brush edits, the grain-aware fill,
-  the optional LaMa fill, and the downsampled pyramid if detection becomes the bottleneck.
+- Ideas 2, 3, 5 and 6: lighter colored scratches, learning from brush edits, the optional LaMa
+  fill, and the downsampled pyramid if detection becomes the bottleneck.
+- The viewer at fit repairs its working copy at the copy's dpi, so it differs from the export
+  (#203 measured it); it could show the full-resolution patch downscaled.
 - Idea 7, the B&W RGB-cue validation with labels (the bench's CSV is the tool); until then the
   RGB term stays small.
 - Acceptance criteria not yet met or measured: every dust speck of the pilot's labeled set kept
   (no labeled set in the repo; visual checks only), no visible dust left in the color crops and
-  a blind A/B, the fill criteria, learning from edits, and the B&W validation's numbers.
+  a blind A/B, a blind comparison of the fills (contact sheets made, not judged blind), learning
+  from edits, and the B&W validation's numbers.

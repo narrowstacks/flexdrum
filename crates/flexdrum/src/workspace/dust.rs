@@ -1,11 +1,12 @@
 //! The Dust section of the adjustments panel: FlexColor's dust and scratch repair (`ApplyDust`,
-//! `DustLevel`), its grain filter, the choice of detector, a viewer overlay of what the repair
-//! marked, and a brush that adds marks or clears them on top of what the detector found (one undo
-//! step per stroke, stored with the setting in scan pixels).
+//! `DustLevel`), its grain filter, the choice of detector and of fill, a viewer overlay of what
+//! the repair marked, and a brush that adds marks or clears them on top of what the detector
+//! found (one undo step per stroke, stored with the setting in scan pixels).
 
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
 use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
 use flexdrum_imaging::knobs::KnobId;
+use flexdrum_imaging::repair::Fill;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
@@ -79,7 +80,7 @@ impl Workspace {
         let strokes = develop::dust_edits(&setting).map_or(0, |e| e.strokes.len());
         format!(
             "dust: on={} level={} grain={} detector={:?} show={} marked={} strokes={} brush={:?} \
-             size={}\n",
+             size={} fill={:?}\n",
             d.on,
             d.level,
             d.grain,
@@ -89,6 +90,7 @@ impl Workspace {
             strokes,
             self.dust_ui.brush,
             self.dust_ui.size,
+            d.fill(),
         )
     }
 
@@ -250,7 +252,8 @@ impl Workspace {
             IconName::ScanSearch,
             Some(
                 "FlexColor finds specks against their surroundings; Auto looks for dust and \
-                 scratches at every size."
+                 scratches at every size. FlexColor's fill blends neighbors along rows or columns; \
+                 Texture heals from nearby film, grain and all (Auto's default)."
                     .into(),
             ),
             None,
@@ -271,6 +274,17 @@ impl Workspace {
             seg = seg.child(
                 segment(id, label, None, d.detector == det, !on, cx).on_click(cx.listener(
                     move |this, _, _, cx| this.set_dust(|d| d.detector = det, Step::New, cx),
+                )),
+            );
+        }
+        let mut fills = segmented(cx);
+        for (id, label, fill) in [
+            ("dust-fill-flexcolor", "FlexColor", Fill::FlexColor),
+            ("dust-fill-texture", "Texture", Fill::Texture),
+        ] {
+            fills = fills.child(
+                segment(id, label, None, d.fill() == fill, !on, cx).on_click(cx.listener(
+                    move |this, _, _, cx| this.set_dust(|d| d.fill = Some(fill), Step::New, cx),
                 )),
             );
         }
@@ -312,6 +326,14 @@ impl Workspace {
             )
             .child(seg)
             .children(self.knob_row(KnobId::DustLevel, &setting, cx))
+            .child(
+                div()
+                    .pt_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child("Fill"),
+            )
+            .child(fills)
             .child(
                 div().py_1().child(tid(
                     "dust-grain",
