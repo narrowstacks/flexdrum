@@ -67,9 +67,8 @@ pub struct Palette {
     pub fg: Hsla,
     pub muted: Hsla,
     pub disabled: Hsla,
-    /// Neutral fill of checked boxes and slider tracks.
+    /// Neutral fill of slider tracks and switches.
     pub control: Hsla,
-    pub control_fg: Hsla,
     pub accent: Hsla,
     /// Text and icons on the accent fill.
     pub accent_fg: Hsla,
@@ -117,7 +116,6 @@ impl Palette {
             muted: tx.muted.hsla(),
             disabled: tx.disabled.hsla(),
             control: s.control.hsla(),
-            control_fg: tx.on_control.hsla(),
             accent,
             accent_fg: ac.on_fill.hsla(),
             accent_text: ac.text.hsla(),
@@ -192,11 +190,12 @@ pub fn apply(look: &Look, cx: &mut App) {
         k.sidebar_foreground = p.fg;
         k.accent = p.accent_soft;
         k.accent_foreground = p.fg;
-        // `primary` colors checkboxes (and switches): neutral, like the slider tracks.
-        k.primary = p.control;
-        k.primary_hover = p.control.opacity(0.88);
-        k.primary_active = p.control.opacity(0.75);
-        k.primary_foreground = p.control_fg;
+        // `primary` colors checked checkboxes: the accent with its own check mark color, so a
+        // checked box never reads as unchecked.
+        k.primary = p.accent;
+        k.primary_hover = p.accent.opacity(0.88);
+        k.primary_active = p.accent.opacity(0.75);
+        k.primary_foreground = p.accent_fg;
         k.secondary = p.raised;
         k.secondary_hover = p.hover;
         k.secondary_active = p.hover;

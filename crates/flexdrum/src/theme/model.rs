@@ -111,7 +111,7 @@ pub struct Surfaces {
     pub border: Color,
     /// Behind thumbnails and the loupe (the main viewer uses the viewer surround setting).
     pub viewer: Color,
-    /// Neutral fill of checked checkboxes and slider tracks, so they never tint the picture.
+    /// Neutral fill of slider tracks, so they never tint the picture.
     pub control: Color,
 }
 
@@ -123,7 +123,7 @@ pub struct Text {
     pub muted: Color,
     /// Labels of controls that cannot be used now.
     pub disabled: Color,
-    /// Marks drawn on the `control` fill (a checkbox's check).
+    /// Unused since checkboxes took the accent; still read so older theme files load.
     pub on_control: Color,
 }
 

@@ -46,11 +46,11 @@ This file is in the repo as [`themes/example.json`](themes/example.json), and a 
 | `surfaces.hover` | Hovered rows and buttons. |
 | `surfaces.border` | Lines between areas and around controls. |
 | `surfaces.viewer` | Behind thumbnails and the loupe. The main viewer uses Settings > Appearance > Viewer surround instead. |
-| `surfaces.control` | Neutral fill of checked checkboxes and slider tracks. Keep it gray so it never tints how a picture looks. |
+| `surfaces.control` | Neutral fill of slider tracks. Keep it gray so it never tints how a picture looks. |
 | `text.fg` | Main text. |
 | `text.muted` | Help text and secondary values. |
 | `text.disabled` | Labels of controls that cannot be used now. |
-| `text.on_control` | The check mark on `surfaces.control`. |
+| `text.on_control` | Unused now (checkboxes take the accent); still read so older theme files load. |
 | `accent` | The theme's own accent. When set, it replaces the accent chosen in Settings. |
 | `on_accent` | Text and icons on the accent (primary buttons, toggled icon buttons). Left out, the better of near-black and white is used. |
 | `accent_text` | The accent as text on panels (links, counts). Left out, the accent is lightened (dark themes) or darkened (light themes) until it reads at 4.5:1 on `panel`. |
@@ -94,10 +94,10 @@ and the accent as text on the panel both reach 4.5:1.
 | Green | `#3fb27f` | `#1b744b` |
 | Graphite | `#a3a3aa` | `#5f5f66` |
 
-The accent marks selected options, primary buttons and toggled icon buttons (a solid accent tile
+The accent marks selected options, checked checkboxes, primary buttons and toggled icon buttons (a solid accent tile
 with the icon in `on_accent`). Crop rectangles on the image are a two-tone line, near-white on the
 crop's edge with near-black just outside it, so they read on any picture in every theme; their
-labels are light text on a dark chip. Focus and selection use the neutral `text.fg`. Slider tracks and checkboxes use the neutral `surfaces.control`.
+labels are light text on a dark chip. Focus and selection use the neutral `text.fg`. Slider tracks use the neutral `surfaces.control`; checked checkboxes are filled with the accent and draw their check in `on_accent`.
 Selected and hovered rows and cards take `surfaces.hover`; muted text on them is lightened (dark
 themes) or darkened until it reads at 4.5:1 there, which a unit test checks in every built-in theme.
 
