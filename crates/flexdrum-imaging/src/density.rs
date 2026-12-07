@@ -10,6 +10,9 @@
 //!
 //! These are scanner densities (the CCD's own RGB filters), not Status M or Status A: comparable
 //! between frames on one scanner, not directly with a lab densitometer.
+//!
+//! [`DensityScale`] is the one definition of density every module uses; what differs between
+//! callers is the reference (pedestal and open light) they measure against.
 
 use crate::image::Image;
 
@@ -25,6 +28,72 @@ pub const DARK_STD_DEV: f32 = 16.0;
 const NOISE_SIGMAS: f32 = 2.0;
 /// The densest reading reported at all (a transmittance floor for the logarithm).
 const D_CEILING: f32 = 5.0;
+
+/// Density `D = -log10(T)` of a transmittance.
+pub fn from_transmittance(t: f32) -> f32 {
+    -t.log10()
+}
+
+/// The reference a linear value's transmittance is taken against:
+/// `T = (v - pedestal) / white`, floored so the logarithm stays finite.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DensityScale {
+    pub pedestal: f32,
+    /// What open light (no film) maps to.
+    pub white: f32,
+    /// The smallest transmittance reported.
+    floor: f32,
+}
+
+impl DensityScale {
+    /// The glossary's density: after the pedestal, relative to the 848's white target.
+    pub fn scanner() -> DensityScale {
+        DensityScale::with_white(WHITE_TARGET)
+    }
+
+    /// Scanner density for a scan calibrated to another white target.
+    pub fn with_white(white: f32) -> DensityScale {
+        DensityScale {
+            pedestal: PEDESTAL,
+            white,
+            floor: 10f32.powf(-D_CEILING),
+        }
+    }
+
+    /// Relative to full scale with no pedestal, floored at one level: the scale the Print and
+    /// Flat engines, rebate sampling and dust detection are tuned on.
+    pub const fn full_scale() -> DensityScale {
+        let white = FULL_SCALE as f32;
+        DensityScale {
+            pedestal: 0.0,
+            white,
+            floor: 1.0 / white,
+        }
+    }
+
+    /// Transmittance of a linear value (may be fractional, a mean).
+    pub fn transmittance(&self, v: f32) -> f32 {
+        ((v - self.pedestal) / self.white).max(self.floor)
+    }
+
+    /// Density of a linear value.
+    pub fn density(&self, v: f32) -> f32 {
+        from_transmittance(self.transmittance(v))
+    }
+
+    /// Density of a linear value over a film base given as a transmittance on this scale;
+    /// never negative.
+    pub fn net_density(&self, v: f32, base: f32) -> f32 {
+        (base / self.transmittance(v).min(base)).log10()
+    }
+
+    /// [`Self::density`] of every 14-bit value, for hot loops.
+    pub fn lut(&self) -> Vec<f32> {
+        (0..=FULL_SCALE)
+            .map(|v| self.density(f32::from(v)))
+            .collect()
+    }
+}
 
 /// How sure a reading is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,11 +133,10 @@ impl Reading {
     }
 }
 
-/// Turns linear scan values into transmittance and density for one scan.
+/// Reads density with bounds for one scan.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Densitometer {
-    pub pedestal: f32,
-    pub white_target: f32,
+    pub scale: DensityScale,
     /// Densities above this are noise-dominated.
     pub noise_limit: f32,
 }
@@ -94,20 +162,14 @@ impl Densitometer {
             DARK_STD_DEV
         };
         Densitometer {
-            pedestal: PEDESTAL,
-            white_target,
+            scale: DensityScale::with_white(white_target),
             noise_limit: (white_target / (NOISE_SIGMAS * noise)).log10(),
         }
     }
 
-    /// Transmittance relative to open light for a linear value (may be fractional, a mean).
-    pub fn transmittance(&self, v: f32) -> f32 {
-        ((v - self.pedestal) / self.white_target).max(10f32.powf(-D_CEILING))
-    }
-
     /// Density for a linear value, without bounds.
     pub fn density(&self, v: f32) -> f32 {
-        -self.transmittance(v).log10()
+        self.scale.density(v)
     }
 
     /// A reading for a mean linear value; `clipped` when any value that went into it was at
@@ -364,6 +426,31 @@ mod tests {
         let v = WHITE_TARGET * 0.01 + PEDESTAL;
         assert!((m.density(v) - 2.0).abs() < 1e-3);
         assert!(m.density(PEDESTAL) >= D_CEILING - 1e-3);
+    }
+
+    #[test]
+    fn scales_match_the_formulas_they_replaced_bit_for_bit() {
+        let full = DensityScale::full_scale();
+        let lut = full.lut();
+        let scanner = DensityScale::scanner();
+        for v in 0..=FULL_SCALE {
+            let old = -(f32::from(v.max(1)) / 16383.0).log10();
+            assert_eq!(full.density(f32::from(v)).to_bits(), old.to_bits(), "{v}");
+            assert_eq!(lut[usize::from(v)].to_bits(), old.to_bits(), "{v}");
+            for base in [0.22f32, 0.45, 0.7] {
+                let t = (f32::from(v).max(1.0) / 16383.0).min(base);
+                let old = (base / t).log10();
+                assert_eq!(
+                    full.net_density(f32::from(v), base).to_bits(),
+                    old.to_bits()
+                );
+            }
+            let x = f32::from(v) + 0.37;
+            let old = -((x - PEDESTAL) / WHITE_TARGET)
+                .max(10f32.powf(-D_CEILING))
+                .log10();
+            assert_eq!(scanner.density(x).to_bits(), old.to_bits(), "{v}");
+        }
     }
 
     #[test]

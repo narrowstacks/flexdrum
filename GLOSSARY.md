@@ -59,6 +59,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Dark noise level** (dark std dev): the scanner's dark-signal standard deviation, which drives the classic engine's dark color filter.
 - **Density**: `D = -log10(T)` per channel, with T the transmittance relative to open light
   (no film), taken from the linear scan after the pedestal. Scanner density, not Status M.
+- **Density scale**: the reference a density is taken against (`DensityScale`). The scanner scale
+  is the Density above (densitometer, frame detection); the full scale has no pedestal and takes
+  16383 as open light (Print and Flat engines, rebate sampling, dust detection), and reads about
+  0.026 D thinner, more where the pedestal matters.
 - **Film base**: the density of clear, unexposed film (base plus fog), per channel. Net density
   is density over film base.
 - **Bounded reading**: a density the scanner cannot measure exactly: at most the shown value
