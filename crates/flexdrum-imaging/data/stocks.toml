@@ -14,6 +14,10 @@
 #   discontinued  no longer made (still listed for old rolls)
 #   engine        suggested engine: "print", "flat" or "classic" (positives are always classic)
 #   contrast      Print engine contrast to start from, 1.0 when unset
+#   dx            DX numbers ("PART1-PART2") on the 35 mm film's edge code, from the I3A registry
+#                 (January 2009) or read on real film (docs/roadmap/dx-barcode-reading.md)
+#   dx_unverified DX numbers from community lists only (The Big Film Database and others), not
+#                 confirmed; the app says so when it suggests the stock from one
 
 # ---- Color negative ----------------------------------------------------------------------------
 
@@ -28,6 +32,8 @@ aliases = ["Portra 160", "P160", "Portra 160NS"]
 short = "P160"
 engine = "print"
 contrast = 0.95
+dx = ["79-11"]
+dx_unverified = ["95-14"]
 
 [[stock]]
 name = "Kodak Portra 400"
@@ -40,6 +46,8 @@ aliases = ["Portra 400", "P400", "KP400"]
 short = "P400"
 engine = "print"
 contrast = 0.95
+dx = ["79-13"]
+dx_unverified = ["95-13"]
 
 [[stock]]
 name = "Kodak Portra 800"
@@ -51,6 +59,7 @@ formats = ["135", "120"]
 aliases = ["Portra 800", "P800"]
 short = "P800"
 engine = "print"
+dx = ["43-7"]
 
 [[stock]]
 name = "Kodak Portra 160NC"
@@ -64,6 +73,7 @@ short = "P160NC"
 discontinued = true
 engine = "print"
 contrast = 0.9
+dx = ["96-7"]
 
 [[stock]]
 name = "Kodak Portra 400VC"
@@ -77,6 +87,7 @@ short = "P400VC"
 discontinued = true
 engine = "print"
 contrast = 1.05
+dx = ["96-10"]
 
 [[stock]]
 name = "Kodak Ektar 100"
@@ -89,6 +100,7 @@ aliases = ["Ektar", "Ektar 100", "E100N"]
 short = "EK100"
 engine = "print"
 contrast = 1.05
+dx_unverified = ["95-11", "95-12"]
 
 [[stock]]
 name = "Kodak Gold 200"
@@ -100,6 +112,7 @@ formats = ["135", "120"]
 aliases = ["Gold 200", "Gold"]
 short = "G200"
 engine = "print"
+dx = ["96-12", "83-5"]
 
 [[stock]]
 name = "Kodak UltraMax 400"
@@ -111,6 +124,7 @@ formats = ["135"]
 aliases = ["UltraMax", "UltraMax 400", "Ultra Max 400", "GC400"]
 short = "UM400"
 engine = "print"
+dx = ["95-7", "96-1"]
 
 [[stock]]
 name = "Kodak ColorPlus 200"
@@ -122,6 +136,7 @@ formats = ["135"]
 aliases = ["ColorPlus", "ColorPlus 200", "Kodacolor 200"]
 short = "CP200"
 engine = "print"
+dx_unverified = ["79-7"]
 
 [[stock]]
 name = "Kodak Pro Image 100"
@@ -200,6 +215,7 @@ aliases = ["Fujicolor C200", "C200", "Fuji C200"]
 short = "C200"
 discontinued = true
 engine = "print"
+dx = ["39-1"]
 
 [[stock]]
 name = "Fujifilm Superia X-TRA 400"
@@ -211,6 +227,7 @@ formats = ["135"]
 aliases = ["Superia 400", "Superia X-TRA 400", "Xtra 400", "X-TRA 400", "Fuji 400"]
 short = "SX400"
 engine = "print"
+dx = ["12-5"]
 
 [[stock]]
 name = "Fujifilm Superia Premium 400"
@@ -236,6 +253,7 @@ short = "400H"
 discontinued = true
 engine = "print"
 contrast = 0.95
+dx_unverified = ["36-11", "36-8"]
 
 [[stock]]
 name = "Fujifilm Pro 160NS"
@@ -304,6 +322,7 @@ formats = ["135", "120"]
 aliases = ["Lomo 400", "Lomography 400", "Lomo CN 400"]
 short = "LCN400"
 engine = "print"
+dx_unverified = ["97-9"]
 
 [[stock]]
 name = "Lomography Color Negative 800"
@@ -315,6 +334,7 @@ formats = ["135", "120"]
 aliases = ["Lomo 800", "Lomography 800", "Lomo CN 800"]
 short = "LCN800"
 engine = "print"
+dx_unverified = ["97-10"]
 
 [[stock]]
 name = "Harman Phoenix 200"
@@ -327,6 +347,7 @@ aliases = ["Phoenix", "Phoenix 200", "Phoenix II"]
 short = "PHX200"
 engine = "print"
 contrast = 1.1
+dx_unverified = ["105-1"]
 
 [[stock]]
 name = "Agfa Vista Plus 200"
@@ -352,6 +373,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["Ektachrome", "Ektachrome E100", "E100"]
 short = "E100"
 engine = "classic"
+dx_unverified = ["23-14"]
 
 [[stock]]
 name = "Kodak Elite Chrome 100"
@@ -387,6 +409,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["Velvia 50", "RVP50", "RVP 50", "Velvia"]
 short = "RVP50"
 engine = "classic"
+dx = ["32-6"]
 
 [[stock]]
 name = "Fujifilm Velvia 100"
@@ -398,6 +421,7 @@ formats = ["135", "120", "4x5"]
 aliases = ["Velvia 100", "RVP100", "RVP 100"]
 short = "RVP100"
 engine = "classic"
+dx = ["32-11"]
 
 [[stock]]
 name = "Fujifilm Provia 100F"
@@ -409,6 +433,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["Provia", "Provia 100F", "RDP III", "RDP3", "RDPIII"]
 short = "RDP3"
 engine = "classic"
+dx = ["34-13"]
 
 [[stock]]
 name = "Fujifilm Astia 100F"
@@ -434,6 +459,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["Tri-X", "TriX", "Tri-X 400", "TX400", "400TX", "TX"]
 short = "TX400"
 engine = "print"
+dx = ["64-5"]
 
 [[stock]]
 name = "Kodak T-Max 100"
@@ -445,6 +471,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["TMax 100", "T-Max 100", "TMX", "100TMX"]
 short = "TMX100"
 engine = "print"
+dx = ["67-7"]
 
 [[stock]]
 name = "Kodak T-Max 400"
@@ -456,6 +483,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["TMax 400", "T-Max 400", "TMY", "TMY-2", "400TMY"]
 short = "TMY400"
 engine = "print"
+dx = ["67-8"]
 
 [[stock]]
 name = "Kodak T-Max P3200"
@@ -467,6 +495,7 @@ formats = ["135"]
 aliases = ["TMax 3200", "T-Max P3200", "P3200", "TMZ"]
 short = "TMZ3200"
 engine = "print"
+dx = ["67-9"]
 
 [[stock]]
 name = "Kodak Eastman Double-X 5222"
@@ -489,6 +518,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["HP5", "HP5+", "HP5 Plus", "HP5 400"]
 short = "HP5"
 engine = "print"
+dx = ["109-9"]
 
 [[stock]]
 name = "Ilford FP4 Plus"
@@ -500,6 +530,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["FP4", "FP4+", "FP4 Plus", "FP4 125"]
 short = "FP4"
 engine = "print"
+dx = ["109-12"]
 
 [[stock]]
 name = "Ilford Delta 100"
@@ -511,6 +542,7 @@ formats = ["135", "120", "4x5", "8x10"]
 aliases = ["Delta 100", "D100"]
 short = "D100"
 engine = "print"
+dx = ["109-14"]
 
 [[stock]]
 name = "Ilford Delta 400"
@@ -522,6 +554,7 @@ formats = ["135", "120"]
 aliases = ["Delta 400", "D400"]
 short = "D400"
 engine = "print"
+dx = ["109-11"]
 
 [[stock]]
 name = "Ilford Delta 3200"
@@ -533,6 +566,7 @@ formats = ["135", "120"]
 aliases = ["Delta 3200", "D3200"]
 short = "D3200"
 engine = "print"
+dx = ["108-10"]
 
 [[stock]]
 name = "Ilford Pan F Plus 50"
@@ -544,6 +578,7 @@ formats = ["135", "120"]
 aliases = ["Pan F", "PanF", "Pan F Plus", "Pan F 50"]
 short = "PANF50"
 engine = "print"
+dx = ["109-13"]
 
 [[stock]]
 name = "Ilford XP2 Super"
@@ -555,6 +590,7 @@ formats = ["135", "120"]
 aliases = ["XP2", "XP2 Super", "XP2 400"]
 short = "XP2"
 engine = "print"
+dx = ["110-4"]
 
 [[stock]]
 name = "Ilford SFX 200"
@@ -566,6 +602,7 @@ formats = ["135", "120"]
 aliases = ["SFX", "SFX 200"]
 short = "SFX200"
 engine = "print"
+dx = ["108-7"]
 
 [[stock]]
 name = "Kentmere Pan 100"

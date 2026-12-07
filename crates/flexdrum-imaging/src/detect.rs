@@ -136,7 +136,7 @@ impl Map {
                 })
                 .collect()
         } else {
-            let base = negative_base(&d);
+            let base = negative_base(&d, w);
             d.iter()
                 .map(|p| {
                     if open(p) || mean(p) > 2.5 {
@@ -210,10 +210,18 @@ fn open3(m: &[bool], w: usize, h: usize) -> Vec<bool> {
 }
 
 /// The density of a negative's base: the clearest film that is not open light.
-fn negative_base(d: &[[f32; 3]]) -> [f32; 3] {
+fn negative_base(d: &[[f32; 3]], w: usize) -> [f32; 3] {
+    let open = |i: usize| d.get(i).is_some_and(|p| p.iter().all(|&x| x < OPEN_D));
+    // Pixels next to open light are partly open (the film's edge, perforations): too clear.
+    let next_to_open =
+        |i: usize| open(i.wrapping_sub(1)) || open(i + 1) || open(i.wrapping_sub(w)) || open(i + w);
     let mut film: Vec<&[f32; 3]> = d
         .iter()
-        .filter(|p| p.iter().any(|&x| x >= OPEN_D) && p.iter().all(|&x| x < 2.5))
+        .enumerate()
+        .filter(|(i, p)| {
+            p.iter().any(|&x| x >= OPEN_D) && p.iter().all(|&x| x < 2.5) && !next_to_open(*i)
+        })
+        .map(|(_, p)| p)
         .collect();
     if film.is_empty() {
         return [0.0; 3];

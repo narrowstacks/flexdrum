@@ -1,0 +1,37 @@
+# DX edge code: a simulated 35 mm strip showing its whole width (perforations and the code) is
+# read after the preview; the Roll section offers the stock the code names, Detect Frames finds
+# the pictures, and scanned crops take the edge numbers under them as frame numbers.
+# env: FLEXDRUM_SIM_STRIP=35mm-rebate,dx=95-7,dxframe=7,skew=-0.8
+sim
+idle 60
+expect preview 60x170
+expect product=95-7 confident=true
+expect DX 95-7: Kodak UltraMax 400.
+click-id tab-info
+click-id section-roll
+click-id roll-new
+expect roll: R
+expect-visible roll-dx-use
+shot dx-suggestion.png
+click-id roll-dx-use
+expect stock=Kodak UltraMax 400
+expect Color negative with the Print engine
+expect-hidden roll-dx-use
+click-id tab-scan
+click-id detect-frames
+expect Found 4 frames
+idle 30
+expect frames=[7 8 9 10]
+click-id tab-info
+expect-visible roll-stock
+shot dx-frames.png
+click-id tab-scan
+# Scan the last two pictures: frames 9 and 10, and the roll counts on from the edge number.
+click-id crop-del-0
+click-id crop-del-0
+expect frames=[9 10]
+click-id scan
+idle 300
+expect frame=9
+expect frame=10
+expect next_frame=11

@@ -8,6 +8,7 @@ use std::sync::{Arc, RwLock};
 use serde::{Deserialize, Serialize};
 
 use crate::develop::{self, Adjustments, EngineKind, Film};
+use crate::dx::DxProduct;
 use crate::settings::ImageSetting;
 use crate::{Error, Result};
 
@@ -15,6 +16,9 @@ const BUILT_IN: &str = include_str!("../data/stocks.toml");
 
 /// File name of the user's stocks in the config folder.
 pub const USER_FILE: &str = "stocks.toml";
+/// DX numbers the user assigned to stocks (next to [`USER_FILE`]), written by the app:
+/// `[code]` then `"95-14" = "Kodak Portra 160"`.
+pub const DX_FILE: &str = "dx-codes.toml";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -76,6 +80,13 @@ pub struct Stock {
     /// Print engine contrast to start from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<f32>,
+    /// DX numbers on the film's edge code ("115-10", or "115" for any generation), from the
+    /// registry or confirmed on film.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dx: Vec<DxProduct>,
+    /// DX numbers from community lists only, not confirmed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dx_unverified: Vec<DxProduct>,
 }
 
 impl Stock {
@@ -156,6 +167,34 @@ pub fn normalize(s: &str) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct StockDb {
     pub stocks: Vec<Stock>,
+    /// DX numbers the user assigned, with the stock name; they win over the stocks' own.
+    pub learned: Vec<(DxProduct, String)>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct DxFile {
+    #[serde(default)]
+    code: std::collections::BTreeMap<String, String>,
+}
+
+fn read_dx_file(path: &Path) -> Result<DxFile> {
+    if !path.is_file() {
+        return Ok(DxFile::default());
+    }
+    let text = std::fs::read_to_string(path)?;
+    toml::from_str(&text).map_err(|e| Error::Format(format!("{}: {e}", path.display())))
+}
+
+/// Records that the DX number `code` means the stock named `stock`, in the user's DX file.
+pub fn remember_dx(path: &Path, code: DxProduct, stock: &str) -> Result<()> {
+    let mut f = read_dx_file(path)?;
+    f.code.insert(code.to_string(), stock.to_string());
+    let text = toml::to_string(&f).map_err(|e| Error::Format(format!("DX codes: {e}")))?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, text)?;
+    Ok(())
 }
 
 impl StockDb {
@@ -163,6 +202,7 @@ impl StockDb {
     pub fn built_in() -> StockDb {
         StockDb {
             stocks: parse(BUILT_IN).expect("data/stocks.toml parses"),
+            learned: Vec::new(),
         }
     }
 
@@ -170,8 +210,21 @@ impl StockDb {
     /// that does not parse is reported and left out.
     pub fn load(user: Option<&Path>) -> (StockDb, Option<String>) {
         let mut db = StockDb::built_in();
+        let mut dx_err = None;
+        if let Some(dx) = user.map(|p| p.with_file_name(DX_FILE)) {
+            match read_dx_file(&dx) {
+                Ok(f) => {
+                    db.learned = f
+                        .code
+                        .into_iter()
+                        .filter_map(|(k, v)| Some((k.parse().ok()?, v)))
+                        .collect();
+                }
+                Err(e) => dx_err = Some(e.to_string()),
+            }
+        }
         let Some(path) = user.filter(|p| p.is_file()) else {
-            return (db, None);
+            return (db, dx_err);
         };
         let read = std::fs::read_to_string(path)
             .map_err(Error::from)
@@ -179,7 +232,7 @@ impl StockDb {
         match read {
             Ok(mine) => {
                 db.merge(mine);
-                (db, None)
+                (db, dx_err)
             }
             Err(e) => (db, Some(format!("{}: {e}", path.display()))),
         }
@@ -211,6 +264,25 @@ impl StockDb {
                     .is_some_and(|rest| !rest.is_empty() && s.keys().any(|k| k == rest))
             })
         })
+    }
+
+    /// The stock a decoded DX product names, and whether that number is confirmed (the
+    /// user's own, the registry's or read on film). An exact number (part 1 and 2) wins over a
+    /// stock that lists part 1 for any generation.
+    pub fn find_dx(&self, code: DxProduct) -> Option<(&Stock, bool)> {
+        if let Some((_, name)) = self.learned.iter().find(|(d, _)| d.matches(code)) {
+            return self.find(name).map(|s| (s, true));
+        }
+        let with = |exact: bool, verified: bool| {
+            self.stocks.iter().find(|s| {
+                let list = if verified { &s.dx } else { &s.dx_unverified };
+                list.iter()
+                    .any(|d| d.matches(code) && d.part2.is_some() == exact)
+            })
+        };
+        [(true, true), (true, false), (false, true), (false, false)]
+            .into_iter()
+            .find_map(|(exact, verified)| with(exact, verified).map(|s| (s, verified)))
     }
 
     /// Stocks whose name, maker or alias contains `text` (case and punctuation ignored), current
@@ -373,6 +445,54 @@ aliases = ["HB50"]
         let (db, err) = StockDb::load(Some(&path));
         assert!(err.is_some());
         assert_eq!(db.stocks.len(), StockDb::built_in().stocks.len());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dx_numbers_find_one_stock_each() {
+        let db = StockDb::built_in();
+        let mut seen: Vec<(DxProduct, &str)> = Vec::new();
+        for s in &db.stocks {
+            for d in s.dx.iter().chain(&s.dx_unverified) {
+                assert!(d.part2.is_some(), "{}: {d}", s.name);
+                if let Some(other) = seen.iter().find(|x| x.0 == *d) {
+                    panic!("{d} is claimed by {} and {}", other.1, s.name);
+                }
+                seen.push((*d, &s.name));
+            }
+        }
+        assert!(seen.len() >= 25, "{}", seen.len());
+        let name = |p: &str| {
+            db.find_dx(p.parse().unwrap())
+                .map(|(s, v)| (s.name.as_str(), v))
+        };
+        assert_eq!(name("64-5"), Some(("Kodak Tri-X 400", true)));
+        assert_eq!(name("109-9"), Some(("Ilford HP5 Plus", true)));
+        assert_eq!(name("83-5"), Some(("Kodak Gold 200", true)));
+        assert_eq!(name("95-13"), Some(("Kodak Portra 400", false)));
+        assert_eq!(name("1-1"), None);
+    }
+
+    #[test]
+    fn learned_dx_numbers_win_and_persist() {
+        let dir = std::env::temp_dir().join(format!("fd-dx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stocks = dir.join(USER_FILE);
+        let code: DxProduct = "95-13".parse().unwrap();
+        remember_dx(&dir.join(DX_FILE), code, "Kodak Gold 200").unwrap();
+        remember_dx(
+            &dir.join(DX_FILE),
+            "7-7".parse().unwrap(),
+            "Ilford HP5 Plus",
+        )
+        .unwrap();
+        let (db, err) = StockDb::load(Some(&stocks));
+        assert!(err.is_none(), "{err:?}");
+        assert_eq!(db.learned.len(), 2);
+        assert_eq!(
+            db.find_dx(code).map(|(s, v)| (s.name.as_str(), v)),
+            Some(("Kodak Gold 200", true))
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

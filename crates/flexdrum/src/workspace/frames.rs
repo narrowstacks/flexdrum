@@ -96,10 +96,20 @@ impl Workspace {
             return;
         };
         let size_cm = d.size_cm();
+        // A DX code on the film means 35 mm pictures, whatever holder carries the strip.
+        let is_35mm = self
+            .roll_ui
+            .dx
+            .get(&d.id)
+            .is_some_and(|r| r.reading.vote().is_some());
         let opts = DetectOptions {
             size_cm,
             positive: Some(develop::film(&d.setting()).is_positive()),
-            nominal_cm: detect::nominal_from_name(frame.name),
+            nominal_cm: if is_35mm {
+                Some(flexdrum_imaging::dx::PICTURE_CM)
+            } else {
+                detect::nominal_from_name(frame.name)
+            },
         };
         let found = detect::detect(&d.doc().image, &opts);
         let crops = crops_for(
@@ -144,6 +154,9 @@ impl Workspace {
             msg += &format!("; check frame {} (unsure)", unsure.join(", "));
         }
         self.status = msg;
+        // Read the DX code again along the film's measured skew.
+        let skew = found.pictures().next().map(|f| f.skew_deg);
+        self.read_dx(self.docs[i].id, skew, cx);
         self.refresh_menus(cx);
         cx.notify();
     }

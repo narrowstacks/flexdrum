@@ -171,6 +171,77 @@ pub struct SimStrip {
     pub gray: bool,
     /// Frames (by index) left unexposed.
     pub blank: Vec<usize>,
+    /// 35 mm perforations, and a DX edge code (part 1, part 2) along the left edge with the
+    /// first picture's frame number ([`SimDx`]).
+    pub dx: Option<SimDx>,
+}
+
+/// The DX film edge code a simulated 35 mm strip carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SimDx {
+    pub part1: u8,
+    pub part2: u8,
+    /// Edge number of the first picture.
+    pub first_frame: u8,
+}
+
+/// 35 mm film geometry across from the coded edge, cm (docs/roadmap/dx-barcode-reading.md):
+/// DX data and clock tracks, perforations (4.75 mm pitch, 1.98 mm long).
+const DX_DATA_CM: (f32, f32) = (0.005, 0.1);
+const DX_CLOCK_CM: (f32, f32) = (0.1, 0.237);
+const PERF_CM: (f32, f32) = (0.201, 0.48);
+const PERF_PITCH_CM: f32 = 0.475;
+const PERF_LEN_CM: f32 = 0.198;
+const DX_MODULE_CM: f32 = 0.041;
+const DX_PITCH_CM: f32 = 1.9;
+
+impl SimDx {
+    /// Clock and data modules of the code with frame `frame` (half frame `half`), start first:
+    /// ISO 1007's 31-module layout (the decoder is `flexdrum_imaging::dx`).
+    fn modules(&self, frame: u8, half: bool) -> ([bool; 31], [bool; 31]) {
+        let mut data = [false; 31];
+        let mut put = |at: usize, v: u8, n: usize| {
+            for i in 0..n {
+                data[at + i] = v >> (n - 1 - i) & 1 == 1;
+            }
+        };
+        put(0, 0b10_1010, 6);
+        put(6, self.part1, 7);
+        put(14, self.part2, 4);
+        put(18, frame & 63, 6);
+        put(24, u8::from(half), 1);
+        let ones = data[6..25].iter().filter(|b| **b).count();
+        data[26] = ones % 2 == 1;
+        data[28] = true;
+        data[30] = true;
+        let clock = std::array::from_fn(|i| !(5..28).contains(&i) || (i - 5) % 2 == 1);
+        (clock, data)
+    }
+
+    /// Whether the film at `u` across from the coded edge and `v` along from the first
+    /// picture's middle (cm) is a bar: one code per half frame, centered on each picture.
+    fn bar(&self, u: f32, v: f32) -> bool {
+        let data = (DX_DATA_CM.0..DX_DATA_CM.1).contains(&u);
+        if !data && !(DX_CLOCK_CM.0..DX_CLOCK_CM.1).contains(&u) {
+            return false;
+        }
+        let len = 31.0 * DX_MODULE_CM;
+        let k = ((v + len / 2.0) / DX_PITCH_CM).floor();
+        let i = ((v + len / 2.0 - k * DX_PITCH_CM) / DX_MODULE_CM).floor();
+        if !(0.0..31.0).contains(&i) {
+            return false;
+        }
+        let idx = 2 * i32::from(self.first_frame) + k as i32;
+        if idx < 0 {
+            return false;
+        }
+        let (clock, bits) = self.modules((idx / 2) as u8, idx % 2 == 1);
+        if data {
+            bits[i as usize]
+        } else {
+            clock[i as usize]
+        }
+    }
 }
 
 impl SimStrip {
@@ -178,10 +249,15 @@ impl SimStrip {
     /// 24x36x6 holder), `120` (three 6x6 on the 60x60x3 holder) or `single` (one 6x7 on the
     /// 60x70 holder). Options follow after commas: `positive`, `bw`, `bwpos`, `skew=DEGREES`,
     /// `blank=INDEX`, `pitch=CM` (frame spacing), e.g. `35mm,positive,skew=1.5`.
+    ///
+    /// `35mm-rebate` is four 35 mm frames on the 60x170 holder, so the whole width of the film
+    /// shows: perforations and, with `dx=PART1-PART2` (and `dxframe=N`, the first picture's
+    /// edge number, default 1), a DX edge code along the left edge.
     pub fn parse(spec: &str) -> Option<(SimStrip, u16)> {
         let mut parts = spec.split(',').map(str::trim);
         let (frame, holder, film_w, size, count, pitch) = match parts.next()? {
             "35mm" => ("24x36x6", 0x770c, 3.5, (2.4, 3.6), 6, 3.8),
+            "35mm-rebate" => ("60x170", 0x7708, 3.5, (2.4, 3.6), 4, 3.8),
             "120" => ("60x60x3", 0x770b, 6.15, (5.6, 5.6), 3, 6.0),
             "single" => ("60x70", 0x7603, 6.15, (5.6, 6.8), 1, 7.0),
             _ => return None,
@@ -198,6 +274,23 @@ impl SimStrip {
                 Some(("pitch", v)) => {
                     let new = SimStrip::strip(frame, film_w, size, count, v.parse().ok()?)?;
                     s.frames = new.frames;
+                }
+                Some(("dx", v)) => {
+                    let (a, b) = v.split_once('-')?;
+                    let first_frame = s.dx.map_or(1, |d| d.first_frame);
+                    let (part1, part2) = (a.parse().ok()?, b.parse().ok()?);
+                    if !(1..128).contains(&part1) || part2 > 15 {
+                        return None;
+                    }
+                    s.dx = Some(SimDx {
+                        part1,
+                        part2,
+                        first_frame,
+                    });
+                }
+                Some(("dxframe", v)) => {
+                    let d = s.dx.as_mut()?;
+                    d.first_frame = v.parse().ok().filter(|f| *f < 64)?;
                 }
                 _ => return None,
             }
@@ -243,6 +336,7 @@ impl SimStrip {
             positive: false,
             gray: false,
             blank: Vec::new(),
+            dx: None,
         })
     }
 
@@ -278,6 +372,21 @@ impl SimStrip {
             .enumerate()
             .find(|(i, r)| !self.blank.contains(i) && inside(r, u, v));
         let Some((i, r)) = picture else {
+            if let (Some(dx), Some(first)) = (&self.dx, self.frames.first()) {
+                let (a, b) = (u - self.film.left, self.film.left + self.film.width - u);
+                let perf = (PERF_CM.0..PERF_CM.1).contains(&a.min(b));
+                if perf && (v - self.film.top).rem_euclid(PERF_PITCH_CM) < PERF_LEN_CM {
+                    return 1.0;
+                }
+                if dx.bar(a, v - (first.top + first.height / 2.0)) {
+                    // Latent edge print: dense on a negative, clear on slide film.
+                    return if self.positive {
+                        0.25
+                    } else {
+                        base[c] * 0.1 * (1.0 + grain)
+                    };
+                }
+            }
             return (base[c] * (1.0 + grain)).clamp(0.0, 1.0);
         };
         let b = scene(i, (u - r.left) / r.width, (v - r.top) / r.height, c) + grain;

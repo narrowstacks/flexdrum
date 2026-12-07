@@ -216,7 +216,7 @@ struct SyncKey {
 
 pub(super) struct RollUi {
     store: flexdrum_library::Rolls,
-    stocks: Arc<StockDb>,
+    pub(super) stocks: Arc<StockDb>,
     /// The roll new scans join.
     pub current: Option<StoredRoll>,
     /// Every saved roll, newest first.
@@ -229,6 +229,8 @@ pub(super) struct RollUi {
     more: bool,
     /// Each batch job's roll and frame, assigned when the batch starts.
     pub jobs: HashMap<u64, Catalog>,
+    /// The DX edge code read on each preview (by document id).
+    pub dx: HashMap<u64, super::dx::DxRead>,
 }
 
 impl RollUi {
@@ -248,10 +250,11 @@ impl RollUi {
             rev: 0,
             more: false,
             jobs: HashMap::new(),
+            dx: HashMap::new(),
         }
     }
 
-    fn stock(&self) -> Option<&Stock> {
+    pub(super) fn stock(&self) -> Option<&Stock> {
         let name = self.current.as_ref()?.roll.stock.as_deref()?;
         self.stocks.find(name)
     }
@@ -494,8 +497,29 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Sets the current roll's film stock as if typed.
+    pub(super) fn set_roll_stock(
+        &mut self,
+        name: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(input) = self.roll_ui.inputs.get(&Field::Stock).cloned() {
+            input.update(cx, |st, cx| st.set_value(name.to_string(), window, cx));
+        }
+        self.roll_field_changed(Field::Stock, name, cx);
+    }
+
+    /// The film stock's DX numbers were just changed (a remembered code): reload them.
+    pub(super) fn reload_stocks(&mut self) {
+        if let Some(e) = stocks::use_user_file(Some(&config_dir().stocks())) {
+            self.status = e;
+        }
+        self.roll_ui.stocks = stocks::shared();
+    }
+
     /// Film type and engine (and Print contrast) from the roll's stock.
-    fn use_stock_defaults(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn use_stock_defaults(&mut self, cx: &mut Context<Self>) {
         let Some(stock) = self.roll_ui.stock().cloned() else {
             return;
         };
@@ -524,7 +548,12 @@ impl Workspace {
         let Some(mut r) = self.roll_ui.current.clone() else {
             return;
         };
-        let no = take_frame_no(&mut r);
+        let mut no = take_frame_no(&mut r);
+        // The edge number under the crop, when the preview's DX code gives one.
+        if let Some(edge) = self.dx_frame_for_job(job) {
+            r.next_frame = flexdrum_imaging::catalog::next_frame_no(Some(&edge));
+            no = edge;
+        }
         self.roll_ui
             .jobs
             .insert(job, Catalog::new(r.roll.clone(), Some(no)));
@@ -754,6 +783,7 @@ impl Workspace {
                     panel = panel.child(self.roll_input(f, cx));
                     if f == Field::Stock {
                         panel = panel.children(self.stock_line(cx));
+                        panel = panel.children(self.dx_line(cx));
                     } else {
                         panel = panel.children(self.suggestion_chips(f, cx));
                     }

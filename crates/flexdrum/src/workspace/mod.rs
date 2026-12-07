@@ -15,6 +15,7 @@ mod densitometer;
 mod documents;
 mod drawer;
 mod dust;
+mod dx;
 mod empty_states;
 mod filmstrip;
 mod firmware;
