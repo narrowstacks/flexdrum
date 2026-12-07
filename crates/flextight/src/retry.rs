@@ -104,6 +104,7 @@ pub fn resend_safe(opcode: u8) -> bool {
         opcode,
         0x12 // INQUIRY
             | 0x28 // READ(10), only after a busy answer
+            | 0x4D // LOG SENSE(10)
             | 0x5A // MODE SENSE(10)
             | 0xDF // vendor status
     )
@@ -236,7 +237,7 @@ mod tests {
 
     #[test]
     fn only_read_only_commands_are_resent() {
-        for op in [0x12, 0x28, 0x5A, 0xDF] {
+        for op in [0x12, 0x28, 0x4D, 0x5A, 0xDF] {
             assert!(resend_safe(op));
         }
         for op in [

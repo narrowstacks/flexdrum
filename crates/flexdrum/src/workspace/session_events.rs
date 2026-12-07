@@ -92,6 +92,7 @@ impl Workspace {
                     Self::discover_devices(cx);
                 }
             }
+            Event::Usage(u) => self.stats.usage = Some(u),
             Event::Progress { fraction, message } => self.progress = Some((fraction, message)),
             Event::Rows(band) => self.on_rows(band, cx),
             Event::HolderDetected { detection, frame } => {

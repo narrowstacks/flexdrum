@@ -225,5 +225,11 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Cleaning reminder**: an opt-in strip over the status bar when the drum and glass are due for
   cleaning (every N scans or days, whichever first); Mark cleaned records a cleaning and starts
   the count again, Later hides it until the next launch.
+- **Usage log** (scanner): the counters the scanner keeps itself (LOG SENSE page 0x30): power-on
+  time, power-ups, film and reflective scans and their light-on time, feeder and flatbed counts.
+  Not Flexdrum's statistics, which count only what Flexdrum did.
+- **Service record**: the counters and date of the last service in the scanner's NVRAM. With the
+  usage log it gives FlexColor's **service interval** verdict: 25,000 scans (15,000 through a
+  feeder) or 12 months, whichever comes first; due over 91 %, overdue over 100 % or after a year.
 - **Backfill** (statistics): reading the output folder's batch log into new statistics once, so
   earlier batch jobs count.

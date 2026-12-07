@@ -41,6 +41,9 @@ impl Workspace {
             self.ensure_name_inputs(window, cx);
         }
         if sheet == Sheet::Preferences {
+            if self.settings.settings_pane == SettingsPane::Scanner {
+                self.request_usage();
+            }
             self.open_key_editor(window, cx);
             // The sidebar takes the keys, so Up and Down move between panes at once.
             window.focus(&self.pane_focus, cx);
@@ -64,6 +67,9 @@ impl Workspace {
             return;
         }
         self.settings.settings_pane = pane;
+        if pane == SettingsPane::Scanner {
+            self.request_usage();
+        }
         // Keys being recorded belong to a row that is no longer shown.
         self.stop_recording(cx);
         self.settings.save();

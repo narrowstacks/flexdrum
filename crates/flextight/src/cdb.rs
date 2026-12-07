@@ -145,6 +145,25 @@ pub fn write_registers(n: u8) -> Cdb {
     }
 }
 
+/// LOG SENSE(10) as `CLogPage::Read` 0x32fcca sends it: `4D 00 page 00 00 00 00 len BE16 00`
+/// (PC bits 0).
+pub fn log_sense(page: u8, len: u16) -> Cdb {
+    let l = len.to_be_bytes();
+    Cdb {
+        bytes: vec![0x4D, 0, page, 0, 0, 0, 0, l[0], l[1], 0],
+        dir: Dir::In(len as usize),
+    }
+}
+
+/// Vendor 0xEE read of one NVRAM byte (`ReadServiceValues` 0x3986d0):
+/// `EE 00 00 00 01 addr 00 00 01 00`. Byte 3 is 0 (1 writes), so this never changes anything.
+pub fn nvram_read(addr: u8) -> Cdb {
+    Cdb {
+        bytes: vec![0xEE, 0, 0, 0, 1, addr, 0, 0, 1, 0],
+        dir: Dir::In(1),
+    }
+}
+
 /// Bytes of a 68-byte protocol-2 SET WINDOW payload (`SendSCSISetWindow` 0x39d738).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Window {
@@ -228,6 +247,12 @@ mod tests {
             mode_sense(0x25, 1, 0x17).bytes,
             [0x5A, 0, 0x25, 1, 0, 0, 0, 0, 0x17, 0]
         );
+        assert_eq!(
+            log_sense(0x30, 0x34).bytes,
+            [0x4D, 0, 0x30, 0, 0, 0, 0, 0, 0x34, 0]
+        );
+        assert_eq!(nvram_read(4).bytes, [0xEE, 0, 0, 0, 1, 4, 0, 0, 1, 0]);
+        assert_eq!(nvram_read(4).dir, Dir::In(1));
         assert_eq!(
             mode_select(1, 0x1F).bytes,
             [0x55, 1, 0, 1, 0, 0, 0, 0, 0x1F, 0]

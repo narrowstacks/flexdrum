@@ -12,6 +12,7 @@ use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 use crate::cdb::Window;
 use crate::model::f848;
 use crate::pages;
+use crate::usage::{self, ServiceRecord, UsageLog};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -948,11 +949,45 @@ pub struct Sim848 {
     pub faults: SimFaults,
     /// When the modeled scanner finishes its current work, in wall-clock time.
     busy_until: Option<Instant>,
+    /// The usage log (LOG SENSE page 0x30) it reports.
+    pub usage_log: UsageLog,
+    /// The service record in its NVRAM. Read-only: a write is refused.
+    pub service: ServiceRecord,
 }
 
 impl Sim848 {
     /// The holder a new simulator has inserted: the 60x60 / 60x45 holder.
     pub const DEFAULT_HOLDER: Option<u16> = Some(0x760a);
+
+    /// A well-used 848: mostly film, a few reflective scans, no feeder. Times are in the
+    /// scanner's raw unit, which is not confirmed yet.
+    pub const USAGE_LOG: UsageLog = UsageLog {
+        transmission_time: 96_500,
+        reflective_time: 1_940,
+        transmission_scans: 18_342,
+        reflective_scans: 126,
+        power_ups: 1_287,
+        power_on_time: 412_800,
+        flatbed_transmission_time: 0,
+        flatbed_reflective_time: 0,
+        flatbed_transmission_scans: 0,
+        flatbed_reflective_scans: 0,
+        frame_feeder_scans: 0,
+        slide_feeder_scans: 0,
+    };
+
+    /// Serviced on 2025-03-14 at 9,218 scans: 9,250 scans since (37 % of the interval), and
+    /// the year is up, so FlexColor would say "Service is recommended!".
+    pub const SERVICE: ServiceRecord = ServiceRecord {
+        transmission_scans: 9_120,
+        reflective_scans: 98,
+        frame_feeder_scans: 0,
+        slide_feeder_scans: 0,
+        day: 14,
+        month: 3,
+        year: 2025,
+        postponed_days: 0,
+    };
 
     pub fn new(film: Film) -> Sim848 {
         Sim848 {
@@ -971,6 +1006,8 @@ impl Sim848 {
             focus_tilt: 0.0,
             faults: SimFaults::default(),
             busy_until: None,
+            usage_log: Self::USAGE_LOG,
+            service: Self::SERVICE,
         }
     }
 
@@ -1295,6 +1332,19 @@ impl Sim848 {
                 buf[..n].copy_from_slice(&p[..n]);
                 Ok(n)
             }
+            (0x4D, DataPhase::In(buf)) if cdb[2] == usage::LOG_PAGE => {
+                let p = self.usage_log.encode();
+                let n = buf.len().min(p.len());
+                buf[..n].copy_from_slice(&p[..n]);
+                Ok(n)
+            }
+            // NVRAM read; the service record lives at addresses 4..25.
+            (0xEE, DataPhase::In(buf)) if cdb[3] == 0 && !buf.is_empty() => {
+                let rec = self.service.encode();
+                let i = usize::from(cdb[5]).wrapping_sub(usize::from(usage::SERVICE_ADDR));
+                buf[0] = rec.get(i).copied().unwrap_or(0);
+                Ok(1)
+            }
             (0x24, DataPhase::Out(d)) => {
                 self.window = Window::decode(d).ok_or(TransportError::Status(2))?;
                 Ok(d.len())
@@ -1349,6 +1399,46 @@ mod tests {
     use crate::frames::FRAMES_848;
     use crate::scanner::{CropCm, ScanRequest, Scanner};
     use std::time::Duration;
+
+    #[test]
+    fn reads_the_usage_log_and_service_record_without_writing() {
+        let mut scanner = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let u = scanner.usage().unwrap();
+        assert_eq!(u.log, Sim848::USAGE_LOG);
+        assert_eq!(u.service, Some(Sim848::SERVICE));
+        let m = u
+            .maintenance(crate::usage::Date {
+                year: 2026,
+                month: 12,
+                day: 7,
+            })
+            .unwrap();
+        assert_eq!((m.scans_without_feeder, m.scans_with_feeder), (9_250, 0));
+        assert_eq!(m.percent, 37);
+        assert_eq!(m.state, crate::usage::ServiceState::Recommended);
+        // The sim refuses NVRAM writes, so reading must not have sent one.
+        let mut sim = Sim848::new(test_chart);
+        let write = [0xEE, 0, 5, 1, 1, 4, 0, 0, 0, 0];
+        assert!(
+            sim.execute(&write, DataPhase::None, Duration::from_secs(1))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn an_erased_service_record_gives_no_verdict() {
+        let mut sim = Sim848::new(test_chart);
+        sim.service = crate::usage::ServiceRecord::parse(&[0xFF; 22]).unwrap();
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        let u = scanner.usage().unwrap();
+        assert!(u.service.is_some_and(|s| !s.valid()));
+        let today = crate::usage::Date {
+            year: 2026,
+            month: 1,
+            day: 1,
+        };
+        assert_eq!(u.maintenance(today), None);
+    }
 
     #[test]
     fn opens_a_unit_that_reports_the_hasselbl_vendor() {
