@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::pick::{PickKind, pick_new_path, pick_path};
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
 use crate::icons::IconName;
@@ -178,60 +179,37 @@ impl Workspace {
     fn export_shortcuts(&mut self, cx: &mut Context<Self>) {
         let json = shortcuts::export(&self.settings.shortcuts);
         let dir = dirs::document_dir().unwrap_or_else(|| self.output_dir());
-        let target = cx.prompt_for_new_path(&dir, Some("Flexdrum Shortcuts.json"));
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = target.await else {
-                return;
-            };
+        pick_new_path(cx, &dir, Some("Flexdrum Shortcuts.json"), |w, path, cx| {
             let result = std::fs::write(&path, json);
-            let _ = this.update(cx, |w, cx| {
-                w.key_edit.notice = Some(match result {
-                    Ok(()) => format!("Exported to {}", path.display()),
-                    Err(e) => format!("Could not export: {e}"),
-                });
-                cx.notify();
+            w.key_edit.notice = Some(match result {
+                Ok(()) => format!("Exported to {}", path.display()),
+                Err(e) => format!("Could not export: {e}"),
             });
-        })
-        .detach();
+            cx.notify();
+        });
     }
 
     fn import_shortcuts(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Import".into()),
+        pick_path(cx, PickKind::Files, "Import", |w, path, cx| {
+            let notice = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|j| shortcuts::import(&j))
+                .map(|(o, skipped)| {
+                    w.settings.shortcuts = o;
+                    w.apply_shortcuts(cx);
+                    if skipped.is_empty() {
+                        format!("Imported {}", path.display())
+                    } else {
+                        format!(
+                            "Imported {}; skipped actions this version does not have: {}",
+                            path.display(),
+                            skipped.join(", ")
+                        )
+                    }
+                });
+            w.key_edit.notice = Some(notice.unwrap_or_else(|e| format!("Could not import: {e}")));
+            cx.notify();
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let read = std::fs::read_to_string(&path).map_err(|e| e.to_string());
-            let _ = this.update(cx, |w, cx| {
-                let notice = read
-                    .and_then(|j| shortcuts::import(&j))
-                    .map(|(o, skipped)| {
-                        w.settings.shortcuts = o;
-                        w.apply_shortcuts(cx);
-                        if skipped.is_empty() {
-                            format!("Imported {}", path.display())
-                        } else {
-                            format!(
-                                "Imported {}; skipped actions this version does not have: {}",
-                                path.display(),
-                                skipped.join(", ")
-                            )
-                        }
-                    });
-                w.key_edit.notice =
-                    Some(notice.unwrap_or_else(|e| format!("Could not import: {e}")));
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Search, import, export and Reset All, above the list; they stay put while it scrolls.

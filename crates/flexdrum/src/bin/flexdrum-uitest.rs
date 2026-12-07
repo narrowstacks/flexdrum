@@ -37,6 +37,10 @@
 //!                          the first band that takes the run (a batch as a whole) that far
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   open PATH              open a file as if picked in the Open dialog
+//!   answer [PATH ...]      answer the next file prompt (Open, Choose, Import, Save, ...) with
+//!                          PATHs instead of showing the dialog; with none, as if cancelled.
+//!                          Queue it before the click that asks; answers are used in order.
+//!                          Relative paths are from the working directory, like `open`
 //!   import-firmware PATH   import scanner firmware from PATH (relative: in the output folder) as
 //!                          if picked in the firmware sheet;
 //!                          `wait-for firmware: Checked` (or `Verified`) for the result
@@ -106,6 +110,7 @@ use std::time::{Duration, Instant};
 
 use flexdrum_app::session::HoldState;
 use flexdrum_app::workspace::Workspace;
+use flexdrum_app::workspace::pick;
 use flexdrum_app::workspace::testid::{Placed, TestIds};
 use gpui_kit::*;
 
@@ -821,6 +826,14 @@ impl Harness {
                 self.cx
                     .update(|cx| self.entity.update(cx, |w, cx| w.open_paths(vec![path], cx)));
                 self.pump(50);
+            }
+            "answer" => {
+                let paths: Vec<_> = rest
+                    .split_whitespace()
+                    .map(std::path::PathBuf::from)
+                    .collect();
+                let answer = (!paths.is_empty()).then_some(paths);
+                self.cx.update(|cx| pick::queue_answer(cx, answer));
             }
             "import-firmware" => {
                 let path = output_path(rest.trim());

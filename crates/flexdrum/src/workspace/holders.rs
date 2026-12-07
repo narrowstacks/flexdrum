@@ -3,6 +3,7 @@
 use gpui_kit::*;
 
 use super::Workspace;
+use super::pick::{PickKind, pick_path};
 use crate::batch::Orient;
 use crate::doc::Kind;
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor};
@@ -87,34 +88,19 @@ impl Workspace {
     }
 
     pub(super) fn import_holders(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Import".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| {
-                let result = w.profiles.update(cx, |p, cx| {
-                    let r = p.store.import_flexcolor(&path);
-                    p.save();
-                    cx.notify();
-                    r
-                });
-                w.status = match result {
-                    Ok(n) => format!("Imported {n} custom holder(s) from {}", path.display()),
-                    Err(e) => format!("Could not import {}: {e}", path.display()),
-                };
+        pick_path(cx, PickKind::Files, "Import", |w, path, cx| {
+            let result = w.profiles.update(cx, |p, cx| {
+                let r = p.store.import_flexcolor(&path);
+                p.save();
                 cx.notify();
+                r
             });
-        })
-        .detach();
+            w.status = match result {
+                Ok(n) => format!("Imported {n} custom holder(s) from {}", path.display()),
+                Err(e) => format!("Could not import {}: {e}", path.display()),
+            };
+            cx.notify();
+        });
     }
 
     pub(super) fn toggle_auto_detect(&mut self, cx: &mut Context<Self>) {

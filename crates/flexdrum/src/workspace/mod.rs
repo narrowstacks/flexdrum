@@ -30,6 +30,7 @@ mod names;
 mod nav_shortcuts;
 mod negative;
 mod panels;
+pub mod pick;
 mod prefs;
 mod regions;
 mod rendering;

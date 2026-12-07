@@ -3,11 +3,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, Film};
-use flexdrum_imaging::document::{PixelEncoding, ScanDocument};
+use flexdrum_imaging::develop;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
+use super::pick::{PickKind, pick_paths};
 use super::{Doc, SaveState, Workspace};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
@@ -159,19 +159,9 @@ impl Workspace {
     // ---- files ---------------------------------------------------------------------------
 
     pub(super) fn open_files(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some("Open".into()),
+        pick_paths(cx, PickKind::Files, "Open", |w, paths, cx| {
+            w.open_paths(paths, cx)
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| w.open_paths(paths, cx));
-        })
-        .detach();
     }
 
     /// Opens 3F files, or TIFFs that hold FlexColor data (a 3F re-saved by another program).
@@ -182,14 +172,7 @@ impl Workspace {
                 let loaded = cx
                     .background_executor()
                     .spawn(async move {
-                        let doc = ScanDocument::open(&p).or_else(|_| {
-                            // A 3F that another program re-saved: FlexColor's data, no tags.
-                            ScanDocument::import_tiff(
-                                &p,
-                                PixelEncoding::FlexColorGamma2,
-                                workflow::default_setting(Film::ColorNegative),
-                            )
-                        })?;
+                        let doc = workflow::open_scan_file(&p)?;
                         // Downscaling a full scan takes a while; keep it off the main thread.
                         let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                         Ok::<_, flexdrum_imaging::Error>((doc, view))

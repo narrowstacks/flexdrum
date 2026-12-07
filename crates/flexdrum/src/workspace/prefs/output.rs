@@ -13,6 +13,7 @@ use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{segment, segmented, tool_button};
 use crate::workspace::Workspace;
+use crate::workspace::pick::{PickKind, pick_path};
 use crate::workspace::testid::tid;
 
 /// Long edges offered for exports, in pixels (`None`: full size).
@@ -83,29 +84,14 @@ fn gray_id(g: GrayOutput) -> &'static str {
 impl Workspace {
     /// Asks for an ICC file, checks it, and keeps a copy as the scanner profile.
     fn choose_input_profile(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Use profile".into()),
+        pick_path(cx, PickKind::Files, "Use profile", |w, path, cx| {
+            w.status = match w.use_input_profile(&path) {
+                Ok(name) => format!("Scanner profile: {name}"),
+                Err(e) => format!("Could not use {}: {e}", path.display()),
+            };
+            w.view_color_changed(cx);
+            cx.notify();
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(path) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| {
-                w.status = match w.use_input_profile(&path) {
-                    Ok(name) => format!("Scanner profile: {name}"),
-                    Err(e) => format!("Could not use {}: {e}", path.display()),
-                };
-                w.view_color_changed(cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Copies a valid input profile into the config folder and uses it.

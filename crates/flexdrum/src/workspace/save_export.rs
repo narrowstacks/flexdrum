@@ -6,6 +6,7 @@ use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{Flavor, SaveOptions};
 use gpui_kit::*;
 
+use super::pick::{PickKind, pick_new_path, pick_path};
 use super::{SaveState, Workspace};
 use crate::doc::Kind;
 
@@ -28,14 +29,7 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let ext = self.settings.export.format.extension();
         let (dir, name) = self.suggested(i, "", ext);
-        let target = cx.prompt_for_new_path(&dir, Some(&name));
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = target.await else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| w.export_to(path, cx));
-        })
-        .detach();
+        pick_new_path(cx, &dir, Some(&name), |w, path, cx| w.export_to(path, cx));
     }
 
     /// Exports the selected document to `path` with the export settings, in the background.
@@ -125,53 +119,36 @@ impl Workspace {
         let opts = SaveOptions {
             binary_settings: self.settings.max_flexcolor_compat,
         };
-        let target = cx.prompt_for_new_path(&dir, Some(&name));
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = target.await else {
-                return;
-            };
-            let p = path.clone();
-            let result = cx
-                .background_executor()
-                .spawn(async move { doc.save_with(&p, flavor, opts) })
-                .await;
-            let _ = this.update(cx, |w, cx| {
-                if result.is_ok() && flavor == Flavor::Flexdrum {
-                    if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                        d.mark_saved();
+        pick_new_path(cx, &dir, Some(&name), move |_, path, cx| {
+            cx.spawn(async move |this, cx| {
+                let p = path.clone();
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { doc.save_with(&p, flavor, opts) })
+                    .await;
+                let _ = this.update(cx, |w, cx| {
+                    if result.is_ok() && flavor == Flavor::Flexdrum {
+                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                            d.mark_saved();
+                        }
                     }
-                }
-                w.status = match result {
-                    Ok(()) => format!("Saved {}", path.display()),
-                    Err(e) => format!("Save failed: {e}"),
-                };
-                cx.notify();
-            });
-        })
-        .detach();
+                    w.status = match result {
+                        Ok(()) => format!("Saved {}", path.display()),
+                        Err(e) => format!("Save failed: {e}"),
+                    };
+                    cx.notify();
+                });
+            })
+            .detach();
+        });
     }
 
     pub(super) fn choose_output_dir(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose".into()),
+        pick_path(cx, PickKind::Folders, "Choose", |w, dir, cx| {
+            w.status = format!("Scans now go to {}", dir.display());
+            w.settings.output_dir = Some(dir);
+            w.save_settings(cx);
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let Some(dir) = paths.into_iter().next() else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| {
-                w.status = format!("Scans now go to {}", dir.display());
-                w.settings.output_dir = Some(dir);
-                w.save_settings(cx);
-            });
-        })
-        .detach();
     }
 
     pub(super) fn reveal_output(&mut self, cx: &mut Context<Self>) {

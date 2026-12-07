@@ -13,8 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flexdrum_imaging::catalog::RollStore;
-use flexdrum_imaging::develop::{self, Film};
-use flexdrum_imaging::document::{PixelEncoding, ScanDocument};
+use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flexdrum_library::{
@@ -25,6 +24,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
 use super::testid::tid;
 use super::{Doc, Workspace};
@@ -366,19 +366,9 @@ impl Workspace {
     }
 
     pub(super) fn choose_library_import(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: true,
-            prompt: Some("Import".into()),
+        pick_paths(cx, PickKind::FilesOrFolders, "Import", |w, paths, cx| {
+            w.library_import(paths, cx)
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| w.library_import(paths, cx));
-        })
-        .detach();
     }
 
     /// Looks for missing files in `root` (and near where they were).
@@ -418,19 +408,9 @@ impl Workspace {
     }
 
     fn choose_library_relink(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Search Here".into()),
+        pick_path(cx, PickKind::Folders, "Search Here", |w, dir, cx| {
+            w.library_relink(Some(dir), cx)
         });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = paths.await else {
-                return;
-            };
-            let _ = this.update(cx, |w, cx| w.library_relink(paths.into_iter().next(), cx));
-        })
-        .detach();
     }
 
     fn select_library_scan(&mut self, scan: i64, open: bool, cx: &mut Context<Self>) {
@@ -503,13 +483,7 @@ impl Workspace {
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    let doc = ScanDocument::open(&path).or_else(|_| {
-                        ScanDocument::import_tiff(
-                            &path,
-                            PixelEncoding::FlexColorGamma2,
-                            workflow::default_setting(Film::ColorNegative),
-                        )
-                    })?;
+                    let doc = workflow::open_scan_file(&path)?;
                     let history = lib
                         .history(scan)
                         .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
