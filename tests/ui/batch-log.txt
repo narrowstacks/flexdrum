@@ -2,12 +2,14 @@
 # failed jobs are retried one by one or all at once (a retry is a new job that names the one it
 # retries); waiting jobs are reordered by dragging their rows; later jobs show a time measured
 # from earlier ones at the same dpi.
+# Coordinates are 10 points right of where they were when Rich floated the inspector: the picture
+# is centered in a viewer that is now 20 points narrower.
 sim
 idle 60
 expect preview 60x60
-drag 400 90 710 240
-drag 400 290 710 440
-drag 400 490 710 640
+drag 410 90 720 240
+drag 410 290 720 440
+drag 410 490 720 640
 expect 3 jobs
 expect log: 0 lines
 # Job 2 fails; the other two save. All three are logged, the failure in plain words.
