@@ -152,3 +152,17 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Navigator**: the small picture of the whole image the viewer shows while zoomed in, with the
   part in view outlined; clicking or dragging on it moves the view.
 - **100 %** (Actual Pixels): one of the scan's own pixels per screen point.
+- **Dust mask**: the per-pixel marks of what the dust repair fills (dust, scratches), made by a
+  dust detector and, where edited, by the user's brush strokes. Shown by Show dust mask.
+- **Dust detector**: what makes the dust mask: FlexColor (the exact port of FlexColor's local
+  test) or Auto (Flexdrum's multi-scale detector).
+- **Dust candidate**: a connected group of pixels a detector finds before deciding whether it
+  is dust or picture detail (stars, highlights, hair in the picture).
+- **Infrared cleaning**: dust removal from an extra infrared scan (Digital ICE, iSRD, VueScan
+  Infrared clean). Flextight scanners have no infrared channel, so Flexdrum never has one; it
+  also fails on silver B&W film.
+- **Silver B&W film**: traditional black-and-white film whose image is metallic silver
+  (Tri-X, HP5). **Chromogenic B&W film** forms a dye image in C-41 instead (XP2, BW400CN).
+- **Inpainting**: filling the pixels of a mask from their surroundings. Flexdrum's run fill is
+  FlexColor's; a **grain-aware fill** fills the smooth picture and the grain separately so the
+  grain continues across the repair.
