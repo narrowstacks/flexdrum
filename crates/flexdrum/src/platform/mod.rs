@@ -9,6 +9,34 @@
 //! - `physical_memory()`: installed RAM in bytes.
 //! - `reveal_label()`: the file manager's name in the "Show in ..." button.
 //! - `thread_cpu_time()` / `process_cpu_time()`: CPU clocks for the UI test bench.
+//! - Job notifications (see `crate::notify`): `prepare_notifications()` asks for permission when
+//!   the first batch starts, `post_notification(..)` shows one and says how it went
+//!   ([`Delivery`]), `notification_events()` yields clicks and delivery problems, and
+//!   `set_badge(n)` puts the failed-job count on the app icon. macOS posts through
+//!   `UNUserNotificationCenter`; without an app bundle (a dev binary) it bounces the Dock icon
+//!   instead. Linux and Windows have no desktop notification code yet: they report
+//!   [`Delivery::Unavailable`] and the app shows the text in its status line.
+
+/// How a notification was delivered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    /// Handed to the OS notification center (it may still be refused there; see
+    /// [`NotificationEvent::Problem`]).
+    Posted,
+    /// Not a real notification, but the user was nudged some other way (the reason says how).
+    Fallback(String),
+    /// Nothing was shown (the reason says why).
+    Unavailable(String),
+}
+
+/// Something the OS told us about our notifications.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotificationEvent {
+    /// The user clicked a notification: the job it was about, or None for the queue.
+    Clicked(Option<u64>),
+    /// The OS refused or could not show notifications (turned off in System Settings, ...).
+    Problem(String),
+}
 
 #[cfg(unix)]
 mod posix;

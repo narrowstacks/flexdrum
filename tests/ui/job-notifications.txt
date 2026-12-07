@@ -1,0 +1,56 @@
+# Job notifications: a three-job batch with a failure injected on job 2 records one failure and
+# one done notification; a held scan records a stall once; clicking a notification opens the queue
+# on its job; Settings > Notifications turns kinds off. Notifications are recorded, never posted.
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+drag 400 290 710 440
+drag 400 490 710 640
+expect 3 jobs
+expect notifications: 0
+# Job 2 fails: its failure is told at once, the summary when the batch ends.
+sim-fail 2
+keys secondary-r
+idle 300
+expect notifications: 2
+expect notify 1: failed | Scan failed |
+expect job=Some(2)
+expect notify 2: done | Scan batch finished | 2 saved, 1 failed in
+expect badge=1
+shot notified-queue.png
+# Clicking the failure notification opens the queue on its job.
+click-id drawer-toggle
+expect drawer=closed
+notify-click 1
+expect drawer=open
+expect notification focus: job 2
+shot notification-opened-queue.png
+# A scan that stops moving is stalled once, however many checks follow, and is told while the
+# batch is still unfinished.
+click-id queue-clear
+expect badge=0
+sim-hold
+keys secondary-r
+wait-for live: Job(4) partial
+notify-advance 60
+expect notifications: 2
+notify-advance 600
+expect notify 3: stalled | Scanner stalled | No progress on 60x60-60x45 1 for 10 min.
+notify-advance 900
+expect notifications: 3
+sim-release
+idle 300
+expect notifications: 4
+expect notify 4: done | Scan batch finished | 3 frames saved in
+# Settings > Notifications: each kind can be turned off, and the stall time stepped.
+keys secondary-,
+click-id pref-pane-notifications
+expect settings pane: Notifications
+expect notify settings: done=true failed=true stalled=true disconnected=true background_only=false sound=true badge=true stall_min=5
+click-id pref-notify-done
+click-id pref-notify-sound
+click-id pref-stall-more
+expect notify settings: done=false failed=true stalled=true disconnected=true background_only=false sound=false badge=true stall_min=6
+shot notifications-pane.png
+keys escape

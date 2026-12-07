@@ -234,6 +234,8 @@ pub struct Session {
     cancel: Arc<AtomicBool>,
     /// Queued jobs the user removed before they started.
     skipped: Arc<Mutex<HashSet<u64>>>,
+    /// Test hook: jobs that fail when the scanner reaches them (see [`Session::fail_job`]).
+    failing: Arc<Mutex<HashSet<u64>>>,
     /// Pace of the simulator when it is the source.
     sim_speed: SimSpeed,
     hold: ScanHold,
@@ -271,7 +273,9 @@ impl Session {
         let (ev_tx, ev_rx) = async_channel::unbounded();
         let cancel = Arc::new(AtomicBool::new(false));
         let skipped: Arc<Mutex<HashSet<u64>>> = Default::default();
+        let failing: Arc<Mutex<HashSet<u64>>> = Default::default();
         let (worker_cancel, worker_skipped) = (cancel.clone(), skipped.clone());
+        let worker_failing = failing.clone();
         let worker_speed = sim_speed.clone();
         let hold = ScanHold::default();
         let worker_hold = hold.clone();
@@ -283,6 +287,7 @@ impl Session {
                     ev_tx,
                     worker_cancel,
                     worker_skipped,
+                    worker_failing,
                     worker_speed,
                     worker_hold,
                 )
@@ -293,6 +298,7 @@ impl Session {
                 commands: tx,
                 cancel,
                 skipped,
+                failing,
                 sim_speed,
                 hold,
             },
@@ -317,6 +323,11 @@ impl Session {
     /// Test hook to hold a running scan mid-way; see [`ScanHold`].
     pub fn hold(&self) -> &ScanHold {
         &self.hold
+    }
+
+    /// Test hook: job `job` fails with a made-up scanner error when it starts.
+    pub fn fail_job(&self, job: u64) {
+        self.failing.lock().unwrap().insert(job);
     }
 
     /// Drops a queued job that has not started yet.
@@ -366,6 +377,7 @@ fn worker(
     events: async_channel::Sender<Event>,
     cancel: Arc<AtomicBool>,
     skipped: Arc<Mutex<HashSet<u64>>>,
+    failing: Arc<Mutex<HashSet<u64>>>,
     sim_speed: SimSpeed,
     hold: ScanHold,
 ) {
@@ -478,6 +490,13 @@ fn worker(
                         continue;
                     }
                     send(Event::JobStarted { job: job.id });
+                    if failing.lock().unwrap().remove(&job.id) {
+                        send(Event::JobFailed {
+                            job: job.id,
+                            error: "the scanner did not respond (simulated failure)".into(),
+                        });
+                        continue;
+                    }
                     let mut obs = Progress {
                         events: events.clone(),
                         cancel: cancel.clone(),

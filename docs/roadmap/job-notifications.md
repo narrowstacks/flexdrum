@@ -1,6 +1,6 @@
-# Job notifications (Proposed)
+# Job notifications (done-partly)
 
-Status: Proposed | Size: S | Group: UI and workflow
+Status: done-partly (webhook and holder-change notifications deferred) | Size: S | Group: UI and workflow
 Depends on: batch-queue, robust-transport (failure and stall states)
 
 ## Goal
@@ -46,3 +46,66 @@ stalled, or the holder needs turning over. They should not have to come back to 
 
 - Done, failed and stalled batches each produce one clear notification, clicking it opens the job,
   and nothing is sent off the machine unless the user set a webhook.
+
+## Decisions
+
+- Stall: robust transport has no stall state yet, so a stall is a running batch with no progress
+  (rows, progress steps, job changes) for a configurable time, default 5 min, 1 to 60. It is
+  checked every 10 s while a batch runs, told once per stall, and re-armed by the next progress.
+  This is conservative on purpose: a slow high-dpi line never looks stalled at that default.
+- One failure note per failed job, at most 3 per batch (a batch that fails all the way through
+  does not bury the Mac); the done summary always counts every failure. The summary is sent when
+  every job has ended, unless the user canceled (their own doing) or a one-job batch only failed
+  (the failure note already says it).
+- Quiet when frontmost: the doc does not ask for it, so the default is to notify anyway; Settings
+  has "Only while Flexdrum is in the background". A stall nobody was told about stays open and is
+  told on the next tick once the app is in the background.
+- Scanner disconnected: sent when the scanner goes away with jobs unfinished, once per batch. The
+  session only reports `Disconnected` for a user disconnect today, which cannot interrupt a
+  running batch, so this fires for real only once robust transport reports unplugs. It is unit
+  tested.
+- Click: opens the queue popover with the job's row highlighted, and selects its document when
+  the job saved one. Done and stall notes name a job; the batch summary opens the queue only.
+- Webhook or ntfy: deferred (see Follow-ups). No HTTP client is in the app, and adding one only
+  for this is a larger change than the rest of the item. Until then nothing leaves the Mac, which
+  Settings says.
+- Holder changed: deferred; the session has no holder-change event during a batch yet.
+- macOS: `UNUserNotificationCenter` through `objc2-user-notifications` (already built for GPUI,
+  now also a direct macOS dependency in `platform/macos.rs`). Permission is asked when the first
+  batch starts, not at launch. A bare executable has no bundle identifier and the center raises
+  an exception there, so it is never touched: the Dock icon bounces instead and Settings shows
+  why. A refused permission or a failed post is logged and shown in Settings > Notifications.
+- Linux and Windows: no desktop notification code yet. The text goes to the status line and the
+  log; the platform functions are in place for a later implementation.
+- Dock badge (failed jobs in the queue) and a sound switch are in; both are Settings choices.
+- The harness records notifications instead of posting them (`Workspace::record_notifications`),
+  lists them in `state` as `notify N: kind | title | text | job | outcome`, and has `sim-fail N`,
+  `notify-advance SECS` and `notify-click N`.
+- Queue hook: `set_job` queues a small event and `drain_notifications` hands it to the tracker.
+  The tracker ignores a job that already ended, so a retry feature (see #96) must start a new
+  tracker run (`Tracker::start`) or add a reopen call.
+- No `flexctl` subcommand: notifications belong to the running app.
+
+## Done
+
+- `crates/flexdrum/src/notify.rs`: pure `Tracker` (done, failed, stalled, disconnected, dedupe,
+  prefs, frontmost rule) with unit tests, including the stall detector at several speeds.
+- Settings > Notifications: each kind, stall time, background-only, sound, Dock badge.
+- macOS delivery, click-to-open and Dock badge in `platform/macos.rs`.
+- Harness: failure injection, recorded notifications, `tests/ui/job-notifications.txt` (a
+  three-job batch with a failure on job 2 records one failure and one done note; a held scan
+  records one stall; clicking opens the queue on the job).
+
+Acceptance: done, failed and stalled batches each produce one clear notification and clicking
+opens the job (met; the click path on macOS is code-complete but not exercised, see below).
+Nothing is sent off the machine (no webhook exists yet).
+
+## Follow-ups
+
+- Optional phone delivery (ntfy topic or webhook, HTTPS only, opt-in, counts and status only,
+  shown exactly as sent) once the app has an HTTP client.
+- Holder changed notification; real unplug detection from robust transport (disconnect and
+  explicit stall states replace the time-based stall).
+- Windows toasts and Linux `org.freedesktop.Notifications`.
+- Not verified on a signed app bundle: posting and clicking real macOS notifications needs a
+  signed bundle (`universal-macos-build.md`); the unbundled build was checked for the fallback.

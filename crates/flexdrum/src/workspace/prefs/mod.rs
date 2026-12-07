@@ -3,6 +3,7 @@
 //! are built from in `rows`.
 
 mod model;
+mod notifications;
 mod output;
 mod rows;
 mod scanning;
@@ -193,6 +194,7 @@ impl Workspace {
             SettingsPane::Scanning => (None, self.scanning_pane(cx)),
             SettingsPane::Output => (None, self.output_pane(cx)),
             SettingsPane::Viewer => (None, self.viewer_pane(cx)),
+            SettingsPane::Notifications => (None, self.notifications_pane(cx)),
             SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
         };
         let content = div()

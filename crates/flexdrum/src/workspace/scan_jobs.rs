@@ -190,6 +190,7 @@ impl Workspace {
         self.batch_film = self.film;
         self.batch_engine = self.engine;
         self.scan_run = Some(scan_progress::ScanRun::new(first_job..self.next_job));
+        self.notify_batch_started(first_job, cx);
         self.busy = true;
         self.collapsed.remove("Queue");
         self.peek_drawer(cx);
@@ -217,6 +218,7 @@ impl Workspace {
     pub(super) fn remove_job(&mut self, job: u64, cx: &mut Context<Self>) {
         self.session.skip(job);
         self.set_job(job, JobState::Removed);
+        self.drain_notifications(cx);
         cx.notify();
     }
 
@@ -227,6 +229,7 @@ impl Workspace {
                 JobState::Waiting | JobState::Scanning | JobState::Saving
             )
         });
+        self.refresh_badge();
         cx.notify();
     }
 }
