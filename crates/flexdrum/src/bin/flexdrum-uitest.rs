@@ -89,6 +89,12 @@
 //!                          folder) for library-import
 //!   exposure-fixture DIR   write a roll of synthetic negatives (one stop under, a fogged first
 //!                          frame, one frame over) to DIR for the exposure report
+//!   checker-fixture PATH   write a positive scan of a gray checker to PATH (relative: in the
+//!                          output folder), big enough to zoom into tiles, for
+//!                          expect-seamless-tiles
+//!   expect-seamless-tiles  on the checker-fixture picture, fail unless the picture runs on
+//!                          across every boundary between two tiles in view: no seam line and
+//!                          no step (also fails when no boundary is in view)
 //!   library-import PATH    import a file or folder into the library as if picked in its Import
 //!                          dialog (relative: in the output folder); `wait-for Library:`
 //!   copy-tree SRC DST      copy a folder of files (relative: in the output folder), for a backup
@@ -466,6 +472,104 @@ impl Harness {
                 known.join(" ")
             )
         })
+    }
+
+    /// Checks every boundary between two tiles in view on the screen, for the `checker-fixture`
+    /// picture: each boundary runs through the middle of a checker square, so the pixels a few
+    /// device pixels either side of it must match (the picture lines up across it) and so must
+    /// the two pixels touching it (no seam line). Returns how many boundaries it checked.
+    fn tile_seams(&mut self) -> Result<usize, String> {
+        self.redraw_all_ids();
+        let tiles: Vec<((u32, u32), Placed)> = self
+            .cx
+            .read(TestIds::all)
+            .into_iter()
+            .filter_map(|(id, p)| {
+                let mut it = id.strip_prefix("tile-")?.split('-').map(str::parse);
+                Some(((it.next()?.ok()?, it.next()?.ok()?), p))
+            })
+            .collect();
+        // The navigator and the view controls under it cover the viewer's bottom: skip the
+        // strip from the navigator's top down.
+        let nav = self.cx.read(|cx| TestIds::get(cx, "navigator"));
+        let shot = self
+            .cx
+            .capture_screenshot(self.window)
+            .map_err(|e| format!("screenshot: {e}"))?;
+        let s = shot.width() as f32 / self.size.0;
+        let dev = |v: Pixels| (f32::from(v) * s).round() as i64;
+        let covered = |_x: i64, y: i64| nav.is_some_and(|n| y >= dev(n.bounds.top()) - 4);
+        let at = |x: i64, y: i64| shot.get_pixel(x as u32, y as u32).0;
+        let differ = |a: [u8; 4], b: [u8; 4]| (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();
+        const TOL: u8 = 6;
+        let mut checked = 0;
+        let mut bad = Vec::new();
+        for &((c, r), a) in &tiles {
+            for (vertical, next) in [(true, (c + 1, r)), (false, (c, r + 1))] {
+                let Some(&(_, b)) = tiles.iter().find(|(id, _)| *id == next) else {
+                    continue;
+                };
+                // The boundary, and the span along it both tiles show.
+                let clip = a.clip.intersect(&b.clip);
+                let (edge, lo, hi) = if vertical {
+                    let lo = clip.top().max(a.bounds.top()).max(b.bounds.top());
+                    let hi = clip.bottom().min(a.bounds.bottom()).min(b.bounds.bottom());
+                    (b.bounds.left(), lo, hi)
+                } else {
+                    let lo = clip.left().max(a.bounds.left()).max(b.bounds.left());
+                    let hi = clip.right().min(a.bounds.right()).min(b.bounds.right());
+                    (b.bounds.top(), lo, hi)
+                };
+                let (edge, lo, hi) = (dev(edge), dev(lo) + 2, dev(hi) - 3);
+                let (clip_lo, clip_hi) = if vertical {
+                    (dev(clip.left()), dev(clip.right()))
+                } else {
+                    (dev(clip.top()), dev(clip.bottom()))
+                };
+                if edge - 3 < clip_lo || edge + 2 >= clip_hi || hi <= lo {
+                    continue;
+                }
+                checked += 1;
+                for t in lo..=hi {
+                    let p = |d: i64| {
+                        let (x, y) = if vertical {
+                            (edge + d, t)
+                        } else {
+                            (t, edge + d)
+                        };
+                        (!covered(x, y)).then(|| at(x, y))
+                    };
+                    let (Some(far0), Some(near0), Some(near1), Some(far1)) =
+                        (p(-3), p(-1), p(0), p(2))
+                    else {
+                        continue;
+                    };
+                    let worst = differ(far0, far1)
+                        .max(differ(near0, far0))
+                        .max(differ(near1, far1));
+                    if worst > TOL {
+                        bad.push(format!(
+                            "{} boundary of tile {c},{r} at {edge}, {t}: {:?} {:?} | {:?} {:?}",
+                            if vertical { "right" } else { "bottom" },
+                            &far0[..3],
+                            &near0[..3],
+                            &near1[..3],
+                            &far1[..3]
+                        ));
+                    }
+                }
+            }
+        }
+        if bad.is_empty() {
+            Ok(checked)
+        } else {
+            let n = bad.len();
+            bad.truncate(6);
+            Err(format!(
+                "{n} device pixels along {checked} tile boundaries break the picture (scale {s}):\n  {}",
+                bad.join("\n  ")
+            ))
+        }
     }
 
     fn centered_in_view(p: &Placed) -> bool {
@@ -1146,6 +1250,22 @@ impl Harness {
                     flexdrum_library::fixtures::write_exposure_roll(&output_path(&unquote(rest)))
                         .map_err(|e| format!("exposure-fixture: {e}"))?;
                 println!("exposure-fixture {} files", files.len());
+            }
+            "checker-fixture" => {
+                let path = output_path(&unquote(rest));
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("checker-fixture: {e}"))?;
+                }
+                flexdrum_library::fixtures::write_checker(&path)
+                    .map_err(|e| format!("checker-fixture: {e}"))?;
+                println!("checker-fixture {}", path.display());
+            }
+            "expect-seamless-tiles" => {
+                let n = self.tile_seams()?;
+                if n == 0 {
+                    return Err("expect-seamless-tiles: no tile boundary in view".into());
+                }
+                println!("seamless across {n} tile boundaries");
             }
             "library-import" => {
                 let path = output_path(&unquote(rest));

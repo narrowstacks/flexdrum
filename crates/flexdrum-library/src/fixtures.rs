@@ -173,6 +173,35 @@ pub fn write_exposure_roll(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// Side of [`write_checker`]'s squares, pixels.
+pub const CHECKER: usize = 16;
+
+/// Writes a positive scan to `path`, larger than the viewer's working copy so zooming in shows
+/// tiles: a gray checker of [`CHECKER`] pixel squares, shifted half a square so every tile
+/// boundary (a multiple of the tile side) runs through the middle of a square.
+pub fn write_checker(path: &Path) -> Result<()> {
+    let (w, h) = (3001usize, 2203usize);
+    let mut img = Image::new(w, h);
+    let half = CHECKER / 2;
+    for y in 0..h {
+        for x in 0..w {
+            let dark = ((x + half) / CHECKER + (y + half) / CHECKER).is_multiple_of(2);
+            let v = if dark { 3000 } else { 9000 };
+            img.data[(y * w + x) * 3..][..3].fill(v);
+        }
+    }
+    let dpi = 3200.0;
+    ScanDocument::new(
+        img,
+        dpi,
+        workflow::default_setting(Film::Positive),
+        flexdrum_metadata(dpi),
+        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+    )
+    .save(path, Flavor::Flexdrum)?;
+    Ok(())
+}
+
 impl crate::Library {
     /// Fills the library with `scans` made-up rows on `rolls` rolls (no files on disk), for
     /// the benchmark. Each scan gets one history step.

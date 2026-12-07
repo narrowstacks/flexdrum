@@ -1,0 +1,36 @@
+# Zoomed past 100 %, the full-resolution tiles meet without a seam line or a step at any zoom.
+# The fixture is a gray checker whose squares straddle every tile boundary, sized so the working
+# copy's rounding leaves its two axes' scales a little apart.
+checker-fixture checker.fff
+open out:checker.fff
+idle 60
+double-click 510 350
+idle 60
+wait-for tiles: all
+expect view_percent: 100
+expect-seamless-tiles
+keys secondary-= secondary-=
+idle 60
+expect view_percent: 200
+wait-for tiles: all
+expect-seamless-tiles
+shot tile-seams-200.png
+keys secondary-= secondary-=
+idle 60
+expect view_percent: 400
+wait-for tiles: all
+expect-seamless-tiles
+# Zooms the keys do not step to, and a pan.
+pinch 500 350 0.37
+idle 60
+wait-for tiles: all
+expect-seamless-tiles
+pinch 500 350 -0.55
+idle 60
+wait-for tiles: all
+expect-seamless-tiles
+drag 700 400 523 287
+idle 60
+wait-for tiles: all
+expect-seamless-tiles
+shot tile-seams-panned.png

@@ -1,6 +1,8 @@
 //! Zoom past the view: full-resolution tiles over the scaled view, the navigator that shows
 //! where the viewer is in the whole picture, and the hint when a preview has no more detail.
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 
 use super::testid::tid;
@@ -175,11 +177,7 @@ impl Workspace {
 
     /// The selected document's tiles that are ready and in view, at their place over the
     /// image drawn at `rect`, each with the overlays switched on.
-    pub(super) fn tile_layer(
-        &self,
-        mut v: Stateful<Div>,
-        rect: (f32, f32, f32, f32),
-    ) -> Stateful<Div> {
+    pub(super) fn tile_layer(&self, v: Stateful<Div>, rect: (f32, f32, f32, f32)) -> Stateful<Div> {
         let Some(i) = self.selected else { return v };
         let d = &self.docs[i];
         if d.tiles.key() != d.rendered_key || d.tiles.is_empty() {
@@ -192,36 +190,20 @@ impl Workspace {
             return v;
         }
         let want = self.tile_overlays();
-        let (x, y, w, h) = rect;
-        let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
+        let mut draws = Vec::new();
         for id in wanted {
             let Some(t) = d.tiles.get(id) else { continue };
-            let (tx, ty, tw, th) = tiles::tile_rect(full, id);
-            let mut cell = div()
-                .absolute()
-                .left(px(x + tx as f32 * kx))
-                .top(px(y + ty as f32 * ky))
-                .w(px(tw as f32 * kx))
-                .h(px(th as f32 * ky))
-                .child(img(ImageSource::Render(t.image.clone())).size_full());
-            for (on, layer) in [
-                (want.shadows, &t.shadows),
-                (want.highlights, &t.highlights),
-                (want.dust, &t.dust),
-            ] {
-                if let (true, Some(layer)) = (on, layer) {
-                    cell = cell.child(
-                        img(ImageSource::Render(layer.clone()))
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full(),
-                    );
-                }
+            let layers = [
+                Some(&t.image),
+                t.shadows.as_ref().filter(|_| want.shadows),
+                t.highlights.as_ref().filter(|_| want.highlights),
+                t.dust.as_ref().filter(|_| want.dust),
+            ];
+            for layer in layers.into_iter().flatten() {
+                draws.push((id, layer.clone()));
             }
-            v = v.child(cell);
         }
-        v
+        self.paint_tiles(v, full, rect, draws, None)
     }
 
     /// The "before" tiles that are ready and in view, over the "before" drawn left of
@@ -246,29 +228,80 @@ impl Workspace {
         if full != tiles.size() {
             return v;
         }
-        let (x, y, w, h) = rect;
-        let (kx, ky) = (w / full.0 as f32, h / full.1 as f32);
-        let mut part = div()
-            .absolute()
-            .left(px(x))
-            .top(px(y))
-            .w(px(w * split))
-            .h(px(h))
-            .overflow_hidden();
-        for id in wanted {
-            let Some(t) = tiles.get(id) else { continue };
-            let (tx, ty, tw, th) = tiles::tile_rect(full, id);
-            part = part.child(
-                div()
-                    .absolute()
-                    .left(px(tx as f32 * kx))
-                    .top(px(ty as f32 * ky))
-                    .w(px(tw as f32 * kx))
-                    .h(px(th as f32 * ky))
-                    .child(img(ImageSource::Render(t.image.clone())).size_full()),
-            );
+        let draws = wanted
+            .into_iter()
+            .filter_map(|id| Some((id, tiles.get(id)?.image.clone())))
+            .collect();
+        let part = (rect.0, rect.1, rect.2 * split, rect.3);
+        self.paint_tiles(v, full, rect, draws, Some(part))
+    }
+
+    /// Paints tile pictures (`draws`, each tile's picture first, then its overlays) of a full
+    /// render `full` pixels over the image drawn at `rect`, only inside `clip` when given.
+    /// Painted rather than laid out: layout rounds each tile's origin and size to device
+    /// pixels on its own, which leaves gaps and overlaps between tiles, and the tile pictures'
+    /// [`tiles::place`] boxes reach past their cells.
+    fn paint_tiles(
+        &self,
+        v: Stateful<Div>,
+        full: (usize, usize),
+        rect: (f32, f32, f32, f32),
+        draws: Vec<(TileId, Arc<RenderImage>)>,
+        clip: Option<(f32, f32, f32, f32)>,
+    ) -> Stateful<Div> {
+        let scale = self.screen_scale;
+        let placed: Vec<_> = draws
+            .into_iter()
+            .filter_map(|(id, image)| {
+                let at = tiles::place(full, tiles::tile_rect(full, id), rect, scale)?;
+                Some((id, at, image))
+            })
+            .collect();
+        let mut v = v;
+        // Where each tile's cell is, for the UI tests (`expect-seamless-tiles`).
+        if cfg!(feature = "ui-test") && clip.is_none() {
+            let mut seen = Vec::new();
+            for &(id, (cell, _), _) in &placed {
+                if !seen.contains(&id) {
+                    seen.push(id);
+                    v = v.child(tid(
+                        format!("tile-{}-{}", id.0, id.1),
+                        div()
+                            .absolute()
+                            .left(px(cell.0))
+                            .top(px(cell.1))
+                            .w(px(cell.2))
+                            .h(px(cell.3)),
+                    ));
+                }
+            }
         }
-        v.child(part)
+        let area = |o: Point<Pixels>, (x, y, w, h): (f32, f32, f32, f32)| {
+            Bounds::new(o + point(px(x), px(y)), size(px(w), px(h)))
+        };
+        v.child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let o = bounds.origin;
+                    let mask = clip.map(|c| ContentMask { bounds: area(o, c) });
+                    window.with_content_mask(mask, |window| {
+                        for (_, (cell, pic), image) in placed {
+                            let (cell, pic) = (area(o, cell), area(o, pic));
+                            if let Err(e) =
+                                window.paint_image(cell, pic, Corners::default(), image, 0, false)
+                            {
+                                log::warn!("painting a tile: {e}");
+                            }
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
     }
 
     /// Tiles in view that are ready, and how many are in view; None when the view is enough.
