@@ -96,7 +96,7 @@ impl Workspace {
             }
             Event::Disconnected { reason, watching } => {
                 self.stats_disconnected(reason.as_deref(), now);
-                self.connected = None;
+                self.last_scanner = self.connected.take().or(self.last_scanner.take());
                 self.detected = None;
                 self.detected_holder = None;
                 self.lost = reason.is_some().then_some(watching);

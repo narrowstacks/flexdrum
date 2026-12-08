@@ -27,6 +27,11 @@ expect Flexdrum reconnects when it is back.
 expect reconnect: watching
 expect task: Reconnecting | Waiting for the scanner to come back (no quit warning)
 expect-visible reconnect
+# The lost scanner stays in the device list, greyed, with a note.
+expect-visible dev-lost
+expect lost device: Imacon Flextight 848
+expect (not responding)
+shot scanner-errors-lost-device.png
 click-id drawer-tab-tasks
 expect tasks: 1 (shown)
 expect-visible task-1
@@ -41,6 +46,8 @@ wait-for connected: Imacon Flextight 848
 expect status: Reconnected to Imacon Flextight 848
 expect Retry the failed jobs from the queue.
 expect reconnect: none
+expect lost device: none
+expect-hidden dev-lost
 expect tasks: 0
 # A stall: the scanner is not probed again until Reconnect, pressed after its power cycle.
 click-id drawer-tab-queue
@@ -51,6 +58,8 @@ idle 120
 expect connected: no
 expect reconnect: manual
 expect turn it off and on
+expect-visible dev-lost
+expect (disconnected)
 wait 600
 expect connected: no
 sim-fault replug

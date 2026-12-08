@@ -150,6 +150,22 @@ impl Workspace {
                             })),
                     ));
                 }
+                if let Some(label) = self.lost_device_label() {
+                    bar = bar.child(tid(
+                        "dev-lost",
+                        div()
+                            .h_flex()
+                            .gap_1p5()
+                            .px_2()
+                            .py_1()
+                            .rounded(px(6.))
+                            .opacity(0.5)
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .child(icon(IconName::Cable))
+                            .child(label),
+                    ));
+                }
                 for (i, d) in self.devices.iter().enumerate() {
                     let scanner = d.clone();
                     bar = bar.child(tid(
@@ -306,5 +322,47 @@ impl Workspace {
             );
         }
         bar.child(self.drawer_toggle(cx))
+    }
+}
+
+impl Workspace {
+    /// The device list's greyed entry for a scanner whose connection was lost and has not come
+    /// back; None once it is connected again, another source is picked, or it is listed live.
+    pub(super) fn lost_device_label(&self) -> Option<String> {
+        let (name, serial) = self.last_scanner.as_ref()?;
+        let listed = self.devices.iter().any(|d| &d.name == name);
+        lost_device_label(name, serial, self.lost?, listed)
+    }
+}
+
+/// "Name serial (not responding)" while the session waits for the scanner, "(disconnected)"
+/// when it needs Reconnect.
+fn lost_device_label(name: &str, serial: &str, watching: bool, listed: bool) -> Option<String> {
+    if listed {
+        return None;
+    }
+    let note = if watching {
+        "not responding"
+    } else {
+        "disconnected"
+    };
+    Some(format!("{name} {serial} ({note})"))
+}
+
+#[cfg(test)]
+mod lost_device_tests {
+    use super::lost_device_label;
+
+    #[test]
+    fn notes_why_the_scanner_is_unavailable() {
+        assert_eq!(
+            lost_device_label("Flextight 848", "123", true, false).as_deref(),
+            Some("Flextight 848 123 (not responding)")
+        );
+        assert_eq!(
+            lost_device_label("Flextight 848", "123", false, false).as_deref(),
+            Some("Flextight 848 123 (disconnected)")
+        );
+        assert_eq!(lost_device_label("Flextight 848", "123", true, true), None);
     }
 }
