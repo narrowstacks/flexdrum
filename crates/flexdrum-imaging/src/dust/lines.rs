@@ -1,18 +1,20 @@
-//! Scratches at any angle (#142): thin dense lines, straight or gently curved, at least
-//! [`MIN_LEN_MM`] long.
+//! Scratches at any angle (#142): thin lines, straight or gently curved, at least
+//! [`MIN_LEN_MM`] long, denser than the film or (emulsion scratches, #181) less dense.
 //!
 //! On a copy of the density reduced to about 800 dpi (4 x 4 pixels at 3200 dpi), each pixel's
 //! ridge (how much denser it is than both pixels about 60 microns to either side across the
-//! line, so the dense side of an edge scores nothing) is averaged along segments of half a millimetre at many angles, and
-//! the strongest angle kept, in grain units and over the local roughness of the picture (so
-//! texture scores less). Connected strong pixels at about one angle form pieces, and pieces that
-//! continue one another across short gaps (where texture crosses the line) are linked into a
-//! candidate line. A line is kept when it is long, thin and about straight, and the scan's density
-//! across it, averaged along it, shows a peak with the same film on both sides (a picture edge
-//! has a different side each way), standing out along its whole length, with no other picture
-//! structure running beside it (picture lines rarely come alone; a scratch crosses the picture
-//! regardless of it). Lines less dense than the film (a dark wire against the sky, on a negative)
-//! are never candidates.
+//! line, so the dense side of an edge scores nothing) is averaged along segments of half a
+//! millimetre at many angles, and the strongest angle kept, in grain units and over the local
+//! roughness of the picture (so texture scores less). Connected strong pixels at about one angle
+//! form pieces, and pieces that continue one another across short gaps (where texture crosses
+//! the line) are linked into a candidate line. A line is kept when it is long, thin and about
+//! straight, and the scan's density across it, averaged along it, shows a peak with the same
+//! film on both sides (a picture edge has a different side each way), standing out along its
+//! whole length, with no other picture structure running beside it (picture lines rarely come
+//! alone; a scratch crosses the picture regardless of it). One that passes on plain film is
+//! followed on into texture too dense for the search. Then its ends: a line of the picture ends
+//! where something holds it, a scratch anywhere ([`End`]). The search runs again on the density
+//! turned over for lines less dense than the film.
 
 use super::{Dens, FRAME_STEP, Film, cropped, noise, px_density, straight_edge};
 use crate::helpers::{Pages, gaussian_blur, median_high};
@@ -28,6 +30,13 @@ const MAX_WIDTH_UM: f64 = 90.0;
 const RIDGE_UM: f64 = 60.0;
 /// How far beyond a line's sides the profile looks for other picture structure, micrometres.
 const OUTER_UM: f64 = 300.0;
+/// Length of film [`follow`] averages a line's profile over, mm.
+const FOLLOW_MM: f32 = 0.5;
+/// How far past a line's end [`ends`] looks at the film, mm: the widest gap linked within a line.
+const BEYOND_MM: f32 = 0.3;
+/// A line ending this near the scan's border ends at it, mm (the search cannot follow a line to
+/// the border).
+const BORDER_MM: f32 = 0.5;
 /// Rows the lines are searched in at a time, before the margin each side.
 const BAND: usize = 2048;
 
@@ -171,11 +180,30 @@ pub struct Line {
     pub clutter: f32,
     /// On a frame or film edge.
     pub on_edge: bool,
+    /// Less dense than the film (an emulsion scratch, or a dark wire on a negative).
+    pub light: bool,
+    /// How each end meets the film beyond it (see [`End`]).
+    pub ends: [End; 2],
     pub kept: bool,
 }
 
-/// Searches `linear` for lines at any angle, adding the pixels of kept ones to `scratch`. Returns every line weighed whose middle is in the band, and how many were left out on
-/// an edge.
+/// How a line's end meets the film beyond it. A line of the picture ends where something holds
+/// it (the picture's edge, or a pole, a roof, a tree); a scratch ends anywhere, or runs on past
+/// the picture onto the film.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum End {
+    /// Not seen: beyond the rows the band holds.
+    #[default]
+    Unknown,
+    /// In film like that beside it, or outside the pictures (the line crossed a picture's edge).
+    Free,
+    /// At the scan's border or a picture's edge, or where the film beyond changes by more than
+    /// the line's contrast.
+    Held,
+}
+
+/// Searches `linear` for lines at any angle, adding the pixels of kept ones to `scratch`.
+/// Returns every line weighed, each once, and how many were left out on an edge.
 pub(super) fn search(
     linear: &Image,
     g: &Geometry,
@@ -192,19 +220,19 @@ pub(super) fn search(
         return (out, 0);
     }
     let m = g.margin();
-    for y0 in (0..h).step_by(BAND) {
+    // Each band judges every line it sees and marks it in all the rows it sees, so a line
+    // across bands is marked wherever one of them keeps it; a line is counted in the band
+    // holding its middle. Ends a band cannot see are taken from the next band's line.
+    let mut seen: Vec<Seen> = Vec::new();
+    for (b, y0) in (0..h).step_by(BAND).enumerate() {
         let y1 = (y0 + BAND).min(h);
         let (c0, c1) = (y0.saturating_sub(m), (y1 + m).min(h));
         let d = Dens::new(linear, c0);
-        let lines = band(linear, (c0, c1), g, levels, t, dpi);
         let reach = (4 * g.f) as f32;
         let border = |x: f32, y: f32| {
             x < reach || y < reach || x + reach >= w as f32 || y + reach >= h as f32
         };
-        // Each band judges every line it sees and marks it in all the rows it sees, so a line
-        // across bands is marked wherever one of them keeps it; a line is counted in the band
-        // holding its middle.
-        for mut line in lines {
+        for mut line in band(linear, (c0, c1), g, levels, t, dpi, film) {
             let mid = line.points[line.points.len() / 2];
             let at = (mid.0 as usize, mid.1 as usize);
             line.on_edge = straight_edge(d, w, c1 - c0, at, dpi) > FRAME_STEP
@@ -217,27 +245,113 @@ pub(super) fn search(
                 dropped += 1;
             }
             line.kept &= !line.on_edge;
-            if line.kept {
-                mark(scratch, (w, h), &line, c0, (c0, c1), film);
+            for p in &mut line.points {
+                p.1 += c0 as f32;
             }
-            if counted {
-                for p in &mut line.points {
-                    p.1 += c0 as f32;
-                }
-                out.push(line);
-            }
+            seen.push(Seen {
+                band: b,
+                rows: (c0, c1),
+                counted,
+                line,
+            });
+        }
+    }
+    resolve_ends(&mut seen);
+    for s in seen {
+        let mut line = s.line;
+        // A picture's line is held at both ends; a light one needs a free end seen, since dark
+        // wires on a negative are common and emulsion scratches end anywhere.
+        let held = if line.light {
+            !line.ends.contains(&End::Free)
+        } else {
+            line.ends == [End::Held; 2]
+        };
+        line.kept &= !held;
+        if line.kept {
+            mark(scratch, (w, h), &line, s.rows, film);
+        }
+        if s.counted {
+            out.push(line);
         }
     }
     (out, dropped)
 }
 
-/// Adds a kept line's pixels in scan rows `rows` to `scratch` (the line's points are in band
-/// rows from `c0`), left out where they are outside the pictures or near a frame edge.
+/// A line as a band saw it, in scan coordinates.
+struct Seen {
+    band: usize,
+    /// The band's rows.
+    rows: (usize, usize),
+    /// Whether its middle is in the band's own rows.
+    counted: bool,
+    line: Line,
+}
+
+/// Gives each end a band could not see ([`End::Unknown`]) the end of the same line in the next
+/// band up or down (one of the same sign along it), as far as bands go.
+fn resolve_ends(seen: &mut [Seen]) {
+    const CELL: f32 = 4.0;
+    let cell = |(x, y): (f32, f32)| ((x / CELL).floor() as i64, (y / CELL).floor() as i64);
+    let cells: Vec<std::collections::HashSet<(i64, i64)>> = seen
+        .iter()
+        .map(|s| s.line.points.iter().map(|&p| cell(p)).collect())
+        .collect();
+    // The line in band `band` that `i` runs on into, if any.
+    let next = |i: usize, band: usize| {
+        (0..seen.len()).find(|&j| {
+            seen[j].band == band
+                && seen[j].line.light == seen[i].line.light
+                && seen[i]
+                    .line
+                    .points
+                    .iter()
+                    .filter(|&&p| {
+                        let (cx, cy) = cell(p);
+                        (cx - 1..=cx + 1)
+                            .any(|x| (cy - 1..=cy + 1).any(|y| cells[j].contains(&(x, y))))
+                    })
+                    .count()
+                    >= 8
+        })
+    };
+    // Which of a line's ends is the upper one (the lesser row).
+    let upper = |l: &Line| usize::from(l.points[0].1 > l.points[l.points.len() - 1].1);
+    let mut found = Vec::new();
+    for i in 0..seen.len() {
+        for e in 0..2 {
+            if seen[i].line.ends[e] != End::Unknown {
+                continue;
+            }
+            let up = e == upper(&seen[i].line);
+            let (mut at, mut end) = (i, End::Unknown);
+            while end == End::Unknown {
+                let band = seen[at].band;
+                let Some(band) = (if up {
+                    band.checked_sub(1)
+                } else {
+                    Some(band + 1)
+                }) else {
+                    break;
+                };
+                let Some(j) = next(at, band) else { break };
+                let u = upper(&seen[j].line);
+                end = seen[j].line.ends[if up { u } else { 1 - u }];
+                at = j;
+            }
+            found.push((i, e, end));
+        }
+    }
+    for (i, e, end) in found {
+        seen[i].line.ends[e] = end;
+    }
+}
+
+/// Adds a kept line's pixels in scan rows `rows` to `scratch`, left out where they are outside
+/// the pictures or near a frame edge.
 fn mark(
     scratch: &mut Vec<usize>,
     (w, h): (usize, usize),
     line: &Line,
-    c0: usize,
     rows: (usize, usize),
     film: &Film,
 ) {
@@ -256,7 +370,7 @@ fn mark(
                 if o.abs() > half {
                     continue;
                 }
-                let (x, y) = ((cx - uy * o).round(), (cy + ux * o).round() + c0 as f32);
+                let (x, y) = ((cx - uy * o).round(), (cy + ux * o).round());
                 if x < 0.0 || y < 0.0 || x >= w as f32 || y >= h as f32 {
                     continue;
                 }
@@ -270,7 +384,8 @@ fn mark(
     }
 }
 
-/// The lines in rows `c0..c1` of `linear`, in band coordinates.
+/// The lines in rows `c0..c1` of `linear`, in band coordinates: denser than the film, then less
+/// dense.
 fn band(
     linear: &Image,
     (c0, c1): (usize, usize),
@@ -278,10 +393,51 @@ fn band(
     levels: &Levels,
     t: f32,
     dpi: f64,
+    film: &Film,
+) -> Vec<Line> {
+    let (mut dr, wr, hr) = reduced(linear, (c0, c1), g.f);
+    let mut lines = signed(
+        linear,
+        (c0, c1),
+        (&dr, wr, hr),
+        g,
+        levels,
+        t,
+        dpi,
+        film,
+        1.0,
+    );
+    dr.iter_mut().for_each(|v| *v = -*v);
+    lines.extend(signed(
+        linear,
+        (c0, c1),
+        (&dr, wr, hr),
+        g,
+        levels,
+        t,
+        dpi,
+        film,
+        -1.0,
+    ));
+    lines
+}
+
+/// [`band`]'s lines of one sign: denser than the film for 1, less dense for -1, on the reduced
+/// density `dr` times that sign.
+#[allow(clippy::too_many_arguments)] // the band, its reduced copy, the search's sizes and levels
+fn signed(
+    linear: &Image,
+    (c0, c1): (usize, usize),
+    (dr, wr, hr): (&[f32], usize, usize),
+    g: &Geometry,
+    levels: &Levels,
+    t: f32,
+    dpi: f64,
+    film: &Film,
+    sign: f32,
 ) -> Vec<Line> {
     let (w, h, d) = (linear.width, c1 - c0, Dens::new(linear, c0));
-    let (dr, wr, hr) = reduced(linear, (c0, c1), g.f);
-    let (z, k) = strongest(&dr, wr, hr, g, levels);
+    let (z, k) = strongest(dr, wr, hr, g, levels);
     let n = g.slopes.len();
     let angle: Vec<f32> = (0..2 * n)
         .map(|k| {
@@ -326,7 +482,7 @@ fn band(
     for group in link(&pieces, g.gap, turn) {
         let len: f32 = group.iter().map(|&p| pieces[p].len).sum();
         let area: usize = group.iter().map(|&p| pieces[p].area).sum();
-        if len < g.min_len || area as f32 > len * wide {
+        if len < g.min_len / 3.0 || area as f32 > len * wide {
             continue;
         }
         let mut centre: Vec<usize> = group
@@ -351,6 +507,7 @@ fn band(
                 .collect(),
             length_mm: len * f * 25.4 / dpi as f32,
             straightness: span / len,
+            light: sign < 0.0,
             ..Line::default()
         };
         let normals: Vec<(f32, f32)> = centre
@@ -367,14 +524,25 @@ fn band(
                 }
             })
             .collect();
-        profile(d, w, h, g, &mut line, &normals);
-        line.kept = line.straightness >= 0.75
+        profile(d, sign, w, h, g, &mut line, &normals);
+        let like = line.straightness >= 0.75
             && line.width_px <= g.max_width
             && line.asymmetry <= 0.3
             && line.clutter <= 0.15
             && line.significance >= 2.0 * t
             && line.evenness >= 0.35
             && line.contrast >= super::min_excess(t);
+        // Where texture as dense as the line crosses it every few pixels, the search breaks it
+        // up: a line that looks like a scratch on plain film is followed on into the texture.
+        if like {
+            follow(d, sign, (w, h), g, &mut line);
+        }
+        if line.length_mm < MIN_LEN_MM as f32 {
+            continue;
+        }
+        line.ends = ends(d, (w, h), c0, linear.height, g, &line, film);
+        // Whether it is held at its ends is judged once every band is searched.
+        line.kept = like;
         lines.push(line);
     }
     lines
@@ -532,19 +700,21 @@ fn components(
 
 /// The mean density profile across the line, and its contrast, symmetry, width and how evenly
 /// it holds along the line.
-fn profile(d: Dens, w: usize, h: usize, g: &Geometry, line: &mut Line, normals: &[(f32, f32)]) {
+/// The density is taken times `sign` (-1 for a line less dense than the film).
+fn profile(
+    d: Dens,
+    sign: f32,
+    w: usize,
+    h: usize,
+    g: &Geometry,
+    line: &mut Line,
+    normals: &[(f32, f32)],
+) {
     let reach = (g.max_width / 2.0).ceil() as i32 + 1;
     let side = (g.r * g.f) as i32 + 2;
     let outer = (OUTER_UM * g.px_per_um).round() as i32;
     let p = reach + side + outer;
-    let at = |x: f32, y: f32| {
-        let (x, y) = (x.clamp(0.0, (w - 2) as f32), y.clamp(0.0, (h - 2) as f32));
-        let (xi, yi) = (x as usize, y as usize);
-        let (fx, fy) = (x - xi as f32, y - yi as f32);
-        let i = yi * w + xi;
-        (d.at(i) * (1.0 - fx) + d.at(i + 1) * fx) * (1.0 - fy)
-            + (d.at(i + w) * (1.0 - fx) + d.at(i + w + 1) * fx) * fy
-    };
+    let at = |x: f32, y: f32| sign * between(d, w, h, x, y);
     // Move each point onto the line's own peak (the reduced copy places it only within a
     // reduced pixel), smoothed along the line.
     let span = g.f as i32;
@@ -652,6 +822,227 @@ fn profile(d: Dens, w: usize, h: usize, g: &Geometry, line: &mut Line, normals: 
         clutter = clutter.max(ridge).max(step);
     }
     line.clutter = clutter / contrast.max(1e-6);
+}
+
+/// Extends `line` (band coordinates, `w` x `h`; density times `sign`) past each end for as long
+/// as the mean profile across its path, over [`FOLLOW_MM`] at a time, shows a peak of at least
+/// half its contrast within two pixels of where it should be; up to two steps without one are
+/// bridged. The steps' density averages texture that crosses the line out, where the search's
+/// short segments break.
+fn follow(d: Dens, sign: f32, (w, h): (usize, usize), g: &Geometry, line: &mut Line) {
+    let px_mm = (g.px_per_um * 1000.0) as f32;
+    let reach = (g.max_width / 2.0).ceil() as i32 + 1;
+    let side = (g.r * g.f) as i32 + 2;
+    let q = reach + side;
+    let step = ((FOLLOW_MM * px_mm / 2.0).round() as i32).max(2);
+    let window = 2 * step;
+    let need = 0.5 * line.contrast;
+    let inside =
+        |x: f32, y: f32| x >= 0.0 && y >= 0.0 && x <= (w - 2) as f32 && y <= (h - 2) as f32;
+    let mut added = 0usize;
+    for end in 0..2 {
+        // The path from the far end to this one, and what is found beyond.
+        let mut path: Vec<(f32, f32)> = if end == 0 {
+            line.points.iter().rev().copied().collect()
+        } else {
+            line.points.clone()
+        };
+        let start = path.len();
+        let (mut kept, mut misses) = (start, 0);
+        loop {
+            let tip = path[path.len() - 1];
+            let Some(&back) = path
+                .iter()
+                .rev()
+                .find(|p| (p.0 - tip.0).hypot(p.1 - tip.1) >= px_mm)
+                .or(path.first())
+            else {
+                break;
+            };
+            let len = (tip.0 - back.0).hypot(tip.1 - back.1);
+            if len < 1.0 {
+                break;
+            }
+            let (ux, uy) = ((tip.0 - back.0) / len, (tip.1 - back.1) / len);
+            let (nx, ny) = (-uy, ux);
+            let far = (tip.0 + ux * window as f32, tip.1 + uy * window as f32);
+            if [-1.0, 1.0].iter().any(|s| {
+                let o = s * q as f32;
+                !inside(far.0 + nx * o, far.1 + ny * o) || !inside(tip.0 + nx * o, tip.1 + ny * o)
+            }) {
+                break;
+            }
+            let prof: Vec<f32> = (-q..=q)
+                .map(|o| {
+                    (1..=window)
+                        .map(|a| {
+                            let (a, o) = (a as f32, o as f32);
+                            between(d, w, h, tip.0 + ux * a + nx * o, tip.1 + uy * a + ny * o)
+                        })
+                        .sum::<f32>()
+                        * sign
+                        / window as f32
+                })
+                .collect();
+            let at = |o: i32| prof[(o + q) as usize];
+            let best = (-2..=2)
+                .max_by(|&a, &b| {
+                    let s = |o: i32| at(o - 1) + at(o) + at(o + 1);
+                    s(a).total_cmp(&s(b))
+                })
+                .unwrap_or(0);
+            let mean = |r: std::ops::RangeInclusive<i32>| {
+                let n = r.clone().count().max(1) as f32;
+                r.map(at).sum::<f32>() / n
+            };
+            let (l, r) = (
+                mean((best - reach - side + 2).max(-q)..=best - reach),
+                mean(best + reach..=(best + reach + side - 2).min(q)),
+            );
+            let c = at(best) - (l + r) / 2.0;
+            let hit = c >= need && (l - r).abs() <= c;
+            // On one step along the line, halfway to the peak's offset.
+            let shift = best as f32 / 2.0;
+            for a in 1..=step {
+                let t = a as f32 / step as f32;
+                let (a, o) = (a as f32, shift * t);
+                path.push((tip.0 + ux * a + nx * o, tip.1 + uy * a + ny * o));
+            }
+            if hit {
+                kept = path.len();
+                misses = 0;
+            } else {
+                misses += 1;
+                if misses > 2 {
+                    break;
+                }
+            }
+        }
+        path.truncate(kept);
+        added += kept - start;
+        if end == 0 {
+            path.reverse();
+        }
+        line.points = path;
+    }
+    line.length_mm += added as f32 / px_mm;
+}
+
+/// The density at `(x, y)` between pixels (bilinear), clamped to the band (`w` x `h`).
+fn between(d: Dens, w: usize, h: usize, x: f32, y: f32) -> f32 {
+    let (x, y) = (x.clamp(0.0, (w - 2) as f32), y.clamp(0.0, (h - 2) as f32));
+    let (xi, yi) = (x as usize, y as usize);
+    let (fx, fy) = (x - xi as f32, y - yi as f32);
+    let i = yi * w + xi;
+    (d.at(i) * (1.0 - fx) + d.at(i + 1) * fx) * (1.0 - fy)
+        + (d.at(i + w) * (1.0 - fx) + d.at(i + w + 1) * fx) * fy
+}
+
+/// How each end of `line` (its points from [`profile`], in band rows from scan row `c0`; the
+/// band `w` x `h`, the scan `scan_h` rows) meets the film beyond it ([`End`]): the film within
+/// [`BEYOND_MM`] past it, across the width of the line's profile, against the film beside its
+/// last half millimetre.
+fn ends(
+    d: Dens,
+    (w, h): (usize, usize),
+    c0: usize,
+    scan_h: usize,
+    g: &Geometry,
+    line: &Line,
+    film: &Film,
+) -> [End; 2] {
+    let px_mm = (g.px_per_um * 1000.0) as f32;
+    let reach = (g.max_width / 2.0).ceil() + 1.0;
+    let side = (g.r * g.f) as f32 + 2.0;
+    let beyond = (BEYOND_MM * px_mm).round() as i32;
+    let border = BORDER_MM * px_mm;
+    let pts = &line.points;
+    let off_scan = |x: f32, y: f32| {
+        let y = y + c0 as f32;
+        x < border || y < border || x > w as f32 - 1.0 - border || y > scan_h as f32 - 1.0 - border
+    };
+    let off_band = |y: f32| y < 0.0 || y > (h - 2) as f32;
+    let one = |order: &mut dyn Iterator<Item = (f32, f32)>| -> End {
+        let order: Vec<(f32, f32)> = order.collect();
+        let tip = order[0];
+        let back = order
+            .iter()
+            .copied()
+            .find(|p| (p.0 - tip.0).hypot(p.1 - tip.1) >= 0.5 * px_mm)
+            .unwrap_or(order[order.len() - 1]);
+        let len = (tip.0 - back.0).hypot(tip.1 - back.1);
+        if len < 1.0 {
+            return End::Unknown;
+        }
+        let (ux, uy) = ((tip.0 - back.0) / len, (tip.1 - back.1) / len);
+        let (nx, ny) = (-uy, ux);
+        let scan_y = tip.1 + c0 as f32;
+        if film.beyond(tip.0, scan_y) {
+            return End::Free;
+        }
+        let far = tip.0 + ux * beyond as f32;
+        let far_y = tip.1 + uy * beyond as f32;
+        if film.scratch_on_edge(tip.0, scan_y)
+            || off_scan(tip.0, tip.1)
+            || [-1.0, 1.0].iter().any(|s| {
+                off_scan(
+                    far + nx * s * (reach + side),
+                    far_y + ny * s * (reach + side),
+                )
+            })
+        {
+            return End::Held;
+        }
+        if [-1.0, 1.0].iter().any(|s| {
+            off_band(far_y + ny * s * (reach + side)) || off_band(tip.1 + ny * s * (reach + side))
+        }) {
+            return End::Unknown;
+        }
+        // The film beside the line's last half millimetre.
+        let (mut sum, mut n) = (0f32, 0usize);
+        for p in order
+            .iter()
+            .take_while(|p| (p.0 - tip.0).hypot(p.1 - tip.1) < 0.5 * px_mm)
+        {
+            for s in [-1.0, 1.0] {
+                let mut o = reach;
+                while o <= reach + side {
+                    sum += between(d, w, h, p.0 + nx * s * o, p.1 + ny * s * o);
+                    n += 1;
+                    o += 1.0;
+                }
+            }
+        }
+        let base = sum / n.max(1) as f32;
+        // The film beyond, in four stretches: the most it differs.
+        let q = (reach + side) as i32;
+        let step = (beyond / 4).max(1);
+        let change = (0..4)
+            .map(|k| {
+                let (mut sum, mut n) = (0f32, 0usize);
+                for a in 2 + k * step..2 + (k + 1) * step {
+                    for o in -q..=q {
+                        let (a, o) = (a as f32, o as f32);
+                        sum += between(d, w, h, tip.0 + ux * a + nx * o, tip.1 + uy * a + ny * o);
+                        n += 1;
+                    }
+                }
+                (sum / n.max(1) as f32 - base).abs()
+            })
+            .fold(0f32, f32::max);
+        if change > line.contrast {
+            End::Held
+        } else {
+            End::Free
+        }
+    };
+    if pts.len() < 2 {
+        return [End::Unknown; 2];
+    }
+    [
+        one(&mut pts.iter().copied()),
+        one(&mut pts.iter().rev().copied()),
+    ]
 }
 
 /// [`reduce`] of the density of rows `c0..c1` of `linear`, without a full-size copy of it.
@@ -1092,36 +1483,7 @@ mod tests {
                 dd[y * w + x] = v;
             }
         }
-        let mut img = Image::new(w, h);
-        for y in 0..h {
-            for x in 0..w {
-                let base = 9000.0 - 2000.0 * y as f64 / h as f64;
-                let light = base * 10f64.powf(-dd[y * w + x]);
-                // Coarse grain, shared by the channels like silver.
-                let g = 1.0 + 0.09 * rng.normal();
-                let i = (y * w + x) * 3;
-                for (c, k) in [1.0, 0.85, 0.7].into_iter().enumerate() {
-                    img.data[i + c] = (light * g * k).clamp(0.0, 16383.0) as u16;
-                }
-            }
-        }
-        // The scanner's lens: a 3 x 3 binomial blur.
-        let src = img.clone();
-        for y in 1..h - 1 {
-            for x in 1..w - 1 {
-                for c in 0..3 {
-                    let mut acc = 0u32;
-                    for (dy, ky) in [(0, 1), (1, 2), (2, 1)] {
-                        for (dx, kx) in [(0, 1), (1, 2), (2, 1)] {
-                            acc += u32::from(src.data[((y + dy - 1) * w + x + dx - 1) * 3 + c])
-                                * ky
-                                * kx;
-                        }
-                    }
-                    img.data[(y * w + x) * 3 + c] = (acc / 16) as u16;
-                }
-            }
-        }
+        let img = render(&dd, w, h, &mut rng);
         let curved: Vec<(usize, usize)> = (0..=((a1 - a0) * 20.0) as usize)
             .map(|s| {
                 let (x, y) = arc(a0 + s as f64 / 20.0);
@@ -1140,6 +1502,40 @@ mod tests {
             water,
             foliage,
         }
+    }
+
+    /// A negative from its density `dd` (`w` x `h`): coarse grain (0.04 D a pixel), shared by
+    /// the channels like silver, through the scanner's lens (a 3 x 3 binomial blur).
+    fn render(dd: &[f64], w: usize, h: usize, rng: &mut Rng) -> Image {
+        let mut img = Image::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let base = 9000.0 - 2000.0 * y as f64 / h as f64;
+                let light = base * 10f64.powf(-dd[y * w + x]);
+                let g = 1.0 + 0.09 * rng.normal();
+                let i = (y * w + x) * 3;
+                for (c, k) in [1.0, 0.85, 0.7].into_iter().enumerate() {
+                    img.data[i + c] = (light * g * k).clamp(0.0, 16383.0) as u16;
+                }
+            }
+        }
+        let src = img.clone();
+        for y in 1..h - 1 {
+            for x in 1..w - 1 {
+                for c in 0..3 {
+                    let mut acc = 0u32;
+                    for (dy, ky) in [(0, 1), (1, 2), (2, 1)] {
+                        for (dx, kx) in [(0, 1), (1, 2), (2, 1)] {
+                            acc += u32::from(src.data[((y + dy - 1) * w + x + dx - 1) * 3 + c])
+                                * ky
+                                * kx;
+                        }
+                    }
+                    img.data[(y * w + x) * 3 + c] = (acc / 16) as u16;
+                }
+            }
+        }
+        img
     }
 
     /// erf, Abramowitz and Stegun 7.1.26 (error under 1.5e-7).
@@ -1202,6 +1598,161 @@ mod tests {
         assert!(diagonal >= 0.85, "diagonal scratch {diagonal:.2} marked");
         assert!(curved >= 0.85, "curved scratch {curved:.2} marked");
         assert_eq!((edge, wire, horizon), (0.0, 0.0, 0.0));
+        assert_eq!(texture, 0);
+    }
+
+    /// What the #181 fixture holds: centre lines by kind.
+    struct FollowUps {
+        img: Image,
+        /// Scratches that must be marked: a light one (an emulsion scratch, less dense than the
+        /// film) across plain sky, and a dense one across fine ripples.
+        light: Vec<(usize, usize)>,
+        ripples: Vec<(usize, usize)>,
+        /// Picture that must not be: a cable across the sky from border to border, a cable
+        /// from the border to a pole, and a dark wire (less dense on the negative).
+        cable: Vec<(usize, usize)>,
+        pole_cable: Vec<(usize, usize)>,
+        wire: Vec<(usize, usize)>,
+        /// Row from which the ripples fill the scan.
+        ripple_top: usize,
+    }
+
+    /// A 1800 x 1500 px negative at 3200 dpi like [`fixture`]'s. Plain sky above, with two
+    /// dense cables (0.1 D, 2.4 px at half height) alone on it, one held by the scan's borders
+    /// and one by a pole, and a dark wire (0.12 D less dense) from border to border; a light
+    /// scratch (0.08 D less dense, 3 px) crosses the sky diagonally and ends in it. Below, fine
+    /// ripples: dense streaks (0.06 to 0.12 D) at about 15 degrees every 3 to 6 rows, as dense as the scratch,
+    /// crossed by a dense scratch (0.08 D).
+    fn follow_ups() -> FollowUps {
+        let (w, h) = (1800usize, 1500usize);
+        let ripple_top = 960usize;
+        let mut rng = Rng::new(29);
+        let gauss = |d: f64, s: f64| (-d * d / (2.0 * s * s)).exp();
+        let cable = ((0.0, 120.0), (1799.0, 200.0));
+        let pole = (1300.0, 1330.0, 380.0, 560.0);
+        let pole_cable = ((0.0, 470.0), (1300.0, 500.0));
+        let wire = ((0.0, 650.0), (1799.0, 620.0));
+        let light = ((250.0, 260.0), (1050.0, 400.0));
+        let scratch = ((300.0, 700.0), (1300.0, 1480.0));
+        let mut dd = vec![0f64; w * h];
+        // Fine ripples at about 15 degrees, stamped: dense streaks 20 to 80 px long, a new one
+        // every 3 to 6 rows.
+        let mut y0 = ripple_top as f64;
+        while y0 < h as f64 {
+            let mut x0 = -40.0 * rng.next();
+            while x0 < w as f64 {
+                let len = 20.0 + 60.0 * rng.next();
+                let (cx, cy) = (x0 + len / 2.0, y0 + 2.0 * (rng.next() - 0.5));
+                let (tilt, s, d) = (
+                    -0.27 + (rng.next() - 0.5) * 0.15,
+                    0.8 + 0.7 * rng.next(),
+                    0.06 + 0.06 * rng.next(),
+                );
+                let (xa, xb) = ((cx - len).max(0.0) as usize, ((cx + len) as usize).min(w));
+                let (ya, yb) = (
+                    (cy - 0.3 * len - 8.0).max(ripple_top as f64) as usize,
+                    ((cy + 0.3 * len + 8.0) as usize).min(h),
+                );
+                for y in ya..yb {
+                    for x in xa..xb {
+                        let (dx, dy) = (x as f64 - cx, y as f64 - cy - tilt * (x as f64 - cx));
+                        dd[y * w + x] += d * gauss(dy, s) * gauss(dx, len / 2.0);
+                    }
+                }
+                x0 += len * (0.6 + 0.6 * rng.next());
+            }
+            y0 += 3.0 + 3.0 * rng.next();
+        }
+        for y in 0..h {
+            for x in 0..w {
+                let p = (x as f64, y as f64);
+                let mut v = dd[y * w + x];
+                v += 0.1 * gauss(to_segment(p, cable.0, cable.1), 1.0);
+                v += 0.1 * gauss(to_segment(p, pole_cable.0, pole_cable.1), 1.0);
+                if (pole.0..pole.1).contains(&p.0) && (pole.2..pole.3).contains(&p.1) {
+                    v += 0.35;
+                }
+                v -= 0.12 * gauss(to_segment(p, wire.0, wire.1), 1.0);
+                // The scratches lie on the film, over everything.
+                v -= 0.08 * gauss(to_segment(p, light.0, light.1), 1.3);
+                v += 0.08 * gauss(to_segment(p, scratch.0, scratch.1), 1.3);
+                dd[y * w + x] = v;
+            }
+        }
+        FollowUps {
+            img: render(&dd, w, h, &mut rng),
+            light: along(light.0, light.1),
+            ripples: along(scratch.0, scratch.1),
+            cable: along(cable.0, cable.1),
+            pole_cable: along(pole_cable.0, (pole_cable.1.0 - 1.0, pole_cable.1.1)),
+            wire: along(wire.0, wire.1),
+            ripple_top,
+        }
+    }
+
+    /// #181: a light scratch and a scratch through ripples are marked; cables alone on plain film
+    /// and a dark wire, each held at both ends, are not.
+    #[test]
+    fn light_scratches_and_scratches_through_ripples_are_marked_and_cables_are_not() {
+        let f = follow_ups();
+        let (w, h) = (f.img.width, f.img.height);
+        let m = detect(&f.img, 3200.0, 0.5);
+        for l in super::super::lines(&f.img, 3200.0, 0.5) {
+            let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
+            println!(
+                "({:.0}, {:.0}) to ({:.0}, {:.0}) light {} {:.1} mm str {:.2} c {:.3} asym {:.2} w {:.0} sig {:.0} even {:.2} clut {:.2} ends {:?} edge {} kept {}",
+                a.0,
+                a.1,
+                b.0,
+                b.1,
+                l.light,
+                l.length_mm,
+                l.straightness,
+                l.contrast,
+                l.asymmetry,
+                l.width_px,
+                l.significance,
+                l.evenness,
+                l.clutter,
+                l.ends,
+                l.on_edge,
+                l.kept
+            );
+        }
+        let marked = |x: usize, y: usize, r: usize| {
+            (y.saturating_sub(r)..(y + r + 1).min(h)).any(|yy| {
+                (x.saturating_sub(r)..(x + r + 1).min(w)).any(|xx| m.get(xx, yy) == state::SCRATCH)
+            })
+        };
+        let scratches: Vec<_> = f.light.iter().chain(&f.ripples).copied().collect();
+        let crossing = |x: usize, y: usize| {
+            scratches
+                .iter()
+                .any(|&(sx, sy)| sx.abs_diff(x) <= 10 && sy.abs_diff(y) <= 10)
+        };
+        let cover = |pts: &[(usize, usize)]| {
+            pts.iter().filter(|&&(x, y)| marked(x, y, 1)).count() as f64 / pts.len() as f64
+        };
+        let near = |pts: &[(usize, usize)]| {
+            pts.iter()
+                .filter(|&&(x, y)| !crossing(x, y) && marked(x, y, 6))
+                .count()
+        };
+        let texture = (f.ripple_top..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| m.get(x, y) == state::SCRATCH && !crossing(x, y))
+            .count();
+        let (light, ripples) = (cover(&f.light), cover(&f.ripples));
+        let (cable, pole, wire) = (near(&f.cable), near(&f.pole_cable), near(&f.wire));
+        println!(
+            "light {light:.2}, through ripples {ripples:.2}; near cable {cable}, pole cable {pole}, wire {wire}; {texture} px in ripples"
+        );
+        assert!(light >= 0.85, "light scratch {light:.2} marked");
+        assert!(
+            ripples >= 0.85,
+            "scratch through ripples {ripples:.2} marked"
+        );
+        assert_eq!((cable, pole, wire), (0, 0, 0));
         assert_eq!(texture, 0);
     }
 }

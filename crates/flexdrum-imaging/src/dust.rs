@@ -26,7 +26,7 @@ use crate::repair::{Marks, Mask, state};
 
 mod lines;
 mod stream;
-pub use lines::Line;
+pub use lines::{End, Line};
 
 /// Speck densities are relative, so full scale serves.
 const SCALE: DensityScale = DensityScale::full_scale();
@@ -1056,6 +1056,12 @@ impl Film {
     /// Whether a scratch piece at a point (pixels) is outside every picture or near an edge.
     fn scratch_on_edge(&self, x: f32, y: f32) -> bool {
         self.within(x, y, Self::SCRATCH_EDGE_CM.max(self.precision))
+    }
+
+    /// Whether a point (pixels) is clearly outside every picture, by more than a scratch piece's
+    /// margin. With no picture found with confidence, nothing is.
+    fn beyond(&self, x: f32, y: f32) -> bool {
+        self.within(x, y, -Self::SCRATCH_EDGE_CM.max(self.precision))
     }
 
     /// Whether a point (pixels) is less than `inset` cm inside every picture.
