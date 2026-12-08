@@ -401,6 +401,9 @@ pub struct Workspace {
     /// The connection was lost and has not come back: Some(true) while the session waits for
     /// the scanner to return by itself, Some(false) when it needs Reconnect.
     lost: Option<bool>,
+    /// The scanner that was connected last (name, serial): the greyed entry in the device list
+    /// while `lost` is set.
+    last_scanner: Option<(String, String)>,
     /// The Tasks tab and the quit guard.
     tasks: tasks::TasksUi,
     /// The connected scanner's firmware revision, for diagnostics.
@@ -688,6 +691,7 @@ impl Workspace {
             session,
             connected: None,
             lost: None,
+            last_scanner: None,
             tasks: Default::default(),
             firmware_revision: String::new(),
             simulated: false,

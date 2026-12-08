@@ -451,14 +451,15 @@ impl Workspace {
     pub(super) fn tasks_debug(&self) -> String {
         let tasks = self.background_tasks();
         let mut out = format!(
-            "tasks: {}{}\nreconnect: {}\n",
+            "tasks: {}{}\nreconnect: {}\nlost device: {}\n",
             tasks.len(),
             if self.tasks.show { " (shown)" } else { "" },
             match self.lost {
                 None => "none",
                 Some(true) => "watching",
                 Some(false) => "manual",
-            }
+            },
+            self.lost_device_label().as_deref().unwrap_or("none"),
         );
         for t in &tasks {
             out += &format!(
