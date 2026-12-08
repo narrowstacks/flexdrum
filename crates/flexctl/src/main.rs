@@ -37,6 +37,7 @@ use flexdrum_imaging::lut::{self, LutOptions};
 use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
+use flexdrum_library::export::{self, ExportJob, Source, Write};
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -553,18 +554,15 @@ fn write_outputs(
             let spec = export_spec(out, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
                 let linked = out.link || flexdrum_library::ConfigDir::resolve().link_exports();
-                match source.as_deref().filter(|s| s.is_file() && linked) {
-                    Some(src) => {
-                        let (sref, lib) = roundtrip::source_ref(src, None);
-                        let done = flexdrum_imaging::roundtrip::export_with_origin(
-                            doc, &p, &spec, opts, &sref,
-                        )?;
-                        let render = flexdrum_imaging::roundtrip::Render::of(&spec, opts);
-                        roundtrip::record(lib.as_ref(), &p, sref.scan, &done, &render);
-                    }
-                    None => doc.export(&p, &spec, opts)?,
-                }
-                eprintln!("wrote {}", p.display());
+                let src = source.as_deref().filter(|s| s.is_file() && linked);
+                let lib = src.and_then(|_| roundtrip::existing_library(None));
+                let job = ExportJob {
+                    doc,
+                    path: &p,
+                    write: Write::New { spec: &spec, opts },
+                    source: src.map(|path| Source { path, scan: None }),
+                };
+                roundtrip::wrote(&p, &export::run(&job, lib.as_ref())?);
             }
         }
     }
@@ -1228,6 +1226,26 @@ mod tests {
         let none = convert(&["--output-space", "none", "--gray-output", "none"]);
         assert_eq!(none.output_space, Some(OutputSpace::Unconverted));
         assert_eq!(none.gray_output, Some(GrayOutput::Unconverted));
+    }
+
+    /// `--export` goes through the one export path, so the file is read back after writing; a
+    /// path it cannot write is an error.
+    #[test]
+    fn an_export_is_written_and_read_back() {
+        let dir = std::env::temp_dir().join(format!("flexctl-export-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = flexdrum_library::fixtures::scan(1, develop::Film::Positive);
+        let jpg = dir.join("x.jpg");
+        let out = convert(&["--export", jpg.to_str().unwrap(), "--long-edge", "64"]);
+        write_outputs(&doc, &out, None, "x", None).unwrap();
+        assert!(flexdrum_imaging::verify::check_written(&jpg, Format::Jpeg).is_ok());
+        // A folder where the file should go.
+        let taken = dir.join("taken.jpg");
+        std::fs::create_dir_all(&taken).unwrap();
+        let out = convert(&["--export", taken.to_str().unwrap()]);
+        assert!(write_outputs(&doc, &out, None, "x", None).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

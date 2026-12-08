@@ -96,6 +96,11 @@ original raw 3F, and re-export over the same file with their catalog edits kept.
   Update Export. A missing source scan opens a sheet naming the file and its hash, with Find Moved
   Files and Locate Scan. The Mac app bundle declares TIFF, JPEG, PNG, WebP and AVIF as document
   types with Alternate rank (an editor, not the default handler).
+- One export path (`crates/flexdrum-library/src/export.rs`, #229): the app's single, batch and
+  update exports, `flexctl --export` and `flexctl update-export` all write, link (when "Link
+  exports" is on, or `--link`), read the file back (`verify::check_written`) and record it in
+  the library the same way. Batch exports link and record since; single, update and `flexctl`
+  exports are read back since. The batch's move-source-to-Trash option stays batch only.
 - `flexctl export-info FILE` (what an export records, whether its source is found, whether it is
   still as Flexdrum wrote it) and `flexctl update-export FILE [--source 3F] [--setting
   library|export] [--force]`.
@@ -179,7 +184,7 @@ file into the catalog. `flexctl convert --export FILE --link` links one export w
   (the file side is tested with a planted XMP edit only).
 - Keep IPTC and EXIF blocks other apps added (only XMP is merged); AVIF exports lose foreign
   metadata on update since the encoder writes none and the sidecar is ours.
-- DNG exports are not linked. Batch exports (Output Folder, `flexctl` scans) link only when the
+- DNG exports are not linked. Exports (single, batch, `flexctl` scans) link only when the
   source is a file; exports of unsaved scans and previews carry no link.
 - Library view: list a scan's exports (the `exports` table has them) and show linked exports
   that changed on disk.

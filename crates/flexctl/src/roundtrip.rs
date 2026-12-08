@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use flexdrum_imaging::document::ScanDocument;
-use flexdrum_imaging::roundtrip::{self, Origin, SourceRef, read_origin};
-use flexdrum_library::{ExportState, Library, SourceLookup, source_ref_of};
+use flexdrum_imaging::roundtrip::{Origin, read_origin};
+use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
+use flexdrum_library::{ExportState, Library, SourceLookup};
 
 use crate::Result;
 
@@ -49,30 +50,17 @@ pub struct UpdateArgs {
 
 /// The library at `path` (or the default), only when its file exists: a read-only look must not
 /// create one.
-fn existing_library(path: Option<&Path>) -> Option<Library> {
+pub fn existing_library(path: Option<&Path>) -> Option<Library> {
     let p = path.map_or_else(flexdrum_library::default_path, Path::to_path_buf);
     p.is_file().then(|| Library::open(&p).ok()).flatten()
 }
 
-/// What an export of `source` should record, and the library to record the export in.
-pub fn source_ref(source: &Path, library: Option<&Path>) -> (SourceRef, Option<Library>) {
-    let lib = existing_library(library);
-    (source_ref_of(lib.as_ref(), source), lib)
-}
-
-/// Records an export in the library when there is one (so an update can tell it from a retouch).
-pub fn record(
-    lib: Option<&Library>,
-    path: &Path,
-    scan: Option<i64>,
-    o: &roundtrip::Exported,
-    o_render: &roundtrip::Render,
-) {
-    if let Some(l) = lib
-        && let Err(e) = l.record_export(path, scan, &o.pixel_hash, o_render)
-    {
-        eprintln!("note: export not recorded in the library: {e}");
+/// Reports an export the one export path wrote, after its notes.
+pub fn wrote(path: &Path, done: &Exported) {
+    for n in &done.notes {
+        eprintln!("note: {n}");
     }
+    eprintln!("wrote {}", path.display());
 }
 
 fn describe(o: &Origin) {
@@ -228,9 +216,22 @@ pub fn update(a: UpdateArgs) -> Result<()> {
     } else {
         eprintln!("note: no setting found for the source; using the one in the 3F file");
     }
-    let (source, lib2) = source_ref(&source_path, a.library.as_deref());
-    let done = roundtrip::update_export(&doc, &a.file, &source, &o.render, None)?;
-    record(lib2.as_ref(), &a.file, source.scan, &done, &o.render);
+    let job = ExportJob {
+        doc: &doc,
+        path: &a.file,
+        write: Write::Update {
+            render: &o.render,
+            input: None,
+        },
+        source: Some(Source {
+            path: &source_path,
+            scan: None,
+        }),
+    };
+    let done = export::run(&job, lib.as_ref())?;
+    for n in &done.notes {
+        eprintln!("note: {n}");
+    }
     eprintln!(
         "updated {} ({} x {} px) from {}",
         a.file.display(),
