@@ -105,6 +105,8 @@ impl Detection {
 /// Edge step thresholds, density units.
 const OPEN_D: f32 = 0.06;
 const BASE_TOL: f32 = 0.10;
+/// Confidence kept per side of a picture with no edge found inside the scan.
+const OPEN_SIDE: f32 = 0.6;
 /// Skews of separate edges that agree within this make one measurement, degrees.
 const AGREE_DEG: f32 = 0.35;
 
@@ -583,9 +585,31 @@ struct Line {
     ratio: f32,
 }
 
-/// Least squares through `pts` (a, b), refitted without outliers.
+/// Least squares through `pts` (a, b), refitted without outliers. It starts from the points
+/// near the line through two of them (half the points apart) that the most points lie near, so
+/// picture detail beside part of an edge cannot tilt the first fit away from the edge.
 fn robust_line(pts: &[(f32, f32)], samples: usize) -> Option<Line> {
-    let mut use_: Vec<(f32, f32)> = pts.to_vec();
+    const NEAR: f32 = 1.5;
+    let half = pts.len() / 2;
+    let near = |p: &(f32, f32), q: &(f32, f32), r: &(f32, f32)| {
+        let slope = (q.1 - p.1) / (q.0 - p.0);
+        (r.1 - p.1 - slope * (r.0 - p.0)).abs() <= NEAR
+    };
+    let start = (0..half)
+        .filter(|&i| pts[i + half].0 > pts[i].0)
+        .max_by_key(|&i| {
+            let n = pts
+                .iter()
+                .filter(|r| near(&pts[i], &pts[i + half], r))
+                .count();
+            // Ties go to the first pair.
+            (n, std::cmp::Reverse(i))
+        })?;
+    let mut use_: Vec<(f32, f32)> = pts
+        .iter()
+        .copied()
+        .filter(|r| near(&pts[start], &pts[start + half], r))
+        .collect();
     let mut line = None;
     for _ in 0..4 {
         if use_.len() < 6 {
@@ -619,7 +643,9 @@ fn robust_line(pts: &[(f32, f32)], samples: usize) -> Option<Line> {
             ratio: use_.len() as f32 / samples.max(1) as f32,
         });
     }
-    line.filter(|l| l.inliers >= 6 && l.ratio >= 0.3)
+    // A fifth of the edge: a frame edge seen only where the picture beside it is not as clear
+    // as the base still places that side.
+    line.filter(|l| l.inliers >= 6 && l.ratio >= 0.2)
 }
 
 /// Which side of a frame an edge is.
@@ -813,7 +839,13 @@ fn fit_frame(
         let off = (along - 1.0).abs().max((across - 1.0).abs() * 0.5);
         (1.0 - off * 2.0).clamp(0.2, 1.0)
     });
-    let confidence = (0.35 * edges_found + 0.35 * support + 0.3 * gap_clear) * size_fit;
+    // A side with no edge found that is not at the scan's border leaves the picture's extent
+    // there a guess: picture as clear as the base (or as dense as a slide's rebate) runs on.
+    let at_border = [y0 <= 1, y1 + 2 >= map.h, x0 <= 1, x1 + 2 >= map.w];
+    let open = (0..4).filter(|&i| !found[i] && !at_border[i]).count();
+    let confidence = (0.35 * edges_found + 0.35 * support + 0.3 * gap_clear)
+        * size_fit
+        * OPEN_SIDE.powi(open as i32);
     (
         FoundFrame {
             center,
@@ -1005,12 +1037,13 @@ mod tests {
             pub positive: bool,
             pub gray: bool,
             pub dark_top: bool,
+            pub dark_side: bool,
             pub blank: Vec<usize>,
         }
 
         impl Strip {
             /// `35mm`, `120` or `single`, options `positive`, `bw`, `skew=D`, `darktop`,
-            /// `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
+            /// `darkside`, `blank=I`, `pitch=CM`, `jitter` (uneven spacing).
             pub fn parse(spec: &str) -> (Strip, (f32, f32)) {
                 let mut p = spec.split(',');
                 let (size, film_w, pic, n, mut pitch) = match p.next().unwrap() {
@@ -1048,6 +1081,7 @@ mod tests {
                     positive: false,
                     gray: false,
                     dark_top: false,
+                    dark_side: false,
                     blank: Vec::new(),
                 };
                 for o in opts {
@@ -1059,6 +1093,7 @@ mod tests {
                         _ if o == "positive" => s.positive = true,
                         _ if o == "bw" => s.gray = true,
                         _ if o == "darktop" => s.dark_top = true,
+                        _ if o == "darkside" => s.dark_side = true,
                         _ => panic!("{o}"),
                     }
                 }
@@ -1142,6 +1177,15 @@ mod tests {
                 // A dark band along the top of the picture: night sky, close to the base on a
                 // negative and to the rebate on a slide.
                 if self.dark_top && fv < 0.25 {
+                    t = if self.positive {
+                        0.0025
+                    } else {
+                        base[ch] * 0.9
+                    };
+                }
+                // The right side of the picture as dark, behind a ragged boundary (a shoreline).
+                let shore = 0.6 + 0.06 * (std::f32::consts::TAU * fv * 4.0).sin();
+                if self.dark_side && fu > shore {
                     t = if self.positive {
                         0.0025
                     } else {
@@ -1236,6 +1280,38 @@ mod tests {
         let (d, truth, _) = run("35mm,darktop", 300.0, false);
         let f = d.pictures().next().unwrap();
         assert!(f.size.1 < truth[0].1.1 * 0.8);
+    }
+
+    /// A picture whose side runs into picture as clear as the base, behind a ragged boundary,
+    /// comes out short of that side with no edge found there: not confident.
+    #[test]
+    fn a_side_with_no_edge_is_not_confident() {
+        let (d, truth, _) = run("single,darkside", 150.0, false);
+        let f = d.pictures().next().unwrap();
+        assert!(f.size.0 < truth[0].1.0 * 0.8, "{f:?}");
+        assert!(f.confidence < 0.5, "{f:?}");
+        let (d, _, _) = run("single", 150.0, false);
+        assert!(d.pictures().next().unwrap().confidence > 0.8);
+    }
+
+    /// Picture detail beside part of an edge (a quarter of the points, all at one end) does not
+    /// tilt the line away from the edge.
+    #[test]
+    fn edge_line_ignores_detail_along_one_end() {
+        let pts: Vec<(f32, f32)> = (0..160)
+            .map(|i| {
+                let a = 20.0 + 5.0 * i as f32;
+                let b = if i >= 120 {
+                    60.0 + (i % 7) as f32
+                } else {
+                    12.0
+                };
+                (a, b + 0.001 * a + 0.1 * ((i * 37) % 5) as f32)
+            })
+            .collect();
+        let l = robust_line(&pts, 160).expect("a line");
+        assert!((l.a0 - 12.2).abs() < 0.3 && l.slope.abs() < 0.01, "{l:?}");
+        assert!(l.ratio > 0.7, "{l:?}");
     }
 
     /// Uneven spacing and frames almost touching (0.5 mm apart) still split.

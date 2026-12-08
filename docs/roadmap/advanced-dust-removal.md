@@ -300,9 +300,9 @@ a Fill choice (FlexColor or Texture); FlexColor's detector keeps FlexColor's fil
 - Frame edges: frame detection's pictures are used only at confidence 0.5 and above and at least
   0.8 cm a side (a wrong frame would drop real dust), plus a local test for a straight density
   step of 0.45 D along about a millimetre on both sides of the candidate, and the scan's border.
-- Specks are dropped only outside the detected picture, or within detection's precision of its
-  edge (one pixel of its 1400 px work copy: 3.5 to 6 scan pixels on 35 mm to 6 x 7 frames), not
-  in a 0.5 mm band inside it (#141). Of the issue's ideas this is the one that keeps the most
+- Specks are dropped only outside the detected picture (#163; until then also within
+  detection's precision of its edge, one pixel of its 1400 px work copy: 3.5 to 6 scan pixels on
+  35 mm to 6 x 7 frames), not in a 0.5 mm band inside it (#141). Of the issue's ideas this is the one that keeps the most
   dust without bringing texture back: the band was dropping real dust 5 to 65 px inside the
   frame, while the picture texture it also dropped scores far below any level's cut (under 0.11
   on the B&W 35 mm frame), so scoring already handles it; the straight-edge test still covers
@@ -390,6 +390,47 @@ detections went from 36 to 39 s to 43 to 44 s, about 2 s (15 %) a detection, nea
 the second search; wall time (best of 3) 5.2 to 5.3 s before, 5.2 to 5.8 s after. Peak memory
 of an 80 Mpx Auto export is unchanged (28.7 to 29.4 % of the scan added before, 25.1 to 30.8 %
 after): the light search reuses the band's reduced copy, turned over in place.
+
+## Done (#163)
+
+- **Dust within detection's precision of the edge.** Specks are dropped only outside the detected
+  picture. Inside it, the straight-edge test and scoring already handle the frame edge. On the
+  owner's confident frames, the detected edges lie within about 2 px of the full-resolution step
+  (4 px at most).
+- **Frame detection's edge lines** (`detect.rs`) start from the line through two edge points
+  that the most points lie near, not a least-squares fit of all of them. Picture detail along
+  part of an edge used to tilt the first fit so far that the edge was lost (three of four sides
+  on one 35 mm frame). An edge holding a fifth of the samples, not three tenths, now counts.
+- **A side with no edge found**, not at the scan's border, scales a picture's confidence by 0.6.
+  Its extent there is a guess: picture as clear as the base runs on. That keeps a frame found at
+  half its width from becoming confident (#292).
+
+Synthetic: `dust_inside_a_frame_edge_is_kept` adds 5 specks 3 to 5 px inside a soft bottom edge,
+with the fixture's precision at 5 px: 5 of 5 kept, 0 of 5 before. `edge_line_ignores_detail_along_one_end`
+and `a_side_with_no_edge_is_not_confident` (0.83 without the rule) cover detection.
+
+On the owner's B&W scans at level 50 (numbers only), detection confidence, kept specks and share
+marked, before and after:
+
+| Frame | Confidence | Kept | Marked |
+| --- | --- | --- | --- |
+| B&W 35 mm, 3222 dpi, 1 | 0.92 to 0.94 | 34 to 34 | 0.068 % |
+| B&W 35 mm, 2 | 0.94 to 0.95 | 58 to 58 | 0.036 % |
+| B&W 35 mm, 3 | 0.42 to 0.72 | 81 to 78 | 0.166 to 0.162 % |
+| B&W 35 mm, 4 (half the picture found) | 0.44 to 0.42 | 55 to 55 | 0.020 % |
+| B&W infrared, 3200 dpi, 1 | 0.63 to 0.88 | 253 to 256 | 0.060 % |
+| B&W infrared, 2 | 0.92 to 0.93 | 58 to 58 | 0.011 % |
+| B&W infrared, 3 | 0.76 to 0.90 | 75 to 75 | 0.018 % |
+
+- The 3 specks 3 to 6 px inside the edge on the first infrared frame are kept (checked by eye on
+  crops). No other candidate within 6 px inside an edge is newly kept. On the third 35 mm frame,
+  15 candidates on the frame's own edge structure, 0 to 6 px inside it, score up to 0.83; the
+  straight-edge test drops every one (steps of 0.85 to 1.3 D).
+- On the third 35 mm frame, now confident, 3 specks 24 to 36 px outside the picture (rebate
+  dust) and one scratch piece in the rebate are dropped. Nothing new is marked along any frame
+  edge.
+- The fourth 35 mm frame is the open-side case: water as clear as the base hides half the
+  picture, so it stays below 0.5 and its edge dust is still left to scoring (#292).
 
 ## Follow-ups
 
