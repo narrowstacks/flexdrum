@@ -149,7 +149,8 @@ fn every_embedding_format_records_its_origin() {
             long_edge: Some(32),
             ..spec(format)
         };
-        let out = export_with_origin(&doc, &path, &sp, &opts(), &source()).unwrap();
+        let out =
+            export_with_origin(&doc, &path, &sp, &opts(), &source(), &mut |_| Ok(())).unwrap();
         assert_eq!(out.size, (32, 24));
         assert_eq!(out.pixel_hash, pixel_hash(&path).unwrap(), "{name}");
         let o = read_origin(&path).unwrap_or_else(|| panic!("{name}: no origin"));
@@ -175,7 +176,15 @@ fn update_refuses_a_new_size_and_keeps_the_file() {
     let d = dir("size");
     let path = d.join("s.jpg");
     let before = doc();
-    export_with_origin(&before, &path, &spec(Format::Jpeg), &opts(), &source()).unwrap();
+    export_with_origin(
+        &before,
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let bytes = std::fs::read(&path).unwrap();
     let o = read_origin(&path).unwrap();
     // Rotating the image swaps its sides; the export's size must not change.
@@ -184,13 +193,30 @@ fn update_refuses_a_new_size_and_keeps_the_file() {
         .rotated(1)
         .apply_to(rotated.current());
     *rotated.settings.current_mut().unwrap() = turned;
-    let err = update_export(&rotated, &path, &source(), &o.render, Some(input()))
-        .unwrap_err()
-        .to_string();
+    let err = update_export(
+        &rotated,
+        &path,
+        &source(),
+        &o.render,
+        Some(input()),
+        &mut |_| Ok(()),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("size"), "{err}");
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     let missing = d.join("none.jpg");
-    assert!(update_export(&before, &missing, &source(), &o.render, Some(input())).is_err());
+    assert!(
+        update_export(
+            &before,
+            &missing,
+            &source(),
+            &o.render,
+            Some(input()),
+            &mut |_| Ok(())
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -200,7 +226,15 @@ fn updating_a_file_without_xmp_still_links_it() {
     let path = d.join("p.png");
     doc().export(&path, &spec(Format::Png), &opts()).unwrap();
     let render = Render::of(&spec(Format::Png), &opts());
-    update_export(&brighter(doc()), &path, &source(), &render, Some(input())).unwrap();
+    update_export(
+        &brighter(doc()),
+        &path,
+        &source(),
+        &render,
+        Some(input()),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let o = read_origin(&path).unwrap();
     assert_eq!(o.source, source());
 }
@@ -215,7 +249,15 @@ fn an_oversized_setting_is_left_out_not_the_link() {
     );
     let d = dir("big");
     let path = d.join("big.jpg");
-    export_with_origin(&d0, &path, &spec(Format::Jpeg), &opts(), &source()).unwrap();
+    export_with_origin(
+        &d0,
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let o = read_origin(&path).unwrap();
     assert!(o.setting.is_none());
     assert_eq!(o.source, source());
@@ -223,4 +265,106 @@ fn an_oversized_setting_is_left_out_not_the_link() {
 
 fn input() -> Arc<InputProfile> {
     Arc::new(InputProfile::approximate())
+}
+
+fn no_temp_left(d: &std::path::Path) -> bool {
+    std::fs::read_dir(d)
+        .unwrap()
+        .flatten()
+        .all(|e| !e.file_name().to_string_lossy().contains("flexdrum-tmp"))
+}
+
+#[test]
+fn a_failing_check_leaves_the_old_file_and_no_temp_file() {
+    let d = dir("check-fails");
+    let path = d.join("e.jpg");
+    export_with_origin(
+        &doc(),
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    let o = read_origin(&path).unwrap();
+    let mut seen = None;
+    let mut reject = |tmp: &std::path::Path| {
+        seen = Some(tmp.to_path_buf());
+        Err("bad write".to_string())
+    };
+
+    // An update, and a new export overwriting the file.
+    let e = update_export(
+        &brighter(doc()),
+        &path,
+        &source(),
+        &o.render,
+        Some(input()),
+        &mut reject,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("bad write"), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(no_temp_left(&d));
+    let e = export_with_origin(
+        &brighter(doc()),
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut reject,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("bad write"), "{e}");
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(no_temp_left(&d));
+    // The check saw the temporary file, not the target.
+    assert_ne!(seen.unwrap(), path);
+}
+
+#[test]
+fn a_passing_check_replaces_the_file() {
+    let d = dir("check-passes");
+    let path = d.join("e.jpg");
+    export_with_origin(
+        &doc(),
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut |_| Ok(()),
+    )
+    .unwrap();
+    let before = pixel_hash(&path).unwrap();
+    let o = read_origin(&path).unwrap();
+    let mut checked = 0;
+    let mut pass = |tmp: &std::path::Path| {
+        checked += 1;
+        assert!(tmp.is_file());
+        Ok(())
+    };
+    update_export(
+        &brighter(doc()),
+        &path,
+        &source(),
+        &o.render,
+        Some(input()),
+        &mut pass,
+    )
+    .unwrap();
+    assert_ne!(pixel_hash(&path).unwrap(), before);
+    export_with_origin(
+        &doc(),
+        &path,
+        &spec(Format::Jpeg),
+        &opts(),
+        &source(),
+        &mut pass,
+    )
+    .unwrap();
+    assert_eq!(pixel_hash(&path).unwrap(), before);
+    assert_eq!(checked, 2);
+    assert!(no_temp_left(&d));
 }
