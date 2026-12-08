@@ -2125,6 +2125,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-user-notifications",
  "raw-window-handle",
+ "security-framework",
  "serde",
  "serde_json",
  "windows-sys 0.61.2",

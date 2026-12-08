@@ -1,0 +1,190 @@
+//! Secrets kept in the OS credential store instead of settings.json (#287). The store sits
+//! behind [`SecretStore`] so the rules (migration, clearing) test without touching the real
+//! keychain. Secrets are keyed by account name; #286's pairing writes the paired host's secret
+//! through [`SecretStore::set`] under its own account.
+
+use crate::workspace::NetworkSettings;
+
+/// The account the network scanner host's secret is kept under.
+pub const NETWORK_HOST: &str = "network-host";
+
+/// A place secrets are kept by account name.
+pub trait SecretStore: Sync {
+    fn get(&self, account: &str) -> Result<Option<String>, String>;
+    fn set(&self, account: &str, secret: &str) -> Result<(), String>;
+    /// Removing a secret that is not there is not an error.
+    fn delete(&self, account: &str) -> Result<(), String>;
+}
+
+/// The OS credential store (`platform::secret_*`).
+pub struct OsStore;
+
+impl SecretStore for OsStore {
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        crate::platform::secret_get(account)
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        crate::platform::secret_set(account, secret)
+    }
+    fn delete(&self, account: &str) -> Result<(), String> {
+        crate::platform::secret_delete(account)
+    }
+}
+
+/// Secrets held in memory only: the unit tests' store, and the UI tests' (so they never touch
+/// the user's keychain).
+#[derive(Default)]
+pub struct MemoryStore(std::sync::Mutex<std::collections::HashMap<String, String>>);
+
+impl SecretStore for MemoryStore {
+    fn get(&self, account: &str) -> Result<Option<String>, String> {
+        Ok(self.0.lock().unwrap().get(account).cloned())
+    }
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(account.to_string(), secret.to_string());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> Result<(), String> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+/// The store the app uses: the OS one, or memory only in UI-test builds.
+pub fn default_store() -> &'static dyn SecretStore {
+    #[cfg(feature = "ui-test")]
+    {
+        static MEMORY: std::sync::LazyLock<MemoryStore> =
+            std::sync::LazyLock::new(Default::default);
+        &*MEMORY
+    }
+    #[cfg(not(feature = "ui-test"))]
+    {
+        &OsStore
+    }
+}
+
+/// Fills `net.secret` from the store. A plain-text secret from an older settings.json is moved
+/// into the store first; returns true when that happened and settings.json should be saved (the
+/// secret is no longer written to it). If the store refuses the old secret it stays in the file
+/// and is used as is, so it is not lost.
+pub fn load_network_secret(net: &mut NetworkSettings, store: &dyn SecretStore) -> bool {
+    if !net.legacy_secret.is_empty() {
+        let legacy = net.legacy_secret.trim().to_string();
+        match store.set(NETWORK_HOST, &legacy) {
+            Ok(()) => {
+                net.legacy_secret.clear();
+                net.secret = legacy;
+                return true;
+            }
+            Err(e) => {
+                log::warn!("could not move the network secret to the credential store: {e}");
+                net.secret = legacy;
+                return false;
+            }
+        }
+    }
+    match store.get(NETWORK_HOST) {
+        Ok(s) => net.secret = s.unwrap_or_default(),
+        Err(e) => log::warn!("could not read the network secret: {e}"),
+    }
+    false
+}
+
+/// Keeps `secret` as the network host's secret (an empty one removes it).
+pub fn store_network_secret(secret: &str, store: &dyn SecretStore) {
+    let r = if secret.is_empty() {
+        store.delete(NETWORK_HOST)
+    } else {
+        store.set(NETWORK_HOST, secret)
+    };
+    if let Err(e) = r {
+        log::warn!("could not keep the network secret: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECRET: &str = "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY";
+
+    #[test]
+    fn plain_text_secret_moves_to_the_store_and_out_of_the_file() {
+        let store = MemoryStore::default();
+        let mut s: crate::workspace::AppSettings = serde_json::from_str(&format!(
+            r#"{{"network":{{"address":"scanpc","secret":"{SECRET}"}}}}"#
+        ))
+        .unwrap();
+        assert!(load_network_secret(&mut s.network, &store));
+        assert_eq!(s.network.secret, SECRET);
+        assert_eq!(store.get(NETWORK_HOST).unwrap().as_deref(), Some(SECRET));
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains(SECRET), "{json}");
+        assert!(json.contains("scanpc"));
+        // The next start reads it back from the store, with nothing to migrate.
+        let mut again: crate::workspace::AppSettings = serde_json::from_str(&json).unwrap();
+        assert!(!load_network_secret(&mut again.network, &store));
+        assert_eq!(again.network.secret, SECRET);
+    }
+
+    #[test]
+    fn a_refusing_store_keeps_the_old_secret_in_the_file() {
+        struct Refuse;
+        impl SecretStore for Refuse {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                Err("no".into())
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn delete(&self, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+        }
+        let mut n = NetworkSettings {
+            legacy_secret: SECRET.into(),
+            ..Default::default()
+        };
+        assert!(!load_network_secret(&mut n, &Refuse));
+        assert_eq!(n.secret, SECRET);
+        assert!(serde_json::to_string(&n).unwrap().contains(SECRET));
+    }
+
+    #[test]
+    fn new_settings_never_write_the_secret() {
+        let n = NetworkSettings {
+            address: "h".into(),
+            secret: SECRET.into(),
+            ..Default::default()
+        };
+        assert!(!serde_json::to_string(&n).unwrap().contains(SECRET));
+    }
+
+    #[test]
+    fn clearing_the_field_removes_the_stored_secret() {
+        let store = MemoryStore::default();
+        store_network_secret(SECRET, &store);
+        assert!(store.get(NETWORK_HOST).unwrap().is_some());
+        store_network_secret("", &store);
+        assert_eq!(store.get(NETWORK_HOST).unwrap(), None);
+    }
+
+    /// Touches the real OS store: run by hand with `--ignored` on macOS or Windows.
+    #[test]
+    #[ignore]
+    fn os_store_round_trip() {
+        let store = OsStore;
+        let account = "test-round-trip";
+        store.delete(account).unwrap();
+        assert_eq!(store.get(account).unwrap(), None);
+        store.set(account, SECRET).unwrap();
+        store.set(account, "second").unwrap();
+        assert_eq!(store.get(account).unwrap().as_deref(), Some("second"));
+        store.delete(account).unwrap();
+        assert_eq!(store.get(account).unwrap(), None);
+    }
+}

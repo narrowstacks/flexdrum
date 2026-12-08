@@ -98,8 +98,8 @@ pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use menus::{MOD, bind_keys, menus};
 pub use open_urls::queue_open_urls;
-pub use prefs::AppSettings;
 use prefs::config_dir;
+pub use prefs::{AppSettings, NetworkSettings};
 
 #[derive(Clone, Debug, PartialEq)]
 enum SaveState {
@@ -619,6 +619,12 @@ impl Workspace {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workspace {
         let mut settings = AppSettings::load();
+        if crate::secrets::load_network_secret(
+            &mut settings.network,
+            crate::secrets::default_store(),
+        ) {
+            settings.save();
+        }
         let (display, display_origin) =
             crate::display::resolve(window, settings.display_profile.as_deref());
         apply_look(&settings, cx);

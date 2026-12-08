@@ -274,3 +274,35 @@ pub fn set_badge(failed: u32) {
         .dockTile()
         .setBadgeLabel(label.as_deref());
 }
+
+/// The Keychain service all of the app's secrets are filed under.
+const KEYCHAIN_SERVICE: &str = "Flexdrum";
+/// errSecItemNotFound.
+const NOT_FOUND: i32 = -25300;
+
+pub fn secret_get(account: &str) -> Result<Option<String>, String> {
+    use security_framework::passwords::get_generic_password;
+    match get_generic_password(KEYCHAIN_SERVICE, account) {
+        Ok(bytes) => String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|e| format!("keychain: {e}")),
+        Err(e) if e.code() == NOT_FOUND => Ok(None),
+        Err(e) => Err(format!("keychain: {e}")),
+    }
+}
+
+pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
+    security_framework::passwords::set_generic_password(
+        KEYCHAIN_SERVICE,
+        account,
+        secret.as_bytes(),
+    )
+    .map_err(|e| format!("keychain: {e}"))
+}
+
+pub fn secret_delete(account: &str) -> Result<(), String> {
+    match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, account) {
+        Err(e) if e.code() != NOT_FOUND => Err(format!("keychain: {e}")),
+        _ => Ok(()),
+    }
+}

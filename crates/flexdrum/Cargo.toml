@@ -50,11 +50,12 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 
 # Physical memory and CPU clocks (src/platform/windows.rs) and free disk space
-# (src/platform/disk.rs); same version as the transport.
+# (src/platform/disk.rs) and Credential Manager secrets; same version as the transport.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
+    "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
@@ -101,3 +102,5 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
     "UNUserNotificationCenter",
 ] }
 raw-window-handle = "0.6"
+# The Keychain (src/platform/macos.rs). Already in the lockfile (the TLS stack uses it).
+security-framework = "3"

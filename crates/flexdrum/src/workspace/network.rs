@@ -92,7 +92,12 @@ impl Workspace {
                 window,
                 |this: &mut Self, i, ev: &InputEvent, _, cx| {
                     if let InputEvent::Change = ev {
-                        this.settings.network.secret = i.read(cx).value().trim().to_string();
+                        let secret = i.read(cx).value().trim().to_string();
+                        crate::secrets::store_network_secret(
+                            &secret,
+                            crate::secrets::default_store(),
+                        );
+                        this.settings.network.secret = secret;
                         this.save_settings(cx);
                     }
                 },

@@ -75,3 +75,17 @@ pub fn notification_events() -> Option<async_channel::Receiver<super::Notificati
 }
 
 pub fn set_badge(_failed: u32) {}
+
+/// No credential store code on Linux (no common one to rely on): secrets are not kept between
+/// runs, the app holds them in memory for the session.
+pub fn secret_get(_account: &str) -> Result<Option<String>, String> {
+    Err("no credential store on Linux".into())
+}
+
+pub fn secret_set(_account: &str, _secret: &str) -> Result<(), String> {
+    Err("no credential store on Linux".into())
+}
+
+pub fn secret_delete(_account: &str) -> Result<(), String> {
+    Err("no credential store on Linux".into())
+}

@@ -85,7 +85,7 @@ holder's (`frames::intern_name`, each distinct name once).
   `chacha20poly1305`, `sha2` and `curve25519-dalek`; `getrandom` for the secret. No other new
   dependency: messages use `serde_json`, already in the tree.
 - `RemoteHost` and the app's network settings print their address only, never the secret.
-  The app keeps the secret in its settings file for now (keychain storage is a follow-up).
+  The app keeps the secret in the OS credential store (macOS Keychain, Windows Credential Manager; none on Linux, where it lasts for the session), never in settings.json; an older plain-text secret is moved there on first start (#287).
 
 ### Latency, bandwidth and buffering
 
