@@ -19,7 +19,7 @@ use crate::widgets::{
 use crate::workspace::Workspace;
 use crate::workspace::stats::today;
 use crate::workspace::testid::tid;
-use flextight::usage::ServiceState;
+use flexdrum_acquisition::report::{Fact, ScannerReport, count, plural};
 
 /// Cleaning reminder steps: scans, and days (0 is off).
 const CLEAN_SCANS: [u32; 8] = [0, 5, 10, 25, 50, 100, 250, 500];
@@ -42,23 +42,6 @@ fn when(t: i64) -> String {
         .map_or(String::new(), |d| d.format("%b %-d %H:%M").to_string())
 }
 
-/// "1,234" for counts.
-fn count(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
-fn plural(n: u64, one: &str, many: &str) -> String {
-    format!("{} {}", count(n), if n == 1 { one } else { many })
-}
-
 /// The next step of `steps` from `v` by `by` (unknown values snap to the nearest below).
 fn step(steps: &[u32], v: u32, by: i32) -> u32 {
     let i = steps.iter().rposition(|s| *s <= v).unwrap_or(0) as i32;
@@ -67,10 +50,11 @@ fn step(steps: &[u32], v: u32, by: i32) -> u32 {
 
 impl Workspace {
     pub(super) fn scanner_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let report = self.scanner_report();
         let pane = div()
             .v_flex()
-            .child(self.scanner_info(cx))
-            .child(self.maintenance(cx));
+            .child(self.scanner_info(report.as_ref(), cx))
+            .child(self.maintenance(report.as_ref(), cx));
         if self.stats.db.is_none() {
             return pane
                 .child(Self::pref_group("Statistics", cx))
@@ -92,12 +76,13 @@ impl Workspace {
             .child(s.into())
     }
 
-    fn scanner_info(&mut self, cx: &mut Context<Self>) -> Div {
+    fn scanner_info(&mut self, report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Div {
         let id = self.stats.scanner.clone();
         let connected = self.connected.is_some();
         let serials = self.serial_view();
+        let shown = report.map(|r| &r.identity);
         let mut d = div().v_flex().child(Self::pref_group("Scanner", cx));
-        let Some(id) = id.filter(|_| connected) else {
+        let Some((id, ident)) = id.filter(|_| connected).zip(shown) else {
             return d
                 .child(Self::pref_row(
                     "Model",
@@ -111,11 +96,11 @@ impl Workspace {
                 .child(self.holder_rows(cx));
         };
         let model = if id.simulated {
-            format!("{} (simulator)", id.name)
+            format!("{} (simulator)", ident.model)
         } else {
-            id.name.clone()
+            ident.model.clone()
         };
-        let serial = match serials.show(&id.serial) {
+        let serial = match serials.show(ident.serial.as_deref().unwrap_or_default()) {
             s if s.is_empty() => "Not reported".to_string(),
             s => s,
         };
@@ -150,10 +135,10 @@ impl Workspace {
             .child(Self::pref_row(
                 "Firmware",
                 Self::text(
-                    if id.firmware.is_empty() {
+                    if ident.firmware.is_empty() {
                         "Unknown".to_string()
                     } else {
-                        id.firmware.clone()
+                        ident.firmware.clone()
                     },
                     cx,
                 ),
@@ -173,17 +158,20 @@ impl Workspace {
                 Some(Self::note(policy, cx)),
                 cx,
             ))
-            .child(self.usage_rows(cx));
+            .child(self.usage_rows(report, cx));
         d
     }
 
     /// The scanner's own counters (LOG SENSE page 0x30), as FlexColor's Scanner Info shows them.
-    fn usage_rows(&self, cx: &mut Context<Self>) -> Div {
+    fn usage_rows(&self, report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Div {
         let d = div().v_flex();
-        let u = match &self.stats.usage {
-            Some(Ok(u)) => u,
+        let report = match report {
+            Some(r) if self.stats.usage.is_some() && r.usage.is_ok() => r,
             other => {
-                let (value, note) = match other {
+                let (value, note) = match other
+                    .filter(|_| self.stats.usage.is_some())
+                    .map(|r| &r.usage)
+                {
                     Some(Err(e)) => (
                         "Not available".to_string(),
                         format!("Could not read them: {e}"),
@@ -204,153 +192,50 @@ impl Workspace {
                 ));
             }
         };
-        let l = &u.log;
-        let n = |v: u32| count(u64::from(v));
-        let mut d = d
-            .child(tid(
-                "pref-scanner-power-on",
-                Self::pref_row(
-                    "Power-on time",
-                    Self::text(n(l.power_on_time), cx),
-                    Some(Self::note(
-                        format!(
-                            "{}. From the scanner's own log, which service can reset; FlexColor shows these times without a unit, and the unit is not confirmed yet.",
-                            plural(u64::from(l.power_ups), "power-up", "power-ups")
-                        ),
-                        cx,
-                    )),
-                    cx,
-                ),
-            ))
-            .child(tid(
-                "pref-scanner-film-scans",
-                Self::pref_row(
-                    "Film scans",
-                    Self::text(n(l.transmission_scans), cx),
-                    Some(Self::note(
-                        format!(
-                            "Light on for film: {}. FlexColor's \"Transm. light on\": time spent scanning film, the closest the scanner keeps to lamp hours.",
-                            n(l.transmission_time)
-                        ),
-                        cx,
-                    )),
-                    cx,
-                ),
-            ));
-        if l.reflective_scans > 0 || l.reflective_time > 0 {
-            d = d.child(Self::pref_row(
-                "Reflective scans",
-                Self::text(n(l.reflective_scans), cx),
-                Some(Self::note(
-                    format!("Light on for reflectives: {}.", n(l.reflective_time)),
-                    cx,
-                )),
+        report
+            .usage_facts()
+            .into_iter()
+            .fold(d, |d, f| d.child(Self::fact_row(f, cx)))
+    }
+
+    /// A settings row for one fact of the shared report.
+    fn fact_row(f: Fact, cx: &mut Context<Self>) -> Div {
+        div().child(tid(
+            format!("pref-scanner-{}", f.key),
+            Self::pref_row(
+                f.label,
+                Self::text(f.value, cx),
+                f.note.map(|n| Self::note(n, cx)),
                 cx,
-            ));
-        }
-        if l.flatbed_transmission_scans > 0 || l.flatbed_reflective_scans > 0 {
-            d = d.child(Self::pref_row(
-                "Flatbed scans",
-                Self::text(
-                    format!(
-                        "{} film, {} reflective",
-                        n(l.flatbed_transmission_scans),
-                        n(l.flatbed_reflective_scans)
-                    ),
-                    cx,
-                ),
-                Some(Self::note(
-                    format!(
-                        "Light on: {} film, {} reflective.",
-                        n(l.flatbed_transmission_time),
-                        n(l.flatbed_reflective_time)
-                    ),
-                    cx,
-                )),
-                cx,
-            ));
-        }
-        if l.frame_feeder_scans > 0 || l.slide_feeder_scans > 0 {
-            d = d.child(Self::pref_row(
-                "Feeder scans",
-                Self::text(
-                    format!(
-                        "{} batch feeder, {} slide feeder",
-                        n(l.frame_feeder_scans),
-                        n(l.slide_feeder_scans)
-                    ),
-                    cx,
-                ),
-                None,
-                cx,
-            ));
-        }
-        d
+            ),
+        ))
     }
 
     /// Last service and FlexColor's verdict on it, from the service record in the scanner.
-    fn service_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let Some(Ok(u)) = &self.stats.usage else {
-            return None;
-        };
-        let row = |value: String, note: String, cx: &mut Context<Self>| {
-            div().child(tid(
-                "pref-scanner-service",
-                Self::pref_row(
-                    "Last service",
-                    Self::text(value, cx),
-                    Some(Self::note(note, cx)),
-                    cx,
-                ),
-            ))
-        };
-        let (Some(svc), Some(m)) = (
-            u.service.filter(|s| s.valid()),
-            u.maintenance(today(crate::clock::now())),
-        ) else {
-            return Some(row(
-                "Not recorded".into(),
-                "The scanner holds no valid service date. FlexColor would write a fresh one; Flexdrum only reads it.".into(),
-                cx,
-            ));
-        };
-        let date =
-            chrono::NaiveDate::from_ymd_opt(svc.year.into(), svc.month.into(), svc.day.into())
-                .map_or(svc.date().to_string(), |d| {
-                    d.format("%b %-d, %Y").to_string()
-                });
-        let verdict = match m.state {
-            ServiceState::Ok => "Not due yet".to_string(),
-            ServiceState::Recommended => "Service is recommended: a year has passed".into(),
-            ServiceState::Due => "Due for preventive maintenance".into(),
-            ServiceState::Overdue => "Overdue for preventive maintenance".into(),
-        };
-        let days = match m.days_left {
-            Some(d) if d >= 0 => format!(
-                ", {} to the yearly service",
-                plural(d as u64, "day", "days")
-            ),
-            Some(d) => format!(
-                ", the yearly service was due {} ago",
-                plural(d.unsigned_abs(), "day", "days")
-            ),
-            None => String::new(),
-        };
-        let mut scans = plural(
-            (m.scans_without_feeder + m.scans_with_feeder).max(0) as u64,
-            "scan",
-            "scans",
-        );
-        if m.scans_with_feeder > 0 {
-            scans += &format!(" ({} with a feeder)", count(m.scans_with_feeder as u64));
-        }
-        Some(row(
-            format!("{date}: {verdict}"),
-            format!(
-                "{scans} since, {} % of the service interval{days}. FlexColor's rule: due over 91 %, overdue over 100 % or after a year.",
-                m.percent
-            ),
-            cx,
+    fn service_row(report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Option<Div> {
+        report?.service_fact().map(|f| Self::fact_row(f, cx))
+    }
+
+    /// The shared report from what the app holds: the identity and the usage log it read.
+    /// None when no scanner is connected. Until the log is read its usage is an error that
+    /// the pane never shows (it says "Reading..." instead).
+    fn scanner_report(&self) -> Option<ScannerReport> {
+        let id = self
+            .stats
+            .scanner
+            .as_ref()
+            .filter(|_| self.connected.is_some())?;
+        let usage = self
+            .stats
+            .usage
+            .clone()
+            .unwrap_or_else(|| Err("not read yet".into()));
+        Some(ScannerReport::from_known(
+            &id.name,
+            &id.firmware,
+            &id.serial,
+            usage,
+            today(crate::clock::now()),
         ))
     }
 
@@ -393,7 +278,7 @@ impl Workspace {
             ))
     }
 
-    fn maintenance(&mut self, cx: &mut Context<Self>) -> Div {
+    fn maintenance(&mut self, report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let mut d = div().v_flex().child(Self::pref_group("Maintenance", cx));
         let lines = |items: Vec<String>, cx: &App| {
@@ -589,7 +474,7 @@ impl Workspace {
             None,
             cx,
         ))
-        .children(self.service_row(cx))
+        .children(Self::service_row(report, cx))
     }
 
     /// Minus and plus through the cleaning steps, showing "Off" for zero.
@@ -1013,7 +898,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLEAN_DAYS, CLEAN_SCANS, count, plural, step};
+    use super::{CLEAN_DAYS, CLEAN_SCANS, step};
 
     #[test]
     fn cleaning_steps_stop_at_the_ends_and_snap_unknown_values() {
@@ -1022,14 +907,5 @@ mod tests {
         assert_eq!(step(&CLEAN_SCANS, 500, 1), 500);
         assert_eq!(step(&CLEAN_SCANS, 30, 1), 50);
         assert_eq!(step(&CLEAN_DAYS, 30, -1), 14);
-    }
-
-    #[test]
-    fn counts_get_thousands_separators() {
-        assert_eq!(count(7), "7");
-        assert_eq!(count(1234), "1,234");
-        assert_eq!(count(1_234_567), "1,234,567");
-        assert_eq!(plural(1, "scan", "scans"), "1 scan");
-        assert_eq!(plural(2, "scan", "scans"), "2 scans");
     }
 }
