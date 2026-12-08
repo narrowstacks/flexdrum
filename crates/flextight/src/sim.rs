@@ -2358,6 +2358,38 @@ mod tests {
     }
 
     #[test]
+    fn an_unplug_mid_transfer_keeps_the_rows_read() {
+        let faults = SimFaults::default();
+        let source = crate::discovery::SimSource::new(SimConfig {
+            faults: faults.clone(),
+            ..SimConfig::default()
+        });
+        let mut s = source.candidate().open().unwrap();
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.preview = true;
+        faults.unplug_after(3);
+        let mut rows = 0;
+        let f = s
+            .acquire_streaming(&req, &mut (), |_, _, _| rows += 1)
+            .unwrap_err();
+        assert!(f.error.is_disconnect(), "{:?}", f.error);
+        let partial = f.partial.expect("rows were read");
+        assert!(rows > 0 && partial.height() == rows, "{rows} rows streamed");
+        assert!(partial.height() < partial.info.plan.lines as usize);
+        assert_eq!(partial.data.len(), rows * partial.width as usize * 3);
+
+        // Before the first image READ there is nothing to keep.
+        faults.replug();
+        let mut s = source.candidate().open().unwrap();
+        faults.unplug_after(0);
+        let f = s
+            .acquire_streaming(&req, &mut (), |_, _, _| {})
+            .unwrap_err();
+        assert!(f.error.is_disconnect() && f.partial.is_none(), "{f:?}");
+    }
+
+    #[test]
     fn a_stall_mid_transfer_times_out_and_tries_to_stop() {
         let faults = SimFaults::default();
         let mut b = Bench::new(&faults, CancelAt::Never);

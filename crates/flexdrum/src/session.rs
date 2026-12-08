@@ -13,7 +13,7 @@ use flextight::calib_cache::CalPolicy;
 use flextight::discovery::{Candidate, ScsiSource, SimSource};
 use flextight::frames::Frame;
 use flextight::holders::{self, Detection};
-use flextight::scanner::{Acquired, Observer, ScanInfo, ScanRequest, Scanner};
+use flextight::scanner::{Acquired, Observer, ScanFailure, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 use flextight::usage::Usage;
 
@@ -268,6 +268,15 @@ pub enum Event {
         job: u64,
         error: String,
     },
+    /// The rows job `job` read before the connection was lost (`rows` of `info.plan.lines`),
+    /// for the user to save or not. It comes just before the job's [`Event::JobFailed`].
+    Partial {
+        job: u64,
+        name: String,
+        image: Image,
+        info: ScanInfo,
+        rows: u32,
+    },
     /// The scanner's own usage counters and service record, or why they could not be read.
     Usage(Result<Usage, String>),
     Idle,
@@ -500,7 +509,11 @@ impl Links {
                 Ok(Some(message)) => return Err(JobError::HolderChanged(message)),
                 Err(e) if connection_lost(&e) => {
                     let what = format!("Reading the holder failed: {e}");
-                    return Err(JobError::Lost { error: e, what });
+                    return Err(JobError::Lost {
+                        error: e,
+                        what,
+                        partial: None,
+                    });
                 }
                 // A failed read proves nothing about the holder; the scan reports a scanner
                 // that really is in trouble.
@@ -520,12 +533,16 @@ impl Links {
             &self.events,
             &self.hold,
         )
-        .map_err(|e| {
-            if connection_lost(&e) {
-                let what = format!("Scan {} failed: {e}", job.id);
-                JobError::Lost { error: e, what }
+        .map_err(|f| {
+            if connection_lost(&f.error) {
+                let what = format!("Scan {} failed: {}", job.id, f.error);
+                JobError::Lost {
+                    error: f.error,
+                    what,
+                    partial: f.partial,
+                }
             } else {
-                JobError::Scanner(e)
+                JobError::Scanner(f.error)
             }
         })
     }
@@ -539,10 +556,12 @@ enum JobError {
     Removed,
     /// The holder in the scanner is not the one the job was queued for; says what was found.
     HolderChanged(String),
-    /// The connection was lost; `what` says during which step.
+    /// The connection was lost; `what` says during which step, `partial` holds the rows read
+    /// before it was (None when the image read had not begun).
     Lost {
         error: flextight::Error,
         what: String,
+        partial: Option<Box<Acquired>>,
     },
     /// The test hook [`Session::fail_job`].
     Simulated,
@@ -818,7 +837,9 @@ impl Worker {
             LiveTarget::Preview,
             &links.events,
             &links.hold,
-        ) {
+        )
+        .map_err(|f| f.error)
+        {
             Ok(a) => {
                 let image = Image::from_interleaved(a.width as usize, a.data);
                 self.links.send(Event::Preview {
@@ -850,7 +871,7 @@ impl Worker {
             };
             i += 1;
             let base = (i - 1) as f32 / n;
-            let err = match self.links.run_job(s, &job, base, 1.0 / n, &mut baseline) {
+            let mut err = match self.links.run_job(s, &job, base, 1.0 / n, &mut baseline) {
                 Ok(a) => {
                     let image = Image::from_interleaved(a.width as usize, a.data);
                     self.links.send(Event::Scanned {
@@ -863,6 +884,19 @@ impl Worker {
                 }
                 Err(err) => err,
             };
+            if let JobError::Lost { partial, .. } = &mut err
+                && let Some(a) = partial.take()
+            {
+                let a = *a;
+                let rows = a.height() as u32;
+                self.links.send(Event::Partial {
+                    job: job.id,
+                    name: job.name.clone(),
+                    image: Image::from_interleaved(a.width as usize, a.data),
+                    info: a.info,
+                    rows,
+                });
+            }
             if let JobError::HolderChanged(message) = &err {
                 self.links.send(Event::HolderChanged {
                     message: message.clone(),
@@ -876,7 +910,7 @@ impl Worker {
             let Some(queued) = err.queued() else {
                 continue;
             };
-            if let JobError::Lost { error, what } = err {
+            if let JobError::Lost { error, what, .. } = err {
                 self.lose(&error, what);
             }
             self.links.fail_queued(&queued);
@@ -1037,7 +1071,7 @@ fn acquire_live(
     target: LiveTarget,
     events: &async_channel::Sender<Event>,
     hold: &ScanHold,
-) -> flextight::Result<Acquired> {
+) -> Result<Acquired, ScanFailure> {
     let mut batch: Option<RowBatcher> = None;
     let (base, span) = (obs.base, obs.span);
     let cancel = obs.cancel.clone();
@@ -1071,6 +1105,7 @@ mod tests {
             Event::Disconnected { .. } => "Disconnected",
             Event::JobStarted { .. } => "JobStarted",
             Event::JobFailed { .. } => "JobFailed",
+            Event::Partial { .. } => "Partial",
             Event::Scanned { .. } => "Scanned",
             Event::Preview { .. } => "Preview",
             Event::Error(_) => "Error",
@@ -1320,6 +1355,7 @@ mod tests {
                 ),
                 Event::JobStarted { job } => format!("started {job}"),
                 Event::JobFailed { job, error } => format!("failed {job}: {error}"),
+                Event::Partial { job, rows, .. } => format!("partial {job}: {rows} rows"),
                 Event::Scanned { job, .. } => format!("scanned {job}"),
                 Event::Preview { .. } => "preview".into(),
                 Event::Error(e) => format!("error {e}"),
@@ -1428,16 +1464,18 @@ mod tests {
         session.send(Command::Scan(vec![job(1), job(2), job(3)]));
         let got = until_idle(&events);
         assert_eq!(got[0], "started 1");
+        // The rows read before the unplug come first, for the app to offer saving.
+        assert_eq!(got[1], "partial 1: 34 rows");
         assert!(
-            got[1].starts_with("failed 1: the scanner disconnected"),
+            got[2].starts_with("failed 1: the scanner disconnected"),
             "{got:?}"
         );
         assert!(
-            got[2].starts_with("disconnected Some(\"Scan 1 failed: the scanner disconnected"),
+            got[3].starts_with("disconnected Some(\"Scan 1 failed: the scanner disconnected"),
             "{got:?}"
         );
         assert_eq!(
-            got[3..],
+            got[4..],
             [
                 format!("failed 2: {NOT_SCANNED}"),
                 format!("failed 3: {NOT_SCANNED}"),
@@ -1497,18 +1535,73 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_scan_hands_over_the_rows_read_and_only_those() {
+        let (session, events) = Session::start_with(SimSpeed::new(0.0));
+        connect_and_settle(&session, &events);
+        session.sim_faults().unplug_after(2);
+        session.send(Command::Scan(vec![job(1)]));
+        let partial = loop {
+            match recv(&events) {
+                Event::Partial {
+                    job,
+                    name,
+                    image,
+                    info,
+                    rows,
+                } => break (job, name, image, info, rows),
+                Event::JobFailed { .. } | Event::Idle => panic!("no partial scan"),
+                _ => {}
+            }
+        };
+        let (id, name, image, info, rows) = partial;
+        assert_eq!((id, name.as_str()), (1, "job 1"));
+        assert_eq!(image.height, rows as usize);
+        assert_eq!(image.width, info.plan.width as usize);
+        assert!(
+            rows > 0 && rows < info.plan.lines,
+            "{rows} of {}",
+            info.plan.lines
+        );
+        assert!(matches!(recv(&events), Event::JobFailed { job: 1, .. }));
+        until_idle(&events);
+
+        // Lost before the first row: nothing to keep.
+        session.sim_faults().replug();
+        session.send(Command::Connect(Source::Simulator));
+        while !matches!(recv(&events), Event::Usage(_)) {}
+        session.sim_faults().unplug_after(0);
+        session.send(Command::Scan(vec![job(2)]));
+        let got = until_idle(&events);
+        assert_eq!(got[0], "started 2");
+        assert!(
+            got[1].starts_with("failed 2: the scanner disconnected"),
+            "{got:?}"
+        );
+
+        // A scanner error that leaves the connection up keeps nothing either.
+        session.sim_faults().replug();
+        session.send(Command::Connect(Source::Simulator));
+        while !matches!(recv(&events), Event::Usage(_)) {}
+        session.sim_faults().sense(Some(0x28), &[0x0931]);
+        session.send(Command::Scan(vec![job(3)]));
+        let got = until_idle(&events);
+        assert!(!got.iter().any(|l| l.starts_with("partial")), "{got:?}");
+    }
+
+    #[test]
     fn a_stall_mid_scan_fails_the_job_and_drops_the_connection() {
         let (session, events) = Session::start_with(SimSpeed::default());
         connect_and_settle(&session, &events);
         session.sim_faults().stall_after(1);
         session.send(Command::Scan(vec![job(1), job(2)]));
         let got = until_idle(&events);
+        assert_eq!(got[1], "partial 1: 14 rows");
         assert!(
-            got[1].starts_with("failed 1: the scanner stopped responding"),
+            got[2].starts_with("failed 1: the scanner stopped responding"),
             "{got:?}"
         );
-        assert!(got[2].starts_with("disconnected Some("), "{got:?}");
-        assert_eq!(got[3], format!("failed 2: {NOT_SCANNED}"));
+        assert!(got[3].starts_with("disconnected Some("), "{got:?}");
+        assert_eq!(got[4], format!("failed 2: {NOT_SCANNED}"));
     }
 
     #[test]
@@ -1567,7 +1660,7 @@ mod tests {
         session.sim_faults().unplug_after(2);
         session.send(Command::Scan(vec![job(1)]));
         let got = until_idle(&events);
-        assert!(got[2].ends_with(" watching"), "{got:?}");
+        assert!(got[3].ends_with(" watching"), "{got:?}");
         // Still out: nothing happens.
         thread::sleep(SIM_POLL * 3);
         assert!(events.is_empty());
@@ -1621,7 +1714,7 @@ mod tests {
         session.send(Command::Scan(vec![job(1)]));
         let got = until_idle(&events);
         assert!(
-            got[2].starts_with("disconnected Some(") && !got[2].ends_with(" watching"),
+            got[3].starts_with("disconnected Some(") && !got[3].ends_with(" watching"),
             "{got:?}"
         );
         // Turned off and on: nothing probes it until asked.
@@ -1675,6 +1768,7 @@ mod tests {
         let lost = JobError::Lost {
             error: flextight::Error::Disconnected("gone".into()),
             what: "Scan 1 failed".into(),
+            partial: None,
         };
         let cases = [
             (JobError::Canceled, "canceled".to_string(), None),

@@ -426,7 +426,13 @@ impl Workspace {
                             None => (IconName::CircleCheck, p.ok, line),
                         }
                     }
-                    JobState::Failed(e) => (IconName::CircleX, p.danger, plain_cause(e)),
+                    JobState::Failed(e) => {
+                        let mut line = plain_cause(e);
+                        if let Some(part) = self.partials.get(id) {
+                            line = format!("{} \u{b7} {line}", part.line());
+                        }
+                        (IconName::CircleX, p.danger, line)
+                    }
                     JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
                     _ => (IconName::CircleX, p.muted, "removed".into()),
                 };
@@ -448,6 +454,18 @@ impl Workspace {
                                 .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
                             )),
                     );
+                }
+                if self.partials.get(id).is_some_and(|p| p.can_save()) {
+                    r = r.child(tid(
+                        format_args!("job-save-partial-{id}"),
+                        tool_button(
+                            ("job-save-partial", id as usize),
+                            IconName::Save,
+                            "Save partial scan",
+                        )
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, _, cx| this.save_partial(id, cx))),
+                    ));
                 }
                 if matches!(q.state, JobState::Failed(_)) {
                     r = r.child(tid(

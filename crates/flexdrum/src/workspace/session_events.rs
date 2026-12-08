@@ -14,6 +14,7 @@ use flextight::holders::Detection;
 use gpui_kit::*;
 
 use super::job_plan::JobPlan;
+use super::partial_scan::Received;
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
@@ -232,120 +233,24 @@ impl Workspace {
                 {
                     q.warnings.push("recalibrated".into());
                 }
-                let details = scan_details(&info, self.settings.include_serial);
-                let look = match self.job_look(job) {
-                    (Some(base), _, _) => ScanLook::Shared(base),
-                    (None, film, engine) => ScanLook::Own { film, engine },
+                let received = Received {
+                    job,
+                    name,
+                    image,
+                    details: scan_details(&info, self.settings.include_serial),
+                    look: self.scan_look(job),
+                    plan: self.job_plans.take(job).unwrap_or_default(),
+                    partial: None,
                 };
-                let JobPlan {
-                    frame: plan,
-                    names: known,
-                } = self.job_plans.take(job).unwrap_or_default();
-                let stamp = header_time(now);
-                let id = self.alloc_doc();
-                let dir = self.output_dir();
-                let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
-                    Ok(p) => p,
-                    Err(e) => {
-                        let msg = format!("cannot write to {}: {e}", dir.display());
-                        self.status = format!("Scan {job}: {msg}");
-                        self.set_job(job, JobState::Failed(msg), now);
-                        cx.notify();
-                        return;
-                    }
-                };
-                self.set_job(job, JobState::Saving, now);
-                self.status = format!("Scan {job} received, saving...");
-                cx.spawn(async move |this, cx| {
-                    let (doc, view, focus) = cx
-                        .background_executor()
-                        .spawn(async move {
-                            let doc = finish_scan(image, &details, look, Some(&plan), stamp);
-                            let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                            // Whether the film lay flat: one side softer than the rest warns.
-                            let focus = Arc::new(crate::render::Focus::measure(&doc.image, &view));
-                            (doc, view, focus)
-                        })
-                        .await;
-                    let focus_warning = focus.soft.map(|s| {
-                        s.message(flexdrum_imaging::orient::Orient::of_setting(&doc.current()))
-                    });
-                    if let Some(w) = &focus_warning {
-                        log::warn!("scan {job}: {w}");
-                    }
-                    let to_save = doc.clone();
-                    let doc_name = path
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or(name);
-                    let _ = this.update(cx, |w, cx| {
-                        let mut d = Doc::with_view(
-                            id,
-                            doc_name,
-                            Kind::Scan {
-                                path: Some(path.clone()),
-                            },
-                            doc,
-                            view,
-                        );
-                        d.save = SaveState::Saving;
-                        d.focus = Some(focus);
-                        // Scans develop in parallel and can finish out of order; keep them in
-                        // the order they were scanned (ids rise with each scan).
-                        let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
-                        w.docs.insert(i, d);
-                        if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
-                            *s += 1;
-                        }
-                        w.ensure_render(i, cx);
-                        cx.notify();
-                    });
-                    let p = path.clone();
-                    let result = cx
-                        .background_executor()
-                        .spawn(async move { to_save.save(&p, Flavor::Flexdrum) })
-                        .await;
-                    let _ = this.update(cx, |w, cx| {
-                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                            d.save = match &result {
-                                Ok(()) => SaveState::Saved,
-                                Err(e) => SaveState::Failed(e.to_string()),
-                            };
-                            if result.is_ok() {
-                                d.written = Some(Flavor::Flexdrum);
-                            }
-                        }
-                        if result.is_ok() {
-                            w.library_attach(id, path.clone(), now, cx);
-                        }
-                        // Before set_job, so the batch log records the focus warning too.
-                        if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
-                            q.focus_warning = focus_warning.clone();
-                            q.warnings.extend(focus_warning.clone());
-                        }
-                        w.set_job(
-                            job,
-                            match &result {
-                                Ok(()) => JobState::Done(path.clone()),
-                                Err(e) => JobState::Failed(format!("not saved: {e}")),
-                            },
-                            now,
-                        );
-                        let mut status = match result {
-                            Ok(()) => format!("Scan {job} saved to {}", path.display()),
-                            Err(e) => format!("Scan {job} NOT saved ({}): {e}", path.display()),
-                        };
-                        if let Some(warn) = &focus_warning {
-                            status += &format!("; {warn}");
-                        }
-                        // A holder change stays in view; the job row has the save result.
-                        w.status = w.holder_note.clone().unwrap_or(status);
-                        w.drain_notifications(cx);
-                        cx.notify();
-                    });
-                })
-                .detach();
+                self.save_received(received, now, cx);
             }
+            Event::Partial {
+                job,
+                name,
+                image,
+                info,
+                rows,
+            } => self.on_partial(job, name, image, info, rows),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
                 let state = match error.as_str() {
@@ -395,6 +300,161 @@ impl Workspace {
         }
         self.drain_notifications(cx);
         cx.notify();
+    }
+
+    /// The look job `job`'s scan starts from.
+    pub(super) fn scan_look(&self, job: u64) -> ScanLook {
+        match self.job_look(job) {
+            (Some(base), _, _) => ScanLook::Shared(base),
+            (None, film, engine) => ScanLook::Own { film, engine },
+        }
+    }
+
+    /// Names, develops and saves a received scan (or the partial one the user chose to keep) as
+    /// a 3F, opens it and links it in the library.
+    pub(super) fn save_received(
+        &mut self,
+        r: Received,
+        now: crate::clock::Now,
+        cx: &mut Context<Self>,
+    ) {
+        let Received {
+            job,
+            name,
+            image,
+            details,
+            look,
+            plan: JobPlan {
+                frame: plan,
+                names: known,
+            },
+            partial,
+        } = r;
+        let what = if partial.is_some() {
+            "Partial scan"
+        } else {
+            "Scan"
+        };
+        let stamp = header_time(now);
+        let id = self.alloc_doc();
+        let dir = self.output_dir();
+        let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
+            Ok(p) => p,
+            Err(e) => {
+                let msg = format!("cannot write to {}: {e}", dir.display());
+                self.status = format!("{what} {job}: {msg}");
+                match partial {
+                    Some(_) => self.partial_saved(job, Err(msg), now),
+                    None => self.set_job(job, JobState::Failed(msg), now),
+                }
+                cx.notify();
+                return;
+            }
+        };
+        if partial.is_none() {
+            self.set_job(job, JobState::Saving, now);
+        }
+        self.status = format!("{what} {job} received, saving...");
+        cx.spawn(async move |this, cx| {
+            let (doc, view, focus) = cx
+                .background_executor()
+                .spawn(async move {
+                    let doc = finish_scan(image, &details, look, Some(&plan), stamp);
+                    let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                    // Whether the film lay flat: one side softer than the rest warns.
+                    let focus = Arc::new(crate::render::Focus::measure(&doc.image, &view));
+                    (doc, view, focus)
+                })
+                .await;
+            let focus_warning = focus
+                .soft
+                .map(|s| s.message(flexdrum_imaging::orient::Orient::of_setting(&doc.current())));
+            if let Some(w) = &focus_warning {
+                log::warn!("scan {job}: {w}");
+            }
+            let to_save = doc.clone();
+            let doc_name = path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or(name);
+            let _ = this.update(cx, |w, cx| {
+                let mut d = Doc::with_view(
+                    id,
+                    doc_name,
+                    Kind::Scan {
+                        path: Some(path.clone()),
+                    },
+                    doc,
+                    view,
+                );
+                d.save = SaveState::Saving;
+                d.focus = Some(focus);
+                // Scans develop in parallel and can finish out of order; keep them in
+                // the order they were scanned (ids rise with each scan).
+                let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
+                w.docs.insert(i, d);
+                if let Some(s) = w.selected.as_mut().filter(|s| **s >= i) {
+                    *s += 1;
+                }
+                w.ensure_render(i, cx);
+                cx.notify();
+            });
+            let p = path.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { to_save.save(&p, Flavor::Flexdrum) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                    d.save = match &result {
+                        Ok(()) => SaveState::Saved,
+                        Err(e) => SaveState::Failed(e.to_string()),
+                    };
+                    if result.is_ok() {
+                        d.written = Some(Flavor::Flexdrum);
+                    }
+                }
+                if result.is_ok() {
+                    w.library_attach(id, path.clone(), now, cx);
+                }
+                if partial.is_some() {
+                    w.partial_saved(
+                        job,
+                        match &result {
+                            Ok(()) => Ok(path.clone()),
+                            Err(e) => Err(format!("not saved: {e}")),
+                        },
+                        now,
+                    );
+                } else {
+                    // Before set_job, so the batch log records the focus warning too.
+                    if let Some(q) = w.queue.iter_mut().find(|q| q.id == job) {
+                        q.focus_warning = focus_warning.clone();
+                        q.warnings.extend(focus_warning.clone());
+                    }
+                    w.set_job(
+                        job,
+                        match &result {
+                            Ok(()) => JobState::Done(path.clone()),
+                            Err(e) => JobState::Failed(format!("not saved: {e}")),
+                        },
+                        now,
+                    );
+                }
+                let mut status = match result {
+                    Ok(()) => format!("{what} {job} saved to {}", path.display()),
+                    Err(e) => format!("{what} {job} NOT saved ({}): {e}", path.display()),
+                };
+                if let Some(warn) = &focus_warning {
+                    status += &format!("; {warn}");
+                }
+                // A holder change stays in view; the job row has the save result.
+                w.status = w.holder_note.clone().unwrap_or(status);
+                w.drain_notifications(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Starts a preview and scans its crops (or whole frame) as soon as it lands, for feeding

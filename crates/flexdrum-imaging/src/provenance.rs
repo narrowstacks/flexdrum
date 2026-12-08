@@ -73,6 +73,16 @@ pub struct Provenance {
     /// Focus position offset. Needs hardware to read; empty until bring-up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focus_offset: Option<f64>,
+    /// The scan stopped early (the connection was lost) and holds only the rows received.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial: Option<PartialScan>,
+}
+
+/// How much of a scan that stopped early was received.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartialScan {
+    pub rows: u32,
+    pub planned_rows: u32,
 }
 
 impl Provenance {

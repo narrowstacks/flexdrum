@@ -264,6 +264,9 @@ impl Workspace {
                 JobState::Waiting | JobState::Scanning | JobState::Saving
             )
         });
+        let queue = &self.queue;
+        self.partials
+            .keep_only(|id| queue.iter().any(|q| q.id == id));
         self.refresh_badge();
         cx.notify();
     }

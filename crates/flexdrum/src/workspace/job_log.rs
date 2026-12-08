@@ -233,6 +233,9 @@ impl Workspace {
                 scan
             })
             .collect();
+        let queue = &self.queue;
+        self.partials
+            .keep_only(|id| queue.iter().any(|q| q.id == id));
         self.status = format!("Retrying {} failed job(s)...", jobs.len());
         self.launch_batch(first, jobs, cx);
     }
@@ -435,6 +438,8 @@ impl Workspace {
                     "log-{}-{}",
                     if matches!(r.status, Status::Exported | Status::ExportFailed) {
                         "export"
+                    } else if r.is_partial() {
+                        "partial"
                     } else {
                         "row"
                     },

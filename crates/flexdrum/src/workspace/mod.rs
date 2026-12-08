@@ -43,6 +43,7 @@ mod notifications;
 mod open_in_app;
 mod open_urls;
 mod panels;
+mod partial_scan;
 mod paste_sheet;
 mod perf_overlay;
 pub mod pick;
@@ -427,6 +428,8 @@ pub struct Workspace {
     job_crops: HashMap<u64, (u64, Crop)>,
     /// What each batch job plans for its frame, until its scan is received.
     job_plans: job_plan::JobPlans,
+    /// Rows of scans the lost connection cut short, until saved or the job is gone.
+    partials: partial_scan::Partials,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -704,6 +707,7 @@ impl Workspace {
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_plans: Default::default(),
+            partials: Default::default(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),
