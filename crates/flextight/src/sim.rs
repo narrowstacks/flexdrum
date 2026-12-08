@@ -12,6 +12,7 @@ use flextight_transport::{DataPhase, Result, ScsiDevice, Sense, TransportError};
 use crate::cdb::Window;
 use crate::model::f848;
 use crate::pages;
+use crate::scanner::COUNTER_OVERRUN;
 use crate::usage::{self, ServiceRecord, UsageLog};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -960,6 +961,7 @@ pub struct Sim848 {
     mode: Mode,
     line: u32,
     /// Lines of the window scanned since SCAN (what the Mainboard page reports as buffer lines).
+    /// Ends [`COUNTER_OVERRUN`] past the window's lines, as on the 848.
     scanned: u32,
     /// The drum was moved home since the last dark read (for the `lit_dark` fault).
     drum_homed: bool,
@@ -1291,7 +1293,7 @@ impl ScsiDevice for Sim848 {
         if self.mode == Mode::Image {
             let step = self.faults.0.lock().unwrap().slow_lines;
             if let Some(n) = step {
-                self.scanned = (self.scanned + n).min(self.window.lines);
+                self.scanned = (self.scanned + n).min(self.window.lines + COUNTER_OVERRUN);
             }
         }
         let cost = self.cost(cdb);
@@ -1412,7 +1414,7 @@ impl Sim848 {
                 self.scanned = if self.faults.0.lock().unwrap().slow_lines.is_some() {
                     0
                 } else {
-                    self.window.lines
+                    self.window.lines + COUNTER_OVERRUN
                 };
                 buf.fill(0);
                 Ok(buf.len())
@@ -2429,6 +2431,26 @@ mod tests {
         }
         assert_eq!(s.iter().filter(|&&o| o == 0x28).count(), clean_reads);
         assert!(!b.scanner.line_counter_ignored);
+    }
+
+    #[test]
+    fn a_counter_one_past_the_window_keeps_the_next_scan_waiting() {
+        // The 848's counter ends one line past the SET WINDOW lines; that is not a reason to
+        // stop waiting on it for the rest of the connection.
+        let faults = SimFaults::default();
+        faults.slow_lines(1);
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        b.scan(false).unwrap();
+        assert!(!b.scanner.line_counter_ignored);
+        b.scan(false).unwrap();
+        assert!(!b.scanner.line_counter_ignored);
+        let log = b.log();
+        let second = &log[log.iter().rposition(|&o| o == 0x1B).unwrap()..];
+        for (i, &o) in second.iter().enumerate() {
+            if o == 0x28 {
+                assert_eq!(second[i - 1], 0x5A, "{second:02x?}");
+            }
+        }
     }
 
     #[test]
