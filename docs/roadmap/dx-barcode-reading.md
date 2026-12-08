@@ -206,5 +206,11 @@ engine preset.
 - The frame code reader is tested on synthetic film only (no real film with it was found); its
   size and place across the film in the synthetic strip are guesses.
 - A wrong 23-bit DX read (81-10 for 115-10, two flipped bits) was seen on synthetic full-width
-  film at 800 dpi with 1.2 degrees of skew, mirrored; the vote outweighs it, but the parity bit
-  alone cannot catch it.
+  film at 800 dpi with 1.2 degrees of skew (#272). Fixed: reads of one code are merged by weight
+  (squared quality, the weakest module's margin) instead of by count, so a few clean reads outvote
+  marginal ones. Sweep (older code, 800 dpi, skew 1.2, -1.2, 0.6, both mirrors, 40 starts): 16
+  wrong merged codes before, 0 after, all 954 read (`dx::tests::older_code_misreads`, ignored).
+  A minimum margin per read was tried and dropped: it cost read rate at low resolution (older
+  code, 0.08 mm blur, 4.0 px/mm: 111 to 75 of 160) with no wrong reads to remove there. A strip
+  whose only reads of a code are marginal and wrong is still possible; a single code is never
+  trusted (`DxVote::confident`).
