@@ -19,7 +19,7 @@
 //! Skew is degrees, positive when the picture is turned clockwise as shown (y down).
 
 use crate::density::{self, DensityScale};
-use crate::helpers::percentile;
+use crate::helpers::{Pages, percentile};
 use crate::image::Image;
 
 /// Long side of the work copy, pixels.
@@ -94,9 +94,9 @@ struct Map {
     sx: f32,
     sy: f32,
     /// Transmittance per channel.
-    t: Vec<[f32; 3]>,
+    t: Pages<[f32; 3]>,
     /// How far each pixel is from the background, density units (0 for background).
-    e: Vec<f32>,
+    e: Pages<f32>,
     pic: Vec<bool>,
 }
 
@@ -108,47 +108,45 @@ impl Map {
         let h = ((image.height as f32 * k).round() as usize).max(1);
         let scale = DensityScale::scanner();
         // In place of the resampled copy.
-        let t: Vec<[f32; 3]> = area_resample(image, w, h)
-            .into_iter()
-            .map(|v| v.map(|x| scale.transmittance(x).min(1.2)))
-            .collect();
-        let d: Vec<[f32; 3]> = t
-            .iter()
-            .map(|v| v.map(|x| density::from_transmittance(x).clamp(0.0, 4.0)))
-            .collect();
+        let mut t = area_resample(image, w, h);
+        for v in t.iter_mut() {
+            *v = v.map(|x| scale.transmittance(x).min(1.2));
+        }
+        let mut d = Pages::copy_of(&t);
+        for v in d.iter_mut() {
+            *v = v.map(|x| density::from_transmittance(x).clamp(0.0, 4.0));
+        }
         let mean = |p: &[f32; 3]| (p[0] + p[1] + p[2]) / 3.0;
         let open = |p: &[f32; 3]| p.iter().all(|&x| x < OPEN_D);
         let positive = opts.positive.unwrap_or_else(|| {
             let dense = d.iter().filter(|p| mean(p) > 2.2).count();
             dense * 6 > d.len()
         });
-        let e: Vec<f32> = if positive {
+        let mut e = Pages::<f32>::zeroed(d.len());
+        if positive {
             // Slide rebate and the holder mask are the densest things on the film.
             let mut m: Vec<f32> = d.iter().filter(|p| !open(p)).map(mean).collect();
             let rebate = percentile(&mut m, 0.97).unwrap_or(3.0);
             let floor = (rebate - 0.45).max(1.4);
-            d.iter()
-                .map(|p| {
-                    if open(p) {
-                        0.0
-                    } else {
-                        (floor - mean(p)).max(0.0)
-                    }
-                })
-                .collect()
+            for (e, p) in e.iter_mut().zip(d.iter()) {
+                *e = if open(p) {
+                    0.0
+                } else {
+                    (floor - mean(p)).max(0.0)
+                };
+            }
         } else {
             let base = negative_base(&d, w);
-            d.iter()
-                .map(|p| {
-                    if open(p) || mean(p) > 2.5 {
-                        0.0
-                    } else {
-                        let dist = (0..3).map(|c| (p[c] - base[c]).abs()).fold(0.0, f32::max);
-                        (dist - BASE_TOL).max(0.0)
-                    }
-                })
-                .collect()
-        };
+            for (e, p) in e.iter_mut().zip(d.iter()) {
+                *e = if open(p) || mean(p) > 2.5 {
+                    0.0
+                } else {
+                    let dist = (0..3).map(|c| (p[c] - base[c]).abs()).fold(0.0, f32::max);
+                    (dist - BASE_TOL).max(0.0)
+                };
+            }
+        }
+        drop(d);
         // Mixed pixels where dense film meets open light look like picture; an opening (3x3
         // erosion, then dilation) drops such lines, two pixels thin at most.
         let pic = open3(&e.iter().map(|&v| v > 0.0).collect::<Vec<_>>(), w, h);
@@ -216,29 +214,34 @@ fn negative_base(d: &[[f32; 3]], w: usize) -> [f32; 3] {
     // Pixels next to open light are partly open (the film's edge, perforations): too clear.
     let next_to_open =
         |i: usize| open(i.wrapping_sub(1)) || open(i + 1) || open(i.wrapping_sub(w)) || open(i + w);
-    let mut film: Vec<&[f32; 3]> = d
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| {
-            p.iter().any(|&x| x >= OPEN_D) && p.iter().all(|&x| x < 2.5) && !next_to_open(*i)
-        })
-        .map(|(_, p)| p)
-        .collect();
+    let is_film = |i: usize| {
+        let p = &d[i];
+        p.iter().any(|&x| x >= OPEN_D) && p.iter().all(|&x| x < 2.5) && !next_to_open(i)
+    };
+    // Indices, in pages of their own and sorted in place (#186): what is picked below does not
+    // depend on the order of equal sums.
+    let mut film = Pages::<u32>::zeroed((0..d.len()).filter(|&i| is_film(i)).count());
+    for (o, i) in film.iter_mut().zip((0..d.len()).filter(|&i| is_film(i))) {
+        *o = i as u32;
+    }
     if film.is_empty() {
         return [0.0; 3];
     }
-    film.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+    let sum = |i: u32| {
+        let p = &d[i as usize];
+        p[0] + p[1] + p[2]
+    };
+    film.sort_unstable_by(|&a, &b| sum(a).total_cmp(&sum(b)));
     // The clearest few percent, then the median of what lies close to them.
-    let lo = film[(film.len() as f32 * 0.03) as usize];
+    let lo = d[film[(film.len() as f32 * 0.03) as usize] as usize];
     let lo_sum = lo[0] + lo[1] + lo[2];
-    let near: Vec<&[f32; 3]> = film
-        .iter()
-        .take_while(|p| p[0] + p[1] + p[2] < lo_sum + 0.15)
-        .copied()
-        .collect();
+    let near = &film[..film.partition_point(|&i| sum(i) < lo_sum + 0.15)];
     let mut base = [0.0; 3];
     for (c, b) in base.iter_mut().enumerate() {
-        let mut v: Vec<f32> = near.iter().map(|p| p[c]).collect();
+        let mut v = Pages::<f32>::zeroed(near.len());
+        for (o, &i) in v.iter_mut().zip(near) {
+            *o = d[i as usize][c];
+        }
         *b = percentile(&mut v, 0.5).unwrap_or(lo[c]);
     }
     base
@@ -246,7 +249,7 @@ fn negative_base(d: &[[f32; 3]], w: usize) -> [f32; 3] {
 
 /// Box filter to `w` x `h` with exact fractional pixel coverage, so a sharp edge keeps its
 /// sub-pixel position in the mixed pixel's value.
-fn area_resample(img: &Image, w: usize, h: usize) -> Vec<[f32; 3]> {
+fn area_resample(img: &Image, w: usize, h: usize) -> Pages<[f32; 3]> {
     let taps = |n_in: usize, n_out: usize| -> Vec<Vec<(usize, f32)>> {
         let k = n_in as f32 / n_out as f32;
         (0..n_out)
@@ -275,7 +278,7 @@ fn area_resample(img: &Image, w: usize, h: usize) -> Vec<[f32; 3]> {
         }
     }
     let mut row = vec![[0f32; 3]; w];
-    let mut out = vec![[0f32; 3]; w * h];
+    let mut out = Pages::<[f32; 3]>::zeroed(w * h);
     for (y, into) in into.iter().enumerate() {
         let r = img.row(y);
         for (acc, t) in row.iter_mut().zip(&tx) {

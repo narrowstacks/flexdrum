@@ -30,6 +30,7 @@
 //! with a fixed context repairs like the whole image. A banded export finds the [`Patch`] on the
 //! whole image (holding only the pixels it writes) and applies it band by band.
 
+use crate::helpers::Pages;
 use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
 
@@ -89,8 +90,9 @@ impl Mask {
 pub struct Marks {
     pub width: usize,
     pub height: usize,
-    /// Bit `i % 64` of word `i / 64`: pixel `i` (in raster order) is marked.
-    bits: Vec<u64>,
+    /// Bit `i % 64` of word `i / 64`: pixel `i` (in raster order) is marked. In pages of its
+    /// own: a scan's is several megabytes, freed once the repair is planned (#186).
+    bits: Pages<u64>,
     /// The marked pixels in raster order, and their states.
     at: Vec<usize>,
     states: Vec<u8>,
@@ -109,7 +111,7 @@ impl Marks {
         at: Vec<usize>,
         states: Vec<u8>,
     ) -> Marks {
-        let mut bits = vec![0u64; (width * height).div_ceil(64)];
+        let mut bits = Pages::zeroed((width * height).div_ceil(64));
         for &i in &at {
             bits[i / 64] |= 1 << (i % 64);
         }

@@ -15,9 +15,9 @@
 //! are never candidates.
 
 use super::{Dens, FRAME_STEP, Film, cropped, noise, px_density, straight_edge};
-use crate::helpers::{gaussian_blur, median_high};
+use crate::helpers::{Pages, gaussian_blur, median_high};
 use crate::image::Image;
-use crate::pipeline::{band_rows, par_fill, par_rows};
+use crate::pipeline::{band_rows, par_rows};
 
 /// Shortest line kept, mm.
 pub(super) const MIN_LEN_MM: f64 = 3.0;
@@ -655,7 +655,7 @@ fn profile(d: Dens, w: usize, h: usize, g: &Geometry, line: &mut Line, normals: 
 }
 
 /// [`reduce`] of the density of rows `c0..c1` of `linear`, without a full-size copy of it.
-fn reduced(linear: &Image, (c0, c1): (usize, usize), f: usize) -> (Vec<f32>, usize, usize) {
+fn reduced(linear: &Image, (c0, c1): (usize, usize), f: usize) -> (Pages<f32>, usize, usize) {
     let (w, h) = (linear.width, c1 - c0);
     let lut = super::lut();
     if f == 1 {
@@ -667,7 +667,7 @@ fn reduced(linear: &Image, (c0, c1): (usize, usize), f: usize) -> (Vec<f32>, usi
     }
     let (wr, hr) = (w / f, h / f);
     let norm = 1.0 / (f * f) as f32;
-    let v = par_fill(wr, hr, |y, row| {
+    let v = Pages::fill(wr, hr, |y, row| {
         let rows: Vec<&[[u16; 3]]> = (c0 + y * f..c0 + y * f + f)
             .map(|yy| linear.row(yy).as_chunks::<3>().0)
             .collect();
@@ -686,13 +686,13 @@ fn reduced(linear: &Image, (c0, c1): (usize, usize), f: usize) -> (Vec<f32>, usi
 }
 
 /// Mean of each `f` x `f` block of `d` (`w` x `h`), and the reduced size.
-fn reduce(d: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
+fn reduce(d: &[f32], w: usize, h: usize, f: usize) -> (Pages<f32>, usize, usize) {
     if f == 1 {
-        return (d.to_vec(), w, h);
+        return (Pages::copy_of(d), w, h);
     }
     let (wr, hr) = (w / f, h / f);
     let norm = 1.0 / (f * f) as f32;
-    let v = par_fill(wr, hr, |y, row| {
+    let v = Pages::fill(wr, hr, |y, row| {
         for (x, o) in row.iter_mut().enumerate() {
             let mut s = 0.0;
             for yy in y * f..y * f + f {
@@ -704,8 +704,8 @@ fn reduce(d: &[f32], w: usize, h: usize, f: usize) -> (Vec<f32>, usize, usize) {
     (v, wr, hr)
 }
 
-fn transpose(d: &[f32], w: usize, h: usize) -> Vec<f32> {
-    par_fill(h, w, |x, col| {
+fn transpose(d: &[f32], w: usize, h: usize) -> Pages<f32> {
+    Pages::fill(h, w, |x, col| {
         for (y, o) in col.iter_mut().enumerate() {
             *o = d[y * w + x];
         }
@@ -725,9 +725,9 @@ fn ridges(d: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 }
 
 /// Squared neighboring differences each way, each limited to three times their noise.
-fn roughness(d: &[f32], w: usize, h: usize, diff: f32) -> Vec<f32> {
+fn roughness(d: &[f32], w: usize, h: usize, diff: f32) -> Pages<f32> {
     let c = 3.0 * diff;
-    par_fill(w, h, |y, row| {
+    Pages::fill(w, h, |y, row| {
         for (x, o) in row.iter_mut().enumerate() {
             let v = d[y * w + x];
             let dx = if x + 1 < w { d[y * w + x + 1] - v } else { 0.0 };
@@ -744,19 +744,31 @@ fn roughness(d: &[f32], w: usize, h: usize, diff: f32) -> Vec<f32> {
 /// Each pixel's strongest averaged ridge over all slopes, in its slope's noise units, over the
 /// local roughness when the picture is rougher than the crop the noise was measured on; and
 /// which slope (the steep family after the shallow).
-fn strongest(d: &[f32], w: usize, h: usize, g: &Geometry, levels: &Levels) -> (Vec<f32>, Vec<u8>) {
+fn strongest(
+    d: &[f32],
+    w: usize,
+    h: usize,
+    g: &Geometry,
+    levels: &Levels,
+) -> (Pages<f32>, Pages<u8>) {
     let n = g.slopes.len();
     let clamp = 3.0 * levels.ridge;
-    // Each working copy is dropped as soon as it is used.
-    let rough = gaussian_blur(&roughness(d, w, h, levels.diff), w, h, g.e as f32);
-    let (mut z, k) = family(d, w, h, g, clamp, levels.along, 0);
+    // Each working copy is made as late and dropped as soon as it can be; the steep family's
+    // slopes update the shallow family's in place.
+    let (mut z, mut k) = family(d, w, h, g, clamp, levels.along, 0);
     let (zt, kt) = family(&transpose(d, w, h), h, w, g, clamp, levels.along, n as u8);
-    let k = par_fill(w, h, |y, row| {
-        for (x, o) in row.iter_mut().enumerate() {
-            let (i, j) = (y * w + x, x * h + y);
-            *o = if zt[j] > z[i] { kt[j] } else { k[i] };
+    par_rows(&mut k, w, band_rows(w, h), |y0, band| {
+        for (y, row) in (y0..).zip(band.chunks_exact_mut(w)) {
+            for (x, k) in row.iter_mut().enumerate() {
+                let (i, j) = (y * w + x, x * h + y);
+                if zt[j] > z[i] {
+                    *k = kt[j];
+                }
+            }
         }
     });
+    drop(kt);
+    let rough = gaussian_blur(&roughness(d, w, h, levels.diff), w, h, g.e as f32);
     par_rows(&mut z, w, band_rows(w, h), |y0, band| {
         for (y, row) in (y0..).zip(band.chunks_exact_mut(w)) {
             for (x, z) in row.iter_mut().enumerate() {
@@ -778,7 +790,7 @@ fn family(
     clamp: f32,
     noise: f32,
     k0: u8,
-) -> (Vec<f32>, Vec<u8>) {
+) -> (Pages<f32>, Pages<u8>) {
     const STRIP: usize = 128;
     let n = g.slopes.len();
     let strips = w.div_ceil(STRIP);
@@ -790,14 +802,18 @@ fn family(
     // Parts are merged into the whole in task (slope) order, as one pass over all slopes would
     // keep them, each as soon as those before it are in.
     struct Merged {
-        z: Vec<f32>,
-        k: Vec<u8>,
+        z: Pages<f32>,
+        k: Pages<u8>,
         next: usize,
         waiting: Vec<(usize, Vec<f32>, Vec<u8>)>,
     }
     let merged = std::sync::Mutex::new(Merged {
-        z: vec![f32::MIN; w * h],
-        k: vec![0u8; w * h],
+        z: {
+            let mut z = Pages::zeroed(w * h);
+            z.fill(f32::MIN);
+            z
+        },
+        k: Pages::zeroed(w * h),
         next: 0,
         waiting: Vec::new(),
     });
@@ -862,8 +878,8 @@ fn family(
 
 /// The ridge across rows: the pixel over both pixels `r` rows above and below (the lesser of the
 /// two), limited to `clamp`; nothing where they are off the image.
-fn ridge_rows(d: &[f32], w: usize, h: usize, r: usize, clamp: f32) -> Vec<f32> {
-    par_fill(w, h, |y, row| {
+fn ridge_rows(d: &[f32], w: usize, h: usize, r: usize, clamp: f32) -> Pages<f32> {
+    Pages::fill(w, h, |y, row| {
         if y < r || y + r >= h {
             return;
         }

@@ -3,7 +3,7 @@
 //! so each row comes out the same to the bit.
 
 use super::{lut, px_density};
-use crate::helpers::{box_row, boxes};
+use crate::helpers::{Pages, box_row, boxes};
 use crate::image::Image;
 
 /// A band's rows in order, `w` wide.
@@ -41,8 +41,10 @@ impl Rows for Density<'_> {
 struct Column {
     r: usize,
     h: usize,
-    /// Input row `j` at `j % ring.len()`.
-    ring: Vec<Vec<f32>>,
+    w: usize,
+    /// Input row `j` at row `j % n` of the ring, `n` rows of `w`.
+    ring: Pages<f32>,
+    n: usize,
     got: usize,
     next: usize,
     acc: Vec<f32>,
@@ -50,10 +52,13 @@ struct Column {
 
 impl Column {
     fn new(w: usize, h: usize, r: usize) -> Column {
+        let n = (2 * r + 3).min(h);
         Column {
             r,
             h,
-            ring: vec![vec![0.0; w]; (2 * r + 3).min(h)],
+            w,
+            ring: Pages::zeroed(n * w),
+            n,
             got: 0,
             next: 0,
             acc: vec![0.0; w],
@@ -62,14 +67,17 @@ impl Column {
 
     /// The next row out, reading input rows with `src` as it needs them.
     fn next(&mut self, out: &mut [f32], mut src: impl FnMut(&mut [f32])) {
-        let (h, i) = (self.h, self.next);
-        let n = self.ring.len();
+        let (h, i, n, w) = (self.h, self.next, self.n, self.w);
         while self.got <= (i + self.r + 1).min(h - 1) {
-            src(&mut self.ring[self.got % n]);
+            let j = self.got % n;
+            src(&mut self.ring[j * w..(j + 1) * w]);
             self.got += 1;
         }
         let ring = &self.ring;
-        let row = |j: isize| &ring[j.clamp(0, h as isize - 1) as usize % n];
+        let row = |j: isize| {
+            let j = j.clamp(0, h as isize - 1) as usize % n;
+            &ring[j * w..(j + 1) * w]
+        };
         let norm = 1.0 / (2 * self.r + 1) as f32;
         let r = self.r as isize;
         if i == 0 {

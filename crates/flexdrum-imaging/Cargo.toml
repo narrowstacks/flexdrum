@@ -42,6 +42,11 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "si
 # their embedded profiles. Already in the lockfile (the app and the library use it).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
 
+# Working buffers for large planes in pages of their own (helpers::Pages), freed straight back to
+# the system, and their typed views. Both already in the lockfile.
+memmap2 = "0.9"
+bytemuck = "1"
+
 [target.'cfg(target_arch = "aarch64")'.dependencies]
 ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
 

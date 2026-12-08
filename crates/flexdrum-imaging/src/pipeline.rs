@@ -97,12 +97,18 @@ pub(crate) fn par_fill<T: Copy + Default + Send>(
     f: impl Fn(usize, &mut [T]) + Sync,
 ) -> Vec<T> {
     let mut out = vec![T::default(); width * height];
-    par_rows(&mut out, width, band_rows(width, height), |y0, band| {
+    fill_rows(&mut out, width, f);
+    out
+}
+
+/// Fills the rows (`width` long) of `out` with `f(y, row)`, in bands on every core.
+pub(crate) fn fill_rows<T: Send>(out: &mut [T], width: usize, f: impl Fn(usize, &mut [T]) + Sync) {
+    let height = out.len() / width.max(1);
+    par_rows(out, width, band_rows(width, height), |y0, band| {
         for (y, row) in (y0..).zip(band.chunks_exact_mut(width)) {
             f(y, row);
         }
     });
-    out
 }
 
 /// The engine for a setting. Gray Modes make gray output; `mix` is how the modern engines derive
