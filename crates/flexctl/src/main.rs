@@ -525,8 +525,16 @@ fn convert_base_setting(out: &Output, doc: &ScanDocument, imported: bool) -> Res
     Ok(workflow::default_setting(develop::film(&doc.current())))
 }
 
-/// Derives levels / negative parameters from the scan itself.
-fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSetting> {
+/// Derives levels / negative parameters from the scan itself. With the scan's `dpi` the Print
+/// and Flat engines fit as the app does when a scan finishes: the film base from the rebate and
+/// the density ranges from the pictures (without it, both from the whole image, carrier and
+/// frame gaps included).
+fn fit_setting(
+    s: ImageSetting,
+    out: &Output,
+    image: &Image,
+    dpi: Option<f32>,
+) -> Result<ImageSetting> {
     let engine = match out.engine {
         EngineArg::Classic => EngineKind::Classic,
         EngineArg::Flat => EngineKind::Flat,
@@ -537,9 +545,15 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"
         );
     }
-    let mut s = develop::fit(s, engine, image, out.preset.is_none())?;
+    let hints = develop::FitHints {
+        size_cm: dpi
+            .filter(|d| *d > 0.0)
+            .map(|d| flexdrum_acquisition::finish::size_cm(image, d)),
+        ..Default::default()
+    };
+    let mut s = develop::fit_with(s, engine, image, out.preset.is_none(), hints)?;
     if let Some(r) = out.restore_fade {
-        match develop::restore_fade(&s, r, image, None, develop::FitHints::default()) {
+        match develop::restore_fade(&s, r, image, None, hints) {
             Some(t) => s = t,
             None => eprintln!(
                 "note: --restore-fade applies to color slides on the Print or Flat engine"
@@ -986,7 +1000,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             let details = flexdrum_acquisition::scan_details(info, !no_serial);
             let image = Image::from_interleaved(acq.width as usize, acq.data);
-            let setting = fit_setting(base_setting(&out)?, &out, &image)?;
+            let setting = fit_setting(base_setting(&out)?, &out, &image, Some(info.plan.dpi))?;
             let doc = flexdrum_acquisition::finish_scan(
                 image,
                 &details,
@@ -1195,7 +1209,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             );
             if !keep_settings {
                 let base = convert_base_setting(&out, &doc, import.is_some())?;
-                let s = fit_setting(base, &out, &doc.image)?;
+                let s = fit_setting(base, &out, &doc.image, Some(doc.dpi as f32))?;
                 doc.settings.settings.push(s);
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }
