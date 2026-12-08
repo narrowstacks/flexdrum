@@ -130,10 +130,7 @@ pub fn set_midtone(c: &mut ImageCorrection, v: i64) -> bool {
 
 /// The pixels of `image` inside `rect` (fractions of it), at least one.
 pub fn patch(image: &Image, rect: (f32, f32, f32, f32)) -> Vec<[u16; 3]> {
-    let r = PixelRect::from_fractions(rect, image.width, image.height);
-    (r.y0..r.y1)
-        .flat_map(|y| (r.x0..r.x1).map(move |x| image.pixel(x, y)))
-        .collect()
+    PixelRect::from_fractions(rect, image.width, image.height).pixels(image)
 }
 
 /// `image` cut to `rect` (fractions of it).
@@ -152,7 +149,6 @@ pub fn crop(image: &Image, rect: (f32, f32, f32, f32)) -> Image {
 /// (`TCorrPickToolHandler::DoMouseCommand`, `CImageData::GetPreviewPixel`). The mean over the
 /// patch, as FlexColor averages its 1x1 to 5x5 picker.
 pub fn picked(c: &ImageCorrection, which: Pick, patch: &[[u16; 3]]) -> [i64; 3] {
-    let g2 = gamma2_lut();
     let tables: [Vec<u16>; 3] = match which {
         Pick::Neutral => curves::final_luts_with(c, false),
         Pick::Shadow | Pick::Highlight => {
@@ -164,13 +160,27 @@ pub fn picked(c: &ImageCorrection, which: Pick, patch: &[[u16; 3]]) -> [i64; 3] 
             [t.clone(), t.clone(), t]
         }
     };
+    mean_through(&tables, patch).map(|v| i64::from(v >> 6))
+}
+
+/// The corrected 14-bit color FlexColor's selective color picker reads from linear scan pixels:
+/// the mean over the patch of the final tone LUTs, before the color map
+/// (`TColorPickToolHandler::DoMouseCommand`, `CImageData::GetPreviewPixel` with `true`).
+pub fn color_sample(c: &ImageCorrection, patch: &[[u16; 3]]) -> [u16; 3] {
+    mean_through(&curves::final_luts(c), patch)
+}
+
+/// The integer mean over `patch` of each channel through its table, as `GetPreviewPixel` sums and
+/// divides.
+fn mean_through(tables: &[Vec<u16>; 3], patch: &[[u16; 3]]) -> [u16; 3] {
+    let g2 = gamma2_lut();
     let n = patch.len().max(1) as u64;
     std::array::from_fn(|ch| {
         let sum: u64 = patch
             .iter()
             .map(|px| u64::from(tables[ch][usize::from(g2[usize::from(px[ch].min(16383))])]))
             .sum();
-        (sum / n) as i64 >> 6
+        (sum / n) as u16
     })
 }
 
@@ -386,6 +396,24 @@ mod tests {
 
     fn positive() -> ImageCorrection {
         ImageCorrection::positive()
+    }
+
+    /// The selective color picker's sample: each pixel through gamma 2.0 and the final LUTs,
+    /// summed and divided as `GetPreviewPixel` does.
+    #[test]
+    fn color_sample_is_the_mean_after_the_final_luts() {
+        let c = positive();
+        let (g2, luts) = (gamma2_lut(), curves::final_luts(&c));
+        let patch = [[9000, 5000, 3000], [9101, 5203, 3107]];
+        let want: [u16; 3] = std::array::from_fn(|ch| {
+            let sum: u32 = patch
+                .iter()
+                .map(|p| u32::from(luts[ch][usize::from(g2[usize::from(p[ch])])]))
+                .sum();
+            (sum / 2) as u16
+        });
+        assert_eq!(color_sample(&c, &patch), want);
+        assert!(want[0] > want[1] && want[1] > want[2]);
     }
 
     #[test]

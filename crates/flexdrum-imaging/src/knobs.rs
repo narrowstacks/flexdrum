@@ -33,6 +33,7 @@ pub enum KnobId {
     UsmAmount,
     UsmRadius,
     UsmThreshold,
+    UsmDarkLimit,
     ColorNoise,
     Exposure,
     Red,
@@ -41,6 +42,9 @@ pub enum KnobId {
     PrintContrast,
     Crosstalk,
     DustLevel,
+    /// Selective color correction: ColorCorr entry `hue * 6 + added`, both indices into
+    /// [`crate::color::HUES`] (the hue region corrected, the color added to it).
+    ColorCorr(u8),
 }
 
 /// The inspector section a knob's row sits in.
@@ -51,6 +55,8 @@ pub enum Section {
     Sharpening,
     Negative,
     Dust,
+    /// Selective color correction.
+    Color,
 }
 
 /// How a knob's value reads next to its label.
@@ -282,6 +288,33 @@ macro_rules! negative {
             |s, v| negative_set(s, v, |$n| $field),
         )
     };
+}
+
+/// The selective color knob of ColorCorr entry `$k` (row-major, §I.5.1), in FlexColor's percent.
+macro_rules! cc {
+    ($k:literal, $id:literal, $label:literal) => {
+        centered(color(row(
+            KnobId::ColorCorr($k),
+            $id,
+            $label,
+            Section::Color,
+            (-100.0, 100.0, 1.0, 0.0),
+            Format::Integer,
+            tone!(|c| c.color_corr()[$k], |c, v| set_color_corr(c, $k, v)),
+        )))
+    };
+}
+
+/// Stores one ColorCorr entry, the whole matrix written as FlexColor stores it.
+fn set_color_corr(c: &mut ImageCorrection, k: usize, v: i64) -> bool {
+    let mut cc = c.color_corr();
+    let v = v.clamp(-100, 100);
+    if cc[k] == v {
+        return false;
+    }
+    cc[k] = v;
+    c.color_corr = Some(cc.to_vec());
+    true
 }
 
 type Access = (
@@ -553,11 +586,27 @@ pub const KNOBS: &[Knob] = &[
     row(
         KnobId::UsmThreshold,
         "usm-threshold",
-        "Threshold",
+        "Grain limit",
         Section::Sharpening,
         (0.0, 255.0, 1.0, 0.0),
         Format::Integer,
         classic!(sharpen.threshold),
+    ),
+    row(
+        KnobId::UsmDarkLimit,
+        "usm-dark",
+        "Dark limit",
+        Section::Sharpening,
+        (0.0, 255.0, 1.0, 10.0),
+        Format::Integer,
+        tone!(|c| c.usm_dark_limit.unwrap_or(10), |c, v| {
+            let v = v.clamp(0, 255);
+            if c.usm_dark_limit.unwrap_or(10) == v {
+                return false;
+            }
+            c.usm_dark_limit = Some(v);
+            true
+        }),
     ),
     row(
         KnobId::ColorNoise,
@@ -568,6 +617,43 @@ pub const KNOBS: &[Knob] = &[
         Format::TenthsPx,
         classic!(sharpen.color_noise_radius),
     ),
+    // Classic engine selective color correction: per hue region, the six colors added.
+    cc!(0, "cc-r-r", "Red"),
+    cc!(1, "cc-r-g", "Green"),
+    cc!(2, "cc-r-b", "Blue"),
+    cc!(3, "cc-r-c", "Cyan"),
+    cc!(4, "cc-r-m", "Magenta"),
+    cc!(5, "cc-r-y", "Yellow"),
+    cc!(6, "cc-g-r", "Red"),
+    cc!(7, "cc-g-g", "Green"),
+    cc!(8, "cc-g-b", "Blue"),
+    cc!(9, "cc-g-c", "Cyan"),
+    cc!(10, "cc-g-m", "Magenta"),
+    cc!(11, "cc-g-y", "Yellow"),
+    cc!(12, "cc-b-r", "Red"),
+    cc!(13, "cc-b-g", "Green"),
+    cc!(14, "cc-b-b", "Blue"),
+    cc!(15, "cc-b-c", "Cyan"),
+    cc!(16, "cc-b-m", "Magenta"),
+    cc!(17, "cc-b-y", "Yellow"),
+    cc!(18, "cc-c-r", "Red"),
+    cc!(19, "cc-c-g", "Green"),
+    cc!(20, "cc-c-b", "Blue"),
+    cc!(21, "cc-c-c", "Cyan"),
+    cc!(22, "cc-c-m", "Magenta"),
+    cc!(23, "cc-c-y", "Yellow"),
+    cc!(24, "cc-m-r", "Red"),
+    cc!(25, "cc-m-g", "Green"),
+    cc!(26, "cc-m-b", "Blue"),
+    cc!(27, "cc-m-c", "Cyan"),
+    cc!(28, "cc-m-m", "Magenta"),
+    cc!(29, "cc-m-y", "Yellow"),
+    cc!(30, "cc-y-r", "Red"),
+    cc!(31, "cc-y-g", "Green"),
+    cc!(32, "cc-y-b", "Blue"),
+    cc!(33, "cc-y-c", "Cyan"),
+    cc!(34, "cc-y-m", "Magenta"),
+    cc!(35, "cc-y-y", "Yellow"),
     // Print and Flat engines' crosstalk correction.
     color(row(
         KnobId::Crosstalk,
@@ -720,8 +806,16 @@ mod tests {
         };
         let all = settings();
         let [classic, print, flat, gray_print] = [0, 1, 2, 3].map(|i| ids(&all[i].1));
+        let hues = ["r", "g", "b", "c", "m", "y"];
+        let cc: Vec<String> = hues
+            .iter()
+            .flat_map(|h| hues.iter().map(move |a| format!("cc-{h}-{a}")))
+            .collect();
+        let (head, tail) = classic.split_at(classic.len() - 1 - cc.len());
+        assert_eq!(&tail[..cc.len()], cc.as_slice());
+        assert_eq!(tail[cc.len()], "dust-level");
         assert_eq!(
-            classic,
+            head,
             [
                 "sat",
                 "con",
@@ -741,8 +835,8 @@ mod tests {
                 "usm-amount",
                 "usm-radius",
                 "usm-threshold",
+                "usm-dark",
                 "cnf-strength",
-                "dust-level"
             ]
         );
         assert_eq!(

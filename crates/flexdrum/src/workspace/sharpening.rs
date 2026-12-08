@@ -60,6 +60,7 @@ impl Workspace {
             .children(self.knob_row(KnobId::UsmAmount, &setting, cx))
             .children(self.knob_row(KnobId::UsmRadius, &setting, cx))
             .children(self.knob_row(KnobId::UsmThreshold, &setting, cx))
+            .children(self.knob_row(KnobId::UsmDarkLimit, &setting, cx))
             .child(div().py_1().child(toggle(
                 "cnf-on",
                 "Color noise filter",
@@ -74,7 +75,8 @@ impl Workspace {
                     .text_color(p.muted)
                     .pt_1()
                     .child(
-                        "As FlexColor 4.8. The color noise filter is skipped in small previews.",
+                        "As FlexColor 4.8. Grain limit spares fine grain, Dark limit the \
+                         shadows. The color noise filter is skipped in small previews.",
                     ),
             )
     }

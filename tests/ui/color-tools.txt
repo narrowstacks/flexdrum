@@ -1,0 +1,81 @@
+# Color tools on a simulated preview (classic engine): enhanced shadow detail, selective color
+# correction with the dominant color picker, the unsharp mask's grain and dark limits, and Color
+# Info's output values in the densitometer.
+sim
+idle 60
+click-id tab-develop
+click-id film-pos
+idle 30
+expect engine: Classic
+# Enhanced shadow detail writes FlexColor's EnhancedShadow key, one undo step.
+scroll-to enhanced-shadow
+expect cast=false,false enhanced=false
+click-id enhanced-shadow
+idle 30
+expect enhanced=true
+expect undo=2 redo=0
+shot color-enhanced-shadow.png
+keys secondary-z
+idle 30
+expect enhanced=false
+keys secondary-shift-z
+idle 30
+expect enhanced=true
+# Selective color: a hue, then the colors added to it.
+scroll-to cc-hue-r
+expect color: hue=Red picking=false
+expect apply_cc=true cc=- | - | - | - | - | -
+click-id cc-hue-b
+expect color: hue=Blue
+drag-id slider-cc-b-y 30 0
+idle 30
+expect-not cc=- | - | - | - | - | -
+expect undo=3 redo=0
+click-id cc-reset-hue
+idle 30
+expect cc=- | - | - | - | - | -
+# The dominant color picker shows the hue of a clicked color, before and after the correction.
+click-id pick-hue
+expect picking=true
+click 560 300
+idle 30
+wait-for picked: its sliders correct this color
+expect picking=false
+expect-not sample=None
+# The simulator's chart is green there.
+expect color: hue=Green
+drag-id slider-cc-g-m 40 0
+idle 30
+scroll-to cc-on
+shot color-selective.png
+# The switch turns color correction (and saturation) off and on.
+click-id cc-on
+idle 30
+expect apply_cc=false
+click-id cc-on
+idle 30
+expect apply_cc=true
+# The unsharp mask's grain limit and dark limit.
+scroll-to slider-usm-dark
+expect dark_limit=10
+drag-id slider-usm-dark 40 0
+idle 30
+expect-not dark_limit=10
+shot color-usm-limits.png
+# Color Info: output values under the pointer and at pinned points.
+click-id densitometer
+move 600 300
+expect dens hover:
+expect-not out=-
+click 560 400
+expect pins=1
+expect dens pin 1:
+move 640 330
+shot color-info-loupe.png
+click-id tab-info
+click-id dens-size-3x3
+expect size=3x3
+click-id dens-hide-points
+expect hide_points=true
+scroll-to dens-pin-out-1
+shot color-info-panel.png

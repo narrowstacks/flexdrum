@@ -149,13 +149,16 @@ impl Workspace {
             .map(|i| develop::adjustments(&self.docs[i].setting()))
         {
             out += &format!(
-                "usm: on={} amount={} radius={} threshold={} color_noise={} color_noise_radius={}\nsharpening_section: {}\n",
+                "usm: on={} amount={} radius={} threshold={} color_noise={} color_noise_radius={} dark_limit={}\nsharpening_section: {}\n",
                 u.usm,
                 u.amount,
                 u.radius,
                 u.threshold,
                 u.color_noise,
                 u.color_noise_radius,
+                self.selected
+                    .and_then(|i| self.docs[i].setting().correction.usm_dark_limit)
+                    .unwrap_or(10),
                 if self.collapsed.contains("Sharpening") {
                     "collapsed"
                 } else {
@@ -269,6 +272,7 @@ impl Workspace {
         out += &self.densitometer_state();
         out += &self.negative_state();
         out += &self.tone_state();
+        out += &self.color_state();
         out += &self.fw.debug_line();
         out += &format!(
             "{}\nlive_effect: {:?} glow={} quality={:?} shown={:?} full={} rate={:?} interval_ms={}\nsim: simulated={} speed={}\n",
