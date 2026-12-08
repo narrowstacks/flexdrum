@@ -3,7 +3,7 @@
 //! Lengths are cm. The 848 (CCD type 1, scanner mode 1) uses `width_mode1` as the frame width
 //! (`CFrameManager::GetFrameWidth` 0x2deef4).
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 pub struct Frame {
     pub id: i32,
     pub name: &'static str,
@@ -18,6 +18,57 @@ pub struct Frame {
     pub width_mode0: f32,
     pub width_mode1: f32,
     pub height: f32,
+}
+
+/// A frame name read from elsewhere (a network peer): the standard frame's own name, or one
+/// kept for the rest of the run. Each distinct name is kept once.
+pub fn intern_name(name: &str) -> &'static str {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    if let Some(f) = FRAMES_848.iter().find(|f| f.name == name) {
+        return f.name;
+    }
+    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let mut names = NAMES.get_or_init(Mutex::default).lock().unwrap();
+    if let Some(n) = names.get(name) {
+        return n;
+    }
+    let n: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.insert(n);
+    n
+}
+
+/// A [`Frame`] as read; its name is interned.
+#[derive(serde::Deserialize)]
+struct OwnedFrame {
+    id: i32,
+    name: String,
+    model: i32,
+    holder: i32,
+    reflective: bool,
+    category: i32,
+    aux: [f32; 4],
+    width_mode0: f32,
+    width_mode1: f32,
+    height: f32,
+}
+
+impl<'de> serde::Deserialize<'de> for Frame {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Frame, D::Error> {
+        let f = <OwnedFrame as serde::Deserialize>::deserialize(d)?;
+        Ok(Frame {
+            id: f.id,
+            name: intern_name(&f.name),
+            model: f.model,
+            holder: f.holder,
+            reflective: f.reflective,
+            category: f.category,
+            aux: f.aux,
+            width_mode0: f.width_mode0,
+            width_mode1: f.width_mode1,
+            height: f.height,
+        })
+    }
 }
 
 pub const FRAMES_848: &[Frame] = &[

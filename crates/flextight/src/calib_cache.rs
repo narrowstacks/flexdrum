@@ -62,7 +62,7 @@ pub struct CalData {
 }
 
 /// Reuse policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CalPolicy {
     /// Calibrate on every scan instead of reusing (FlexColor reuses, so the default is false).
     pub calibrate_every_scan: bool,

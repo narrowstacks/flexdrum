@@ -16,13 +16,21 @@ use flextight::holders::{self, Detection};
 use flextight::scanner::{Acquired, Observer, ScanFailure, ScanInfo, ScanRequest, Scanner};
 use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 use flextight::usage::Usage;
+use serde::{Deserialize, Serialize};
+
+use crate::remote::RemoteHost;
+use crate::remote::client::Link;
+use crate::remote::wire::ToHost;
 
 #[derive(Clone, Debug)]
 pub enum Source {
     Simulator,
     Device(Candidate),
+    /// A scanner on another machine, served by a scanner host (see [`crate::remote`]).
+    Remote(RemoteHost),
 }
 
+#[derive(Debug, Serialize, Deserialize)]
 pub struct ScanJob {
     pub id: u64,
     pub name: String,
@@ -55,7 +63,7 @@ pub enum Command {
 }
 
 /// What a band of live rows belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum LiveTarget {
     Preview,
     Job(u64),
@@ -298,6 +306,10 @@ pub struct Session {
     /// Faults the simulator plays (unplug, stall, busy, sense errors).
     sim_faults: SimFaults,
     hold: ScanHold,
+    /// The session's own event queue, which a scanner host's events join.
+    events: async_channel::Sender<Event>,
+    /// The connection to a scanner host while one is the scanner.
+    remote: Arc<Mutex<Option<Link>>>,
 }
 
 struct Progress {
@@ -331,7 +343,7 @@ impl Session {
         let (tx, rx) = std::sync::mpsc::channel::<Command>();
         let (ev_tx, ev_rx) = async_channel::unbounded();
         let links = Links {
-            events: ev_tx,
+            events: ev_tx.clone(),
             cancel: Arc::default(),
             skipped: Arc::default(),
             failing: Arc::default(),
@@ -347,6 +359,8 @@ impl Session {
             sim_speed: sim_speed.clone(),
             sim_faults: SimFaults::default(),
             hold: links.hold.clone(),
+            events: ev_tx,
+            remote: Arc::default(),
         };
         let worker = Worker::new(links, sim_speed, session.sim_faults.clone());
         thread::Builder::new()
@@ -358,6 +372,82 @@ impl Session {
 
     pub fn send(&self, c: Command) {
         self.cancel.store(false, Ordering::Relaxed);
+        if let Some(c) = self.send_remote(c) {
+            self.queue(c);
+        }
+    }
+
+    /// Hands `c` to the scanner host when one is the scanner (or is being connected); gives it
+    /// back for the local scanner otherwise.
+    fn send_remote(&self, c: Command) -> Option<Command> {
+        let mut remote = self.remote.lock().unwrap();
+        if remote.as_ref().is_some_and(Link::closed) {
+            *remote = None;
+        }
+        match c {
+            Command::Connect(Source::Remote(host)) => {
+                if let Some(old) = remote.take() {
+                    old.close();
+                }
+                // A local scanner lets go first, so only one is connected.
+                let _ = self.commands.send(Command::Disconnect);
+                let link = Link::open(host, self.events.clone(), false);
+                link.call(ToHost::Connect);
+                *remote = Some(link);
+                None
+            }
+            Command::Connect(source) => {
+                if let Some(old) = remote.take() {
+                    old.close();
+                }
+                Some(Command::Connect(source))
+            }
+            c => {
+                let Some(link) = remote.as_ref() else {
+                    return Some(c);
+                };
+                if matches!(c, Command::Reconnect) && link.lost() {
+                    let link = Link::open(link.host().clone(), self.events.clone(), true);
+                    link.call(ToHost::Connect);
+                    *remote = Some(link);
+                } else {
+                    link.command(c);
+                }
+                None
+            }
+        }
+    }
+
+    /// Sends a call to the scanner host when one is the scanner; false otherwise.
+    fn call_remote(&self, r: ToHost) -> bool {
+        match self.remote.lock().unwrap().as_ref() {
+            Some(link) if !link.closed() => {
+                link.call(r);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a scanner host is the scanner (connected, connecting or lost).
+    pub fn is_remote(&self) -> bool {
+        self.remote
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|l| !l.closed())
+    }
+
+    /// Test hook: cuts the connection to the scanner host as a network failure would.
+    pub fn sever_remote(&self) {
+        if let Some(link) = self.remote.lock().unwrap().as_ref() {
+            link.sever();
+        }
+    }
+
+    /// Sends `c` to the local scanner thread, leaving a cancel in force (the host cancels a
+    /// client's run and then disconnects).
+    pub(crate) fn queue(&self, c: Command) {
         // Scan jobs wait in a shared list from here on, so they can be reordered before they
         // start; the worker is told to run whatever the list holds.
         let c = match c {
@@ -373,6 +463,9 @@ impl Session {
     /// Puts the queued jobs that have not started in the order of `ids` (ids that are not queued
     /// are ignored; queued jobs not named keep their order, after the named ones).
     pub fn reorder(&self, ids: &[u64]) {
+        if self.call_remote(ToHost::Reorder(ids.to_vec())) {
+            return;
+        }
         let mut q = self.pending.lock().unwrap();
         let mut rest: Vec<ScanJob> = q.drain(..).collect();
         for id in ids {
@@ -385,6 +478,7 @@ impl Session {
 
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+        self.call_remote(ToHost::Cancel);
     }
 
     /// The simulator's speed; changes apply mid-scan.
@@ -409,6 +503,9 @@ impl Session {
 
     /// Drops a queued job that has not started yet.
     pub fn skip(&self, job: u64) {
+        if self.call_remote(ToHost::Skip(job)) {
+            return;
+        }
         self.skipped.lock().unwrap().insert(job);
     }
 }
@@ -447,6 +544,10 @@ fn open(source: &Source, speed: &SimSpeed, faults: &SimFaults) -> flextight::Res
         .candidate()
         .open(),
         Source::Device(candidate) => candidate.open(),
+        // The session sends these to the host; the scanner thread never sees them.
+        Source::Remote(host) => Err(flextight::Error::Protocol(format!(
+            "{host:?} is not a local scanner"
+        ))),
     }
 }
 
@@ -1016,7 +1117,7 @@ impl Watch {
     fn poll(&self) -> Duration {
         match self.source {
             Source::Simulator => SIM_POLL,
-            Source::Device(_) => DEVICE_POLL,
+            Source::Device(_) | Source::Remote(_) => DEVICE_POLL,
         }
     }
 
@@ -1033,7 +1134,7 @@ impl Watch {
         self.back += 1;
         let needed = match self.source {
             Source::Simulator => 1,
-            Source::Device(_) => DEVICE_POLLS,
+            Source::Device(_) | Source::Remote(_) => DEVICE_POLLS,
         };
         (self.back >= needed).then_some(found)
     }
@@ -1047,6 +1148,7 @@ fn find_again(lost: &Source, faults: &SimFaults) -> Option<Source> {
             let found = flextight::discover(&[&ScsiSource]);
             same_scanner(c, &found.candidates).map(Source::Device)
         }
+        Source::Remote(_) => None,
     }
 }
 
