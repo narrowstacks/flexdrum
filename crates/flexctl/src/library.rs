@@ -86,6 +86,9 @@ enum LibraryCmd {
         /// Also look for copies in the backup folders first.
         #[arg(long)]
         backups: bool,
+        /// Print one JSON object instead of text (the exit code is the same).
+        #[arg(long)]
+        json: bool,
     },
     /// Accept a scan's file as it is now after a reported change (records its current hash).
     Accept {
@@ -283,6 +286,7 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             days,
             budget_gb,
             backups,
+            json,
         } => {
             let tty = std::io::stderr().is_terminal();
             let never = std::sync::atomic::AtomicBool::new(false);
@@ -302,32 +306,59 @@ pub fn run(args: LibraryArgs) -> Result<()> {
             if tty {
                 eprint!("\r\x1b[K");
             }
-            for p in &lib.fixity_problems()? {
-                let copies = match p.backup_copies {
-                    0 => "no backup copy".to_string(),
-                    n => format!("{n} backup cop{}", if n == 1 { "y" } else { "ies" }),
-                };
-                println!(
-                    "{}\t{}\t{}\t{copies}",
-                    p.scan_id.map_or("-".to_string(), |i| i.to_string()),
-                    p.status.label(),
-                    p.path.display()
-                );
-            }
+            let problems = lib.fixity_problems()?;
             for f in &rep.skipped_cloud {
                 eprintln!("skipped, online-only: {}", f.display());
             }
-            println!(
-                "{} checked ({:.1} GB), {} fine, {} with problems, {} left for later, {} skipped",
-                rep.checked,
-                rep.bytes as f64 / 1e9,
-                rep.ok,
-                rep.problems.len(),
-                rep.remaining,
-                rep.skipped_cloud.len() + rep.skipped_offline + rep.skipped_busy
-            );
-            backup_summary(&lib)?;
-            if !lib.fixity_problems()?.is_empty() {
+            if json {
+                let s = lib.fixity_summary()?;
+                crate::print_json(&serde_json::json!({
+                    "checked": rep.checked,
+                    "bytes": rep.bytes,
+                    "ok": rep.ok,
+                    "new_problems": rep.problems.len(),
+                    "remaining": rep.remaining,
+                    "skipped_cloud": rep.skipped_cloud.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
+                    "skipped_offline": rep.skipped_offline,
+                    "skipped_busy": rep.skipped_busy,
+                    "problems": problems.iter().map(|p| serde_json::json!({
+                        "scan_id": p.scan_id,
+                        "status": p.status.label(),
+                        "path": p.path.display().to_string(),
+                        "backup_copies": p.backup_copies,
+                    })).collect::<Vec<_>>(),
+                    "backups": {
+                        "files": s.files,
+                        "no_backup": s.no_backup,
+                        "one_backup": s.one_backup,
+                        "many_backups": s.many_backups,
+                    },
+                }))?;
+            } else {
+                for p in &problems {
+                    let copies = match p.backup_copies {
+                        0 => "no backup copy".to_string(),
+                        n => format!("{n} backup cop{}", if n == 1 { "y" } else { "ies" }),
+                    };
+                    println!(
+                        "{}\t{}\t{}\t{copies}",
+                        p.scan_id.map_or("-".to_string(), |i| i.to_string()),
+                        p.status.label(),
+                        p.path.display()
+                    );
+                }
+                println!(
+                    "{} checked ({:.1} GB), {} fine, {} with problems, {} left for later, {} skipped",
+                    rep.checked,
+                    rep.bytes as f64 / 1e9,
+                    rep.ok,
+                    rep.problems.len(),
+                    rep.remaining,
+                    rep.skipped_cloud.len() + rep.skipped_offline + rep.skipped_busy
+                );
+                backup_summary(&lib)?;
+            }
+            if !problems.is_empty() {
                 std::process::exit(i32::from(crate::EXIT_FINDING));
             }
         }

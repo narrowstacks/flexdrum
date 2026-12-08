@@ -3,6 +3,9 @@
 //! Every hardware command accepts `--sim` to run against the built-in simulated 848, which scans
 //! the image in `$FLEXDRUM_SIM_IMAGE` (a 3F or TIFF) when set, else its test chart.
 
+#[macro_use]
+mod out;
+
 mod bringup;
 mod choices;
 mod contact_sheet;
@@ -1128,7 +1131,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
 }
 
 /// Rust ignores SIGPIPE, so printing to a closed pipe (`flexctl ... | head`) would panic.
-/// Restore the default so the process ends quietly, as other command line tools do.
+/// Restore the default so the process ends quietly, as other command line tools do. Other
+/// platforms get the same result from `out` (a broken pipe is a quiet exit).
 fn restore_sigpipe() {
     #[cfg(unix)]
     // SAFETY: setting a signal disposition to the default, before any threads exist.
@@ -1161,6 +1165,7 @@ fn main() -> ExitCode {
     logger.init();
     match run(cli) {
         Ok(code) => code,
+        Err(e) if out::is_broken_pipe_error(e.as_ref()) => ExitCode::from(out::BROKEN_PIPE_EXIT),
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::FAILURE
