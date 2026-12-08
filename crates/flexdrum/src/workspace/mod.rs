@@ -72,7 +72,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints};
+use flexdrum_imaging::develop::{EngineKind, Film};
 use flexdrum_imaging::document::{Flavor, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KNOBS, Knob, KnobId};
@@ -822,21 +822,9 @@ impl Workspace {
     }
 }
 
-/// Fits a setting with auto levels (positives get the classic engine), keeping it as is if the
-/// fit fails.
 /// The working copy's size over the full scan, for the classic sharpening radius.
 fn view_scale(view: &Image, doc: &ScanDocument) -> f32 {
     view.width as f32 / doc.image.width.max(1) as f32
-}
-
-fn fit_for(engine: EngineKind, s: ImageSetting, image: &Image, hints: FitHints) -> ImageSetting {
-    develop::fit_with(s.clone(), engine, image, true, hints).unwrap_or(s)
-}
-
-/// Size on the film of an image scanned at `dpi`, cm.
-fn size_cm(image: &Image, dpi: f32) -> (f32, f32) {
-    let k = 2.54 / dpi.max(1.0);
-    (image.width as f32 * k, image.height as f32 * k)
 }
 
 /// "Color negative": a film type as the app names it in sentences.

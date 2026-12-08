@@ -904,10 +904,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let details = flexdrum_acquisition::scan_details(info, !no_serial);
             let image = Image::from_interleaved(acq.width as usize, acq.data);
             let setting = fit_setting(base_setting(&out)?, &out, &image)?;
-            let doc = workflow::document_from_scan(
+            let doc = flexdrum_acquisition::finish_scan(
                 image,
                 &details,
-                setting,
+                flexdrum_acquisition::ScanLook::Fitted(setting),
+                None,
                 flexdrum_imaging::document::DateTime::now(),
             );
             eprintln!(
