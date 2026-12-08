@@ -17,12 +17,14 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snow::StatelessTransportState;
 
-use super::Secret;
+use super::{ClientId, Secret};
 use crate::{Command, Event, LiveTarget, RowBand, ScanJob};
 
 /// Protocol version. Both ends must speak the same one: a host and an app from different
 /// Flexdrum versions refuse each other with a clear message instead of misreading messages.
-pub const VERSION: u16 = 1;
+/// 2: the client says who it is first, the host keeps scans for a client whose connection
+/// dropped (`Identify`, `Finishing`, `Welcome.held`, `Received`).
+pub const VERSION: u16 = 2;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
@@ -395,6 +397,11 @@ impl Opener {
 /// Client to host: the session's commands and calls.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToHost {
+    /// The first message after the handshake: which client this is.
+    Identify(ClientId),
+    /// Job `job`'s result (its scan, or its partial scan and failure) arrived whole; the host
+    /// can let go of it.
+    Received(u64),
     /// Connect the host's scanner (the host decides which one).
     Connect,
     Reconnect,
@@ -430,9 +437,17 @@ impl ToHost {
 #[derive(Debug, Serialize, Deserialize)]
 #[allow(clippy::large_enum_variant)] // One message at a time; boxing would only add a step.
 pub enum ToClient {
-    /// The first message after the handshake: the host serves this client.
+    /// The host serves this client. `held`: jobs whose results the host kept after this
+    /// client's connection dropped; their rows and events follow at once.
     Welcome {
         host: String,
+        held: Vec<u64>,
+    },
+    /// Before Welcome: the host is still finishing job `job` for this client, whose connection
+    /// dropped mid-scan.
+    Finishing {
+        job: u64,
+        fraction: f32,
     },
     /// The host serves another client; the connection closes.
     Busy(String),
@@ -450,7 +465,7 @@ pub enum ToClient {
 }
 
 /// An [`Event`] without pixels: images are put together on the client from the rows.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum WireEvent {
     Connected {
         name: String,

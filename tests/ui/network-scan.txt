@@ -1,6 +1,7 @@
 # Network scanning (#206): the app drives a scanner host on this machine (the simulator behind
 # an encrypted link): a wrong secret is refused, then a preview and a batch scan with the live
-# display, and a connection dropped mid-scan fails the batch like a lost scanner until Reconnect.
+# display, and a connection dropped mid-scan fails the batch like a lost scanner until Reconnect,
+# which collects the scan the host finished meanwhile.
 host-start TEST1-SECRT-FOR22-THE33-HOST4
 expect network: address="127.0.0.1:
 expect remote=false secret=none
@@ -57,7 +58,12 @@ expect reconnect: manual
 expect Failed("the connection to the scanner host was lost
 expect-visible reconnect
 shot network-lost.png
+# The host finishes the scan meanwhile and keeps it; Reconnect collects and saves it (#288).
+sim-release
 click-id reconnect
 wait-for connected: Imacon Flextight 848
-expect status: Reconnected to Imacon Flextight 848
 expect remote=true
+idle 60
+expect status: Scan 2 saved to
+expect (finished on the scanner host while the network was down)
+expect job 2: 60x60-60x45 1 Done(

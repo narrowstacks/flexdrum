@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use flexdrum_library::ConfigDir;
-use flexdrum_session::remote::host::{Host, HostConfig, HostSource};
+use flexdrum_session::remote::host::{HoldConfig, Host, HostConfig, HostSource};
 use flexdrum_session::remote::{DEFAULT_PORT, Secret};
 use flextight::sim::SimSpeed;
 
@@ -61,6 +61,7 @@ pub fn run(a: ServeArgs) -> Result<()> {
         },
         name: name.clone(),
         sim_speed: SimSpeed::from_env(SimSpeed::REALISTIC),
+        hold: HoldConfig::default(),
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
     let what = if a.sim {

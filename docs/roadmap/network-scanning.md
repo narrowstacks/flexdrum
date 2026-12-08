@@ -1,14 +1,15 @@
 # Network scanning
 
-Status: done-partly (simulator-verified on localhost; discovery, pairing by code, disk buffering
-and hardware runs are follow-ups) | Size: L | Group: Scanning and hardware
+Status: done-partly (simulator-verified on localhost; discovery, pairing by code, buffering the
+live queue on disk and hardware runs are follow-ups) | Size: L | Group: Scanning and hardware
 Depends on: hardware-bring-up-848, robust-transport; windows-backend for a Windows host
 
 Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the existing scanner
 `Session` next to the scanner; the app's `Session` sends the same `Command`s to it and gets the
 same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (the session moved there
 from the app so the host can run it without GPUI), `src/remote/` (`wire.rs` protocol, `host.rs`,
-`client.rs`).
+`client.rs`, `held.rs`). #288 (protocol 2): the host finishes a scan the network cut short and
+keeps it for the app to collect when it reconnects.
 
 ## Design
 
@@ -29,7 +30,7 @@ from the app so the host can run it without GPUI), `src/remote/` (`wire.rs` prot
   optional) and the secret (masked field). A "Connect HOST" button sits in the toolbar's device
   list while no scanner is connected. The status line says "Connected to ... on HOST".
 
-### Protocol (version 1)
+### Protocol (version 2)
 
 One TCP connection per client session, default port 48848.
 
@@ -44,11 +45,15 @@ One TCP connection per client session, default port 48848.
    ephemeral keys (forward secrecy).
 3. **Messages**: each message is a JSON header plus an optional raw payload, sent as encrypted
    frames of at most 65535 bytes. The plaintext starts with the message's total length and its
-   header length (u32 each). Client to host (`ToHost`): Connect (the host picks its scanner),
-   Reconnect, Disconnect, Preview, Scan (the jobs), SetCalPolicy, ReadUsage, Cancel, Skip,
-   Reorder, Ping. Host to client (`ToClient`): Welcome (first, with the host's name), Busy, Event
-   (every `Event` but `Rows`, without pixels; Preview, Scanned and Partial carry the image's
-   size), Rows (a header and the rows as little-endian u16), Ping.
+   header length (u32 each). Client to host (`ToHost`): Identify (first, the client's random
+   id, one per app session), Connect (the host picks its scanner), Reconnect, Disconnect,
+   Preview, Scan (the jobs), SetCalPolicy, ReadUsage, Cancel, Skip, Reorder, Received (a job's
+   result arrived whole), Ping. Host to client (`ToClient`): Welcome (with the host's name and
+   the jobs it kept for this client), Finishing (before Welcome, while the host finishes this
+   client's scan), Busy, Event (every `Event` but `Rows`, without pixels; Preview, Scanned and
+   Partial carry the image's size), Rows (a header and the rows as little-endian u16), Ping.
+   Version 2 added Identify, Received, Finishing and Welcome's job list; a version 1 app and a
+   version 2 host refuse each other at the hello with both numbers.
 4. **Images**: rows travel only once. Live bands go out as `Rows { live: true }` in pieces of at
    most 4 MiB; when a preview or scan finishes, the host sends whatever rows were not sent live
    (`live: false`) and then the event with the image's width and height. The client assembles
@@ -103,13 +108,28 @@ holder's (`frames::intern_name`, each distinct name once).
   watching: false }`, then the queued jobs fail with `NOT_SCANNED`, then Idle. The app shows
   Reconnect; commands without a connection answer "No scanner connected. <why>". Reconnect dials
   again and connects the host's scanner; its `Connected` comes marked as a reconnect.
-- **Client gone (host side)**: the host cancels the run (the driver stops the drum and sends STOP),
-  then disconnects the scanner and waits up to 120 s for it to finish before taking the next
-  client. Scan data the client had not received is dropped (the client already failed those
-  jobs; rows are not kept for a later fetch yet).
+- **Client gone (host side)** (#288): the host finishes the batch job that is scanning and drops
+  the queued ones (the client already failed them with `NOT_SCANNED`); a preview is canceled.
+  It keeps, for that client id, the finished scan (or the partial scan and failure, when the
+  scanner was lost meanwhile) and every job result the client had not confirmed with Received
+  (a result sent just as the link died). Then it disconnects the scanner and waits for the next
+  client. Kept scans past 256 MiB in memory wait in files (`flexdrum-held-*.rows` in the temp
+  folder's `flexdrum-host`), so a host short of RAM keeps a whole 848 scan. They are dropped
+  when the client confirms them, after 12 hours, or when more than 4 clients have scans kept
+  (the oldest go); a host that ends deletes its files, and one that starts deletes files older
+  than 12 hours left by a host that was killed.
+- **Reconnecting** (#288): the same app session (same client id) gets the kept scans right after
+  Welcome: all rows, then the event, as for a live scan. They arrive as the job's ordinary
+  `Scanned` (or `Partial` and `JobFailed`) after its earlier failure; the app saves them as usual
+  (`finish_scan`), keeps a job's plan (turn, skew, catalog) after a network failure for this, and
+  says "Scan N finished on the scanner host while the network was down". A result that arrives
+  twice is ignored. Reconnecting while the host still scans waits, showing the host's progress
+  (`Finishing`), then collects. When the host is gone, Reconnect fails as before and the job stays
+  failed.
 - **One client at a time**: a second client from another machine gets Busy with the address of the
-  one using the scanner. A new connection from the same machine as the current client replaces it
-  (the app reconnecting before the host noticed the old connection drop).
+  one using the scanner. A new connection from the same machine or the same client id as the
+  current client replaces it (the app reconnecting before the host noticed the old connection
+  drop).
 - **Scanner trouble on the host** (lost scanner, power cycle, holder changed) arrives as the same
   events as locally, so the app's existing handling applies. A scanner lost mid-scan on the host
   sends its partial scan (#148): the rows not yet sent go first, then `Partial` with the image's
@@ -128,24 +148,30 @@ hosts appear in the device list is a follow-up; the host must then advertise onl
   every message round trip; the size limit both ways; another protocol version refused on both
   ends; a wrong secret refused (and a non-Flexdrum client); preview and a two-job batch whose
   images are byte-identical to a local simulator's, with live rows in order; a connection cut by
-  the client and by the host mid-scan (running job, Disconnected, queued jobs, Idle; the host's
-  hold released and the scanner free; Reconnect and a fresh scan); a throttled proxy (slow,
+  the client and by the host mid-scan (running job, Disconnected, queued jobs, Idle; the
+  host finishing job 1 alone, Reconnect collecting it byte-identical to an uninterrupted scan from
+  a spill file that is then deleted, and a fresh scan); reconnecting while the host still scans
+  (progress, then the scan); kept scans expiring with their files; a host deleting its files when
+  it ends and stale ones when it starts; the scanner lost on the host after the network dropped
+  (the partial scan, the first rows of an uninterrupted scan, offered on reconnect); a throttled
+  proxy (slow,
   delayed network) delivering the same scan; cancel over the network; the scanner unplugged on
   the host mid-scan, whose partial scan reaches the app byte-identical to a local one.
 - `tests/ui/network-scan.txt`: the app against a host in the harness (`host-start`, then the
   `sim-*` commands act on the host's simulator): missing and wrong secret, connect, preview, a
   batch with the live display held mid-scan, a dropped connection mid-scan (`host-drop`), and
-  Reconnect.
+  Reconnect collecting and saving the scan the host finished.
 
 ## Follow-ups
 
 - Discovery with Bonjour/mDNS, hosts in the device list next to local scanners.
 - Pairing by a short code shown on the host (needs a PAKE such as SPAKE2, so a recorded handshake
   cannot be brute-forced), and the secret in the system keychain.
-- Keeping a finished scan's rows on the host for a while so a reconnecting client can fetch them;
-  spilling the queue to disk on hosts short of RAM (old iMacs); optional zstd for rows.
-- When the network (not the scanner) drops mid-scan, the client could also offer the rows it
-  received as a partial scan; it lacks the scan's `ScanInfo` until the host sends one.
+- Spilling the live event queue to disk on hosts short of RAM while a slow client reads (kept
+  scans already spill, #288); optional zstd for rows.
+- When the network drops mid-scan and the host is gone for good, the client could still offer
+  the rows it received as a partial scan; it lacks the scan's `ScanInfo` until the host sends
+  one.
 - `Share this scanner` in the app (the app acting as host), a host status UI or login item.
 - Hardware: the 848 on one machine and the app on another; Windows host; High Sierra iMac host.
 

@@ -196,7 +196,7 @@ use std::time::{Duration, Instant};
 
 use flexdrum_app::platform::uitest::*;
 use flexdrum_app::session::remote::Secret;
-use flexdrum_app::session::remote::host::{Host, HostConfig, HostSource};
+use flexdrum_app::session::remote::host::{HoldConfig, Host, HostConfig, HostSource};
 use flexdrum_app::session::{HoldState, ScanHold};
 use flexdrum_app::workspace::Workspace;
 use flexdrum_app::workspace::pick;
@@ -1324,6 +1324,7 @@ impl Harness {
                     source: HostSource::Simulator,
                     name: "test host".into(),
                     sim_speed: flextight::sim::SimSpeed::new(speed),
+                    hold: HoldConfig::default(),
                 })
                 .map_err(|e| format!("host-start: {e}"))?;
                 let address = host.addr().to_string();
