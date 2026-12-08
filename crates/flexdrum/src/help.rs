@@ -52,10 +52,19 @@ fn parse(id: &'static str, src: &'static str) -> Topic {
         elements: Vec::new(),
         body: src,
     };
-    let Some(rest) = src.strip_prefix("---\n") else {
+    // Line endings may be CRLF (a Windows checkout with `core.autocrlf`).
+    let Some(rest) = src
+        .strip_prefix("---\n")
+        .or_else(|| src.strip_prefix("---\r\n"))
+    else {
         return topic;
     };
-    let Some((head, body)) = rest.split_once("\n---\n") else {
+    let mut end = 0;
+    let Some((head, body)) = rest.split_inclusive('\n').find_map(|line| {
+        let start = end;
+        end += line.len();
+        (line.trim_end() == "---").then(|| (&rest[..start], &rest[end..]))
+    }) else {
         return topic;
     };
     for line in head.lines() {
@@ -190,6 +199,14 @@ mod tests {
     fn elements_find_their_topic() {
         assert_eq!(for_element("viewer-card").map(|t| t.id), Some("viewer"));
         assert!(for_element("no-such-element").is_none());
+    }
+
+    #[test]
+    fn crlf_headers_parse() {
+        let t = parse("x", "---\r\ntitle: X\r\nelements: a, b\r\n---\r\nbody\r\n");
+        assert_eq!(t.title, "X");
+        assert_eq!(t.elements, vec!["a", "b"]);
+        assert_eq!(t.body, "body\r\n");
     }
 
     #[test]
