@@ -1046,11 +1046,11 @@ impl Film {
         }
     }
 
-    /// Whether a speck at a point (pixels) is outside every picture, or too near an edge to
-    /// tell (within detection's precision). With no picture found with confidence, nothing is.
-    /// Inside, scoring and the straight-edge test tell dust from picture and frame edge.
+    /// Whether a speck at a point (pixels) is outside every picture. With no picture found with
+    /// confidence, nothing is. Inside, even within detection's precision of an edge, scoring and
+    /// the straight-edge test tell dust from picture and frame edge.
     fn outside(&self, x: f32, y: f32) -> bool {
-        self.within(x, y, self.precision)
+        self.within(x, y, 0.0)
     }
 
     /// Whether a scratch piece at a point (pixels) is outside every picture or near an edge.
@@ -1518,6 +1518,8 @@ mod tests {
         img: Image,
         film: Film,
         inside: Vec<(usize, usize)>,
+        /// Dust 3 to 5 px inside the bottom edge, within detection's precision of it.
+        edge: Vec<(usize, usize)>,
         rebate: Vec<(usize, usize)>,
         /// Columns of textured picture within 0.5 mm of the right edge, and the picture's rows.
         band: std::ops::Range<usize>,
@@ -1526,9 +1528,10 @@ mod tests {
 
     /// A grainy 3200 dpi negative with one picture, 600 px square, 0.1 D denser than the clear
     /// rebate 150 px wide around it: opaque dust 40 to 54 px inside the picture's left and top
-    /// edges (within the 0.5 mm the edge band used to drop), dust in the rebate beside them,
-    /// and textured picture (dense clumps) along the inside of the right edge. The picture is
-    /// given, as frame detection would find it to about a pixel.
+    /// edges (within the 0.5 mm the edge band used to drop), dust 3 to 5 px inside the bottom
+    /// edge, dust in the rebate beside them, and textured picture (dense clumps) along the
+    /// inside of the right edge. The picture is given, with the precision frame detection has
+    /// on a scan 7000 px long (5 px).
     fn framed() -> Framed {
         let (w, h) = (900, 900);
         let picture = 150..750;
@@ -1559,7 +1562,10 @@ mod tests {
         for y in 0..h {
             for x in 0..w {
                 let inset = depth(x).min(depth(y));
-                let mut dd = 0.1 * (inset + 0.5).clamp(0.0, 1.0);
+                // The bottom edge fades over 48 px, as a soft frame edge does.
+                let fade = (picture.end as f64 - y as f64 + 24.0) / 48.0;
+                let hard = depth(x).min(y as f64 - picture.start as f64);
+                let mut dd = 0.1 * (hard + 0.5).min(fade).clamp(0.0, 1.0);
                 if inset > 0.0 && x >= texture.start {
                     dd += clumps(x, y);
                 }
@@ -1580,11 +1586,16 @@ mod tests {
                 [(d, at), (at, d)]
             })
             .collect();
+        let edge: Vec<(usize, usize)> = (250..600)
+            .step_by(75)
+            .enumerate()
+            .map(|(k, at)| (at, picture.end - 3 - k % 3))
+            .collect();
         let rebate: Vec<(usize, usize)> = (250..700)
             .step_by(75)
             .flat_map(|at| [(75, at), (at, 75)])
             .collect();
-        for (k, &(x, y)) in inside.iter().chain(&rebate).enumerate() {
+        for (k, &(x, y)) in inside.iter().chain(&edge).chain(&rebate).enumerate() {
             let r = 2 + k % 2;
             let r2 = (r * r + r) as isize;
             for dy in -(r as isize)..=r as isize {
@@ -1610,17 +1621,18 @@ mod tests {
                     turn: (0.0, 1.0),
                 }],
                 cm,
-                precision: cm,
+                precision: 5.0 * cm,
             },
             inside,
+            edge,
             rebate,
             band: picture.end - 63..picture.end,
             rows: picture,
         }
     }
 
-    /// Dust just inside a frame edge is repaired; dust in the rebate is dropped, and textured
-    /// picture along the edge is scored and not kept.
+    /// Dust just inside a frame edge is repaired, even within detection's precision of it; dust
+    /// in the rebate is dropped, and textured picture along the edge is scored and not kept.
     #[test]
     fn dust_inside_a_frame_edge_is_kept() {
         let f = framed();
@@ -1632,6 +1644,11 @@ mod tests {
         };
         let inside = f
             .inside
+            .iter()
+            .filter(|p| at(p).is_some_and(|c| c.kept))
+            .count();
+        let edge = f
+            .edge
             .iter()
             .filter(|p| at(p).is_some_and(|c| c.kept))
             .count();
@@ -1647,12 +1664,14 @@ mod tests {
         let texture_scored = texture.iter().filter(|c| !c.on_edge).count();
         let texture_kept = texture.iter().filter(|c| c.kept).count();
         println!(
-            "inside {inside}/{}, rebate dropped {rebate}/{}, texture: {} candidates, {texture_scored} scored, {texture_kept} kept; {report:?}",
+            "inside {inside}/{}, at the edge {edge}/{}, rebate dropped {rebate}/{}, texture: {} candidates, {texture_scored} scored, {texture_kept} kept; {report:?}",
             f.inside.len(),
+            f.edge.len(),
             f.rebate.len(),
             texture.len()
         );
         assert_eq!(inside, f.inside.len());
+        assert_eq!(edge, f.edge.len());
         assert_eq!(rebate, f.rebate.len());
         assert!(
             texture_scored >= 5,
