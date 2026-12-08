@@ -143,11 +143,18 @@ impl EnginePref {
 }
 
 /// The scanner host to connect to: its address (host or host:port) and the secret it printed.
+/// The secret lives in the OS credential store (see `secrets`), never in settings.json.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct NetworkSettings {
     pub address: String,
+    /// The secret in use, filled from the credential store when the app starts.
+    #[serde(skip)]
     pub secret: String,
+    /// A plain-text secret read from an older settings.json, kept only until the credential
+    /// store takes it over (or for good if the store refuses it, so it is not lost).
+    #[serde(rename = "secret", skip_serializing_if = "String::is_empty")]
+    pub legacy_secret: String,
 }
 
 impl std::fmt::Debug for NetworkSettings {

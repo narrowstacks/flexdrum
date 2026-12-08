@@ -126,3 +126,74 @@ pub fn notification_events() -> Option<async_channel::Receiver<super::Notificati
 }
 
 pub fn set_badge(_failed: u32) {}
+
+/// Credential Manager entries are named `Flexdrum/<account>`, as generic credentials.
+fn credential_target(account: &str) -> Vec<u16> {
+    format!("Flexdrum/{account}\0").encode_utf16().collect()
+}
+
+pub fn secret_get(account: &str) -> Result<Option<String>, String> {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+    use windows_sys::Win32::Security::Credentials::{
+        CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW,
+    };
+    let target = credential_target(account);
+    let mut cred: *mut CREDENTIALW = std::ptr::null_mut();
+    // SAFETY: `target` is NUL-terminated; on success `cred` points to a credential that is
+    // read before it is freed with CredFree.
+    unsafe {
+        if CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut cred) == 0 {
+            let e = GetLastError();
+            return if e == ERROR_NOT_FOUND {
+                Ok(None)
+            } else {
+                Err(format!("credential manager: error {e}"))
+            };
+        }
+        let c = &*cred;
+        let bytes = if c.CredentialBlob.is_null() {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize)
+        };
+        let out = String::from_utf8(bytes.to_vec()).map_err(|e| format!("credential manager: {e}"));
+        CredFree(cred.cast());
+        out.map(Some)
+    }
+}
+
+pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::GetLastError;
+    use windows_sys::Win32::Security::Credentials::{
+        CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredWriteW,
+    };
+    let mut target = credential_target(account);
+    let mut blob = secret.as_bytes().to_vec();
+    // SAFETY: plain data; the target and blob outlive the call, which copies them.
+    let mut cred: CREDENTIALW = unsafe { std::mem::zeroed() };
+    cred.Type = CRED_TYPE_GENERIC;
+    cred.TargetName = target.as_mut_ptr();
+    cred.CredentialBlobSize = blob.len() as u32;
+    cred.CredentialBlob = blob.as_mut_ptr();
+    cred.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    if unsafe { CredWriteW(&cred, 0) } == 0 {
+        return Err(format!("credential manager: error {}", unsafe {
+            GetLastError()
+        }));
+    }
+    Ok(())
+}
+
+pub fn secret_delete(account: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_FOUND, GetLastError};
+    use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW};
+    let target = credential_target(account);
+    // SAFETY: `target` is NUL-terminated.
+    if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+        let e = unsafe { GetLastError() };
+        if e != ERROR_NOT_FOUND {
+            return Err(format!("credential manager: error {e}"));
+        }
+    }
+    Ok(())
+}
