@@ -13,7 +13,7 @@ use super::RemoteHost;
 use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
-use crate::{Command, Event, NOT_SCANNED, RowBand};
+use crate::{Command, Event, LiveTarget, NOT_SCANNED, RowBand};
 
 /// How long connecting to a host may take.
 const DIAL: Duration = Duration::from_secs(5);
@@ -331,12 +331,14 @@ impl Shared {
                 t.running = Some(*job);
             }
             Event::Scanned { job, .. } | Event::JobFailed { job, .. } => {
+                t.rows.forget(LiveTarget::Job(*job));
                 t.queued.retain(|j| j != job);
                 if t.running == Some(*job) {
                     t.running = None;
                 }
             }
             Event::Idle => {
+                t.rows.clear();
                 t.busy = false;
                 t.running = None;
                 t.queued.clear();

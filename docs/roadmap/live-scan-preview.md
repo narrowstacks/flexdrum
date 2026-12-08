@@ -35,7 +35,7 @@ otherwise ("instant", "4", "16x"); the UI test harness defaults to instant unles
 the variable. Settings > Scanner shows a 1x / 4x / 16x / Instant control while the simulator is
 connected (not persisted).
 
-### Row bands (`crates/flexdrum/src/session.rs`)
+### Row bands (`crates/flexdrum-session/src/session.rs`)
 
 `Scanner::acquire_streaming` hands each finished row to a callback. The session worker batches
 them with `RowBatcher` and sends `Event::Rows(RowBand)` at most every 100 ms and at least 16 rows

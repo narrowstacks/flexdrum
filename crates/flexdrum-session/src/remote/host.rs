@@ -5,7 +5,7 @@
 //! for the next client.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -16,14 +16,14 @@ use flextight::sim::SimSpeed;
 
 use super::Secret;
 use super::wire::{
-    self, HEARTBEAT, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost,
+    self, HEARTBEAT, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost, WireEvent,
 };
 use crate::{Command, Event, RowBand, Session, Source};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
 const SETTLE: Duration = Duration::from_secs(120);
-/// How long a new connection has to finish the hello and handshake.
-const HANDSHAKE: Duration = Duration::from_secs(10);
+/// Connections still in their handshake at once; more are closed unanswered.
+const MAX_PENDING: usize = 8;
 
 /// Which scanner the host serves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +59,8 @@ struct Inner {
     /// The client being served (its address) and its connection.
     client: Mutex<Option<(SocketAddr, TcpStream)>>,
     stop: AtomicBool,
+    /// Connections in their hello or handshake.
+    pending: AtomicUsize,
 }
 
 impl Host {
@@ -73,6 +75,7 @@ impl Host {
             route: Mutex::new(None),
             client: Mutex::new(None),
             stop: AtomicBool::new(false),
+            pending: AtomicUsize::new(0),
         });
         let pump = inner.clone();
         thread::Builder::new()
@@ -156,8 +159,14 @@ impl Inner {
         if wire::prepare(&stream).is_err() {
             return;
         }
-        let started = Instant::now();
-        let (mut sealer, opener) = match wire::host_handshake(&stream, &self.config.secret) {
+        if self.pending.fetch_add(1, Ordering::Relaxed) >= MAX_PENDING {
+            self.pending.fetch_sub(1, Ordering::Relaxed);
+            log::warn!("too many connections at once; closed {peer}");
+            return;
+        }
+        let shaken = wire::host_handshake(&stream, &self.config.secret);
+        self.pending.fetch_sub(1, Ordering::Relaxed);
+        let (mut sealer, opener) = match shaken {
             Ok(h) => h,
             Err(LinkError::Refused) => {
                 log::warn!("refused {peer}: wrong secret");
@@ -168,9 +177,6 @@ impl Inner {
                 return;
             }
         };
-        if started.elapsed() > HANDSHAKE {
-            return;
-        }
         if let Err(who) = self.take_slot(peer, &stream) {
             let busy = format!("another Flexdrum ({who}) is using the scanner");
             let _ = sealer.send(&ToClient::Busy(busy), &[]);
@@ -325,7 +331,12 @@ fn send_event(sealer: &mut Sealer, sent: &mut RowsSent, e: Event) -> Result<(), 
             }
             sealer.send(&ToClient::Event(event), &[])
         }
-        Outgoing::Event(event) => sealer.send(&ToClient::Event(event), &[]),
+        Outgoing::Event(event) => {
+            if matches!(event, WireEvent::Idle) {
+                *sent = RowsSent::default();
+            }
+            sealer.send(&ToClient::Event(event), &[])
+        }
     }
 }
 

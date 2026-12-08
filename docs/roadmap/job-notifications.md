@@ -12,7 +12,7 @@ stalled, or the holder needs turning over. They should not have to come back to 
 ## Background
 
 - The batch queue emits per-job `Scanned` and `JobFailed` events (`batch-queue.md`,
-  `crates/flexdrum/src/session.rs`); "notify when a batch finishes" is listed as a follow-up there.
+  `crates/flexdrum-session/src/session.rs`); "notify when a batch finishes" is listed as a follow-up there.
   This item extends that follow-up to failures, stalls and optional phone delivery.
 - Robust transport plans bounded retries and unplug recovery (`robust-transport.md`); a job that
   has made no progress for a while is the stall signal.

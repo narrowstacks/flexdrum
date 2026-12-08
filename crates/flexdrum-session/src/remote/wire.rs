@@ -112,9 +112,13 @@ pub fn prepare(s: &TcpStream) -> io::Result<()> {
     s.set_write_timeout(Some(WRITE_TIMEOUT))
 }
 
+/// The hello and handshake must be done within this, however slowly the bytes come.
+pub const HANDSHAKE: Duration = Duration::from_secs(10);
+
 /// Fills `buf`, failing when nothing at all arrives for [`SILENCE`] (a slow peer that keeps
 /// sending, even a byte at a time, is fine).
-fn read_full(mut s: &TcpStream, buf: &mut [u8]) -> io::Result<()> {
+/// With `until`, also fails at that time.
+fn read_full(mut s: &TcpStream, buf: &mut [u8], until: Option<Instant>) -> io::Result<()> {
     let mut n = 0;
     let mut heard = Instant::now();
     while n < buf.len() {
@@ -123,6 +127,12 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8]) -> io::Result<()> {
             Ok(k) => {
                 n += k;
                 heard = Instant::now();
+                if until.is_some_and(|u| heard >= u) && n < buf.len() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "handshake too slow",
+                    ));
+                }
             }
             Err(e)
                 if matches!(
@@ -130,7 +140,7 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8]) -> io::Result<()> {
                     io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
                 ) =>
             {
-                if heard.elapsed() >= SILENCE {
+                if heard.elapsed() >= SILENCE || until.is_some_and(|u| Instant::now() >= u) {
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
                         format!("nothing heard for {} s", SILENCE.as_secs()),
@@ -145,15 +155,15 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8]) -> io::Result<()> {
 }
 
 /// One frame: a 2-byte big-endian length and that many bytes, at most `max`.
-fn read_frame(s: &TcpStream, max: usize) -> Result<Vec<u8>, LinkError> {
+fn read_frame(s: &TcpStream, max: usize, until: Option<Instant>) -> Result<Vec<u8>, LinkError> {
     let mut len = [0u8; 2];
-    read_full(s, &mut len)?;
+    read_full(s, &mut len, until)?;
     let len = usize::from(u16::from_be_bytes(len));
     if len > max {
         return Err(LinkError::Protocol(format!("frame of {len} bytes")));
     }
     let mut buf = vec![0u8; len];
-    read_full(s, &mut buf)?;
+    read_full(s, &mut buf, until)?;
     Ok(buf)
 }
 
@@ -171,9 +181,9 @@ fn hello(status: u16) -> [u8; 8] {
 }
 
 /// Reads a hello: its version and status.
-fn read_hello(s: &TcpStream) -> Result<(u16, u16), LinkError> {
+fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkError> {
     let mut h = [0u8; 8];
-    read_full(s, &mut h)?;
+    read_full(s, &mut h, until)?;
     if h[..4] != MAGIC {
         return Err(LinkError::NotFlexdrum);
     }
@@ -202,9 +212,10 @@ const REFUSE: u8 = 1;
 /// The client's side of opening a connection: the hello, then the handshake proving both ends
 /// hold `secret`.
 pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
+    let until = Some(Instant::now() + HANDSHAKE);
     let mine = hello(HELLO_OK);
     (&*s).write_all(&mine)?;
-    let (theirs, status) = read_hello(s)?;
+    let (theirs, status) = read_hello(s, until)?;
     if status == HELLO_VERSION || theirs != VERSION {
         return Err(LinkError::Version {
             ours: VERSION,
@@ -219,7 +230,7 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
     let mut out = Vec::new();
     frame(&mut out, &buf[..n]);
     (&*s).write_all(&out)?;
-    let reply = read_frame(s, MAX_HANDSHAKE)?;
+    let reply = read_frame(s, MAX_HANDSHAKE, until)?;
     match reply.split_first() {
         Some((&ACCEPT, msg)) => {
             hs.read_message(msg, &mut buf)
@@ -234,7 +245,8 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
 /// The host's side: answers the hello (refusing another protocol version), then checks the
 /// client's secret. A wrong secret is refused after a pause, to slow guessing.
 pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
-    let (theirs, _) = read_hello(s)?;
+    let until = Some(Instant::now() + HANDSHAKE);
+    let (theirs, _) = read_hello(s, until)?;
     if theirs != VERSION {
         let _ = (&*s).write_all(&hello(HELLO_VERSION));
         return Err(LinkError::Version {
@@ -247,7 +259,7 @@ pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener)
     let psk = secret.psk();
     let pro = prologue(hello(HELLO_OK), mine);
     let mut hs = builder(&psk, &pro)?.build_responder()?;
-    let msg = read_frame(s, MAX_HANDSHAKE)?;
+    let msg = read_frame(s, MAX_HANDSHAKE, until)?;
     let mut buf = [0u8; MAX_HANDSHAKE];
     if hs.read_message(&msg, &mut buf).is_err() {
         std::thread::sleep(Duration::from_millis(500));
@@ -341,7 +353,7 @@ pub struct Opener {
 
 impl Opener {
     fn open_frame(&mut self) -> Result<Vec<u8>, LinkError> {
-        let sealed = read_frame(&self.inp, MAX_FRAME)?;
+        let sealed = read_frame(&self.inp, MAX_FRAME, None)?;
         let mut plain = vec![0u8; sealed.len()];
         let n = self
             .noise
@@ -711,11 +723,9 @@ impl Assembly {
             .then(|| Image::from_interleaved(width as usize, data))
     }
 
-    /// Rows received for `target` so far.
-    pub fn rows(&self, target: LiveTarget) -> u32 {
-        self.0
-            .get(&target)
-            .map_or(0, |(w, d)| (d.len() / (*w as usize * 3).max(1)) as u32)
+    /// Drops the rows of a scan that ended without an image.
+    pub fn forget(&mut self, target: LiveTarget) {
+        self.0.remove(&target);
     }
 
     pub fn clear(&mut self) {
