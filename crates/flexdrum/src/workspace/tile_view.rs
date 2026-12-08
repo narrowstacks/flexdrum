@@ -52,6 +52,13 @@ impl Workspace {
     /// The tiles of a full render `full` pixels shown in the image's part left of `right`
     /// (0..1 across it).
     fn plan_for(&self, full: (usize, usize), right: f32) -> Option<((usize, usize), Vec<TileId>)> {
+        let part = self.tiled_part(full, right)?;
+        Some((full, tiles::visible_tiles(full, part)))
+    }
+
+    /// The part of the image (x0, y0, x1, y1 in 0..1) left of `right` that the viewer shows
+    /// in tiles of a full render `full` pixels; None when the scaled view is enough.
+    fn tiled_part(&self, full: (usize, usize), right: f32) -> Option<(f32, f32, f32, f32)> {
         if self.view_zoom <= 1.0 || self.live.is_some() {
             return None;
         }
@@ -64,7 +71,18 @@ impl Workspace {
         let b = self.viewer_bounds.get().size;
         let mut part = tiles::visible_part((f32::from(b.width), f32::from(b.height)), rect)?;
         part.2 = part.2.min(right);
-        Some((full, tiles::visible_tiles(full, part)))
+        Some(part)
+    }
+
+    /// The tiles [`Self::tile_plan`] wants, then the ring of tiles just past them, rendered
+    /// ahead so a pan finds them ready (and kept while in it).
+    fn tiles_with_ring(&self, full: (usize, usize), shown: Vec<TileId>) -> Vec<TileId> {
+        let Some(part) = self.tiled_part(full, 1.0) else {
+            return shown;
+        };
+        let mut all = shown;
+        all.extend(tiles::ring_tiles(full, part));
+        all
     }
 
     /// The overlays switched on that tiles carry.
@@ -94,11 +112,14 @@ impl Workspace {
         }
         let color = self.view_color();
         let want = self.tile_overlays();
-        if let (Some((full, wanted)), true) = (self.tile_plan(), d.rendered.is_some()) {
+        if let (Some((full, shown)), true) = (self.tile_plan(), d.rendered.is_some()) {
+            let wanted = self.tiles_with_ring(full, shown.clone());
             let d = &mut self.docs[i];
             d.tiles.reset(d.rendered_key, full);
             let missing = d.tiles.missing(&wanted, want);
             if !missing.is_empty() {
+                let late = missing.iter().filter(|t| shown.contains(t)).count();
+                crate::perf::add(crate::perf::Work::TileLate, late as u64);
                 d.tiles.busy = true;
                 let n = missing.len();
                 let doc = d.doc().clone();
@@ -154,12 +175,13 @@ impl Workspace {
             crate::perf::tiles_queued(-(n as i64));
             crate::perf::add(crate::perf::Work::TileRendered, n as u64);
             let _ = this.update(cx, |w, cx| {
-                let plan = if before {
-                    w.before_plan()
+                let keep = if before {
+                    w.before_plan().map(|p| p.1)
                 } else {
                     w.tile_plan()
-                };
-                let keep = plan.map(|p| p.1).unwrap_or_default();
+                        .map(|(full, shown)| w.tiles_with_ring(full, shown))
+                }
+                .unwrap_or_default();
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == doc_id) {
                     let tiles = if before {
                         &mut d.before_tiles

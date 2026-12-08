@@ -26,10 +26,13 @@ pub enum Work {
     TileRendered,
     /// A tile's pixels were developed (each costs a develop and a display conversion).
     TileDeveloped,
+    /// A tile in view was sent to a worker: the viewer shows the scaled view there until the
+    /// job lands.
+    TileLate,
 }
 
 /// How many kinds [`Work`] has.
-pub const KINDS: usize = 7;
+pub const KINDS: usize = 8;
 
 static COUNTS: [AtomicU64; KINDS] = [const { AtomicU64::new(0) }; KINDS];
 

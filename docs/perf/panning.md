@@ -87,22 +87,67 @@ no region other than the viewer rendered (`work-mark`, `expect-work regions 0`) 
 kept its size (`expect-sizes-same viewer-image`). The full UI suite passes with
 `FLEXDRUM_UITEST_CHECK_STALE=1`, so no region is left stale by drawing the viewer alone.
 
+## Follow-ups (#177): 2x, the tile ring, uploads, `Workspace`
+
+`flexdrum-uitest --scale 2` now lays the window out for a 2x screen (`Window::set_scale_factor`;
+the GPU still draws into the screen's own surface, so screenshots of a `--scale 2` run are not
+of the whole window). `tools/bench/pan.txt` has two more runs, `pan-4fit` and `sweep-4fit`, at
+four times the fit: still the scaled view on a 1x screen, but tiles on a 2x one. At the same
+zoom percent a 2x screen wants the same tiles as a 1x one (100 % is a scan pixel a point); what
+it changes is that tiles start at half the zoom, where a viewport holds far more of them: 70
+tiles in view at four times the fit, against 6 at 100 % on a 1x screen.
+
+`bench` also prints the slowest frame, `tiles_late` (tiles in view sent to a worker: the app
+shows the scaled view there until the job lands) and the frames over 16.7 ms of wall time. The
+harness's test dispatcher runs background tasks to the end inside the frame that started them,
+so no tile is ever missing in view there (the old counter always read 0); a tile job shows up
+as `tiles_late` and as a slow frame instead.
+
+Measured as above (release, upstream GPUI, 1440x900, `FLEXDRUM_BENCH_NATURAL=1`), 3 runs of
+each build alternating, under a load average of 20 to 60 from other agents' builds, so the
+millisecond figures are noisier than the counts; the counts were the same in every run.
+
+| Scenario | Scale | Tiles late, before -> after | Tile jobs / frame | Slowest frame, ms (CPU) | Mean ms (CPU), before / after |
+| --- | --- | --- | --- | --- | --- |
+| Pan, 100 % | 1x | 2 -> 0 | 0.00 | 3.7-6.2 / 4.6-6.1 | 2.27 / 2.03 |
+| One-way pan, 100 % | 1x | 3 -> 0 | 0.02 | 6.1-6.8 / 3.4-5.9 | 2.43 / 1.73 |
+| Pan, 200 % + overlay | 1x | 2 -> 0 | 0.00 | 3.9-5.5 / 3.0-5.5 | 2.39 / 2.14 |
+| Pan, 200 % + overlay | 2x | 2 -> 0 | 0.00 | 5.2-10.5 / 4.9-6.2 | 2.71 / 2.45 |
+| One-way pan, 4x fit | 2x | 20 -> 0 | 0.07 -> 0.03 | 9.0-11.1 / 10.7-11.2 | 1.95 / 1.89 |
+| Pan, 4x fit | 2x | 0 -> 0 | 0.00 | 3.1-3.5 / 3.1-3.3 | 2.61 / 2.19 |
+
+The other runs (the scaled view at twice the fit, the one-way pan at 200 %, everything else at
+2x) lose no tiles either way and cost the same within the noise (means 1.5 to 2.5 ms).
+
+1. **The 2x run showed missing tiles, so tiles one past the view are rendered ahead**
+   (`tiles::ring_tiles`, `Workspace::tiles_with_ring`). Once every tile in view is ready, the
+   tile jobs go on to the ring of tiles just outside it, nearest the center first, and a landing
+   keeps those too. A one-way pan at 2x sent 20 tiles in view to a worker before (each a hole
+   for as long as its job takes, about 20 to 50 ms here); with the ring it sends none, and needs
+   half the jobs during the pan because the ring was ready before it started. The cost is the
+   ring's tiles rendered while the view is still (about 38 more at four times the fit at 2x,
+   about 1 MB each, within the 96 kept). In the app the jobs run on workers, so a pan faster
+   than a tile per job can still outrun the ring; the harness cannot show that (it lands every
+   job at once).
+2. **Spreading uploads over frames: not done.** A frame that lands a job and paints its tiles
+   for the first time costs 9 to 13 ms of main-thread CPU at 2x (the median frame is about
+   2.4 ms); the job itself runs on worker threads, so most of that is uploading up to 8 new
+   images of about 1 MB to the atlas as they are painted. That is still under the 16.7 ms frame,
+   on a machine under heavy load, and with the ring such frames are half as many during a pan
+   (one or two in a 60-frame sweep). Holding tiles back to upload them over several frames
+   would leave the scaled view showing for longer, which is what the ring just fixed. Worth
+   another look if a slower machine shows those frames over budget.
+3. **`Workspace` still renders every frame: not done.** Each pan frame renders `Workspace` once
+   (`workspace_renders=1.00`). Stopping that needs the root (`gpui_kit::base::Root`) to hold it
+   as a cached view and every `Workspace` change to notify properly, across `panels.rs` and the
+   workspace module; a pan frame's whole main-thread cost is 2 to 2.5 ms here, so the gain is
+   under a millisecond of a 16.7 ms frame.
+
 ## Left (candidate follow-up issues)
 
-- **Prefetch a ring of tiles past the viewport.** No tile was missing in view in any run here,
-  but the harness draws at 1x with a small crop scan; at 2x a viewport needs four times the
-  tiles, and a fast pan into a big scan may show the scaled view before tiles land. Value:
-  medium, only if a 2x measurement shows holes; `bench` already counts them.
-- **Spread tile uploads over frames.** A tile job lands up to 8 tiles (about 1 MB each, more with
-  overlays) in one frame, and each is uploaded to the atlas when first painted. Not visible in
-  these runs (tile jobs at 0.02 a frame); worth measuring with a long one-way pan on a full-size
-  scan at 2x. Value: low to medium.
-- **Keep `Workspace` from rendering on every frame.** On upstream GPUI the root holds `Workspace`
-  uncached, so it renders every frame (toolbar, status bar, input syncs). That is now most of a
-  pan frame's 0.9 ms. Caching it needs the root to hold it as a cached view and every
-  `Workspace` change to notify properly. Value: low (under 1 ms a frame).
-- **Measure at 2x.** The offscreen harness window comes up at 1x on this machine, so the 2x
-  numbers above are geometric (unit test), not drawn frames. A harness option for the scale
-  factor would let `bench` see the 2x case directly. Value: medium, for future perf work.
+- **Spread tile uploads over frames.** Measured in #177 (above): a landing frame is 9 to 13 ms
+  at 2x, under budget here. Value: low, unless a slower machine shows it over 16.7 ms.
+- **Keep `Workspace` from rendering on every frame.** See #177 (above). Value: low (under 1 ms
+  a frame).
 - **Pointer events vs display refresh.** Each pointer move sets the pan and the next frame draws
   the latest; nothing is drawn per event, so there is no backlog. Not a cause here.
