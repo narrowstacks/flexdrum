@@ -1,5 +1,6 @@
 #include "fc_scsitask.h"
 #include <CoreFoundation/CoreFoundation.h>
+#include <mach/mach.h>
 #include <IOKit/IOKitLib.h>
 #include <IOKit/IOCFPlugIn.h>
 #include <IOKit/scsi/SCSITaskLib.h>
@@ -28,7 +29,7 @@ static int add_matches(const char *category, fc_scsi_device_info *out, int n, in
     CFDictionarySetValue(match, CFSTR(kIOPropertyMatchKey), sub);
     CFRelease(sub); CFRelease(cat);
     io_iterator_t it = 0;
-    if (IOServiceGetMatchingServices(kIOMainPortDefault, match, &it) != KERN_SUCCESS) return n;
+    if (IOServiceGetMatchingServices(MACH_PORT_NULL, match, &it) != KERN_SUCCESS) return n;
     io_service_t svc;
     while (n < max && (svc = IOIteratorNext(it))) {
         fc_scsi_device_info *d = &out[n];
@@ -53,7 +54,7 @@ int fc_scsi_enumerate(fc_scsi_device_info *out, int max) {
 }
 
 fc_scsi_device *fc_scsi_open(uint64_t registry_id, int32_t *err) {
-    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(registry_id));
+    io_service_t svc = IOServiceGetMatchingService(MACH_PORT_NULL, IORegistryEntryIDMatching(registry_id));
     if (!svc) { if (err) *err = kIOReturnNotFound; return NULL; }
     IOCFPlugInInterface **plugin = NULL; SInt32 score = 0;
     IOReturn r = IOCreatePlugInInterfaceForService(svc, kIOSCSITaskDeviceUserClientTypeID, kIOCFPlugInInterfaceID, &plugin, &score);
