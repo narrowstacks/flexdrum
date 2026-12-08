@@ -3,6 +3,7 @@
 //! before abandoning them (FlexColor's Tasks window and its "There are still active background
 //! tasks" confirmation).
 
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use gpui_kit::component::{Sizable, StyledExt};
@@ -23,12 +24,44 @@ const QUIT_GRACE: Duration = Duration::from_secs(10);
 pub(super) struct TasksUi {
     /// The queue popover shows the Tasks tab.
     pub show: bool,
-    /// Work started with [`Workspace::begin_task`] that has not ended (exports).
+    /// Work started with [`Workspace::begin_task`] or [`Workspace::run_task`] that has not ended.
     running: Vec<(u64, String, String)>,
     next: u64,
     /// Quit Anyway was chosen: the app quits once the scanner stopped.
     quitting: bool,
+    hold: TaskHold,
 }
+
+/// A background job for [`Workspace::run_task`]: its Tasks-tab row and the status line shown
+/// while it runs.
+pub(super) struct Task {
+    what: &'static str,
+    detail: String,
+    status: Option<String>,
+}
+
+impl Task {
+    /// A job listed in the Tasks tab as `what` (`Exporting`) with `detail` (the file name).
+    pub(super) fn new(what: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            what,
+            detail: detail.into(),
+            status: None,
+        }
+    }
+
+    /// The status line while the job runs.
+    pub(super) fn status(mut self, s: impl Into<String>) -> Self {
+        self.status = Some(s.into());
+        self
+    }
+}
+
+/// Test hook: while held, jobs started with [`Workspace::run_task`] finish their work but wait
+/// before reporting back, so the harness can see them in the Tasks tab. Releasing drops the
+/// sender, which wakes the waiting jobs.
+#[derive(Default)]
+struct TaskHold(Mutex<Option<(async_channel::Sender<()>, async_channel::Receiver<()>)>>);
 
 /// One background task as listed.
 pub(super) struct BgTask {
@@ -74,6 +107,48 @@ impl Workspace {
 
     pub(super) fn end_task(&mut self, id: u64) {
         self.tasks.running.retain(|(i, ..)| *i != id);
+    }
+
+    /// Runs `work` on the background executor, listed in the Tasks tab (and guarding quit) until
+    /// `done` has taken its result on the main thread. Sets the task's status line at the start
+    /// and notifies after both steps.
+    pub(super) fn run_task<R: Send + 'static>(
+        &mut self,
+        task: Task,
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> R + Send + 'static,
+        done: impl FnOnce(&mut Self, R, &mut Context<Self>) + 'static,
+    ) {
+        if let Some(s) = task.status {
+            self.status = s;
+        }
+        let id = self.begin_task(task.what, task.detail);
+        let hold = self
+            .tasks
+            .hold
+            .0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(_, rx)| rx.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { work() }).await;
+            if let Some(rx) = hold {
+                let _ = rx.recv().await;
+            }
+            let _ = this.update(cx, |w, cx| {
+                w.end_task(id);
+                done(w, result, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Test hook: holds [`Self::run_task`] jobs in the Tasks tab (`true`) or lets them finish.
+    pub fn hold_tasks(&self, on: bool) {
+        *self.tasks.hold.0.lock().unwrap() = on.then(async_channel::unbounded);
     }
 
     /// Everything running in the background now, the scanner first.

@@ -28,6 +28,7 @@ use gpui_kit::*;
 
 use super::pick::{PickKind, pick_path, pick_paths};
 use super::prefs::config_dir;
+use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::clock::{self, Now};
@@ -566,19 +567,17 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
-        cx.spawn(async move |this, cx| {
-            let r = cx
-                .background_executor()
-                .spawn(async move { lib.accept_current(file) })
-                .await;
-            let _ = this.update(cx, |w, cx| {
+        self.run_task(
+            Task::new("Library", "Accepting a changed file"),
+            cx,
+            move || lib.accept_current(file),
+            |w, r, cx| {
                 if let Err(e) = r {
                     w.status = format!("Library: {e}");
                 }
                 w.refresh_library(cx);
-            });
-        })
-        .detach();
+            },
+        );
     }
 
     fn select_library_scan(&mut self, scan: i64, open: bool, cx: &mut Context<Self>) {
@@ -657,49 +656,43 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.status = format!("Opening {}...", row.title());
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let path = row.path.clone();
-            let loaded = cx
-                .background_executor()
-                .spawn(async move {
-                    let doc = workflow::open_scan_file(&path)?;
-                    let history = lib
-                        .history(scan)
-                        .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
-                    let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                    Ok::<_, flexdrum_imaging::Error>((doc, view, history))
-                })
-                .await;
-            let _ = this.update(cx, |w, cx| {
-                match loaded {
-                    Ok((doc, view, history)) => {
-                        let id = w.alloc_doc();
-                        w.docs.push(Doc::with_view(
-                            id,
-                            row.title(),
-                            Kind::Scan {
-                                path: Some(row.path.clone()),
-                            },
-                            doc,
-                            view,
-                        ));
-                        let i = w.docs.len() - 1;
-                        w.link_doc(i, scan, history, &row);
-                        w.library.open = false;
-                        w.select(Some(i), cx);
-                        w.status = format!("Opened {}", row.title());
-                        if let Some(l) = link {
-                            w.attach_export(id, l, cx);
-                        }
+        let task = Task::new("Opening", row.title()).status(format!("Opening {}...", row.title()));
+        let path = row.path.clone();
+        self.run_task(
+            task,
+            cx,
+            move || {
+                let doc = workflow::open_scan_file(&path)?;
+                let history = lib
+                    .history(scan)
+                    .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
+                let view = Arc::new(doc.image.downscale(VIEW_SIDE));
+                Ok::<_, flexdrum_imaging::Error>((doc, view, history))
+            },
+            move |w, loaded, cx| match loaded {
+                Ok((doc, view, history)) => {
+                    let id = w.alloc_doc();
+                    w.docs.push(Doc::with_view(
+                        id,
+                        row.title(),
+                        Kind::Scan {
+                            path: Some(row.path.clone()),
+                        },
+                        doc,
+                        view,
+                    ));
+                    let i = w.docs.len() - 1;
+                    w.link_doc(i, scan, history, &row);
+                    w.library.open = false;
+                    w.select(Some(i), cx);
+                    w.status = format!("Opened {}", row.title());
+                    if let Some(l) = link {
+                        w.attach_export(id, l, cx);
                     }
-                    Err(e) => w.status = format!("Could not open {}: {e}", row.path.display()),
                 }
-                cx.notify();
-            });
-        })
-        .detach();
+                Err(e) => w.status = format!("Could not open {}: {e}", row.path.display()),
+            },
+        );
     }
 
     /// Puts a document that was opened or scanned into the library (in the background) and
