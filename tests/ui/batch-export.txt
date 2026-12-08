@@ -10,6 +10,13 @@ drag 700 418 980 708
 keys secondary-r
 idle 300
 expect job 2: 60x60-60x45 2 Done
+# Link exports on: a batch that trashes its sources still writes plain files (no link to a 3F
+# that is leaving its folder).
+keys secondary-,
+click-id pref-pane-output
+scroll-to pref-link-exports
+click-id pref-link-exports
+keys escape
 # Mark every document: the preview is left out.
 keys secondary-a
 expect batch export: preset=normal trash=false docs=2
@@ -26,6 +33,7 @@ idle 120
 expect sheet: None
 expect export 1: 60x60-60x45 1 Done -> 60x60-60x45 1.jpg source=Some("source moved to the Trash: 
 expect export 2: 60x60-60x45 2 Done -> 60x60-60x45 2.jpg source=Some("source moved to the Trash: 
+expect-file-lacks 60x60-60x45 1.jpg flexdrum:RoundTrip
 expect-file "Trash/60x60-60x45 1.fff"
 expect-file "Trash/60x60-60x45 2.fff"
 expect-no-file "60x60-60x45 1.fff"

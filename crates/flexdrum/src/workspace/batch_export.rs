@@ -138,6 +138,15 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
     matches!(ext.as_str(), "fff" | "3f").then(|| p.clone())
 }
 
+/// The source an export is linked to: none when the batch moves that 3F to the Trash, so no
+/// export is ever recorded against a file that is gone from where the library knows it (a
+/// restored 3F is found again by its hash through Relink).
+fn linked_source<T>(source: Option<T>, trash: Option<&Path>) -> Option<T> {
+    source.filter(|_| trash.is_none())
+}
+
+const UNLINKED_NOTE: &str = "exported without a link (its source is going to the Trash)";
+
 /// Writes one export through the one export path (linked and recorded when `job` has a source,
 /// always read back), then moves `trash` to the Trash when it checked out. The export result,
 /// and what happened to the source.
@@ -306,6 +315,8 @@ impl Workspace {
             let opts = self.export_options();
             // Linked like a single export: off, the library is not involved.
             let source = self.export_source(i).filter(|_| self.settings.link_exports);
+            let unlinked = source.is_some() && self.bx.items[k].trash.is_some();
+            let source = linked_source(source, self.bx.items[k].trash.as_deref());
             let lib = self.library.lib.clone();
             self.bx.items[k].state = ExportState::Running;
             self.bx.running = true;
@@ -331,6 +342,10 @@ impl Workspace {
                         export_one(&job, lib.as_deref(), trash.as_deref())
                     })
                     .await;
+                let note = match (note, unlinked) {
+                    (Some(n), true) => Some(format!("{n}; {UNLINKED_NOTE}")),
+                    (n, _) => n,
+                };
                 let _ = this.update(cx, |w, cx| {
                     w.bx.running = false;
                     if let Ok(done) = &result {
@@ -475,6 +490,7 @@ impl Workspace {
                 .child(t)
         };
         let trash = self.bx.trash;
+        let link_exports = self.settings.link_exports;
         let start_label = if trash && sources > 0 {
             format!(
                 "Export {n}, then move {sources} 3F file{} to the Trash",
@@ -521,7 +537,12 @@ impl Workspace {
                 format!(
                     "A 3F goes only after its export is written and reads back whole; a failed \
                      export keeps it. The Trash keeps them until you empty it ({sources} of {n} \
-                     have a 3F)."
+                     have a 3F).{}",
+                    if link_exports {
+                        " Those exports are written without a link to their 3F."
+                    } else {
+                        ""
+                    }
                 )
             } else {
                 "Off: the 3F files stay where they are.".into()
@@ -584,12 +605,12 @@ fn plural(n: usize) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     use flexdrum_imaging::document::ExportOptions;
 
     use super::{ExportJob, ExportPreset, ExportSpec, Format, Kind, Library, PREVIEW_EDGE};
-    use super::{Source, Write, export_bytes, export_one, source_3f};
+    use super::{Source, Write, export_bytes, export_one, linked_source, source_3f};
 
     #[test]
     fn presets_keep_the_export_settings_but_their_own_format() {
@@ -656,6 +677,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// With Link exports on, a batch that trashes the source writes a plain export instead of a
+    /// link to a 3F that is about to leave its folder.
+    #[test]
+    fn a_trashed_source_is_never_linked() {
+        let src = Some("scan.fff");
+        assert_eq!(linked_source(src, None), src);
+        assert_eq!(linked_source(src, Some(Path::new("scan.fff"))), None);
     }
 
     /// A failed export keeps its source; the source is only touched after the check passes.

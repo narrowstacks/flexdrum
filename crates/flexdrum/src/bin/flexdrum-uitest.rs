@@ -1343,7 +1343,7 @@ impl Harness {
             "expect-file-lacks" => {
                 let (path, text) = rest
                     .trim()
-                    .split_once(' ')
+                    .rsplit_once(' ')
                     .ok_or("expect-file-lacks: PATH TEXT")?;
                 let path = output_path(path);
                 let bytes = std::fs::read(&path)
