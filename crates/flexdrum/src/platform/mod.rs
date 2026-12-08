@@ -32,6 +32,9 @@ pub enum NotificationEvent {
 mod disk;
 #[cfg(unix)]
 mod posix;
+/// The UI test runner's app context (GPUI has its visual test context on macOS only).
+#[cfg(feature = "ui-test")]
+pub mod uitest;
 
 #[cfg(target_os = "linux")]
 mod linux;
