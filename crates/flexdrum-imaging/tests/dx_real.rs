@@ -133,3 +133,38 @@ fn named_files() {
         }
     }
 }
+
+#[test]
+fn a_coarse_preview_still_reads() {
+    // The Kodak Gold photo box-reduced to the 4.5 px/mm floor, at four pixel phases.
+    let img = load(&fixture("kodak-gold-200-4-rebate.png"));
+    let (px_mm, target) = (23.7f32, 4.5f32);
+    for phase in 0..4 {
+        let c = Image::from_interleaved(img.width, img.data[phase * 2 * img.width * 3..].to_vec());
+        let k = px_mm / target;
+        let small = c.downscale_to(
+            (c.width as f32 / k) as usize,
+            (c.height as f32 / k) as usize,
+        );
+        let size_cm = (
+            small.width as f32 / target / 10.0,
+            small.height as f32 / target / 10.0,
+        );
+        let r = dx::read(
+            &small,
+            &DxOptions {
+                size_cm,
+                skew_deg: None,
+            },
+        );
+        assert_eq!(
+            summary(&r),
+            (
+                Some(DxProduct::new(83, 5)),
+                vec!["00".into(), "00A".into(), "0".into(), "0A".into()],
+                true
+            ),
+            "phase {phase}"
+        );
+    }
+}

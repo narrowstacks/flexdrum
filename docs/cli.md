@@ -105,8 +105,12 @@ it), `picture_width`, `picture_height`, `skew_deg`, `confidence`, `blank`. Not a
 
 `dx`: `px_per_mm`, `readable` (false when the image is too coarse to read codes), `elapsed_ms`,
 `codes` (one object each: `x_cm`, `y_cm`, `product`, `frame`, `reversed`, `clear_bars`, `quality`,
-`reads`), `product` (null without a code; else `dx`, `agree`, `disagree`, `confident`, `stock`,
-`stock_confirmed`) and `pictures` (`index`, `edge_number`, or null).
+`reads`), `frame_codes` (the 3-of-9 frame codes on the other edge, one object each: `x_cm`,
+`y_cm`, `frame`, `reversed`, `clear_bars`, `reads`), `frames_trusted` (whether edge numbers can be
+taken: the DX vote is confident or two frame codes agree), `product` (null without a code; else
+`dx`, `agree`, `disagree`, `confident`, `stock`, `stock_confirmed`) and `pictures` (`index`,
+`edge_number`, or null; from the DX code, or from the frame codes when the DX codes carry no
+frame numbers).
 
 `focus`: `width_px`, `height_px`, `columns`, `rows`, `tile_px`, `judged`, `elapsed_ms`, `map` (one
 string of digits per row, as in the text), `explained_across`, `explained_along`, and `warning`:

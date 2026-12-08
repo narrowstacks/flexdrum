@@ -200,9 +200,22 @@ impl DxReport {
                 if m.reads == 1 { "" } else { "s" },
             )?;
         }
+        for f in &r.frames {
+            writeln!(
+                out,
+                "  at {:>6.2}, {:>6.2} cm  frame code {:<4} {}{}{} read{}",
+                f.center.0,
+                f.center.1,
+                f.label(),
+                if f.reversed { "reversed, " } else { "" },
+                if f.clear_bars { "clear bars, " } else { "" },
+                f.reads,
+                if f.reads == 1 { "" } else { "s" },
+            )?;
+        }
         let Some(p) = &self.product else {
             writeln!(out, "no DX code found")?;
-            return Ok(());
+            return self.edge_numbers(&mut out);
         };
         writeln!(
             out,
@@ -221,6 +234,12 @@ impl DxReport {
                 None => "not in the stock list".into(),
             }
         )?;
+        self.edge_numbers(&mut out)
+    }
+
+    /// Each detected picture's edge number (from the DX code or the frame code on the other
+    /// edge).
+    fn edge_numbers(&self, out: &mut impl std::io::Write) -> Result<()> {
         for (i, edge) in self.pictures.iter().enumerate() {
             writeln!(
                 out,
@@ -232,7 +251,8 @@ impl DxReport {
         Ok(())
     }
 
-    /// The `--json` document: `codes`, the voted `product` (null without a code) and `pictures`.
+    /// The `--json` document: `codes`, `frame_codes`, the voted `product` (null without a code)
+    /// and `pictures`.
     fn to_json(&self) -> serde_json::Value {
         let r = &self.reading;
         let codes: Vec<_> = r
@@ -248,6 +268,20 @@ impl DxReport {
                     "clear_bars": m.clear_bars,
                     "quality": crate::num(m.quality),
                     "reads": m.reads,
+                })
+            })
+            .collect();
+        let frame_codes: Vec<_> = r
+            .frames
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "x_cm": crate::num(f.center.0),
+                    "y_cm": crate::num(f.center.1),
+                    "frame": f.label(),
+                    "reversed": f.reversed,
+                    "clear_bars": f.clear_bars,
+                    "reads": f.reads,
                 })
             })
             .collect();
@@ -272,6 +306,8 @@ impl DxReport {
             "readable": r.px_per_mm > 0.0,
             "elapsed_ms": crate::num(self.took.as_secs_f64() * 1000.0),
             "codes": codes,
+            "frame_codes": frame_codes,
+            "frames_trusted": r.frames_trusted(),
             "product": product,
             "pictures": pictures,
         })
@@ -502,16 +538,15 @@ mod tests {
     #[test]
     fn dx_json_without_a_code_has_null_product_and_empty_codes() {
         let r = DxReport {
-            reading: dx::DxReading {
-                marks: Vec::new(),
-                px_per_mm: 0.0,
-            },
+            reading: dx::DxReading::default(),
             took: std::time::Duration::from_millis(5),
             product: None,
             pictures: vec![None, Some("7A".into())],
         };
         let j = r.to_json();
         assert_eq!(j["codes"], serde_json::json!([]));
+        assert_eq!(j["frame_codes"], serde_json::json!([]));
+        assert_eq!(j["frames_trusted"], false);
         assert!(j["product"].is_null());
         assert_eq!(j["readable"], false);
         assert_eq!(j["pictures"][0]["edge_number"], serde_json::Value::Null);

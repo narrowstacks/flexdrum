@@ -159,7 +159,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **DX number**: the film's product code on the edge code, part 1 and part 2 ("95-7"; part 2 is
   the generation). Stocks list theirs; ones the user assigns are kept in `dx-codes.toml`.
 - **Edge number**: the frame number printed and coded on the film's edge ("12", "12A" for the
-  half-frame mark, "00" for frame -1). A crop scanned onto a roll takes the edge number under it.
+  half-frame mark; the leader runs "XX", "X", "00", "0" before frame 1). A crop scanned onto a
+  roll takes the edge number under it.
+- **Frame code**: the optional single-track 3-of-9 bar code on the edge across from the **DX
+  edge code**, carrying only the **edge number** (ISO 1007 6.2).
 - **Name preset**: a named file name template (variables like `{roll}`, `{frame_no:2}`,
   `{seq:4}`) with a conflict policy; built-in or the user's. One names batch scans, one exports.
 - **Conflict policy**: what a preset does when its file exists: add a number, skip, or replace.

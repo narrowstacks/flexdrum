@@ -29,6 +29,9 @@
 //! stop modules giving the threshold. Codes are read on either edge and in either direction;
 //! neighboring reads of one code are merged, and a product is trusted only when several reads
 //! agree.
+//!
+//! Some films also carry a single-track 3-of-9 frame code on the other edge ([`FrameMark`]),
+//! read on the same lines; its numbers are used when the DX codes carry none.
 
 use std::fmt;
 use std::str::FromStr;
@@ -244,15 +247,42 @@ impl fmt::Display for DxCode {
 /// Coded frame numbers from this up are before frame 0.
 const LAST_FRAME: u8 = 60;
 
-/// The edge print of a half-frame index: "12", "12A", "00" and "00A" for frame -1; None
-/// before that.
+/// Edge print of the frames before frame 0, nearest first: the leader runs "XX, XXA, X, XA,
+/// 00, 00A, 0, 0A, 1" (Fuji's US patent 5,336,873, FIG. 5A); 00 is coded 63 (frame -1).
+const LEADER: [&str; 3] = ["00", "X", "XX"];
+
+/// The edge print of a half-frame index: "12", "12A", "00" for frame -1, "X" for -2, "XX" for
+/// -3 (each with "A" for the half frame); None before that.
 fn index_label(idx: i32) -> Option<String> {
     let a = if idx.rem_euclid(2) == 1 { "A" } else { "" };
     match idx.div_euclid(2) {
-        -1 => Some(format!("00{a}")),
         f if f >= 0 => Some(format!("{f}{a}")),
-        _ => None,
+        f => LEADER.get((-f - 1) as usize).map(|l| format!("{l}{a}")),
     }
+}
+
+/// The half-frame index of an edge print label ("12A" is 25, "00" is -2, "XA" is -3).
+pub fn label_index(label: &str) -> Option<i32> {
+    let l = label.trim();
+    let (base, half) = match l.strip_suffix('A') {
+        Some(b) => (b, 1),
+        None => (l, 0),
+    };
+    let frame = match LEADER.iter().position(|x| *x == base) {
+        Some(i) => -(i as i32) - 1,
+        None if !base.is_empty() && base.bytes().all(|b| b.is_ascii_digit()) => {
+            base.parse().ok()?
+        }
+        None => return None,
+    };
+    Some(2 * frame + half)
+}
+
+/// The whole frame after a leader label ("XX" gives "X", "00" and "00A" give "0"); None for
+/// frame 0 on and anything that is not edge print.
+pub fn next_leader_label(label: &str) -> Option<String> {
+    let idx = label_index(label).filter(|i| *i < 0)?;
+    index_label(2 * (idx.div_euclid(2) + 1))
 }
 
 /// What reading knows besides the pixels.
@@ -280,11 +310,147 @@ pub struct DxMark {
     pub reads: usize,
 }
 
+/// One frame-number code: the optional single-track 3-of-9 code on the edge across from the
+/// DX code (ISO 1007 6.2), one per half frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameMark {
+    /// Half frames from frame 0 (frame times two, plus one for "A"); None for the end of roll
+    /// ("E").
+    pub index: Option<i32>,
+    /// Middle of the code, cm from the image's top-left.
+    pub center: (f32, f32),
+    /// The code reads from the bottom of the image up.
+    pub reversed: bool,
+    pub clear_bars: bool,
+    /// Neighboring reads merged into this one.
+    pub reads: usize,
+}
+
+impl FrameMark {
+    /// The frame as the edge print shows it ("12A", "00", "E").
+    pub fn label(&self) -> String {
+        self.index
+            .and_then(index_label)
+            .unwrap_or_else(|| "E".into())
+    }
+}
+
+/// The 3-of-9 frame-number code (Fuji's US patent 5,336,873, FIG. 5A to 5D): seven bars and six
+/// spaces, each narrow (0) or wide (1, twice as wide). The entry is a wide bar and a narrow
+/// space, the exit a narrow space and a narrow bar; between them five bars and four spaces of
+/// which three are wide. Rows are (label, the five bars, the four spaces); the last six are the
+/// alternative codes that mark the end of 12, 20 and 24 exposure rolls.
+const FRAME_CODES: &[(&str, &str, &str)] = &[
+    ("00", "00000", "0111"),
+    ("00A", "00000", "1011"),
+    ("0", "11000", "0001"),
+    ("0A", "10100", "0001"),
+    ("1", "01100", "0001"),
+    ("1A", "10010", "0001"),
+    ("2", "01010", "0001"),
+    ("2A", "00110", "0001"),
+    ("3", "11000", "0010"),
+    ("3A", "10100", "0010"),
+    ("4", "01100", "0010"),
+    ("4A", "11000", "0100"),
+    ("5", "11000", "1000"),
+    ("5A", "10100", "0100"),
+    ("6", "01100", "0100"),
+    ("6A", "10100", "1000"),
+    ("7", "01100", "1000"),
+    ("7A", "10010", "0010"),
+    ("8", "01010", "0010"),
+    ("8A", "00110", "0010"),
+    ("9", "10010", "0100"),
+    ("9A", "01010", "0100"),
+    ("10", "10010", "1000"),
+    ("10A", "01010", "1000"),
+    ("11", "00110", "0100"),
+    ("11A", "00110", "1000"),
+    ("12", "10001", "0001"),
+    ("12A", "01001", "0001"),
+    ("13", "00101", "0001"),
+    ("13A", "00011", "0001"),
+    ("14", "10001", "0010"),
+    ("14A", "01001", "0010"),
+    ("15", "00101", "0010"),
+    ("15A", "10001", "0100"),
+    ("16", "01001", "0100"),
+    ("16A", "10001", "1000"),
+    ("17", "01001", "1000"),
+    ("17A", "00101", "0100"),
+    ("18", "00101", "1000"),
+    ("18A", "00011", "0010"),
+    ("19", "00011", "0100"),
+    ("19A", "00011", "1000"),
+    ("20", "10000", "0011"),
+    ("20A", "01000", "0011"),
+    ("21", "00100", "0011"),
+    ("21A", "10000", "0101"),
+    ("22", "01000", "0101"),
+    ("22A", "10000", "1001"),
+    ("23", "01000", "1001"),
+    ("23A", "00100", "0101"),
+    ("24", "00100", "1001"),
+    ("24A", "00010", "0011"),
+    ("25", "00010", "0101"),
+    ("25A", "00010", "1001"),
+    ("26", "10000", "0110"),
+    ("26A", "01000", "0110"),
+    ("27", "10000", "1010"),
+    ("27A", "01000", "1010"),
+    ("28", "00100", "0110"),
+    ("28A", "00100", "1010"),
+    ("29", "10000", "1100"),
+    ("29A", "01000", "1100"),
+    ("30", "00100", "1100"),
+    ("30A", "00010", "0110"),
+    ("31", "00010", "1010"),
+    ("31A", "00010", "1100"),
+    ("32", "00001", "0011"),
+    ("32A", "00001", "0101"),
+    ("33", "00001", "1001"),
+    ("33A", "00001", "0110"),
+    ("34", "00001", "1010"),
+    ("34A", "00001", "1100"),
+    ("35", "11100", "0000"),
+    ("35A", "11010", "0000"),
+    ("36", "10110", "0000"),
+    ("36A", "01110", "0000"),
+    ("E", "00000", "1110"),
+    ("12", "11001", "0000"),
+    ("12A", "10101", "0000"),
+    ("20", "01101", "0000"),
+    ("20A", "10011", "0000"),
+    ("24", "01011", "0000"),
+    ("24A", "00111", "0000"),
+];
+
+/// Elements of the 3-of-9 code, entry to exit.
+const FRAME_ELEMENTS: usize = 13;
+/// Narrow element widths accepted, mm (no published size; the reader only needs the ratio).
+const FRAME_NARROW_MM: (f32, f32) = (0.15, 0.8);
+
+/// The half-frame index of the nine data elements (bar, space, ... bar; true for wide): Some
+/// of an index, or Some(None) for the end of roll; None for no valid code.
+fn frame_code_index(data: &[bool]) -> Option<Option<i32>> {
+    FRAME_CODES.iter().find_map(|(label, bars, spaces)| {
+        let (b, s) = (bars.as_bytes(), spaces.as_bytes());
+        let same = (0..9).all(|i| {
+            let c = if i % 2 == 0 { b[i / 2] } else { s[i / 2] };
+            (c == b'1') == data[i]
+        });
+        same.then(|| label_index(label))
+    })
+}
+
 /// Everything read on one image.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DxReading {
     /// Codes top to bottom.
     pub marks: Vec<DxMark>,
+    /// Frame-number codes on the other edge, top to bottom.
+    pub frames: Vec<FrameMark>,
     /// Resolution read at, pixels per mm (after any reduction); 0 when too coarse to read.
     pub px_per_mm: f32,
 }
@@ -330,30 +496,70 @@ impl DxReading {
     /// The edge number of a picture spanning `along` (cm, top and bottom of the image): from
     /// the codes nearest it, each counting on by a half frame per [`CODE_PITCH_CM`] in its own
     /// reading direction, rounded to the nearest whole or half frame ("12", "12A").
+    /// Without frame numbers in the DX codes, the frame-number codes on the other edge are
+    /// used when they agree ([`DxReading::frame_track`]).
     pub fn frame_at(&self, along: (f32, f32)) -> Option<String> {
-        let product = self.vote()?.product;
         let center = (along.0 + along.1) / 2.0;
-        let mut near: Vec<&DxMark> = self
+        let product = self.vote().map(|v| v.product);
+        let dx: Vec<(f32, i32, f32)> = self
             .marks
             .iter()
-            .filter(|m| m.code.product == product && m.code.frame.is_some())
+            .filter(|m| Some(m.code.product) == product)
+            .filter_map(|m| {
+                let dir = if m.reversed { -1.0 } else { 1.0 };
+                Some((m.center.1, m.code.index()?, dir))
+            })
             .collect();
-        near.sort_by(|a, b| {
-            (a.center.1 - center)
-                .abs()
-                .total_cmp(&(b.center.1 - center).abs())
-        });
+        let near = if dx.is_empty() {
+            let (dir, track) = self.frame_track()?;
+            track
+                .iter()
+                .filter_map(|m| Some((m.center.1, m.index?, dir)))
+                .collect()
+        } else {
+            dx
+        };
+        let mut near: Vec<(f32, i32, f32)> = near
+            .into_iter()
+            .filter(|m| (m.0 - center).abs() < 3.0 * CODE_PITCH_CM)
+            .collect();
+        near.sort_by(|a, b| (a.0 - center).abs().total_cmp(&(b.0 - center).abs()));
         let mut est: Vec<f32> = near
             .iter()
             .take(3)
-            .filter(|m| (m.center.1 - center).abs() < 3.0 * CODE_PITCH_CM)
-            .filter_map(|m| {
-                let idx = m.code.index()? as f32;
-                let dir = if m.reversed { -1.0 } else { 1.0 };
-                Some(idx + dir * (center - m.center.1) / CODE_PITCH_CM)
-            })
+            .map(|&(at, idx, dir)| idx as f32 + dir * (center - at) / CODE_PITCH_CM)
             .collect();
         index_label(median_high(&mut est)?.round() as i32)
+    }
+
+    /// The frame-number codes that agree on the numbering: the direction frames count up along
+    /// the image (1 down, -1 up) and the codes, when at least [`MIN_AGREE`] agree. One code
+    /// is not trusted: the 3-of-9 code has no check digit.
+    pub fn frame_track(&self) -> Option<(f32, Vec<FrameMark>)> {
+        let marks: Vec<&FrameMark> = self.frames.iter().filter(|m| m.index.is_some()).collect();
+        let mut best: Option<(f32, Vec<FrameMark>)> = None;
+        for dir in [1.0f32, -1.0] {
+            // Where each code puts frame 0, in half frames.
+            let zero =
+                |m: &FrameMark| m.index.unwrap_or(0) as f32 - dir * m.center.1 / CODE_PITCH_CM;
+            for a in &marks {
+                let agree: Vec<FrameMark> = marks
+                    .iter()
+                    .filter(|b| (zero(a) - zero(b)).abs() < 0.35)
+                    .map(|b| **b)
+                    .collect();
+                if best.as_ref().is_none_or(|b| agree.len() > b.1.len()) {
+                    best = Some((dir, agree));
+                }
+            }
+        }
+        best.filter(|b| b.1.len() >= MIN_AGREE)
+    }
+
+    /// Whether frame numbers can be taken from this reading: the DX code is trusted, or the
+    /// frame-number codes on the other edge agree.
+    pub fn frames_trusted(&self) -> bool {
+        self.vote().is_some_and(|v| v.confident()) || self.frame_track().is_some()
     }
 }
 
@@ -361,8 +567,11 @@ impl DxReading {
 const WORK_PX_PER_MM: f32 = 12.0;
 /// Spacing of the lines followed along the film, mm (the clock track is over 1 mm wide).
 const LINE_STEP_MM: f32 = 0.2;
-/// Coarser than this the modules blur into each other; nothing is read.
-const MIN_PX_PER_MM: f32 = 5.0;
+/// Coarser than this the modules blur into each other; nothing is read. At 4.5 px/mm (114
+/// dpi, under 2 pixels a module) synthetic strips reduced from 1600 dpi read every code and a
+/// real photo every code; at 4 px/mm half the codes are lost with 0.08 mm blur
+/// (`read_rate_by_resolution`).
+const MIN_PX_PER_MM: f32 = 4.5;
 /// Module widths accepted, against the nominal.
 const MODULE_RANGE: (f32, f32) = (0.7, 1.4);
 /// Smallest density step between bars and spaces.
@@ -371,6 +580,8 @@ const MIN_CONTRAST: f32 = 0.06;
 const DATA_OFFSET_MM: (f32, f32) = (0.25, 2.5);
 /// Reads closer than this (along, across; cm) are one code.
 const SAME_CODE_CM: (f32, f32) = (0.4, 0.15);
+/// The same for frame-number codes: lines cross their full height (about 1.5 mm) at an angle.
+const SAME_FRAME_CODE_CM: (f32, f32) = (0.4, 0.3);
 
 /// The density map read from: one value per work pixel.
 struct Work {
@@ -382,12 +593,12 @@ struct Work {
 }
 
 impl Work {
-    fn build(image: &Image, size_cm: (f32, f32)) -> Option<Work> {
+    fn build(image: &Image, size_cm: (f32, f32), min_px_mm: f32) -> Option<Work> {
         let px_mm = (
             image.width as f32 / (size_cm.0 * 10.0),
             image.height as f32 / (size_cm.1 * 10.0),
         );
-        if px_mm.0.min(px_mm.1).is_nan() || px_mm.0.min(px_mm.1) < MIN_PX_PER_MM {
+        if px_mm.0.min(px_mm.1).is_nan() || px_mm.0.min(px_mm.1) < min_px_mm {
             return None;
         }
         let k = |p: f32| (p / WORK_PX_PER_MM).round().max(1.0);
@@ -470,7 +681,11 @@ struct Clock {
 
 /// Reads every DX code on an image of 35 mm film.
 pub fn read(image: &Image, opts: &DxOptions) -> DxReading {
-    let Some(work) = Work::build(image, opts.size_cm) else {
+    read_from(image, opts, MIN_PX_PER_MM)
+}
+
+fn read_from(image: &Image, opts: &DxOptions, min_px_mm: f32) -> DxReading {
+    let Some(work) = Work::build(image, opts.size_cm, min_px_mm) else {
         return DxReading::default();
     };
     let px_per_mm = work.px_mm.1;
@@ -497,30 +712,40 @@ pub fn read(image: &Image, opts: &DxOptions) -> DxReading {
     let threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(lines.len().div_ceil(16).max(1));
-    let found: Vec<DxMark> = std::thread::scope(|s| {
+    let narrow = (FRAME_NARROW_MM.0 * px_per_mm, FRAME_NARROW_MM.1 * px_per_mm);
+    let (found, frames): (Vec<DxMark>, Vec<FrameMark>) = std::thread::scope(|s| {
         let work = &work;
         let parts: Vec<_> = lines
             .chunks(lines.len().div_ceil(threads).max(1))
             .map(|part| {
                 s.spawn(move || {
-                    let mut out = Vec::new();
+                    let (mut out, mut frames) = (Vec::new(), Vec::new());
                     for &line in part {
-                        let profile = profile(work, line);
-                        for clock in clocks(&profile, unit) {
+                        let runs = runs(&profile(work, line), unit);
+                        for clock in clocks(&runs, unit) {
                             out.extend(data_beside(work, line, &clock));
                         }
+                        frames.extend(frame_codes(&runs, narrow).into_iter().map(|mut f| {
+                            let y = f.center.1;
+                            f.center = (line.x(y) / work.px_mm.0 / 10.0, y / work.px_mm.1 / 10.0);
+                            f
+                        }));
                     }
-                    out
+                    (out, frames)
                 })
             })
             .collect();
-        parts
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for h in parts {
+            let (x, y) = h.join().unwrap_or_default();
+            a.extend(x);
+            b.extend(y);
+        }
+        (a, b)
     });
     DxReading {
         marks: merge(found),
+        frames: merge_frames(frames),
         px_per_mm,
     }
 }
@@ -557,10 +782,18 @@ fn running_extremes(p: &[f32], r: usize) -> (Vec<f32>, Vec<f32>) {
     (pass(|a, b| a < b), pass(|a, b| a > b))
 }
 
-/// Clock tracks on a profile: runs of bar and space whose lengths are 5, 1 x 23, 3 modules
-/// (or 5, 1 x 15, 3), in either direction, with a module near `unit` pixels, with dense bars
-/// or clear ones.
-fn clocks(v: &[f32], unit: f32) -> Vec<Clock> {
+/// A profile cut into runs denser and clearer than the local middle.
+struct Runs {
+    /// Start of each run (sub-pixel) and whether it is the denser; None where there is no
+    /// contrast. The last entry is the profile's end.
+    edges: Vec<(f32, Option<bool>)>,
+    lo: Vec<f32>,
+    hi: Vec<f32>,
+}
+
+/// Runs on a profile against a running min/max threshold over about 4.5 modules of `unit`
+/// pixels.
+fn runs(v: &[f32], unit: f32) -> Runs {
     let r = (unit * 4.5).round().max(3.0) as usize;
     let (lo, hi) = running_extremes(v, r);
     // Runs: (start edge, denser than the local middle) with sub-pixel edges; None where there
@@ -587,6 +820,14 @@ fn clocks(v: &[f32], unit: f32) -> Vec<Clock> {
         prev_t = t;
     }
     edges.push((v.len() as f32, None));
+    Runs { edges, lo, hi }
+}
+
+/// Clock tracks on a profile: runs of bar and space whose lengths are 5, 1 x 23, 3 modules
+/// (or 5, 1 x 15, 3), in either direction, with a module near `unit` pixels, with dense bars
+/// or clear ones.
+fn clocks(runs: &Runs, unit: f32) -> Vec<Clock> {
+    let Runs { edges, lo, hi } = runs;
     let mut out = Vec::new();
     for (elements, modules) in [(25usize, MODULES), (17, MODULES_SHORT)] {
         for i in 0..edges.len().saturating_sub(elements) {
@@ -621,6 +862,63 @@ fn clocks(v: &[f32], unit: f32) -> Vec<Clock> {
                 clear_bars: !dense,
             });
         }
+    }
+    out
+}
+
+/// 3-of-9 frame-number codes on a profile, in either direction and either polarity, with a
+/// narrow element of `narrow` pixels (min, max) and a quiet zone of three narrow elements or
+/// more at each end. Each center is (0, the middle row), for the caller to place.
+fn frame_codes(runs: &Runs, narrow: (f32, f32)) -> Vec<FrameMark> {
+    let e = &runs.edges;
+    let n_el = FRAME_ELEMENTS;
+    let mut out = Vec::new();
+    for i in 1..e.len().saturating_sub(n_el + 1) {
+        let Some(dense) = e[i].1 else { continue };
+        if (1..n_el).any(|k| e[i + k].1.is_none()) {
+            continue;
+        }
+        // Four wide elements of two narrow and nine narrow ones.
+        let n = (e[i + n_el].0 - e[i].0) / 17.0;
+        if n < narrow.0.max(1.2) || n > narrow.1 {
+            continue;
+        }
+        let quiet = |k: usize| e[k].1 != Some(dense) && e[k + 1].0 - e[k].0 >= 3.0 * n;
+        if !quiet(i - 1) || !quiet(i + n_el) {
+            continue;
+        }
+        let mut wide: Vec<bool> = Vec::with_capacity(n_el);
+        for k in 0..n_el {
+            match (e[i + k + 1].0 - e[i + k].0) / n {
+                w if (0.45..1.5).contains(&w) => wide.push(false),
+                w if (1.5..2.8).contains(&w) => wide.push(true),
+                _ => break,
+            }
+        }
+        if wide.len() < n_el {
+            continue;
+        }
+        let reversed = !wide[0];
+        if reversed {
+            wide.reverse();
+        }
+        let data = &wide[2..n_el - 2];
+        if !wide[0] || wide[1] || wide[n_el - 2] || wide[n_el - 1] {
+            continue;
+        }
+        if data.iter().filter(|w| **w).count() != 3 {
+            continue;
+        }
+        let Some(index) = frame_code_index(data) else {
+            continue;
+        };
+        out.push(FrameMark {
+            index,
+            center: (0.0, (e[i].0 + e[i + n_el].0) / 2.0),
+            reversed,
+            clear_bars: !dense,
+            reads: 1,
+        });
     }
     out
 }
@@ -708,37 +1006,14 @@ fn data_beside(work: &Work, line: Line, clock: &Clock) -> Option<DxMark> {
 
 /// Merges reads of one code (from neighboring lines, angles and offsets): the most common
 /// decode of a cluster wins, at the mean position of its reads.
-fn merge(mut found: Vec<DxMark>) -> Vec<DxMark> {
-    found.sort_by(|a, b| a.center.1.total_cmp(&b.center.1));
-    let mut groups: Vec<Vec<DxMark>> = Vec::new();
-    for m in found {
-        let near = groups.iter_mut().find(|g| {
-            let c = g[0].center;
-            (c.1 - m.center.1).abs() < SAME_CODE_CM.0 && (c.0 - m.center.0).abs() < SAME_CODE_CM.1
-        });
-        match near {
-            Some(g) => g.push(m),
-            None => groups.push(vec![m]),
-        }
-    }
-    let mut out: Vec<DxMark> = groups
-        .into_iter()
+fn merge(found: Vec<DxMark>) -> Vec<DxMark> {
+    let mut out: Vec<DxMark> = clusters(found, SAME_CODE_CM, |m| m.center)
+        .iter()
         .filter_map(|g| {
-            let mut tally: Vec<(DxCode, Vec<&DxMark>)> = Vec::new();
-            for m in &g {
-                match tally.iter_mut().find(|t| t.0 == m.code) {
-                    Some(t) => t.1.push(m),
-                    None => tally.push((m.code, vec![m])),
-                }
-            }
-            let (code, ms) = tally.into_iter().max_by_key(|t| t.1.len())?;
-            let n = ms.len() as f32;
+            let (code, ms) = most_common(g, |m| m.code)?;
             Some(DxMark {
                 code,
-                center: (
-                    ms.iter().map(|m| m.center.0).sum::<f32>() / n,
-                    ms.iter().map(|m| m.center.1).sum::<f32>() / n,
-                ),
+                center: mean_center(&ms, |m| m.center),
                 reversed: ms[0].reversed,
                 clear_bars: ms[0].clear_bars,
                 quality: ms.iter().map(|m| m.quality).fold(0.0, f32::max),
@@ -748,6 +1023,63 @@ fn merge(mut found: Vec<DxMark>) -> Vec<DxMark> {
         .collect();
     out.sort_by(|a, b| a.center.1.total_cmp(&b.center.1));
     out
+}
+
+/// Merges reads of one frame-number code, as [`merge`].
+fn merge_frames(found: Vec<FrameMark>) -> Vec<FrameMark> {
+    let mut out: Vec<FrameMark> = clusters(found, SAME_FRAME_CODE_CM, |m| m.center)
+        .iter()
+        .filter_map(|g| {
+            let (index, ms) = most_common(g, |m| m.index)?;
+            Some(FrameMark {
+                index,
+                center: mean_center(&ms, |m| m.center),
+                reversed: ms[0].reversed,
+                clear_bars: ms[0].clear_bars,
+                reads: ms.len(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.center.1.total_cmp(&b.center.1));
+    out
+}
+
+/// Reads closer than `near` (along, across; cm) to a group's first, grouped, top to bottom.
+fn clusters<T>(mut found: Vec<T>, near: (f32, f32), at: impl Fn(&T) -> (f32, f32)) -> Vec<Vec<T>> {
+    found.sort_by(|a, b| at(a).1.total_cmp(&at(b).1));
+    let mut groups: Vec<Vec<T>> = Vec::new();
+    for m in found {
+        let p = at(&m);
+        let group = groups.iter_mut().find(|g| {
+            let c = at(&g[0]);
+            (c.1 - p.1).abs() < near.0 && (c.0 - p.0).abs() < near.1
+        });
+        match group {
+            Some(g) => g.push(m),
+            None => groups.push(vec![m]),
+        }
+    }
+    groups
+}
+
+/// The most common value in a group and the reads that have it.
+fn most_common<T, K: PartialEq + Copy>(g: &[T], key: impl Fn(&T) -> K) -> Option<(K, Vec<&T>)> {
+    let mut tally: Vec<(K, Vec<&T>)> = Vec::new();
+    for m in g {
+        match tally.iter_mut().find(|t| t.0 == key(m)) {
+            Some(t) => t.1.push(m),
+            None => tally.push((key(m), vec![m])),
+        }
+    }
+    tally.into_iter().max_by_key(|t| t.1.len())
+}
+
+fn mean_center<T>(ms: &[&T], at: impl Fn(&T) -> (f32, f32)) -> (f32, f32) {
+    let n = ms.len() as f32;
+    (
+        ms.iter().map(|m| at(m).0).sum::<f32>() / n,
+        ms.iter().map(|m| at(m).1).sum::<f32>() / n,
+    )
 }
 
 #[cfg(test)]
@@ -767,6 +1099,20 @@ pub(crate) mod synth {
     const PERF_LEN_MM: f32 = 1.98;
     const PICTURE_MM: f32 = 5.5;
     pub const FILM_MM: f32 = 35.0;
+    /// Across the film from the other edge, mm: the 3-of-9 frame-number code (a guess: ISO
+    /// 1007's dimensions are not public; between that edge and its perforations).
+    pub const SECOND_MM: (f32, f32) = (0.3, 1.8);
+    /// Along the film from the DX code's start, mm (a guess).
+    const SECOND_AFTER_MM: f32 = 3.0;
+
+    /// The optional 3-of-9 frame-number code on the other edge.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Second {
+        /// Narrow element width, mm (wide ones are twice as wide).
+        pub narrow_mm: f32,
+        /// Half-frame index of the first code (frame times two, plus one for "A").
+        pub first_index: i32,
+    }
 
     #[derive(Clone, Debug)]
     pub struct Rebate {
@@ -796,6 +1142,8 @@ pub(crate) mod synth {
         pub scale: f32,
         /// Spans along the film (mm) where the rebate is fogged flat (no code).
         pub occluded: Vec<(f32, f32)>,
+        /// A frame-number code on the other edge (shown only when `across_mm` reaches it).
+        pub second: Option<Second>,
         pub seed: u64,
     }
 
@@ -817,6 +1165,7 @@ pub(crate) mod synth {
                 mirrored: false,
                 scale: 1.0,
                 occluded: Vec::new(),
+                second: None,
                 seed: 1,
             }
         }
@@ -844,8 +1193,34 @@ pub(crate) mod synth {
             out
         }
 
+        /// The frame-number codes on the other edge: (start mm along, half-frame index), one
+        /// per code pitch, those with a 3-of-9 code only.
+        pub fn second_codes(&self) -> Vec<(f32, i32)> {
+            let Some(sc) = self.second else {
+                return Vec::new();
+            };
+            let pitch = CODE_PITCH_CM * 10.0 * self.scale;
+            let len = 17.0 * sc.narrow_mm * self.scale;
+            (0..)
+                .map(|k| {
+                    let at = self.first_mm + SECOND_AFTER_MM * self.scale + k as f32 * pitch;
+                    (at, sc.first_index + k)
+                })
+                .take_while(|(at, _)| at + len < self.along_mm)
+                .filter(|(_, idx)| second_elements(*idx).is_some())
+                .collect()
+        }
+
         /// Density at a point on the unturned film, mm (across from the coded edge, along).
-        fn density(&self, u: f32, v: f32, codes: &[(f32, Vec<bool>, Vec<bool>)]) -> f32 {
+        /// `second` holds the frame-number codes: start along and element widths (mm, bar
+        /// first).
+        fn density(
+            &self,
+            u: f32,
+            v: f32,
+            codes: &[(f32, Vec<bool>, Vec<bool>)],
+            second: &[(f32, Vec<f32>)],
+        ) -> f32 {
             if !(0.0..FILM_MM).contains(&u) || !(0.0..self.along_mm).contains(&v) {
                 return 0.0;
             }
@@ -895,6 +1270,17 @@ pub(crate) mod synth {
                     }
                 }
             }
+            if (FILM_MM - SECOND_MM.1..FILM_MM - SECOND_MM.0).contains(&u) {
+                for (start, widths) in second {
+                    let mut at = *start;
+                    for (k, w) in widths.iter().enumerate() {
+                        if (at..at + w).contains(&v) && k % 2 == 0 {
+                            return bar(self.bar_d);
+                        }
+                        at += w;
+                    }
+                }
+            }
             for (start, clock, data) in codes {
                 let i = ((v - start) / module).floor();
                 if i < 0.0 || i as usize >= clock.len() {
@@ -925,6 +1311,18 @@ pub(crate) mod synth {
                     (at, k, d)
                 })
                 .collect();
+            let second: Vec<(f32, Vec<f32>)> = self
+                .second_codes()
+                .into_iter()
+                .map(|(at, idx)| {
+                    let n = self.second.map_or(0.0, |s| s.narrow_mm) * self.scale;
+                    let wide = second_elements(idx).unwrap_or_default();
+                    (
+                        at,
+                        wide.iter().map(|w| if *w { 2.0 * n } else { n }).collect(),
+                    )
+                })
+                .collect();
             let (s, c) = (-self.skew_deg).to_radians().sin_cos();
             let (cx, cy) = (self.across_mm / 2.0, self.along_mm / 2.0);
             // Supersampled 2x2 transmittance.
@@ -942,7 +1340,7 @@ pub(crate) mod synth {
                         if self.reversed {
                             v = self.along_mm - v;
                         }
-                        acc += 10f32.powf(-self.density(u, v, &codes));
+                        acc += 10f32.powf(-self.density(u, v, &codes, &second));
                     }
                     t[y * w + x] = acc / 4.0;
                 }
@@ -960,6 +1358,18 @@ pub(crate) mod synth {
             }
             (img, (self.across_mm / 10.0, self.along_mm / 10.0))
         }
+    }
+
+    /// The 13 elements of the 3-of-9 code for a half-frame index (bar first; true for wide).
+    pub fn second_elements(idx: i32) -> Option<Vec<bool>> {
+        let (_, bars, spaces) = FRAME_CODES
+            .iter()
+            .find(|(l, _, _)| label_index(l) == Some(idx))?;
+        let (b, s) = (bars.as_bytes(), spaces.as_bytes());
+        let mut out = vec![true, false];
+        out.extend((0..9).map(|i| if i % 2 == 0 { b[i / 2] } else { s[i / 2] } == b'1'));
+        out.extend([false, false]);
+        Some(out)
     }
 
     fn hash(mut h: u64) -> u64 {
@@ -1016,7 +1426,226 @@ mod tests {
             assert_eq!(m.reversed, r.reversed);
             assert_eq!(m.clear_bars, r.slide);
         }
+        if r.second.is_none() {
+            assert!(got.frames.is_empty(), "a frame code: {:?}", got.frames);
+        }
         got
+    }
+
+    fn read_rebate(r: &Rebate) -> DxReading {
+        let (img, size) = r.render();
+        read(
+            &img,
+            &DxOptions {
+                size_cm: size,
+                skew_deg: None,
+            },
+        )
+    }
+
+    #[test]
+    fn leader_frames_are_labelled_xx_x_00() {
+        let label = |f: u8, half: bool| {
+            DxCode {
+                product: DxProduct::new(83, 5),
+                frame: Some(f),
+                half,
+            }
+            .frame_label()
+        };
+        assert_eq!(label(63, false).as_deref(), Some("00"));
+        assert_eq!(label(62, true).as_deref(), Some("XA"));
+        assert_eq!(label(61, false).as_deref(), Some("XX"));
+        assert_eq!(label(60, false), None);
+        for idx in -6..80 {
+            assert_eq!(index_label(idx).and_then(|l| label_index(&l)), Some(idx));
+        }
+        assert_eq!(label_index("12A"), Some(25));
+        assert_eq!(label_index("E"), None);
+        for (l, next) in [
+            ("XX", "X"),
+            ("XXA", "X"),
+            ("X", "00"),
+            ("00", "0"),
+            ("00A", "0"),
+        ] {
+            assert_eq!(next_leader_label(l).as_deref(), Some(next), "{l}");
+        }
+        assert_eq!(next_leader_label("0"), None);
+        assert_eq!(next_leader_label("12"), None);
+        // On film: codes from XX (coded 61) on, counted on past the last code to 00.
+        let r = Rebate {
+            first_frame: Some(61),
+            along_mm: 80.0,
+            ..Rebate::default()
+        };
+        let got = check(&r, 1.0);
+        let labels: Vec<String> = got
+            .marks
+            .iter()
+            .filter_map(|m| m.code.frame_label())
+            .collect();
+        assert_eq!(labels, ["XX", "XXA", "X", "XA"]);
+        assert_eq!(got.frame_at((7.6, 8.0)).as_deref(), Some("00"));
+    }
+
+    /// Full-width film with the older DX code (no frame numbers) and the 3-of-9 frame code on
+    /// the other edge, frames 12, 12A, 13, 13A.
+    fn with_second() -> Rebate {
+        Rebate {
+            first_frame: None,
+            across_mm: synth::FILM_MM,
+            along_mm: 80.0,
+            second: Some(synth::Second {
+                narrow_mm: 0.3,
+                first_index: 24,
+            }),
+            ..Rebate::default()
+        }
+    }
+
+    #[test]
+    fn reads_the_frame_code_on_the_other_edge() {
+        for (slide, reversed, mirrored, narrow, dpi, skew, blur) in [
+            (false, false, false, 0.3, 1600.0, 0.0, 0.04),
+            (false, true, false, 0.3, 1600.0, 0.0, 0.04),
+            (false, false, true, 0.25, 800.0, 0.9, 0.06),
+            (true, true, true, 0.4, 400.0, -0.8, 0.05),
+        ] {
+            let r = Rebate {
+                slide,
+                reversed,
+                mirrored,
+                dpi,
+                skew_deg: skew,
+                blur_mm: blur,
+                second: Some(synth::Second {
+                    narrow_mm: narrow,
+                    first_index: 24,
+                }),
+                ..with_second()
+            };
+            let got = check(&r, 1.0);
+            let labels: Vec<String> = got.frames.iter().map(|f| f.label()).collect();
+            let mut want = vec!["12", "12A", "13", "13A"];
+            if reversed {
+                want.reverse();
+            }
+            assert_eq!(labels, want, "{r:?}: {got:?}");
+            assert!(got.frames.iter().all(|f| f.clear_bars == slide));
+            assert!(got.frames_trusted());
+            let (dir, track) = got.frame_track().unwrap();
+            assert_eq!((dir, track.len()), (if reversed { -1.0 } else { 1.0 }, 4));
+            // A picture takes the number of the frame code beside it, also past the last.
+            let along = 8.0;
+            for (at, idx) in r.second_codes() {
+                let mid = (at + 2.5) / 10.0;
+                let y = if reversed { along - mid } else { mid };
+                assert_eq!(got.frame_at((y - 0.5, y + 0.5)), index_label(idx), "{r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn dx_frame_numbers_win_and_a_lone_frame_code_is_not_trusted() {
+        // Both codes: the DX code's numbers are used (here they disagree on purpose).
+        let r = Rebate {
+            first_frame: Some(10),
+            ..with_second()
+        };
+        let got = check(&r, 1.0);
+        assert_eq!(got.frames.len(), 4);
+        assert_eq!(got.frame_at((0.2, 1.0)).as_deref(), Some("10"));
+        // One frame code (and one DX code without a frame number): shown, not used.
+        let r = Rebate {
+            along_mm: 20.0,
+            ..with_second()
+        };
+        let got = read_rebate(&r);
+        assert!(got.marks.iter().all(|m| m.code.frame.is_none()));
+        assert_eq!(got.frames.len(), 1);
+        assert!(got.frame_track().is_none() && !got.frames_trusted());
+        assert_eq!(got.frame_at((0.0, 2.0)), None);
+        // Full-width film without the frame code reads none.
+        let r = Rebate {
+            second: None,
+            ..with_second()
+        };
+        assert!(read_rebate(&r).frames.is_empty());
+    }
+
+    /// Read rate against resolution, for choosing [`MIN_PX_PER_MM`]:
+    /// `cargo test -p flexdrum-imaging --lib dx::tests::read_rate -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn read_rate_by_resolution() {
+        // Rendered at 1600 dpi with optical blur, then box-reduced like a coarse scan.
+        for blur in [0.04, 0.08] {
+            for px_mm in [3.5f32, 4.0, 4.25, 4.5, 4.75, 5.0, 6.0, 8.0] {
+                let (mut want, mut right, mut wrong, mut trusted) = (0, 0, 0, 0);
+                let runs = 40;
+                for seed in 0..runs {
+                    let r = Rebate {
+                        blur_mm: blur,
+                        first_mm: 3.0 + seed as f32 * 0.137,
+                        skew_deg: (seed % 5) as f32 * 0.3 - 0.6,
+                        along_mm: 80.0,
+                        seed: seed + 1,
+                        ..Rebate::default()
+                    };
+                    let (img, size) = r.render();
+                    let k = r.dpi / 25.4 / px_mm;
+                    let img = img.downscale_to(
+                        (img.width as f32 / k).round() as usize,
+                        (img.height as f32 / k).round() as usize,
+                    );
+                    let got = read_from(
+                        &img,
+                        &DxOptions {
+                            size_cm: size,
+                            skew_deg: None,
+                        },
+                        0.0,
+                    );
+                    let codes = r.codes();
+                    want += codes.len();
+                    for m in &got.marks {
+                        if codes.iter().any(|(_, c)| *c == m.code) {
+                            right += 1;
+                        } else {
+                            wrong += 1;
+                        }
+                    }
+                    if got
+                        .vote()
+                        .is_some_and(|v| v.confident() && v.product == r.product)
+                    {
+                        trusted += 1;
+                    }
+                }
+                eprintln!(
+                    "blur {blur} mm, {px_mm} px/mm: {right}/{want} codes, {wrong} wrong, \
+                     product trusted on {trusted}/{runs} strips"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_frame_code_table_is_three_of_nine() {
+        let mut seen = std::collections::HashSet::new();
+        for (label, bars, spaces) in FRAME_CODES {
+            let wide = format!("{bars}{spaces}").matches('1').count();
+            assert_eq!((bars.len(), spaces.len(), wide), (5, 4, 3), "{label}");
+            assert!(seen.insert((bars, spaces)), "{label} twice");
+            assert!(*label == "E" || label_index(label).is_some(), "{label}");
+        }
+        // 00 to 36A, the end of roll and six end-of-roll alternatives.
+        assert_eq!(FRAME_CODES.len(), 2 + 74 + 1 + 6);
+        let e = synth::second_elements(label_index("12A").unwrap()).unwrap();
+        let s: String = e.iter().map(|w| if *w { '1' } else { '0' }).collect();
+        // Bars 1:01001:0 and spaces 0:0001:0, interleaved.
+        assert_eq!(s, "1000100001100");
     }
 
     #[test]
@@ -1138,6 +1767,44 @@ mod tests {
             },
         );
         assert!(got.marks.is_empty() && got.px_per_mm == 0.0);
+    }
+
+    /// A strip box-reduced from 1600 dpi to `px_mm`, as a coarse preview.
+    fn coarse(r: &Rebate, px_mm: f32) -> DxReading {
+        let (img, size) = r.render();
+        let k = r.dpi / 25.4 / px_mm;
+        let img = img.downscale_to(
+            (img.width as f32 / k).round() as usize,
+            (img.height as f32 / k).round() as usize,
+        );
+        read(
+            &img,
+            &DxOptions {
+                size_cm: size,
+                skew_deg: None,
+            },
+        )
+    }
+
+    #[test]
+    fn previews_down_to_4_5_px_per_mm_are_read() {
+        let r = Rebate {
+            blur_mm: 0.08,
+            skew_deg: 0.6,
+            along_mm: 80.0,
+            ..Rebate::default()
+        };
+        let got = coarse(&r, 4.5);
+        assert!((got.px_per_mm - 4.5).abs() < 0.05, "{}", got.px_per_mm);
+        let v = got.vote().unwrap();
+        assert!(
+            v.confident() && v.product == r.product && v.disagree == 0,
+            "{v:?}"
+        );
+        assert_eq!(got.marks.len(), r.codes().len());
+        assert_eq!(got.frame_at((3.9, 4.9)).as_deref(), Some("11"));
+        // Under the floor nothing is read.
+        assert_eq!(coarse(&r, 4.0).px_per_mm, 0.0);
     }
 
     #[test]
