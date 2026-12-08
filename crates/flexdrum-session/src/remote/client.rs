@@ -259,7 +259,10 @@ impl Shared {
             }
             match msg {
                 Ok((ToClient::Event(e), _)) => {
-                    let e = incoming(e, &mut t.rows);
+                    let Some(e) = incoming(e, &mut t.rows) else {
+                        log::warn!("a partial scan from the scanner host arrived incomplete");
+                        continue;
+                    };
                     let end = self.note(&mut t, &e);
                     let e = match e {
                         Event::Connected {

@@ -47,8 +47,8 @@ One TCP connection per client session, default port 48848.
    header length (u32 each). Client to host (`ToHost`): Connect (the host picks its scanner),
    Reconnect, Disconnect, Preview, Scan (the jobs), SetCalPolicy, ReadUsage, Cancel, Skip,
    Reorder, Ping. Host to client (`ToClient`): Welcome (first, with the host's name), Busy, Event
-   (every `Event` but `Rows`, without pixels), Rows (a header and the rows as little-endian u16),
-   Ping.
+   (every `Event` but `Rows`, without pixels; Preview, Scanned and Partial carry the image's
+   size), Rows (a header and the rows as little-endian u16), Ping.
 4. **Images**: rows travel only once. Live bands go out as `Rows { live: true }` in pieces of at
    most 4 MiB; when a preview or scan finishes, the host sends whatever rows were not sent live
    (`live: false`) and then the event with the image's width and height. The client assembles
@@ -111,7 +111,9 @@ holder's (`frames::intern_name`, each distinct name once).
   one using the scanner. A new connection from the same machine as the current client replaces it
   (the app reconnecting before the host noticed the old connection drop).
 - **Scanner trouble on the host** (lost scanner, power cycle, holder changed) arrives as the same
-  events as locally, so the app's existing handling applies.
+  events as locally, so the app's existing handling applies. A scanner lost mid-scan on the host
+  sends its partial scan (#148): the rows not yet sent go first, then `Partial` with the image's
+  size, and the app offers "Save partial scan" as for a local scanner.
 - **Discovery failure**: "Could not connect to HOST: <why>" (connection refused, timeout after 5 s,
   wrong secret, busy, other protocol version).
 
@@ -128,7 +130,8 @@ hosts appear in the device list is a follow-up; the host must then advertise onl
   images are byte-identical to a local simulator's, with live rows in order; a connection cut by
   the client and by the host mid-scan (running job, Disconnected, queued jobs, Idle; the host's
   hold released and the scanner free; Reconnect and a fresh scan); a throttled proxy (slow,
-  delayed network) delivering the same scan; cancel over the network.
+  delayed network) delivering the same scan; cancel over the network; the scanner unplugged on
+  the host mid-scan, whose partial scan reaches the app byte-identical to a local one.
 - `tests/ui/network-scan.txt`: the app against a host in the harness (`host-start`, then the
   `sim-*` commands act on the host's simulator): missing and wrong secret, connect, preview, a
   batch with the live display held mid-scan, a dropped connection mid-scan (`host-drop`), and
@@ -141,8 +144,8 @@ hosts appear in the device list is a follow-up; the host must then advertise onl
   cannot be brute-forced), and the secret in the system keychain.
 - Keeping a finished scan's rows on the host for a while so a reconnecting client can fetch them;
   spilling the queue to disk on hosts short of RAM (old iMacs); optional zstd for rows.
-- A partial scan (#148) over the network: once `Event::Partial` exists, the client can hand over
-  the rows it received for the job that was running.
+- When the network (not the scanner) drops mid-scan, the client could also offer the rows it
+  received as a partial scan; it lacks the scan's `ScanInfo` until the host sends one.
 - `Share this scanner` in the app (the app acting as host), a host status UI or login item.
 - Hardware: the 848 on one machine and the app on another; Windows host; High Sierra iMac host.
 

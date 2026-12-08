@@ -92,6 +92,12 @@ fn until_idle(events: &async_channel::Receiver<Event>) -> (Vec<String>, Vec<Imag
                 got.push("preview".into());
                 images.push(image);
             }
+            Event::Partial {
+                job, image, rows, ..
+            } => {
+                got.push(format!("partial {job}: {rows} rows"));
+                images.push(image);
+            }
             Event::Disconnected { reason, watching } => {
                 got.push(format!("disconnected {reason:?} {watching}"))
             }
@@ -240,6 +246,14 @@ fn every_message_survives_the_trip() {
         WireEvent::JobFailed {
             job: 3,
             error: "e".into(),
+        },
+        WireEvent::Partial {
+            job: 3,
+            name: "job 3".into(),
+            width: 10,
+            height: 4,
+            info: sim_info(),
+            rows: 4,
         },
         WireEvent::Usage(Err("no log".into())),
         WireEvent::Idle,
@@ -560,4 +574,45 @@ fn canceling_over_the_network_stops_the_hosts_scan() {
             .all(|g| g.ends_with("canceled"))
     );
     assert!(host.client().is_some(), "still connected");
+}
+
+/// A real `ScanInfo`, from a local simulator scan.
+fn sim_info() -> flextight::scanner::ScanInfo {
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, Source::Simulator);
+    session.send(Command::Scan(vec![job(1)]));
+    loop {
+        if let Event::Scanned { info, .. } = recv(&events) {
+            return info;
+        }
+    }
+}
+
+#[test]
+fn a_scanner_lost_on_the_host_hands_its_partial_rows_to_the_app() {
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    host.session().sim_faults().unplug_after(2);
+    session.send(Command::Scan(vec![job(1), job(2)]));
+    let (got, partials) = until_idle(&events);
+    assert_eq!(got[0], "started 1");
+    assert!(got[1].starts_with("partial 1: "), "{got:?}");
+    assert!(
+        got[2].starts_with("failed 1: the scanner disconnected"),
+        "{got:?}"
+    );
+    assert!(got[3].starts_with("disconnected Some("), "{got:?}");
+    assert_eq!(got[4], format!("failed 2: {NOT_SCANNED}"));
+    assert!(session.is_remote(), "the network link stays up");
+
+    // The same rows a local scanner lost at the same point hands over, byte for byte.
+    let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&local_session, &local_events, Source::Simulator);
+    local_session.sim_faults().unplug_after(2);
+    local_session.send(Command::Scan(vec![job(1), job(2)]));
+    let (local_got, local_partials) = until_idle(&local_events);
+    assert_eq!(got[1], local_got[1]);
+    assert_eq!(partials, local_partials);
+    assert!(partials[0].height > 0);
 }

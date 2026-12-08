@@ -494,6 +494,15 @@ pub enum WireEvent {
         job: u64,
         error: String,
     },
+    /// The rows read before the scanner was lost (`height` of them); the rows go first.
+    Partial {
+        job: u64,
+        name: String,
+        width: u32,
+        height: u32,
+        info: ScanInfo,
+        rows: u32,
+    },
     Usage(Result<Usage, String>),
     Idle,
     Error(String),
@@ -547,6 +556,27 @@ pub fn outgoing(e: Event) -> Outgoing {
                 },
             }
         }
+        Event::Partial {
+            job,
+            name,
+            image,
+            info,
+            rows,
+        } => {
+            let (width, height) = dims(&image);
+            Outgoing::Image {
+                target: LiveTarget::Job(job),
+                image,
+                event: WireEvent::Partial {
+                    job,
+                    name,
+                    width,
+                    height,
+                    info,
+                    rows,
+                },
+            }
+        }
         Event::Connected {
             name,
             serial,
@@ -583,9 +613,10 @@ pub fn outgoing(e: Event) -> Outgoing {
 /// Why a finished scan fails on the client when its rows did not all arrive.
 pub const INCOMPLETE: &str = "the image did not arrive whole from the scanner host";
 
-/// The event again; an image is put together from the rows in `rows`.
-pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Event {
-    match e {
+/// The event again; an image is put together from the rows in `rows`. None for a partial scan
+/// whose rows did not all arrive (the job's failure follows anyway).
+pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
+    Some(match e {
         WireEvent::Preview {
             width,
             height,
@@ -612,6 +643,20 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Event {
                 error: INCOMPLETE.into(),
             },
         },
+        WireEvent::Partial {
+            job,
+            name,
+            width,
+            height,
+            info,
+            rows: read,
+        } => Event::Partial {
+            job,
+            name,
+            image: rows.finish(LiveTarget::Job(job), width, height)?,
+            info,
+            rows: read,
+        },
         WireEvent::Connected {
             name,
             serial,
@@ -636,7 +681,7 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Event {
         WireEvent::Usage(u) => Event::Usage(u),
         WireEvent::Idle => Event::Idle,
         WireEvent::Error(e) => Event::Error(e),
-    }
+    })
 }
 
 /// Little-endian bytes of samples.
