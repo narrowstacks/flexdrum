@@ -33,7 +33,7 @@ connect automatically to the only scanner present.
 - The session remembers what it was connected to. When the scanner goes away (cable, power) it
   looks for it every 2 s (`flextight::discover`, INQUIRY only) and connects again once two polls
   in a row find it: the same device id, or the only scanner with its name, since a power cycle
-  can change the id. The simulator is checked every 200 ms. `app/session.rs` `Watch`.
+  can change the id. The simulator is checked every 200 ms. `flexdrum-session/src/session.rs` `Watch`.
 - A sense error that needs a power cycle (FPGA, flash, firmware checksum) closes the connection
   too; the scanner is still there, so it is only taken back after it has been seen gone and back.
 - A scanner that stopped answering is not probed again by itself: Reconnect (toolbar, beside the

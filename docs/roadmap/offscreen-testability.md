@@ -24,7 +24,7 @@ scripted input, state assertions and GPU screenshots, against the simulator.
   between the first live render finishing and the last band arriving, so under CPU load (or a
   short preview at `FLEXDRUM_SIM_SPEED=16`) the scan often finished first and `wait-for` timed
   out. `idle` fails at once while a scan is held. The hold is `ScanHold` in
-  crates/flexdrum/src/session.rs, reached through `Workspace::scan_hold`.
+  crates/flexdrum-session/src/session.rs, reached through `Workspace::scan_hold`.
 - Scanned documents keep scan order in the filmstrip even when a later scan finishes developing
   first, so `click-id doc-N` addresses the same scan every run.
 - Project rule: no `screencapture`, no posted CGEvents (project note "UI testing offscreen").

@@ -1,7 +1,153 @@
-# Network scanning (Proposed)
+# Network scanning
 
-Status: Proposed | Size: L | Group: Scanning and hardware
+Status: done-partly (simulator-verified on localhost; discovery, pairing by code, disk buffering
+and hardware runs are follow-ups) | Size: L | Group: Scanning and hardware
 Depends on: hardware-bring-up-848, robust-transport; windows-backend for a Windows host
+
+Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the existing scanner
+`Session` next to the scanner; the app's `Session` sends the same `Command`s to it and gets the
+same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (the session moved there
+from the app so the host can run it without GPUI), `src/remote/` (`wire.rs` protocol, `host.rs`,
+`client.rs`).
+
+## Design
+
+### Pieces
+
+- **Host**: `flexctl serve [--sim] [--lan] [--port N] [--secret-file F] [--new-secret]
+  [--name N]` (`remote::host::Host`). It owns one `Session` for its lifetime and serves one client
+  at a time. With `--sim` it serves the simulator, otherwise the first Flextight
+  `flextight::discover` finds when the client connects (firmware and calibration stay on the
+  host). It uses only std networking, `flextight` and the session crate, no GPUI and no
+  OS-specific code, so it builds for Windows and for old Intel Macs.
+- **Client**: `Session::send(Command::Connect(Source::Remote(RemoteHost { address, secret })))`.
+  From then on the session's commands, `cancel`, `skip` and `reorder` go to the host until the
+  user disconnects or connects a local scanner. Connecting a host first disconnects a local
+  scanner that is connected or being waited for. The app keeps its one event loop: the host's
+  events join the session's own queue.
+- **App**: Settings > Scanning > Network scanner holds the host (name or address, `:port`
+  optional) and the secret (masked field). A "Connect HOST" button sits in the toolbar's device
+  list while no scanner is connected. The status line says "Connected to ... on HOST".
+
+### Protocol (version 1)
+
+One TCP connection per client session, default port 48848.
+
+1. **Hello** (plain): each side sends 8 bytes, `FXDR`, the protocol version (u16 big-endian) and a
+   status. A host that speaks another version answers with status 1 and closes; both ends report
+   "the host speaks network protocol N and this Flexdrum speaks M; run the same Flexdrum version
+   on both machines". Anything else on the port fails at the magic bytes.
+2. **Handshake**: Noise `NNpsk0_25519_ChaChaPoly_SHA256` (the `snow` crate), with both hellos as the
+   prologue and SHA-256 of the shared secret as the pre-shared key. Frames are a 2-byte length and
+   the bytes. The host answers the client's first message with a status byte (0 accept, 1 refuse)
+   and its handshake reply. Both ends then hold an encrypted, authenticated channel with fresh
+   ephemeral keys (forward secrecy).
+3. **Messages**: each message is a JSON header plus an optional raw payload, sent as encrypted
+   frames of at most 65535 bytes. The plaintext starts with the message's total length and its
+   header length (u32 each). Client to host (`ToHost`): Connect (the host picks its scanner),
+   Reconnect, Disconnect, Preview, Scan (the jobs), SetCalPolicy, ReadUsage, Cancel, Skip,
+   Reorder, Ping. Host to client (`ToClient`): Welcome (first, with the host's name), Busy, Event
+   (every `Event` but `Rows`, without pixels; Preview, Scanned and Partial carry the image's
+   size), Rows (a header and the rows as little-endian u16), Ping.
+4. **Images**: rows travel only once. Live bands go out as `Rows { live: true }` in pieces of at
+   most 4 MiB; when a preview or scan finishes, the host sends whatever rows were not sent live
+   (`live: false`) and then the event with the image's width and height. The client assembles
+   the image from the rows it received and checks every row arrived in order. A missing row
+   fails the job ("the image did not arrive whole from the scanner host") instead of saving a
+   wrong file. 3F files are assembled and written on the client; the host never writes scan
+   files.
+
+`Frame` names travel as text; the host keeps a standard frame's own name and interns a custom
+holder's (`frames::intern_name`, each distinct name once).
+
+### Security
+
+- The host listens on 127.0.0.1 unless started with `--lan` (then every interface). Nothing is
+  reachable from another machine without that explicit choice.
+- Every connection must prove the shared secret in the handshake before the host reads a single
+  command; a wrong secret is refused after a 0.5 s pause. The secret is 25 random characters
+  (125 bits) the host creates on first run and keeps in `host-secret` in the config folder
+  (owner-only on Unix); `flexctl serve` prints it. Typed secrets ignore case, spaces and dashes
+  and need at least 16 letters and digits. A random secret of this size makes the offline guess a
+  passive listener could try against a recorded handshake hopeless; a short pairing code would
+  need a PAKE instead (follow-up).
+- The client never sends a file path: the host has no command that writes or reads a file the
+  client names. Scans come back as pixels.
+- Every size is bounded before allocation: handshake frames 1 KiB, frames 65535 bytes, messages 8
+  MiB (row data is sent in pieces of 4 MiB), the JSON parser's own nesting limit. A message over
+  the limit ends the connection.
+- Only well-known crates do cryptography: `snow` (Noise), which uses RustCrypto's
+  `chacha20poly1305`, `sha2` and `curve25519-dalek`; `getrandom` for the secret. No other new
+  dependency: messages use `serde_json`, already in the tree.
+- `RemoteHost` and the app's network settings print their address only, never the secret.
+  The app keeps the secret in its settings file for now (keychain storage is a follow-up).
+
+### Latency, bandwidth and buffering
+
+- The scan loop never waits for the network. The host's session puts events on an unbounded
+  queue; a separate writer thread drains it to the socket. A slow or stalled client only makes
+  the queue (memory) grow; the drum keeps its pace and the driver sends STOP as usual.
+- Commands pay one round trip; there are few of them. Cancel goes straight to the host session's
+  cancel flag.
+- Both ends send a Ping after 2 s with nothing else to send. An end that hears nothing at all,
+  not even part of a message, for 10 s counts the connection as lost. A write that cannot hand
+  data to the network for 30 s ends the connection.
+- Bandwidth: rows are raw 16-bit RGB (an 8000 dpi 35 mm frame is about 0.54 GB, about 5 s on
+  gigabit Ethernet). No compression yet.
+
+### Failure behaviour
+
+- **Connection lost (client side)**: the client ends the work it sent the way a lost local
+  scanner does (#222, #267): the running job fails with "the connection to the scanner host was
+  lost: ...", then `Disconnected { reason: "Lost the connection to the scanner host HOST: ...",
+  watching: false }`, then the queued jobs fail with `NOT_SCANNED`, then Idle. The app shows
+  Reconnect; commands without a connection answer "No scanner connected. <why>". Reconnect dials
+  again and connects the host's scanner; its `Connected` comes marked as a reconnect.
+- **Client gone (host side)**: the host cancels the run (the driver stops the drum and sends STOP),
+  then disconnects the scanner and waits up to 120 s for it to finish before taking the next
+  client. Scan data the client had not received is dropped (the client already failed those
+  jobs; rows are not kept for a later fetch yet).
+- **One client at a time**: a second client from another machine gets Busy with the address of the
+  one using the scanner. A new connection from the same machine as the current client replaces it
+  (the app reconnecting before the host noticed the old connection drop).
+- **Scanner trouble on the host** (lost scanner, power cycle, holder changed) arrives as the same
+  events as locally, so the app's existing handling applies. A scanner lost mid-scan on the host
+  sends its partial scan (#148): the rows not yet sent go first, then `Partial` with the image's
+  size, and the app offers "Save partial scan" as for a local scanner.
+- **Discovery failure**: "Could not connect to HOST: <why>" (connection refused, timeout after 5 s,
+  wrong secret, busy, other protocol version).
+
+### Discovery
+
+Manual entry only for now (host name or address in Settings). Bonjour/mDNS (`_flexdrum._tcp`) so
+hosts appear in the device list is a follow-up; the host must then advertise only with `--lan`.
+
+### Tests
+
+- `crates/flexdrum-session/src/remote/tests.rs`, the simulator on both ends over localhost:
+  every message round trip; the size limit both ways; another protocol version refused on both
+  ends; a wrong secret refused (and a non-Flexdrum client); preview and a two-job batch whose
+  images are byte-identical to a local simulator's, with live rows in order; a connection cut by
+  the client and by the host mid-scan (running job, Disconnected, queued jobs, Idle; the host's
+  hold released and the scanner free; Reconnect and a fresh scan); a throttled proxy (slow,
+  delayed network) delivering the same scan; cancel over the network; the scanner unplugged on
+  the host mid-scan, whose partial scan reaches the app byte-identical to a local one.
+- `tests/ui/network-scan.txt`: the app against a host in the harness (`host-start`, then the
+  `sim-*` commands act on the host's simulator): missing and wrong secret, connect, preview, a
+  batch with the live display held mid-scan, a dropped connection mid-scan (`host-drop`), and
+  Reconnect.
+
+## Follow-ups
+
+- Discovery with Bonjour/mDNS, hosts in the device list next to local scanners.
+- Pairing by a short code shown on the host (needs a PAKE such as SPAKE2, so a recorded handshake
+  cannot be brute-forced), and the secret in the system keychain.
+- Keeping a finished scan's rows on the host for a while so a reconnecting client can fetch them;
+  spilling the queue to disk on hosts short of RAM (old iMacs); optional zstd for rows.
+- When the network (not the scanner) drops mid-scan, the client could also offer the rows it
+  received as a partial scan; it lacks the scan's `ScanInfo` until the host sends one.
+- `Share this scanner` in the app (the app acting as host), a host status UI or login item.
+- Hardware: the 848 on one machine and the app on another; Windows host; High Sierra iMac host.
 
 ## Goal
 
@@ -14,7 +160,7 @@ batch scans and the live scan display work as if the scanner were local.
 - Flextight scanners connect over SCSI or FireWire (`crates/flextight-transport`, one backend per
   OS). FireWire on current Macs needs ASFireWire and SCSITaskUserClient (project note), so a
   second machine that already talks to the scanner is a practical host.
-- The app already talks to the scanner through a message boundary: `crates/flexdrum/src/session.rs`
+- The app already talks to the scanner through a message boundary: `crates/flexdrum-session/src/session.rs`
   runs scanning on a worker and exchanges `Command` (in) and `Event` (out, including `RowBand`
   batches for the live display) over channels. That is the natural place to split the app from
   the machine the scanner is on.

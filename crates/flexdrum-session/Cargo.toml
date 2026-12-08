@@ -1,0 +1,25 @@
+[package]
+name = "flexdrum-session"
+description = "The scanner session (a worker thread driven by commands and events) and network scanning: a host next to the scanner and the remote session the app talks to"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flextight.workspace = true
+flexdrum-imaging.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json = "1"
+async-channel = "2"
+# Network scanning: the Noise protocol (NNpsk0, X25519, ChaChaPoly, SHA-256) authenticates both
+# ends by the shared secret and encrypts the link. Only the primitives that pattern uses.
+snow = { version = "0.10", default-features = false, features = [
+    "std",
+    "use-chacha20poly1305",
+    "use-sha2",
+    "use-curve25519",
+    "use-getrandom",
+] }
+sha2 = "0.11"
+getrandom = "0.4"

@@ -62,7 +62,7 @@ impl FirmwareState {
 }
 
 /// What to scan. Lengths in cm, relative to the frame's top-left corner.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScanRequest {
     pub frame: Frame,
     pub crop_left: f32,
@@ -99,7 +99,7 @@ impl ScanRequest {
 }
 
 /// Geometry of a planned scan.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScanPlan {
     pub field_width_cm: f32,
     pub take_one_dpi: f32,
@@ -117,7 +117,7 @@ pub struct ScanPlan {
 
 /// Result of a scan: pixel geometry, the data needed to reproduce the correction, and where the
 /// pixels came from.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ScanInfo {
     pub plan: ScanPlan,
     pub integration_time: u32,
@@ -139,7 +139,7 @@ pub struct ScanInfo {
     pub scan_time: i64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CropCm {
     pub left: f32,
     pub top: f32,
@@ -148,7 +148,7 @@ pub struct CropCm {
 }
 
 /// Which dark/white calibration a scan used.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CalibrationUse {
     pub reused: bool,
     /// Time since the calibration was measured (zero when measured for this scan).

@@ -90,7 +90,7 @@ impl Workspace {
                         }
                     )
                 } else {
-                    format!("Connected to {name} {serial}")
+                    format!("Connected to {name} {serial}{}", self.network_note())
                 };
                 self.lost = None;
                 self.connected = Some((name, serial));

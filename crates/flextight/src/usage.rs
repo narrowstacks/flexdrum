@@ -24,7 +24,7 @@ fn le32(b: &[u8], off: usize) -> u32 {
 
 /// LOG SENSE page 0x30, the counters the scanner keeps itself. Times are raw: FlexColor shows
 /// them without a unit, and the unit is not confirmed on hardware yet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UsageLog {
     /// Light on while scanning film ("Transm. light on" in FlexColor).
     pub transmission_time: u32,
@@ -129,7 +129,7 @@ impl std::fmt::Display for Date {
 
 /// The service record in the scanner's NVRAM: the counters as they were at the last service,
 /// its date, and days the yearly warning was put off.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ServiceRecord {
     pub transmission_scans: u32,
     pub reflective_scans: u32,
@@ -282,7 +282,7 @@ impl Maintenance {
 }
 
 /// What the scanner says about its own use.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Usage {
     pub log: UsageLog,
     /// None when the record could not be read or is not valid (never serviced, or erased).

@@ -1,0 +1,358 @@
+//! The scanner host: runs a [`Session`] next to the scanner and serves it to one client at a
+//! time over the network. The scan never waits for the network: the session's events queue in
+//! memory while the client reads them. When the client goes away mid-scan the host cancels
+//! (the driver stops the drum as it does for a local cancel), disconnects the scanner and waits
+//! for the next client.
+
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use flextight::ScsiSource;
+use flextight::sim::SimSpeed;
+
+use super::Secret;
+use super::wire::{
+    self, HEARTBEAT, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost, WireEvent,
+};
+use crate::{Command, Event, RowBand, Session, Source};
+
+/// The longest a host waits for a canceled scan to stop before taking the next client anyway.
+const SETTLE: Duration = Duration::from_secs(120);
+/// Connections still in their handshake at once; more are closed unanswered.
+const MAX_PENDING: usize = 8;
+
+/// Which scanner the host serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostSource {
+    Simulator,
+    /// The first Flextight found when a client connects.
+    Scanner,
+}
+
+#[derive(Clone, Debug)]
+pub struct HostConfig {
+    /// Where to listen. Use a loopback address unless the LAN was asked for.
+    pub bind: SocketAddr,
+    pub secret: Secret,
+    pub source: HostSource,
+    /// The name clients see, e.g. the computer's name.
+    pub name: String,
+    pub sim_speed: SimSpeed,
+}
+
+/// A running host.
+pub struct Host {
+    addr: SocketAddr,
+    inner: Arc<Inner>,
+    accept: Option<thread::JoinHandle<()>>,
+}
+
+struct Inner {
+    config: HostConfig,
+    session: Session,
+    /// Where the session's events go: the client's writer, a drain, or nowhere.
+    route: Mutex<Option<mpsc::Sender<Event>>>,
+    /// The client being served (its address) and its connection.
+    client: Mutex<Option<(SocketAddr, TcpStream)>>,
+    stop: AtomicBool,
+    /// Connections in their hello or handshake.
+    pending: AtomicUsize,
+}
+
+impl Host {
+    /// Binds and starts serving in the background.
+    pub fn start(config: HostConfig) -> std::io::Result<Host> {
+        let listener = TcpListener::bind(config.bind)?;
+        let addr = listener.local_addr()?;
+        let (session, events) = Session::start_with(config.sim_speed.clone());
+        let inner = Arc::new(Inner {
+            config,
+            session,
+            route: Mutex::new(None),
+            client: Mutex::new(None),
+            stop: AtomicBool::new(false),
+            pending: AtomicUsize::new(0),
+        });
+        let pump = inner.clone();
+        thread::Builder::new()
+            .name("host-events".into())
+            .spawn(move || {
+                while let Ok(e) = events.recv_blocking() {
+                    if let Some(tx) = pump.route.lock().unwrap().as_ref() {
+                        let _ = tx.send(e);
+                    }
+                }
+            })?;
+        let acc = inner.clone();
+        let accept = thread::Builder::new()
+            .name("host-accept".into())
+            .spawn(move || {
+                for stream in listener.incoming() {
+                    if acc.stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let Ok(stream) = stream else { continue };
+                    let inner = acc.clone();
+                    let _ = thread::Builder::new()
+                        .name("host-client".into())
+                        .spawn(move || inner.handle(stream));
+                }
+            })?;
+        log::info!("scanner host listening on {addr}");
+        Ok(Host {
+            addr,
+            inner,
+            accept: Some(accept),
+        })
+    }
+
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The host's own session (test hooks: the simulator's faults, holds).
+    pub fn session(&self) -> &Session {
+        &self.inner.session
+    }
+
+    /// The client being served, if any.
+    pub fn client(&self) -> Option<String> {
+        self.inner
+            .client
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|c| c.0.to_string())
+    }
+
+    /// Test hook: cuts the client's connection as a network failure would.
+    pub fn drop_client(&self) {
+        if let Some((_, s)) = self.inner.client.lock().unwrap().as_ref() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    }
+
+    /// Serves until the process ends.
+    pub fn wait(mut self) {
+        if let Some(t) = self.accept.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.inner.stop.store(true, Ordering::Relaxed);
+        self.drop_client();
+        // Wakes the accept loop so it sees `stop`.
+        let _ = TcpStream::connect_timeout(&self.addr, Duration::from_millis(200));
+    }
+}
+
+impl Inner {
+    fn handle(self: Arc<Self>, stream: TcpStream) {
+        let Ok(peer) = stream.peer_addr() else { return };
+        if wire::prepare(&stream).is_err() {
+            return;
+        }
+        if self.pending.fetch_add(1, Ordering::Relaxed) >= MAX_PENDING {
+            self.pending.fetch_sub(1, Ordering::Relaxed);
+            log::warn!("too many connections at once; closed {peer}");
+            return;
+        }
+        let shaken = wire::host_handshake(&stream, &self.config.secret);
+        self.pending.fetch_sub(1, Ordering::Relaxed);
+        let (mut sealer, opener) = match shaken {
+            Ok(h) => h,
+            Err(LinkError::Refused) => {
+                log::warn!("refused {peer}: wrong secret");
+                return;
+            }
+            Err(e) => {
+                log::warn!("connection from {peer} failed: {e}");
+                return;
+            }
+        };
+        if let Err(who) = self.take_slot(peer, &stream) {
+            let busy = format!("another Flexdrum ({who}) is using the scanner");
+            let _ = sealer.send(&ToClient::Busy(busy), &[]);
+            sealer.shutdown();
+            return;
+        }
+        log::info!("serving {peer}");
+        self.serve(sealer, opener);
+        self.settle();
+        *self.client.lock().unwrap() = None;
+        log::info!("{peer} left; ready for the next client");
+    }
+
+    /// Makes `peer` the client. A client on the same machine as the one being served replaces
+    /// it (the app reconnecting before the host noticed the old connection drop); one on another
+    /// machine is refused with who is using the scanner.
+    fn take_slot(&self, peer: SocketAddr, stream: &TcpStream) -> Result<(), SocketAddr> {
+        let deadline = Instant::now() + SETTLE;
+        loop {
+            {
+                let mut client = self.client.lock().unwrap();
+                match client.as_ref() {
+                    None => {
+                        let s = stream.try_clone().map_err(|_| peer)?;
+                        *client = Some((peer, s));
+                        return Ok(());
+                    }
+                    Some((who, s)) if who.ip() == peer.ip() && Instant::now() < deadline => {
+                        let _ = s.shutdown(std::net::Shutdown::Both);
+                    }
+                    Some((who, _)) => return Err(*who),
+                }
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Serves the client until either end closes the connection or it fails.
+    fn serve(&self, mut sealer: Sealer, mut opener: Opener) {
+        let welcome = ToClient::Welcome {
+            host: self.config.name.clone(),
+        };
+        if sealer.send(&welcome, &[]).is_err() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        *self.route.lock().unwrap() = Some(tx.clone());
+        let writer = thread::Builder::new()
+            .name("host-write".into())
+            .spawn(move || write(sealer, rx));
+        while let Ok((r, _)) = opener.recv::<ToHost>() {
+            self.apply(r, &tx);
+        }
+        if let Some((_, s)) = self.client.lock().unwrap().as_ref() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+        *self.route.lock().unwrap() = None;
+        drop(tx);
+        if let Ok(w) = writer {
+            let _ = w.join();
+        }
+    }
+
+    fn apply(&self, r: ToHost, out: &mpsc::Sender<Event>) {
+        let s = &self.session;
+        match r {
+            ToHost::Connect => match self.config.source {
+                HostSource::Simulator => s.send(Command::Connect(Source::Simulator)),
+                HostSource::Scanner => {
+                    match flextight::discover(&[&ScsiSource])
+                        .candidates
+                        .into_iter()
+                        .next()
+                    {
+                        Some(c) => s.send(Command::Connect(Source::Device(c))),
+                        None => {
+                            let _ = out.send(Event::Error(
+                                "Could not connect: no scanner found on the host".into(),
+                            ));
+                        }
+                    }
+                }
+            },
+            ToHost::Reconnect => s.send(Command::Reconnect),
+            ToHost::Disconnect => s.send(Command::Disconnect),
+            ToHost::Preview { frame, detect } => s.send(Command::Preview { frame, detect }),
+            ToHost::Scan(jobs) => s.send(Command::Scan(jobs)),
+            ToHost::SetCalPolicy(p) => s.send(Command::SetCalPolicy(p)),
+            ToHost::ReadUsage => s.send(Command::ReadUsage),
+            ToHost::Cancel => s.cancel(),
+            ToHost::Skip(job) => s.skip(job),
+            ToHost::Reorder(ids) => s.reorder(&ids),
+            ToHost::Ping => {}
+        }
+    }
+
+    /// After a client: stops what it left running and disconnects the scanner, so the next
+    /// client starts clean.
+    fn settle(&self) {
+        let (tx, rx) = mpsc::channel();
+        *self.route.lock().unwrap() = Some(tx);
+        self.session.cancel();
+        self.session.queue(Command::Disconnect);
+        let deadline = Instant::now() + SETTLE;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(left) {
+                Ok(Event::Disconnected { reason: None, .. }) => break,
+                Ok(Event::JobFailed { job, error }) => log::info!("job {job}: {error}"),
+                Ok(_) => {}
+                Err(_) => {
+                    log::warn!("the scanner did not stop within {} s", SETTLE.as_secs());
+                    break;
+                }
+            }
+        }
+        *self.route.lock().unwrap() = None;
+    }
+}
+
+/// Sends the session's events to the client, with a heartbeat while there are none.
+fn write(mut sealer: Sealer, rx: mpsc::Receiver<Event>) {
+    let mut sent = RowsSent::default();
+    loop {
+        let r = match rx.recv_timeout(HEARTBEAT) {
+            Ok(e) => send_event(&mut sealer, &mut sent, e),
+            Err(RecvTimeoutError::Timeout) => sealer.send(&ToClient::Ping, &[]),
+            Err(RecvTimeoutError::Disconnected) => break,
+        };
+        if let Err(e) = r {
+            log::warn!("sending to the client failed: {e}");
+            break;
+        }
+    }
+    sealer.shutdown();
+}
+
+fn send_event(sealer: &mut Sealer, sent: &mut RowsSent, e: Event) -> Result<(), LinkError> {
+    match wire::outgoing(e) {
+        Outgoing::Rows(band) => {
+            send_rows(sealer, &band, true)?;
+            sent.sent(&band);
+            Ok(())
+        }
+        Outgoing::Image {
+            target,
+            image,
+            event,
+        } => {
+            if let Some(tail) = sent.tail(target, &image) {
+                send_rows(sealer, &tail, false)?;
+            }
+            sealer.send(&ToClient::Event(event), &[])
+        }
+        Outgoing::Event(event) => {
+            if matches!(event, WireEvent::Idle) {
+                *sent = RowsSent::default();
+            }
+            sealer.send(&ToClient::Event(event), &[])
+        }
+    }
+}
+
+/// A band in messages of at most [`wire::ROWS_CHUNK`] bytes of rows.
+fn send_rows(sealer: &mut Sealer, band: &RowBand, live: bool) -> Result<(), LinkError> {
+    let row = band.width as usize * 3;
+    let per = wire::rows_per_message(band.width);
+    for (i, rows) in band.data.chunks(per * row.max(1)).enumerate() {
+        let header = ToClient::Rows {
+            target: band.target,
+            width: band.width,
+            total: band.total,
+            first: band.first + (i * per) as u32,
+            live,
+        };
+        sealer.send(&header, &wire::sample_bytes(rows))?;
+    }
+    Ok(())
+}

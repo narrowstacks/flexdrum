@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`
+- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
@@ -307,6 +307,20 @@ what changed between two state backups (exit 3 when something did).
 
 The session plan for the first hardware run is
 [docs/hardware/bringup-session.md](hardware/bringup-session.md).
+
+### serve
+
+```sh
+flexctl serve [--sim] [--lan] [--port N] [--secret-file FILE] [--new-secret] [--name NAME]
+```
+
+Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
+Flexdrum app on another machine, which connects in Settings > Scanning > Network scanner. One app
+at a time. It listens on 127.0.0.1 only unless `--lan` is given, on port 48848 by default (open
+it in the firewall for `--lan`). Apps must give the host's secret: a random one is created on the
+first run, kept in `host-secret` in the config folder (or `--secret-file`), and printed at start;
+`--new-secret` replaces it. The link is encrypted. Scans are written on the app's machine, never
+on the host. Runs until stopped. See `docs/roadmap/network-scanning.md`.
 
 ## File commands
 

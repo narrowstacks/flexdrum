@@ -32,6 +32,7 @@ flextight.workspace = true
 flexdrum-imaging.workspace = true
 flexdrum-library.workspace = true
 flexdrum-acquisition.workspace = true
+flexdrum-session.workspace = true
 log.workspace = true
 env_logger = "0.11"
 gpui-kit = "0.10"

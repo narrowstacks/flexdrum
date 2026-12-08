@@ -126,7 +126,7 @@ pub fn resolve(d: &Detection, custom: &[(u16, Frame)]) -> Option<Frame> {
 }
 
 /// What one read of the code strip found.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Detection {
     /// Light everywhere: no holder in the scanner.
     Empty,

@@ -19,6 +19,7 @@ mod negative;
 mod reference;
 mod roll;
 mod roundtrip;
+mod serve;
 mod stats;
 
 use std::io::Write as _;
@@ -347,6 +348,9 @@ enum Cmd {
     /// megapixels and bytes written, failures, calibrations, by resolution, film, holder, stock,
     /// format or scanner.
     Stats(stats::StatsArgs),
+    /// Run a scanner host: the scanner (or --sim) attached to this machine, for a Flexdrum app
+    /// on another one. One app at a time; apps must give the host's secret.
+    Serve(serve::ServeArgs),
     /// Show where an export came from: its source scan, setting and export choices, and whether
     /// the source is available and the file is still as Flexdrum wrote it.
     ExportInfo(roundtrip::InfoArgs),
@@ -975,6 +979,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Names(args) => names::run(args)?,
         Cmd::Library(args) => library::run(args)?,
         Cmd::Stats(args) => stats::run(args)?,
+        Cmd::Serve(args) => serve::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
         Cmd::ExportInfo(args) => roundtrip::info(args)?,
         Cmd::UpdateExport(args) => roundtrip::update(args)?,
