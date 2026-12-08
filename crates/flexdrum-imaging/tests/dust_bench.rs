@@ -78,7 +78,7 @@ fn auto_on_real_scans() {
             for l in &lines {
                 let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
                 println!(
-                    "  line ({:.0}, {:.0}) to ({:.0}, {:.0}): {:.1} mm, straightness {:.2}, contrast {:.3}, asymmetry {:.2}, width {:.0} px, significance {:.0}, evenness {:.2}, clutter {:.2}, on edge {}, kept {}",
+                    "  line ({:.0}, {:.0}) to ({:.0}, {:.0}): {:.1} mm, straightness {:.2}, contrast {:.3}, asymmetry {:.2}, width {:.0} px, significance {:.0}, evenness {:.2}, clutter {:.2}, light {}, ends {:?}, on edge {}, kept {}",
                     a.0,
                     a.1,
                     b.0,
@@ -91,6 +91,8 @@ fn auto_on_real_scans() {
                     l.significance,
                     l.evenness,
                     l.clutter,
+                    l.light,
+                    l.ends,
                     l.on_edge,
                     l.kept
                 );

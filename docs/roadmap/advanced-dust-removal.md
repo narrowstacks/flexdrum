@@ -1,6 +1,6 @@
 # Advanced dust removal without infrared
 
-Status: done-partly (candidate scoring and frame edges, #127; scratches at any angle, #142; texture fill, #203) | Size: L | Group: Image processing and color
+Status: done-partly (candidate scoring and frame edges, #127; scratches at any angle, #142; texture fill, #203; light scratches and cables, #181) | Size: L | Group: Image processing and color
 Depends on: dust-and-scratch-removal (detectors, repair), #107 (whole-scan repair, `repair::Patch`),
 #111 (editable dust masks with a brush); channel-registration only if the B&W validation needs it
 
@@ -331,8 +331,7 @@ a Fill choice (FlexColor or Texture); FlexColor's detector keeps FlexColor's fil
   another line or edge beside it at 0.2 to 1.7 of its contrast, the issue's scratch 0.07.
   Asymmetry (0.3) drops edges with a rim. A dense, symmetric, straight line of the picture alone
   on plain film (a sunlit cable on a negative, a dark wire on a slide) can not be told from a
-  scratch by these cues and is marked. Wires darker than the sky on a negative are less dense and
-  never candidates (seen on the owner's frames).
+  scratch by these cues; its ends tell it (#181, below).
 - Linking pieces across 0.3 mm gaps is what keeps a scratch across texture whole: where ripples
   cross it, their angle wins the per-pixel maximum, so the line breaks into pieces.
 - The fill (#203) is a healing step per piece (one source offset found on a ring of clean
@@ -342,11 +341,63 @@ a Fill choice (FlexColor or Texture); FlexColor's detector keeps FlexColor's fil
 - The fill follows the detector unless chosen (FlexColor's detector, FlexColor's fill), so
   FlexColor mode is unchanged; the choice is its own Flexdrum key.
 
+- A line's ends tell a picture's line from a scratch (#181): wires and cables end where
+  something holds them (the picture's edge, a pole, a roof, a tree), a scratch ends anywhere in
+  the film or runs on past the picture. Colour would only help on colour film, and sharpness
+  not at all: at 3200 dpi the camera's blur on the film is about the scanner's own.
+- Light lines need a free end seen, dense ones are dropped only when both ends are seen held:
+  dark wires against the sky are common on negatives, while the dense lines kept so far on the
+  owner's scans were all scratches, so a dense line keeps the benefit of the doubt.
+- Following a line into texture (rather than linking pieces across longer gaps or lowering the
+  piece length): averaging the profile along half a millimetre where the line must be cancels
+  texture crossing it, while any looser linking finds lines in the texture itself.
+
+## Done (#181)
+
+The #142 follow-ups, in `dust/lines.rs`:
+
+- **Light scratches.** The line search runs a second time on the density turned over, for
+  lines less dense than the film (emulsion scratches, which take silver or dye away). The same
+  tests apply, plus the ends below.
+- **Ends.** Each end of a line is free (the film within 0.3 mm beyond it is like the film beside
+  its last half millimetre, within the line's contrast; or it is outside the pictures, so the
+  line crossed a picture's edge), held (within 0.5 mm of the scan's border, at a picture's edge,
+  or where the film beyond differs by more than the line's contrast) or unknown (beyond the rows
+  its band holds, then taken from the same line in the next band). A dense line held at both
+  ends (a cable from border to border or to a pole) is dropped; a light line is kept only with
+  a free end (so a dark wire on a negative is not marked).
+- **Through texture.** A line that passes every test on plain film, from 1 mm long, is followed
+  past each end for as long as the mean profile across its path, over half a millimetre at a
+  time, shows a peak of at least half its contrast within two pixels of where it should be
+  (two misses bridged). The 3 mm least length is then judged on the whole line.
+- `Line::light` and `Line::ends` report this; the bench prints them.
+
+Synthetic fixture (`dust::lines::tests::light_scratches_and_scratches_through_ripples_are_marked_and_cables_are_not`,
+1800 x 1500 px at 3200 dpi with grain): a light scratch (0.08 D less dense) across plain sky
+100 % covered; a dense scratch (0.08 D) running from the sky into fine ripples as dense as it
+every 3 to 6 rows 97 % covered (none of it was marked before); nothing marked on a cable from
+border to border, a cable to a pole or a dark wire, and nothing in the ripples. #142's fixture
+still passes (its diagonal 98 to 100 %).
+
+On the owner's scans at level 50, lines kept before and after (numbers only): the #142 scratch
+is kept as before; one B&W 35 mm frame has three faint parallel emulsion scratches across its
+sky, of which two are now marked over 6.5 and 15.3 mm (0.043 to 0.166 % of the frame marked); the other
+six scans are unchanged, with no line kept. No picture line is newly marked.
+
+Cost, on the simulated 10000 x 8000 px scan (`auto_on_a_large_simulated_scan`, two interleaved
+rounds on a machine shared with other builds, load average 50 to 85): CPU time for a run of 3
+detections went from 36 to 39 s to 43 to 44 s, about 2 s (15 %) a detection, nearly all of it
+the second search; wall time (best of 3) 5.2 to 5.3 s before, 5.2 to 5.8 s after. Peak memory
+of an 80 Mpx Auto export is unchanged (28.7 to 29.4 % of the scan added before, 25.1 to 30.8 %
+after): the light search reuses the band's reduced copy, turned over in place.
+
 ## Follow-ups
 
-- Scratches less dense than the film (emulsion scratches; idea 2) are not looked for, and a
-  scratch across very strong texture (texture as dense as the scratch every few pixels) still
-  breaks into pieces too short to link.
+- A scratch wholly inside dense texture, with no stretch on plain film to start from, is still
+  not found; one that reaches plain film is followed into it.
+- A cable or wire with a free end (one that ends in plain sky, or fades out) is still marked,
+  and a dense scratch at an angle held at both ends (across a frame cropped at its edges) is
+  dropped like a cable.
 - Ideas 2, 3, 5 and 6: lighter colored scratches, learning from brush edits, the optional LaMa
   fill, and the downsampled pyramid if detection becomes the bottleneck.
 - The viewer at fit repairs its working copy at the copy's dpi, so it differs from the export
