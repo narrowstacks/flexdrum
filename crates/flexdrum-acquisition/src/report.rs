@@ -7,7 +7,7 @@ use std::fmt;
 use flextight::firmware::FirmwareSet;
 use flextight::optics::Calibration;
 use flextight::scanner::Scanner;
-use flextight::usage::{Date, Maintenance, Usage};
+use flextight::usage::{Date, Maintenance, ServiceState, Usage};
 use serde::{Serialize, Serializer};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,7 +15,8 @@ pub struct ScannerReport {
     pub identity: Identity,
     /// Main and CCD FPGA ids, when the extended configuration page could be read.
     pub fpgas: Option<(u8, u8)>,
-    pub optics: Optics,
+    /// None when the optics were not read (the app reads only the usage log).
+    pub optics: Option<Optics>,
     pub usage: Result<Usage, String>,
     /// FlexColor's service verdict; None without a valid service record.
     pub maintenance: Option<Maintenance>,
@@ -93,12 +94,200 @@ impl ScannerReport {
                 serial,
             },
             fpgas,
-            optics,
+            optics: Some(optics),
             usage,
             maintenance,
             firmware_files,
         })
     }
+
+    /// The report from what the app already holds after connecting: identity and the usage log.
+    /// Nothing else is read, so the FPGAs, optics and firmware files stay absent, and the vendor
+    /// and product are empty (`model` carries the scanner's display name).
+    pub fn from_known(
+        model: &str,
+        firmware: &str,
+        serial: &str,
+        usage: Result<Usage, String>,
+        today: Date,
+    ) -> ScannerReport {
+        let maintenance = usage.as_ref().ok().and_then(|u| u.maintenance(today));
+        ScannerReport {
+            identity: Identity {
+                vendor: String::new(),
+                product: String::new(),
+                model: model.into(),
+                firmware: firmware.into(),
+                serial: Ok(serial.into()),
+            },
+            fpgas: None,
+            optics: None,
+            usage,
+            maintenance,
+            firmware_files: None,
+        }
+    }
+
+    /// The scanner's counters as labelled rows, as FlexColor's Scanner Info shows them. Rows for
+    /// reflective, flatbed and feeder use appear only once the scanner has been used that way.
+    pub fn usage_facts(&self) -> Vec<Fact> {
+        let Ok(u) = &self.usage else {
+            return Vec::new();
+        };
+        let l = &u.log;
+        let n = |v: u32| count(u64::from(v));
+        let mut v = vec![
+            Fact::new(
+                "power-on",
+                "Power-on time",
+                n(l.power_on_time),
+                Some(format!(
+                    "{}. From the scanner's own log, which service can reset; FlexColor shows these times without a unit, and the unit is not confirmed yet.",
+                    plural(u64::from(l.power_ups), "power-up", "power-ups")
+                )),
+            ),
+            Fact::new(
+                "film-scans",
+                "Film scans",
+                n(l.transmission_scans),
+                Some(format!(
+                    "Light on for film: {}. FlexColor's \"Transm. light on\": time spent scanning film, the closest the scanner keeps to lamp hours.",
+                    n(l.transmission_time)
+                )),
+            ),
+        ];
+        if l.reflective_scans > 0 || l.reflective_time > 0 {
+            v.push(Fact::new(
+                "reflective-scans",
+                "Reflective scans",
+                n(l.reflective_scans),
+                Some(format!(
+                    "Light on for reflectives: {}.",
+                    n(l.reflective_time)
+                )),
+            ));
+        }
+        if l.flatbed_transmission_scans > 0 || l.flatbed_reflective_scans > 0 {
+            v.push(Fact::new(
+                "flatbed-scans",
+                "Flatbed scans",
+                format!(
+                    "{} film, {} reflective",
+                    n(l.flatbed_transmission_scans),
+                    n(l.flatbed_reflective_scans)
+                ),
+                Some(format!(
+                    "Light on: {} film, {} reflective.",
+                    n(l.flatbed_transmission_time),
+                    n(l.flatbed_reflective_time)
+                )),
+            ));
+        }
+        if l.frame_feeder_scans > 0 || l.slide_feeder_scans > 0 {
+            v.push(Fact::new(
+                "feeder-scans",
+                "Feeder scans",
+                format!(
+                    "{} batch feeder, {} slide feeder",
+                    n(l.frame_feeder_scans),
+                    n(l.slide_feeder_scans)
+                ),
+                None,
+            ));
+        }
+        v
+    }
+
+    /// Last service and FlexColor's verdict on it. None when the usage log could not be read.
+    pub fn service_fact(&self) -> Option<Fact> {
+        let u = self.usage.as_ref().ok()?;
+        let (Some(svc), Some(m)) = (u.service.filter(|s| s.valid()), self.maintenance) else {
+            return Some(Fact::new(
+                "service",
+                "Last service",
+                "Not recorded".into(),
+                Some("The scanner holds no valid service date. FlexColor would write a fresh one; Flexdrum only reads it.".into()),
+            ));
+        };
+        let date =
+            chrono::NaiveDate::from_ymd_opt(svc.year.into(), svc.month.into(), svc.day.into())
+                .map_or(svc.date().to_string(), |d| {
+                    d.format("%b %-d, %Y").to_string()
+                });
+        let verdict = match m.state {
+            ServiceState::Ok => "Not due yet",
+            ServiceState::Recommended => "Service is recommended: a year has passed",
+            ServiceState::Due => "Due for preventive maintenance",
+            ServiceState::Overdue => "Overdue for preventive maintenance",
+        };
+        let days = match m.days_left {
+            Some(d) if d >= 0 => format!(
+                ", {} to the yearly service",
+                plural(d as u64, "day", "days")
+            ),
+            Some(d) => format!(
+                ", the yearly service was due {} ago",
+                plural(d.unsigned_abs(), "day", "days")
+            ),
+            None => String::new(),
+        };
+        let mut scans = plural(
+            (m.scans_without_feeder + m.scans_with_feeder).max(0) as u64,
+            "scan",
+            "scans",
+        );
+        if m.scans_with_feeder > 0 {
+            scans += &format!(" ({} with a feeder)", count(m.scans_with_feeder as u64));
+        }
+        Some(Fact::new(
+            "service",
+            "Last service",
+            format!("{date}: {verdict}"),
+            Some(format!(
+                "{scans} since, {} % of the service interval{days}. FlexColor's rule: due over 91 %, overdue over 100 % or after a year.",
+                m.percent
+            )),
+        ))
+    }
+}
+
+/// One labelled fact with an optional explanation, for a settings row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fact {
+    /// Stable key, e.g. "film-scans".
+    pub key: &'static str,
+    pub label: &'static str,
+    pub value: String,
+    pub note: Option<String>,
+}
+
+impl Fact {
+    fn new(key: &'static str, label: &'static str, value: String, note: Option<String>) -> Fact {
+        Fact {
+            key,
+            label,
+            value,
+            note,
+        }
+    }
+}
+
+/// "1,234" for counts.
+pub fn count(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "1 scan", "2 scans", with a thousands separator.
+pub fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{} {}", count(n), if n == 1 { one } else { many })
 }
 
 /// The JSON shape `flexctl info --json` has always printed.
@@ -111,7 +300,7 @@ struct Wire<'a> {
     serial: Option<&'a str>,
     serial_error: Option<&'a str>,
     fpgas: Option<WireFpgas>,
-    optics: &'static str,
+    optics: Option<&'static str>,
     usage: Option<WireUsage>,
     usage_error: Option<&'a str>,
     maintenance: Option<WireMaintenance>,
@@ -167,10 +356,10 @@ impl Serialize for ScannerReport {
             serial: id.serial.as_deref().ok(),
             serial_error: id.serial.as_ref().err().map(String::as_str),
             fpgas: self.fpgas.map(|(main, ccd)| WireFpgas { main, ccd }),
-            optics: match self.optics {
+            optics: self.optics.map(|o| match o {
                 Optics::Factory => "factory",
                 Optics::Defaults => "defaults",
-            },
+            }),
             usage: self.usage.as_ref().ok().map(|u| WireUsage {
                 power_on_time_raw: u.log.power_on_time,
                 power_ups: u.log.power_ups,
@@ -227,14 +416,11 @@ impl fmt::Display for ScannerReport {
             )?;
             writeln!(f, "needs     {}", files.needs)?;
         }
-        writeln!(
-            f,
-            "optics    {}",
-            match self.optics {
-                Optics::Factory => "factory calibration",
-                Optics::Defaults => "defaults (no usable factory data)",
-            }
-        )?;
+        match self.optics {
+            Some(Optics::Factory) => writeln!(f, "optics    factory calibration")?,
+            Some(Optics::Defaults) => writeln!(f, "optics    defaults (no usable factory data)")?,
+            None => {}
+        }
         let u = match &self.usage {
             Ok(u) => u,
             Err(e) => return writeln!(f, "usage     unavailable: {e}"),
@@ -325,5 +511,34 @@ mod tests {
             text.lines().last().unwrap().starts_with("service   "),
             "{text}"
         );
+    }
+
+    #[test]
+    fn counts_get_thousands_separators() {
+        assert_eq!(count(7), "7");
+        assert_eq!(count(1234), "1,234");
+        assert_eq!(count(1_234_567), "1,234,567");
+        assert_eq!(plural(1, "scan", "scans"), "1 scan");
+        assert_eq!(plural(2, "scan", "scans"), "2 scans");
+    }
+
+    #[test]
+    fn a_report_from_what_the_app_knows_leaves_unread_fields_absent() {
+        let mut s = SimSource::new(SimConfig::default())
+            .candidate()
+            .open()
+            .unwrap();
+        let usage = s.usage().map_err(|e| e.to_string());
+        let r = ScannerReport::from_known("Sim", "R1", "123", usage, today());
+        assert!(r.fpgas.is_none() && r.optics.is_none() && r.firmware_files.is_none());
+        let json = serde_json::to_value(&r).unwrap();
+        assert!(json["optics"].is_null());
+        assert!(!r.to_string().contains("optics"));
+        let facts = r.usage_facts();
+        assert_eq!(facts[0].key, "power-on");
+        assert_eq!(facts[1].label, "Film scans");
+        assert_eq!(r.service_fact().unwrap().label, "Last service");
+        let failed = ScannerReport::from_known("Sim", "R1", "123", Err("no".into()), today());
+        assert!(failed.usage_facts().is_empty() && failed.service_fact().is_none());
     }
 }
