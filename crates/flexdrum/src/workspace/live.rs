@@ -578,7 +578,7 @@ impl Workspace {
                     }
                 },
                 self.job_crops.get(&job).copied(),
-                self.job_orients.get(&job).copied().unwrap_or_default(),
+                self.job_plans.orient(job),
             ),
         };
         self.live = Some(LiveScan {

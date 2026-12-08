@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use flexdrum_acquisition::finish::{fit_for, size_cm};
-use flexdrum_acquisition::{FramePlan, ScanLook, finish_scan, scan_details};
+use flexdrum_acquisition::{ScanLook, finish_scan, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::FitHints;
@@ -13,6 +13,7 @@ use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
+use super::job_plan::JobPlan;
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
@@ -239,15 +240,14 @@ impl Workspace {
                     (Some(base), _, _) => ScanLook::Shared(base),
                     (None, film, engine) => ScanLook::Own { film, engine },
                 };
-                let plan = FramePlan {
-                    orient: self.job_orients.remove(&job).unwrap_or_default(),
-                    skew: self.job_skews.remove(&job).unwrap_or(0.0),
-                    catalog: self.roll_ui.jobs.remove(&job),
-                };
+                let JobPlan {
+                    frame: plan,
+                    names: known,
+                } = self.job_plans.take(job).unwrap_or_default();
                 let stamp = header_time(now);
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
-                let path = match self.scan_target(job, &name, plan.catalog.as_ref(), now) {
+                let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
                     Ok(p) => p,
                     Err(e) => {
                         let msg = format!("cannot write to {}: {e}", dir.display());
@@ -366,6 +366,7 @@ impl Workspace {
                         _ => format!("Scan {job} failed: {error}"),
                     };
                 }
+                self.job_plans.clear(job);
                 self.set_job(job, state, now);
             }
             Event::Idle => {

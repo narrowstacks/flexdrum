@@ -240,8 +240,6 @@ pub(super) struct RollUi {
     rev: u64,
     /// The extra roll fields are shown.
     more: bool,
-    /// Each batch job's roll and frame, assigned when the batch starts.
-    pub jobs: HashMap<u64, Catalog>,
     /// The DX edge code read on each preview (by document id).
     pub dx: HashMap<u64, super::dx::DxRead>,
 }
@@ -262,7 +260,6 @@ impl RollUi {
             synced: None,
             rev: 0,
             more: false,
-            jobs: HashMap::new(),
             dx: HashMap::new(),
         }
     }
@@ -570,9 +567,8 @@ impl Workspace {
             r.next_frame = flexdrum_imaging::catalog::next_frame_no(Some(&edge));
             no = edge;
         }
-        self.roll_ui
-            .jobs
-            .insert(job, Catalog::new(r.roll.clone(), Some(no)));
+        self.job_plans
+            .set_catalog(job, Catalog::new(r.roll.clone(), Some(no)));
         self.store_roll(r);
         self.roll_ui.rev += 1;
     }

@@ -200,8 +200,7 @@ impl Workspace {
                 {
                     self.job_crops.insert(id, (*doc, *c));
                 }
-                self.job_orients.insert(id, job.orient);
-                self.job_skews.insert(id, job.skew);
+                self.job_plans.insert_crop(id, job.orient, job.skew);
                 self.roll_for_job(id);
                 self.remember_job_name(id, n + 1, &job, now);
                 self.next_job += 1;
@@ -251,6 +250,7 @@ impl Workspace {
 
     pub(super) fn remove_job(&mut self, job: u64, cx: &mut Context<Self>) {
         self.session.skip(job);
+        self.job_plans.clear(job);
         self.set_job(job, JobState::Removed, crate::clock::now());
         self.drain_notifications(cx);
         cx.notify();

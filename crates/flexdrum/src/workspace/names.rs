@@ -2,7 +2,6 @@
 //! names batch scans and exports get, and the conflict policy applied when a file exists.
 //! Templates, presets and counters are `flexdrum_imaging::naming` (shared with `flexctl`).
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::catalog::{Catalog, next_frame_no};
@@ -39,9 +38,6 @@ pub(super) struct NameEditor {
     /// "Replace" was picked and waits for the user to confirm.
     confirm_overwrite: bool,
     show_vars: bool,
-    /// What each batch job's name is made from, kept from when the batch started; the roll,
-    /// counters and time are filled in when the scan is saved.
-    jobs: HashMap<u64, NameFields>,
 }
 
 impl Workspace {
@@ -277,22 +273,12 @@ impl Workspace {
     /// Keeps what job `id` (the `n`th of its batch) is named from, for when it is saved.
     pub(super) fn remember_job_name(&mut self, id: u64, n: usize, job: &PlannedJob, now: Now) {
         let f = self.job_fields(n, job, now);
-        self.names.jobs.insert(id, f);
+        self.job_plans.set_names(id, f);
     }
 
     /// What job `id`'s name is made from, as kept when its batch started.
     pub(super) fn job_name_fields(&self, id: u64) -> Option<NameFields> {
-        self.names.jobs.get(&id).cloned()
-    }
-
-    /// Gives job `id` the name fields of another (a retry of it).
-    pub(super) fn set_job_name_fields(&mut self, id: u64, f: NameFields) {
-        self.names.jobs.insert(id, f);
-    }
-
-    /// Drops what job `id`'s name was made from (it was replaced by a retry).
-    pub(super) fn forget_job_name(&mut self, id: u64) {
-        self.names.jobs.remove(&id);
+        self.job_plans.names(id).cloned()
     }
 
     /// With the Skip policy, a planned job whose file already exists is not scanned.
@@ -313,14 +299,13 @@ impl Workspace {
     /// A file that appeared since the batch started gets a number rather than being skipped.
     pub(super) fn scan_target(
         &mut self,
-        job: u64,
+        known: Option<NameFields>,
         planned: &str,
         catalog: Option<&Catalog>,
         now: Now,
     ) -> std::io::Result<PathBuf> {
         let preset = self.presets().scan_preset();
         let t = parse_or_default(&preset.template);
-        let known = self.names.jobs.remove(&job);
         let mut f = known
             .clone()
             .unwrap_or_else(|| NameFields::new(now.naive_local()));
