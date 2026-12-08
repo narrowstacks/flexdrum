@@ -16,13 +16,21 @@ use crate::widgets::{
     ButtonKind, ButtonSize, ToggleOn, Unavailable, button, compact_tabs, tab, tool_button,
 };
 
+/// A clickable control in the toolbar, tagged like [`tid`]. The toolbar is the window's drag
+/// area, and on Windows GPUI reports every point of it to the OS as the caption, buttons
+/// included: a press there starts the OS move loop, which swallows the release, so clicks went
+/// missing. Occluding the drag area under the control makes Windows see an ordinary click.
+fn control(id: impl std::fmt::Display, element: impl IntoElement) -> Div {
+    div().occlude().child(tid(id, element))
+}
+
 impl Workspace {
     /// Save 3F, with Open and Save for FlexColor in the menu next to it.
     fn save_split(&self, doc: bool, cx: &mut Context<Self>) -> Div {
         let focus = self.focus.clone();
         div()
             .h_flex()
-            .child(tid(
+            .child(control(
                 "save",
                 tool_button(
                     "save",
@@ -32,7 +40,7 @@ impl Workspace {
                 .disabled(!doc)
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
             ))
-            .child(tid(
+            .child(control(
                 "save-menu",
                 button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ChevronDown))
@@ -77,6 +85,7 @@ impl Workspace {
             .child(Self::wordmark(cx))
             .child(
                 compact_tabs(cx)
+                    .occlude()
                     .child(
                         tab(
                             "mode-scan",
@@ -120,7 +129,7 @@ impl Workspace {
                             }))
                             .child(format!("{name} {serial}")),
                     )
-                    .child(tid(
+                    .child(control(
                         "disconnect",
                         tool_button("disconnect", IconName::Unplug, "Disconnect").on_click(
                             cx.listener(|this, _, _, cx| {
@@ -133,7 +142,7 @@ impl Workspace {
             None => {
                 // A lost connection: connect again now (after a power cycle, or without waiting).
                 if let Some(watching) = self.lost {
-                    bar = bar.child(tid(
+                    bar = bar.child(control(
                         "reconnect",
                         button("reconnect", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::RefreshCw))
@@ -168,7 +177,7 @@ impl Workspace {
                 }
                 for (i, d) in self.devices.iter().enumerate() {
                     let scanner = d.clone();
-                    bar = bar.child(tid(
+                    bar = bar.child(control(
                         format_args!("dev-{i}"),
                         button(("dev", i), ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
@@ -181,7 +190,7 @@ impl Workspace {
                 if let Some(host) =
                     Some(self.settings.network.address.as_str()).filter(|a| !a.is_empty())
                 {
-                    bar = bar.child(tid(
+                    bar = bar.child(control(
                         "dev-net",
                         button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
@@ -193,7 +202,7 @@ impl Workspace {
                 // The start card has its own, bigger "Use simulator".
                 bar = bar
                     .when(!self.shows_start_card(), |b| {
-                        b.child(tid(
+                        b.child(control(
                             "sim",
                             button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)
                                 .icon(icon(IconName::Cpu))
@@ -204,7 +213,7 @@ impl Workspace {
                                 })),
                         ))
                     })
-                    .child(tid(
+                    .child(control(
                         "rescan",
                         tool_button("rescan", IconName::ScanSearch, "Find scanners")
                             .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
@@ -214,7 +223,7 @@ impl Workspace {
         bar = bar
             .child(div().flex_1())
             .child(self.save_split(doc, cx))
-            .child(tid(
+            .child(control(
                 "export",
                 button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                     .icon(icon(IconName::ImageDown))
@@ -226,7 +235,7 @@ impl Workspace {
             // The panels and histogram these toggle are not in the Library.
             .when(!in_library, |b| {
                 b.child(Self::divider(cx))
-                    .child(tid(
+                    .child(control(
                         "toggle-histogram",
                         tool_button(
                             "toggle-histogram",
@@ -236,7 +245,7 @@ impl Workspace {
                         .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
                     ))
-                    .child(tid(
+                    .child(control(
                         "toggle-strip",
                         tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
                             .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
@@ -245,7 +254,7 @@ impl Workspace {
                                 this.save_settings(cx);
                             })),
                     ))
-                    .child(tid(
+                    .child(control(
                         "toggle-right",
                         tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
                             .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
@@ -255,7 +264,7 @@ impl Workspace {
                             })),
                     ))
             })
-            .child(tid(
+            .child(control(
                 "settings",
                 tool_button(
                     "settings",
