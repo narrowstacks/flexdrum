@@ -93,6 +93,38 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
     Ok((image, dpi, Some(frame.name.to_string()), positive))
 }
 
+/// Detects the way the app does: with the holder's nominal size, then, when `read_dx` finds a
+/// DX code on the film, again with 35 mm pictures (the app's Detect Frames after its DX read).
+/// `nominal_override` (Some(None) for none) wins over both. Also returns the nominal used.
+fn detect_for(
+    image: &Image,
+    size_cm: (f32, f32),
+    positive: bool,
+    frame: Option<&str>,
+    nominal_override: Option<Option<(f32, f32)>>,
+    read_dx: bool,
+) -> (Detection, Option<(f32, f32)>) {
+    let options = |dx_35mm: bool| {
+        let mut o = DetectOptions::for_film(size_cm, positive, frame, dx_35mm);
+        if let Some(n) = nominal_override {
+            o.nominal_cm = n;
+        }
+        o
+    };
+    let first = options(false);
+    let mut d = detect::detect(image, &first);
+    if read_dx && nominal_override.is_none() {
+        let skew_deg = d.pictures().next().map(|f| f.skew_deg);
+        let reading = dx::read(image, &DxOptions { size_cm, skew_deg });
+        if reading.vote().is_some() {
+            let second = options(true);
+            d = detect::detect(image, &second);
+            return (d, second.nominal_cm);
+        }
+    }
+    (d, first.nominal_cm)
+}
+
 /// `flexctl dx`: only the DX edge code (and the frames' edge numbers).
 pub fn run_dx(a: DetectArgs) -> Result<()> {
     let (image, dpi, frame, file_positive) = load(&a)?;
@@ -101,12 +133,8 @@ pub fn run_dx(a: DetectArgs) -> Result<()> {
     }
     let cm = |px: usize| (px as f64 * 2.54 / dpi) as f32;
     let size_cm = (cm(image.width), cm(image.height));
-    let opts = DetectOptions {
-        size_cm,
-        positive: Some(a.positive.unwrap_or(file_positive)),
-        nominal_cm: frame.as_deref().and_then(detect::nominal_from_name),
-    };
-    let d = detect::detect(&image, &opts);
+    let positive = a.positive.unwrap_or(file_positive);
+    let (d, _) = detect_for(&image, size_cm, positive, frame.as_deref(), None, true);
     let r = read_dx(&image, size_cm, &d);
     if a.json {
         return crate::print_json(&r.to_json());
@@ -321,19 +349,21 @@ pub fn run(a: DetectArgs) -> Result<()> {
     }
     let cm = |px: usize| (px as f64 * 2.54 / dpi) as f32;
     let size_cm = (cm(image.width), cm(image.height));
-    let nominal = if a.no_nominal {
-        None
+    let nominal_override = if a.no_nominal {
+        Some(None)
     } else {
-        a.nominal
-            .or_else(|| frame.as_deref().and_then(detect::nominal_from_name))
+        a.nominal.map(Some)
     };
-    let opts = DetectOptions {
-        size_cm,
-        positive: Some(a.positive.unwrap_or(file_positive)),
-        nominal_cm: nominal,
-    };
+    let positive = a.positive.unwrap_or(file_positive);
     let start = std::time::Instant::now();
-    let d = detect::detect(&image, &opts);
+    let (d, nominal) = detect_for(
+        &image,
+        size_cm,
+        positive,
+        frame.as_deref(),
+        nominal_override,
+        a.dx,
+    );
     let took = start.elapsed();
     let margin = a.margin / 10.0;
     if a.json {
@@ -551,5 +581,42 @@ mod tests {
         assert_eq!(j["readable"], false);
         assert_eq!(j["pictures"][0]["edge_number"], serde_json::Value::Null);
         assert_eq!(j["pictures"][1]["edge_number"], "7A");
+    }
+
+    #[test]
+    fn sim_strip_with_a_dx_code_yields_four_frames_and_edge_numbers() {
+        let a = DetectArgs {
+            input: None,
+            sim_strip: Some("35mm-rebate,dx=95-13,dxframe=7".into()),
+            margin: 0.0,
+            nominal: None,
+            no_nominal: false,
+            positive: None,
+            dpi: None,
+            overlay: None,
+            dx: true,
+            json: false,
+        };
+        let (image, dpi, frame, positive) = load(&a).unwrap();
+        let cm = |px: usize| (px as f64 * 2.54 / dpi) as f32;
+        let size_cm = (cm(image.width), cm(image.height));
+        let (d, nominal) = detect_for(&image, size_cm, positive, frame.as_deref(), None, true);
+        assert_eq!(nominal, Some(dx::PICTURE_CM));
+        assert_eq!(d.pictures().count(), 4, "{d:?}");
+        let r = read_dx(&image, size_cm, &d);
+        assert_eq!(
+            r.pictures,
+            ["7", "8", "9", "10"].map(|n| Some(n.to_string()))
+        );
+        // An explicit nominal size still wins over the DX code.
+        let (_, nominal) = detect_for(
+            &image,
+            size_cm,
+            positive,
+            frame.as_deref(),
+            Some(None),
+            true,
+        );
+        assert_eq!(nominal, None);
     }
 }

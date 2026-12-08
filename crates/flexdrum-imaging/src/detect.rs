@@ -36,6 +36,28 @@ pub struct DetectOptions {
     pub nominal_cm: Option<(f32, f32)>,
 }
 
+impl DetectOptions {
+    /// The options the app and `flexctl` both detect with: the holder's frame name gives the
+    /// nominal picture size, except that a DX code on the film (`dx_35mm`) means 35 mm pictures
+    /// whatever holder carries the strip.
+    pub fn for_film(
+        size_cm: (f32, f32),
+        positive: bool,
+        frame_name: Option<&str>,
+        dx_35mm: bool,
+    ) -> Self {
+        DetectOptions {
+            size_cm,
+            positive: Some(positive),
+            nominal_cm: if dx_35mm {
+                Some(crate::dx::PICTURE_CM)
+            } else {
+                frame_name.and_then(nominal_from_name)
+            },
+        }
+    }
+}
+
 /// One picture found on the film.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FoundFrame {

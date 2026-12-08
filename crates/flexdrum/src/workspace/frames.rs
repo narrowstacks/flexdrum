@@ -102,15 +102,12 @@ impl Workspace {
             .dx
             .get(&d.id)
             .is_some_and(|r| r.reading.vote().is_some());
-        let opts = DetectOptions {
+        let opts = DetectOptions::for_film(
             size_cm,
-            positive: Some(develop::film(&d.setting()).is_positive()),
-            nominal_cm: if is_35mm {
-                Some(flexdrum_imaging::dx::PICTURE_CM)
-            } else {
-                detect::nominal_from_name(frame.name)
-            },
-        };
+            develop::film(&d.setting()).is_positive(),
+            Some(frame.name),
+            is_35mm,
+        );
         let found = detect::detect(&d.doc().image, &opts);
         let crops = crops_for(
             &found.frames,
