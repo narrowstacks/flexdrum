@@ -56,6 +56,7 @@ mod scan_jobs;
 mod scan_progress;
 mod session_events;
 mod settings_links;
+mod setups;
 mod sharpening;
 mod shortcut_editor;
 mod shortcuts;
@@ -546,6 +547,8 @@ pub struct Workspace {
     crop_entry: crop_entry::CropEntry,
     open_app: open_in_app::OpenState,
     library: library::LibraryUi,
+    /// Named settings: the Setups section of the Develop tab.
+    setups: setups::SetupsUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
     /// Scanner usage statistics and the cleaning reminder.
@@ -785,6 +788,7 @@ impl Workspace {
             crop_entry: Default::default(),
             open_app: Default::default(),
             library,
+            setups: setups::SetupsUi::load(),
             fw: firmware::FirmwareUi::load(),
             stats: stats::StatsUi::open(),
             sheet: None,

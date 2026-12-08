@@ -1,0 +1,705 @@
+//! Setups in the Develop tab: a searchable list of named settings (Flexdrum's own, the user's,
+//! and FlexColor's imported from its install or a folder), applied to the selected pictures,
+//! saved from a picture, renamed, deleted, exported, and chosen as the defaults new positive and
+//! negative previews start from. The rules live in `flexdrum_imaging::setups`.
+
+use flexdrum_imaging::develop;
+use flexdrum_imaging::paste::PasteGroups;
+use flexdrum_imaging::setups::{self, Imported, Origin, Setup, SetupStore};
+use flexdrum_imaging::workflow::Film;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Disableable, Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::Workspace;
+use super::pick::{PickKind, pick_new_path, pick_paths};
+use super::prefs::config_dir;
+use super::testid::tid;
+use crate::doc::Step;
+use crate::icons::IconName;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::tone::row_muted;
+use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button};
+
+/// At most this many setups are listed; the search narrows the rest.
+const SHOWN: usize = 60;
+
+/// The setups list's state.
+pub(super) struct SetupsUi {
+    store: SetupStore,
+    selected: Option<String>,
+    search: Option<Entity<InputState>>,
+    query: String,
+    /// The name field, shown while a setup is renamed (`renaming`).
+    name: Option<Entity<InputState>>,
+    renaming: Option<String>,
+    /// The outcome of the last save, import, export or rename.
+    notice: Option<String>,
+}
+
+impl SetupsUi {
+    /// The user's setups from the config folder.
+    pub(super) fn load() -> SetupsUi {
+        let (store, err) = SetupStore::load(&config_dir().setups());
+        SetupsUi {
+            store,
+            selected: None,
+            search: None,
+            query: String::new(),
+            name: None,
+            renaming: None,
+            notice: err.map(|e| format!("Setups could not be read: {e}")),
+        }
+    }
+
+    /// `base` for a new preview of `film`, with the default setup for that film applied.
+    pub(super) fn start_setting(
+        &self,
+        film: Film,
+        base: flexdrum_imaging::settings::ImageSetting,
+    ) -> flexdrum_imaging::settings::ImageSetting {
+        self.store.start_setting(film, base)
+    }
+}
+
+impl Workspace {
+    /// Creates the search and name fields once (they need the window).
+    pub(super) fn setups_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.setups.search.is_some() {
+            return;
+        }
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search setups"));
+        let sub = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
+            if let InputEvent::Change = ev {
+                this.setups.query = input.read(cx).value().to_string();
+                cx.notify();
+            }
+        });
+        self._subscriptions.push(sub);
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Setup name"));
+        let sub = cx.subscribe_in(
+            &name,
+            window,
+            |this: &mut Self, input, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    let v = input.read(cx).value().to_string();
+                    this.finish_rename(&v, cx);
+                    window.focus(&this.focus, cx);
+                }
+            },
+        );
+        self._subscriptions.push(sub);
+        self.setups.search = Some(search);
+        self.setups.name = Some(name);
+    }
+
+    fn save_setups(&mut self) {
+        if let Err(e) = self.setups.store.save(&config_dir().setups()) {
+            self.setups.notice = Some(format!("Setups could not be saved: {e}"));
+        }
+    }
+
+    /// The documents a setup applies to: the marked ones, else the selected one.
+    fn setup_targets(&self) -> Vec<usize> {
+        let marked: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| self.marked.contains(&self.docs[i].id))
+            .collect();
+        if marked.is_empty() {
+            self.selected.into_iter().collect()
+        } else {
+            marked
+        }
+    }
+
+    /// Applies a setup to the selected documents, one undo step each.
+    pub(super) fn apply_setup(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(setup) = self.setups.store.get(id).cloned() else {
+            return;
+        };
+        let mut n = 0;
+        for i in self.setup_targets() {
+            let label = format!("Setup: {}", setup.name);
+            let doc_id = self.docs[i].id;
+            if self.docs[i].edit(Step::New, |s| {
+                *s = setup.apply(s);
+                true
+            }) {
+                self.library.set_next_label(doc_id, label);
+                self.ensure_render(i, cx);
+                n += 1;
+            }
+        }
+        if let Some(i) = self.selected {
+            let s = self.docs[i].setting();
+            self.engine = develop::engine(&s);
+            self.film = develop::film(&s);
+            if self.compare.is_some() {
+                self.ensure_before(i, cx);
+            }
+        }
+        self.pending_slider_sync = true;
+        self.status = format!("Applied the setup \"{}\" to {n} document(s)", setup.name);
+        self.refresh_menus(cx);
+        cx.notify();
+    }
+
+    /// Saves the selected picture's look as a new setup and starts renaming it.
+    fn save_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(i) = self.selected else { return };
+        let name = self.docs[i]
+            .name
+            .strip_prefix("Preview ")
+            .unwrap_or(&self.docs[i].name)
+            .to_string();
+        let id = self
+            .setups
+            .store
+            .add(&name, self.docs[i].setting(), PasteGroups::look());
+        self.save_setups();
+        let name = self.setups.store.get(&id).map(|s| s.name.clone());
+        self.setups.notice = name.map(|n| format!("Saved the setup \"{n}\""));
+        self.setups.selected = Some(id.clone());
+        self.start_rename(&id, window, cx);
+    }
+
+    fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(s) = self.setups.store.get(id) else {
+            return;
+        };
+        if s.is_built_in() {
+            return;
+        }
+        let v = s.name.clone();
+        if let Some(input) = &self.setups.name {
+            input.update(cx, |st, cx| st.set_value(v, window, cx));
+        }
+        self.setups.renaming = Some(id.to_string());
+        cx.notify();
+    }
+
+    fn finish_rename(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(id) = self.setups.renaming.take() else {
+            return;
+        };
+        match self.setups.store.rename(&id, name) {
+            Ok(()) => {
+                self.save_setups();
+                self.setups.notice = Some(format!("Renamed to \"{}\"", name.trim()));
+            }
+            Err(e) => {
+                self.setups.notice = Some(e);
+                self.setups.renaming = Some(id);
+            }
+        }
+        cx.notify();
+    }
+
+    fn delete_setup(&mut self, id: &str, cx: &mut Context<Self>) {
+        let name = self.setups.store.get(id).map(|s| s.name.clone());
+        if self.setups.store.delete(id) {
+            self.save_setups();
+            self.setups.selected = None;
+            self.setups.renaming = None;
+            self.setups.notice = name.map(|n| format!("Deleted the setup \"{n}\""));
+        }
+        cx.notify();
+    }
+
+    /// Makes the setup the default for new previews of positive (or negative) film, or stops it
+    /// being one.
+    fn toggle_default(&mut self, id: &str, negative: bool, cx: &mut Context<Self>) {
+        let store = &mut self.setups.store;
+        let current = if negative {
+            &store.default_negative
+        } else {
+            &store.default_positive
+        };
+        let on = current.as_deref() != Some(id);
+        store.set_default(negative, on.then_some(id));
+        self.save_setups();
+        cx.notify();
+    }
+
+    fn import_found(&mut self, found: Imported, from: &str, cx: &mut Context<Self>) {
+        let n = found.setups.len();
+        let skipped = found.skipped.len();
+        if let Some((p, e)) = found.skipped.first() {
+            log::warn!("setup import: {}: {e}", p.display());
+        }
+        let new = self.setups.store.import(found.setups);
+        self.save_setups();
+        let mut notice = if n == 0 {
+            format!("No setups found in {from}")
+        } else {
+            format!("Imported {n} setup(s) from {from} ({new} new)")
+        };
+        if skipped > 0 {
+            notice += &format!("; {skipped} file(s) could not be read");
+        }
+        self.setups.notice = Some(notice);
+        cx.notify();
+    }
+
+    /// Imports FlexColor's setups from its install on this computer.
+    fn import_flexcolor_setups(&mut self, cx: &mut Context<Self>) {
+        if setups::flexcolor_dirs().is_empty() {
+            self.setups.notice = Some(
+                "FlexColor's setups were not found on this computer: use Import... to choose a \
+                 folder or setup files."
+                    .into(),
+            );
+            cx.notify();
+            return;
+        }
+        let found = setups::read_flexcolor();
+        self.import_found(found, "FlexColor", cx);
+    }
+
+    /// Imports setup files or folders of them.
+    fn choose_setup_import(&mut self, cx: &mut Context<Self>) {
+        pick_paths(cx, PickKind::FilesOrFolders, "Import", |w, paths, cx| {
+            let mut found = Imported::default();
+            for p in &paths {
+                let f = setups::read_path(p);
+                found.setups.extend(f.setups);
+                found.skipped.extend(f.skipped);
+            }
+            let from = match paths.as_slice() {
+                [one] => one
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                more => format!("{} items", more.len()),
+            };
+            w.import_found(found, &from, cx);
+        });
+    }
+
+    /// Writes a setup as a FlexColor setup file.
+    fn export_setup(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(setup) = self.setups.store.get(id).cloned() else {
+            return;
+        };
+        let dir = dirs::document_dir().unwrap_or_else(|| self.output_dir());
+        let name = setup.file_name();
+        pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
+            let write = |b: Vec<u8>| {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                std::fs::write(&path, b)
+            };
+            let result = setup
+                .to_file()
+                .map_err(|e| e.to_string())
+                .and_then(|b| write(b).map_err(|e| e.to_string()));
+            w.setups.notice = Some(match result {
+                Ok(()) => format!("Exported to {}", path.display()),
+                Err(e) => format!("Could not export to {}: {e}", path.display()),
+            });
+            cx.notify();
+        });
+    }
+
+    // ---- drawing ---------------------------------------------------------------------------
+
+    /// The Setups section of the Develop tab.
+    pub(in crate::workspace) fn setups_section(
+        &self,
+        mut panel: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let help = "Named settings to apply to the selected pictures. A setup marked + or - is \
+                    what new positive or negative previews start from. FlexColor's setups develop \
+                    with the FlexColor engine.";
+        let save = button("setup-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+            .icon(icon(IconName::BookmarkPlus))
+            .label("Save")
+            .tooltip("Save the selected picture's adjustments as a setup")
+            .disabled(self.selected.is_none())
+            .on_click(cx.listener(|this, _, window, cx| this.save_setup(window, cx)));
+        let (head, open) = self.header_with_help(
+            "Setups",
+            IconName::Bookmark,
+            Some(help.into()),
+            Some(tid("setup-save", save).into_any_element()),
+            cx,
+        );
+        panel = panel.child(head);
+        if !open {
+            return panel;
+        }
+        let p = palette(cx);
+        let ui = &self.setups;
+        if let Some(search) = &ui.search {
+            panel = panel.child(
+                div().pb_1().child(tid(
+                    "setup-search",
+                    Input::new(search)
+                        .xsmall()
+                        .cleanable(true)
+                        .prefix(icon(IconName::Search).xsmall()),
+                )),
+            );
+        }
+        let found = ui.store.search(&ui.query);
+        let mut list = div().v_flex().gap(px(1.));
+        let mut folder: Option<&str> = None;
+        for s in found.iter().take(SHOWN) {
+            if folder != Some(s.folder.as_str()) {
+                folder = Some(&s.folder);
+                let label = if s.folder.is_empty() {
+                    "My setups"
+                } else {
+                    s.folder.as_str()
+                };
+                list = list.child(
+                    div()
+                        .pt_1()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .truncate()
+                        .child(label.to_string()),
+                );
+            }
+            list = list.child(self.setup_row(s, cx));
+        }
+        if found.len() > SHOWN {
+            list = list.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(format!(
+                        "{} more: search to narrow the list",
+                        found.len() - SHOWN
+                    )),
+            );
+        }
+        if found.is_empty() {
+            list = list.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child("No setup matches the search."),
+            );
+        }
+        panel = panel.child(
+            div()
+                .id("setup-list")
+                .flex_shrink_0()
+                .max_h(px(260.))
+                .overflow_y_scroll()
+                .child(list),
+        );
+        if let Some(sel) = ui.selected.as_deref().and_then(|id| ui.store.get(id)) {
+            panel = panel.child(self.setup_actions(sel, cx));
+        }
+        panel = panel.child(
+            div()
+                .h_flex()
+                .gap_1()
+                .pt_1()
+                .child(tid(
+                    "setup-import-flexcolor",
+                    button(
+                        "setup-import-flexcolor",
+                        ButtonKind::Ghost,
+                        ButtonSize::XSmall,
+                        cx,
+                    )
+                    .icon(icon(IconName::HardDriveDownload))
+                    .label("From FlexColor")
+                    .tooltip("Import the setups of FlexColor installed on this computer")
+                    .on_click(cx.listener(|this, _, _, cx| this.import_flexcolor_setups(cx))),
+                ))
+                .child(tid(
+                    "setup-import",
+                    button("setup-import", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                        .icon(icon(IconName::FolderInput))
+                        .label("Import...")
+                        .tooltip("Import FlexColor setup files (.xml, .xml_2) or folders of them")
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_setup_import(cx))),
+                )),
+        );
+        if let Some(n) = &ui.notice {
+            panel = panel.child(tid(
+                "setup-notice",
+                div()
+                    .pt_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(n.clone()),
+            ));
+        }
+        panel
+    }
+
+    /// One setup: its name, its default marks, and what it sets on hover. A click selects it;
+    /// a double click applies it.
+    fn setup_row(&self, s: &Setup, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let p = palette(cx);
+        let ui = &self.setups;
+        let selected = ui.selected.as_deref() == Some(s.id.as_str());
+        let mut marks = String::new();
+        if ui.store.default_positive.as_deref() == Some(s.id.as_str()) {
+            marks.push('+');
+        }
+        if ui.store.default_negative.as_deref() == Some(s.id.as_str()) {
+            marks.push('-');
+        }
+        let summary = SharedString::from(s.summary());
+        let id = s.id.clone();
+        let row = row_id(&s.id);
+        tid(
+            &row,
+            div()
+                .id(SharedString::from(row.clone()))
+                .h_flex()
+                .gap_2()
+                .px_2()
+                .py(px(2.))
+                .rounded(px(4.))
+                .text_role(TextRole::Caption, cx)
+                .selected_row(selected, cx)
+                .when(!selected, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
+                .child(div().flex_1().min_w_0().truncate().child(s.name.clone()))
+                .when(!marks.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .font_semibold()
+                            .text_color(row_muted(&p))
+                            .child(marks.clone()),
+                    )
+                })
+                .tooltip(move |window, cx| Tooltip::new(summary.clone()).build(window, cx))
+                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                    if e.click_count() > 1 {
+                        this.apply_setup(&id, cx);
+                    }
+                    if this.setups.selected.as_deref() != Some(id.as_str()) {
+                        this.setups.renaming = None;
+                    }
+                    this.setups.selected = Some(id.clone());
+                    cx.notify();
+                })),
+        )
+    }
+
+    /// What can be done with the selected setup.
+    fn setup_actions(&self, s: &Setup, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let ui = &self.setups;
+        let stored = !s.is_built_in();
+        let is_pos = ui.store.default_positive.as_deref() == Some(s.id.as_str());
+        let is_neg = ui.store.default_negative.as_deref() == Some(s.id.as_str());
+        let targets = self.setup_targets().len();
+        let origin = match s.origin {
+            Origin::BuiltIn => "Flexdrum",
+            Origin::Mine => "Saved from a picture",
+            Origin::FlexColor => "FlexColor",
+        };
+        let id = s.id.clone();
+        let mut box_ = div()
+            .v_flex()
+            .gap_1()
+            .mt_1()
+            .p_2()
+            .rounded(px(6.))
+            .bg(p.accent_soft)
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .font_semibold()
+                    .truncate()
+                    .child(s.name.clone()),
+            )
+            .child(tid(
+                "setup-summary",
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .child(format!("{origin}. {}", s.summary())),
+            ));
+        if ui.renaming.as_deref() == Some(s.id.as_str())
+            && let Some(input) = &ui.name
+        {
+            box_ = box_.child(
+                div()
+                    .h_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(tid("setup-name", Input::new(input).xsmall())),
+                    )
+                    .child(tid(
+                        "setup-rename-ok",
+                        button(
+                            "setup-rename-ok",
+                            ButtonKind::Secondary,
+                            ButtonSize::XSmall,
+                            cx,
+                        )
+                        .label("OK")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let v = this
+                                .setups
+                                .name
+                                .as_ref()
+                                .map(|i| i.read(cx).value().to_string())
+                                .unwrap_or_default();
+                            this.finish_rename(&v, cx);
+                            window.focus(&this.focus, cx);
+                        })),
+                    )),
+            );
+        }
+        let apply_label = if targets > 1 {
+            format!("Apply to {targets}")
+        } else {
+            "Apply".to_string()
+        };
+        let row1 = div()
+            .h_flex()
+            .flex_wrap()
+            .gap_1()
+            .child(tid(
+                "setup-apply",
+                button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
+                    .label(apply_label)
+                    .tooltip("Apply to the selected pictures (a preview passes it on to its batch)")
+                    .disabled(targets == 0)
+                    .on_click({
+                        let id = id.clone();
+                        cx.listener(move |this, _, _, cx| this.apply_setup(&id, cx))
+                    }),
+            ))
+            .child(tid(
+                "setup-default-pos",
+                button(
+                    "setup-default-pos",
+                    ButtonKind::Ghost,
+                    ButtonSize::XSmall,
+                    cx,
+                )
+                .label(if is_pos { "+ Positive" } else { "Positive" })
+                .tooltip(if is_pos {
+                    "New positive previews start from this setup: click to stop"
+                } else {
+                    "Start new positive previews from this setup"
+                })
+                .on_click({
+                    let id = id.clone();
+                    cx.listener(move |this, _, _, cx| this.toggle_default(&id, false, cx))
+                }),
+            ))
+            .child(tid(
+                "setup-default-neg",
+                button(
+                    "setup-default-neg",
+                    ButtonKind::Ghost,
+                    ButtonSize::XSmall,
+                    cx,
+                )
+                .label(if is_neg { "- Negative" } else { "Negative" })
+                .tooltip(if is_neg {
+                    "New negative previews start from this setup: click to stop"
+                } else {
+                    "Start new negative previews from this setup"
+                })
+                .on_click({
+                    let id = id.clone();
+                    cx.listener(move |this, _, _, cx| this.toggle_default(&id, true, cx))
+                }),
+            ));
+        let row2 = div()
+            .h_flex()
+            .flex_wrap()
+            .gap_1()
+            .child(tid(
+                "setup-rename",
+                button("setup-rename", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .label("Rename")
+                    .disabled(!stored)
+                    .on_click({
+                        let id = id.clone();
+                        cx.listener(move |this, _, window, cx| this.start_rename(&id, window, cx))
+                    }),
+            ))
+            .child(tid(
+                "setup-export",
+                button("setup-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .label("Export...")
+                    .tooltip("Save as a FlexColor setup file")
+                    .on_click({
+                        let id = id.clone();
+                        cx.listener(move |this, _, _, cx| this.export_setup(&id, cx))
+                    }),
+            ))
+            .child(tid(
+                "setup-delete",
+                button("setup-delete", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .icon(icon(IconName::Trash))
+                    .label("Delete")
+                    .disabled(!stored)
+                    .on_click(cx.listener(move |this, _, _, cx| this.delete_setup(&id, cx))),
+            ));
+        box_.child(row1).child(row2)
+    }
+
+    /// Lines for the UI test harness's `state`.
+    pub(super) fn setups_state(&self) -> String {
+        let ui = &self.setups;
+        let shown: Vec<&str> = ui
+            .store
+            .search(&ui.query)
+            .iter()
+            .take(SHOWN)
+            .filter(|s| s.origin != Origin::BuiltIn)
+            .map(|s| s.name.as_str())
+            .collect();
+        format!(
+            "setups: stored={} selected={} renaming={} default+={} default-={} query={:?} \
+             shown_stored=[{}]\nsetup notice: {}\nsetup look: {}\n",
+            ui.store.setups.len(),
+            ui.selected.as_deref().unwrap_or("-"),
+            ui.renaming.as_deref().unwrap_or("-"),
+            ui.store.default_positive.as_deref().unwrap_or("-"),
+            ui.store.default_negative.as_deref().unwrap_or("-"),
+            ui.query,
+            shown.join(", "),
+            ui.notice.as_deref().unwrap_or("-"),
+            self.selected.map_or("-".into(), |i| {
+                let c = self.docs[i].setting().correction;
+                format!(
+                    "saturation={} contrast={} brightness={} curves={}",
+                    c.saturation.unwrap_or(0),
+                    c.contrast.unwrap_or(0),
+                    c.brightness.unwrap_or(0),
+                    c.gradations
+                        .as_ref()
+                        .and_then(|g| g.first())
+                        .map_or(0, |g| g.points.len()),
+                )
+            }),
+        )
+    }
+}
+
+/// The test id of a setup's row: its id in lower case, with dashes for anything else than
+/// letters and digits ("setup-flexcolor-standard-rgb-test").
+fn row_id(id: &str) -> String {
+    let slug: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("setup-{slug}")
+}

@@ -63,6 +63,10 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   read, which the render makes neutral.
 - **Neutral preset**: a saved neutral (a classic neutral point, or Print and Flat balance
   offsets) applied to other pictures; app settings, not a FlexColor key.
+- **Setup**: FlexColor's name for a named setting to start from or apply. A **full setup** is a
+  whole setting whose paste groups are applied; a **tool setup** holds one tool's keys
+  (sharpening, a curve, slider values) and sets only those. The **default** setups for positive
+  and negative film are what new previews start from, with the film and engine picked for them.
 - **Gradation curves**: FlexColor's seven tone curves (RGB, R, G, B, C, M, Y; up to 10 points,
   0 to 255), stored in the Gradations key for every engine. Print and Flat apply them after
   their develop.

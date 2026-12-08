@@ -15,6 +15,20 @@ pub fn system_profile_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// FlexColor's Flextight setups: the app's shipped ones (in `/Applications` or
+/// `~/Applications`) and the user's own, in FlexColor's Application Support folder
+/// (`CSetupHandler::GetLocation`: `<data folder>/Settings/Flextight`).
+pub fn flexcolor_settings_dirs() -> Vec<PathBuf> {
+    const IN_APP: &str = "FlexColor.app/Contents/Resources/Settings/Flextight";
+    let mut dirs = vec![Path::new("/Applications").join(IN_APP)];
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = Path::new(&home);
+        dirs.push(home.join("Applications").join(IN_APP));
+        dirs.push(home.join("Library/Application Support/FlexColor/Settings/Flextight"));
+    }
+    dirs
+}
+
 /// An online-only file of iCloud Drive or a File Provider folder (`SF_DATALESS`): reading it
 /// would download it.
 pub fn is_cloud_placeholder(meta: &std::fs::Metadata) -> bool {

@@ -460,6 +460,12 @@ impl ImageSetting {
     /// Loads a FlexColor preset: a full `{ImageSetting: {...}}` file, or a partial tool preset
     /// whose keys are ImageCorrection keys.
     pub fn load_preset(path: &Path) -> Result<ImageSetting> {
+        Ok(ImageSetting::read_preset(path)?.0)
+    }
+
+    /// [`ImageSetting::load_preset`], and whether the file holds a whole setting (false: the keys
+    /// of one tool).
+    pub fn read_preset(path: &Path) -> Result<(ImageSetting, bool)> {
         let value = plist::Value::from_file(path)?;
         let dict = value
             .as_dictionary()
@@ -470,14 +476,15 @@ impl ImageSetting {
             if s.name.as_deref().is_none_or(str::is_empty) {
                 s.name = name;
             }
-            return Ok(s);
+            return Ok((s, true));
         }
         let correction = ImageCorrection::from_plist(&value).map_err(Error::Format)?;
-        Ok(ImageSetting {
+        let s = ImageSetting {
             name,
             correction,
             ..Default::default()
-        })
+        };
+        Ok((s, false))
     }
 }
 

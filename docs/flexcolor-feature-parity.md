@@ -70,8 +70,8 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 85 |
-| partial | 14 |
+| done | 88 |
+| partial | 11 |
 | planned | 2 |
 | not started | 9 |
 | won't do | 19 |
@@ -79,7 +79,7 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 54 | 3 | 1 | 0 | 0 |
-| Should | 51 | 30 | 11 | 1 | 9 | 0 |
+| Should | 51 | 33 | 8 | 1 | 9 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -242,9 +242,9 @@ one of their settings; the gaps below are mostly missing UI.
 | FC-TON-11 | Auto corrections on the current crop; auto after new crop | rsrc CMNU 11 "Auto Corrections"; STR# 2301 "Perform auto corrections based on current crop"; STR# 7000 "Auto after new crop" | done | Auto and Image > Auto Adjust fit levels (classic) or base and ranges (Print/Flat) on the selected crop of a preview, keeping other adjustments (`img/develop.rs:231`, `app/workspace/tone.rs:118`); "Auto on each new crop" setting (`app/workspace/tone.rs:139`) | Must | Good start per frame of a strip | Rebate and neighbors skew a whole-frame fit | none |
 | FC-TON-12 | Reload or reset corrections | rsrc CMNU 11 "Reload Corrections"; STR# 2300 "Reset ..." | done | Undo and redo (`app/doc.rs`); Auto | Must | Go back to the start | Basic | none |
 | FC-TON-13 | Color Info: values under the cursor, sample size, fixed sample points | rsrc CMNU 5 Color Info, CMNU 1022 1x1/3x3/5x5; `TColorInfoWindow`, `TColorInfoTracker`; STR# 2300 "Hide sample points" | partial | Densitometer: density at the pointer with a loupe, 8 pins, areas (`app/workspace/densitometer.rs:1-4`); no output RGB or percent readout | Should | Check neutrals and clipping by number | The densitometer is better for film; output values are the missing half | [densitometer](roadmap/densitometer.md) |
-| FC-TON-14 | Named setups (create, rename, delete, defaults for positive and negative) | rsrc CMNU 1001, CMNU 1040 "Add Setup / Add Default Setup"; `TSetupWindow`, `CSetupHandler`; msg Labels "Positive Setup / Negative Setup" | partial | Copy, paste, apply adjustments, and paste by group (`menus.rs`, `paste_sheet.rs`); default film and engine (`prefs/scanning.rs:96-105`); no named presets | Should | Reuse a look across rolls | Copy and paste covers one session, not across sessions | none |
-| FC-TON-15 | Shipped standard setups and per-tool presets | `Settings/Flextight/Standard` (RGB standard, dark, saturated; Gradation Curves "Lighten"; Sharpness Medium, High) | partial | All load and render (`fff/settings.rs:462`, test at `:1245`), only through `flexctl --preset` (`ctl/main.rs:167, 420`) | Should | Starting points | Cheap once presets exist in the app | none |
-| FC-TON-16 | Film-specific negative setups | `Settings/Flextight/Film Specific/{AGFA,FUJI,KODAK,...}`; `vendor/win/files/*.xml_2` | partial | Loadable by `flexctl --preset`; the app's stock list sets film type and engine only (`img/stocks.rs:1-3`, `app/workspace/roll.rs:634`) | Should | Per-stock start for color negatives | Better: per-stock profiles for the density engine | [modern-negative-engines](roadmap/modern-negative-engines.md) |
+| FC-TON-14 | Named setups (create, rename, delete, defaults for positive and negative) | rsrc CMNU 1001, CMNU 1040 "Add Setup / Add Default Setup"; `TSetupWindow`, `CSetupHandler`; msg Labels "Positive Setup / Negative Setup" | done | Setups section of the Develop tab: save the picture's look, rename, delete, search, apply to the selection (one undo step each), export as a FlexColor file, default for new positive and negative previews (`app/workspace/setups.rs`, `img/setups.rs` `SetupStore`, `setups.json` in the config folder; `app/workspace/session_events.rs` preview start) | Should | Reuse a look across rolls | Better: search, hover summary, apply to many at once, FlexColor files in and out | none |
+| FC-TON-15 | Shipped standard setups and per-tool presets | `Settings/Flextight/Standard` (RGB standard, dark, saturated; Gradation Curves "Lighten"; Sharpness Medium, High) | done | Flexdrum's own looks and tool setups built in (`img/setups.rs` `builtins`: Vivid, Soft, sharpening, curves); FlexColor's standard setups and tool presets imported from the user's install ("From FlexColor", `img/setups.rs` `read_flexcolor`, `img/host/`) or from chosen files; tool setups overlay only their keys. Also `flexctl --preset` (`ctl/main.rs:455`) | Should | Starting points | FlexColor's values are not shipped (proprietary): they come from the user's own install | none |
+| FC-TON-16 | Film-specific negative setups | `Settings/Flextight/Film Specific/{AGFA,FUJI,KODAK,...}`; `vendor/win/files/*.xml_2` | done | Imported from the user's FlexColor install (Mac `.xml`, Windows `.xml_2`), listed under "Film Specific/<maker>", applied with the FlexColor engine or set as the negative default (`img/setups.rs`); also `flexctl --preset` | Should | Per-stock start for color negatives | Better: per-stock profiles for the density engine | [modern-negative-engines](roadmap/modern-negative-engines.md) |
 | FC-TON-17 | Dot gain compensation | rsrc View 1013 Setup Dot; STR# 1014 "Dot Gain Compensation" | won't do | none | Not needed | none | CMYK prepress; done at print time today | none |
 | FC-TON-18 | Soft proof | rsrc CMNU 14 "Soft Proof"; STR# 811 | won't do | none | Not needed | none | Print proofing belongs in the editor | [icc-color-management](roadmap/icc-color-management.md) |
 
@@ -447,3 +447,6 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   profiles, default byline, copyright and keywords, keyword fields); Summary adjusted by those rows.
 - 2026-12-07: FC-OUT-19 partial (Quick Look thumbnail and preview extensions for `.fff`, ad-hoc signed
   only); Summary counts updated.
+- 2026-12-07: FC-TON-14, FC-TON-15 and FC-TON-16 done (#198): named setups in the Develop tab,
+  Flexdrum's own standard and tool setups, FlexColor's setups imported from the user's install or
+  files; Summary adjusted by those rows.
