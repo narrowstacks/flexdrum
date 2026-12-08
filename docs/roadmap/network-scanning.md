@@ -1,7 +1,7 @@
 # Network scanning
 
-Status: done-partly (simulator-verified on localhost; discovery, pairing by code, buffering the
-live queue on disk and hardware runs are follow-ups) | Size: L | Group: Scanning and hardware
+Status: done-partly (simulator-verified on localhost; buffering the live queue on disk and
+hardware runs are follow-ups) | Size: L | Group: Scanning and hardware
 Depends on: hardware-bring-up-848, robust-transport; windows-backend for a Windows host
 
 Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the existing scanner
@@ -9,13 +9,14 @@ Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the
 same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (the session moved there
 from the app so the host can run it without GPUI), `src/remote/` (`wire.rs` protocol, `host.rs`,
 `client.rs`, `held.rs`). #288 (protocol 2): the host finishes a scan the network cut short and
-keeps it for the app to collect when it reconnects.
+keeps it for the app to collect when it reconnects. #286: hosts are found on the LAN (mDNS,
+`discovery.rs`) and an app pairs by a short code the host shows (SPAKE2, `pairing.rs`).
 
 ## Design
 
 ### Pieces
 
-- **Host**: `flexctl serve [--sim] [--lan] [--port N] [--secret-file F] [--new-secret]
+- **Host**: `flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file F] [--new-secret]
   [--name N]` (`remote::host::Host`). It owns one `Session` for its lifetime and serves one client
   at a time. With `--sim` it serves the simulator, otherwise the first Flextight
   `flextight::discover` finds when the client connects (firmware and calibration stay on the
@@ -26,8 +27,9 @@ keeps it for the app to collect when it reconnects.
   user disconnects or connects a local scanner. Connecting a host first disconnects a local
   scanner that is connected or being waited for. The app keeps its one event loop: the host's
   events join the session's own queue.
-- **App**: Settings > Scanning > Network scanner holds the host (name or address, `:port`
-  optional) and the secret (masked field). A "Connect HOST" button sits in the toolbar's device
+- **App**: Settings > Scanning > Network scanner lists the hosts found on the network (click one
+  to use it), holds the host (name or address, `:port` optional), the secret (masked field) and a
+  pairing code field with Pair, which fills in the secret. A "Connect HOST" button sits in the toolbar's device
   list while no scanner is connected. The status line says "Connected to ... on HOST".
 
 ### Protocol (version 2)
@@ -35,9 +37,11 @@ keeps it for the app to collect when it reconnects.
 One TCP connection per client session, default port 48848.
 
 1. **Hello** (plain): each side sends 8 bytes, `FXDR`, the protocol version (u16 big-endian) and a
-   status. A host that speaks another version answers with status 1 and closes; both ends report
-   "the host speaks network protocol N and this Flexdrum speaks M; run the same Flexdrum version
-   on both machines". Anything else on the port fails at the magic bytes.
+   status. The client's status is 0 to connect or 2 to pair by code. A host that speaks another
+   version answers with status 1 and closes; both ends report "the host speaks network protocol
+   N and this Flexdrum speaks M; run the same Flexdrum version on both machines". A host not in
+   pairing mode answers a pairing hello with 3, one busy with another pairing with 4. Anything
+   else on the port fails at the magic bytes.
 2. **Handshake**: Noise `NNpsk0_25519_ChaChaPoly_SHA256` (the `snow` crate), with both hellos as the
    prologue and SHA-256 of the shared secret as the pre-shared key. Frames are a 2-byte length and
    the bytes. The host answers the client's first message with a status byte (0 accept, 1 refuse)
@@ -74,16 +78,29 @@ holder's (`frames::intern_name`, each distinct name once).
   (125 bits) the host creates on first run and keeps in `host-secret` in the config folder
   (owner-only on Unix); `flexctl serve` prints it. Typed secrets ignore case, spaces and dashes
   and need at least 16 letters and digits. A random secret of this size makes the offline guess a
-  passive listener could try against a recorded handshake hopeless; a short pairing code would
-  need a PAKE instead (follow-up).
+  passive listener could try against a recorded handshake hopeless.
+- **Pairing by code** (#286): `flexctl serve --pair` shows an 8-digit code (uniformly random) and
+  is in pairing mode for 5 minutes, until one app pairs, or after 3 wrong codes, whichever comes
+  first; one attempt runs at a time. After the pairing hello the app sends its SPAKE2 message
+  (Ed25519, RustCrypto `spake2`, identities "flexdrum app" and "flexdrum scanner host"), the
+  host answers with its own, and both run the same Noise NNpsk0 handshake as a connection with
+  SHA-256 of the SPAKE2 key as the pre-shared key and the hellos and both SPAKE2 messages as the
+  prologue. A wrong code fails that handshake (refused after 0.5 s); a right one gets the host's
+  name and its long-term secret over the encrypted link. The app keeps the secret in the
+  credential store (#287) and connects with it as before; the host's secret stays in its
+  `host-secret` file. SPAKE2 messages reveal nothing about the code, so a recorded pairing
+  allows no offline guessing; each online guess costs one of the 3 tries. An attempt counts
+  from the moment the host sends its SPAKE2 message, so leaving before the key check does not
+  avoid the limit.
 - The client never sends a file path: the host has no command that writes or reads a file the
   client names. Scans come back as pixels.
 - Every size is bounded before allocation: handshake frames 1 KiB, frames 65535 bytes, messages 8
   MiB (row data is sent in pieces of 4 MiB), the JSON parser's own nesting limit. A message over
   the limit ends the connection.
 - Only well-known crates do cryptography: `snow` (Noise), which uses RustCrypto's
-  `chacha20poly1305`, `sha2` and `curve25519-dalek`; `getrandom` for the secret. No other new
-  dependency: messages use `serde_json`, already in the tree.
+  `chacha20poly1305`, `sha2` and `curve25519-dalek`; `getrandom` for the secret; RustCrypto's
+  `spake2` for pairing (#286). Messages use `serde_json`, already in the tree; discovery uses
+  `mdns-sd` (no cryptography).
 - `RemoteHost` and the app's network settings print their address only, never the secret.
   The app keeps the secret in the OS credential store (macOS Keychain, Windows Credential Manager; none on Linux, where it lasts for the session), never in settings.json; an older plain-text secret is moved there on first start (#287).
 
@@ -139,8 +156,17 @@ holder's (`frames::intern_name`, each distinct name once).
 
 ### Discovery
 
-Manual entry only for now (host name or address in Settings). Bonjour/mDNS (`_flexdrum._tcp`) so
-hosts appear in the device list is a follow-up; the host must then advertise only with `--lan`.
+A host started with `--lan` advertises `_flexdrum._tcp` over mDNS/DNS-SD (`mdns-sd`, pure Rust on
+std sockets; no Bonjour SDK, so the same code runs on macOS, Windows and old Intel Macs) with
+TXT `v` (protocol version), `name` and `pair` (1 while in pairing mode; flexctl re-announces 0
+when pairing ends). Without `--lan` it does not advertise. The app browses while running once
+Settings has been opened and lists each host with its address (a routable IPv4 address first,
+then IPv6, never link-local), marked "pairing" or "another Flexdrum version". Manual entry stays.
+UI-test builds never browse; the harness injects hosts (`net-found`). Firewalls: mDNS is UDP 5353
+multicast; Windows Defender Firewall asks to allow flexctl on first `--lan` start (it already
+had to for the TCP port), and macOS asks for Local Network access for the app the first time it
+browses (the bundle's Info.plist explains why: `NSLocalNetworkUsageDescription`,
+`NSBonjourServices`).
 
 ### Tests
 
@@ -157,6 +183,15 @@ hosts appear in the device list is a follow-up; the host must then advertise onl
   proxy (slow,
   delayed network) delivering the same scan; cancel over the network; the scanner unplugged on
   the host mid-scan, whose partial scan reaches the app byte-identical to a local one.
+- Pairing (`tests.rs`): the right code hands over the secret, which then connects; wrong codes
+  are refused after a pause and end pairing mode after 3 (the right code is then too late, normal
+  connections unaffected); leaving after the host's SPAKE2 message still counts; a host not in
+  pairing mode says so; a recorded pairing contains neither the code nor the secret. Pairing
+  mode's rules (`pairing.rs`) and the discovery list from injected browse results
+  (`discovery.rs`) test without the network; a real advertise-and-browse round trip is an
+  `#[ignore]`d test to run by hand.
+- `tests/ui/network-pairing.txt`: found hosts listed, one picked, a wrong code refused, the right
+  one fills in the secret, then the app connects.
 - `tests/ui/network-scan.txt`: the app against a host in the harness (`host-start`, then the
   `sim-*` commands act on the host's simulator): missing and wrong secret, connect, preview, a
   batch with the live display held mid-scan, a dropped connection mid-scan (`host-drop`), and
@@ -164,9 +199,10 @@ hosts appear in the device list is a follow-up; the host must then advertise onl
 
 ## Follow-ups
 
-- Discovery with Bonjour/mDNS, hosts in the device list next to local scanners.
-- Pairing by a short code shown on the host (needs a PAKE such as SPAKE2, so a recorded handshake
-  cannot be brute-forced), and the secret in the system keychain.
+- Found hosts in the toolbar's device list next to local scanners (they are in Settings now);
+  more than one paired host (one secret per host in the credential store).
+- Discovery and pairing on a real LAN with a Windows host and a 10.13 host (only loopback and
+  same-machine mDNS are verified).
 - Spilling the live event queue to disk on hosts short of RAM while a slow client reads (kept
   scans already spill, #288); optional zstd for rows.
 - When the network drops mid-scan and the host is gone for good, the client could still offer

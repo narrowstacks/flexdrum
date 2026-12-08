@@ -1,0 +1,34 @@
+# Network pairing (#286): a scanner host found on the network is picked from Settings, a wrong
+# code is refused, the right one fills in the secret, and the app then connects with it.
+host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
+keys secondary-,
+click-id pref-pane-scanning
+expect found=0
+net-found Scan-PC host pair
+net-found Old-iMac 192.168.1.30:48848
+expect found=2
+scroll-to pref-net-pair
+click-id pref-net-found-1
+expect network: address="127.0.0.1:
+expect secret=none
+# A wrong code is refused.
+click-id pref-net-code
+type 1111 2222
+click-id pref-net-pair
+wait-for status: Could not pair with 127.0.0.1:
+expect the code does not match
+expect secret=none
+# The right code pairs and fills in the secret.
+click-id pref-net-code
+keys secondary-a
+type 2468 1357
+shot network-pairing.png
+click-id pref-net-pair
+wait-for status: Paired with test host at 127.0.0.1:
+expect secret=set
+shot network-paired.png
+keys escape
+# The paired secret connects.
+click-id dev-net
+wait-for connected: Imacon Flextight 848
+expect remote=true

@@ -23,14 +23,28 @@ use crate::{Command, Event, LiveTarget, RowBand, ScanJob};
 /// Protocol version. Both ends must speak the same one: a host and an app from different
 /// Flexdrum versions refuse each other with a clear message instead of misreading messages.
 /// 2: the client says who it is first, the host keeps scans for a client whose connection
-/// dropped (`Identify`, `Finishing`, `Welcome.held`, `Received`).
+/// dropped (`Identify`, `Finishing`, `Welcome.held`, `Received`), and the client's hello says
+/// whether it connects or pairs by code (#286).
 pub const VERSION: u16 = 2;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
-/// The hello status a host answers with.
-const HELLO_OK: u16 = 0;
+/// Hello statuses. A client sends OK to connect or PAIR to pair by code; a host answers OK, or
+/// VERSION, NOT_PAIRING or PAIR_BUSY and closes.
+pub(super) const HELLO_OK: u16 = 0;
 const HELLO_VERSION: u16 = 1;
+pub(super) const HELLO_PAIR: u16 = 2;
+pub(super) const HELLO_NOT_PAIRING: u16 = 3;
+pub(super) const HELLO_PAIR_BUSY: u16 = 4;
+
+/// What a client's hello asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Intent {
+    /// Open a connection with the shared secret.
+    Connect,
+    /// Pair by the code the host shows, to be given the secret.
+    Pair,
+}
 
 /// Largest message either end accepts (a header and its row data); bigger ones end the
 /// connection. Row data is sent in pieces well under it.
@@ -44,7 +58,7 @@ const MAX_FRAME: usize = 65535;
 const TAG: usize = 16;
 const MAX_PLAIN: usize = MAX_FRAME - TAG;
 /// The handshake messages are tiny; anything bigger is not a Flexdrum peer.
-const MAX_HANDSHAKE: usize = 1024;
+pub(super) const MAX_HANDSHAKE: usize = 1024;
 
 /// How often an end with nothing to send says it is still there, and how long without hearing
 /// anything (not even a partial message) the other end counts as gone.
@@ -71,6 +85,10 @@ pub enum LinkError {
     Refused,
     /// The host serves another client.
     Busy(String),
+    /// Pairing was asked of a host that is not in pairing mode.
+    NotPairing,
+    /// The pairing code did not match the host's.
+    WrongCode,
     /// A message that is too big, cannot be decrypted or does not parse.
     Protocol(String),
 }
@@ -90,6 +108,16 @@ impl std::fmt::Display for LinkError {
             ),
             LinkError::Refused => write!(f, "the host refused the secret; check it on the host"),
             LinkError::Busy(who) => write!(f, "the host is busy: {who}"),
+            LinkError::NotPairing => write!(
+                f,
+                "the host is not in pairing mode; start it with flexctl serve --lan --pair"
+            ),
+            LinkError::WrongCode => write!(
+                f,
+                "the code does not match the one the host shows (pairing ends after {} wrong \
+                 codes)",
+                super::pairing::MAX_FAILURES
+            ),
             LinkError::Protocol(m) => write!(f, "network protocol error: {m}"),
         }
     }
@@ -157,7 +185,11 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8], until: Option<Instant>) -> io::R
 }
 
 /// One frame: a 2-byte big-endian length and that many bytes, at most `max`.
-fn read_frame(s: &TcpStream, max: usize, until: Option<Instant>) -> Result<Vec<u8>, LinkError> {
+pub(super) fn read_frame(
+    s: &TcpStream,
+    max: usize,
+    until: Option<Instant>,
+) -> Result<Vec<u8>, LinkError> {
     let mut len = [0u8; 2];
     read_full(s, &mut len, until)?;
     let len = usize::from(u16::from_be_bytes(len));
@@ -169,12 +201,12 @@ fn read_frame(s: &TcpStream, max: usize, until: Option<Instant>) -> Result<Vec<u
     Ok(buf)
 }
 
-fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(super) fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
-fn hello(status: u16) -> [u8; 8] {
+pub(super) fn hello(status: u16) -> [u8; 8] {
     let mut h = [0u8; 8];
     h[..4].copy_from_slice(&MAGIC);
     h[4..6].copy_from_slice(&VERSION.to_be_bytes());
@@ -195,7 +227,10 @@ fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkE
     ))
 }
 
-fn builder<'a>(psk: &'a [u8; 32], prologue: &'a [u8]) -> Result<snow::Builder<'a>, LinkError> {
+pub(super) fn builder<'a>(
+    psk: &'a [u8; 32],
+    prologue: &'a [u8],
+) -> Result<snow::Builder<'a>, LinkError> {
     let params = NOISE
         .parse()
         .map_err(|e: snow::Error| LinkError::Protocol(e.to_string()))?;
@@ -211,12 +246,16 @@ fn prologue(client: [u8; 8], host: [u8; 8]) -> Vec<u8> {
 const ACCEPT: u8 = 0;
 const REFUSE: u8 = 1;
 
-/// The client's side of opening a connection: the hello, then the handshake proving both ends
-/// hold `secret`.
-pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
-    let until = Some(Instant::now() + HANDSHAKE);
-    let mine = hello(HELLO_OK);
-    (&*s).write_all(&mine)?;
+/// The client's hello for `intent`, and the host's answer: Ok when the host goes on.
+pub(super) fn client_hello(
+    s: &TcpStream,
+    intent: Intent,
+    until: Option<Instant>,
+) -> Result<(), LinkError> {
+    (&*s).write_all(&hello(match intent {
+        Intent::Connect => HELLO_OK,
+        Intent::Pair => HELLO_PAIR,
+    }))?;
     let (theirs, status) = read_hello(s, until)?;
     if status == HELLO_VERSION || theirs != VERSION {
         return Err(LinkError::Version {
@@ -224,9 +263,30 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
             theirs,
         });
     }
-    let psk = secret.psk();
-    let pro = prologue(mine, hello(HELLO_OK));
-    let mut hs = builder(&psk, &pro)?.build_initiator()?;
+    match status {
+        HELLO_NOT_PAIRING => Err(LinkError::NotPairing),
+        HELLO_PAIR_BUSY => Err(LinkError::Busy("another app is pairing with it".into())),
+        _ => Ok(()),
+    }
+}
+
+/// The client's side of opening a connection: the hello, then the handshake proving both ends
+/// hold `secret`.
+pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
+    let until = Some(Instant::now() + HANDSHAKE);
+    client_hello(s, Intent::Connect, until)?;
+    let pro = prologue(hello(HELLO_OK), hello(HELLO_OK));
+    noise_initiator(s, &secret.psk(), &pro, until)
+}
+
+/// The client's half of the Noise handshake: proves it holds `psk` and checks the host does.
+pub(super) fn noise_initiator(
+    s: &TcpStream,
+    psk: &[u8; 32],
+    prologue: &[u8],
+    until: Option<Instant>,
+) -> Result<(Sealer, Opener), LinkError> {
+    let mut hs = builder(psk, prologue)?.build_initiator()?;
     let mut buf = [0u8; MAX_HANDSHAKE];
     let n = hs.write_message(&[], &mut buf)?;
     let mut out = Vec::new();
@@ -244,11 +304,12 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
     halves(s, hs.into_stateless_transport_mode()?)
 }
 
-/// The host's side: answers the hello (refusing another protocol version), then checks the
-/// client's secret. A wrong secret is refused after a pause, to slow guessing.
-pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
-    let until = Some(Instant::now() + HANDSHAKE);
-    let (theirs, _) = read_hello(s, until)?;
+/// The host's first step: the client's hello and what it asks for, and the time the handshake
+/// must be done by. Another protocol version is answered and refused here; the host answers
+/// the rest.
+pub fn host_hello(s: &TcpStream) -> Result<(Intent, Instant), LinkError> {
+    let until = Instant::now() + HANDSHAKE;
+    let (theirs, status) = read_hello(s, Some(until))?;
     if theirs != VERSION {
         let _ = (&*s).write_all(&hello(HELLO_VERSION));
         return Err(LinkError::Version {
@@ -256,11 +317,46 @@ pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener)
             theirs,
         });
     }
-    let mine = hello(HELLO_OK);
-    (&*s).write_all(&mine)?;
-    let psk = secret.psk();
-    let pro = prologue(hello(HELLO_OK), mine);
-    let mut hs = builder(&psk, &pro)?.build_responder()?;
+    let intent = if status == HELLO_PAIR {
+        Intent::Pair
+    } else {
+        Intent::Connect
+    };
+    Ok((intent, until))
+}
+
+/// The host's side of a connection without pairing: [`host_hello`], then [`host_connect`].
+pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
+    match host_hello(s)? {
+        (Intent::Connect, until) => host_connect(s, secret, until),
+        (Intent::Pair, _) => {
+            let _ = (&*s).write_all(&hello(HELLO_NOT_PAIRING));
+            Err(LinkError::NotPairing)
+        }
+    }
+}
+
+/// The host's side after a hello that asks to connect: answers it, then checks the client's
+/// secret. A wrong secret is refused after a pause, to slow guessing.
+pub fn host_connect(
+    s: &TcpStream,
+    secret: &Secret,
+    until: Instant,
+) -> Result<(Sealer, Opener), LinkError> {
+    (&*s).write_all(&hello(HELLO_OK))?;
+    let pro = prologue(hello(HELLO_OK), hello(HELLO_OK));
+    noise_responder(s, &secret.psk(), &pro, Some(until))
+}
+
+/// The host's half of the Noise handshake: a client that does not hold `psk` is refused after
+/// a pause ([`LinkError::Refused`]).
+pub(super) fn noise_responder(
+    s: &TcpStream,
+    psk: &[u8; 32],
+    prologue: &[u8],
+    until: Option<Instant>,
+) -> Result<(Sealer, Opener), LinkError> {
+    let mut hs = builder(psk, prologue)?.build_responder()?;
     let msg = read_frame(s, MAX_HANDSHAKE, until)?;
     let mut buf = [0u8; MAX_HANDSHAKE];
     if hs.read_message(&msg, &mut buf).is_err() {

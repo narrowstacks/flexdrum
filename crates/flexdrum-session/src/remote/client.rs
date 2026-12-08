@@ -180,42 +180,15 @@ impl Drop for Link {
     }
 }
 
-/// Connects and says who this client is. While the host finishes a scan this client's last
-/// connection left, how far it got shows as progress.
-fn dial(
-    host: &RemoteHost,
-    id: ClientId,
-    emit: impl Fn(Event),
-) -> Result<(TcpStream, Sealer, Opener, String, Vec<u64>), LinkError> {
-    let address = host.socket_address();
-    let addrs: Vec<_> = address.to_socket_addrs()?.collect();
+/// A TCP connection to `address` (host or host:port), ready for the handshake.
+pub(super) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
+    let addrs: Vec<_> = super::socket_address(address).to_socket_addrs()?.collect();
     let mut last = None;
     for a in addrs {
         match TcpStream::connect_timeout(&a, DIAL) {
             Ok(s) => {
                 wire::prepare(&s)?;
-                let (mut sealer, mut opener) = wire::client_handshake(&s, &host.secret)?;
-                sealer.send(&ToHost::Identify(id), &[])?;
-                loop {
-                    return match opener.recv::<ToClient>()? {
-                        (ToClient::Welcome { host, held }, _) => {
-                            Ok((s, sealer, opener, host, held))
-                        }
-                        (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
-                        (ToClient::Ping, _) => continue,
-                        (ToClient::Finishing { job, fraction }, _) => {
-                            emit(Event::Progress {
-                                fraction,
-                                message: format!(
-                                    "Scan {job} is finishing on the scanner host; Flexdrum \
-                                     collects it when it is done"
-                                ),
-                            });
-                            continue;
-                        }
-                        (other, _) => Err(LinkError::Protocol(format!("{other:?} before Welcome"))),
-                    };
-                }
+                return Ok(s);
             }
             Err(e) => last = Some(e),
         }
@@ -223,6 +196,36 @@ fn dial(
     Err(LinkError::Io(last.unwrap_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, "the address names no host")
     })))
+}
+
+/// Connects and says who this client is. While the host finishes a scan this client's last
+/// connection left, how far it got shows as progress.
+fn dial(
+    host: &RemoteHost,
+    id: ClientId,
+    emit: impl Fn(Event),
+) -> Result<(TcpStream, Sealer, Opener, String, Vec<u64>), LinkError> {
+    let s = tcp(&host.address)?;
+    let (mut sealer, mut opener) = wire::client_handshake(&s, &host.secret)?;
+    sealer.send(&ToHost::Identify(id), &[])?;
+    loop {
+        return match opener.recv::<ToClient>()? {
+            (ToClient::Welcome { host, held }, _) => Ok((s, sealer, opener, host, held)),
+            (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
+            (ToClient::Ping, _) => continue,
+            (ToClient::Finishing { job, fraction }, _) => {
+                emit(Event::Progress {
+                    fraction,
+                    message: format!(
+                        "Scan {job} is finishing on the scanner host; Flexdrum \
+                         collects it when it is done"
+                    ),
+                });
+                continue;
+            }
+            (other, _) => Err(LinkError::Protocol(format!("{other:?} before Welcome"))),
+        };
+    }
 }
 
 impl Shared {
