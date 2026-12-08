@@ -1,6 +1,6 @@
-# Custom input profile from a target scan (Proposed)
+# Custom input profile from a target scan (done-partly)
 
-Status: Proposed | Size: L | Group: Image processing and color
+Status: done-partly | Size: L | Group: Image processing and color
 Depends on: icc-color-management, highlight-headroom-calibration (unclipped white patches),
 hardware-bring-up-848
 
@@ -19,6 +19,48 @@ FlexColor 848 profile or the approximate stand-in.
   where the input profile matters most; negatives go through the density engines.
 - IT8 targets are mentioned only as a way to check DNG colors (`dng-output.md`); nothing builds a
   profile today.
+
+## Status
+
+Done (#207):
+
+- `flexdrum-imaging/src/it8.rs`:
+  - `Reference::parse` reads the CGATS reference file, XYZ fields when present, else Lab.
+  - `Grid::sample` averages the central 60 % of each patch in the linear scan. The grid comes
+    from the centers of A1, A22, L1, L22, GS0 and GS23.
+  - `fit` fits a matrix/TRC model on the profile's device values (the gamma-2.0 encoding of the
+    linear scan, as for the 848 profile): per-channel gammas from the gray scale, a weighted
+    least-squares matrix, then Levenberg-Marquardt on all 12 numbers for the least Lab error.
+  - `Fit::icc` writes an input-class profile with Little CMS. It is v2.1, like every profile
+    Flexdrum builds (`icc::finish`), not v4: older CMMs read it.
+  - `build` and `errors` compute Delta E 1976 and 2000 (mean, median, p95, max) by reading the
+    patches back through the written profile. One color patch in four is held out of the fit.
+  - `synthetic` makes a target, its scan and grid from a known scanner model.
+- CIE math (Lab, CIEDE2000, Delta E summaries) lives in `flexdrum-imaging/src/cie.rs`, and
+  `icc.rs` uses it.
+- `flexctl build-profile scan.3f --target it8.txt --grid "x,y x,y x,y x,y" --gray "x,y x,y"
+  -o my848.icc` prints the report. `--synthetic` runs it on the built-in synthetic target.
+- To use a profile, pick the file as the scanner profile in Settings > Output. That setting
+  already exists (`InputProfile::from_file`), so the profile changes every render and export.
+
+Synthetic target (288 patches, noise 0.05 % of full scale, `cargo test -p flexdrum-imaging it8`).
+The model recovers gammas 2.08, 1.97 and 2.12 exactly:
+
+| Patches | dE76 mean | dE76 max | dE2000 mean | dE2000 max |
+|---|---|---|---|---|
+| fitted (222) | 0.04 | 0.13 | 0.03 | 0.16 |
+| held out (66) | 0.04 | 0.06 | 0.02 | 0.05 |
+
+The approximate (sRGB) stand-in profile reads the same scan at mean dE2000 above 2.
+
+Open:
+
+- An in-app sheet to pick the reference file and drag the grid on the scan, plus storing
+  profiles in the app's profiles folder. Today the grid is given as pixel coordinates.
+- An optional A2B0 LUT for higher accuracy than matrix/TRC.
+- Recording the profile name and hash in provenance.
+- The hardware check: an IT8 scan on the owner's 848, compared against the FlexColor 848
+  profile. This needs `highlight-headroom-calibration` so the white patches are unclipped.
 
 ## Implementation ideas
 

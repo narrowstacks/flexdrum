@@ -12,6 +12,7 @@ mod contact_sheet;
 mod detect;
 mod firmware;
 mod focus;
+mod it8;
 mod library;
 mod names;
 mod negative;
@@ -299,6 +300,9 @@ enum Cmd {
         #[arg(long)]
         no_serial: bool,
     },
+    /// Build a per-unit scanner input profile from a scan of an IT8.7/1 target, with a Delta E
+    /// report (`--synthetic` tries it on a built-in synthetic target).
+    BuildProfile(it8::BuildProfileArgs),
     /// Print the ICC profile embedded in a TIFF (or say there is none).
     Profile { input: PathBuf },
     /// Print what a 3F file contains; optionally compare our classic engine with FlexColor's
@@ -962,6 +966,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
+        Cmd::BuildProfile(args) => it8::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Bringup(cmd) => return bringup::run(cmd),
         Cmd::Negative(args) => negative::run(args)?,

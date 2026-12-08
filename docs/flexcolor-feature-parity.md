@@ -361,6 +361,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Flat, unclipped positive output** for finishing elsewhere: the Flat positive batch preset
   and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips)
   ([flat-positive-output](roadmap/flat-positive-output.md)).
+- **Per-unit scanner input profile** from a scan of an IT8.7/1 target, with a Delta E 1976 and
+  2000 report on fitted and held-out patches (`img/it8.rs`, `flexctl build-profile`;
+  [custom-input-profile](roadmap/custom-input-profile.md)).
 - **Linear DNG** of the scan or of a negative's linear positive (`img/dng.rs`).
 - **Crop-aware optical zoom** and honest dpi, never silent upsampling
   ([crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md)).
