@@ -11,7 +11,7 @@
 //! With FLEXDRUM_UITEST_TIMES set, each line's run time goes to stderr. With
 //! FLEXDRUM_UITEST_ANIMATE set, animations get their frame callbacks and move between draws.
 //!
-//! Script commands, one per line (`#` starts a comment; coordinates are window points):
+//! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   drag X1 Y1 X2 Y2 [MODS]
@@ -730,7 +730,7 @@ impl Harness {
     }
 
     fn run(&mut self, line: &str) -> Result<(), String> {
-        let line = line.split('#').next().unwrap_or("").trim();
+        let line = strip_comment(line);
         if line.is_empty() {
             return Ok(());
         }
@@ -1537,6 +1537,20 @@ fn shot_path(p: &str) -> std::path::PathBuf {
         .join(p)
 }
 
+/// Drops a trailing comment: a `#` that starts the line or follows whitespace, and is followed by
+/// whitespace or the end. A `#` inside a word (`accent=#fff`, `2026-041 #1.jpg`) is text.
+fn strip_comment(line: &str) -> &str {
+    let mut prev_ws = true;
+    let mut chars = line.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '#' && prev_ws && chars.peek().is_none_or(|&(_, n)| n.is_whitespace()) {
+            return line[..i].trim();
+        }
+        prev_ws = c.is_whitespace();
+    }
+    line.trim()
+}
+
 /// Splits a command's arguments on whitespace; single or double quotes group words with spaces
 /// (and may sit inside a word: `out:"a b.tif"`).
 fn split_args(s: &str) -> Result<Vec<String>, String> {
@@ -1780,7 +1794,22 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::split_args;
+    use super::{split_args, strip_comment};
+
+    #[test]
+    fn comments_need_a_lone_hash() {
+        assert_eq!(strip_comment("# note"), "");
+        assert_eq!(strip_comment("#"), "");
+        assert_eq!(strip_comment("  # note"), "");
+        assert_eq!(strip_comment("keys a # note"), "keys a");
+        assert_eq!(strip_comment("expect-file x.cube #"), "expect-file x.cube");
+        assert_eq!(strip_comment("expect a #1.jpg b"), "expect a #1.jpg b");
+        assert_eq!(
+            strip_comment("expect accent=#f2a93b"),
+            "expect accent=#f2a93b"
+        );
+        assert_eq!(strip_comment("expect a#b"), "expect a#b");
+    }
 
     #[test]
     fn splits_plain_and_quoted_words() {
