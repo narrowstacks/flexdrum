@@ -3,11 +3,13 @@
 
 use std::path::PathBuf;
 
+use flexdrum_acquisition::FramePlan;
 use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::develop::{EngineKind, Film};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
+use super::job_plan::JobPlan;
 use super::testid::tid;
 use super::{ImageSetting, JobState, QueueItem, Workspace, scan_progress};
 use crate::batch::{self, Crop};
@@ -59,7 +61,7 @@ impl Workspace {
         Again {
             crop: self.job_crops.get(&id).copied(),
             names: self.job_name_fields(id),
-            catalog: self.roll_ui.jobs.get(&id).cloned(),
+            catalog: self.job_plans.catalog(id).cloned(),
             setting: self.batch_setting.clone(),
             film: Some(self.batch_film),
             engine: Some(self.batch_engine),
@@ -197,21 +199,21 @@ impl Workspace {
                 let id = self.next_job;
                 self.next_job += 1;
                 self.job_crops.remove(&o.id);
-                self.job_orients.remove(&o.id);
-                self.job_skews.remove(&o.id);
-                self.roll_ui.jobs.remove(&o.id);
-                self.forget_job_name(o.id);
+                self.job_plans.clear(o.id);
                 if let Some(c) = o.again.crop {
                     self.job_crops.insert(id, c);
                 }
-                self.job_orients.insert(id, o.job.orient);
-                self.job_skews.insert(id, o.job.skew);
-                if let Some(c) = &o.again.catalog {
-                    self.roll_ui.jobs.insert(id, c.clone());
-                }
-                if let Some(f) = &o.again.names {
-                    self.set_job_name_fields(id, f.clone());
-                }
+                self.job_plans.insert(
+                    id,
+                    JobPlan {
+                        frame: FramePlan {
+                            orient: o.job.orient,
+                            skew: o.job.skew,
+                            catalog: o.again.catalog.clone(),
+                        },
+                        names: o.again.names.clone(),
+                    },
+                );
                 let scan = ScanJob {
                     id,
                     name: o.job.name.clone(),

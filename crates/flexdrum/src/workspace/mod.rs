@@ -31,6 +31,7 @@ mod holders;
 mod info;
 mod inspector;
 mod job_log;
+mod job_plan;
 mod library;
 mod live;
 mod live_view;
@@ -423,10 +424,8 @@ pub struct Workspace {
     fx_lag_pinned: bool,
     /// Batch jobs' places on their preview: job -> (document id, crop).
     job_crops: HashMap<u64, (u64, Crop)>,
-    /// How each batch job's scan is turned: job -> the crop's orientation.
-    job_orients: HashMap<u64, Orient>,
-    /// Fine rotation each batch job's scan is straightened by: job -> the crop's skew.
-    job_skews: HashMap<u64, f32>,
+    /// What each batch job plans for its frame, until its scan is received.
+    job_plans: job_plan::JobPlans,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -701,8 +700,7 @@ impl Workspace {
             fx_throttled: false,
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
-            job_orients: HashMap::new(),
-            job_skews: HashMap::new(),
+            job_plans: Default::default(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),
