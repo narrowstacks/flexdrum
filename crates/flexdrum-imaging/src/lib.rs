@@ -37,6 +37,7 @@ pub mod reference;
 pub mod repair;
 pub mod roll;
 pub mod roundtrip;
+pub mod setups;
 pub mod sharpen;
 pub mod sharpness;
 pub mod stocks;

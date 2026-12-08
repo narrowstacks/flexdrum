@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use flexdrum_imaging::{naming::COUNTERS_FILE, stocks::USER_FILE};
+use flexdrum_imaging::{naming::COUNTERS_FILE, setups, stocks::USER_FILE};
 
 /// The environment variable that points the config folder somewhere else (tests, the UI harness).
 pub const ENV_VAR: &str = "FLEXDRUM_CONFIG_DIR";
@@ -95,6 +95,11 @@ impl ConfigDir {
 
     pub fn counters(&self) -> PathBuf {
         self.root.join(COUNTERS_FILE)
+    }
+
+    /// The user's setups (named settings) and the defaults new previews start from.
+    pub fn setups(&self) -> PathBuf {
+        self.root.join(setups::USER_FILE)
     }
 
     /// The folder of roll files kept before rolls moved into the library.

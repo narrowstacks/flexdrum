@@ -224,7 +224,8 @@ impl Workspace {
                 let panel = self.negative_section(panel, cx);
                 let panel = self.sharpening_section(panel, cx);
                 let panel = self.dust_section(panel, cx);
-                self.history_section(panel, cx)
+                let panel = self.history_section(panel, cx);
+                self.setups_section(panel, cx)
             }
             InspectorTab::Info => {
                 let panel = self.densitometer_section(panel, cx);

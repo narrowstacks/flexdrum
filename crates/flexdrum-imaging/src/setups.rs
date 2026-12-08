@@ -1,0 +1,970 @@
+//! Setups: named settings to start new previews from or to apply to pictures (FlexColor's
+//! "setups", `TSetupWindow` and `CSetupHandler`).
+//!
+//! - A **full** setup is a whole setting. Applying it pastes its groups of adjustments
+//!   ([`crate::paste`]), as a selective paste of a copied picture would.
+//! - A **tool** setup holds the keys of one tool (sharpening, a curve, slider values). Applying it
+//!   overlays only those keys, so tool setups stack.
+//!
+//! Flexdrum's own setups are built in ([`builtins`]); the user's, made from pictures or imported,
+//! live in [`USER_FILE`] in the config folder ([`SetupStore`]). FlexColor's setups are never
+//! shipped: [`flexcolor_dirs`] finds them in the user's own FlexColor install, and
+//! [`read_path`] reads any folder or file of them (Mac `.xml`, Windows `.xml_2`).
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use crate::develop::{self, Film};
+use crate::paste::{self, PasteGroup, PasteGroups};
+use crate::settings::{
+    CurvePoint, Extra, FromPlist, Gradation, ImageCorrection, ImageSetting, ToPlist,
+};
+
+/// File name of the user's setups in the config folder.
+pub const USER_FILE: &str = "setups.json";
+
+/// Points FlexColor setup discovery at one folder instead of the install's (tests, the UI
+/// harness).
+pub const FLEXCOLOR_ENV: &str = "FLEXDRUM_FLEXCOLOR_SETTINGS";
+
+/// The groups an exported full setup carries, kept next to FlexColor's keys (which FlexColor
+/// ignores) so a re-import pastes the same groups.
+const GROUPS_KEY: &str = "FlexdrumSetupGroups";
+
+/// FlexColor's tool presets order themselves by this key; Flexdrum sorts by name.
+const SORT_KEY: &str = "SortKey";
+
+/// Deepest folder level a setup import walks.
+const MAX_DEPTH: usize = 6;
+
+/// Where a setup came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    /// Flexdrum's own, built in: cannot be renamed or deleted.
+    BuiltIn,
+    /// Saved from a picture.
+    Mine,
+    /// Read from FlexColor setup files.
+    FlexColor,
+}
+
+/// How a setup applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SetupKind {
+    /// A whole setting: its groups are pasted (keys it lacks are cleared in those groups).
+    Full,
+    /// The keys of one tool: only those are overlaid.
+    Tool,
+}
+
+/// A named setting.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Setup {
+    /// Stable for the setup's life: `flexdrum/...` built in, `mine/<n>`, `flexcolor/<folder>/<name>`.
+    pub id: String,
+    pub name: String,
+    /// Where it is listed, `/` between levels ("Standard/Sharpness"); empty for the user's own.
+    #[serde(default)]
+    pub folder: String,
+    pub origin: Origin,
+    pub kind: SetupKind,
+    /// What a full setup pastes.
+    #[serde(with = "groups_serde")]
+    pub groups: PasteGroups,
+    #[serde(with = "setting_xml")]
+    pub setting: ImageSetting,
+}
+
+impl Setup {
+    /// `onto` with this setup applied.
+    pub fn apply(&self, onto: &ImageSetting) -> ImageSetting {
+        self.apply_groups(onto, self.groups)
+    }
+
+    /// `base`, a new picture's starting setting, with this setup applied without its film type
+    /// and conversion: those stay as the user picked them for the scan.
+    pub fn apply_as_default(&self, base: &ImageSetting) -> ImageSetting {
+        self.apply_groups(base, self.groups.with(PasteGroup::Engine, false))
+    }
+
+    fn apply_groups(&self, onto: &ImageSetting, groups: PasteGroups) -> ImageSetting {
+        match self.kind {
+            SetupKind::Full => paste::paste_groups(&self.setting, onto, groups),
+            SetupKind::Tool => {
+                let mut s = onto.clone();
+                if s.correction.merge(&self.setting.correction).is_err() {
+                    return onto.clone();
+                }
+                for (k, v) in &self.setting.extra {
+                    s.extra.insert(k.clone(), v.clone());
+                }
+                s
+            }
+        }
+    }
+
+    /// The film a full setup is for; None for a tool setup, which suits any.
+    pub fn film(&self) -> Option<Film> {
+        (self.kind == SetupKind::Full).then(|| develop::film(&self.setting))
+    }
+
+    pub fn is_built_in(&self) -> bool {
+        self.origin == Origin::BuiltIn
+    }
+
+    /// Whether every word of `query` is in the name or the folder, any letter case.
+    pub fn matches(&self, query: &str) -> bool {
+        let hay = format!("{} {}", self.folder, self.name).to_lowercase();
+        query
+            .split_whitespace()
+            .all(|w| hay.contains(&w.to_lowercase()))
+    }
+
+    /// What applying the setup sets, in a line: shown on hover in the setups list.
+    pub fn summary(&self) -> String {
+        let c = &self.setting.correction;
+        let mut parts = Vec::new();
+        if let Some(f) = self.film() {
+            parts.push(film_label(f).to_string());
+            if self.setting.extra.contains_key(develop::ENGINE_KEY) {
+                parts.push(format!("{:?} engine", develop::engine(&self.setting)));
+            } else if self.groups.contains(PasteGroup::Engine) {
+                parts.push("FlexColor engine".into());
+            }
+        }
+        for (label, v) in [
+            ("brightness", c.brightness),
+            ("contrast", c.contrast),
+            ("saturation", c.saturation),
+        ] {
+            // A tool setup that sets a slider to 0 resets it, which is worth saying.
+            match v {
+                Some(0) if self.kind == SetupKind::Tool => parts.push(format!("{label} 0")),
+                Some(v) if v != 0 => parts.push(format!("{label} {v:+}")),
+                _ => {}
+            }
+        }
+        if c.highlight.is_some() || c.shadow.is_some() {
+            parts.push("levels".into());
+        }
+        if let Some(g) = &c.gradations {
+            let curved = g
+                .iter()
+                .any(|g| g.points.iter().any(|p| p.x != p.y) || g.points.len() > 2);
+            parts.push(if curved { "curves" } else { "straight curves" }.into());
+        }
+        if c.color_corr
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|x| *x != 0))
+        {
+            parts.push("color correction".into());
+        }
+        match (c.apply_usm, c.usm_amount) {
+            (Some(false), _) | (_, Some(0)) => parts.push("no sharpening".into()),
+            (_, Some(a)) => {
+                let r = c.usm_radius.unwrap_or(10) as f32 / 10.0;
+                parts.push(format!("sharpening {a}% at {r:.1} px"));
+            }
+            _ => {}
+        }
+        if c.apply_color_noise == Some(true) {
+            parts.push("color noise filter".into());
+        }
+        if parts.is_empty() {
+            return "Changes nothing".into();
+        }
+        let mut s = parts.join(", ");
+        if let Some(first) = s.get(..1) {
+            s = first.to_uppercase() + &s[1..];
+        }
+        s
+    }
+
+    /// The setup as a FlexColor setup file: `{ImageSetting: ...}` for a full setup (with the
+    /// groups it pastes in a Flexdrum key FlexColor ignores), the bare keys for a tool setup.
+    pub fn to_file(&self) -> crate::Result<Vec<u8>> {
+        let value = match self.kind {
+            SetupKind::Full => {
+                let mut s = self.setting.clone();
+                s.name = Some(self.name.clone());
+                s.extra.insert(GROUPS_KEY.into(), groups_value(self.groups));
+                let mut d = plist::Dictionary::new();
+                d.insert("ImageSetting".into(), s.to_plist());
+                plist::Value::Dictionary(d)
+            }
+            SetupKind::Tool => self.setting.correction.to_plist(),
+        };
+        let mut out = Vec::new();
+        value.to_writer_xml(&mut out)?;
+        Ok(out)
+    }
+
+    /// A file name for [`Setup::to_file`]: the name without path separators, `.xml`.
+    pub fn file_name(&self) -> String {
+        let clean: String = self
+            .name
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\' | ':') {
+                    '-'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        format!("{}.xml", clean.trim())
+    }
+}
+
+fn film_label(f: Film) -> &'static str {
+    match f {
+        Film::Positive => "positive",
+        Film::ColorNegative => "color negative",
+        Film::BwNegative => "B&W negative",
+        Film::BwPositive => "B&W positive",
+    }
+}
+
+/// The user's setups and which ones new previews start from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SetupStore {
+    /// Saved and imported setups (the built-in ones are not stored).
+    pub setups: Vec<Setup>,
+    /// The setup new positive previews start from (FlexColor's "Positive Setup").
+    pub default_positive: Option<String>,
+    /// The setup new negative previews start from (FlexColor's "Negative Setup").
+    pub default_negative: Option<String>,
+}
+
+/// What a setup import found.
+#[derive(Debug, Default)]
+pub struct Imported {
+    pub setups: Vec<Setup>,
+    /// Files that looked like setups but could not be read, with why.
+    pub skipped: Vec<(PathBuf, String)>,
+}
+
+impl SetupStore {
+    /// The store in `path`; an empty one when the file is missing, with the error when it
+    /// exists but cannot be read.
+    pub fn load(path: &Path) -> (SetupStore, Option<String>) {
+        match std::fs::read(path) {
+            Ok(b) => match serde_json::from_slice(&b) {
+                Ok(s) => (s, None),
+                Err(e) => (
+                    SetupStore::default(),
+                    Some(format!("{}: {e}", path.display())),
+                ),
+            },
+            Err(_) => (SetupStore::default(), None),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self).unwrap_or_default())?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// Every setup: the built-in ones, then the user's, each sorted by folder and name.
+    pub fn all(&self) -> Vec<&Setup> {
+        let mut mine: Vec<&Setup> = self.setups.iter().collect();
+        mine.sort_by_cached_key(|s| (s.origin != Origin::Mine, sort_key(s)));
+        builtins().iter().chain(mine).collect()
+    }
+
+    /// The setups whose name or folder hold every word of `query`.
+    pub fn search(&self, query: &str) -> Vec<&Setup> {
+        self.all()
+            .into_iter()
+            .filter(|s| s.matches(query))
+            .collect()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Setup> {
+        builtins().iter().chain(&self.setups).find(|s| s.id == id)
+    }
+
+    /// Saves `setting` as a new setup of the user's, pasting `groups`, named `name` (made unique
+    /// with a number). Returns its id.
+    pub fn add(&mut self, name: &str, setting: ImageSetting, groups: PasteGroups) -> String {
+        let n = self
+            .setups
+            .iter()
+            .filter_map(|s| s.id.strip_prefix("mine/")?.parse::<u64>().ok())
+            .max()
+            .map_or(1, |n| n + 1);
+        let id = format!("mine/{n}");
+        let name = self.unique_name(name.trim(), "");
+        let mut setting = setting;
+        setting.name = Some(name.clone());
+        self.setups.push(Setup {
+            id: id.clone(),
+            name,
+            folder: String::new(),
+            origin: Origin::Mine,
+            kind: SetupKind::Full,
+            groups,
+            setting,
+        });
+        id
+    }
+
+    /// Renames a stored setup. Built-in setups keep their names; a name another setup in the
+    /// same folder has is refused.
+    pub fn rename(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("A setup needs a name".into());
+        }
+        let Some(i) = self.setups.iter().position(|s| s.id == id) else {
+            return Err("Built-in setups cannot be renamed".into());
+        };
+        let folder = self.setups[i].folder.clone();
+        if self
+            .setups
+            .iter()
+            .any(|s| s.id != id && s.folder == folder && s.name == name)
+        {
+            return Err(format!("There is already a setup named \"{name}\""));
+        }
+        self.setups[i].name = name.to_string();
+        self.setups[i].setting.name = Some(name.to_string());
+        Ok(())
+    }
+
+    /// Removes a stored setup (and its default role). False for a built-in or unknown id.
+    pub fn delete(&mut self, id: &str) -> bool {
+        let before = self.setups.len();
+        self.setups.retain(|s| s.id != id);
+        for d in [&mut self.default_positive, &mut self.default_negative] {
+            if d.as_deref() == Some(id) {
+                *d = None;
+            }
+        }
+        self.setups.len() != before
+    }
+
+    /// Makes `id` (or nothing) the setup new previews of positive or negative film start from.
+    pub fn set_default(&mut self, negative: bool, id: Option<&str>) {
+        let slot = if negative {
+            &mut self.default_negative
+        } else {
+            &mut self.default_positive
+        };
+        *slot = id.map(str::to_string);
+    }
+
+    /// The setup new previews of `film` start from, if one is set and still exists.
+    pub fn default_for(&self, film: Film) -> Option<&Setup> {
+        let id = if film.is_positive() {
+            &self.default_positive
+        } else {
+            &self.default_negative
+        };
+        self.get(id.as_deref()?)
+    }
+
+    /// `base` with the default setup for `film` applied, when there is one.
+    pub fn start_setting(&self, film: Film, base: ImageSetting) -> ImageSetting {
+        match self.default_for(film) {
+            Some(s) => s.apply_as_default(&base),
+            None => base,
+        }
+    }
+
+    /// Adds imported setups; one with the id of a stored setup replaces it, so importing the
+    /// same folder again updates rather than duplicates. Returns how many are new.
+    pub fn import(&mut self, found: Vec<Setup>) -> usize {
+        let mut new = 0;
+        for s in found {
+            match self.setups.iter_mut().find(|o| o.id == s.id) {
+                Some(o) => *o = s,
+                None => {
+                    self.setups.push(s);
+                    new += 1;
+                }
+            }
+        }
+        new
+    }
+
+    fn unique_name(&self, name: &str, folder: &str) -> String {
+        let name = if name.is_empty() { "Setup" } else { name };
+        let taken = |n: &str| {
+            self.setups
+                .iter()
+                .any(|s| s.folder == folder && s.name == n)
+        };
+        if !taken(name) {
+            return name.to_string();
+        }
+        (2..)
+            .map(|k| format!("{name} {k}"))
+            .find(|n| !taken(n))
+            .expect("an unused number")
+    }
+}
+
+fn sort_key(s: &Setup) -> (String, String) {
+    (s.folder.to_lowercase(), s.name.to_lowercase())
+}
+
+/// Reads a FlexColor setup file, or every setup in a folder and its subfolders. A folder's
+/// setups are listed under its own name and their subfolders ("Film Specific/KODAK").
+pub fn read_path(path: &Path) -> Imported {
+    let mut out = Imported::default();
+    if path.is_dir() {
+        let label = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        walk(path, &label, 0, &mut out);
+    } else {
+        match read_file(path, "Imported") {
+            Ok(Some(s)) => out.setups.push(s),
+            Ok(None) => out
+                .skipped
+                .push((path.to_path_buf(), "not a FlexColor setup".into())),
+            Err(e) => out.skipped.push((path.to_path_buf(), e)),
+        }
+    }
+    out
+}
+
+/// Every setup in the FlexColor installs [`flexcolor_dirs`] finds. Their folders are listed
+/// as FlexColor lists them ("Standard", "Film Specific/KODAK").
+pub fn read_flexcolor() -> Imported {
+    read_installs(&flexcolor_dirs())
+}
+
+fn read_installs(dirs: &[PathBuf]) -> Imported {
+    let mut out = Imported::default();
+    for dir in dirs {
+        walk(dir, "", 0, &mut out);
+    }
+    out
+}
+
+/// FlexColor's Flextight setup folders that exist: `$FLEXDRUM_FLEXCOLOR_SETTINGS` when set,
+/// else the install's shipped setups and the user's own ([`crate::host::flexcolor_settings_dirs`]).
+pub fn flexcolor_dirs() -> Vec<PathBuf> {
+    match std::env::var_os(FLEXCOLOR_ENV) {
+        Some(d) => vec![PathBuf::from(d)],
+        None => crate::host::flexcolor_settings_dirs(),
+    }
+    .into_iter()
+    .filter(|d| d.is_dir())
+    .collect()
+}
+
+fn walk(dir: &Path, folder: &str, depth: usize, out: &mut Imported) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for p in entries {
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name.starts_with('.') {
+            continue;
+        }
+        if p.is_dir() {
+            if depth < MAX_DEPTH {
+                let sub = if folder.is_empty() {
+                    name
+                } else {
+                    format!("{folder}/{name}")
+                };
+                walk(&p, &sub, depth + 1, out);
+            }
+        } else if is_setup_file(&p) {
+            match read_file(&p, folder) {
+                Ok(Some(s)) => out.setups.push(s),
+                // Other plists in an install folder (messages, preferences) are not setups.
+                Ok(None) => {}
+                Err(e) => out.skipped.push((p, e)),
+            }
+        }
+    }
+}
+
+fn is_setup_file(p: &Path) -> bool {
+    p.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| x.eq_ignore_ascii_case("xml") || x.eq_ignore_ascii_case("xml_2"))
+}
+
+/// One FlexColor setup file; None when it is a plist but holds no setting keys.
+fn read_file(path: &Path, folder: &str) -> Result<Option<Setup>, String> {
+    let (mut setting, full) = ImageSetting::read_preset(path).map_err(|e| e.to_string())?;
+    setting.correction.extra.remove(SORT_KEY);
+    if !full && !has_known_keys(&setting.correction) {
+        return Ok(None);
+    }
+    let groups = match setting.extra.remove(GROUPS_KEY) {
+        Some(v) => groups_from_value(&v),
+        None => flexcolor_groups(),
+    };
+    // Windows installs name files with underscores ("Kodak_Gold_100.xml_2").
+    let name = setting
+        .name
+        .clone()
+        .unwrap_or_default()
+        .replace('_', " ")
+        .trim()
+        .to_string();
+    let name = if name.is_empty() {
+        "Setup".to_string()
+    } else {
+        name
+    };
+    setting.name = Some(name.clone());
+    let folder = if folder.is_empty() {
+        "FlexColor".to_string()
+    } else {
+        folder.to_string()
+    };
+    Ok(Some(Setup {
+        id: format!("flexcolor/{folder}/{name}"),
+        name,
+        folder,
+        origin: Origin::FlexColor,
+        kind: if full {
+            SetupKind::Full
+        } else {
+            SetupKind::Tool
+        },
+        groups,
+        setting,
+    }))
+}
+
+/// What a FlexColor setup pastes: everything a FlexColor setup chooses (its film type with
+/// the FlexColor engine, tone, color and sharpening), not Flexdrum's dust and grain.
+fn flexcolor_groups() -> PasteGroups {
+    PasteGroups::look().with(PasteGroup::Dust, false)
+}
+
+/// Whether a tool preset sets any key Flexdrum knows (a plist of other keys is not a preset).
+fn has_known_keys(c: &ImageCorrection) -> bool {
+    let bare = ImageCorrection {
+        extra: c.extra.clone(),
+        ..Default::default()
+    };
+    *c != bare
+}
+
+/// Flexdrum's own setups: starting looks and tool presets with Flexdrum's values. FlexColor's
+/// shipped setups are not among them; they are imported from the user's install.
+pub fn builtins() -> &'static [Setup] {
+    static BUILT_IN: OnceLock<Vec<Setup>> = OnceLock::new();
+    BUILT_IN.get_or_init(|| {
+        let sliders = |b: i64, c: i64, s: i64| ImageCorrection {
+            apply_sliders: Some(true),
+            brightness: Some(b),
+            contrast: Some(c),
+            saturation: Some(s),
+            ..Default::default()
+        };
+        let sharpen = |amount: i64, radius: i64, threshold: i64| ImageCorrection {
+            apply_usm: Some(true),
+            usm_amount: Some(amount),
+            usm_radius: Some(radius),
+            usm_noise_limit: Some(threshold),
+            ..Default::default()
+        };
+        let curve = |points: &[(i64, i64)]| {
+            let mut all = vec![Gradation::identity(); 7];
+            all[0] = Gradation {
+                points: points
+                    .iter()
+                    .map(|&(x, y)| CurvePoint {
+                        x,
+                        y,
+                        dy: 1.0,
+                        extra: Extra::new(),
+                    })
+                    .collect(),
+                extra: Extra::new(),
+            };
+            ImageCorrection {
+                apply_curves: Some(true),
+                gradations: Some(all),
+                ..Default::default()
+            }
+        };
+        let tool = |slug: &str, folder: &str, name: &str, correction: ImageCorrection| Setup {
+            id: format!("flexdrum/{slug}"),
+            name: name.into(),
+            folder: folder.into(),
+            origin: Origin::BuiltIn,
+            kind: SetupKind::Tool,
+            groups: PasteGroups::NONE,
+            setting: ImageSetting::new(name, correction),
+        };
+        const LOOKS: &str = "Flexdrum";
+        const SHARP: &str = "Flexdrum/Sharpening";
+        const CURVES: &str = "Flexdrum/Curves";
+        vec![
+            tool("neutral", LOOKS, "Neutral", sliders(0, 0, 0)),
+            tool("vivid", LOOKS, "Vivid", sliders(0, 12, 25)),
+            tool("soft", LOOKS, "Soft", sliders(4, -12, -5)),
+            tool("muted", LOOKS, "Muted color", sliders(0, 0, -25)),
+            tool("bw-punch", LOOKS, "B&W punch", sliders(0, 25, 0)),
+            tool("sharp-off", SHARP, "None", sharpen(0, 10, 0)),
+            tool("sharp-light", SHARP, "Light", sharpen(60, 8, 6)),
+            tool("sharp-medium", SHARP, "Medium", sharpen(140, 10, 4)),
+            tool("sharp-strong", SHARP, "Strong", sharpen(240, 14, 3)),
+            tool(
+                "curve-lighten",
+                CURVES,
+                "Lighten midtones",
+                curve(&[(0, 0), (128, 150), (255, 255)]),
+            ),
+            tool(
+                "curve-darken",
+                CURVES,
+                "Darken midtones",
+                curve(&[(0, 0), (128, 108), (255, 255)]),
+            ),
+            tool(
+                "curve-s",
+                CURVES,
+                "More contrast",
+                curve(&[(0, 0), (64, 54), (192, 202), (255, 255)]),
+            ),
+            tool(
+                "curve-linear",
+                CURVES,
+                "Straight",
+                curve(&[(0, 0), (255, 255)]),
+            ),
+        ]
+    })
+}
+
+fn groups_value(g: PasteGroups) -> plist::Value {
+    plist::Value::Array(
+        g.iter()
+            .map(|g| plist::Value::String(g.slug().into()))
+            .collect(),
+    )
+}
+
+fn groups_from_value(v: &plist::Value) -> PasteGroups {
+    let slugs: Vec<String> = Vec::<String>::from_plist(v).unwrap_or_default();
+    groups_from_slugs(&slugs)
+}
+
+fn groups_from_slugs(slugs: &[String]) -> PasteGroups {
+    PasteGroup::ALL
+        .into_iter()
+        .fold(PasteGroups::NONE, |acc, g| {
+            acc.with(g, slugs.iter().any(|s| s == g.slug()))
+        })
+}
+
+/// Paste groups as their slugs.
+mod groups_serde {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(g: &PasteGroups, s: S) -> Result<S::Ok, S::Error> {
+        let slugs: Vec<&str> = g.iter().map(|g| g.slug()).collect();
+        slugs.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PasteGroups, D::Error> {
+        Ok(groups_from_slugs(&Vec::<String>::deserialize(d)?))
+    }
+}
+
+/// A setting as the XML plist FlexColor writes, inside the JSON store.
+mod setting_xml {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(v: &ImageSetting, s: S) -> Result<S::Ok, S::Error> {
+        let mut out = Vec::new();
+        v.to_plist()
+            .to_writer_xml(&mut out)
+            .map_err(serde::ser::Error::custom)?;
+        String::from_utf8(out)
+            .map_err(serde::ser::Error::custom)?
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<ImageSetting, D::Error> {
+        let xml = String::deserialize(d)?;
+        let v = plist::Value::from_reader(std::io::Cursor::new(xml.as_bytes()))
+            .map_err(serde::de::Error::custom)?;
+        ImageSetting::from_plist(&v).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflow::default_setting;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fd-setups-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A FlexColor-style full setup file (synthetic values).
+    fn full_file(film: i64, saturation: i64, highlight: i64) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>ImageSetting</key><dict>\
+             <key>Flags</key><integer>0</integer>\
+             <key>Name</key><string></string>\
+             <key>ImageCorrection</key><dict>\
+             <key>FilmType</key><integer>{film}</integer>\
+             <key>Saturation</key><integer>{saturation}</integer>\
+             <key>Highlight</key><array><integer>{highlight}</integer><integer>{highlight}</integer>\
+             <integer>{highlight}</integer><integer>{highlight}</integer></array>\
+             <key>RGBProfile</key><dict><key>Name</key><string>x</string></dict>\
+             </dict></dict></dict></plist>"
+        )
+    }
+
+    /// A FlexColor-style tool preset file (synthetic values).
+    fn tool_file(amount: i64) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>SortKey</key><integer>2</integer>\
+             <key>USMAmount</key><integer>{amount}</integer>\
+             <key>USMRadius</key><integer>12</integer></dict></plist>"
+        )
+    }
+
+    /// A folder laid out like FlexColor's `Settings/Flextight`.
+    fn flexcolor_tree(name: &str) -> PathBuf {
+        let root = temp(name).join("Flextight");
+        let put = |rel: &str, body: String| {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, body).unwrap();
+        };
+        put("Standard/Positive test.xml", full_file(0, 5, 15000));
+        put("Standard/Sharpness/Test sharp.xml", tool_file(77));
+        put(
+            "Film Specific/MAKER/Maker Test 400.xml",
+            full_file(1, 12, 14000),
+        );
+        put(
+            "Film Specific/MAKER/Maker_Win_200.xml_2",
+            full_file(1, 3, 13000),
+        );
+        put(
+            "Standard/messages.xml",
+            tool_file(1).replace("USM", "Other"),
+        );
+        put("Standard/broken.xml", "<plist><dict>".into());
+        put("Standard/readme.txt", "not a setup".into());
+        root
+    }
+
+    #[test]
+    fn reads_a_flexcolor_folder_with_folders_kinds_and_names() {
+        let root = flexcolor_tree("t1");
+        let found = read_path(&root);
+        let by_name = |n: &str| found.setups.iter().find(|s| s.name == n).unwrap();
+        assert_eq!(found.setups.len(), 4, "{:?}", found.setups);
+        assert_eq!(found.skipped.len(), 1);
+        let pos = by_name("Positive test");
+        assert_eq!(pos.folder, "Flextight/Standard");
+        assert_eq!(pos.kind, SetupKind::Full);
+        assert_eq!(pos.film(), Some(Film::Positive));
+        assert_eq!(pos.origin, Origin::FlexColor);
+        let sharp = by_name("Test sharp");
+        assert_eq!(sharp.kind, SetupKind::Tool);
+        assert_eq!(sharp.folder, "Flextight/Standard/Sharpness");
+        assert!(!sharp.setting.correction.extra.contains_key(SORT_KEY));
+        let win = by_name("Maker Win 200");
+        assert_eq!(win.folder, "Flextight/Film Specific/MAKER");
+        assert_eq!(win.film(), Some(Film::ColorNegative));
+        assert_eq!(
+            by_name("Maker Test 400").summary(),
+            "Color negative, FlexColor engine, saturation +12, levels"
+        );
+    }
+
+    #[test]
+    fn discovery_reads_the_install_folder_by_its_own_folders() {
+        let root = flexcolor_tree("install");
+        let found = read_installs(&[root, PathBuf::from("/no/such/folder")]);
+        let s = found
+            .setups
+            .iter()
+            .find(|s| s.name == "Positive test")
+            .unwrap();
+        assert_eq!(s.folder, "Standard");
+        assert_eq!(s.id, "flexcolor/Standard/Positive test");
+    }
+
+    #[test]
+    fn a_full_setup_pastes_its_groups_and_a_tool_setup_only_its_keys() {
+        let root = flexcolor_tree("t2");
+        let found = read_path(&root);
+        let neg = found
+            .setups
+            .iter()
+            .find(|s| s.name == "Maker Test 400")
+            .unwrap();
+        let mut onto = default_setting(Film::Positive);
+        onto.correction.usm_amount = Some(50);
+        onto.correction.dust_level = Some(3);
+        let s = neg.apply(&onto);
+        assert_eq!(develop::film(&s), Film::ColorNegative);
+        assert_eq!(s.correction.saturation, Some(12));
+        assert_eq!(s.correction.highlight4(), [14000; 4]);
+        // Sharpening is a pasted group the setup lacks: back to FlexColor's default.
+        assert_eq!(s.correction.usm_amount, None);
+        // Dust is not pasted from a FlexColor setup.
+        assert_eq!(s.correction.dust_level, Some(3));
+
+        let sharp = found
+            .setups
+            .iter()
+            .find(|s| s.name == "Test sharp")
+            .unwrap();
+        let t = sharp.apply(&s);
+        assert_eq!(t.correction.usm_amount, Some(77));
+        assert_eq!(t.correction.usm_radius, Some(12));
+        assert_eq!(t.correction.saturation, Some(12));
+        assert_eq!(sharp.film(), None);
+    }
+
+    #[test]
+    fn a_default_keeps_the_film_and_engine_picked_for_the_scan() {
+        let root = flexcolor_tree("t3");
+        let found = read_path(&root);
+        let mut store = SetupStore::default();
+        store.import(found.setups);
+        let id = "flexcolor/Flextight/Standard/Positive test";
+        store.set_default(true, Some(id));
+        let base = default_setting(Film::BwNegative);
+        let s = store.start_setting(Film::ColorNegative, base.clone());
+        assert_eq!(develop::film(&s), Film::BwNegative);
+        assert_eq!(s.correction.saturation, Some(5));
+        assert_eq!(store.start_setting(Film::Positive, base.clone()), base);
+        assert!(store.delete(id));
+        assert_eq!(store.default_negative, None);
+    }
+
+    #[test]
+    fn store_adds_renames_deletes_and_round_trips() {
+        let mut store = SetupStore::default();
+        let mut s = default_setting(Film::ColorNegative);
+        s.correction.contrast = Some(9);
+        let a = store.add("Portra look", s.clone(), PasteGroups::look());
+        let b = store.add("Portra look", s, PasteGroups::look());
+        assert_eq!(store.get(&b).unwrap().name, "Portra look 2");
+        assert!(store.rename(&b, "Portra look").is_err());
+        assert!(store.rename(&b, "  ").is_err());
+        store.rename(&b, "Gold look").unwrap();
+        assert_eq!(
+            store.get(&b).unwrap().setting.name.as_deref(),
+            Some("Gold look")
+        );
+        assert!(store.rename("flexdrum/vivid", "x").is_err());
+        assert!(!store.delete("flexdrum/vivid"));
+        store.set_default(false, Some(&a));
+        let path = temp("store").join(USER_FILE);
+        store.save(&path).unwrap();
+        let (back, err) = SetupStore::load(&path);
+        assert!(err.is_none());
+        assert_eq!(back, store);
+        assert_eq!(back.default_for(Film::Positive).unwrap().id, a);
+        assert!(store.delete(&a));
+        assert_eq!(store.default_positive, None);
+        std::fs::write(&path, b"{ nope").unwrap();
+        assert!(SetupStore::load(&path).1.is_some());
+    }
+
+    #[test]
+    fn search_matches_every_word_in_name_or_folder() {
+        let store = SetupStore::default();
+        let hits: Vec<_> = store
+            .search("sharp med")
+            .iter()
+            .map(|s| s.id.clone())
+            .collect();
+        assert_eq!(hits, ["flexdrum/sharp-medium"]);
+        assert_eq!(store.search("").len(), builtins().len());
+        assert!(store.search("zzz").is_empty());
+    }
+
+    #[test]
+    fn import_again_replaces_rather_than_duplicates() {
+        let root = flexcolor_tree("t4");
+        let mut store = SetupStore::default();
+        assert_eq!(store.import(read_path(&root).setups), 4);
+        assert_eq!(store.import(read_path(&root).setups), 0);
+        assert_eq!(store.setups.len(), 4);
+    }
+
+    #[test]
+    fn exported_files_import_with_their_groups() {
+        let mut store = SetupStore::default();
+        let groups = PasteGroups::NONE.with(PasteGroup::Color, true);
+        let mut s = default_setting(Film::Positive);
+        s.correction.saturation = Some(30);
+        let id = store.add("Mine: one", s, groups);
+        let setup = store.get(&id).unwrap();
+        assert_eq!(setup.file_name(), "Mine- one.xml");
+        let dir = temp("export");
+        let p = dir.join(setup.file_name());
+        std::fs::write(&p, setup.to_file().unwrap()).unwrap();
+        let back = read_path(&p);
+        let b = &back.setups[0];
+        assert_eq!(
+            (b.name.as_str(), b.folder.as_str()),
+            ("Mine: one", "Imported")
+        );
+        assert_eq!(b.groups, groups);
+        assert_eq!(b.setting.correction.saturation, Some(30));
+        assert!(!b.setting.extra.contains_key(GROUPS_KEY));
+        // A tool setup exports as bare keys and stays a tool setup.
+        let t = &builtins()[1];
+        let p = dir.join(t.file_name());
+        std::fs::write(&p, t.to_file().unwrap()).unwrap();
+        let back = read_path(&p);
+        assert_eq!(back.setups[0].kind, SetupKind::Tool);
+        assert_eq!(back.setups[0].setting.correction.saturation, Some(25));
+    }
+
+    #[test]
+    fn builtins_are_flexdrums_own_tool_setups() {
+        for s in builtins() {
+            assert_eq!((s.origin, s.kind), (Origin::BuiltIn, SetupKind::Tool));
+            assert!(s.id.starts_with("flexdrum/"));
+            assert_ne!(s.summary(), "Changes nothing", "{}", s.name);
+        }
+        let vivid = builtins()
+            .iter()
+            .find(|s| s.id == "flexdrum/vivid")
+            .unwrap();
+        let mut onto = default_setting(Film::Positive);
+        onto.correction.usm_amount = Some(90);
+        let s = vivid.apply(&onto);
+        assert_eq!(
+            (s.correction.saturation, s.correction.usm_amount),
+            (Some(25), Some(90))
+        );
+    }
+}

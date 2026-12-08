@@ -169,12 +169,9 @@ impl Workspace {
                     nominal_cm: detect::nominal_from_name(frame.name),
                     sample: None,
                 };
-                let setting = fit_for(
-                    self.engine,
-                    workflow::default_setting(self.film),
-                    &image,
-                    hints,
-                );
+                let start = workflow::default_setting(self.film);
+                let start = self.setups.start_setting(self.film, start);
+                let setting = fit_for(self.engine, start, &image, hints);
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self

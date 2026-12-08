@@ -17,6 +17,11 @@ pub fn system_profile_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// FlexColor has no Linux version: setups are imported from a chosen folder.
+pub fn flexcolor_settings_dirs() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// No cloud placeholder flag to read here.
 pub fn is_cloud_placeholder(_meta: &std::fs::Metadata) -> bool {
     false
