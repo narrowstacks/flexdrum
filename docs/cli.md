@@ -59,8 +59,9 @@ hardware yet, so treat the hardware path as unverified.
 | 2 | A usage error (unknown flag, missing argument), reported by the argument parser. |
 | 3 | The command ran and found a problem: `library verify` found files that changed or are damaged, `focus --fail-on-warning` got a focus warning, a `bringup run` step failed, a `bringup replay` or `fixture` check differed, or `bringup state-diff` found changes. |
 
-`flexctl` never uses another code. A pipe closed early (`flexctl ... | head`) ends the process by
-SIGPIPE on Unix, so a shell sees 141, as with any tool.
+`flexctl` never uses another code. A pipe closed early (`flexctl ... | head`) ends the process
+quietly with 141, the code a shell reports for SIGPIPE (by the signal on Unix, by a broken-pipe
+check on Windows).
 
 Streams: results go to stdout, so you can pipe them. Closing the pipe early ends `flexctl` quietly.
 Errors about a file start with its path: `error: PATH: I/O: No such file or directory (os error 2)`.
@@ -73,7 +74,8 @@ The default output is plain text. The tab-separated and table outputs below are 
 
 ## JSON output
 
-`--json` is on `info`, `inspect`, `detect`, `focus`, `library list`, `stats` and `roll report`. It prints
+`--json` is on `info`, `inspect`, `detect`, `dx`, `focus`, `library list`, `library verify`, `stats` and
+`roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -98,8 +100,13 @@ channel and the percentages of samples in each difference band).
 `detect`: `width_px`, `height_px`, `width_cm`, `height_cm`, `dpi`, `frame_name`, `film` (`slide` or
 `negative`), `nominal_mm`, `margin_mm`, `elapsed_ms`, `overlay`, and `frames`: one object per
 frame with `index` (from 1), `left`, `top`, `width`, `height` (the crop, as `scan --crop` takes
-it), `picture_width`, `picture_height`, `skew_deg`, `confidence`, `blank`. Not available for `dx`
-or with `--dx`.
+it), `picture_width`, `picture_height`, `skew_deg`, `confidence`, `blank`. Not available with
+`--dx`.
+
+`dx`: `px_per_mm`, `readable` (false when the image is too coarse to read codes), `elapsed_ms`,
+`codes` (one object each: `x_cm`, `y_cm`, `product`, `frame`, `reversed`, `clear_bars`, `quality`,
+`reads`), `product` (null without a code; else `dx`, `agree`, `disagree`, `confident`, `stock`,
+`stock_confirmed`) and `pictures` (`index`, `edge_number`, or null).
 
 `focus`: `width_px`, `height_px`, `columns`, `rows`, `tile_px`, `judged`, `elapsed_ms`, `map` (one
 string of digits per row, as in the text), `explained_across`, `explained_along`, and `warning`:
@@ -108,6 +115,11 @@ null, or an object with `message` and `ratio`.
 `library list`: `scans`, one object each: `id`, `title`, `roll_id`, `roll`, `frame`, `stock`, `film`,
 `engine`, `rating` (0 to 5), `width`, `height`, `dpi`, `path`, `missing`. With `--rolls`: `rolls`,
 each `id`, `label`, `scans` (a count).
+
+`library verify`: `checked`, `bytes`, `ok`, `new_problems` (found in this run), `remaining`,
+`skipped_cloud` (paths), `skipped_offline`, `skipped_busy`, `problems` (every file with a problem
+now, not only new ones: `scan_id`, `status`, `path`, `backup_copies`) and `backups` (`files`,
+`no_backup`, `one_backup`, `many_backups`). The exit code is 3 when `problems` is not empty.
 
 `stats`: `file`, `period`, `since` (or null for all time), `simulator`, the counts `previews`,
 `scans`, `frames`, `failed`, `retries`, `canceled`, `exports`, the sums `preview_seconds`,
@@ -543,7 +555,7 @@ stars (`*` per star), path. A missing file gets a seventh field, `MISSING`. The 
 **library verify** is for archives and cron. Flags: `--all` (check everything now, not only files
 due), `--days N` (due after N days, default the library's setting, 90), `--budget-gb N` (stop after
 about N GB, so a large archive spreads over several runs), `--backups` (look for copies in the
-backup folders first). A file with different bytes but the same size and modification time is
+backup folders first), `--json` (see [JSON output](#json-output)). A file with different bytes but the same size and modification time is
 reported `Possibly damaged`. Files changed or missing since import are reported too. Files saved in
 the last 30 seconds are left for later. Exit code 0 when everything is fine, 3 when any file has
 a problem. Use `library accept SCAN` after you have looked at a reported file and want to keep it.

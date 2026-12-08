@@ -47,7 +47,7 @@ pub struct DetectArgs {
     /// Also read the DX edge code on the rebate: film stock and frame numbers.
     #[arg(long)]
     pub dx: bool,
-    /// Print one JSON object instead of text (`detect` only; not with --dx).
+    /// Print one JSON object instead of text (not with `detect --dx`; `dx` has its own shape).
     #[arg(long, conflicts_with = "dx")]
     pub json: bool,
 }
@@ -95,9 +95,6 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
 
 /// `flexctl dx`: only the DX edge code (and the frames' edge numbers).
 pub fn run_dx(a: DetectArgs) -> Result<()> {
-    if a.json {
-        return Err("dx does not support --json yet".into());
-    }
     let (image, dpi, frame, file_positive) = load(&a)?;
     if dpi <= 0.0 {
         return Err("the input has no resolution; give --dpi".into());
@@ -110,15 +107,34 @@ pub fn run_dx(a: DetectArgs) -> Result<()> {
         nominal_cm: frame.as_deref().and_then(detect::nominal_from_name),
     };
     let d = detect::detect(&image, &opts);
-    print_dx(&image, size_cm, &d)
+    let r = read_dx(&image, size_cm, &d);
+    if a.json {
+        return crate::print_json(&r.to_json());
+    }
+    r.print()
 }
 
-/// Reads the DX code and prints each code found, the product most agree on and its stock, and
-/// each detected picture's edge number.
-fn print_dx(image: &Image, size_cm: (f32, f32), d: &Detection) -> Result<()> {
+/// What the DX read found, ready to print as text or JSON.
+struct DxReport {
+    reading: dx::DxReading,
+    took: std::time::Duration,
+    /// The voted product, its agreement and the stock it names; none without a code.
+    product: Option<DxProduct>,
+    /// The edge number beside each detected picture, top to bottom.
+    pictures: Vec<Option<String>>,
+}
+
+struct DxProduct {
+    vote: dx::DxVote,
+    /// The stock's name and whether its DX number is confirmed.
+    stock: Option<(String, bool)>,
+}
+
+/// Reads the DX code, then looks up the product's stock and each detected picture's edge number.
+fn read_dx(image: &Image, size_cm: (f32, f32), d: &Detection) -> DxReport {
     let skew = d.pictures().next().map(|f| f.skew_deg);
     let start = std::time::Instant::now();
-    let r = dx::read(
+    let reading = dx::read(
         image,
         &DxOptions {
             size_cm,
@@ -126,70 +142,140 @@ fn print_dx(image: &Image, size_cm: (f32, f32), d: &Detection) -> Result<()> {
         },
     );
     let took = start.elapsed();
-    let mut out = std::io::stdout().lock();
-    writeln!(
-        out,
-        "DX edge code: {} code{} read in {:.0} ms at {:.1} px/mm",
-        r.marks.len(),
-        if r.marks.len() == 1 { "" } else { "s" },
-        took.as_secs_f64() * 1000.0,
-        r.px_per_mm
-    )?;
-    if r.px_per_mm == 0.0 {
-        writeln!(out, "  (the image is too coarse to read DX codes)")?;
-    }
-    for m in &r.marks {
-        writeln!(
-            out,
-            "  at {:>6.2}, {:>6.2} cm  {:<8} frame {:<4} {}{} quality {:.2}, {} read{}",
-            m.center.0,
-            m.center.1,
-            m.code.product.to_string(),
-            m.code.frame_label().unwrap_or_else(|| "-".into()),
-            if m.reversed { "reversed, " } else { "" },
-            if m.clear_bars { "clear bars, " } else { "" },
-            m.quality,
-            m.reads,
-            if m.reads == 1 { "" } else { "s" },
-        )?;
-    }
-    let Some(vote) = r.vote() else {
-        writeln!(out, "no DX code found")?;
-        return Ok(());
-    };
-    let user = flexdrum_library::ConfigDir::resolve().stocks();
-    if let Some(e) = stocks::use_user_file(Some(&user)) {
-        eprintln!("note: {e}");
-    }
-    let db = stocks::shared();
-    let stock = db.find_dx(vote.product);
-    writeln!(
-        out,
-        "product {} ({} agree, {} disagree, {}): {}",
-        vote.product,
-        vote.agree,
-        vote.disagree,
-        if vote.confident() {
-            "confident"
-        } else {
-            "not confident"
-        },
-        match stock {
-            Some((s, false)) => format!("{} (DX number not confirmed)", s.name),
-            Some((s, true)) => s.name.clone(),
-            None => "not in the stock list".into(),
+    let product = reading.vote().map(|vote| {
+        let user = flexdrum_library::ConfigDir::resolve().stocks();
+        if let Some(e) = stocks::use_user_file(Some(&user)) {
+            eprintln!("note: {e}");
         }
-    )?;
-    for (i, f) in d.pictures().enumerate() {
-        let along = (f.center.1 - f.size.1 / 2.0, f.center.1 + f.size.1 / 2.0);
+        let stock = stocks::shared()
+            .find_dx(vote.product)
+            .map(|(s, confirmed)| (s.name.clone(), confirmed));
+        DxProduct { vote, stock }
+    });
+    let pictures = d
+        .pictures()
+        .map(|f| reading.frame_at((f.center.1 - f.size.1 / 2.0, f.center.1 + f.size.1 / 2.0)))
+        .collect();
+    DxReport {
+        reading,
+        took,
+        product,
+        pictures,
+    }
+}
+
+/// Reads the DX code and prints it as text (`detect --dx`).
+fn print_dx(image: &Image, size_cm: (f32, f32), d: &Detection) -> Result<()> {
+    read_dx(image, size_cm, d).print()
+}
+
+impl DxReport {
+    /// Each code found, the product most agree on and its stock, and each picture's edge number.
+    fn print(&self) -> Result<()> {
+        let r = &self.reading;
+        let mut out = std::io::stdout().lock();
         writeln!(
             out,
-            "  picture {}: edge number {}",
-            i + 1,
-            r.frame_at(along).unwrap_or_else(|| "-".into())
+            "DX edge code: {} code{} read in {:.0} ms at {:.1} px/mm",
+            r.marks.len(),
+            if r.marks.len() == 1 { "" } else { "s" },
+            self.took.as_secs_f64() * 1000.0,
+            r.px_per_mm
         )?;
+        if r.px_per_mm == 0.0 {
+            writeln!(out, "  (the image is too coarse to read DX codes)")?;
+        }
+        for m in &r.marks {
+            writeln!(
+                out,
+                "  at {:>6.2}, {:>6.2} cm  {:<8} frame {:<4} {}{} quality {:.2}, {} read{}",
+                m.center.0,
+                m.center.1,
+                m.code.product.to_string(),
+                m.code.frame_label().unwrap_or_else(|| "-".into()),
+                if m.reversed { "reversed, " } else { "" },
+                if m.clear_bars { "clear bars, " } else { "" },
+                m.quality,
+                m.reads,
+                if m.reads == 1 { "" } else { "s" },
+            )?;
+        }
+        let Some(p) = &self.product else {
+            writeln!(out, "no DX code found")?;
+            return Ok(());
+        };
+        writeln!(
+            out,
+            "product {} ({} agree, {} disagree, {}): {}",
+            p.vote.product,
+            p.vote.agree,
+            p.vote.disagree,
+            if p.vote.confident() {
+                "confident"
+            } else {
+                "not confident"
+            },
+            match &p.stock {
+                Some((name, false)) => format!("{name} (DX number not confirmed)"),
+                Some((name, true)) => name.clone(),
+                None => "not in the stock list".into(),
+            }
+        )?;
+        for (i, edge) in self.pictures.iter().enumerate() {
+            writeln!(
+                out,
+                "  picture {}: edge number {}",
+                i + 1,
+                edge.as_deref().unwrap_or("-")
+            )?;
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// The `--json` document: `codes`, the voted `product` (null without a code) and `pictures`.
+    fn to_json(&self) -> serde_json::Value {
+        let r = &self.reading;
+        let codes: Vec<_> = r
+            .marks
+            .iter()
+            .map(|m| {
+                serde_json::json!({
+                    "x_cm": crate::num(m.center.0),
+                    "y_cm": crate::num(m.center.1),
+                    "product": m.code.product.to_string(),
+                    "frame": m.code.frame_label(),
+                    "reversed": m.reversed,
+                    "clear_bars": m.clear_bars,
+                    "quality": crate::num(m.quality),
+                    "reads": m.reads,
+                })
+            })
+            .collect();
+        let product = self.product.as_ref().map(|p| {
+            serde_json::json!({
+                "dx": p.vote.product.to_string(),
+                "agree": p.vote.agree,
+                "disagree": p.vote.disagree,
+                "confident": p.vote.confident(),
+                "stock": p.stock.as_ref().map(|s| s.0.as_str()),
+                "stock_confirmed": p.stock.as_ref().map(|s| s.1),
+            })
+        });
+        let pictures: Vec<_> = self
+            .pictures
+            .iter()
+            .enumerate()
+            .map(|(i, edge)| serde_json::json!({ "index": i + 1, "edge_number": edge }))
+            .collect();
+        serde_json::json!({
+            "px_per_mm": crate::num(r.px_per_mm),
+            "readable": r.px_per_mm > 0.0,
+            "elapsed_ms": crate::num(self.took.as_secs_f64() * 1000.0),
+            "codes": codes,
+            "product": product,
+            "pictures": pictures,
+        })
+    }
 }
 
 pub fn run(a: DetectArgs) -> Result<()> {
@@ -407,4 +493,28 @@ fn rgb8_tiff(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
     }
     b.extend_from_slice(rgb);
     b
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dx_json_without_a_code_has_null_product_and_empty_codes() {
+        let r = DxReport {
+            reading: dx::DxReading {
+                marks: Vec::new(),
+                px_per_mm: 0.0,
+            },
+            took: std::time::Duration::from_millis(5),
+            product: None,
+            pictures: vec![None, Some("7A".into())],
+        };
+        let j = r.to_json();
+        assert_eq!(j["codes"], serde_json::json!([]));
+        assert!(j["product"].is_null());
+        assert_eq!(j["readable"], false);
+        assert_eq!(j["pictures"][0]["edge_number"], serde_json::Value::Null);
+        assert_eq!(j["pictures"][1]["edge_number"], "7A");
+    }
 }
