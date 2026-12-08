@@ -53,10 +53,26 @@ click-id cnf-on
 wait 200
 expect color_noise=true
 shot sharpen-color-noise.png
-# Print has no sharpener yet: the section says so and the classic values are untouched.
+# Print uses the modern sharpener: its own knobs, off until Amount moves; the classic values
+# are untouched.
 click-id eng-print
 idle 30
 expect engine: Print
 expect-not usm:
+expect modern_sharpen: amount=0 radius=8 grain=2
 scroll 1290 400 3000
+drag-id slider-msharp-amount 60 0
+idle 30
+expect-not modern_sharpen: amount=0 radius
+expect modern_sharpen:
 shot sharpen-modern.png
+# Undo takes it back off; Reset is a step of its own.
+keys secondary-z
+wait 200
+expect modern_sharpen: amount=0 radius=8 grain=2
+keys secondary-shift-z
+wait 200
+expect-not modern_sharpen: amount=0 radius
+click-id reset-msharp-amount
+wait 200
+expect modern_sharpen: amount=0 radius=8 grain=2

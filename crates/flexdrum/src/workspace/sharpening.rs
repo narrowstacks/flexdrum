@@ -1,5 +1,6 @@
 //! The Sharpening section of the adjustments panel: the classic engine's unsharp mask and color
-//! noise filter, stored in FlexColor's own setting keys.
+//! noise filter, stored in FlexColor's own setting keys, or the Print and Flat engines' modern
+//! sharpener.
 
 use flexdrum_imaging::develop::{self, Adjustments, Sharpening};
 use flexdrum_imaging::knobs::KnobId;
@@ -12,7 +13,7 @@ use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::switch;
 
 impl Workspace {
-    /// Collapsed by default. The modern engines have no sharpener yet, so they only get a note.
+    /// Collapsed by default.
     pub(super) fn sharpening_section(
         &self,
         mut panel: Stateful<Div>,
@@ -29,12 +30,21 @@ impl Workspace {
         }
         let setting = self.docs[i].setting();
         let Adjustments::Classic { sharpen, .. } = develop::adjustments(&setting) else {
-            return panel.child(
-                div()
-                    .text_role(TextRole::Caption, cx)
-                    .text_color(p.muted)
-                    .child("The Print and Flat engines have no sharpener yet."),
-            );
+            return panel
+                .children(self.knob_row(KnobId::ModernAmount, &setting, cx))
+                .children(self.knob_row(KnobId::ModernRadius, &setting, cx))
+                .children(self.knob_row(KnobId::ModernGrain, &setting, cx))
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .pt_1()
+                        .child(
+                            "Sharpens brightness in linear light. Radius is on the film, so \
+                             it looks the same at any resolution; view at 100% to judge it. \
+                             Grain limit leaves detail fainter than that share alone.",
+                        ),
+                );
         };
         let toggle = |id: &'static str,
                       label: &'static str,

@@ -5,7 +5,6 @@
 use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
-use crate::pipeline;
 use crate::repair::{Mask, Patch};
 use crate::settings::ImageSetting;
 use crate::straighten;
@@ -127,13 +126,7 @@ pub fn develop_rect(
     let full = (linear.width, linear.height);
     let at = source(full, s, rect);
     let src = at.src;
-    let engine = pipeline::engine(
-        &develop::choice(s),
-        &s.correction,
-        dark_std_dev,
-        develop::gray_mix(s),
-        1.0,
-    );
+    let engine = develop::render_engine(s, dark_std_dev, dpi, 1.0);
     let repair = develop::repair_params(s, dpi);
     // Context the engine's filters and the grain filter read around each pixel.
     let margin = engine.margin() + repair.as_ref().map_or(0, |plan| plan.p.margin());
@@ -287,6 +280,30 @@ mod tests {
                 let s = oriented(sharp(), rotation, mirror);
                 check(&scan, &s, 0.0, 32, &format!("r{rotation} m{mirror}"));
             }
+        }
+    }
+
+    #[test]
+    fn rects_equal_the_whole_render_with_the_modern_sharpener() {
+        let scan = grainy(90, 70, 5);
+        let mut s = develop::fit(
+            default_setting(Film::ColorNegative),
+            develop::EngineKind::Print,
+            &scan,
+            false,
+        )
+        .unwrap();
+        develop::set_modern_sharpening(
+            &mut s,
+            &develop::ModernSharpening {
+                amount: 160.0,
+                radius_um: 20.0,
+                grain_limit: 1.5,
+            },
+        );
+        for rotation in [0, 1] {
+            let s = oriented(s.clone(), rotation, rotation == 1);
+            check(&scan, &s, 2400.0, 32, &format!("modern r{rotation}"));
         }
     }
 

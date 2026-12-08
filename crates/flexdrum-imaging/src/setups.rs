@@ -174,6 +174,12 @@ impl Setup {
         if c.apply_color_noise == Some(true) {
             parts.push("color noise filter".into());
         }
+        if let Some(m) = develop::modern_sharpening(&self.setting).filter(|m| m.amount > 0.0) {
+            parts.push(format!(
+                "modern sharpening {:.0}% at {:.0} \u{b5}m",
+                m.amount, m.radius_um
+            ));
+        }
         if parts.is_empty() {
             return "Changes nothing".into();
         }
@@ -1009,6 +1015,53 @@ mod tests {
         assert_eq!(
             (got.usm_dark_limit, got.enhanced_shadow, got.saturation),
             (Some(25), Some(true), Some(7))
+        );
+    }
+
+    /// The Print and Flat engines' sharpening goes through a setup file and back, and applies
+    /// as a default without changing the engine picked for the scan.
+    #[test]
+    fn modern_sharpening_round_trips_through_setups() {
+        let mut scan = crate::image::Image::new(32, 24);
+        for (i, px) in scan.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let t = 1.0 - 0.8 * i as f32 / (32.0 * 24.0);
+            *px = [0.80 * t, 0.55 * t, 0.30 * t].map(|v| (v * 16383.0) as u16);
+        }
+        let fit = |e| develop::fit(default_setting(Film::ColorNegative), e, &scan, false).unwrap();
+        let mut s = fit(develop::EngineKind::Print);
+        let m = develop::ModernSharpening {
+            amount: 120.0,
+            radius_um: 11.0,
+            grain_limit: 3.5,
+        };
+        assert!(develop::set_modern_sharpening(&mut s, &m));
+        let mut store = SetupStore::default();
+        let id = store.add("Crisp", s, PasteGroups::look());
+        assert!(
+            store
+                .get(&id)
+                .unwrap()
+                .summary()
+                .contains("modern sharpening 120% at 11")
+        );
+        let dir = temp("modern-sharpen");
+        let p = dir.join("Crisp.xml");
+        std::fs::write(&p, store.get(&id).unwrap().to_file().unwrap()).unwrap();
+        let back = &read_path(&p).setups[0];
+        let onto = fit(develop::EngineKind::Flat);
+        let got = back.apply_as_default(&onto);
+        assert_eq!(develop::engine(&got), develop::EngineKind::Flat);
+        assert_eq!(develop::modern_sharpening(&got), Some(m));
+        // A setup without it turns it off.
+        let plain = store.add(
+            "Plain",
+            fit(develop::EngineKind::Print),
+            PasteGroups::look(),
+        );
+        let off = store.get(&plain).unwrap().apply_as_default(&got);
+        assert_eq!(
+            develop::modern_sharpening(&off),
+            Some(develop::ModernSharpening::DEFAULT)
         );
     }
 

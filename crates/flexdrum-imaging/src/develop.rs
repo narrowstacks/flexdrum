@@ -20,6 +20,7 @@ use crate::reference;
 use crate::repair::{self, Fill, Marks, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
+use crate::sharpen::modern::{ModernSharpen, Sharpened};
 use crate::straighten;
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
@@ -41,6 +42,8 @@ pub(crate) const DUST_FILL_KEY: &str = "FlexdrumDustFill";
 /// Settings key holding the brush edits of the dust mask (`dust_edits`). Belongs to the frame like
 /// the skew; dropped like `ENGINE_KEY`.
 pub(crate) const DUST_EDITS_KEY: &str = "FlexdrumDustEdits";
+/// The Print and Flat engines' sharpening ([`ModernSharpening`]).
+pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
@@ -358,6 +361,33 @@ impl Sharpening {
         color_noise: true,
         color_noise_radius: 0,
     };
+}
+
+pub use crate::sharpen::modern::ModernSharpening;
+
+/// The modern sharpening of a Print or Flat setting (off when it has none stored); None for the
+/// classic engine, which sharpens with FlexColor's unsharp mask ([`Sharpening`]) only.
+pub fn modern_sharpening(s: &ImageSetting) -> Option<ModernSharpening> {
+    matches!(choice(s), EngineChoice::Modern(_)).then(|| {
+        s.extra
+            .get(SHARPEN_KEY)
+            .and_then(|v| plist::from_value(v).ok())
+            .unwrap_or(ModernSharpening::DEFAULT)
+    })
+}
+
+/// Stores the modern sharpening of a Print or Flat setting; false when nothing changed (a
+/// classic setting, or the same values). The defaults are stored as no key.
+pub fn set_modern_sharpening(s: &mut ImageSetting, m: &ModernSharpening) -> bool {
+    if modern_sharpening(s).is_none_or(|old| old == *m) {
+        return false;
+    }
+    if *m == ModernSharpening::DEFAULT {
+        s.extra.remove(SHARPEN_KEY);
+    } else if let Ok(v) = plist::to_value(m) {
+        s.extra.insert(SHARPEN_KEY.into(), v);
+    }
+    true
 }
 
 /// The slider values of the engine a setting uses.
@@ -811,21 +841,30 @@ pub fn develop_scaled(
     scale: f32,
 ) -> Developed {
     let repaired = repair(linear, s, dpi * f64::from(scale));
-    develop_repaired(linear, repaired.as_ref(), s, dark_std_dev, orient, scale)
+    develop_repaired(
+        linear,
+        repaired.as_ref(),
+        s,
+        dark_std_dev,
+        dpi,
+        orient,
+        scale,
+    )
 }
 
 /// [`develop_scaled`] after its dust repair: `repaired` is [`repair`] of `linear` with the
 /// setting at the view's dpi (None when the setting repairs nothing), so a caller can keep it
-/// while only later stages change.
+/// while only later stages change. `dpi` is the full scan's.
 pub fn develop_repaired(
     linear: &Image,
     repaired: Option<&Repaired>,
     s: &ImageSetting,
     dark_std_dev: f32,
+    dpi: f64,
     orient: bool,
     scale: f32,
 ) -> Developed {
-    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
+    let engine = render_engine(s, dark_std_dev, dpi, scale);
     let (image, dust) = match repaired {
         Some(r) => (engine.render(&r.image), Some(r.mask.clone())),
         None => (engine.render(linear), None),
@@ -845,8 +884,26 @@ pub fn develop_repaired(
     }
 }
 
+/// The engine that renders a setting: [`pipeline::engine`], followed by the modern sharpener when
+/// a Print or Flat setting sharpens. `dpi` is the full scan's and `scale` the render's size over
+/// it: the classic sharpener's radius scales as FlexColor's preview does, the modern one is
+/// sized in microns on the film. Every develop, banded export and tile builds its engine here.
+pub fn render_engine(
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    dpi: f64,
+    scale: f32,
+) -> Box<dyn pipeline::Engine> {
+    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), scale);
+    let modern = modern_sharpening(s).and_then(|m| ModernSharpen::new(&m, dpi * f64::from(scale)));
+    match modern {
+        Some(m) => Box::new(Sharpened::new(engine, m)),
+        None => engine,
+    }
+}
+
 /// The per-pixel part of a setting's render: its engine at full size with the classic unsharp
-/// mask and color noise filter off (they look at neighbors). Dust and grain repair and orientation
+/// mask, color noise filter and modern sharpener off (they look at neighbors). Dust and grain repair and orientation
 /// are not in it either. Where the setting has none of those, `render` equals [`develop`]
 /// without orientation. What a look LUT samples (`lut` module).
 pub fn look_engine(s: &ImageSetting, dark_std_dev: f32) -> Box<dyn pipeline::Engine> {
@@ -955,7 +1012,7 @@ fn develop_bands_of(
     rows: usize,
     sink: &mut BandSink<'_>,
 ) -> io::Result<()> {
-    let engine = pipeline::engine(&choice(s), &s.correction, dark_std_dev, gray_mix(s), 1.0);
+    let engine = render_engine(s, dark_std_dev, dpi, 1.0);
     match repair_params(s, dpi) {
         Some(plan) => {
             let p = plan.p;
@@ -1861,6 +1918,50 @@ mod tests {
         assert!(develop(&scan, &s, 2.0, 3200.0, false).dust.is_none());
     }
 
+    /// The modern sharpener changes Print and Flat renders only; a classic setting renders as
+    /// FlexColor's with or without its key, and has no modern knobs.
+    #[test]
+    fn modern_sharpening_is_for_the_modern_engines_only() {
+        let scan = grainy();
+        let m = ModernSharpening {
+            amount: 200.0,
+            radius_um: 10.0,
+            grain_limit: 0.0,
+        };
+        let mut classic = default_setting(Film::Positive);
+        assert_eq!(modern_sharpening(&classic), None);
+        assert!(!set_modern_sharpening(&mut classic, &m));
+        let plain = develop(&scan, &classic, 2.0, 3200.0, false).image;
+        classic
+            .extra
+            .insert(SHARPEN_KEY.into(), plist::to_value(&m).unwrap());
+        assert_eq!(develop(&scan, &classic, 2.0, 3200.0, false).image, plain);
+        assert!(!flexcolor_setting(&classic).extra.contains_key(SHARPEN_KEY));
+
+        let mut print = fit(
+            default_setting(Film::ColorNegative),
+            EngineKind::Print,
+            &scan,
+            false,
+        )
+        .unwrap();
+        assert_eq!(modern_sharpening(&print), Some(ModernSharpening::DEFAULT));
+        let before = develop(&scan, &print, 2.0, 3200.0, false).image;
+        assert!(set_modern_sharpening(&mut print, &m));
+        assert!(!set_modern_sharpening(&mut print, &m), "already set");
+        let back = ImageSetting::from_plist(&print.to_plist()).unwrap();
+        assert_eq!(modern_sharpening(&back), Some(m));
+        assert_ne!(develop(&scan, &print, 2.0, 3200.0, false).image, before);
+        // The look (per-pixel) leaves it out; the defaults are stored as no key.
+        assert_eq!(look_engine(&print, 2.0).render(&scan), before);
+        assert!(set_modern_sharpening(
+            &mut print,
+            &ModernSharpening::DEFAULT
+        ));
+        assert!(!print.extra.contains_key(SHARPEN_KEY));
+        assert_eq!(develop(&scan, &print, 2.0, 3200.0, false).image, before);
+    }
+
     #[test]
     fn banded_develop_equals_the_whole_render() {
         let scan = grainy();
@@ -1888,14 +1989,27 @@ mod tests {
             false,
         )
         .unwrap();
-        let engine_margin = |s: &ImageSetting| {
-            pipeline::engine(&choice(s), &s.correction, 2.0, gray_mix(s), 1.0).margin()
-        };
+        let mut color = fit(
+            default_setting(Film::ColorNegative),
+            EngineKind::Flat,
+            &scan,
+            false,
+        )
+        .unwrap();
+        set_modern_sharpening(
+            &mut color,
+            &ModernSharpening {
+                amount: 150.0,
+                radius_um: 12.0,
+                grain_limit: 1.0,
+            },
+        );
+        let engine_margin = |s: &ImageSetting| render_engine(s, 2.0, 0.0, 1.0).margin();
         assert!(
-            engine_margin(&sharp) > 0,
+            engine_margin(&sharp) > 0 && engine_margin(&color) > 0,
             "sharpening must need context rows"
         );
-        for base in [sharp, bw] {
+        for base in [sharp, bw, color] {
             for rotation in 0..4 {
                 for mirror in [false, true] {
                     let mut s = base.clone();
@@ -1905,8 +2019,7 @@ mod tests {
                         ..Default::default()
                     });
                     let whole = develop(&scan, &s, 2.0, 0.0, true).image;
-                    let engine =
-                        pipeline::engine(&choice(&s), &s.correction, 2.0, gray_mix(&s), 1.0);
+                    let engine = render_engine(&s, 2.0, 0.0, 1.0);
                     for rows in [1, 5, 16, 100] {
                         let banded = collect(|sink| {
                             bands(

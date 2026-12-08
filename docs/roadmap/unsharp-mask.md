@@ -1,6 +1,6 @@
 # Unsharp mask and color noise filter (FlexColor port)
 
-Status: done-partly (FlexColor port and classic UI done; modern sharpener open) | Size: M | Group: Image processing and color
+Status: done (FlexColor port, classic UI, modern sharpener) | Size: M | Group: Image processing and color
 Depends on: nothing for the port; preview-cache for interactive speed
 
 ## Goal
@@ -96,13 +96,33 @@ adjustments and saves, in FlexColor's own keys. Viewer cost on a 2400 x 1800 vie
 imaging at opt-level 3): 11 ms without USM, 42 ms with it; the color noise filter adds nothing in
 the view (skipped at scale 0.8 and below) and costs 128 ms at scale 1.
 
+Modern sharpener (2026-12-08, #207): `crates/flexdrum-imaging/src/sharpen/modern.rs`, for the
+Print and Flat engines only, so the classic engine (FlexColor mode) renders exactly as before.
+
+- Luminance unsharp mask in linear light: the engine's sRGB output is decoded, Rec. 709
+  luminance is blurred with an exact-tap Gaussian (`helpers::gaussian_blur_exact`, band-exact so
+  tiles and banded exports match the whole render), and the change in luminance scales the three
+  channels (hue kept) above a small floor.
+- Radius in microns on the film: sigma in pixels is `microns x dpi x scale / 25400`, so one
+  setting looks the same at any scan resolution and the fit-to-window view shows what the film
+  shows at that size. An unknown resolution reads as 3200 dpi.
+- Grain limit: a share of local brightness (percent contrast, not levels). Detail under it is
+  cored smoothly (half strength at the limit, 0.94 at twice it), so grain is left alone in
+  highlights and shadows alike while edges sharpen. This replaces the planned threshold from the
+  dark std dev: that measures the CCD's noise in the densest parts of the film, which the
+  negative engines turn into the positive's highlights, while grain spreads over every tone.
+- Settings: `FlexdrumSharpen` (Amount 0 to 300 %, Radius 2 to 40 microns, Grain limit 0 to 20 %),
+  absent when at the defaults (off). Pasted with the Sharpening group, so it goes through copy
+  and paste and full setups; FlexColor saves drop it like every `Flexdrum*` key.
+- One engine call for a setting: `develop::render_engine` wraps the engine with the sharpener
+  for develop, banded exports and viewer tiles; `look_engine` (LUTs, per-pixel) leaves it out.
+- UI: the Sharpening section shows Amount, Radius and Grain limit for Print and Flat.
+- Speed: 7992 x 7992 in 0.7 s (sigma 1 or 2.5 px, imaging at opt-level 3, all cores).
+
 Follow-ups:
 
-- Modern sharpener for the modern engines (linear light, radius in microns on film,
-  grain-aware threshold).
-- Dark limit slider, and showing sharpening at 100 % zoom (`zoom-and-pan.md`): the section edits
-  the view render, where the radius is scaled by the view size, so a fit-to-window view hides
-  most of the effect.
+- Showing sharpening at 100 % zoom (`zoom-and-pan.md`): the section edits the view render, where
+  the radius is scaled by the view size, so a fit-to-window view hides most of the effect.
 - The color noise filter follows the scalar reference; FlexColor on Intel uses an SSE2 path with
   a float reciprocal for it, which may round differently by a level (docs/re/image-pipeline.md
   §II.1). No real file with the filter on has been compared yet.
