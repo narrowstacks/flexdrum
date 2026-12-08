@@ -463,6 +463,26 @@ pub fn visible_tiles(size: (usize, usize), part: (f32, f32, f32, f32)) -> Vec<Ti
     out
 }
 
+/// The tiles one tile past `part` all round (see [`visible_tiles`]) that are not in it,
+/// nearest its center first: rendered ahead, so a pan finds them ready.
+pub fn ring_tiles(size: (usize, usize), part: (f32, f32, f32, f32)) -> Vec<TileId> {
+    if size.0 == 0 || size.1 == 0 {
+        return Vec::new();
+    }
+    let (dx, dy) = (TILE as f32 / size.0 as f32, TILE as f32 / size.1 as f32);
+    let grown = (
+        (part.0 - dx).max(0.0),
+        (part.1 - dy).max(0.0),
+        (part.2 + dx).min(1.0),
+        (part.3 + dy).min(1.0),
+    );
+    let shown = visible_tiles(size, part);
+    visible_tiles(size, grown)
+        .into_iter()
+        .filter(|t| !shown.contains(t))
+        .collect()
+}
+
 /// Whether an image shown `shown` points wide, from a working copy `view` pixels wide of a
 /// full render `full` pixels wide, on a screen of `scale` pixels per point, needs tiles: the
 /// screen shows more pixels than the working copy has, and the full render has more.
@@ -1140,6 +1160,23 @@ mod tests {
         assert_eq!(t[0], (1, 0));
         assert_eq!(t.len(), 3 * 2);
         assert!(visible_tiles(size, (0.5, 0.5, 0.5, 0.9)).is_empty());
+    }
+
+    #[test]
+    fn the_ring_is_the_tiles_one_past_the_view() {
+        let size = (4096, 4096);
+        // Tiles 3 and 4 each way in view: the ring is 2..=5 each way, less those four.
+        let ring = ring_tiles(size, (0.4375, 0.4375, 0.5625, 0.5625));
+        assert_eq!(ring.len(), 16 - 4);
+        assert!(ring.iter().all(|&(c, r)| (2..=5).contains(&c)
+            && (2..=5).contains(&r)
+            && !((3..=4).contains(&c) && (3..=4).contains(&r))));
+        // At the image's corner it stops at the edges.
+        let mut ring = ring_tiles(size, (0.0, 0.0, 0.1, 0.1));
+        ring.sort();
+        assert_eq!(ring, [(0, 1), (1, 0), (1, 1)]);
+        // The whole image in view: nothing past it.
+        assert!(ring_tiles(size, (0.0, 0.0, 1.0, 1.0)).is_empty());
     }
 
     #[test]

@@ -2,9 +2,12 @@
 //! display, plays a script of input events, and writes screenshots rendered directly on the GPU.
 //! Works with the screen asleep or locked, so the UI can be tested unattended.
 //!
-//! Usage: `flexdrum-uitest [--size WxH] [SCRIPT]`  (reads stdin when SCRIPT is omitted or `-`)
-//! The window size is fixed at launch: macOS applies resizes on its run loop, which this
-//! harness does not spin, so test small layouts with `--size`.
+//! Usage: `flexdrum-uitest [--size WxH] [--scale S] [SCRIPT]`  (reads stdin when SCRIPT is
+//! omitted or `-`). The window size is fixed at launch: macOS applies resizes on its run loop,
+//! which this harness does not spin, so test small layouts with `--size`. `--scale 2` lays the
+//! window out for a 2x screen whatever screen it is on, for `bench` (docs/perf/panning.md): the
+//! layout and the tiles the viewer asks for are those of a 2x screen, but the GPU still draws
+//! into a surface of the screen's own scale, so screenshots are not of the whole window.
 //!
 //! With FLEXDRUM_UITEST_CHECK_STALE set, every command is followed by a check that the frame
 //! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
@@ -113,7 +116,8 @@
 //!                          frame-cost benchmark: FRAMES frames paced at 60 Hz, each one
 //!                          feeding KIND's input and then drawing the window (without the
 //!                          forced full refresh the other commands use); prints the median and
-//!                          p95 main-thread CPU per frame and the process CPU. KIND:
+//!                          p95 (and the slowest) main-thread CPU per frame and the process
+//!                          CPU. KIND:
 //!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
 //!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
 //!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
@@ -121,8 +125,13 @@
 //!                          even steps, one way: a long pan into parts not seen yet),
 //!                          `scan` (connects the simulator and draws while its preview runs).
 //!                          A second line gives the work per frame (renders of `Workspace`,
-//!                          of the other regions and of the viewer, tile jobs, new images) and
-//!                          how many frames resized the picture or a tile, or lacked a tile
+//!                          of the other regions and of the viewer, tile jobs, new images),
+//!                          the tiles in view sent to a worker over the run (in the app each
+//!                          is missing until its job lands), how many frames resized the
+//!                          picture or a tile or lacked a tile in view, and how many took over
+//!                          16.7 ms of wall time. The harness runs background tasks to the end
+//!                          within the frame, so a tile job never leaves a tile missing here:
+//!                          it shows as a slow frame instead.
 //!   expect-clipboard TEXT  fail unless the clipboard's text contains TEXT
 //!   log LEVEL TEXT         log TEXT at LEVEL (error, warn, info, debug, trace) from the app
 //!   expect-log TEXT        fail unless the app's log file (Settings > Developer) contains TEXT
@@ -190,6 +199,8 @@ struct Harness {
     window: AnyWindowHandle,
     entity: Entity<Workspace>,
     size: (f32, f32),
+    /// `--scale`: the screen scale the window is laid out for, instead of its screen's.
+    scale: Option<f32>,
     /// With FLEXDRUM_UITEST_ANIMATE: when the simulated clock last caught up with real time.
     animate: Option<Instant>,
     /// Where `hold-id` left the pressed pointer, for `release`.
@@ -200,10 +211,11 @@ struct Harness {
     work_mark: [u64; flexdrum_app::perf::KINDS],
 }
 
-/// Opens the app's window offscreen at `size` (points).
+/// Opens the app's window offscreen at `size` (points), laid out for screen `scale` if given.
 fn open_window(
     cx: &mut VisualTestAppContext,
     size_pt: (f32, f32),
+    scale: Option<f32>,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
     let slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Workspace>>>> = Default::default();
     let fill = slot.clone();
@@ -215,6 +227,11 @@ fn open_window(
             cx.new(|cx| gpui_kit::base::Root::new(ws, window, cx))
         })
         .expect("open offscreen window");
+    if let Some(s) = scale {
+        window
+            .update(cx, |_, window, _| window.set_scale_factor(s))
+            .expect("set the window's scale");
+    }
     let entity = slot.borrow_mut().take().expect("workspace entity");
     (window.into(), entity)
 }
@@ -290,16 +307,19 @@ impl Harness {
         frames: usize,
         mut input: impl FnMut(&mut Self, usize),
     ) -> Result<(), String> {
+        use flexdrum_app::perf::Work::TileLate;
         let period = Duration::from_micros(16_667);
         // Leave drawing to the platform's frame callback (draws only when the window is dirty).
         let natural = std::env::var_os("FLEXDRUM_BENCH_NATURAL").is_some();
         let mut per_frame = Vec::with_capacity(frames);
+        let mut walls = Vec::with_capacity(frames);
         let mut look = FrameLook::default();
         let work0 = flexdrum_app::perf::counts();
         let (wall0, cpu0) = (Instant::now(), flexdrum_app::platform::process_cpu_time());
         let mut next = Instant::now();
         for i in 0..frames {
             let t0 = flexdrum_app::platform::thread_cpu_time();
+            let w0 = Instant::now();
             input(self, i);
             self.animation_frame();
             self.cx.run_until_parked();
@@ -309,6 +329,7 @@ impl Harness {
                     .map_err(|e| format!("bench: {e}"))?;
             }
             per_frame.push(flexdrum_app::platform::thread_cpu_time() - t0);
+            walls.push(w0.elapsed());
             look.frame(self);
             next += period;
             if let Some(d) = next.checked_duration_since(Instant::now()) {
@@ -321,25 +342,37 @@ impl Harness {
             * 100.0;
         let work1 = flexdrum_app::perf::counts();
         per_frame.sort();
+        // The test dispatcher runs background tasks on this thread until they finish, so a
+        // tile job lands in the frame that asked for it (no tile is ever missing in view) and
+        // shows here as wall time instead: in the app those frames would lack the tiles.
+        let late = walls.iter().filter(|&&w| w > period).count();
+        let wall_max = walls.iter().max().copied().unwrap_or_default();
+        let scale = self
+            .cx
+            .update_window(self.window, |_, window, _| window.scale_factor())
+            .map_err(|e| format!("bench: {e}"))?;
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
         let pick = |q: f64| per_frame[((per_frame.len() - 1) as f64 * q).round() as usize];
         let per = |k: usize| (work1[k] - work0[k]) as f64 / frames as f64;
         println!(
-            "bench {name} frames={frames} median_ms={:.3} p95_ms={:.3} mean_ms={:.3} process_cpu_pct={proc_pct:.1} wall_s={:.2}",
+            "bench {name} frames={frames} median_ms={:.3} p95_ms={:.3} max_ms={:.3} mean_ms={:.3} process_cpu_pct={proc_pct:.1} wall_s={:.2} scale={scale}",
             ms(pick(0.5)),
             ms(pick(0.95)),
+            ms(pick(1.0)),
             ms(per_frame.iter().sum::<Duration>()) / frames as f64,
             wall.as_secs_f64(),
         );
         println!(
-            "bench {name} per-frame: workspace_renders={:.2} region_renders={:.2} viewer_renders={:.2} tile_jobs={:.2} images={:.2}; frames with a resized picture or tile={} with tiles missing in view={}",
+            "bench {name} per-frame: workspace_renders={:.2} region_renders={:.2} viewer_renders={:.2} tile_jobs={:.2} images={:.2} tiles_late={}; frames with a resized picture or tile={} with tiles missing in view={}; frames over 16.7 ms wall={late} slowest={:.1} ms",
             per(0),
             per(1),
             per(2),
             per(3),
             per(4),
+            work1[TileLate as usize] - work0[TileLate as usize],
             look.resized,
             look.holes,
+            ms(wall_max),
         );
         Ok(())
     }
@@ -1475,7 +1508,7 @@ impl Harness {
                     .cx
                     .update_window(old, |_, window, _| window.remove_window());
                 self.pump(100);
-                let (window, entity) = open_window(&mut self.cx, self.size);
+                let (window, entity) = open_window(&mut self.cx, self.size, self.scale);
                 self.window = window;
                 self.entity = entity;
                 self.instant_sim();
@@ -1705,6 +1738,7 @@ fn main() {
         unsafe { std::env::set_var("FLEXDRUM_SKIP_ONBOARDING", "1") };
     }
     let mut size_arg = (1440.0f32, 900.0f32);
+    let mut scale_arg = None;
     let mut script: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -1712,6 +1746,9 @@ fn main() {
             let v = args.next().expect("--size WxH");
             let (w, h) = v.split_once('x').expect("--size WxH");
             size_arg = (w.parse().expect("width"), h.parse().expect("height"));
+        } else if a == "--scale" {
+            let v = args.next().expect("--scale S");
+            scale_arg = Some(v.parse::<f32>().expect("--scale S"));
         } else {
             script = Some(a);
         }
@@ -1726,12 +1763,13 @@ fn main() {
         flexdrum_app::workspace::apply_look(&s, cx);
         flexdrum_app::workspace::bind_keys(cx);
     });
-    let (window, entity) = open_window(&mut cx, size_arg);
+    let (window, entity) = open_window(&mut cx, size_arg, scale_arg);
     let mut h = Harness {
         cx,
         window,
         entity,
         size: size_arg,
+        scale: scale_arg,
         animate: std::env::var_os("FLEXDRUM_UITEST_ANIMATE").map(|_| Instant::now()),
         held: None,
         saved: Default::default(),
