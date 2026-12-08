@@ -64,6 +64,11 @@
 //!                          whole): steps through a batch one job at a time, with no gap in
 //!                          which a fast scan could run on
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
+//!   host-start SECRET      start a scanner host (the simulator, at the app's sim speed) on this
+//!                          machine with SECRET and put its address in Settings > Scanning >
+//!                          Network scanner; from then on `sim-hold`, `sim-step`, `sim-release`
+//!                          and `sim-fault` act on the host's simulator
+//!   host-drop              cut the app's connection to the host as a network failure would
 //!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
 //!                          folder, like `answer`)
 //!   answer [PATH ...]      answer the next file prompt (Open, Choose, Import, Save, ...) with
@@ -188,7 +193,9 @@ use std::io::{BufRead, Read};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flexdrum_app::session::HoldState;
+use flexdrum_app::session::remote::Secret;
+use flexdrum_app::session::remote::host::{Host, HostConfig, HostSource};
+use flexdrum_app::session::{HoldState, ScanHold};
 use flexdrum_app::workspace::Workspace;
 use flexdrum_app::workspace::pick;
 use flexdrum_app::workspace::testid::{Placed, TestIds};
@@ -209,6 +216,8 @@ struct Harness {
     saved: std::collections::HashMap<String, Bounds<Pixels>>,
     /// The work counts at `work-mark`.
     work_mark: [u64; flexdrum_app::perf::KINDS],
+    /// The scanner host `host-start` started.
+    host: Option<Host>,
 }
 
 /// Opens the app's window offscreen at `size` (points), laid out for screen `scale` if given.
@@ -747,10 +756,17 @@ impl Harness {
         }
     }
 
+    /// The simulator's hold: the host's once `host-start` ran, else the app's.
+    fn hold(&self) -> ScanHold {
+        match &self.host {
+            Some(h) => h.session().hold().clone(),
+            None => self.cx.read(|cx| self.entity.read(cx).scan_hold().clone()),
+        }
+    }
+
     /// A scan is waiting on `sim-release`.
     fn held(&self) -> bool {
-        self.cx
-            .read(|cx| self.entity.read(cx).scan_hold().state() == HoldState::Holding)
+        self.hold().state() == HoldState::Holding
     }
 
     /// The simulator runs instantly in tests unless the script asks for a speed.
@@ -1242,8 +1258,7 @@ impl Harness {
                     "" => 0.0,
                     f => f.parse().map_err(|e| format!("sim-hold: {e}"))?,
                 };
-                self.cx
-                    .read(|cx| self.entity.read(cx).scan_hold().arm_at(at));
+                self.hold().arm_at(at);
             }
             "sim-fail" => {
                 let n: u64 = rest.trim().parse().map_err(|e| format!("sim-fail: {e}"))?;
@@ -1252,8 +1267,12 @@ impl Harness {
             }
             "sim-fault" => {
                 for spec in rest.split_whitespace() {
-                    self.cx
-                        .read(|cx| self.entity.read(cx).sim_faults().apply(spec))?;
+                    match &self.host {
+                        Some(h) => h.session().sim_faults().apply(spec)?,
+                        None => self
+                            .cx
+                            .read(|cx| self.entity.read(cx).sim_faults().apply(spec))?,
+                    }
                 }
             }
             "notify-advance" => {
@@ -1279,13 +1298,34 @@ impl Harness {
             }
             "sim-step" => {
                 let f: f32 = rest.trim().parse().map_err(|e| format!("sim-step: {e}"))?;
-                self.cx
-                    .read(|cx| self.entity.read(cx).scan_hold().release_to(f));
+                self.hold().release_to(f);
                 self.pump(50);
             }
             "sim-release" => {
-                self.cx
-                    .read(|cx| self.entity.read(cx).scan_hold().release());
+                self.hold().release();
+                self.pump(50);
+            }
+            "host-start" => {
+                let secret = Secret::parse(rest.trim()).ok_or("host-start: a longer secret")?;
+                let speed = self.cx.read(|cx| self.entity.read(cx).sim_speed_value());
+                let host = Host::start(HostConfig {
+                    bind: "127.0.0.1:0".parse().unwrap(),
+                    secret,
+                    source: HostSource::Simulator,
+                    name: "test host".into(),
+                    sim_speed: flextight::sim::SimSpeed::new(speed),
+                })
+                .map_err(|e| format!("host-start: {e}"))?;
+                let address = host.addr().to_string();
+                self.cx.update(|cx| {
+                    self.entity
+                        .update(cx, |w, cx| w.set_network_address(&address, cx))
+                });
+                self.host = Some(host);
+                self.pump(50);
+            }
+            "host-drop" => {
+                self.cx.read(|cx| self.entity.read(cx).sever_network());
                 self.pump(50);
             }
             "task-hold" => {
@@ -1774,6 +1814,7 @@ fn main() {
         held: None,
         saved: Default::default(),
         work_mark: Default::default(),
+        host: None,
     };
     h.instant_sim();
     let e = h.entity.clone();

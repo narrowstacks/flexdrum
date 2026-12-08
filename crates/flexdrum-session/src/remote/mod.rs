@@ -54,6 +54,29 @@ impl Secret {
             .join("-")
     }
 
+    /// The secret stored at `path`, or a new one written there (readable by the owner only)
+    /// when there is none or `renew`. True when it is new.
+    pub fn load_or_create(path: &std::path::Path, renew: bool) -> std::io::Result<(Secret, bool)> {
+        if !renew && let Ok(text) = std::fs::read_to_string(path) {
+            return Secret::parse(&text).map(|s| (s, false)).ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("{} holds no usable secret", path.display()),
+                )
+            });
+        }
+        let s = Secret::generate();
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        std::io::Write::write_all(&mut o.open(path)?, format!("{}\n", s.display()).as_bytes())?;
+        Ok((s, true))
+    }
+
     /// The Noise pre-shared key. The secret is long and random, so a plain hash is enough.
     fn psk(&self) -> [u8; 32] {
         let mut h = Sha256::new();

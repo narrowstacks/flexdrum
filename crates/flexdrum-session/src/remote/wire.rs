@@ -416,6 +416,7 @@ impl ToHost {
 
 /// Host to client.
 #[derive(Debug, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)] // One message at a time; boxing would only add a step.
 pub enum ToClient {
     /// The first message after the handshake: the host serves this client.
     Welcome {
@@ -633,8 +634,10 @@ pub fn sample_bytes(s: &[u16]) -> Vec<u8> {
 
 /// Samples from little-endian bytes.
 pub fn samples(b: &[u8]) -> Vec<u16> {
-    b.chunks_exact(2)
-        .map(|p| u16::from_le_bytes([p[0], p[1]]))
+    b.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| u16::from_le_bytes(*p))
         .collect()
 }
 
@@ -683,7 +686,7 @@ impl Assembly {
     /// error.
     pub fn add(&mut self, band: &RowBand) -> Result<(), String> {
         let row = band.width as usize * 3;
-        if row == 0 || band.data.len() % row != 0 {
+        if row == 0 || !band.data.len().is_multiple_of(row) {
             return Err("ragged rows".into());
         }
         if band.first == 0 {

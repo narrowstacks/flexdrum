@@ -22,7 +22,9 @@ use crate::widgets::{SelectionExt, sheet_header, sheet_surface, tool_button};
 use crate::workspace::testid::tid;
 use crate::workspace::{Sheet, Workspace};
 
-pub use model::{AppSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label};
+pub use model::{
+    AppSettings, NetworkSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label,
+};
 pub(super) use model::{config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
 
@@ -42,6 +44,7 @@ impl Workspace {
         if sheet == Sheet::Preferences {
             self.ensure_name_inputs(window, cx);
             self.ensure_credit_inputs(window, cx);
+            self.ensure_network_inputs(window, cx);
         }
         if sheet == Sheet::Preferences {
             if self.settings.settings_pane == SettingsPane::Scanner {

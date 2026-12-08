@@ -1,0 +1,63 @@
+# Network scanning (#206): the app drives a scanner host on this machine (the simulator behind
+# an encrypted link): a wrong secret is refused, then a preview and a batch scan with the live
+# display, and a connection dropped mid-scan fails the batch like a lost scanner until Reconnect.
+host-start TEST1-SECRT-FOR22-THE33-HOST4
+expect network: address="127.0.0.1:
+expect remote=false secret=none
+expect-visible dev-net
+# Without a secret the button says where to enter it.
+click-id dev-net
+expect status: Enter the scanner host's secret in Settings > Scanning
+keys secondary-,
+click-id pref-pane-scanning
+scroll-to pref-net-secret
+click-id pref-net-secret
+type WRONG-SECRT-FOR22-THE33-HOST4
+expect secret=set
+shot network-prefs.png
+keys escape
+click-id dev-net
+wait-for status: Could not connect to 127.0.0.1
+expect the host refused the secret
+expect connected: no
+expect remote=false
+# The right secret connects.
+keys secondary-,
+click-id pref-net-secret
+keys secondary-a
+type TEST1-SECRT-FOR22-THE33-HOST4
+keys escape
+click-id dev-net
+wait-for connected: Imacon Flextight 848
+expect status: Connected to Imacon Flextight 848 SIM0000848 on 127.0.0.1:
+expect remote=true
+click-id preview
+idle 60
+expect preview 60x60
+# A batch fills in live, row bands coming over the network.
+drag 500 300 545 345
+sim-hold
+keys secondary-r
+wait-for live: Job(1) partial rendered
+expect busy: true
+shot network-live-scan.png
+sim-release
+idle 60
+expect live: none
+expect save=Saved
+# The network drops mid-scan: the job fails, the connection is reported lost, Reconnect is offered.
+sim-hold
+keys secondary-r
+wait-for live: Job(2) partial rendered
+host-drop
+idle 60
+expect connected: no
+expect status: Scanner connection lost. Lost the connection to the scanner host 127.0.0.1:
+expect reconnect: manual
+expect Failed("the connection to the scanner host was lost
+expect-visible reconnect
+shot network-lost.png
+click-id reconnect
+wait-for connected: Imacon Flextight 848
+expect status: Reconnected to Imacon Flextight 848
+expect remote=true

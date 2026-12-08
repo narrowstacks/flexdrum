@@ -178,6 +178,18 @@ impl Workspace {
                             })),
                     ));
                 }
+                if let Some(host) =
+                    Some(self.settings.network.address.as_str()).filter(|a| !a.is_empty())
+                {
+                    bar = bar.child(tid(
+                        "dev-net",
+                        button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .icon(icon(IconName::Cable))
+                            .label(format!("Connect {host}"))
+                            .tooltip("The scanner host in Settings > Scanning > Network scanner")
+                            .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+                    ));
+                }
                 // The start card has its own, bigger "Use simulator".
                 bar = bar
                     .when(!self.shows_start_card(), |b| {

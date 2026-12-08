@@ -310,6 +310,8 @@ pub struct Session {
     events: async_channel::Sender<Event>,
     /// The connection to a scanner host while one is the scanner.
     remote: Arc<Mutex<Option<Link>>>,
+    /// A local scanner is connected or waited for.
+    local: Arc<AtomicBool>,
 }
 
 struct Progress {
@@ -349,6 +351,7 @@ impl Session {
             failing: Arc::default(),
             pending: Arc::default(),
             hold: ScanHold::default(),
+            active: Arc::default(),
         };
         let session = Session {
             commands: tx,
@@ -361,6 +364,7 @@ impl Session {
             hold: links.hold.clone(),
             events: ev_tx,
             remote: Arc::default(),
+            local: links.active.clone(),
         };
         let worker = Worker::new(links, sim_speed, session.sim_faults.clone());
         thread::Builder::new()
@@ -390,7 +394,9 @@ impl Session {
                     old.close();
                 }
                 // A local scanner lets go first, so only one is connected.
-                let _ = self.commands.send(Command::Disconnect);
+                if self.local.load(Ordering::Relaxed) {
+                    let _ = self.commands.send(Command::Disconnect);
+                }
                 let link = Link::open(host, self.events.clone(), false);
                 link.call(ToHost::Connect);
                 *remote = Some(link);
@@ -559,6 +565,8 @@ struct Links {
     failing: Arc<Mutex<HashSet<u64>>>,
     pending: Arc<Mutex<VecDeque<ScanJob>>>,
     hold: ScanHold,
+    /// A local scanner is connected or waited for.
+    active: Arc<AtomicBool>,
 }
 
 impl Links {
@@ -725,7 +733,14 @@ impl Worker {
     fn run(mut self, rx: std::sync::mpsc::Receiver<Command>) {
         while let Some(cmd) = self.next_command(&rx) {
             self.handle(cmd);
+            self.note_active();
         }
+    }
+
+    /// Tells the session whether a local scanner is connected or waited for.
+    fn note_active(&self) {
+        let active = self.scanner.is_some() || self.watch.is_some();
+        self.links.active.store(active, Ordering::Relaxed);
     }
 
     /// The next command; while a lost scanner is watched for, looks for it between commands.
@@ -737,7 +752,10 @@ impl Worker {
             };
             match rx.recv_timeout(w.poll()) {
                 Ok(c) => return Some(c),
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => self.poll_watch(),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    self.poll_watch();
+                    self.note_active();
+                }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return None,
             }
         }
@@ -1858,6 +1876,7 @@ mod tests {
             failing: Arc::default(),
             pending: Arc::default(),
             hold: ScanHold::default(),
+            active: Arc::default(),
         };
         (
             Worker::new(links, SimSpeed::default(), SimFaults::default()),

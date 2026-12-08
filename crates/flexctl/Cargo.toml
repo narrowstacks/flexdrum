@@ -11,6 +11,7 @@ flextight.workspace = true
 flexdrum-imaging.workspace = true
 flexdrum-library.workspace = true
 flexdrum-acquisition.workspace = true
+flexdrum-session.workspace = true
 log.workspace = true
 clap = { version = "4", features = ["derive"] }
 env_logger = "0.11"

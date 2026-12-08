@@ -197,6 +197,7 @@ impl Workspace {
                 )),
                 cx,
             ))
+            .child(self.network_rows(cx))
             .child(self.firmware_prefs(cx))
     }
 

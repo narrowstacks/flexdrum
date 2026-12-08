@@ -39,6 +39,7 @@ mod menus;
 mod names;
 mod nav_shortcuts;
 mod negative;
+mod network;
 mod notifications;
 mod open_in_app;
 mod open_urls;
@@ -564,6 +565,7 @@ pub struct Workspace {
     names: names::NameEditor,
     /// The default byline, copyright and keywords fields in Settings.
     credit_inputs: Option<prefs::CreditInputs>,
+    network_inputs: Option<network::NetworkInputs>,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
     /// A slider per adjustment knob (`flexdrum_imaging::knobs`).
@@ -800,6 +802,7 @@ impl Workspace {
             pane_focus: cx.focus_handle(),
             names: Default::default(),
             credit_inputs: None,
+            network_inputs: None,
             key_edit: Default::default(),
             sliders,
             syncing_sliders: false,

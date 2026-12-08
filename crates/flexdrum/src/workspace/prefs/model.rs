@@ -142,6 +142,20 @@ impl EnginePref {
     }
 }
 
+/// The scanner host to connect to: its address (host or host:port) and the secret it printed.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct NetworkSettings {
+    pub address: String,
+    pub secret: String,
+}
+
+impl std::fmt::Debug for NetworkSettings {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "NetworkSettings({})", self.address)
+    }
+}
+
 /// Settings kept between runs (settings.json in the config folder). Missing fields take their
 /// defaults, so older files keep working.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -225,6 +239,8 @@ pub struct AppSettings {
     pub idle_minutes: u32,
     /// Write the scanner's serial number into saved 3F files (exports never carry it).
     pub include_serial: bool,
+    /// A scanner on another machine (Settings > Scanning > Network scanner).
+    pub network: NetworkSettings,
     /// The scanner firmware sheet was shown on a first launch.
     #[serde(default)]
     pub firmware_intro_seen: bool,
@@ -571,6 +587,7 @@ impl Default for AppSettings {
             calibrate_every_scan: false,
             idle_minutes: 10,
             include_serial: true,
+            network: NetworkSettings::default(),
             firmware_intro_seen: false,
             info_section_seen: true,
             live_effect: LiveEffect::default(),
