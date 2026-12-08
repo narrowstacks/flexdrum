@@ -31,6 +31,7 @@
 //!   idle [SECONDS]         wait until nothing is scanning, rendering or saving (default 120 s)
 //!   shot PATH.png          screenshot of the window; a relative PATH goes under
 //!                          $FLEXDRUM_UITEST_SHOTS or out/ui-shots, folders are created
+//!                          (skipped on Windows, where GPUI cannot read the window back)
 //!   record PATH.mp4 SECONDS [FPS]
 //!                          video of the window for SECONDS (default 30 fps) through ffmpeg;
 //!                          real-time pacing: a frame that comes late repeats the last one.
@@ -193,6 +194,7 @@ use std::io::{BufRead, Read};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use flexdrum_app::platform::uitest::*;
 use flexdrum_app::session::remote::Secret;
 use flexdrum_app::session::remote::host::{Host, HostConfig, HostSource};
 use flexdrum_app::session::{HoldState, ScanHold};
@@ -202,7 +204,7 @@ use flexdrum_app::workspace::testid::{Placed, TestIds};
 use gpui_kit::*;
 
 struct Harness {
-    cx: VisualTestAppContext,
+    cx: UiTestContext,
     window: AnyWindowHandle,
     entity: Entity<Workspace>,
     size: (f32, f32),
@@ -218,11 +220,13 @@ struct Harness {
     work_mark: [u64; flexdrum_app::perf::KINDS],
     /// The scanner host `host-start` started.
     host: Option<Host>,
+    /// Whether this platform can read the window's pixels; `shot` is skipped where it cannot.
+    shots: bool,
 }
 
 /// Opens the app's window offscreen at `size` (points), laid out for screen `scale` if given.
 fn open_window(
-    cx: &mut VisualTestAppContext,
+    cx: &mut UiTestContext,
     size_pt: (f32, f32),
     scale: Option<f32>,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
@@ -1229,6 +1233,12 @@ impl Harness {
                     .map_err(|e| format!("record: {e}"))?;
                 self.record(path, secs, fps)?;
             }
+            "shot" if !self.shots => {
+                println!(
+                    "shot {}: skipped, no screenshots on this platform",
+                    rest.trim()
+                );
+            }
             "shot" => {
                 self.pump(30);
                 let img = self
@@ -1794,9 +1804,7 @@ fn main() {
         }
     }
 
-    let platform = gpui_kit::platform::current_platform(false);
-    let mut cx =
-        VisualTestAppContext::with_asset_source(platform, Arc::new(flexdrum_app::icons::Assets));
+    let mut cx = ui_test_context(Arc::new(flexdrum_app::icons::Assets));
     cx.update(|cx| {
         gpui_kit::init(cx);
         let s = flexdrum_app::workspace::AppSettings::load();
@@ -1815,6 +1823,7 @@ fn main() {
         saved: Default::default(),
         work_mark: Default::default(),
         host: None,
+        shots: captures_pixels(),
     };
     h.instant_sim();
     let e = h.entity.clone();
