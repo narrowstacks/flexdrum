@@ -1004,13 +1004,13 @@ fn data_beside(work: &Work, line: Line, clock: &Clock) -> Option<DxMark> {
     })
 }
 
-/// Merges reads of one code (from neighboring lines, angles and offsets): the most common
-/// decode of a cluster wins, at the mean position of its reads.
+/// Merges reads of one code (from neighboring lines, angles and offsets): the decode with the
+/// most weight (squared quality, so a few clean reads outvote many marginal ones) wins, at the mean position of its reads.
 fn merge(found: Vec<DxMark>) -> Vec<DxMark> {
     let mut out: Vec<DxMark> = clusters(found, SAME_CODE_CM, |m| m.center)
         .iter()
         .filter_map(|g| {
-            let (code, ms) = most_common(g, |m| m.code)?;
+            let (code, ms) = most_common(g, |m| m.code, |m| m.quality * m.quality)?;
             Some(DxMark {
                 code,
                 center: mean_center(&ms, |m| m.center),
@@ -1030,7 +1030,7 @@ fn merge_frames(found: Vec<FrameMark>) -> Vec<FrameMark> {
     let mut out: Vec<FrameMark> = clusters(found, SAME_FRAME_CODE_CM, |m| m.center)
         .iter()
         .filter_map(|g| {
-            let (index, ms) = most_common(g, |m| m.index)?;
+            let (index, ms) = most_common(g, |m| m.index, |_| 1.0)?;
             Some(FrameMark {
                 index,
                 center: mean_center(&ms, |m| m.center),
@@ -1062,8 +1062,12 @@ fn clusters<T>(mut found: Vec<T>, near: (f32, f32), at: impl Fn(&T) -> (f32, f32
     groups
 }
 
-/// The most common value in a group and the reads that have it.
-fn most_common<T, K: PartialEq + Copy>(g: &[T], key: impl Fn(&T) -> K) -> Option<(K, Vec<&T>)> {
+/// The value with the most weight in a group and the reads that have it.
+fn most_common<T, K: PartialEq + Copy>(
+    g: &[T],
+    key: impl Fn(&T) -> K,
+    weight: impl Fn(&T) -> f32,
+) -> Option<(K, Vec<&T>)> {
     let mut tally: Vec<(K, Vec<&T>)> = Vec::new();
     for m in g {
         match tally.iter_mut().find(|t| t.0 == key(m)) {
@@ -1071,7 +1075,10 @@ fn most_common<T, K: PartialEq + Copy>(g: &[T], key: impl Fn(&T) -> K) -> Option
             None => tally.push((key(m), vec![m])),
         }
     }
-    tally.into_iter().max_by_key(|t| t.1.len())
+    let total = |t: &(K, Vec<&T>)| t.1.iter().map(|m| weight(m)).sum::<f32>();
+    tally
+        .into_iter()
+        .max_by(|a, b| total(a).total_cmp(&total(b)))
 }
 
 fn mean_center<T>(ms: &[&T], at: impl Fn(&T) -> (f32, f32)) -> (f32, f32) {
@@ -1580,13 +1587,14 @@ mod tests {
     #[ignore]
     fn read_rate_by_resolution() {
         // Rendered at 1600 dpi with optical blur, then box-reduced like a coarse scan.
-        for blur in [0.04, 0.08] {
+        for (older, blur) in [(false, 0.04), (false, 0.08), (true, 0.04), (true, 0.08)] {
             for px_mm in [3.5f32, 4.0, 4.25, 4.5, 4.75, 5.0, 6.0, 8.0] {
                 let (mut want, mut right, mut wrong, mut trusted) = (0, 0, 0, 0);
                 let runs = 40;
                 for seed in 0..runs {
                     let r = Rebate {
                         blur_mm: blur,
+                        first_frame: if older { None } else { Some(10) },
                         first_mm: 3.0 + seed as f32 * 0.137,
                         skew_deg: (seed % 5) as f32 * 0.3 - 0.6,
                         along_mm: 80.0,
@@ -1624,11 +1632,53 @@ mod tests {
                     }
                 }
                 eprintln!(
-                    "blur {blur} mm, {px_mm} px/mm: {right}/{want} codes, {wrong} wrong, \
-                     product trusted on {trusted}/{runs} strips"
+                    "{} blur {blur} mm, {px_mm} px/mm: {right}/{want} codes, {wrong} wrong, \
+                     product trusted on {trusted}/{runs} strips",
+                    if older { "older" } else { "31-bit" }
                 );
             }
         }
+    }
+
+    /// Wrong codes among older 23-bit reads on full-width film, per read and per merged
+    /// code: `cargo test -p flexdrum-imaging --lib dx::tests::older_code_misreads -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore]
+    fn older_code_misreads() {
+        let (mut want, mut right, mut wrong) = (0, 0, 0);
+        for seed in 0..40u64 {
+            for skew in [1.2f32, -1.2, 0.6] {
+                for mirrored in [true, false] {
+                    let r = Rebate {
+                        first_frame: None,
+                        across_mm: 35.0,
+                        along_mm: 80.0,
+                        dpi: 800.0,
+                        skew_deg: skew,
+                        mirrored,
+                        first_mm: 3.0 + seed as f32 * 0.19,
+                        seed: seed + 1,
+                        ..Rebate::default()
+                    };
+                    let got = read_rebate(&r);
+                    let codes = r.codes();
+                    want += codes.len();
+                    for m in &got.marks {
+                        if codes.iter().any(|(_, c)| *c == m.code) {
+                            right += 1;
+                        } else {
+                            wrong += 1;
+                            eprintln!(
+                                "wrong {} reads {} skew {skew} mirrored {mirrored} seed {seed} q {}",
+                                m.code, m.reads, m.quality
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("older code: {right}/{want} codes read, {wrong} wrong");
     }
 
     #[test]
@@ -1709,6 +1759,27 @@ mod tests {
         );
         assert!(got.marks.iter().all(|m| m.code.frame.is_none()));
         assert_eq!(got.frame_at((1.0, 4.6)), None);
+    }
+
+    /// Two flipped bits (115-10 as 81-10) pass the older code's one parity bit; on full-width
+    /// film at 800 dpi and 1.2 degrees such reads outnumbered the clean ones in a cluster.
+    #[test]
+    fn older_code_misread_is_outvoted_by_clean_reads() {
+        for (seed, skew, mirrored) in [(33, 1.2, false), (34, -1.2, true), (38, 1.2, false)] {
+            let r = Rebate {
+                first_frame: None,
+                across_mm: 35.0,
+                along_mm: 80.0,
+                dpi: 800.0,
+                skew_deg: skew,
+                mirrored,
+                first_mm: 3.0 + seed as f32 * 0.19,
+                seed: seed + 1,
+                ..Rebate::default()
+            };
+            let got = check(&r, 1.0);
+            assert!(got.marks.iter().all(|m| m.quality > 0.5), "{got:?}");
+        }
     }
 
     #[test]
