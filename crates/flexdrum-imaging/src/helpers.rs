@@ -1,7 +1,7 @@
 //! The shared numeric helpers of the imaging crate: order statistics (percentile, median),
-//! luma and gray, 14-bit to 8-bit conversion, the box-approximated Gaussian blur, and
-//! [`Pages`], the working buffer for large planes. Look here before writing one of these in a
-//! module of its own.
+//! luma and gray, 14-bit to 8-bit conversion, the Gaussian blurs (box-approximated, and exact
+//! taps for banded renders), and [`Pages`], the working buffer for large planes. Look here
+//! before writing one of these in a module of its own.
 //!
 //! Where two variants differ on purpose, both live here under names that say which is which.
 //! Every order statistic returns `None` for an empty input; the caller decides what that means.
@@ -93,6 +93,11 @@ pub fn luma_601(px: &[u16]) -> u16 {
 /// FlexColor parity does not apply.
 pub fn luma_fast(px: &[u16]) -> u16 {
     ((u32::from(px[0]) + 2 * u32::from(px[1]) + u32::from(px[2])) / 4).min(16383) as u16
+}
+
+/// Rec. 709 luminance of linear RGB (sRGB primaries).
+pub fn luminance_709(rgb: [f32; 3]) -> f32 {
+    0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
 }
 
 // 14-bit (and 16-bit) samples to 8-bit.
@@ -336,6 +341,46 @@ pub(crate) fn gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Page
         v = Some(box_pass(&along, w, h, r, false));
     }
     v.unwrap_or_else(|| Pages::copy_of(src))
+}
+
+/// Rows (and columns) of context either side that [`gaussian_blur_exact`] of `sigma` reads.
+pub(crate) fn gaussian_reach(sigma: f32) -> usize {
+    (3.0 * sigma.max(0.0)).ceil() as usize
+}
+
+/// Gaussian blur of `sigma` pixels with true taps out to [`gaussian_reach`], edges clamped. Each
+/// output is a sum in a fixed order over its neighbors, so a band of rows blurred with
+/// `gaussian_reach` rows of context on each side matches the whole plane bit for bit (the box
+/// approximation's running sums do not).
+pub(crate) fn gaussian_blur_exact(src: &[f32], w: usize, h: usize, sigma: f32) -> Pages<f32> {
+    let reach = gaussian_reach(sigma);
+    if reach == 0 || w == 0 || h == 0 {
+        return Pages::copy_of(src);
+    }
+    let taps: Vec<f32> = (-(reach as isize)..=reach as isize)
+        .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let sum: f32 = taps.iter().sum();
+    let taps: Vec<f32> = taps.iter().map(|t| t / sum).collect();
+    let r = reach as isize;
+    let along = Pages::fill(w, h, |y, out| {
+        let row = &src[y * w..(y + 1) * w];
+        for (x, o) in out.iter_mut().enumerate() {
+            *o = (-r..=r)
+                .zip(&taps)
+                .map(|(i, t)| t * row[(x as isize + i).clamp(0, w as isize - 1) as usize])
+                .sum();
+        }
+    });
+    Pages::fill(w, h, |y, out| {
+        out.fill(0.0);
+        for (i, t) in (-r..=r).zip(&taps) {
+            let yy = (y as isize + i).clamp(0, h as isize - 1) as usize;
+            for (o, v) in out.iter_mut().zip(&along[yy * w..(yy + 1) * w]) {
+                *o += t * v;
+            }
+        }
+    })
 }
 
 #[cfg(test)]
@@ -599,6 +644,23 @@ mod tests {
         assert!(b[11 * w + 18] > b[11 * w + 21] && b[11 * w + 21] > b[11 * w + 24]);
         // Rows and columns blur alike.
         assert!((b[11 * w + 21] - b[14 * w + 18]).abs() < 1e-6);
+    }
+
+    #[test]
+    fn exact_gaussian_keeps_a_flat_field_and_matches_in_bands() {
+        let (w, h, sigma) = (23, 40, 1.7);
+        let flat = gaussian_blur_exact(&vec![0.25; w * h], w, h, sigma);
+        assert!(flat.iter().all(|v| (v - 0.25).abs() < 1e-6));
+        let v = samples(7, w * h)
+            .iter()
+            .map(|x| x.abs().min(10.0))
+            .collect::<Vec<_>>();
+        let whole = gaussian_blur_exact(&v, w, h, sigma);
+        let reach = gaussian_reach(sigma);
+        // Rows 12..30 from a band with `reach` rows of context each side.
+        let (y0, y1) = (12 - reach, 30 + reach);
+        let band = gaussian_blur_exact(&v[y0 * w..y1 * w], w, y1 - y0, sigma);
+        assert_eq!(&band[reach * w..(reach + 18) * w], &whole[12 * w..30 * w]);
     }
 
     #[test]

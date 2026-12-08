@@ -166,6 +166,15 @@ impl Workspace {
                 },
             );
         }
+        if let Some(m) = self
+            .selected
+            .and_then(|i| develop::modern_sharpening(&self.docs[i].setting()))
+        {
+            out += &format!(
+                "modern_sharpen: amount={} radius={} grain={}\n",
+                m.amount, m.radius_um, m.grain_limit
+            );
+        }
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }

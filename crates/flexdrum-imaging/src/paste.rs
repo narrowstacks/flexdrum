@@ -7,7 +7,7 @@
 use plist::Value;
 
 use crate::develop::{
-    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SKEW_KEY,
+    DUST_DETECTOR_KEY, DUST_FILL_KEY, ENGINE_KEY, GRAIN_KEY, GRAY_MIX_KEY, SHARPEN_KEY, SKEW_KEY,
 };
 use crate::settings::{ImageDescription, ImageSetting};
 
@@ -58,7 +58,7 @@ impl PasteGroup {
             PasteGroup::Tone => "Brightness, contrast, curves, levels, gamma",
             PasteGroup::Color => "Saturation and color correction",
             PasteGroup::Engine => "Film type, negative engine, exposure and balance",
-            PasteGroup::Sharpening => "Unsharp mask and color noise",
+            PasteGroup::Sharpening => "Unsharp mask, color noise and the modern sharpener",
             PasteGroup::Dust => "Dust repair and the grain filter",
             PasteGroup::Crop => "The crops drawn on a preview, as fractions of the frame",
             PasteGroup::Orientation => "Rotation, mirroring and straightening",
@@ -192,6 +192,9 @@ pub fn paste_groups(from: &ImageSetting, onto: &ImageSetting, groups: PasteGroup
     }
     if groups.contains(PasteGroup::Engine) {
         copy_extra(from, &mut s, &[ENGINE_KEY, GRAY_MIX_KEY]);
+    }
+    if groups.contains(PasteGroup::Sharpening) {
+        copy_extra(from, &mut s, &[SHARPEN_KEY]);
     }
     if groups.contains(PasteGroup::Dust) {
         copy_extra(from, &mut s, &[GRAIN_KEY, DUST_DETECTOR_KEY, DUST_FILL_KEY]);

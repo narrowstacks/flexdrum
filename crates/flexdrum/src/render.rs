@@ -797,6 +797,7 @@ pub fn render_view(
         repaired.as_deref(),
         &input.setting,
         input.dark,
+        input.dpi,
         true,
         input.scale,
     );

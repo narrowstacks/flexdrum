@@ -54,7 +54,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Unsharp mask](unsharp-mask.md) | Exact `CSharpenAndBlur` port (done, golden mean 0.87 to 0.03) plus a modern sharpener | done-partly | M | none |
+| [Unsharp mask](unsharp-mask.md) | Exact `CSharpenAndBlur` port (golden mean 0.87 to 0.03) for the classic engine; modern sharpener for Print and Flat (linear light, radius in microns, grain limit) | done | M | none |
 | [ICC color management](icc-color-management.md) | 848 input profile (or labeled stand-in) to sRGB, Adobe RGB, ProPhoto, P3 and gray with embedded profiles; color-managed viewer (export conversion then display profile); follow-ups: BPC and intents, CMYK, soft proof, library grid | done-partly | L | none |
 | [Dust and scratch removal](dust-and-scratch-removal.md) | `CFilmRepair` port, an Auto detector with mask overlay, editable masks (brush) and a texture fill done | done-partly | L | preview cache, zoom |
 | [Advanced dust removal](advanced-dust-removal.md) | No IR on Flextight: score Auto's candidates (edge sharpness, flat interior, shape, frame edges; a small RGB term on B&W from a pilot on real scans); learn from brush edits; grain-aware fill and optional LaMa ([research](../research/dust-removal-without-ir.md)). Candidate scoring, frame edges, scratches at any angle and the texture fill ([#203](../research/dust-fill-quality.md)) done | done-partly | L | dust removal, whole-scan repair, editable masks |

@@ -7,6 +7,10 @@
 //! scalar reference (`CSharpenAndBlur::HorizontalSum`/`VerticalSum`) integer for integer and float
 //! for float; FlexColor streams lines through a ring buffer, this processes whole images with the
 //! same edge replication.
+//!
+//! Flexdrum's own sharpener for the Print and Flat engines is [`modern`].
+
+pub mod modern;
 
 use crate::color::Lightness;
 use crate::helpers::luma_601;

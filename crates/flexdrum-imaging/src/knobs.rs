@@ -35,6 +35,10 @@ pub enum KnobId {
     UsmThreshold,
     UsmDarkLimit,
     ColorNoise,
+    /// The Print and Flat engines' sharpener ([`develop::ModernSharpening`]).
+    ModernAmount,
+    ModernRadius,
+    ModernGrain,
     Exposure,
     Red,
     Green,
@@ -71,6 +75,10 @@ pub enum Format {
     Signed3,
     /// FlexColor's Auto %: a clip percentage above 0, 0.8 % at 0, none at -1, headroom below.
     AutoPct,
+    /// Microns on the film.
+    Microns,
+    /// A percentage with one decimal.
+    Fixed1Pct,
 }
 
 impl Format {
@@ -88,6 +96,8 @@ impl Format {
                 n if n < 0 => format!("{}% room", -n),
                 n => format!("{n}%"),
             },
+            Format::Microns => format!("{v:.0} \u{b5}m"),
+            Format::Fixed1Pct => format!("{v:.1}%"),
         }
     }
 }
@@ -286,6 +296,22 @@ macro_rules! negative {
         (
             |s| negative_get(s, |$n| $field),
             |s, v| negative_set(s, v, |$n| $field),
+        )
+    };
+}
+
+/// The get and set of one field of a Print or Flat setting's modern sharpening.
+macro_rules! modern_sharpen {
+    ($field:ident) => {
+        (
+            |s| develop::modern_sharpening(s).map(|m| m.$field),
+            |s, v| {
+                let Some(mut m) = develop::modern_sharpening(s) else {
+                    return false;
+                };
+                m.$field = v;
+                develop::set_modern_sharpening(s, &m)
+            },
         )
     };
 }
@@ -617,6 +643,34 @@ pub const KNOBS: &[Knob] = &[
         Format::TenthsPx,
         classic!(sharpen.color_noise_radius),
     ),
+    // Print and Flat engines' sharpening.
+    row(
+        KnobId::ModernAmount,
+        "msharp-amount",
+        "Amount",
+        Section::Sharpening,
+        (0.0, 300.0, 5.0, 0.0),
+        Format::Percent,
+        modern_sharpen!(amount),
+    ),
+    row(
+        KnobId::ModernRadius,
+        "msharp-radius",
+        "Radius",
+        Section::Sharpening,
+        (2.0, 40.0, 1.0, 8.0),
+        Format::Microns,
+        modern_sharpen!(radius_um),
+    ),
+    row(
+        KnobId::ModernGrain,
+        "msharp-grain",
+        "Grain limit",
+        Section::Sharpening,
+        (0.0, 20.0, 0.5, 2.0),
+        Format::Fixed1Pct,
+        modern_sharpen!(grain_limit),
+    ),
     // Classic engine selective color correction: per hue region, the six colors added.
     cc!(0, "cc-r-r", "Red"),
     cc!(1, "cc-r-g", "Green"),
@@ -847,15 +901,38 @@ mod tests {
                 "red",
                 "green",
                 "blue",
+                "msharp-amount",
+                "msharp-radius",
+                "msharp-grain",
                 "crosstalk",
                 "dust-level"
             ]
         );
         assert_eq!(
             flat,
-            ["exp", "red", "green", "blue", "crosstalk", "dust-level"]
+            [
+                "exp",
+                "red",
+                "green",
+                "blue",
+                "msharp-amount",
+                "msharp-radius",
+                "msharp-grain",
+                "crosstalk",
+                "dust-level"
+            ]
         );
-        assert_eq!(gray_print, ["exp", "pcon", "dust-level"]);
+        assert_eq!(
+            gray_print,
+            [
+                "exp",
+                "pcon",
+                "msharp-amount",
+                "msharp-radius",
+                "msharp-grain",
+                "dust-level"
+            ]
+        );
     }
 
     #[test]
