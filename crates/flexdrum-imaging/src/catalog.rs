@@ -469,11 +469,15 @@ pub fn parse_shutter(s: &str) -> Option<(u32, u32)> {
 }
 
 /// The frame number after `prev`: its leading number plus one, with the same zero padding.
-/// "12" gives "13", "09" gives "10", "12A" gives "13", nothing numeric gives "1".
+/// "12" gives "13", "09" gives "10", "12A" gives "13", nothing numeric gives "1". The edge
+/// print before frame 0 counts on along the film: "XX", "X", "00", "0".
 pub fn next_frame_no(prev: Option<&str>) -> String {
     let Some(p) = prev.map(str::trim) else {
         return "1".into();
     };
+    if let Some(next) = crate::dx::next_leader_label(p) {
+        return next;
+    }
     let digits: String = p.chars().take_while(char::is_ascii_digit).collect();
     match digits.parse::<u32>() {
         Ok(n) => format!("{:0width$}", n + 1, width = digits.len()),
@@ -1009,8 +1013,13 @@ mod tests {
         assert_eq!(next_frame_no(Some("12")), "13");
         assert_eq!(next_frame_no(Some("09")), "10");
         assert_eq!(next_frame_no(Some("12A")), "13");
-        assert_eq!(next_frame_no(Some("00")), "01");
-        assert_eq!(next_frame_no(Some("X")), "1");
+        assert_eq!(next_frame_no(Some("00")), "0");
+        assert_eq!(next_frame_no(Some("00A")), "0");
+        assert_eq!(next_frame_no(Some("XA")), "00");
+        assert_eq!(next_frame_no(Some("XX")), "X");
+        assert_eq!(next_frame_no(Some("0")), "1");
+        assert_eq!(next_frame_no(Some("007")), "008");
+        assert_eq!(next_frame_no(Some("Y")), "1");
     }
 
     #[test]

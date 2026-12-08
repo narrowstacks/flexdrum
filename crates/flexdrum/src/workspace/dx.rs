@@ -24,9 +24,11 @@ pub(crate) struct DxRead {
 }
 
 impl DxRead {
-    /// The edge number under a crop (fractions of the preview), when the code is trusted.
+    /// The edge number under a crop (fractions of the preview), when the codes are trusted.
     fn frame_for(&self, y: f32, h: f32) -> Option<String> {
-        self.reading.vote().filter(|v| v.confident())?;
+        if !self.reading.frames_trusted() {
+            return None;
+        }
         let along = self.size_cm.1;
         self.reading.frame_at((y * along, (y + h) * along))
     }

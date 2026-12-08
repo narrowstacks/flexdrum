@@ -6,7 +6,7 @@ Depends on: auto-frame-detection, roll-cataloging-and-metadata
 Implemented (2026-12-06):
 
 - Decoder: `crates/flexdrum-imaging/src/dx.rs`, pure. The preview is reduced to about 12 px/mm
-  (5 px per module; below 5 px/mm nothing is read) as one density per pixel. Lines are followed
+  (5 px per module; below 4.5 px/mm nothing is read) as one density per pixel. Lines are followed
   along the film every 0.2 mm across (at the measured skew, or at 0 and +-1.5 degrees), the
   clock track found by its run lengths (5, 1 x 23, 3 modules, or 5, 1 x 15, 3 for the older
   code) against a running min/max threshold, in either direction and either polarity (dense
@@ -57,6 +57,31 @@ Implemented (2026-12-06):
   frames 9 and 10.
 - Not measured: the acceptance target on the owner's 3F files (none with a visible DX rebate
   were available).
+
+Gaps closed (2026-12-07, #161):
+
+- Leader labels: frames -2 and -3 (coded 62 and 61) are "X" and "XX", the leader running "XX,
+  XXA, X, XA, 00, 00A, 0, 0A, 1" (Fuji's US 5,336,873 FIG. 5A; "00" coded 63 was read on real
+  Kodak Gold). A roll's next frame counts on along it: "XX", "X", "00", "0", "1"
+  (`catalog::next_frame_no`, through `dx::next_leader_label`); before, "00" gave "01".
+- Frame code: the optional single-track 3-of-9 code on the other edge (ISO 1007 6.2: seven bars
+  and six spaces, wide or narrow, entry a wide bar and narrow space, exit a narrow space and
+  narrow bar, three of the nine data elements wide) is read on the same lines as the DX code, by
+  run widths against their total (so its size need not be known; narrow 0.15 to 0.8 mm
+  accepted), in either direction and polarity, with a quiet zone at each end. The patterns per
+  frame are FIG. 5A to 5D of US 5,336,873 (00 to 36A, E, and the end-of-roll alternatives for 12,
+  20 and 24 exposures); ISO's own table 5 is not public. The 3-of-9 code has no check, so its
+  numbers are used only when two or more codes agree on where frame 0 falls
+  (`DxReading::frame_track`), and only when the DX codes carry no frame numbers (the older
+  23-bit code, or a masked coded edge). `flexctl dx` lists them as "frame code".
+- Coarse previews: the floor is 4.5 px/mm (114 dpi), not 5. Strips rendered at 1600 dpi and
+  box-reduced (40 strips each, 160 codes, skew -0.6 to 0.6 degrees): at 4.5 px/mm every code
+  reads with 0.04 or 0.08 mm blur; at 4.25, 160 and 148 of 160; at 4.0, 159 and 81 of 160 (with
+  0.08 mm blur 23 of 40 strips trusted); at 3.5, 19 and 1 of 160. No wrong code at any of these. The Kodak Gold photo
+  box-reduced reads all four codes at 4.25 to 4.75 px/mm at four pixel phases, two to four at 4.0,
+  at most one at 3.5; the blurrier "Kodak 200" photo reads one code at 6 px/mm and none at 5 or
+  under. Under 4.5 px/mm reading is not
+  reliable, so it is not tried (`read_rate_by_resolution`, ignored, reproduces the sweep).
 
 ## Goal
 
@@ -126,6 +151,11 @@ engine preset.
 
 ## Sources
 
+- Fuji, US patent 5,336,873, "Photographic film having frame number bar codes" (the 3-of-9
+  frame code: element structure and per-frame patterns in FIG. 5A to 5D, and the leader labels
+  XX, XXA, X, XA, 00, 00A before frame 0):
+  https://patents.google.com/patent/US5336873A/en ; Fuji's EP 0320880 (Code 3 of 9 on the edge
+  across from the DX code): https://patents.google.com/patent/EP0320880A2/en
 - Kodak, US patent 4,965,628, "Photographic film with latent image multi-field bar code and
   eye-readable symbols" (layout, two codes per frame, frame numbers):
   https://patents.google.com/patent/US4965628A/en
@@ -171,7 +201,10 @@ engine preset.
 - Confirm the `dx_unverified` numbers (Portra 160/400 current, Ektar, ColorPlus, Pro 400H,
   Ektachrome E100, Lomography, Phoenix) on real film, and add stocks with no number yet
   (CineStill and Vision3 carry KeyKode; Fujicolor 200 by Kodak, Kentmere, Fomapan, Acros).
-- A preview at under 5 px/mm is not read; a fast strip scan of the rebate at about 1000 dpi
+- A preview at under 4.5 px/mm is not read; a fast strip scan of the rebate at about 1000 dpi
   would cover coarse previews.
-- Frame numbers before -1 ("X", "XA") are not labelled; "00" counts on to "01", not "0".
-- The optional second frame-number code (3-of-9) on the other edge is not read.
+- The frame code reader is tested on synthetic film only (no real film with it was found); its
+  size and place across the film in the synthetic strip are guesses.
+- A wrong 23-bit DX read (81-10 for 115-10, two flipped bits) was seen on synthetic full-width
+  film at 800 dpi with 1.2 degrees of skew, mirrored; the vote outweighs it, but the parity bit
+  alone cannot catch it.
