@@ -30,23 +30,7 @@ pub(in crate::workspace) fn resolve_output_profiles(
     rgb: OutputSpace,
     gray: GrayOutput,
 ) -> (OutputSpace, GrayOutput) {
-    let rgb = match rgb {
-        OutputSpace::Custom(_) => OutputSpace::custom(&config_dir().output_profile(false))
-            .unwrap_or_else(|e| {
-                log::warn!("output profile: {e}");
-                OutputSpace::default()
-            }),
-        o => o,
-    };
-    let gray = match gray {
-        GrayOutput::Custom(_) => GrayOutput::custom(&config_dir().output_profile(true))
-            .unwrap_or_else(|e| {
-                log::warn!("gray output profile: {e}");
-                GrayOutput::default()
-            }),
-        g => g,
-    };
-    (rgb, gray)
+    flexdrum_library::settings::resolve_output_profiles(rgb, gray, &config_dir())
 }
 
 fn custom_id(rgb: OutputSpace, gray: GrayOutput, is_gray: bool) -> Option<u64> {

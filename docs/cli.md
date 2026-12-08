@@ -659,23 +659,28 @@ image, and each one is optional.
 
 **Exports**
 
+The export flags below start from the app's Settings (read from `settings.json` in the config
+folder): a flag you leave out takes the app's value, and a flag you pass wins. With no settings
+file the defaults in the tables apply, and they are the app's own. See "Following the app's
+settings" below for the list.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--tiff FILE` | | TIFF export. |
 | `--bits N` | 16 | Bit depth of `--tiff`. |
 | `--export FILE` | | JPEG, PNG, WebP, AVIF, TIFF or DNG, from `--export-format` or the extension. |
 | `--export-format` | from extension | `tiff`, `jpeg`, `png`, `webp`, `avif`, `dng`. |
-| `--export-bits N` | 16 | Bit depth for TIFF and PNG; other formats write 8. |
-| `--quality N` | 90 | Lossy quality 1 to 100 (JPEG, WebP, AVIF). |
-| `--long-edge PX` | | Longest side of `--export`; never enlarges. |
-| `--output-sharpening` | `off` | `off`, `low`, `standard`, `high`, applied after resizing. |
+| `--export-bits N` | app (16) | Bit depth for TIFF and PNG; other formats write 8. |
+| `--quality N` | app (90) | Lossy quality 1 to 100 (JPEG, WebP, AVIF). |
+| `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
+| `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
 | `--linear FILE` | | The uncorrected linear scan as a 16-bit TIFF. |
 | `--log FILE` | | The uncorrected scan in the log encoding a LUT takes, 16-bit TIFF. |
 | `--lut FILE` | | The color and tone as a 3D LUT (`.cube`) for Resolve, Photoshop, darktable. Sharpening and dust repair are not in it. |
 | `--lut-size N` | 65 | Grid points per channel, 2 to 256. 65 is the most Resolve reads. |
 | `--dng FILE` | | A linear DNG for raw editors. |
-| `--dng-content` | `scan` | `scan` (as calibrated: a raw negative stays a negative) or `positive` (the Flat/Print scene-linear positive, for negatives). |
-| `--gps` | off | Write the roll's coordinates to exports. Place names always go. |
+| `--dng-content` | app (`scan`) | `scan` (as calibrated: a raw negative stays a negative) or `positive` (the Flat/Print scene-linear positive, for negatives). |
+| `--gps` | app (off) | Write the roll's coordinates to exports. Place names always go. |
 
 `--export out.jpg` writes a JPEG; `--export-format` is needed only when the extension does not
 say. Exports are written in addition to `--tiff`, so one run can make several files.
@@ -684,11 +689,30 @@ say. Exports are written in addition to `--tiff`, so one run can make several fi
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--output-space` | `adobe-rgb` (`none` with `--flexcolor`) | RGB export space: `srgb`, `adobe-rgb`, `prophoto`, `display-p3`, `none`. |
-| `--gray-output` | `gamma22` (`none` with `--flexcolor`) | Gray export space: `gamma22`, `gamma18`, `none`. |
+| `--output-space` | app (`adobe-rgb`); `none` with `--flexcolor` | RGB export space: `srgb`, `adobe-rgb`, `prophoto`, `display-p3`, `none`. |
+| `--gray-output` | app (`gamma22`); `none` with `--flexcolor` | Gray export space: `gamma22`, `gamma18`, `none`. |
 | `--input-profile FILE` | auto | Scanner ICC profile. |
-| `--rounding` | `round` (`truncate` with `--flexcolor`) | How 8-bit samples are made from 14-bit: `truncate`, `round`, `dither`. |
-| `--no-compress` | off | TIFF without Deflate (compressed unless `--flexcolor`). |
+| `--rounding` | app (`round`); `truncate` with `--flexcolor` | How 8-bit samples are made from 14-bit: `truncate`, `round`, `dither`. |
+| `--no-compress` | app (compressed) | TIFF without Deflate (uncompressed with `--flexcolor`). |
+
+**Following the app's settings**
+
+When a flag is absent, flexctl uses the value in the app's Settings instead of a fixed default:
+
+| Setting in the app | Flag that overrides it |
+|---|---|
+| Export size (pixels or percent), print size (ppi) | `--long-edge` (replaces the size; the ppi stays) |
+| Bit depth, quality, output sharpening | `--export-bits`, `--quality`, `--output-sharpening` |
+| DNG content, GPS coordinates | `--dng-content`, `--gps` (can only turn GPS on) |
+| Default byline, copyright, keywords | `--byline`, `--copyright`, `--keywords` (an empty value clears it) |
+| 8-bit rounding, TIFF compression | `--rounding`, `--no-compress` (can only turn compression off) |
+| RGB and gray output space, including a custom profile | `--output-space`, `--gray-output`, `--output-profile`, `--gray-profile` |
+| Link exports to their scan | `--link` (can only turn linking on) |
+
+The format of `--export` still comes from `--export-format` or the file's extension, not from the
+app's format. `--flexcolor` keeps FlexColor's rounding, compression and color choices whatever
+the app says. A missing, unreadable or partial settings file leaves the defaults for what it does
+not hold. Set `FLEXDRUM_CONFIG_DIR` to read another folder's settings.
 
 **File names**
 
