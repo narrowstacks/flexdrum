@@ -165,8 +165,12 @@ struct Output {
     export: Option<PathBuf>,
     /// Link --export to its source scan (round-trip editing), even when the app's setting
     /// "Link exports to their scan" is off. Without this flag the app's setting decides.
-    #[arg(long, requires = "export")]
+    #[arg(long, requires = "export", overrides_with = "no_link")]
     link: bool,
+    /// Do not link --export to its source scan, even when the app's setting is on. The last of
+    /// --link and --no-link wins.
+    #[arg(long, requires = "export", overrides_with = "link")]
+    no_link: bool,
     /// Format of --export (default: from its extension).
     #[arg(long, value_parser = choices::export_format(), requires = "export")]
     export_format: Option<Format>,
@@ -195,8 +199,12 @@ struct Output {
     rounding: Option<Rounding8>,
     /// Write TIFF exports without Deflate compression (default: the app's setting, compressed;
     /// uncompressed with --flexcolor).
-    #[arg(long)]
+    #[arg(long, overrides_with = "compress")]
     no_compress: bool,
+    /// Write TIFF exports with Deflate compression, even when the app's setting is off. The last
+    /// of --compress and --no-compress wins.
+    #[arg(long, overrides_with = "no_compress")]
+    compress: bool,
     /// Color space of RGB TIFF exports. Default: the app's setting (adobe-rgb), or none with
     /// --flexcolor.
     #[arg(long, value_parser = choices::output_space())]
@@ -247,8 +255,12 @@ struct Output {
     dng_content: Option<DngContent>,
     /// Write the roll's GPS coordinates to exports (default: the app's setting, off; place names
     /// always go).
-    #[arg(long)]
+    #[arg(long, overrides_with = "no_gps")]
     gps: bool,
+    /// Leave the roll's GPS coordinates out of exports, even when the app's setting is on. The
+    /// last of --gps and --no-gps wins.
+    #[arg(long, overrides_with = "gps")]
+    no_gps: bool,
     #[command(flatten)]
     naming: names::NameArgs,
 }
@@ -591,7 +603,7 @@ fn write_outputs_with(
         if let Some(p) = &out.export {
             let spec = export_spec(out, settings, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
-                let linked = out.link || settings.link;
+                let linked = pick(out.link, out.no_link, settings.link);
                 let src = source.as_deref().filter(|s| s.is_file() && linked);
                 let lib = src.and_then(|_| roundtrip::existing_library(None));
                 let job = ExportJob {
@@ -642,7 +654,7 @@ fn write_outputs_with(
     {
         let p = p.as_path();
         let opts = DngOptions {
-            gps: out.gps || settings.spec.gps,
+            gps: pick(out.gps, out.no_gps, settings.spec.gps),
             credit: credit(out, &settings.spec.credit),
             content: out.dng_content.unwrap_or(settings.spec.dng_content),
             input: resolved.input.clone(),
@@ -711,9 +723,7 @@ fn export_options(
     } else {
         settings.options(None)
     };
-    if out.no_compress {
-        opts.compress = false;
-    }
+    opts.compress = pick(out.compress, out.no_compress, opts.compress);
     if let Some(r) = out.rounding {
         opts.rounding = r;
     }
@@ -770,10 +780,22 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
         ppi: base.ppi,
         sharpening: out.output_sharpening.unwrap_or(base.sharpening),
         dng_content: out.dng_content.unwrap_or(base.dng_content),
-        gps: out.gps || base.gps,
+        gps: pick(out.gps, out.no_gps, base.gps),
         credit: credit(out, &base.credit),
         flat: out.flat,
     })
+}
+
+/// A yes/no choice: the flag for it, or the flag against it (clap keeps only the last one given),
+/// else the app's value.
+fn pick(on: bool, off: bool, app: bool) -> bool {
+    if on {
+        true
+    } else if off {
+        false
+    } else {
+        app
+    }
 }
 
 /// The byline, copyright and keywords of the export: the app's, each replaced by its flag (an
@@ -1356,6 +1378,70 @@ mod tests {
             o.color.as_mut().unwrap().input = None;
             o
         });
+    }
+
+    /// The yes/no choices as (gps, link, compress) after resolving against an app setting.
+    fn yes_no(extra: &[&str], s: &ExportSettings) -> (bool, bool, bool) {
+        let mut args = vec!["--export", "x.out"];
+        args.extend_from_slice(extra);
+        let out = convert(&args);
+        let spec = export_spec(&out, s, Path::new("x.png")).unwrap();
+        let opts = export_options(&out, s, None).unwrap();
+        (spec.gps, pick(out.link, out.no_link, s.link), opts.compress)
+    }
+
+    /// --no-gps, --no-link and --compress reverse an app setting for one run.
+    #[test]
+    fn opposite_flags_override_the_apps_settings() {
+        // App: GPS on, link on, compression off.
+        let on = app_settings();
+        assert_eq!(yes_no(&[], &on), (true, true, false));
+        assert_eq!(
+            yes_no(&["--no-gps", "--no-link", "--compress"], &on),
+            (false, false, true)
+        );
+        // App: GPS off, link off, compression on. The first flags still turn them the other way.
+        let off = ExportSettings::default();
+        assert_eq!(yes_no(&[], &off), (false, false, true));
+        assert_eq!(
+            yes_no(&["--gps", "--link", "--no-compress"], &off),
+            (true, true, false)
+        );
+    }
+
+    /// When both flags of a pair are given, the last one wins.
+    #[test]
+    fn the_last_of_a_flag_pair_wins() {
+        for s in [app_settings(), ExportSettings::default()] {
+            assert_eq!(
+                yes_no(
+                    &[
+                        "--gps",
+                        "--no-gps",
+                        "--link",
+                        "--no-link",
+                        "--compress",
+                        "--no-compress"
+                    ],
+                    &s
+                ),
+                (false, false, false)
+            );
+            assert_eq!(
+                yes_no(
+                    &[
+                        "--no-gps",
+                        "--gps",
+                        "--no-link",
+                        "--link",
+                        "--no-compress",
+                        "--compress"
+                    ],
+                    &s
+                ),
+                (true, true, true)
+            );
+        }
     }
 
     /// End to end: the written file follows the app's size setting, and a flag overrides it.
