@@ -6,9 +6,11 @@ use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{ExportOptions, Flavor, SaveOptions};
 use flexdrum_imaging::icc::ColorOptions;
 use flexdrum_imaging::lut::{self, LutOptions};
+use flexdrum_library::settings::ExportSettings;
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_new_path, pick_path};
+use super::prefs::AppSettings;
 use super::tasks::Task;
 use super::{SaveState, Workspace};
 use crate::doc::Kind;
@@ -44,22 +46,20 @@ impl Workspace {
         self.run_export(i, path, spec, opts, cx);
     }
 
+    /// The export choices from Settings, as `flexctl` reads them from the same file.
+    pub(super) fn export_settings(&self) -> ExportSettings {
+        export_settings_of(&self.settings)
+    }
+
     /// The export options from Settings: one place for single and batch exports.
     pub(super) fn export_options(&self) -> ExportOptions {
-        ExportOptions {
-            rounding: self.settings.export_rounding,
-            compress: self.settings.compress_exports,
-            color: Some(self.export_color()),
-        }
+        self.export_settings()
+            .options(Some(self.input_profile.clone()))
     }
 
     /// The color management of exports, from Settings.
     pub(super) fn export_color(&self) -> ColorOptions {
-        ColorOptions {
-            rgb: self.settings.output_space,
-            gray: self.settings.gray_output,
-            input: Some(self.input_profile.clone()),
-        }
+        self.export_options().color.unwrap_or_default()
     }
 
     /// Asks where to save the selected document's look as a 3D LUT.
@@ -212,5 +212,49 @@ impl Workspace {
         let dir = self.output_dir();
         let _ = std::fs::create_dir_all(&dir);
         cx.reveal_path(&dir);
+    }
+}
+
+/// The export choices in `s`; `ExportSettings::from_bytes` reads the same ones from the file.
+fn export_settings_of(s: &AppSettings) -> ExportSettings {
+    ExportSettings {
+        spec: s.export.clone(),
+        rounding: s.export_rounding,
+        compress: s.compress_exports,
+        space: s.output_space,
+        gray: s.gray_output,
+        link: s.link_exports,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppSettings, ExportSettings, export_settings_of};
+    use flexdrum_imaging::document::Rounding8;
+    use flexdrum_imaging::export::Format;
+    use flexdrum_imaging::icc::{GrayOutput, OutputSpace};
+    use flexdrum_library::ConfigDir;
+
+    /// The file the app writes is read back by the shared reader (what flexctl uses) as the same
+    /// export settings, and a fresh app starts from the library's defaults.
+    #[test]
+    fn the_settings_file_reads_back_as_the_apps_export_settings() {
+        let cfg = ConfigDir::at("/nonexistent");
+        let mut s = AppSettings::default();
+        assert_eq!(export_settings_of(&s), ExportSettings::default());
+        s.export.format = Format::WebP;
+        s.export.quality = 55;
+        s.export.long_edge = Some(1600);
+        s.export.credit.byline = Some("A".into());
+        s.export_rounding = Rounding8::Truncate;
+        s.compress_exports = false;
+        s.output_space = OutputSpace::DisplayP3;
+        s.gray_output = GrayOutput::Gamma18;
+        s.link_exports = true;
+        let bytes = serde_json::to_vec_pretty(&s).unwrap();
+        assert_eq!(
+            ExportSettings::from_bytes(&bytes, &cfg),
+            export_settings_of(&s)
+        );
     }
 }

@@ -41,6 +41,7 @@ use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flexdrum_library::export::{self, ExportJob, Source, Write};
+use flexdrum_library::settings::ExportSettings;
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -168,28 +169,33 @@ struct Output {
     #[arg(long, value_parser = choices::export_format(), requires = "export")]
     export_format: Option<Format>,
     /// Bit depth of --export for formats with 16-bit samples (TIFF, PNG); others write 8.
-    #[arg(long, default_value_t = ExportSpec::default().bits, requires = "export")]
-    export_bits: u16,
-    /// Quality of lossy --export formats (JPEG, WebP, AVIF), 1 to 100.
-    #[arg(long, default_value_t = ExportSpec::default().quality, requires = "export")]
-    quality: u8,
-    /// Longest side of --export in pixels (never enlarges).
+    /// Default: the app's setting (16).
+    #[arg(long, requires = "export")]
+    export_bits: Option<u16>,
+    /// Quality of lossy --export formats (JPEG, WebP, AVIF), 1 to 100. Default: the app's
+    /// setting (90).
+    #[arg(long, requires = "export")]
+    quality: Option<u8>,
+    /// Longest side of --export in pixels (never enlarges). Replaces the app's size setting.
     #[arg(long, requires = "export")]
     long_edge: Option<u32>,
-    /// Output sharpening of --export, after resizing.
-    #[arg(long, value_parser = choices::sharpening(), default_value = "off", requires = "export")]
-    output_sharpening: OutputSharpening,
-    /// How 8-bit TIFF samples are made from 14-bit ones. Default: round, or truncate (as
-    /// FlexColor does) with --flexcolor.
+    /// Output sharpening of --export, after resizing. Default: the app's setting (off).
+    #[arg(long, value_parser = choices::sharpening(), requires = "export")]
+    output_sharpening: Option<OutputSharpening>,
+    /// How 8-bit TIFF samples are made from 14-bit ones. Default: the app's setting (round), or
+    /// truncate (as FlexColor does) with --flexcolor.
     #[arg(long, value_parser = choices::rounding())]
     rounding: Option<Rounding8>,
-    /// Write TIFF exports without Deflate compression (default: compressed unless --flexcolor).
+    /// Write TIFF exports without Deflate compression (default: the app's setting, compressed;
+    /// uncompressed with --flexcolor).
     #[arg(long)]
     no_compress: bool,
-    /// Color space of RGB TIFF exports. Default: adobe-rgb, or none with --flexcolor.
+    /// Color space of RGB TIFF exports. Default: the app's setting (adobe-rgb), or none with
+    /// --flexcolor.
     #[arg(long, value_parser = choices::output_space())]
     output_space: Option<OutputSpace>,
-    /// Gray space of gray TIFF exports. Default: gamma22, or none with --flexcolor.
+    /// Gray space of gray TIFF exports. Default: the app's setting (gamma22), or none with
+    /// --flexcolor.
     #[arg(long, value_parser = choices::gray_output())]
     gray_output: Option<GrayOutput>,
     /// RGB output profile (.icc) to convert to and embed, instead of --output-space.
@@ -198,13 +204,14 @@ struct Output {
     /// Gray output profile (.icc) to convert to and embed, instead of --gray-output.
     #[arg(long, conflicts_with = "gray_output")]
     gray_profile: Option<PathBuf>,
-    /// Byline (photographer) written into exports whose roll has none.
+    /// Byline (photographer) written into exports whose roll has none. Default: the app's
+    /// setting.
     #[arg(long)]
     byline: Option<String>,
-    /// Copyright notice written into exports whose roll has none.
+    /// Copyright notice written into exports whose roll has none. Default: the app's setting.
     #[arg(long)]
     copyright: Option<String>,
-    /// Keywords added to every export, comma separated.
+    /// Keywords added to every export, comma separated. Default: the app's setting.
     #[arg(long)]
     keywords: Option<String>,
     /// Scanner input profile (.icc). Default: the 848 profile from $FLEXDRUM_INPUT_PROFILE or
@@ -228,10 +235,11 @@ struct Output {
     /// Also export a linear DNG for raw editors (color matrices from --input-profile).
     #[arg(long)]
     dng: Option<PathBuf>,
-    /// What the DNG holds.
-    #[arg(long, value_parser = choices::dng_content(), default_value = "scan")]
-    dng_content: DngContent,
-    /// Write the roll's GPS coordinates to exports (off by default; place names always go).
+    /// What the DNG holds. Default: the app's setting (scan).
+    #[arg(long, value_parser = choices::dng_content())]
+    dng_content: Option<DngContent>,
+    /// Write the roll's GPS coordinates to exports (default: the app's setting, off; place names
+    /// always go).
     #[arg(long)]
     gps: bool,
     #[command(flatten)]
@@ -523,6 +531,20 @@ fn write_outputs(
     name: &str,
     source: Option<&Path>,
 ) -> Result<()> {
+    let settings = ExportSettings::load(&flexdrum_library::ConfigDir::resolve());
+    write_outputs_with(doc, out, path, name, source, &settings)
+}
+
+/// `write_outputs` starting from `settings` (the app's export settings) for every choice the
+/// flags in `out` leave open.
+fn write_outputs_with(
+    doc: &ScanDocument,
+    out: &Output,
+    path: Option<&Path>,
+    name: &str,
+    source: Option<&Path>,
+    settings: &ExportSettings,
+) -> Result<()> {
     let namer = names::Namer::new(&out.naming)?;
     let place = |p: &Path, ext: &str| names::place(namer.as_ref(), doc, name, p, ext);
     // The scan the exports are made from: the file converted, else the 3F written here.
@@ -545,7 +567,7 @@ fn write_outputs(
         )?;
         eprintln!("wrote {}", p.display());
     }
-    let resolved = Resolved::new(out)?;
+    let resolved = Resolved::new(out, settings)?;
     if let Some(opts) = &resolved.opts {
         if let Some(p) = &out.tiff
             && let Some(p) = place(p, "tif")?
@@ -554,9 +576,9 @@ fn write_outputs(
             eprintln!("wrote {}", p.display());
         }
         if let Some(p) = &out.export {
-            let spec = export_spec(out, p)?;
+            let spec = export_spec(out, settings, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
-                let linked = out.link || flexdrum_library::ConfigDir::resolve().link_exports();
+                let linked = out.link || settings.link;
                 let src = source.as_deref().filter(|s| s.is_file() && linked);
                 let lib = src.and_then(|_| roundtrip::existing_library(None));
                 let job = ExportJob {
@@ -607,9 +629,9 @@ fn write_outputs(
     {
         let p = p.as_path();
         let opts = DngOptions {
-            gps: out.gps,
-            credit: credit(out),
-            content: out.dng_content,
+            gps: out.gps || settings.spec.gps,
+            credit: credit(out, &settings.spec.credit),
+            content: out.dng_content.unwrap_or(settings.spec.dng_content),
             input: resolved.input.clone(),
         };
         let r = doc.export_dng(p, &opts)?;
@@ -643,7 +665,7 @@ struct Resolved {
 }
 
 impl Resolved {
-    fn new(out: &Output) -> Result<Resolved> {
+    fn new(out: &Output, settings: &ExportSettings) -> Result<Resolved> {
         let wants_opts = out.tiff.is_some() || out.export.is_some() || out.lut.is_some();
         let input = if wants_opts || out.dng.is_some() {
             load_input_profile(out.input_profile.as_deref())?
@@ -651,7 +673,7 @@ impl Resolved {
             None
         };
         let opts = wants_opts
-            .then(|| export_options(out, input.clone()))
+            .then(|| export_options(out, settings, input.clone()))
             .transpose()?;
         Ok(Resolved { input, opts })
     }
@@ -664,12 +686,17 @@ pub(crate) fn load_input_profile(path: Option<&Path>) -> Result<Option<Arc<Input
         .transpose()?)
 }
 
-/// Color, rounding and compression for TIFF and other exports, from the options.
-fn export_options(out: &Output, input: Option<Arc<InputProfile>>) -> Result<ExportOptions> {
+/// Color, rounding and compression for TIFF and other exports: the app's settings (FlexColor's
+/// with --flexcolor), then the flags.
+fn export_options(
+    out: &Output,
+    settings: &ExportSettings,
+    input: Option<Arc<InputProfile>>,
+) -> Result<ExportOptions> {
     let mut opts = if out.flexcolor {
         ExportOptions::flexcolor()
     } else {
-        ExportOptions::default()
+        settings.options(None)
     };
     if out.no_compress {
         opts.compress = false;
@@ -700,8 +727,10 @@ fn export_options(out: &Output, input: Option<Arc<InputProfile>>) -> Result<Expo
     Ok(opts)
 }
 
-/// The --export format and choices; the format comes from --export-format or the extension.
-fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
+/// The --export format and choices: the app's settings, then the flags. The format comes from
+/// --export-format or the extension.
+fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<ExportSpec> {
+    let base = &settings.spec;
     let format = match out.export_format {
         Some(f) => f,
         None => path
@@ -714,35 +743,39 @@ fn export_spec(out: &Output, path: &Path) -> Result<ExportSpec> {
                 )
             })?,
     };
+    // A size given on the command line replaces the app's size, whichever way that was set.
+    let (long_edge, scale_percent) = match out.long_edge {
+        Some(px) => (Some(px), None),
+        None => (base.long_edge, base.scale_percent),
+    };
     Ok(ExportSpec {
         format,
-        bits: out.export_bits,
-        quality: out.quality,
-        long_edge: out.long_edge,
-        scale_percent: None,
-        ppi: None,
-        sharpening: out.output_sharpening,
-        dng_content: out.dng_content,
-        gps: out.gps,
-        credit: credit(out),
+        bits: out.export_bits.unwrap_or(base.bits),
+        quality: out.quality.unwrap_or(base.quality),
+        long_edge,
+        scale_percent,
+        ppi: base.ppi,
+        sharpening: out.output_sharpening.unwrap_or(base.sharpening),
+        dng_content: out.dng_content.unwrap_or(base.dng_content),
+        gps: out.gps || base.gps,
+        credit: credit(out, &base.credit),
     })
 }
 
-/// The default byline, copyright and keywords of the export.
-fn credit(out: &Output) -> Credit {
-    let text = |v: &Option<String>| {
-        v.clone()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
+/// The byline, copyright and keywords of the export: the app's, each replaced by its flag (an
+/// empty one clears it).
+fn credit(out: &Output, base: &Credit) -> Credit {
+    let text = |v: &str| Some(v.trim().to_string()).filter(|s| !s.is_empty());
     Credit {
-        byline: text(&out.byline),
-        copyright: text(&out.copyright),
+        byline: out.byline.as_deref().map_or(base.byline.clone(), text),
+        copyright: out
+            .copyright
+            .as_deref()
+            .map_or(base.copyright.clone(), text),
         keywords: out
             .keywords
             .as_deref()
-            .map(parse_keywords)
-            .unwrap_or_default(),
+            .map_or(base.keywords.clone(), parse_keywords),
     }
 }
 
@@ -1195,8 +1228,149 @@ mod tests {
     #[test]
     fn flag_defaults_are_the_export_defaults() {
         let out = convert(&["--export", "x.tif"]);
-        let spec = export_spec(&out, Path::new("x.tif")).unwrap();
+        let none = ExportSettings::default();
+        let spec = export_spec(&out, &none, Path::new("x.tif")).unwrap();
         assert_eq!(spec, ExportSpec::default());
+        assert_eq!(
+            export_options(&out, &none, None).unwrap(),
+            ExportOptions::default()
+        );
+        assert!(credit(&out, &none.spec.credit).is_empty());
+    }
+
+    /// The app's settings that differ from the defaults.
+    fn app_settings() -> ExportSettings {
+        let mut s = ExportSettings::default();
+        s.spec.format = Format::Jpeg;
+        s.spec.bits = 8;
+        s.spec.quality = 60;
+        s.spec.scale_percent = Some(50);
+        s.spec.ppi = Some(300);
+        s.spec.sharpening = OutputSharpening::Low;
+        s.spec.dng_content = DngContent::LinearPositive;
+        s.spec.gps = true;
+        s.spec.credit.byline = Some("App Name".into());
+        s.spec.credit.keywords = vec!["film".into()];
+        s.rounding = Rounding8::Dither;
+        s.compress = false;
+        s.space = OutputSpace::Srgb;
+        s.gray = GrayOutput::Gamma18;
+        s.link = true;
+        s
+    }
+
+    /// With no flag for a choice, flexctl takes the app's setting.
+    #[test]
+    fn absent_flags_follow_the_apps_settings() {
+        let s = app_settings();
+        let out = convert(&["--export", "x.out"]);
+        let spec = export_spec(&out, &s, Path::new("x.png")).unwrap();
+        // The format still comes from the file name, not the app's format.
+        assert_eq!(spec.format, Format::Png);
+        assert_eq!((spec.bits, spec.quality, spec.ppi), (8, 60, Some(300)));
+        assert_eq!(spec.scale_percent, Some(50));
+        assert_eq!(spec.sharpening, OutputSharpening::Low);
+        assert_eq!(spec.dng_content, DngContent::LinearPositive);
+        assert!(spec.gps);
+        assert_eq!(spec.credit, s.spec.credit);
+        let opts = export_options(&out, &s, None).unwrap();
+        let color = opts.color.unwrap();
+        assert_eq!(opts.rounding, Rounding8::Dither);
+        assert!(!opts.compress);
+        assert_eq!(
+            (color.rgb, color.gray),
+            (OutputSpace::Srgb, GrayOutput::Gamma18)
+        );
+    }
+
+    /// A flag the user passed wins over the app's setting.
+    #[test]
+    fn explicit_flags_win_over_the_apps_settings() {
+        let s = app_settings();
+        let out = convert(&[
+            "--export",
+            "x.out",
+            "--export-format",
+            "webp",
+            "--export-bits",
+            "16",
+            "--quality",
+            "95",
+            "--long-edge",
+            "1000",
+            "--output-sharpening",
+            "high",
+            "--dng-content",
+            "scan",
+            "--rounding",
+            "round",
+            "--output-space",
+            "prophoto",
+            "--gray-output",
+            "none",
+            "--byline",
+            "  Flag Name ",
+            "--copyright",
+            "",
+            "--keywords",
+            "a, b",
+        ]);
+        let spec = export_spec(&out, &s, Path::new("x.jpg")).unwrap();
+        assert_eq!(spec.format, Format::WebP);
+        assert_eq!((spec.bits, spec.quality), (16, 95));
+        // The flag's size replaces the app's percent; the app's ppi stays.
+        assert_eq!((spec.long_edge, spec.scale_percent), (Some(1000), None));
+        assert_eq!(spec.ppi, Some(300));
+        assert_eq!(spec.sharpening, OutputSharpening::High);
+        assert_eq!(spec.dng_content, DngContent::Scan);
+        assert_eq!(spec.credit.byline.as_deref(), Some("Flag Name"));
+        assert_eq!(spec.credit.copyright, None);
+        assert_eq!(spec.credit.keywords, ["a", "b"]);
+        let opts = export_options(&out, &s, None).unwrap();
+        let color = opts.color.unwrap();
+        assert_eq!(opts.rounding, Rounding8::Round);
+        assert_eq!(
+            (color.rgb, color.gray),
+            (OutputSpace::ProPhoto, GrayOutput::Unconverted)
+        );
+        // --no-compress and --flexcolor are flags too.
+        let fc = convert(&["--export", "x.out", "--flexcolor"]);
+        assert_eq!(export_options(&fc, &s, None).unwrap(), {
+            let mut o = ExportOptions::flexcolor();
+            o.color.as_mut().unwrap().input = None;
+            o
+        });
+    }
+
+    /// End to end: the written file follows the app's size setting, and a flag overrides it.
+    #[test]
+    fn a_written_export_follows_the_settings_unless_a_flag_says_otherwise() {
+        let dir = std::env::temp_dir().join(format!("flexctl-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = flexdrum_library::fixtures::scan(1, develop::Film::Positive);
+        let mut s = ExportSettings::default();
+        s.spec.long_edge = Some(32);
+        // The long edge from the JPEG's start-of-frame marker.
+        let edge = |p: &Path| {
+            let b = std::fs::read(p).unwrap();
+            let i = b
+                .windows(2)
+                .position(|m| m[0] == 0xFF && matches!(m[1], 0xC0..=0xC2))
+                .unwrap();
+            let h = u16::from_be_bytes([b[i + 5], b[i + 6]]);
+            let w = u16::from_be_bytes([b[i + 7], b[i + 8]]);
+            w.max(h)
+        };
+        let a = dir.join("a.jpg");
+        let out = convert(&["--export", a.to_str().unwrap()]);
+        write_outputs_with(&doc, &out, None, "x", None, &s).unwrap();
+        assert_eq!(edge(&a), 32);
+        let b = dir.join("b.jpg");
+        let out = convert(&["--export", b.to_str().unwrap(), "--long-edge", "48"]);
+        write_outputs_with(&doc, &out, None, "x", None, &s).unwrap();
+        assert_eq!(edge(&b), 48);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1223,8 +1397,8 @@ mod tests {
         assert_eq!(out.output_space, Some(OutputSpace::DisplayP3));
         assert_eq!(out.gray_output, Some(GrayOutput::Gamma18));
         assert_eq!(out.rounding, Some(Rounding8::Dither));
-        assert_eq!(out.output_sharpening, OutputSharpening::High);
-        assert_eq!(out.dng_content, DngContent::LinearPositive);
+        assert_eq!(out.output_sharpening, Some(OutputSharpening::High));
+        assert_eq!(out.dng_content, Some(DngContent::LinearPositive));
         assert_eq!(
             out.naming.conflict,
             Some(flexdrum_imaging::naming::Conflict::Skip)
@@ -1244,13 +1418,14 @@ mod tests {
         let doc = flexdrum_library::fixtures::scan(1, develop::Film::Positive);
         let jpg = dir.join("x.jpg");
         let out = convert(&["--export", jpg.to_str().unwrap(), "--long-edge", "64"]);
-        write_outputs(&doc, &out, None, "x", None).unwrap();
+        write_outputs_with(&doc, &out, None, "x", None, &ExportSettings::default()).unwrap();
         assert!(flexdrum_imaging::verify::check_written(&jpg, Format::Jpeg).is_ok());
         // A folder where the file should go.
         let taken = dir.join("taken.jpg");
         std::fs::create_dir_all(&taken).unwrap();
         let out = convert(&["--export", taken.to_str().unwrap()]);
-        assert!(write_outputs(&doc, &out, None, "x", None).is_err());
+        let none = ExportSettings::default();
+        assert!(write_outputs_with(&doc, &out, None, "x", None, &none).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
