@@ -20,9 +20,8 @@
 //! specular highlights, stars) can still look like dust, only less often.
 
 use crate::density::DensityScale;
-use crate::helpers::{box_pass, box_row, gaussian_blur, median_and_robust_sigma};
+use crate::helpers::{Pages, box_pass, box_row, gaussian_blur, median_and_robust_sigma};
 use crate::image::Image;
-use crate::pipeline::par_fill;
 use crate::repair::{Marks, Mask, state};
 
 mod lines;
@@ -103,25 +102,55 @@ pub fn detect_report(linear: &Image, dpi: f64, level: f64) -> (Mask, Report) {
 fn detect_with_report(linear: &Image, dpi: f64, level: f64) -> (Marks, Report) {
     let (w, h) = (linear.width, linear.height);
     let (scratch, cands, report, _) = search(linear, dpi, level);
-    let n = scratch.len();
-    let mut marks = Marks::from_sorted(w, h, scratch, vec![state::SCRATCH; n]);
     // Each speck with a one pixel ring for its soft edge, over pixels not already scratches.
-    let mut ring: Vec<usize> = cands
-        .iter()
-        .filter(|c| c.kept)
-        .flat_map(|c| &c.pixels)
-        .flat_map(|&i| {
-            let (x, y) = (i % w, i / w);
-            (y.saturating_sub(1)..(y + 2).min(h)).flat_map(move |yy| {
-                (x.saturating_sub(1)..(x + 2).min(w)).map(move |xx| yy * w + xx)
+    let ring = || {
+        cands
+            .iter()
+            .filter(|c| c.kept)
+            .flat_map(|c| &c.pixels)
+            .flat_map(|&i| {
+                let (x, y) = (i % w, i / w);
+                (y.saturating_sub(1)..(y + 2).min(h)).flat_map(move |yy| {
+                    (x.saturating_sub(1)..(x + 2).min(w)).map(move |xx| yy * w + xx)
+                })
             })
-        })
-        .filter(|&i| marks.clean(i))
-        .collect();
-    ring.sort_unstable();
-    ring.dedup();
-    marks.set(ring.into_iter().map(|i| (i, state::DUST)).collect());
-    (marks, report)
+            .filter(|i| scratch.binary_search(i).is_err())
+    };
+    // Counted first rather than grown by doubling, which would leave each smaller buffer
+    // resident (#186), then sorted and deduplicated in place.
+    let mut all = Pages::<usize>::zeroed(ring().count());
+    for (o, i) in all.iter_mut().zip(ring()) {
+        *o = i;
+    }
+    drop(cands);
+    all.sort_unstable();
+    let mut n = 0;
+    for k in 0..all.len() {
+        if n == 0 || all[k] != all[n - 1] {
+            all[n] = all[k];
+            n += 1;
+        }
+    }
+    let ring = &all[..n];
+    // Both sorted and apart: merged in raster order, with no full-size mask or second copy.
+    let n = scratch.len() + ring.len();
+    let (mut at, mut states) = (Vec::with_capacity(n), Vec::with_capacity(n));
+    let (mut s, mut r) = (
+        scratch.into_iter().peekable(),
+        ring.iter().copied().peekable(),
+    );
+    loop {
+        let next = match (s.peek(), r.peek()) {
+            (Some(&a), Some(&b)) if a < b => s.next().map(|i| (i, state::SCRATCH)),
+            (_, Some(_)) => r.next().map(|i| (i, state::DUST)),
+            (Some(_), None) => s.next().map(|i| (i, state::SCRATCH)),
+            (None, None) => None,
+        };
+        let Some((i, st)) = next else { break };
+        at.push(i);
+        states.push(st);
+    }
+    (Marks::from_sorted(w, h, at, states), report)
 }
 
 /// Every speck candidate Auto weighed on a scan, with its cues and score, for measuring the
@@ -281,11 +310,11 @@ impl Levels {
             .iter()
             .sum::<f32>()
             / 2.0;
-        let diff = noise(
-            &d.chunks_exact(w)
-                .flat_map(|r| r.windows(2).map(|p| p[1] - p[0]))
-                .collect::<Vec<_>>(),
-        );
+        let diff = noise(&Pages::fill(w - 1, h, |y, row| {
+            for (o, p) in row.iter_mut().zip(d[y * w..(y + 1) * w].windows(2)) {
+                *o = p[1] - p[0];
+            }
+        }));
         let geometry = lines::Geometry::at(dpi);
         let lines = lines::Levels::measure(&d, w, h, &geometry);
         Levels {
@@ -302,7 +331,7 @@ impl Levels {
 }
 
 /// Density of channel `c` less green's, columns `x0..x1` of rows `y0..y1`.
-fn less_green(linear: &Image, c: usize, xs: (usize, usize), ys: (usize, usize)) -> Vec<f32> {
+fn less_green(linear: &Image, c: usize, xs: (usize, usize), ys: (usize, usize)) -> Pages<f32> {
     let lut = lut();
     let d = |v: u16| lut[usize::from(v.min(16383))];
     cropped(linear, xs, ys, |p| d(p[c]) - d(p[1]))
@@ -314,8 +343,8 @@ fn cropped(
     (x0, x1): (usize, usize),
     (y0, y1): (usize, usize),
     f: impl Fn(&[u16; 3]) -> f32 + Sync,
-) -> Vec<f32> {
-    par_fill(x1 - x0, y1 - y0, |y, row| {
+) -> Pages<f32> {
+    Pages::fill(x1 - x0, y1 - y0, |y, row| {
         let src = &linear.row(y0 + y).as_chunks::<3>().0[x0..x1];
         for (o, p) in row.iter_mut().zip(src) {
             *o = f(p);
@@ -361,8 +390,8 @@ impl<'a> Dens<'a> {
 }
 
 /// `a - b`, rows `w` wide.
-fn sub(a: &[f32], b: &[f32], w: usize) -> Vec<f32> {
-    par_fill(w, a.len() / w.max(1), |y, row| {
+fn sub(a: &[f32], b: &[f32], w: usize) -> Pages<f32> {
+    Pages::fill(w, a.len() / w.max(1), |y, row| {
         for ((o, a), b) in row.iter_mut().zip(&a[y * w..]).zip(&b[y * w..]) {
             *o = a - b;
         }
@@ -370,8 +399,8 @@ fn sub(a: &[f32], b: &[f32], w: usize) -> Vec<f32> {
 }
 
 /// `f` of each sample of `v`, rows `w` wide.
-fn map(v: &[f32], w: usize, f: impl Fn(f32) -> f32 + Sync) -> Vec<f32> {
-    par_fill(w, v.len() / w.max(1), |y, row| {
+fn map(v: &[f32], w: usize, f: impl Fn(f32) -> f32 + Sync) -> Pages<f32> {
+    Pages::fill(w, v.len() / w.max(1), |y, row| {
         for (o, &v) in row.iter_mut().zip(&v[y * w..]) {
             *o = f(v);
         }
@@ -396,7 +425,7 @@ fn background_sigma(smax: f32) -> f32 {
 }
 
 /// Density above a background wider than the largest speck.
-fn excess(d: &[f32], w: usize, h: usize, smax: f32) -> Vec<f32> {
+fn excess(d: &[f32], w: usize, h: usize, smax: f32) -> Pages<f32> {
     sub(d, &gaussian_blur(d, w, h, background_sigma(smax)), w)
 }
 
@@ -440,7 +469,7 @@ fn class(v: f32, hi: f32, lo: f32) -> u8 {
 /// The filters of the scratch and speck searches over rows `c0..c0 + h` of `linear`, in
 /// classes for their [`components`], one byte a pixel ([`LINES_V`], [`LINES_H`], [`SPECKS`]).
 /// Each filter runs down the band a row at a time on a thread of its own.
-fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Levels) -> Vec<u8> {
+fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Levels) -> Pages<u8> {
     use stream::{Density, Down, Gauss, Map, Rows};
     let w = linear.width;
     let r = line_len(dpi) / 2;
@@ -490,7 +519,7 @@ fn classify(linear: &Image, c0: usize, h: usize, dpi: f64, t: f32, levels: &Leve
     {
         streams.push(Box::new(Gauss::new(Density::new(linear, c0), w, h, sigma)));
     }
-    let mut out = vec![0u8; w * h];
+    let mut out = Pages::<u8>::zeroed(w * h);
     let (hv, hh) = (levels.along[0], levels.along[1]);
     let n = levels.excess;
     // Clamped edges bias a blur within about three sigmas of the border; that scale does not
@@ -1121,8 +1150,8 @@ fn components(class: &mut [u8], w: usize, h: usize, at: u32) -> Vec<Vec<usize>> 
 /// How much denser a pixel is than both pixels two to either side, across a vertical (or
 /// horizontal) line: the lesser of the two differences, so the dense side of an edge scores
 /// nothing.
-fn ridge(d: &[f32], w: usize, h: usize, vertical: bool) -> Vec<f32> {
-    par_fill(w, h, |y, row| {
+fn ridge(d: &[f32], w: usize, h: usize, vertical: bool) -> Pages<f32> {
+    Pages::fill(w, h, |y, row| {
         for (x, out) in row.iter_mut().enumerate() {
             let (a, b) = if vertical {
                 (
@@ -1145,7 +1174,7 @@ fn ridge(d: &[f32], w: usize, h: usize, vertical: bool) -> Vec<f32> {
 
 /// `ridge` averaged along the line, each sample first limited to three times the grain so a
 /// single speck on the line's path cannot pass for a line.
-fn along(ridge: &[f32], w: usize, h: usize, noise: f32, dpi: f64, vertical: bool) -> Vec<f32> {
+fn along(ridge: &[f32], w: usize, h: usize, noise: f32, dpi: f64, vertical: bool) -> Pages<f32> {
     let c = 3.0 * noise;
     box_pass(
         &map(ridge, w, |v| v.clamp(-c, c)),

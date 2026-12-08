@@ -1950,6 +1950,7 @@ name = "flexdrum-imaging"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytemuck",
  "chrono",
  "fff-format",
  "flate2",
@@ -1961,6 +1962,7 @@ dependencies = [
  "libc",
  "libwebp-sys",
  "log",
+ "memmap2",
  "plist",
  "png 0.18.1",
  "quick-xml 0.42.0",

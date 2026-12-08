@@ -116,14 +116,15 @@ fn export_with_dust_repair_stays_near_the_scan_size() {
     export_with_dust(DustDetector::Classic, 25);
 }
 
-/// The same with Auto finding the dust (#174): it marks the compact mask directly and filters its
-/// bands a row at a time, but its frame detection, noise levels and line search still hold
-/// working copies that the allocator keeps resident once freed, about 230 MB on a full-width
-/// scan. So it gets 60 % (it adds about 50 % at 80 Mpx, 30 % at 160 Mpx).
+/// The same with Auto finding the dust (#174): it marks the compact mask directly, filters its
+/// bands a row at a time, and keeps its working planes in pages of their own that go back to the
+/// system when dropped (#186). What it still adds over Classic is its fixed working set (frame
+/// detection, the noise levels, a band's filters) and small buffers the allocator keeps, so it
+/// gets 35 % (it adds about 30 % at 80 Mpx, 19 % at 160 Mpx).
 #[test]
 #[ignore = "allocates about 1.2 GB and writes 1 GB to the temp dir"]
 fn export_with_auto_dust_stays_near_the_scan_size() {
-    export_with_dust(DustDetector::Auto, 60);
+    export_with_dust(DustDetector::Auto, 35);
 }
 
 /// Exports a full-width scan with specks under `detector`, asserting it adds less than `budget`

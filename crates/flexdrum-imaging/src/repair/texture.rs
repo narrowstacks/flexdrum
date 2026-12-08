@@ -15,7 +15,10 @@
 //! every core and the result does not depend on the order or the number of cores. A piece with
 //! no usable source (in a crowd of marks) is filled last, from its filled or clean neighbors.
 
+use std::borrow::Cow;
+
 use super::{Marks, to_work};
+use crate::helpers::Pages;
 use crate::image::Image;
 
 /// Longest stretch of a defect healed from one source, pixels along the defect.
@@ -43,11 +46,12 @@ pub(super) fn fill(linear: &Image, marks: &Marks) -> (Vec<usize>, Vec<[u16; 3]>)
         return (Vec::new(), Vec::new());
     }
     let wide = widen(marks);
-    let marks = &wide;
+    let marks = &*wide;
     let at = &marks.at;
     let pieces = pieces(marks);
     let healed = run_all(&pieces, |piece| heal(linear, marks, &piece.slots));
-    let mut sum: Vec<[f32; 4]> = vec![[0.0; 4]; at.len()];
+    // In pages of its own, so its memory goes back to the system once used (#186).
+    let mut sum = Pages::<[f32; 4]>::zeroed(at.len());
     for (piece, px) in pieces.iter().zip(healed) {
         if let Some(px) = px {
             for ((&k, &wt), v) in piece.slots.iter().zip(&piece.weight).zip(px) {
@@ -58,20 +62,26 @@ pub(super) fn fill(linear: &Image, marks: &Marks) -> (Vec<usize>, Vec<[u16; 3]>)
         }
     }
     let mut out: Vec<Option<[u16; 3]>> = sum
-        .into_iter()
+        .iter()
         .map(|s| (s[3] > 0.0).then(|| [0, 1, 2].map(|c| (s[c] / s[3]).round() as u16)))
         .collect();
+    drop(sum);
     peel(linear, marks, &mut out);
     let px = out
         .into_iter()
         .map(|v| v.expect("peeling fills every pixel"))
         .collect();
-    (wide.at, px)
+    let at = match wide {
+        Cow::Borrowed(m) => m.at.clone(),
+        Cow::Owned(m) => m.at,
+    };
+    (at, px)
 }
 
 /// `marks` with the pixels around each scratch mark: a scratch's soft shoulders are just
-/// outside what Auto marks, and left alone they draw faint lines along the fill.
-fn widen(marks: &Marks) -> Marks {
+/// outside what Auto marks, and left alone they draw faint lines along the fill. With no scratch
+/// marked, `marks` itself rather than a second copy of its bits.
+fn widen(marks: &Marks) -> Cow<'_, Marks> {
     let (w, h) = (marks.width, marks.height);
     let mut add: Vec<usize> = Vec::new();
     for (&i, &s) in marks.at.iter().zip(&marks.states) {
@@ -89,7 +99,7 @@ fn widen(marks: &Marks) -> Marks {
         }
     }
     if add.is_empty() {
-        return marks.clone();
+        return Cow::Borrowed(marks);
     }
     add.sort_unstable();
     add.dedup();
@@ -102,7 +112,7 @@ fn widen(marks: &Marks) -> Marks {
         .collect();
     all.sort_unstable_by_key(|&(i, _)| i);
     let (at, states) = all.into_iter().unzip();
-    Marks::from_sorted(w, h, at, states)
+    Cow::Owned(Marks::from_sorted(w, h, at, states))
 }
 
 /// `f` of each item, on every core; the results in the items' order.

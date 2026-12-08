@@ -39,6 +39,18 @@ Implemented (2026-12-05):
   full-height intermediate. An 80 Mpx Auto export adds 48 to 51 % to peak RSS (was 133 to
   187 %), 160 Mpx 27 to 31 % (was 56 to 76 %); export time unchanged within noise. Masks are
   bit-identical.
+- Auto's working planes in pages of their own (#186): macOS's allocator keeps a freed large block
+  resident to reuse for a request of about its size, so Auto's stages (frame detection's work
+  copy, the noise levels' crop, each band's filters and line search planes, the speck ring)
+  each added their own buffers to the peak. They now live in `helpers::Pages` (anonymous pages
+  through `memmap2`, unmapped on drop; small ones stay on the heap), as do the shared Gaussian
+  blur, the `Marks` bit plane and the texture fill's sums; the speck ring is counted before it is
+  filled and merged with the scratches without a second `Marks`, and frame detection sorts
+  indices in place. The line search's `strongest` updates the shallow family's slopes in place
+  and blurs the roughness only once both families are done. Measured on a 10-core, 16 GB M-series
+  Mac (`export_with_auto_dust_stays_near_the_scan_size`, now held to 35 %): an 80 Mpx Auto export
+  adds 29 to 32 % to peak RSS (was 48 to 51 %), 160 Mpx 18 to 21 % (was 33 to 35 %); export time
+  unchanged within noise. Masks, candidates, lines and exported files are byte-identical.
 - Pre-scan estimate (`crates/flexdrum/src/batch.rs`): the scan estimate panel warns when a TIFF
   will be BigTIFF and when the batch needs more than half the machine's memory (every finished
   scan stays open, the largest one counted twice).
@@ -50,13 +62,12 @@ Implemented (2026-12-05):
 
 ## Follow-ups
 
-- Auto exports (#174) still add about 50 % to peak RSS at 80 Mpx and 30 % at 160 Mpx
-  (`export_with_auto_dust_stays_near_the_scan_size`, held to 60 %). Auto now marks `Marks`
-  directly and runs its band filters a row at a time, so its live working set is small, but frame
-  detection's work copy (about 60 MB), the noise levels' crop (25 MB) and the line search's
-  reduced bands (about 55 MB live) are freed in buffers of many sizes, and macOS's allocator
-  keeps each size's freed memory resident rather than reusing it for another size. Next: the line
-  search's `strongest` in place or in strips, and fewer distinct buffer sizes.
+- Auto exports (#186) still add about 30 % to peak RSS at 80 Mpx and 19 % at 160 Mpx, over
+  Classic's 16 % and 10 %. What is left is Auto's fixed working set (frame detection's work copy,
+  about 50 MB, the noise levels and one band's filters), the export's render bands landing on top
+  of what the texture fill leaves, and the allocator's small-block regions (about 55 MB resident
+  after a scan with tens of thousands of specks). Next, if it matters: frame detection without a
+  separate density copy, and the texture fill's per-piece buffers.
 
 - Quarter-turn exports still hold one full-size output image (the turned rows are only known once
   every input band is rendered), so they peak at about twice the scan. Fix with tiled TIFF output

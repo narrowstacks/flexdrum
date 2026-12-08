@@ -1,6 +1,7 @@
 //! The shared numeric helpers of the imaging crate: order statistics (percentile, median),
-//! luma and gray, 14-bit to 8-bit conversion, and the box-approximated Gaussian blur. Look here
-//! before writing one of these in a module of its own.
+//! luma and gray, 14-bit to 8-bit conversion, the box-approximated Gaussian blur, and
+//! [`Pages`], the working buffer for large planes. Look here before writing one of these in a
+//! module of its own.
 //!
 //! Where two variants differ on purpose, both live here under names that say which is which.
 //! Every order statistic returns `None` for an empty input; the caller decides what that means.
@@ -12,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::pipeline::{band_rows, par_fill};
+use crate::pipeline::{band_rows, fill_rows};
 
 // Order statistics.
 
@@ -153,6 +154,101 @@ pub fn to8_from16_lcms(v: u16) -> u8 {
     ((u32::from(v) * 65281 + 8388608) >> 24) as u8
 }
 
+// Working buffers.
+
+/// A zeroed working buffer of `len` values. A large one has pages of its own, handed back to the
+/// system when it is dropped; a small one is on the heap.
+///
+/// For the planes a stage works on and drops (#186). macOS's allocator keeps a freed large block
+/// resident to reuse for a request of about its size, so a pass whose buffers come in many sizes
+/// (a band's planes, the next stage's, the bands' growing lists) ends up holding all of them, and
+/// the peak is their sum rather than the largest working set.
+pub(crate) struct Pages<T> {
+    len: usize,
+    store: Store<T>,
+}
+
+enum Store<T> {
+    Heap(Vec<T>),
+    Mapped(memmap2::MmapMut),
+}
+
+impl<T: bytemuck::Pod> Pages<T> {
+    /// Smaller buffers are on the heap: mapping them costs more than it saves.
+    const MAPPED_BYTES: usize = 1 << 20;
+
+    pub(crate) fn zeroed(len: usize) -> Pages<T> {
+        let bytes = len * std::mem::size_of::<T>();
+        let store = if bytes < Self::MAPPED_BYTES {
+            Store::Heap(bytemuck::zeroed_vec(len))
+        } else {
+            // Anonymous pages start zeroed; only those written become resident.
+            Store::Mapped(
+                memmap2::MmapMut::map_anon(bytes)
+                    .unwrap_or_else(|e| panic!("cannot map a {bytes} byte working buffer: {e}")),
+            )
+        };
+        Pages { len, store }
+    }
+
+    /// A copy of `v`.
+    pub(crate) fn copy_of(v: &[T]) -> Pages<T> {
+        let mut out = Pages::zeroed(v.len());
+        out.copy_from_slice(v);
+        out
+    }
+
+    /// A `w` x `h` plane whose rows `f(y, row)` fills, in bands on every core, like
+    /// [`par_fill`].
+    pub(crate) fn fill(w: usize, h: usize, f: impl Fn(usize, &mut [T]) + Sync) -> Pages<T>
+    where
+        T: Send,
+    {
+        let mut out = Pages::zeroed(w * h);
+        fill_rows(&mut out, w, f);
+        out
+    }
+}
+
+impl<T: bytemuck::Pod> Clone for Pages<T> {
+    fn clone(&self) -> Pages<T> {
+        Pages::copy_of(self)
+    }
+}
+
+impl<T: bytemuck::Pod + PartialEq> PartialEq for Pages<T> {
+    fn eq(&self, other: &Pages<T>) -> bool {
+        **self == **other
+    }
+}
+
+impl<T: bytemuck::Pod + Eq> Eq for Pages<T> {}
+
+impl<T: bytemuck::Pod + std::fmt::Debug> std::fmt::Debug for Pages<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl<T: bytemuck::Pod> std::ops::Deref for Pages<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
+        match &self.store {
+            Store::Heap(v) => v,
+            Store::Mapped(m) => &bytemuck::cast_slice(m)[..self.len],
+        }
+    }
+}
+
+impl<T: bytemuck::Pod> std::ops::DerefMut for Pages<T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        match &mut self.store {
+            Store::Heap(v) => v,
+            Store::Mapped(m) => &mut bytemuck::cast_slice_mut(m)[..self.len],
+        }
+    }
+}
+
 // Blur, on a `w` x `h` row-major f32 plane.
 
 /// Widths of three box blurs that together approximate a Gaussian of `sigma`.
@@ -186,18 +282,18 @@ pub(crate) fn box_row(src: &[f32], out: &mut [f32], r: usize) {
 
 /// Box blur of width `2r + 1` along rows (`horizontal`) or columns, edges clamped. Rows (or
 /// columns) are split across cores; each is summed in the same order as on one.
-pub(crate) fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Vec<f32> {
+pub(crate) fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Pages<f32> {
     if r == 0 {
-        return src.to_vec();
+        return Pages::copy_of(src);
     }
     if horizontal {
-        return par_fill(w, h, |y, out| box_row(&src[y * w..(y + 1) * w], out, r));
+        return Pages::fill(w, h, |y, out| box_row(&src[y * w..(y + 1) * w], out, r));
     }
     let norm = 1.0 / (2 * r + 1) as f32;
     let r = r as isize;
     // Columns, in strips of `cols` (bands of the transposed image), each strip running down the
     // rows with one sum per column.
-    let mut out = vec![0f32; src.len()];
+    let mut out = Pages::zeroed(src.len());
     let cols = band_rows(h, w).max(1);
     let mut strips: Vec<Vec<&mut [f32]>> = (0..w.div_ceil(cols)).map(|_| Vec::new()).collect();
     for row in out.chunks_exact_mut(w) {
@@ -232,14 +328,14 @@ pub(crate) fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bo
 
 /// Gaussian blur of `sigma` pixels, approximated by three box blurs each way ([`boxes`]),
 /// edges clamped.
-pub(crate) fn gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
-    let mut v = src.to_vec();
+pub(crate) fn gaussian_blur(src: &[f32], w: usize, h: usize, sigma: f32) -> Pages<f32> {
+    let mut v: Option<Pages<f32>> = None;
     for b in boxes(sigma) {
         let r = (b - 1) / 2;
-        v = box_pass(&v, w, h, r, true);
-        v = box_pass(&v, w, h, r, false);
+        let along = box_pass(v.as_deref().unwrap_or(src), w, h, r, true);
+        v = Some(box_pass(&along, w, h, r, false));
     }
-    v
+    v.unwrap_or_else(|| Pages::copy_of(src))
 }
 
 #[cfg(test)]
@@ -468,6 +564,26 @@ mod tests {
         }
         assert_eq!(to8_from16_lcms(128), 0);
         assert_eq!(to8_from16_lcms(129), 1);
+    }
+
+    #[test]
+    fn pages_hold_zeroed_values_on_the_heap_or_mapped_and_fill_like_par_fill() {
+        // Under and over the mapping threshold.
+        for (w, h) in [(37, 23), (1500, 400)] {
+            let mut p = Pages::<f32>::zeroed(w * h);
+            assert_eq!(p.len(), w * h);
+            assert!(p.iter().all(|&v| v == 0.0));
+            p[w * h - 1] = 2.0;
+            assert_eq!(p[w * h - 1], 2.0);
+            let f = |y: usize, row: &mut [f32]| {
+                for (x, o) in row.iter_mut().enumerate() {
+                    *o = (x * 3 + y) as f32;
+                }
+            };
+            assert_eq!(*Pages::fill(w, h, f), *crate::pipeline::par_fill(w, h, f));
+            assert_eq!(*Pages::copy_of(&p), *p);
+        }
+        assert!(Pages::<u8>::zeroed(0).is_empty());
     }
 
     #[test]
