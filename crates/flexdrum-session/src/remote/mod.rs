@@ -4,8 +4,10 @@
 //! docs/roadmap/network-scanning.md.
 
 pub(crate) mod client;
+pub mod discovery;
 mod held;
 pub mod host;
+pub mod pairing;
 pub mod wire;
 
 use serde::{Deserialize, Serialize};
@@ -129,19 +131,24 @@ pub struct RemoteHost {
 impl RemoteHost {
     /// The address with the default port added when it names none.
     pub fn socket_address(&self) -> String {
-        let a = self.address.trim();
-        let has_port = match a.rsplit_once(':') {
-            // A bare IPv6 address has colons but no port; in brackets it may have one.
-            Some((h, p)) => p.parse::<u16>().is_ok() && (!h.contains(':') || h.ends_with(']')),
-            None => false,
-        };
-        if has_port {
-            a.to_string()
-        } else if a.contains(':') && !a.starts_with('[') {
-            format!("[{a}]:{DEFAULT_PORT}")
-        } else {
-            format!("{a}:{DEFAULT_PORT}")
-        }
+        socket_address(&self.address)
+    }
+}
+
+/// `address` (host or host:port) with the default port added when it names none.
+pub fn socket_address(address: &str) -> String {
+    let a = address.trim();
+    let has_port = match a.rsplit_once(':') {
+        // A bare IPv6 address has colons but no port; in brackets it may have one.
+        Some((h, p)) => p.parse::<u16>().is_ok() && (!h.contains(':') || h.ends_with(']')),
+        None => false,
+    };
+    if has_port {
+        a.to_string()
+    } else if a.contains(':') && !a.starts_with('[') {
+        format!("[{a}]:{DEFAULT_PORT}")
+    } else {
+        format!("{a}:{DEFAULT_PORT}")
     }
 }
 

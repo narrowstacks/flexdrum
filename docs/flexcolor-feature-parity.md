@@ -384,7 +384,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Lossless Flexdrum 3F flavor** alongside strict FlexColor 3F.
 - **Network scanning**: the scanner on one machine (`flexctl serve`), the app on another, over an
   encrypted link with a shared secret; files are written on the app's machine. A scan the
-  network cut short is finished on the host and collected when the app reconnects
+  network cut short is finished on the host and collected when the app reconnects. Hosts are
+  found on the LAN (mDNS) and paired by a short code (SPAKE2)
   (`crates/flexdrum-session/src/remote/`, [network-scanning](roadmap/network-scanning.md)).
 - **Scan provenance** (take, exposure, calibration age, firmware) in the file and Info section.
 - **Color-managed viewer**, before/after split, clipping overlays.

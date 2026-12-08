@@ -69,6 +69,10 @@
 //!                          machine with SECRET and put its address in Settings > Scanning >
 //!                          Network scanner; from then on `sim-hold`, `sim-step`, `sim-release`
 //!                          and `sim-fault` act on the host's simulator
+//!   host-start SECRET pair=CODE  the same, in pairing mode with CODE (8 digits)
+//!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
+//!                          the one `host-start` started), in pairing mode with `pair`;
+//!                          Settings must have been opened once
 //!   host-drop              cut the app's connection to the host as a network failure would
 //!   open PATH              open a file as if picked in the Open dialog (out:REL: in the output
 //!                          folder, like `answer`)
@@ -197,6 +201,7 @@ use std::time::{Duration, Instant};
 use flexdrum_app::platform::uitest::*;
 use flexdrum_app::session::remote::Secret;
 use flexdrum_app::session::remote::host::{HoldConfig, Host, HostConfig, HostSource};
+use flexdrum_app::session::remote::pairing::PairingCode;
 use flexdrum_app::session::{HoldState, ScanHold};
 use flexdrum_app::workspace::Workspace;
 use flexdrum_app::workspace::pick;
@@ -1316,7 +1321,14 @@ impl Harness {
                 self.pump(50);
             }
             "host-start" => {
-                let secret = Secret::parse(rest.trim()).ok_or("host-start: a longer secret")?;
+                let (secret, pair) = match rest.trim().split_once(" pair=") {
+                    Some((s, code)) => (s, Some(code)),
+                    None => (rest.trim(), None),
+                };
+                let secret = Secret::parse(secret).ok_or("host-start: a longer secret")?;
+                let pairing = pair
+                    .map(|c| PairingCode::parse(c).ok_or("host-start: pair=8 digits"))
+                    .transpose()?;
                 let speed = self.cx.read(|cx| self.entity.read(cx).sim_speed_value());
                 let host = Host::start(HostConfig {
                     bind: "127.0.0.1:0".parse().unwrap(),
@@ -1324,6 +1336,7 @@ impl Harness {
                     source: HostSource::Simulator,
                     name: "test host".into(),
                     sim_speed: flextight::sim::SimSpeed::new(speed),
+                    pairing,
                     hold: HoldConfig::default(),
                 })
                 .map_err(|e| format!("host-start: {e}"))?;
@@ -1333,6 +1346,28 @@ impl Harness {
                         .update(cx, |w, cx| w.set_network_address(&address, cx))
                 });
                 self.host = Some(host);
+                self.pump(50);
+            }
+            "net-found" => {
+                let mut parts = rest.split_whitespace();
+                let (Some(name), Some(address)) = (parts.next(), parts.next()) else {
+                    return Err("net-found NAME ADDRESS [pair]".into());
+                };
+                let address: std::net::SocketAddr = match address {
+                    "host" => self
+                        .host
+                        .as_ref()
+                        .ok_or("net-found: no host-start yet")?
+                        .addr(),
+                    a => a.parse().map_err(|e| format!("net-found: {e}"))?,
+                };
+                let pairing = parts.next() == Some("pair");
+                self.cx.update(|cx| {
+                    self.entity.update(cx, |w, cx| {
+                        w.inject_found_host(name, address, pairing);
+                        cx.notify();
+                    })
+                });
                 self.pump(50);
             }
             "host-drop" => {

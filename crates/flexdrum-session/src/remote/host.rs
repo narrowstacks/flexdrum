@@ -7,6 +7,7 @@
 //! not confirmed for that client to collect when it reconnects (`held`), then disconnects the
 //! scanner and waits for the next client. A preview is canceled instead.
 
+use std::io::Write;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -20,8 +21,10 @@ use flextight::sim::SimSpeed;
 
 pub use super::held::HoldConfig;
 use super::held::{HeldScan, Kept, Store, remove_stale};
+use super::pairing::{self, PAIR_WINDOW, PairingCode, PairingMode, PairingStatus};
 use super::wire::{
-    self, HEARTBEAT, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost, WireEvent,
+    self, HEARTBEAT, Intent, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost,
+    WireEvent,
 };
 use super::{ClientId, Secret};
 use crate::{Command, Event, LiveTarget, RowBand, Session, Source};
@@ -50,6 +53,8 @@ pub struct HostConfig {
     /// The name clients see, e.g. the computer's name.
     pub name: String,
     pub sim_speed: SimSpeed,
+    /// Pairing mode from the start, with this code, for [`PAIR_WINDOW`].
+    pub pairing: Option<PairingCode>,
     /// Scans finished for a client whose connection dropped.
     pub hold: HoldConfig,
 }
@@ -73,6 +78,7 @@ struct Inner {
     stop: AtomicBool,
     /// Connections in their hello or handshake.
     pending: AtomicUsize,
+    pairing: Mutex<Option<PairingMode>>,
 }
 
 /// Where the session's events go (the client's writer, the finisher, a drain, or nowhere), and
@@ -114,7 +120,12 @@ impl Host {
         let addr = listener.local_addr()?;
         remove_stale(&config.hold.dir, config.hold.keep_for);
         let (session, events) = Session::start_with(config.sim_speed.clone());
+        let pairing = config
+            .pairing
+            .clone()
+            .map(|code| PairingMode::new(code, Instant::now(), PAIR_WINDOW));
         let inner = Arc::new(Inner {
+            pairing: Mutex::new(pairing),
             held: Mutex::new(Store::new(config.hold.clone())),
             config,
             session,
@@ -203,6 +214,14 @@ impl Host {
         self.inner.held.lock().unwrap().list()
     }
 
+    /// Whether the host is in pairing mode, and how it ended.
+    pub fn pairing(&self) -> PairingStatus {
+        match self.inner.pairing.lock().unwrap().as_mut() {
+            Some(p) => p.status(Instant::now()),
+            None => PairingStatus::Off,
+        }
+    }
+
     /// Test hook: cuts the client's connection as a network failure would.
     pub fn drop_client(&self) {
         if let Some(c) = self.inner.client.lock().unwrap().as_ref() {
@@ -239,7 +258,15 @@ impl Inner {
             log::warn!("too many connections at once; closed {peer}");
             return;
         }
-        let shaken = wire::host_handshake(&stream, &self.config.secret);
+        let shaken = match wire::host_hello(&stream) {
+            Ok((Intent::Connect, until)) => wire::host_connect(&stream, &self.config.secret, until),
+            Ok((Intent::Pair, until)) => {
+                self.pair(&stream, peer, until);
+                self.pending.fetch_sub(1, Ordering::Relaxed);
+                return;
+            }
+            Err(e) => Err(e),
+        };
         self.pending.fetch_sub(1, Ordering::Relaxed);
         let (mut sealer, mut opener) = match shaken {
             Ok(h) => h,
@@ -281,6 +308,43 @@ impl Inner {
         self.settle();
         *self.client.lock().unwrap() = None;
         log::info!("{peer} left; ready for the next client");
+    }
+
+    /// One pairing attempt by `peer`; the connection closes after it either way.
+    fn pair(&self, stream: &TcpStream, peer: SocketAddr, until: Instant) {
+        let begun = match self.pairing.lock().unwrap().as_mut() {
+            Some(p) => p.begin(Instant::now()),
+            None => Err(wire::HELLO_NOT_PAIRING),
+        };
+        let code = match begun {
+            Ok(code) => code,
+            Err(status) => {
+                let _ = (&*stream).write_all(&wire::hello(status));
+                log::info!("{peer} asked to pair; the host is not pairing now");
+                return;
+            }
+        };
+        let charge = || {
+            if let Some(p) = self.pairing.lock().unwrap().as_mut() {
+                p.charge();
+            }
+        };
+        let r = pairing::host_pair(
+            stream,
+            &code,
+            until,
+            &self.config.name,
+            &self.config.secret,
+            charge,
+        );
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+        let mut guard = self.pairing.lock().unwrap();
+        let Some(p) = guard.as_mut() else { return };
+        p.finish(r.is_ok().then_some(peer));
+        match r {
+            Ok(()) => log::info!("paired with {peer}"),
+            Err(e) => log::warn!("pairing with {peer} failed: {e}"),
+        }
     }
 
     /// Makes `peer` the client. A client on the same machine as the one being served, or the

@@ -67,6 +67,8 @@ case " $packages " in
     <key>CFBundleVersion</key><string>$version</string>
     <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Flexdrum looks for scanner hosts (flexctl serve) on your network.</string>
+    <key>NSBonjourServices</key><array><string>_flexdrum._tcp</string></array>
     <!-- Editor, not the default handler (Alternate rank): Open With and Lightroom's Edit In list
          Flexdrum for exports it wrote, which open their source scan (round-trip editing). -->
     <key>CFBundleDocumentTypes</key>

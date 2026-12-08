@@ -12,6 +12,7 @@ use flextight::sim::SimSpeed;
 
 use super::client::HOST_LOST;
 use super::host::{HoldConfig, Host, HostConfig, HostSource};
+use super::pairing::{self, PairingCode, PairingEnd, PairingStatus};
 use super::wire::{self, LinkError, ToClient, ToHost, WireEvent};
 use super::{RemoteHost, Secret};
 use crate::{Command, Event, LiveTarget, NOT_SCANNED, ScanJob, Session, Source};
@@ -33,6 +34,7 @@ fn host_holding(speed: f32, hold: HoldConfig) -> Host {
         source: HostSource::Simulator,
         name: "test host".into(),
         sim_speed: SimSpeed::new(speed),
+        pairing: None,
         hold,
     })
     .unwrap()
@@ -813,4 +815,170 @@ fn a_scanner_lost_on_the_host_hands_its_partial_rows_to_the_app() {
     assert_eq!(got[1], local_got[1]);
     assert_eq!(partials, local_partials);
     assert!(partials[0].height > 0);
+}
+
+/// Runs `f`, failing the test if it takes more than 20 s (a hung handshake).
+fn timed<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(Duration::from_secs(20))
+        .expect("no answer within 20 s")
+}
+
+fn pairing_host(code: &str) -> Host {
+    Host::start(HostConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        secret: secret(),
+        source: HostSource::Simulator,
+        name: "test host".into(),
+        sim_speed: SimSpeed::new(0.0),
+        pairing: Some(PairingCode::parse(code).unwrap()),
+        hold: HoldConfig::default(),
+    })
+    .unwrap()
+}
+
+fn try_pair(host: &Host, code: &str) -> Result<pairing::Paired, LinkError> {
+    let address = host.addr().to_string();
+    let code = PairingCode::parse(code).unwrap();
+    timed(move || pairing::pair(&address, &code))
+}
+
+#[test]
+fn pairing_by_code_hands_over_the_secret_and_then_connects() {
+    let host = pairing_host("1234 5678");
+    assert_eq!(host.pairing(), PairingStatus::Open { failures: 0 });
+    let paired = try_pair(&host, "12345678").unwrap();
+    assert_eq!(paired.host, "test host");
+    assert_eq!(paired.secret, secret());
+    assert!(matches!(
+        host.pairing(),
+        PairingStatus::Ended(PairingEnd::Paired(_))
+    ));
+    // One code pairs once.
+    let err = try_pair(&host, "12345678").unwrap_err();
+    assert!(matches!(err, LinkError::NotPairing), "{err:?}");
+    assert!(err.to_string().contains("--pair"), "{err}");
+    // The paired secret connects with the normal handshake.
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(
+        &session,
+        &events,
+        Source::Remote(RemoteHost {
+            address: host.addr().to_string(),
+            secret: paired.secret,
+        }),
+    );
+    assert!(session.is_remote());
+}
+
+#[test]
+fn wrong_codes_are_refused_and_end_pairing_mode() {
+    let host = pairing_host("1234 5678");
+    for n in 1..=pairing::MAX_FAILURES {
+        let t = Instant::now();
+        let err = try_pair(&host, "8765 4321").unwrap_err();
+        assert!(matches!(err, LinkError::WrongCode), "{err:?}");
+        assert!(err.to_string().contains("does not match"), "{err}");
+        assert!(
+            t.elapsed() >= Duration::from_millis(500),
+            "refused after a pause"
+        );
+        if n < pairing::MAX_FAILURES {
+            assert_eq!(host.pairing(), PairingStatus::Open { failures: n });
+        }
+    }
+    assert_eq!(host.pairing(), PairingStatus::Ended(PairingEnd::WrongCodes));
+    // Even the right code is too late now.
+    let err = try_pair(&host, "1234 5678").unwrap_err();
+    assert!(matches!(err, LinkError::NotPairing), "{err:?}");
+    // Normal connections are unaffected.
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+}
+
+#[test]
+fn leaving_after_the_hosts_pairing_message_still_counts_as_a_try() {
+    use spake2::{Ed25519Group, Identity, Password, Spake2};
+    let host = pairing_host("1234 5678");
+    let addr = host.addr();
+    timed(move || {
+        let mut s = TcpStream::connect(addr).unwrap();
+        let mut hello = *b"FXDR\0\0\0\x02";
+        hello[4..6].copy_from_slice(&wire::VERSION.to_be_bytes());
+        s.write_all(&hello).unwrap();
+        let mut reply = [0u8; 8];
+        s.read_exact(&mut reply).unwrap();
+        assert_eq!(&reply[6..], &[0, 0], "the host goes on");
+        let (_, msg) = Spake2::<Ed25519Group>::start_a(
+            &Password::new(b"00000000"),
+            &Identity::new(b"flexdrum app"),
+            &Identity::new(b"flexdrum scanner host"),
+        );
+        s.write_all(&(msg.len() as u16).to_be_bytes()).unwrap();
+        s.write_all(&msg).unwrap();
+        let mut theirs = [0u8; 35];
+        s.read_exact(&mut theirs).unwrap();
+        // Gone without trying the key: no offline test is possible, and the try is spent.
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.pairing() != (PairingStatus::Open { failures: 1 }) {
+        assert!(Instant::now() < deadline, "{:?}", host.pairing());
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn pairing_with_a_host_that_is_not_pairing_says_so() {
+    let host = host(0.0);
+    let address = host.addr().to_string();
+    let err = timed(move || pairing::pair(&address, &PairingCode::generate())).unwrap_err();
+    assert!(matches!(err, LinkError::NotPairing), "{err:?}");
+    assert_eq!(host.pairing(), PairingStatus::Off);
+}
+
+#[test]
+fn a_recorded_pairing_shows_neither_the_code_nor_the_secret() {
+    let host = pairing_host("2468 1357");
+    let (proxy, log) = recording_proxy(host.addr());
+    let address = proxy.to_string();
+    let code = PairingCode::parse("2468 1357").unwrap();
+    let paired = timed(move || pairing::pair(&address, &code)).unwrap();
+    assert_eq!(paired.secret, secret());
+    let seen = log.lock().unwrap().clone();
+    assert!(seen.len() > 100, "{} bytes recorded", seen.len());
+    let has = |needle: &[u8]| seen.windows(needle.len()).any(|w| w == needle);
+    assert!(!has(b"24681357"));
+    assert!(!has(SECRET.as_bytes()) && !has(b"TEST1"));
+}
+
+/// A proxy that keeps a copy of every byte both ways.
+fn recording_proxy(to: SocketAddr) -> (SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let keep = log.clone();
+    thread::spawn(move || {
+        let (a, _) = l.accept().unwrap();
+        let b = TcpStream::connect(to).unwrap();
+        let pipe = |mut from: TcpStream,
+                    mut to: TcpStream,
+                    log: std::sync::Arc<std::sync::Mutex<Vec<u8>>>| {
+            thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = from.read(&mut buf) {
+                    if n == 0 || to.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                    log.lock().unwrap().extend_from_slice(&buf[..n]);
+                }
+                let _ = to.shutdown(std::net::Shutdown::Both);
+            })
+        };
+        pipe(a.try_clone().unwrap(), b.try_clone().unwrap(), keep.clone());
+        pipe(b, a, keep);
+    });
+    (addr, log)
 }
