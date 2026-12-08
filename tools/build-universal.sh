@@ -1,27 +1,50 @@
 #!/bin/sh
 # Builds universal (arm64 + x86_64) macOS binaries into dist/ and checks both slices are present.
+# flexctl x86_64 targets macOS 10.13 (checked with tools/check-macos-min.sh); the rest targets 11.0.
 # Usage: tools/build-universal.sh [package ...]   (default: flexctl flexdrum)
 # When flexdrum is built it is also wrapped in dist/Flexdrum.app.
 set -eu
 cd "$(dirname "$0")/.."
 packages=${*:-flexctl flexdrum}
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+# flexctl (notably `flexctl serve`) also runs on Intel Macs back to High Sierra, so its x86_64
+# slice targets 10.13. arm64 starts at 11.0, and the app needs 11.0 (Metal, GPUI).
+FLEXCTL_X86_TARGET="${FLEXCTL_X86_TARGET:-10.13}"
 targets="aarch64-apple-darwin x86_64-apple-darwin"
 for t in $targets; do
     rustup target add "$t" >/dev/null 2>&1 || true
     for p in $packages; do
-        cargo build --release --locked -p "$p" --target "$t"
+        if [ "$p" = flexctl ] && [ "$t" = x86_64-apple-darwin ]; then
+            # Own target dir: cargo does not track the deployment target for pure Rust crates,
+            # so sharing one with the 11.0 builds could reuse objects built for 11.0. The cc
+            # crate for the C shim reads MACOSX_DEPLOYMENT_TARGET too.
+            MACOSX_DEPLOYMENT_TARGET="$FLEXCTL_X86_TARGET" cargo build --release --locked -p "$p" \
+                --target "$t" --target-dir "${CARGO_TARGET_DIR:-target}/min-$FLEXCTL_X86_TARGET"
+        else
+            cargo build --release --locked -p "$p" --target "$t"
+        fi
     done
 done
+slice_path() { # package target
+    if [ "$1" = flexctl ] && [ "$2" = x86_64-apple-darwin ]; then
+        echo "${CARGO_TARGET_DIR:-target}/min-$FLEXCTL_X86_TARGET/$2/release/$1"
+    else
+        echo "${CARGO_TARGET_DIR:-target}/$2/release/$1"
+    fi
+}
 mkdir -p dist
 for p in $packages; do
     lipo -create -output "dist/$p" \
-        "target/aarch64-apple-darwin/release/$p" "target/x86_64-apple-darwin/release/$p"
+        "$(slice_path "$p" aarch64-apple-darwin)" "$(slice_path "$p" x86_64-apple-darwin)"
     archs=$(lipo -archs "dist/$p")
     case "$archs" in
         *arm64*x86_64* | *x86_64*arm64*) echo "dist/$p: $archs" ;;
         *) echo "dist/$p is not universal: $archs" >&2; exit 1 ;;
     esac
+    if [ "$p" = flexctl ]; then
+        tools/check-macos-min.sh "dist/$p" x86_64 "$FLEXCTL_X86_TARGET"
+        tools/check-macos-min.sh "dist/$p" arm64 11.0
+    fi
 done
 
 case " $packages " in

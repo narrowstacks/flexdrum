@@ -74,6 +74,10 @@ Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Fl
 tools/build-universal.sh
 ```
 
+The app needs macOS 11 or newer. The `flexctl` x86_64 slice is built for macOS 10.13, so
+`flexctl serve` (the network scanning host) runs on FireWire-era Intel Macs back to High Sierra;
+`tools/check-macos-min.sh` fails the build if that slice asks for anything newer.
+
 The app bundle includes Quick Look extensions (3F thumbnails and previews in Finder); see
 [docs/quicklook.md](docs/quicklook.md), including what signing other Macs need.
 
