@@ -1,6 +1,6 @@
 [package]
 name = "flexdrum-acquisition"
-description = "Turns a finished Flextight acquisition into the document's scan details"
+description = "Turns a finished Flextight acquisition into the document's scan details and the scan document"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

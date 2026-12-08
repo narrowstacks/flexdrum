@@ -2,17 +2,18 @@
 
 use std::sync::Arc;
 
-use flexdrum_acquisition::scan_details;
+use flexdrum_acquisition::finish::{fit_for, size_cm};
+use flexdrum_acquisition::{FramePlan, ScanLook, finish_scan, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::detect;
-use flexdrum_imaging::develop::{self, EngineKind, FitHints};
+use flexdrum_imaging::develop::FitHints;
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow;
 use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
-use super::{Doc, JobState, SaveState, Workspace, fit_for, notifications, size_cm};
+use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
@@ -234,22 +235,19 @@ impl Workspace {
                     q.warnings.push("recalibrated".into());
                 }
                 let details = scan_details(&info, self.settings.include_serial);
-                // The batch shares the preview's setting; levels for the classic engine are
-                // re-fitted per frame, negative parameters stay shared for consistency. Without a
-                // preview, or for a crop with its own film type or conversion, the frame is
-                // fitted on its own.
-                let (base, film, engine) = self.job_look(job);
-                // The crop's rotation goes into FlexColor's keys, so the file opens upright.
-                let orient = self.job_orients.remove(&job).unwrap_or_default();
-                // The crop's skew is Flexdrum's own key: the 3F keeps the unturned box.
-                let skew = self.job_skews.remove(&job).unwrap_or(0.0);
-                // The roll and frame number the job got when the batch started.
-                let catalog = self.roll_ui.jobs.remove(&job);
-                let dpi = info.plan.dpi;
+                let look = match self.job_look(job) {
+                    (Some(base), _, _) => ScanLook::Shared(base),
+                    (None, film, engine) => ScanLook::Own { film, engine },
+                };
+                let plan = FramePlan {
+                    orient: self.job_orients.remove(&job).unwrap_or_default(),
+                    skew: self.job_skews.remove(&job).unwrap_or(0.0),
+                    catalog: self.roll_ui.jobs.remove(&job),
+                };
                 let stamp = header_time(now);
                 let id = self.alloc_doc();
                 let dir = self.output_dir();
-                let path = match self.scan_target(job, &name, catalog.as_ref(), now) {
+                let path = match self.scan_target(job, &name, plan.catalog.as_ref(), now) {
                     Ok(p) => p,
                     Err(e) => {
                         let msg = format!("cannot write to {}: {e}", dir.display());
@@ -265,26 +263,7 @@ impl Workspace {
                     let (doc, view, focus) = cx
                         .background_executor()
                         .spawn(async move {
-                            let setting = match base {
-                                Some(b) if develop::engine(&b) == EngineKind::Classic => {
-                                    fit_for(EngineKind::Classic, b, &image, FitHints::default())
-                                }
-                                Some(b) => b,
-                                None => fit_for(
-                                    engine,
-                                    workflow::default_setting(film),
-                                    &image,
-                                    FitHints {
-                                        size_cm: Some(size_cm(&image, dpi)),
-                                        ..FitHints::default()
-                                    },
-                                ),
-                            };
-                            let mut setting = orient.apply_to(setting);
-                            develop::set_skew(&mut setting, skew);
-                            let mut doc =
-                                workflow::document_from_scan(image, &details, setting, stamp);
-                            doc.set_catalog(catalog.as_ref());
+                            let doc = finish_scan(image, &details, look, Some(&plan), stamp);
                             let view = Arc::new(doc.image.downscale(VIEW_SIDE));
                             // Whether the film lay flat: one side softer than the rest warns.
                             let focus = Arc::new(crate::render::Focus::measure(&doc.image, &view));

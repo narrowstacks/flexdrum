@@ -1,9 +1,13 @@
-//! The one place a scanner's `ScanInfo` becomes the imaging crate's `ScanDetails`.
+//! The one place a scanner's `ScanInfo` becomes the imaging crate's `ScanDetails`, and a
+//! received scan becomes its document ([`finish_scan`]).
 //!
 //! `flexdrum-imaging` cannot see `flextight` types, and the scanner crates must not depend on
 //! imaging, so the app and `flexctl` share this thin crate instead of each copying the mapping.
 
+pub mod finish;
 pub mod report;
+
+pub use finish::{FramePlan, ScanLook, finish_scan};
 
 use flexdrum_imaging::provenance::CropCm;
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
@@ -78,7 +82,7 @@ mod tests {
     use flextight::scanner::{CalibrationUse, ScanPlan};
     use std::time::Duration;
 
-    fn info() -> ScanInfo {
+    pub(crate) fn info() -> ScanInfo {
         ScanInfo {
             plan: ScanPlan {
                 dpi: 1600.0,
