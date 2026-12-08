@@ -171,6 +171,15 @@ impl Acquired {
     }
 }
 
+/// A scan that failed: why, and the rows it delivered before that (`partial`, its `info` the
+/// scan's as planned, so `info.plan.lines` is the full height). None when it failed before the
+/// first row.
+#[derive(Debug)]
+pub struct ScanFailure {
+    pub error: Error,
+    pub partial: Option<Box<Acquired>>,
+}
+
 /// One read of a holder's code strip: the green samples after the dark reference pixels, the
 /// open light level used to decode them, and what they decoded to.
 #[derive(Clone, Debug, PartialEq)]
@@ -253,33 +262,48 @@ impl Scanner {
     /// caller (CLI, preview, batch) gets the same metadata.
     pub fn acquire(&mut self, req: &ScanRequest, obs: &mut dyn Observer) -> Result<Acquired> {
         self.acquire_streaming(req, obs, |_, _, _| {})
+            .map_err(|f| f.error)
     }
 
     /// [`Scanner::acquire`] that also hands each finished row (`width` pixels, interleaved RGB)
     /// to `on_row` with its index and the scan's row count as it arrives, for showing a scan
-    /// while it runs.
+    /// while it runs. A scan that fails once rows have arrived keeps them in
+    /// [`ScanFailure::partial`].
     pub fn acquire_streaming(
         &mut self,
         req: &ScanRequest,
         obs: &mut dyn Observer,
         mut on_row: impl FnMut(u32, u32, &[u16]),
-    ) -> Result<Acquired> {
+    ) -> std::result::Result<Acquired, ScanFailure> {
+        let fail = |error| ScanFailure {
+            error,
+            partial: None,
+        };
         if self.calibration.is_none() {
-            self.load_calibration()?;
+            self.load_calibration().map_err(fail)?;
         }
-        let plan = self.plan(req)?;
+        let plan = self.plan(req).map_err(fail)?;
         let (width, total) = (plan.width, plan.lines);
         let row = width as usize * 3;
         let mut data = Vec::new();
         let mut index = 0u32;
-        let info = self.scan(req, obs, |line| {
+        let mut started = None;
+        let result = self.scan_reporting(req, obs, &mut started, |line| {
             // Lines may carry padding past the delivered width.
             data.extend_from_slice(&line[..row]);
             on_row(index, total, &line[..row]);
             index += 1;
             Ok(())
-        })?;
-        Ok(Acquired { width, data, info })
+        });
+        match result {
+            Ok(info) => Ok(Acquired { width, data, info }),
+            Err(error) => Err(ScanFailure {
+                error,
+                partial: started
+                    .filter(|_| index > 0)
+                    .map(|info| Box::new(Acquired { width, data, info })),
+            }),
+        }
     }
 
     fn exec(&mut self, c: &Cdb, out: Option<&[u8]>, timeout: Duration) -> Result<Vec<u8>> {
@@ -779,6 +803,18 @@ impl Scanner {
         &mut self,
         req: &ScanRequest,
         obs: &mut dyn Observer,
+        on_line: impl FnMut(&[u16]) -> Result<()>,
+    ) -> Result<ScanInfo> {
+        self.scan_reporting(req, obs, &mut None, on_line)
+    }
+
+    /// [`Scanner::scan`] that sets `started` to the scan's info once the image read begins, so a
+    /// failure after that can still describe the lines delivered.
+    fn scan_reporting(
+        &mut self,
+        req: &ScanRequest,
+        obs: &mut dyn Observer,
+        started: &mut Option<ScanInfo>,
         mut on_line: impl FnMut(&[u16]) -> Result<()>,
     ) -> Result<ScanInfo> {
         if self.calibration.is_none() {
@@ -790,7 +826,7 @@ impl Scanner {
         // From here the scanner changes state, so it is always stopped at the end, whether the
         // scan finished, failed or was canceled (FlexColor stops in `StartScanCalibrate` and
         // `StopScan` the same way).
-        let result = self.scan_started(req, obs, plan, &mut on_line);
+        let result = self.scan_started(req, obs, plan, started, &mut on_line);
         let settled = self.settle(result.as_ref().err());
         let info = result?;
         settled?;
@@ -823,6 +859,7 @@ impl Scanner {
         req: &ScanRequest,
         obs: &mut dyn Observer,
         plan: ScanPlan,
+        started: &mut Option<ScanInfo>,
         on_line: &mut impl FnMut(&[u16]) -> Result<()>,
     ) -> Result<ScanInfo> {
         let take = plan.take;
@@ -898,6 +935,26 @@ impl Scanner {
         self.exec(&cdb::scan(1, 0), None, TIMEOUT)?;
         self.wait_ready(obs, Duration::from_secs(60))?;
 
+        let info = ScanInfo {
+            plan: plan.clone(),
+            integration_time: integration,
+            shutter,
+            frame: req.frame,
+            white_target: req.white_target,
+            scanner: self.scanner_name.clone(),
+            serial: self.serial.clone(),
+            firmware: self.inquiry.revision(),
+            crop_cm: CropCm {
+                left: req.crop_left,
+                top: req.crop_top,
+                width: req.crop_width,
+                height: req.crop_height,
+            },
+            calibration,
+            scan_time,
+        };
+        *started = Some(info.clone());
+
         let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);
         let samples = ((plan.width + special) * 3) as usize;
         let total = plan.lines;
@@ -921,24 +978,7 @@ impl Scanner {
                 Ok(())
             },
         )?;
-        Ok(ScanInfo {
-            plan,
-            integration_time: integration,
-            shutter,
-            frame: req.frame,
-            white_target: req.white_target,
-            scanner: self.scanner_name.clone(),
-            serial: self.serial.clone(),
-            firmware: self.inquiry.revision(),
-            crop_cm: CropCm {
-                left: req.crop_left,
-                top: req.crop_top,
-                width: req.crop_width,
-                height: req.crop_height,
-            },
-            calibration,
-            scan_time,
-        })
+        Ok(info)
     }
 
     /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).

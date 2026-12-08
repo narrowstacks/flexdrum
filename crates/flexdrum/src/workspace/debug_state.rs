@@ -252,6 +252,7 @@ impl Workspace {
         );
         for q in &self.queue {
             out += &format!("job {}: {} {:?}", q.id, q.name, q.state);
+            out += &self.partial_state(q.id);
             if let Some(w) = &q.focus_warning {
                 out += &format!(" focus: {w}");
             }

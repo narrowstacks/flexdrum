@@ -72,6 +72,21 @@ pub struct Record {
     pub error: Option<String>,
 }
 
+/// How a record of a partial scan's save starts its warnings.
+const PARTIAL: &str = "partial scan";
+
+/// The warning on a partial scan's record: "partial scan: 120 of 480 rows".
+pub fn partial_note(rows: &str) -> String {
+    format!("{PARTIAL}: {rows}")
+}
+
+impl Record {
+    /// The save of a partial scan, logged after its job's failure under the same job number.
+    pub fn is_partial(&self) -> bool {
+        self.warnings.iter().any(|w| w.starts_with(PARTIAL))
+    }
+}
+
 pub fn path(dir: &Path) -> PathBuf {
     dir.join(FILE)
 }

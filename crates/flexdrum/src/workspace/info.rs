@@ -96,6 +96,15 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
             }
         }),
     );
+    add(
+        "Partial",
+        v.partial.map(|p| {
+            format!(
+                "{} of {} rows: the connection was lost",
+                p.rows, p.planned_rows
+            )
+        }),
+    );
     add("Scanned", v.scan_time.map(provenance::utc));
     add(
         "Software",
@@ -147,6 +156,33 @@ mod tests {
                 .iter()
                 .find(|(n, _)| *n == "Serial"),
             None
+        );
+    }
+
+    #[test]
+    fn a_partial_scan_says_how_much_was_received() {
+        let get = |d: &ScanDocument| {
+            info_rows(d)
+                .unwrap()
+                .into_iter()
+                .find(|(n, _)| *n == "Partial")
+                .map(|(_, v)| v)
+        };
+        assert_eq!(get(&doc("x")), None);
+        let mut d = ScanDetails::default();
+        d.driver.partial = Some(flexdrum_imaging::provenance::PartialScan {
+            rows: 120,
+            planned_rows: 480,
+        });
+        let partial = document_from_scan(
+            flexdrum_imaging::image::Image::new(4, 4),
+            &d,
+            default_setting(Film::ColorNegative),
+            flexdrum_imaging::document::DateTime::from_unix(0),
+        );
+        assert_eq!(
+            get(&partial).as_deref(),
+            Some("120 of 480 rows: the connection was lost")
         );
     }
 

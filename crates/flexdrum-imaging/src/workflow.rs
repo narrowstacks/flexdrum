@@ -3,7 +3,7 @@
 
 use crate::document::{DateTime, ENCODING_SQRT16, SOFTWARE, ScanDocument, SourceInfo};
 use crate::image::Image;
-use crate::provenance::{CropCm, Provenance};
+use crate::provenance::{CropCm, PartialScan, Provenance};
 use crate::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 
 pub use crate::develop::{EngineKind, Film};
@@ -70,6 +70,7 @@ pub struct DriverFacts {
     pub crop_cm: Option<CropCm>,
     pub scan_time: Option<i64>,
     pub focus_offset: Option<f64>,
+    pub partial: Option<PartialScan>,
 }
 
 /// The document of a finished scan, created (and last modified) at `now`.
@@ -114,6 +115,7 @@ pub fn document_from_scan(
         calibration_taken: g.calibration_taken,
         crop_cm: g.crop_cm,
         focus_offset: g.focus_offset,
+        partial: g.partial,
         ..Provenance::new(SOFTWARE, d.dpi)
     }
     .store(&mut meta);

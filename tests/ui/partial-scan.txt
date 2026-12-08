@@ -1,0 +1,40 @@
+# A scan cut short by a lost connection keeps the rows it read: the failed job offers to save
+# them, nothing is saved until asked, and the 3F is named like the scan, its height the rows
+# received, marked partial in its metadata and in the batch log.
+sim
+idle 60
+expect preview 60x60
+drag 400 90 710 240
+# The cable comes out on the fourth image READ.
+sim-fault unplug-after=3
+keys secondary-r
+idle 60
+expect connected: no
+expect job 1: 60x60-60x45 1 Failed("the scanner disconnected
+expect partial: 36 of 3230 rows received, not saved
+expect log 1: failed 60x60-60x45 1 dpi=Some(3200.0) warnings=["36 of 3230 rows received"]
+expect-no-file "60x60-60x45 1.fff"
+expect drawer=open
+expect-visible job-save-partial-1
+expect-visible job-retry-1
+hover-id job-save-partial-1
+wait 800
+shot partial-scan-offer.png
+click-id job-save-partial-1
+idle 120
+expect partial: partial scan saved (36 of 3230 rows)
+expect-hidden job-save-partial-1
+expect-file "60x60-60x45 1.fff"
+expect status: Partial scan 1 saved to
+expect 60x60-60x45 1.fff] 6678x36
+expect save=Saved
+expect log 1: saved 60x60-60x45 1 dpi=Some(3200.0) warnings=["partial scan: 36 of 3230 rows"]
+expect-file-has flexcolor-log.jsonl "warnings":["partial scan: 36 of 3230 rows"]
+# The file says it is partial.
+open out:60x60-60x45 1.fff
+idle 60
+expect info Partial: 36 of 3230 rows: the connection was lost
+click-id drawer-tab-log
+expect-visible log-row-1
+expect-visible log-partial-1
+shot partial-scan-saved.png

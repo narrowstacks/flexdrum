@@ -9,7 +9,7 @@ pub mod report;
 
 pub use finish::{FramePlan, ScanLook, finish_scan};
 
-use flexdrum_imaging::provenance::CropCm;
+use flexdrum_imaging::provenance::{CropCm, PartialScan};
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
 use flextight::scanner::ScanInfo;
 use flextight::usage::Date;
@@ -57,8 +57,24 @@ pub fn scan_details(info: &ScanInfo, include_serial: bool) -> ScanDetails {
             }),
             scan_time: Some(info.scan_time),
             focus_offset: None,
+            partial: None,
         },
     }
+}
+
+/// [`scan_details`] for a scan that stopped after `rows` of its planned rows: the crop's height
+/// is what was received, and the provenance says the scan is partial.
+pub fn partial_details(info: &ScanInfo, rows: u32, include_serial: bool) -> ScanDetails {
+    let mut d = scan_details(info, include_serial);
+    let planned = info.plan.lines;
+    if let Some(c) = d.driver.crop_cm.as_mut() {
+        c.height *= f64::from(rows) / f64::from(planned.max(1));
+    }
+    d.driver.partial = Some(PartialScan {
+        rows,
+        planned_rows: planned,
+    });
+    d
 }
 
 #[cfg(test)]
@@ -143,6 +159,22 @@ mod tests {
         assert_eq!((c.left, c.top, c.width, c.height), (0.5, 1.5, 2.5, 3.5));
         assert_eq!(f.scan_time, Some(1_700_000_100));
         assert_eq!(f.focus_offset, None);
+    }
+
+    #[test]
+    fn a_partial_scan_is_cropped_to_the_rows_received_and_says_so() {
+        let d = partial_details(&info(), 40, false);
+        let c = d.driver.crop_cm.unwrap();
+        assert!((c.height - 3.5 * 0.4).abs() < 1e-9, "{c:?}");
+        assert_eq!((c.left, c.top, c.width), (0.5, 1.5, 2.5));
+        assert_eq!(
+            d.driver.partial,
+            Some(PartialScan {
+                rows: 40,
+                planned_rows: 100
+            })
+        );
+        assert_eq!(scan_details(&info(), false).driver.partial, None);
     }
 
     #[test]
