@@ -356,7 +356,7 @@ impl Workspace {
         let ext = self.settings.export.format.extension();
         let p = self.presets().export_preset();
         let dir = self.output_dir();
-        match self.export_target(i, ext, clock::now()) {
+        match self.export_target(i, ext, "", clock::now()) {
             Ok(Target::Skipped(path)) => {
                 self.status = format!(
                     "Not exported: {} exists (the preset \"{}\" skips existing files)",
@@ -377,10 +377,16 @@ impl Workspace {
     }
 
     /// Where document `i` exports to in the output folder with extension `ext`: named by the
-    /// exports' preset and its conflict policy, counters advanced.
-    pub(super) fn export_target(&self, i: usize, ext: &str, now: Now) -> std::io::Result<Target> {
+    /// exports' preset (then `suffix`) and its conflict policy, counters advanced.
+    pub(super) fn export_target(
+        &self,
+        i: usize,
+        ext: &str,
+        suffix: &str,
+        now: Now,
+    ) -> std::io::Result<Target> {
         let p = self.presets().export_preset();
-        let t = parse_or_default(&p.template);
+        let t = parse_or_default(&format!("{}{suffix}", p.template));
         let dir = self.output_dir();
         let open = |p: &Path| self.is_open(p);
         let place = Place {

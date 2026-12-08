@@ -179,6 +179,11 @@ struct Output {
     /// Longest side of --export in pixels (never enlarges). Replaces the app's size setting.
     #[arg(long, requires = "export")]
     long_edge: Option<u32>,
+    /// Make --export a flat positive for grading elsewhere: negatives through the Flat engine
+    /// with their ranges widened until nothing clips, no curves or sharpening, converted to
+    /// ProPhoto RGB (positives as developed). Use a 16-bit TIFF.
+    #[arg(long, requires = "export")]
+    flat: bool,
     /// Output sharpening of --export, after resizing. Default: the app's setting (off).
     #[arg(long, value_parser = choices::sharpening(), requires = "export")]
     output_sharpening: Option<OutputSharpening>,
@@ -759,6 +764,7 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
         dng_content: out.dng_content.unwrap_or(base.dng_content),
         gps: out.gps || base.gps,
         credit: credit(out, &base.credit),
+        flat: out.flat,
     })
 }
 

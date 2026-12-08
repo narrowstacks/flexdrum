@@ -222,6 +222,9 @@ pub struct ExportSpec {
     pub gps: bool,
     /// Default byline, copyright and keywords for every export.
     pub credit: Credit,
+    /// A flat positive ([`develop::flat_positive`]): negatives develop with the Flat engine,
+    /// unclipped, without curves or sharpening, into ProPhoto RGB. Positives develop as set.
+    pub flat: bool,
 }
 
 impl Default for ExportSpec {
@@ -237,6 +240,7 @@ impl Default for ExportSpec {
             dng_content: DngContent::Scan,
             gps: false,
             credit: Credit::default(),
+            flat: false,
         }
     }
 }
@@ -316,9 +320,29 @@ pub(crate) fn export_linked(
     opts: &ExportOptions,
     link: Option<&crate::roundtrip::Link>,
 ) -> Result<()> {
-    let setting = doc.current();
-    let (width, height) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
     let format = spec.format;
+    let mut setting = doc.current();
+    let flat_opts;
+    let opts = if spec.flat && format != Format::Dng {
+        if let Some((flat, fit)) = develop::flat_positive(&setting, &doc.image)? {
+            log::info!(
+                "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
+                 {:.4}%), output {:.4} to {:.4}",
+                path.display(),
+                fit.widened,
+                fit.clipped * 100.0,
+                fit.clipped_before * 100.0,
+                fit.min,
+                fit.max
+            );
+            setting = flat;
+        }
+        flat_opts = flat_options(opts);
+        &flat_opts
+    } else {
+        opts
+    };
+    let (width, height) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
     if format == Format::Dng {
         let dng = DngOptions {
             content: spec.dng_content,
@@ -340,6 +364,7 @@ pub(crate) fn export_linked(
     if format == Format::Tiff && !spec.processes(width, height) {
         return crate::document::export_tiff_meta(
             doc,
+            &setting,
             path,
             spec.bits(),
             opts,
@@ -421,6 +446,16 @@ pub(crate) fn export_linked(
         }
         Format::Dng => unreachable!("written above"),
     }
+}
+
+/// Export options for a flat positive: ProPhoto RGB (wide gamut, gamma 1.8), gray as set.
+fn flat_options(opts: &ExportOptions) -> ExportOptions {
+    let mut o = opts.clone();
+    o.color = Some(ColorOptions {
+        rgb: OutputSpace::ProPhoto,
+        ..opts.color.clone().unwrap_or_default()
+    });
+    o
 }
 
 /// The whole render, oriented and converted, built from the banded render so it is never
@@ -1252,6 +1287,89 @@ mod tests {
         assert_eq!(
             std::fs::read(d.join("a.tif")).unwrap(),
             std::fs::read(d.join("b.tif")).unwrap()
+        );
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    /// The flat positive export: a negative on the Print engine (with a curve and sharpening)
+    /// comes out through the Flat engine, 16-bit, tagged ProPhoto, within 2 % to 98 % of the
+    /// range; a positive is exported as developed.
+    #[test]
+    fn flat_positive_is_16_bit_prophoto_and_unclipped() {
+        let mut doc = scan(48, 36, Some(Film::ColorNegative));
+        let mut s =
+            develop::fit(doc.current(), develop::EngineKind::Print, &doc.image, false).unwrap();
+        s.correction.apply_curves = Some(true);
+        let mut g = s.correction.gradation(0);
+        g.points[1].y = 200;
+        let mut all = vec![crate::settings::Gradation::identity(); 7];
+        all[0] = g;
+        s.correction.gradations = Some(all);
+        develop::set_modern_sharpening(
+            &mut s,
+            &develop::ModernSharpening {
+                amount: 100.0,
+                ..develop::ModernSharpening::DEFAULT
+            },
+        );
+        *doc.settings.current_mut().unwrap() = s;
+        let d = dir("flat");
+        let flat = ExportSpec {
+            flat: true,
+            bits: 8,
+            ..ExportSpec::default()
+        };
+        let read = |p: &Path| {
+            let mut t = crate::tiff::TiffFile::open(p).unwrap();
+            let icc = t.ifds[0]
+                .get(crate::tiff::tag::ICC_PROFILE)
+                .map(|e| e.bytes.clone())
+                .unwrap();
+            (t.read_pixels(0).unwrap(), icc)
+        };
+        doc.export(
+            &d.join("flat.tif"),
+            &ExportSpec {
+                bits: 16,
+                ..flat.clone()
+            },
+            &opts(OutputSpace::Srgb),
+        )
+        .unwrap();
+        let (px, icc) = read(&d.join("flat.tif"));
+        assert_eq!(px.bits, 16);
+        assert_eq!(
+            icc,
+            &icc::output_profile(OutputSpace::ProPhoto).unwrap()[..],
+            "ProPhoto whatever the output space"
+        );
+        let clipped = px.data.iter().filter(|&&v| v == 0 || v == 65535).count();
+        assert!(clipped as f64 <= px.data.len() as f64 * crate::negative::FLAT_CLIP_SHARE);
+        let (lo, hi) = (
+            *px.data.iter().min().unwrap(),
+            *px.data.iter().max().unwrap(),
+        );
+        // Low contrast with room at both ends.
+        assert!(lo > 65535 / 50 && hi < 65535 - 65535 / 50, "{lo}..{hi}");
+        // The document's own setting is untouched.
+        assert_eq!(develop::engine(&doc.current()), develop::EngineKind::Print);
+        // A positive goes out as developed, in ProPhoto.
+        let pos = scan(48, 36, None);
+        pos.export(
+            &d.join("pos.tif"),
+            &ExportSpec { bits: 16, ..flat },
+            &opts(OutputSpace::Srgb),
+        )
+        .unwrap();
+        pos.export(
+            &d.join("pos-pp.tif"),
+            &ExportSpec::default(),
+            &opts(OutputSpace::ProPhoto),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&d.join("pos.tif")).0.data,
+            read(&d.join("pos-pp.tif")).0.data
         );
         std::fs::remove_dir_all(d).ok();
     }

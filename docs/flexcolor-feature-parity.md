@@ -358,7 +358,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   rebate, roll fit shared across frames, crosstalk correction, white balance picker
   (`img/negative.rs`, `img/rebate.rs`, `app/workspace/negative.rs`;
   [modern-negative-engines](roadmap/modern-negative-engines.md)).
-- **Flat, unclipped positive output** for finishing elsewhere
+- **Flat, unclipped positive output** for finishing elsewhere: the Flat positive batch preset
+  and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips)
   ([flat-positive-output](roadmap/flat-positive-output.md)).
 - **Linear DNG** of the scan or of a negative's linear positive (`img/dng.rs`).
 - **Crop-aware optical zoom** and honest dpi, never silent upsampling

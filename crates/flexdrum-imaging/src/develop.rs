@@ -884,6 +884,34 @@ pub fn develop_repaired(
     }
 }
 
+/// The setting of a flat positive of a negative (docs/roadmap/flat-positive-output.md): the Flat
+/// engine with the setting's fit, exposure, balance and crosstalk (a classic setting is fitted
+/// afresh), its density ranges widened until next to nothing clips in `linear` (the scan), and
+/// no curves or sharpening, which belong to the editor it is graded in. Dust repair and
+/// orientation stay. None for positives, which have no Flat engine.
+pub fn flat_positive(
+    s: &ImageSetting,
+    linear: &Image,
+) -> Result<Option<(ImageSetting, negative::FlatFit)>> {
+    if film(s).is_positive() {
+        return Ok(None);
+    }
+    let fitted;
+    let p = match choice(s) {
+        EngineChoice::Modern(p) => p,
+        EngineChoice::Classic => {
+            fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
+            negative_params(&fitted).expect("a negative fitted for Flat has parameters")
+        }
+    };
+    let flat = p.flat_unclipped(linear);
+    let mut out = s.clone();
+    set_choice(&mut out, &EngineChoice::Modern(flat.params.clone()))?;
+    out.correction.apply_curves = Some(false);
+    out.extra.remove(SHARPEN_KEY);
+    Ok(Some((out, flat)))
+}
+
 /// The engine that renders a setting: [`pipeline::engine`], followed by the modern sharpener when
 /// a Print or Flat setting sharpens. `dpi` is the full scan's and `scale` the render's size over
 /// it: the classic sharpener's radius scales as FlexColor's preview does, the modern one is
