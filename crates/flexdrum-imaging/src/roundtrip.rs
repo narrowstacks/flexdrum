@@ -9,8 +9,9 @@
 //! inside the file; AVIF has no XMP box in the encoder, so it gets a `name.flexdrum.xmp`
 //! sidecar. DNG exports are not linked: a raw file is edited in a raw editor.
 //!
-//! Updating renders to a temporary file beside the target and renames it over the target, so a
-//! failure leaves the original. The new file's XMP is the target's own packet with only the
+//! Every export that replaces a file ([`write_then_replace`]) renders to a temporary file beside
+//! the target, runs the caller's check on it, and renames it over the target only if the check
+//! passes, so a failed or bad write leaves the original. The new file's XMP is the target's own packet with only the
 //! `flexdrum:` properties replaced ([`merge_xmp`]): keywords, ratings and every other
 //! namespace another app wrote stay as they are.
 //!
@@ -683,19 +684,52 @@ fn write_sidecar(doc: &ScanDocument, spec: &ExportSpec, link: &Link, target: &Pa
     Ok(())
 }
 
+/// Checks the file `write_then_replace` just wrote, before it replaces anything.
+pub type Check<'a> = &'a mut dyn FnMut(&Path) -> std::result::Result<(), String>;
+
+/// The one place an export file is written and put in place: `write` renders to a temporary
+/// file beside `target`, `check` reads it back, and only a pass renames it over `target`
+/// (keeping the old file's permissions). On any failure the temporary file is removed and
+/// `target` is untouched. A failed check is an [`Error::Format`] with the check's message.
+pub fn write_then_replace(
+    target: &Path,
+    write: impl FnOnce(&Path) -> Result<()>,
+    check: Check,
+) -> Result<()> {
+    let name = target.file_name().map_or_else(
+        || "export".to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let tmp = target.with_file_name(format!(".{name}.flexdrum-tmp"));
+    let result = write(&tmp)
+        .and_then(|()| check(&tmp).map_err(Error::Format))
+        .and_then(|()| {
+            if let Ok(m) = std::fs::metadata(target) {
+                let _ = std::fs::set_permissions(&tmp, m.permissions());
+            }
+            std::fs::rename(&tmp, target).map_err(Error::from)
+        });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Exports `doc` like [`ScanDocumentExt::export`] and records `source` and the setting in the
-/// file, so [`read_origin`] and [`update_export`] can find them again. DNG exports are not linked.
+/// file, so [`read_origin`] and [`update_export`] can find them again. DNG exports are not
+/// linked. Written through [`write_then_replace`] with `check`.
 pub fn export_with_origin(
     doc: &ScanDocument,
     path: &Path,
     spec: &ExportSpec,
     opts: &ExportOptions,
     source: &SourceRef,
+    check: Check,
 ) -> Result<Exported> {
     let setting = doc.current();
     let size = output_size(doc, &setting, spec);
     if spec.format == Format::Dng {
-        export::export(doc, path, spec, opts)?;
+        write_then_replace(path, |p| export::export(doc, p, spec, opts), check)?;
         return Ok(Exported {
             pixel_hash: pixel_hash(path)?,
             size,
@@ -705,7 +739,11 @@ pub fn export_with_origin(
         origin: Origin::new(source, &setting, Render::of(spec, opts), size),
         existing_xmp: None,
     };
-    export::export_linked(doc, path, spec, opts, Some(&link))?;
+    write_then_replace(
+        path,
+        |p| export::export_linked(doc, p, spec, opts, Some(&link)),
+        check,
+    )?;
     write_sidecar(doc, spec, &link, path)?;
     Ok(Exported {
         pixel_hash: pixel_hash(path)?,
@@ -714,15 +752,17 @@ pub fn export_with_origin(
 }
 
 /// Rewrites the export at `target` from `doc`'s current setting with the choices in `render`.
-/// The new file is written beside the target and renamed over it, so a failure keeps the
-/// original; its XMP is the old one with only Flexdrum's properties replaced. Refuses when the
-/// pixel size would differ from the one the export recorded.
+/// The new file goes through [`write_then_replace`] with `check`, so a failure or a file that
+/// does not check out keeps the original; its XMP is the old one with only Flexdrum's
+/// properties replaced. Refuses when the pixel size would differ from the one the export
+/// recorded.
 pub fn update_export(
     doc: &ScanDocument,
     target: &Path,
     source: &SourceRef,
     render: &Render,
     input: Option<std::sync::Arc<InputProfile>>,
+    check: Check,
 ) -> Result<Exported> {
     if !target.is_file() {
         return Err(Error::Format(format!("{} is missing", target.display())));
@@ -750,22 +790,12 @@ pub fn update_export(
         origin: Origin::new(source, &setting, render.clone(), size),
         existing_xmp: existing,
     };
-    let name = target.file_name().map_or_else(
-        || "export".to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
-    let tmp = target.with_file_name(format!(".{name}.flexdrum-tmp"));
     let opts = render.options(input);
-    let result = export::export_linked(doc, &tmp, spec, &opts, Some(&link)).and_then(|()| {
-        if let Ok(m) = std::fs::metadata(target) {
-            let _ = std::fs::set_permissions(&tmp, m.permissions());
-        }
-        std::fs::rename(&tmp, target).map_err(Error::from)
-    });
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
+    write_then_replace(
+        target,
+        |p| export::export_linked(doc, p, spec, &opts, Some(&link)),
+        check,
+    )?;
     write_sidecar(doc, spec, &link, target)?;
     Ok(Exported {
         pixel_hash: pixel_hash(target)?,
@@ -907,6 +937,7 @@ mod tests {
                 &moved,
                 &o.render,
                 Some(std::sync::Arc::new(InputProfile::approximate())),
+                &mut |_| Ok(()),
             )
             .unwrap();
             assert_ne!(out.pixel_hash, first, "{name}: pixels unchanged");
@@ -950,7 +981,7 @@ mod tests {
                 ..ExportSpec::default()
             };
             let (a, b) = (d.join(name), d.join(format!("2{name}")));
-            export_with_origin(&doc(None), &a, &spec, &opts(), &source()).unwrap();
+            export_with_origin(&doc(None), &a, &spec, &opts(), &source(), &mut |_| Ok(())).unwrap();
             export_edited_elsewhere(&doc(None), &b, &spec);
             assert_ne!(
                 std::fs::read(&a).unwrap(),

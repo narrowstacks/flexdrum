@@ -96,7 +96,7 @@ fn an_export_is_unchanged_until_its_pixels_change() {
         ..ExportSpec::default()
     };
     let opts = ExportOptions::default();
-    let done = export_with_origin(&doc, &out, &spec, &opts, &src).unwrap();
+    let done = export_with_origin(&doc, &out, &spec, &opts, &src, &mut |_| Ok(())).unwrap();
     assert_eq!(lib.export_state(&out).unwrap(), ExportState::Unknown);
     lib.record_export(
         &out,
@@ -125,4 +125,49 @@ fn an_export_is_unchanged_until_its_pixels_change() {
     bytes[n - 20] ^= 0x55;
     std::fs::write(&out, &bytes).unwrap();
     assert_eq!(lib.export_state(&out).unwrap(), ExportState::EditedOutside);
+}
+
+#[test]
+fn run_replaces_an_export_only_after_it_checks_out() {
+    use flexdrum_library::export::{ExportJob, Source, Write, run};
+    let (dir, lib, _) = setup("verify-first");
+    let row = lib.scans(&Filter::default()).unwrap().remove(0);
+    let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
+    let out = dir.join("export.jpg");
+    let spec = ExportSpec {
+        format: Format::Jpeg,
+        long_edge: Some(200),
+        ..ExportSpec::default()
+    };
+    let opts = ExportOptions::default();
+    let job = |source| ExportJob {
+        doc: &doc,
+        path: &out,
+        write: Write::New {
+            spec: &spec,
+            opts: &opts,
+        },
+        source,
+    };
+    let src = Some(Source {
+        path: &row.path,
+        scan: Some(row.id),
+    });
+
+    // Overwriting a good export with a good one, linked and plain.
+    let first = run(&job(src), Some(&lib)).unwrap();
+    assert!(first.link.is_some());
+    let plain = run(&job(None), None).unwrap();
+    assert_eq!(plain.size, first.size);
+
+    // A bad file where the export goes is replaced, never read as the new export.
+    std::fs::write(&out, b"not a jpeg").unwrap();
+    run(&job(src), Some(&lib)).unwrap();
+    assert!(std::fs::read(&out).unwrap().starts_with(&[0xFF, 0xD8]));
+    let leftovers = std::fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("flexdrum-tmp"))
+        .count();
+    assert_eq!(leftovers, 0);
 }

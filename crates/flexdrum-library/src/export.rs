@@ -2,7 +2,8 @@
 //! and update exports, `flexctl --export` and `flexctl update-export`).
 //!
 //! An export is written, linked to its source scan when it has one (round-trip editing, see
-//! [`crate::SourceLookup`]), read back with [`verify::check_written`], and, when linked,
+//! [`crate::SourceLookup`]), read back with [`verify::check_written`] before it replaces
+//! anything, and, when linked,
 //! recorded in the library so an update can tell Flexdrum's file from one retouched elsewhere.
 //! Callers keep only their own concerns: task rows, status text, the batch's trash option.
 
@@ -11,7 +12,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
-use flexdrum_imaging::export::{ExportSpec, Format};
+use flexdrum_imaging::export::ExportSpec;
 use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::roundtrip::{self, Render};
 use flexdrum_imaging::verify;
@@ -71,23 +72,49 @@ pub struct Exported {
 
 /// Writes `job`, links, verifies and records it. `lib` is where a linked export is recorded
 /// and its source looked up; `None` links by the source file's own hash and records nothing.
+///
+/// The file is written beside `job.path`, read back with [`verify::check_written`], and only
+/// then put in place, so a bad write never replaces a good file (an update, or a new export
+/// that overwrites).
 pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
-    let (format, link) = match (&job.write, job.source) {
+    let format = match &job.write {
+        Write::New { spec, .. } => spec.format,
+        Write::Update { render, .. } => render.spec.format,
+    };
+    let mut size = None;
+    let mut failure = None;
+    let mut check = |tmp: &Path| {
+        verify::check_written(tmp, format)
+            .map(|s| size = Some(s))
+            .inspect_err(|e| failure = Some(e.clone()))
+    };
+    let written = write(job, lib, &mut check);
+    if let Some(e) = failure {
+        return Err(Error::Check(e));
+    }
+    let link = written?;
+    let size = size.expect("the check ran when the write succeeded");
+    Ok(record(job.path, size, link, lib))
+}
+
+fn write(
+    job: &ExportJob,
+    lib: Option<&Library>,
+    check: roundtrip::Check,
+) -> Result<Option<Linked>> {
+    Ok(match (&job.write, job.source) {
         (Write::New { spec, opts }, None) => {
-            job.doc.export(job.path, spec, opts)?;
-            (spec.format, None)
+            roundtrip::write_then_replace(job.path, |p| job.doc.export(p, spec, opts), check)?;
+            None
         }
         (Write::New { spec, opts }, Some(src)) => {
             let sref = source_of(lib, src);
-            let done = roundtrip::export_with_origin(job.doc, job.path, spec, opts, &sref)?;
-            (
-                spec.format,
-                Some(Linked {
-                    pixel_hash: done.pixel_hash,
-                    render: Render::of(spec, opts),
-                    scan: sref.scan,
-                }),
-            )
+            let done = roundtrip::export_with_origin(job.doc, job.path, spec, opts, &sref, check)?;
+            Some(Linked {
+                pixel_hash: done.pixel_hash,
+                render: Render::of(spec, opts),
+                scan: sref.scan,
+            })
         }
         (Write::Update { .. }, None) => {
             return Err(Error::Other(
@@ -96,36 +123,27 @@ pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
         }
         (Write::Update { render, input }, Some(src)) => {
             let sref = source_of(lib, src);
-            let done = roundtrip::update_export(job.doc, job.path, &sref, render, input.clone())?;
-            (
-                render.spec.format,
-                Some(Linked {
-                    pixel_hash: done.pixel_hash,
-                    render: (*render).clone(),
-                    scan: sref.scan,
-                }),
-            )
+            let done =
+                roundtrip::update_export(job.doc, job.path, &sref, render, input.clone(), check)?;
+            Some(Linked {
+                pixel_hash: done.pixel_hash,
+                render: (*render).clone(),
+                scan: sref.scan,
+            })
         }
-    };
-    finish(job.path, format, link, lib)
+    })
 }
 
-/// Reads the written file back, then records it: a file that does not check out is never
+/// Records the verified file: one that does not check out never gets here, so is never
 /// recorded as Flexdrum's.
-fn finish(
-    path: &Path,
-    format: Format,
-    link: Option<Linked>,
-    lib: Option<&Library>,
-) -> Result<Exported> {
-    let size = verify::check_written(path, format).map_err(Error::Check)?;
+fn record(path: &Path, size: (u32, u32), link: Option<Linked>, lib: Option<&Library>) -> Exported {
     let mut notes = Vec::new();
     if let (Some(l), Some(k)) = (lib, &link)
         && let Err(e) = l.record_export(path, k.scan, &k.pixel_hash, &k.render)
     {
         notes.push(format!("export not recorded in the library: {e}"));
     }
-    Ok(Exported { size, link, notes })
+    Exported { size, link, notes }
 }
 
 fn source_of(lib: Option<&Library>, src: Source) -> roundtrip::SourceRef {
@@ -134,29 +152,4 @@ fn source_of(lib: Option<&Library>, src: Source) -> roundtrip::SourceRef {
         sref.scan = src.scan;
     }
     sref
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_file_that_does_not_check_out_fails_and_is_not_recorded() {
-        let dir =
-            std::env::temp_dir().join(format!("flexdrum-export-check-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let lib = Library::open(&dir.join("library.sqlite")).unwrap();
-        let path = dir.join("short.tif");
-        std::fs::write(&path, b"II*\0").unwrap();
-        let link = Linked {
-            pixel_hash: "00".into(),
-            render: Render::default(),
-            scan: None,
-        };
-        let r = finish(&path, Format::Tiff, Some(link), Some(&lib));
-        assert!(matches!(r, Err(Error::Check(_))), "{r:?}");
-        assert_eq!(lib.export_record(&path).unwrap(), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
