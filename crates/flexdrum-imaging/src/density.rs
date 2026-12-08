@@ -197,14 +197,7 @@ impl Densitometer {
     /// Density of the box `2 * radius + 1` pixels across centered on pixel (x, y), cut to the
     /// image: the density of the mean transmittance, as an aperture densitometer measures.
     pub fn point(&self, image: &Image, x: usize, y: usize, radius: usize) -> [Reading; 3] {
-        let x = x.min(image.width.saturating_sub(1));
-        let y = y.min(image.height.saturating_sub(1));
-        let rect = PixelRect {
-            x0: x.saturating_sub(radius),
-            y0: y.saturating_sub(radius),
-            x1: (x + radius + 1).min(image.width),
-            y1: (y + radius + 1).min(image.height),
-        };
+        let rect = PixelRect::around(x, y, radius, image.width, image.height);
         let mut sum = [0u64; 3];
         let mut clipped = [false; 3];
         for yy in rect.y0..rect.y1 {
@@ -328,6 +321,25 @@ impl PixelRect {
             x1: x1.max(x0 + 1).min(width),
             y1: y1.max(y0 + 1).min(height),
         }
+    }
+
+    /// The box `2 * radius + 1` pixels across centered on pixel (x, y), cut to the image.
+    pub fn around(x: usize, y: usize, radius: usize, width: usize, height: usize) -> PixelRect {
+        let x = x.min(width.saturating_sub(1));
+        let y = y.min(height.saturating_sub(1));
+        PixelRect {
+            x0: x.saturating_sub(radius),
+            y0: y.saturating_sub(radius),
+            x1: (x + radius + 1).min(width),
+            y1: (y + radius + 1).min(height),
+        }
+    }
+
+    /// The pixels of `image` inside the rectangle, row by row.
+    pub fn pixels(&self, image: &Image) -> Vec<[u16; 3]> {
+        (self.y0..self.y1)
+            .flat_map(|y| (self.x0..self.x1).map(move |x| image.pixel(x, y)))
+            .collect()
     }
 
     pub fn area(&self) -> usize {

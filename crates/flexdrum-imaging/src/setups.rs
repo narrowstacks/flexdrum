@@ -948,6 +948,70 @@ mod tests {
         assert_eq!(back.setups[0].setting.correction.saturation, Some(25));
     }
 
+    /// Cast removal, enhanced shadow detail, selective color and the unsharp mask's limits go
+    /// through a setup file and back, and a FlexColor tool preset of them applies only them.
+    #[test]
+    fn color_tool_keys_round_trip_through_setups() {
+        let mut store = SetupStore::default();
+        let mut s = default_setting(Film::Positive);
+        let c = &mut s.correction;
+        let mut cc = vec![0; 36];
+        cc[3] = 20;
+        cc[35] = -15;
+        c.color_corr = Some(cc.clone());
+        c.apply_cc = Some(true);
+        c.enhanced_shadow = Some(true);
+        c.remove_cast_shadow = Some(true);
+        c.remove_cast_highlight = Some(true);
+        c.usm_dark_limit = Some(40);
+        c.usm_noise_limit = Some(12);
+        let want = s.correction.clone();
+        let id = store.add("Colors", s, PasteGroups::look());
+        let dir = temp("color-tools");
+        let p = dir.join("Colors.xml");
+        std::fs::write(&p, store.get(&id).unwrap().to_file().unwrap()).unwrap();
+        let back = read_path(&p);
+        let got = back.setups[0]
+            .apply(&default_setting(Film::Positive))
+            .correction;
+        assert_eq!(
+            (
+                got.color_corr(),
+                got.enhanced_shadow,
+                got.remove_cast_shadow,
+                got.remove_cast_highlight,
+                got.usm_dark_limit,
+                got.usm_noise_limit
+            ),
+            (
+                want.color_corr(),
+                Some(true),
+                Some(true),
+                Some(true),
+                Some(40),
+                Some(12)
+            )
+        );
+        // A FlexColor tool preset with only those keys.
+        let tool = dir.join("Limits.xml");
+        std::fs::write(
+            &tool,
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict>\
+             <key>USMDarkLimit</key><integer>25</integer>\
+             <key>EnhancedShadow</key><true/></dict></plist>",
+        )
+        .unwrap();
+        let t = &read_path(&tool).setups[0];
+        assert_eq!(t.kind, SetupKind::Tool);
+        let mut onto = default_setting(Film::Positive);
+        onto.correction.saturation = Some(7);
+        let got = t.apply(&onto).correction;
+        assert_eq!(
+            (got.usm_dark_limit, got.enhanced_shadow, got.saturation),
+            (Some(25), Some(true), Some(7))
+        );
+    }
+
     #[test]
     fn builtins_are_flexdrums_own_tool_setups() {
         for s in builtins() {

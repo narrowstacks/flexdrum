@@ -339,6 +339,16 @@ mod tests {
         assert_eq!(t[MAX as usize], 0);
     }
 
+    /// Enhanced shadow detail on negatives moves D from 16383 to 17700 in §I.4.2's
+    /// `(1 - (x/D)^2)^5`, lifting the inverted shadows (worked: 3886 and 4908 at x = 8192).
+    #[test]
+    fn enhanced_shadow_widens_the_negative_inversion() {
+        let plain = gamma_neg(FilmType::ColorNegative, false);
+        let enhanced = gamma_neg(FilmType::BwNegative, true);
+        assert_eq!((plain[8192], enhanced[8192]), (3886, 4908));
+        assert_eq!(enhanced[MAX as usize], 0);
+    }
+
     #[test]
     fn default_positive_stretches_levels() {
         let luts = final_luts(&ImageCorrection::positive());

@@ -7,12 +7,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use flexdrum_imaging::curves;
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::knobs::{KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tone::{self, LEVEL_MAX, MAX_POINTS, Pick};
 use flexdrum_imaging::workflow::EngineKind;
+use flexdrum_imaging::{color, curves};
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::*;
@@ -37,6 +37,9 @@ pub(super) enum ToneTool {
     /// FlexColor's gradation point picker: marks the clicked tone on the shown curve. Stays out
     /// until put away, so several tones can be found.
     Curve,
+    /// FlexColor's dominant color picker: the clicked color picks the hue region selective color
+    /// edits, and shows how the correction changes it.
+    Hue,
 }
 
 /// The curves the Curves section switches between: FlexColor's `eColorType` 0..6.
@@ -87,6 +90,10 @@ pub(super) struct ToneUi {
     pub tool: Option<ToneTool>,
     /// The tone the gradation picker found (0..255 on the shown curve's input).
     pub marker: Option<i64>,
+    /// The hue region selective color edits (index into `color::HUES`).
+    pub hue: usize,
+    /// The color the dominant color picker read: 14-bit, after the tone curves.
+    pub hue_sample: Option<[u16; 3]>,
     curve_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<CurveDrag>,
     /// The shown curve sampled at 0..255, for the points it was drawn from.
@@ -190,6 +197,17 @@ impl Workspace {
         cx.notify();
     }
 
+    /// FlexColor's Enhanced shadow detail (the EnhancedShadow key): on positives it neutralises
+    /// noise near black, on negatives it lifts the inverted shadows.
+    fn toggle_enhanced_shadow(&mut self, cx: &mut Context<Self>) {
+        self.edit_selected(Step::New, cx, |s| {
+            let c = &mut s.correction;
+            c.enhanced_shadow = Some(!c.enhanced_shadow.unwrap_or(false));
+            true
+        });
+        cx.notify();
+    }
+
     pub(super) fn toggle_tone_tool(&mut self, t: ToneTool, cx: &mut Context<Self>) {
         self.tone.tool = (self.tone.tool != Some(t)).then_some(t);
         if self.tone.tool.is_some() {
@@ -199,6 +217,7 @@ impl Workspace {
                 ToneTool::Shadow => "Click the darkest point that should be black.",
                 ToneTool::Highlight => "Click the lightest point that should be white.",
                 ToneTool::Curve => "Click the picture to mark its tone on the curve.",
+                ToneTool::Hue => "Click a color in the picture to correct its hue.",
             }
             .into();
         } else {
@@ -238,6 +257,17 @@ impl Workspace {
                 let v = tone::curve_input(&s, dark, &patch, k);
                 self.tone.marker = Some(v);
                 self.status = format!("Tone {v} of 255 marked on the curve.");
+            }
+            ToneTool::Hue => {
+                self.tone.tool = None;
+                let s = self.docs[i].setting();
+                let sample = tone::color_sample(&s.correction, &patch);
+                self.tone.hue = color::dominant_color(sample);
+                self.tone.hue_sample = Some(sample);
+                self.status = format!(
+                    "{} picked: its sliders correct this color.",
+                    color::HUES[self.tone.hue]
+                );
             }
             ToneTool::Shadow | ToneTool::Highlight => {
                 self.tone.tool = None;
@@ -444,7 +474,7 @@ impl Workspace {
         v
     }
 
-    fn pick_button(
+    pub(super) fn pick_button(
         &self,
         id: &'static str,
         label: &'static str,
@@ -479,7 +509,9 @@ impl Workspace {
             IconName::Contrast,
             Some(
                 "FlexColor's Shadow and Highlight: the input levels that become black and white, \
-                 in FlexColor's 0 to 255. Auto sets them from the histogram of the selected crop."
+                 in FlexColor's 0 to 255. Auto sets them from the histogram of the selected crop. \
+                 Enhanced shadow detail grays out color noise near black on positives and widens \
+                 the inversion of negatives."
                     .into(),
             ),
             None,
@@ -629,7 +661,15 @@ impl Workspace {
                         )),
                 );
         }
-        panel
+        panel.child(
+            div().pt_1().child(tid(
+                "enhanced-shadow",
+                checkbox("enhanced-shadow")
+                    .label("Enhanced shadow detail")
+                    .checked(setting.correction.enhanced_shadow.unwrap_or(false))
+                    .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_enhanced_shadow(cx))),
+            )),
+        )
     }
 
     /// FlexColor's gradation curves for any engine: master, R, G, B and C, M, Y.
@@ -1011,7 +1051,7 @@ impl Workspace {
             .collect();
         format!(
             "{head}levels: shadow={:?} highlight={:?} midtone={} depth={} neutral={:?} auto={},{} \
-             cast={},{}\ncurves: {}\n",
+             cast={},{} enhanced={}\ncurves: {}\n",
             lv(tone::End::Shadow),
             lv(tone::End::Highlight),
             tone::midtone(c),
@@ -1021,6 +1061,7 @@ impl Workspace {
             c.auto_highlight.unwrap_or(0),
             c.remove_cast_shadow.unwrap_or(false),
             c.remove_cast_highlight.unwrap_or(false),
+            c.enhanced_shadow.unwrap_or(false),
             curves.join(" | "),
         )
     }

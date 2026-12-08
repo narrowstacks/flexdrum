@@ -55,6 +55,7 @@ mod roundtrip;
 mod save_export;
 mod scan_jobs;
 mod scan_progress;
+mod selective_color;
 mod session_events;
 mod settings_links;
 mod setups;

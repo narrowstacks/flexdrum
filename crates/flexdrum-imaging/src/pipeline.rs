@@ -420,6 +420,38 @@ pub(crate) mod tests {
         }
     }
 
+    /// Enhanced shadow detail (`DarkColorFilter`, §I.4.8) against the documented formula worked
+    /// by hand: Shadow 960 gives s = 56.25, dark std dev 2 gives n = 14.24, so t1 = 70.50 and
+    /// t2 = 113.22.
+    #[test]
+    fn enhanced_shadow_matches_the_documented_formula() {
+        let c = ImageCorrection {
+            enhanced_shadow: Some(true),
+            shadow: Some(vec![0, 960, 960, 960]),
+            ..ImageCorrection::positive()
+        };
+        let f = DarkColorFilter::new(&c, 2.0).unwrap();
+        for (px, want) in [
+            // Below t1: w = 0, every channel at s + dev / 3.
+            ([30, 61, 42], [44, 44, 44]),
+            // Between: w = 0.074, mostly neutralised.
+            ([62, 88, 71], [72, 74, 73]),
+            // Above t2: untouched.
+            ([200, 100, 150], [200, 100, 150]),
+        ] {
+            let mut got = px;
+            f.apply(&mut got);
+            assert_eq!(got, want, "{px:?}");
+        }
+        // Only positives, and only when asked.
+        assert!(DarkColorFilter::new(&ImageCorrection::positive(), 2.0).is_none());
+        let neg = ImageCorrection {
+            enhanced_shadow: Some(true),
+            ..ImageCorrection::color_negative()
+        };
+        assert!(DarkColorFilter::new(&neg, 2.0).is_none());
+    }
+
     #[test]
     fn small_images_render_in_one_band() {
         assert!(band_rows(100, 100) >= 100);

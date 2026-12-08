@@ -2,14 +2,21 @@
 //! the pointer (with a loupe), pins points that stay on the film as documents change, and
 //! measures dragged areas; the Densitometer section lists the readings with the frame's (or the
 //! selected crop's) film base, Dmin, Dmax and range. The math is `flexdrum_imaging::density`.
+//! Points and the loupe also show FlexColor's Color Info: the output values there, as an export
+//! of the document would hold them (`flexdrum_imaging::color::output_sample`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use flexdrum_imaging::color;
 use flexdrum_imaging::density::{AreaStats, Bound, Densitometer, PixelRect, Reading, WHITE_TARGET};
 use flexdrum_imaging::develop::{self, Adjustments};
 use flexdrum_imaging::document::ScanDocument;
+use flexdrum_imaging::helpers::Rounding8;
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::pipeline::Engine;
+use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -27,13 +34,22 @@ use flexdrum_imaging::ScanDocumentExt;
 
 /// Pinned points at most.
 pub(super) const MAX_PINS: usize = 8;
-/// Sample sizes: radius in scan pixels, and the label.
-const SIZES: [(usize, &str); 4] = [(0, "1 px"), (2, "5x5"), (5, "11x11"), (15, "31x31")];
+/// Sample sizes: radius in scan pixels, and the label. FlexColor's Color Info has 1x1 to 5x5.
+const SIZES: [(usize, &str); 5] = [
+    (0, "1 px"),
+    (1, "3x3"),
+    (2, "5x5"),
+    (5, "11x11"),
+    (15, "31x31"),
+];
 /// Pixels an area statistic looks at, at most (larger areas are strided).
 const MAX_SAMPLES: usize = 400_000;
 /// Loupe side and magnification over the viewer's scale, points.
 const LOUPE: f32 = 132.0;
 const LOUPE_ZOOM: f32 = 6.0;
+
+/// A document's id, its setting, and the per-pixel look of that setting.
+type Look = (u64, ImageSetting, Arc<dyn Engine>);
 
 /// The densitometer's state in the window. Points and areas are in film space (0..1 of the
 /// document in film orientation), so they stay on the same film when the view turns.
@@ -51,7 +67,11 @@ pub(super) struct Densi {
     pub size: usize,
     /// Show densities over film base (net) instead of gross.
     pub relative: bool,
+    /// Pinned points are not drawn over the image (FlexColor's "Hide sample points").
+    pub hide_points: bool,
     cache: RefCell<HashMap<(u64, PixelRect), AreaStats>>,
+    /// The per-pixel look Color Info renders with, for a document and its setting.
+    look: RefCell<Option<Look>>,
 }
 
 impl Default for Densi {
@@ -62,9 +82,11 @@ impl Default for Densi {
             pins: Vec::new(),
             area: None,
             base: None,
-            size: 1,
+            size: 2,
             relative: false,
+            hide_points: false,
             cache: RefCell::default(),
+            look: RefCell::default(),
         }
     }
 }
@@ -98,11 +120,36 @@ pub(super) fn meter(doc: &ScanDocument) -> Densitometer {
     Densitometer::new(target, doc.dark_std_dev())
 }
 
+/// The pixel of a linear image at a film point.
+fn pixel_at(img: &Image, (fx, fy): (f32, f32)) -> (usize, usize) {
+    (
+        (fx.clamp(0.0, 1.0) * img.width as f32) as usize,
+        (fy.clamp(0.0, 1.0) * img.height as f32) as usize,
+    )
+}
+
 /// Reading at a film point of a linear image.
-fn point(m: &Densitometer, img: &Image, (fx, fy): (f32, f32), radius: usize) -> [Reading; 3] {
-    let x = (fx.clamp(0.0, 1.0) * img.width as f32) as usize;
-    let y = (fy.clamp(0.0, 1.0) * img.height as f32) as usize;
+fn point(m: &Densitometer, img: &Image, film: (f32, f32), radius: usize) -> [Reading; 3] {
+    let (x, y) = pixel_at(img, film);
     m.point(img, x, y, radius)
+}
+
+/// Color Info's output values as shown: 8-bit codes rounded as exports round them, or for gray
+/// output the gray code and its dot percentage (FlexColor's K).
+fn out_cells(v: [u16; 3], gray: bool, rounding: Rounding8) -> [String; 3] {
+    // A dither is a pattern, not a value: show the nearest code.
+    let r = if rounding == Rounding8::Dither {
+        Rounding8::Round
+    } else {
+        rounding
+    };
+    let c = v.map(|v| r.to8(v, 0, 0));
+    if gray {
+        let k = (255 - u32::from(c[0])) * 100 / 255;
+        [c[0].to_string(), String::new(), format!("K {k}%")]
+    } else {
+        c.map(|c| c.to_string())
+    }
 }
 
 /// What a frame summary covers: the selected crop of a preview, or the whole document.
@@ -161,6 +208,33 @@ impl Workspace {
     /// The film base in use for the selected document.
     fn base_now(&self, d: &Doc) -> [Reading; 3] {
         self.summary(d, &self.region(d)).base
+    }
+
+    /// Color Info's output values at a film point of `d`: the sample box rendered with the
+    /// document's look and converted like its export, 8-bit cells (see [`out_cells`]). None when
+    /// the export conversion cannot be built.
+    fn output_at(&self, d: &Doc, film: (f32, f32)) -> Option<[String; 3]> {
+        let s = d.setting();
+        let gray = develop::is_gray(&s);
+        let conv = self
+            .export_color()
+            .conversion(develop::color_source(&s), gray)
+            .ok()?;
+        let img = &d.doc().image;
+        let (x, y) = pixel_at(img, film);
+        let patch = PixelRect::around(x, y, self.dens.radius(), img.width, img.height).pixels(img);
+        let mut look = self.dens.look.borrow_mut();
+        let engine = match &*look {
+            Some((id, cached, e)) if *id == d.id && *cached == s => e.clone(),
+            _ => {
+                let e: Arc<dyn Engine> =
+                    Arc::from(develop::look_engine(&s, d.doc().dark_std_dev()));
+                *look = Some((d.id, s, e.clone()));
+                e
+            }
+        };
+        let v = color::output_sample(engine.as_ref(), &conv, &patch);
+        Some(out_cells(v, gray, self.settings.export_rounding))
     }
 
     /// `r` as shown: net of the base when the section asks for it.
@@ -231,7 +305,7 @@ impl Workspace {
     pub(super) fn densitometer_state(&self) -> String {
         let r3 = |r: [Reading; 3]| r.iter().map(|r| r.label()).collect::<Vec<_>>().join(" ");
         let mut out = format!(
-            "densitometer: on={} pins={} area={} base={} relative={} size={}\n",
+            "densitometer: on={} pins={} area={} base={} relative={} size={} hide_points={}\n",
             self.dens.on,
             self.dens.pins.len(),
             self.dens.area.is_some(),
@@ -242,6 +316,7 @@ impl Workspace {
             },
             self.dens.relative,
             SIZES[self.dens.size].1,
+            self.dens.hide_points,
         );
         let Some(i) = self.selected else {
             return out;
@@ -259,9 +334,15 @@ impl Workspace {
             r3(s.range),
             m.noise_limit
         );
+        let o3 = |o: Option<[String; 3]>| o.map_or("-".into(), |o| o.join(" ").trim().to_string());
         for (n, p) in self.dens.pins.iter().enumerate() {
             let r = point(&m, &d.doc().image, *p, self.dens.radius());
-            out += &format!("dens pin {}: {}\n", n + 1, r3(self.shown(r, &s.base)));
+            out += &format!(
+                "dens pin {}: {} out={}\n",
+                n + 1,
+                r3(self.shown(r, &s.base)),
+                o3(self.output_at(d, *p))
+            );
         }
         if let Some(a) = self.dens.area {
             let st = self.dens.stats(d, a);
@@ -273,7 +354,11 @@ impl Workspace {
         }
         if let Some((f, _)) = self.dens.hover {
             let r = point(&m, &d.doc().image, f, self.dens.radius());
-            out += &format!("dens hover: {}\n", r3(self.shown(r, &s.base)));
+            out += &format!(
+                "dens hover: {} out={}\n",
+                r3(self.shown(r, &s.base)),
+                o3(self.output_at(d, f))
+            );
         }
         out
     }
@@ -339,7 +424,12 @@ impl Workspace {
             );
             out.push(rect_el(r, None).into_any_element());
         }
-        for (n, f) in self.dens.pins.iter().enumerate() {
+        let pins = if self.dens.hide_points {
+            &[][..]
+        } else {
+            &self.dens.pins[..]
+        };
+        for (n, f) in pins.iter().enumerate() {
             let (vx, vy) = display.point(*f);
             out.push(
                 div()
@@ -394,6 +484,7 @@ impl Workspace {
         let m = meter(d.doc());
         let base = self.base_now(d);
         let r = self.shown(point(&m, &d.doc().image, film, self.dens.radius()), &base);
+        let out = self.output_at(d, film);
         let peaks = Self::focus_overlay(d)
             .filter(|_| self.focus_ui.peaking)
             .map(|o| o.peaks.clone());
@@ -501,7 +592,26 @@ impl Workspace {
                                         .child(r.label()),
                                 )
                         })),
-                ),
+                )
+                .children(out.map(|o| {
+                    tid(
+                        "loupe-out",
+                        div()
+                            .h_flex()
+                            .justify_between()
+                            .px_1p5()
+                            .pb_1()
+                            .text_role(TextRole::Caption, cx)
+                            .numeric()
+                            .text_color(p.muted)
+                            .child("Out")
+                            .children(
+                                o.into_iter()
+                                    .filter(|c| !c.is_empty())
+                                    .map(|c| div().text_color(p.fg).child(c)),
+                            ),
+                    )
+                })),
         )
     }
 
@@ -609,6 +719,18 @@ impl Workspace {
                             cx.listener(|this, _: &bool, _, cx| this.toggle_focus_peaking(cx)),
                         ),
                 )),
+            )
+            .child(
+                div().py_0p5().child(tid(
+                    "dens-hide-points",
+                    checkbox("dens-hide-points")
+                        .label("Hide points on the image")
+                        .checked(self.dens.hide_points)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                            this.dens.hide_points = !this.dens.hide_points;
+                            cx.notify();
+                        })),
+                )),
             );
 
         // The table.
@@ -665,6 +787,25 @@ impl Workspace {
                             .child(r.label())
                     }))
                     .child(div().w(px(20.)).h_flex().justify_end().children(trailing)),
+            )
+        };
+        // Color Info: the output values under a point, beneath its densities.
+        let out_row = |id: String, label: &'static str, o: [String; 3]| {
+            tid(
+                &id,
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .h_flex()
+                    .pb(px(2.))
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(p.muted)
+                    .child(div().flex_1().min_w_0().truncate().pl_2().child(label))
+                    .children(
+                        o.into_iter()
+                            .map(|c| div().w(px(46.)).text_right().child(c)),
+                    )
+                    .child(div().w(px(20.))),
             )
         };
         let base_label = if s.base_set {
@@ -788,6 +929,9 @@ impl Workspace {
                     r,
                     Some(remove.into_any_element()),
                 ));
+                if let Some(o) = self.output_at(d, *f) {
+                    panel = panel.child(out_row(format!("dens-pin-out-{}", n + 1), "output", o));
+                }
             }
         }
         if self.dens.pins.is_empty() && self.dens.area.is_none() {
@@ -802,7 +946,8 @@ impl Workspace {
                 .pt_2()
                 .child(format!(
                     "Scanner RGB density, not Status M. ≤: clipped, the density is at most this. \
-                 >: past the noise limit, D {:.2}. Dmin and Dmax are the 1st and 99th percentiles.",
+                 >: past the noise limit, D {:.2}. Dmin and Dmax are the 1st and 99th percentiles. \
+                 Output: the 8-bit values an export holds there.",
                     m.noise_limit
                 )),
         )

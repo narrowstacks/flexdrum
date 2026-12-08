@@ -221,6 +221,7 @@ impl Workspace {
                 let panel = self.adjust_section(panel, cx);
                 let panel = self.levels_section(panel, cx);
                 let panel = self.curves_section(panel, cx);
+                let panel = self.color_section(panel, cx);
                 let panel = self.negative_section(panel, cx);
                 let panel = self.sharpening_section(panel, cx);
                 let panel = self.dust_section(panel, cx);
