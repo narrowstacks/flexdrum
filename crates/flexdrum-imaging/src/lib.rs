@@ -6,6 +6,7 @@
 //! modules are re-exported here under their old paths.
 
 pub mod catalog;
+pub mod cie;
 pub mod color;
 pub mod contact_sheet;
 pub mod curves;
@@ -23,6 +24,7 @@ pub mod film_guess;
 pub mod helpers;
 pub mod host;
 pub mod icc;
+pub mod it8;
 pub mod knobs;
 pub mod lut;
 pub mod metadata;

@@ -1324,7 +1324,7 @@ pub fn profile_description(icc: &[u8]) -> Option<String> {
 
 /// Names a built profile, marks it v2.1 (readable by every CMM FlexColor-era files meet), and
 /// serializes it with a fixed creation date, so the same export gives the same bytes.
-fn finish(p: &mut Profile<ThreadContext>, name: &str) -> Result<Arc<[u8]>> {
+pub(crate) fn finish(p: &mut Profile<ThreadContext>, name: &str) -> Result<Arc<[u8]>> {
     for (sig, text) in [
         (TagSignature::ProfileDescriptionTag, name),
         (TagSignature::CopyrightTag, COPYRIGHT),
@@ -1522,8 +1522,7 @@ pub fn fit_gray_gamma(input: &InputProfile) -> Result<f64> {
     Ok(g)
 }
 
-/// White of the ICC profile connection space (D50), XYZ with Y = 1.
-pub const D50_XYZ: [f64; 3] = [0.9642, 1.0, 0.8249];
+pub use crate::cie::D50_XYZ;
 
 /// Linear sRGB to XYZ D50 (Bradford adapted from D65), as in Little CMS's sRGB profile. Rows are
 /// X, Y, Z; each row sums to [`D50_XYZ`], so R=G=B is D50 gray.
@@ -1633,19 +1632,8 @@ fn fit_matrix(src: &[[f64; 3]], dst: &[[f64; 3]], white: [f64; 3]) -> [[f64; 3];
 
 /// CIE76 Delta E between two D50 XYZ colors.
 fn delta_e(a: [f64; 3], b: [f64; 3]) -> f64 {
-    let lab = |c: [f64; 3]| {
-        let f = |t: f64| {
-            if t > 216.0 / 24389.0 {
-                t.cbrt()
-            } else {
-                (24389.0 / 27.0 * t + 16.0) / 116.0
-            }
-        };
-        let [x, y, z] = std::array::from_fn(|i| f(c[i] / D50_XYZ[i]));
-        [116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)]
-    };
-    let (p, q) = (lab(a), lab(b));
-    ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+    use crate::cie::{delta_e76, xyz_to_lab};
+    delta_e76(xyz_to_lab(a, D50_XYZ), xyz_to_lab(b, D50_XYZ))
 }
 
 #[cfg(test)]
