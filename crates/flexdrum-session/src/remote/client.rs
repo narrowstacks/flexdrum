@@ -1,7 +1,9 @@
 //! The app's end of a connection to a scanner host: commands go out, the host's events come
 //! back as the session's own [`Event`]s. A lost connection ends like a lost scanner: the job
 //! that was running fails, then [`Event::Disconnected`], then the queued jobs fail with
-//! [`NOT_SCANNED`].
+//! [`NOT_SCANNED`]. The host finishes that job meanwhile and keeps its result: on reconnecting
+//! the client collects it, and it arrives as the job's ordinary `Scanned` (or `Partial` and
+//! `JobFailed`), after the job's earlier failure.
 
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -9,10 +11,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use super::RemoteHost;
 use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
+use super::{ClientId, RemoteHost};
 use crate::{Command, Event, LiveTarget, NOT_SCANNED, RowBand};
 
 /// How long connecting to a host may take.
@@ -42,13 +44,18 @@ struct Track {
     rows: Assembly,
     /// The next Connected is a reconnect.
     reconnect: bool,
+    /// A job whose partial scan arrived; its failure, which follows, completes its result.
+    partial: Option<u64>,
     stream: Option<TcpStream>,
 }
 
 struct Shared {
     host: RemoteHost,
+    id: ClientId,
     events: async_channel::Sender<Event>,
     track: Mutex<Track>,
+    /// To the host, for confirming results as they arrive.
+    requests: mpsc::Sender<ToHost>,
 }
 
 /// A connection to a scanner host, made in the background.
@@ -58,11 +65,20 @@ pub(crate) struct Link {
 }
 
 impl Link {
-    /// Starts connecting to `host`; `reconnect` when it replaces a lost connection.
-    pub fn open(host: RemoteHost, events: async_channel::Sender<Event>, reconnect: bool) -> Link {
+    /// Starts connecting to `host` as client `id`; `reconnect` when it replaces a lost
+    /// connection.
+    pub fn open(
+        host: RemoteHost,
+        id: ClientId,
+        events: async_channel::Sender<Event>,
+        reconnect: bool,
+    ) -> Link {
+        let (tx, rx) = mpsc::channel();
         let shared = Arc::new(Shared {
             host,
+            id,
             events,
+            requests: tx.clone(),
             track: Mutex::new(Track {
                 phase: Phase::Open,
                 queued: Vec::new(),
@@ -70,10 +86,10 @@ impl Link {
                 busy: false,
                 rows: Assembly::default(),
                 reconnect,
+                partial: None,
                 stream: None,
             }),
         });
-        let (tx, rx) = mpsc::channel();
         let s = shared.clone();
         thread::Builder::new()
             .name("remote-link".into())
@@ -164,7 +180,13 @@ impl Drop for Link {
     }
 }
 
-fn dial(host: &RemoteHost) -> Result<(TcpStream, Sealer, Opener, String), LinkError> {
+/// Connects and says who this client is. While the host finishes a scan this client's last
+/// connection left, how far it got shows as progress.
+fn dial(
+    host: &RemoteHost,
+    id: ClientId,
+    emit: impl Fn(Event),
+) -> Result<(TcpStream, Sealer, Opener, String, Vec<u64>), LinkError> {
     let address = host.socket_address();
     let addrs: Vec<_> = address.to_socket_addrs()?.collect();
     let mut last = None;
@@ -172,12 +194,28 @@ fn dial(host: &RemoteHost) -> Result<(TcpStream, Sealer, Opener, String), LinkEr
         match TcpStream::connect_timeout(&a, DIAL) {
             Ok(s) => {
                 wire::prepare(&s)?;
-                let (sealer, mut opener) = wire::client_handshake(&s, &host.secret)?;
-                return match opener.recv::<ToClient>()? {
-                    (ToClient::Welcome { host }, _) => Ok((s, sealer, opener, host)),
-                    (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
-                    (other, _) => Err(LinkError::Protocol(format!("{other:?} before Welcome"))),
-                };
+                let (mut sealer, mut opener) = wire::client_handshake(&s, &host.secret)?;
+                sealer.send(&ToHost::Identify(id), &[])?;
+                loop {
+                    return match opener.recv::<ToClient>()? {
+                        (ToClient::Welcome { host, held }, _) => {
+                            Ok((s, sealer, opener, host, held))
+                        }
+                        (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
+                        (ToClient::Ping, _) => continue,
+                        (ToClient::Finishing { job, fraction }, _) => {
+                            emit(Event::Progress {
+                                fraction,
+                                message: format!(
+                                    "Scan {job} is finishing on the scanner host; Flexdrum \
+                                     collects it when it is done"
+                                ),
+                            });
+                            continue;
+                        }
+                        (other, _) => Err(LinkError::Protocol(format!("{other:?} before Welcome"))),
+                    };
+                }
             }
             Err(e) => last = Some(e),
         }
@@ -194,9 +232,17 @@ impl Shared {
 
     /// Connects, then sends requests (and a heartbeat when there are none) until the link ends.
     fn run(self: Arc<Self>, rx: mpsc::Receiver<ToHost>) {
-        let (stream, mut sealer, opener) = match dial(&self.host) {
-            Ok((stream, sealer, opener, name)) => {
+        let progress = |e| {
+            if self.track.lock().unwrap().phase == Phase::Open {
+                self.emit(e);
+            }
+        };
+        let (stream, mut sealer, opener) = match dial(&self.host, self.id, progress) {
+            Ok((stream, sealer, opener, name, held)) => {
                 log::info!("connected to scanner host {name} at {}", self.host.address);
+                if !held.is_empty() {
+                    log::info!("collecting scans {held:?}, finished while the connection was down");
+                }
                 (stream, sealer, opener)
             }
             Err(e) => return self.dial_failed(e),
@@ -264,6 +310,18 @@ impl Shared {
                         continue;
                     };
                     let end = self.note(&mut t, &e);
+                    let received = match &e {
+                        Event::Scanned { job, .. } => Some(*job),
+                        Event::Partial { job, .. } => {
+                            t.partial = Some(*job);
+                            None
+                        }
+                        Event::JobFailed { job, .. } if t.partial == Some(*job) => {
+                            t.partial = None;
+                            Some(*job)
+                        }
+                        _ => None,
+                    };
                     let e = match e {
                         Event::Connected {
                             name,
@@ -281,6 +339,9 @@ impl Shared {
                         e => e,
                     };
                     self.emit(e);
+                    if let Some(job) = received {
+                        let _ = self.requests.send(ToHost::Received(job));
+                    }
                     if end {
                         t.phase = Phase::Closed;
                         if let Some(s) = t.stream.take() {

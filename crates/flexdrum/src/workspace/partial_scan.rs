@@ -59,6 +59,29 @@ impl Partials {
     }
 }
 
+/// Whether a job failed because the network to the scanner host dropped: the host finishes it
+/// and hands it over when the app reconnects, so its plan is kept.
+pub(super) fn lost_on_network(error: &str) -> bool {
+    error.starts_with(crate::session::remote::HOST_LOST)
+}
+
+/// What the status says of a scan the host handed over on reconnecting.
+pub(super) const COLLECTED: &str = "finished on the scanner host while the network was down";
+
+/// The Reconnected status's note on the scans the host handed over; empty without any.
+pub(super) fn collected_note(jobs: &[u64]) -> String {
+    let list = jobs
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    match jobs.len() {
+        0 => String::new(),
+        1 => format!(" Scan {list} {COLLECTED}."),
+        _ => format!(" Scans {list} {COLLECTED}."),
+    }
+}
+
 /// "120 of 480 rows", the size of a partial scan.
 fn rows_text(rows: u32, planned: u32) -> String {
     format!("{rows} of {planned} rows")

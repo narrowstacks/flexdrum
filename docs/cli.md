@@ -320,7 +320,9 @@ at a time. It listens on 127.0.0.1 only unless `--lan` is given, on port 48848 b
 it in the firewall for `--lan`). Apps must give the host's secret: a random one is created on the
 first run, kept in `host-secret` in the config folder (or `--secret-file`), and printed at start;
 `--new-secret` replaces it. The link is encrypted. Scans are written on the app's machine, never
-on the host. Runs until stopped. See `docs/roadmap/network-scanning.md`.
+on the host. If the network drops mid-scan, the host finishes that scan and keeps it (in a temp
+file when large) for up to 12 hours, until the app reconnects and collects it. Runs until
+stopped. See `docs/roadmap/network-scanning.md`.
 
 ## File commands
 

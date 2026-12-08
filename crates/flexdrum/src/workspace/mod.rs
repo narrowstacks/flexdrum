@@ -432,6 +432,9 @@ pub struct Workspace {
     job_plans: job_plan::JobPlans,
     /// Rows of scans the lost connection cut short, until saved or the job is gone.
     partials: partial_scan::Partials,
+    /// Jobs the scanner host finished while the network was down and handed over on
+    /// reconnecting, until saved: the status says so.
+    collected: Vec<u64>,
     busy: bool,
     progress: Option<(f32, String)>,
     status: String,
@@ -711,6 +714,7 @@ impl Workspace {
             job_crops: HashMap::new(),
             job_plans: Default::default(),
             partials: Default::default(),
+            collected: Vec::new(),
             busy: false,
             progress: None,
             status: "Looking for scanners...".into(),

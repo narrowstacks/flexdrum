@@ -4,10 +4,14 @@
 //! docs/roadmap/network-scanning.md.
 
 pub(crate) mod client;
+mod held;
 pub mod host;
 pub mod wire;
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+pub use client::HOST_LOST;
 
 /// The port a host listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 48848;
@@ -89,6 +93,28 @@ impl Secret {
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Secret(..)")
+    }
+}
+
+/// Who a host's client is, across its connections: random, one per app session. A host keeps
+/// the scans it finished after a client's connection dropped for that client alone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ClientId([u8; 16]);
+
+impl ClientId {
+    pub fn generate() -> ClientId {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).expect("the system random source");
+        ClientId(bytes)
+    }
+}
+
+impl std::fmt::Debug for ClientId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for b in &self.0[..4] {
+            write!(f, "{b:02x}")?;
+        }
+        Ok(())
     }
 }
 

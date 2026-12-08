@@ -14,7 +14,7 @@ use flextight::holders::Detection;
 use gpui_kit::*;
 
 use super::job_plan::JobPlan;
-use super::partial_scan::Received;
+use super::partial_scan::{COLLECTED, Received, collected_note, lost_on_network};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
@@ -81,8 +81,11 @@ impl Workspace {
                 }
                 self.status = if reconnected {
                     let failed = self.failed_jobs().len();
+                    // The host's "finishing" progress, if the app waited for it.
+                    self.progress = None;
                     format!(
-                        "Reconnected to {name} {serial}.{}",
+                        "Reconnected to {name} {serial}.{}{}",
+                        collected_note(&self.collected),
                         if failed > 0 {
                             " Retry the failed jobs from the queue."
                         } else {
@@ -225,7 +228,14 @@ impl Workspace {
                 name,
                 image,
                 info,
-            } => {
+            } => 'scanned: {
+                let state = self.queue.iter().find(|q| q.id == job).map(|q| &q.state);
+                if matches!(state, Some(JobState::Saving | JobState::Done(_))) {
+                    log::info!("scan {job} arrived again from the scanner host; already saved");
+                    break 'scanned;
+                }
+                // The network dropped during the scan and the host finished it meanwhile.
+                let collected = matches!(state, Some(JobState::Failed(e)) if lost_on_network(e));
                 self.end_live(LiveTarget::Job(job));
                 self.stats_scanned(&info, now);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
@@ -243,6 +253,10 @@ impl Workspace {
                     partial: None,
                 };
                 self.save_received(received, now, cx);
+                if collected {
+                    self.collected.push(job);
+                    self.status = format!("Scan {job} {COLLECTED}; saving...");
+                }
             }
             Event::Partial {
                 job,
@@ -268,7 +282,10 @@ impl Workspace {
                         _ => format!("Scan {job} failed: {error}"),
                     };
                 }
-                self.job_plans.clear(job);
+                // The host may still hand over a scan the network cut short.
+                if !lost_on_network(&error) {
+                    self.job_plans.clear(job);
+                }
                 self.set_job(job, state, now);
             }
             Event::Idle => {
@@ -445,6 +462,10 @@ impl Workspace {
                     Ok(()) => format!("{what} {job} saved to {}", path.display()),
                     Err(e) => format!("{what} {job} NOT saved ({}): {e}", path.display()),
                 };
+                if let Some(i) = w.collected.iter().position(|&j| j == job) {
+                    w.collected.remove(i);
+                    status += &format!(" ({COLLECTED})");
+                }
                 if let Some(warn) = &focus_warning {
                     status += &format!("; {warn}");
                 }

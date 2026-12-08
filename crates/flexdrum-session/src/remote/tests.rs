@@ -11,7 +11,7 @@ use flextight::scanner::ScanRequest;
 use flextight::sim::SimSpeed;
 
 use super::client::HOST_LOST;
-use super::host::{Host, HostConfig, HostSource};
+use super::host::{HoldConfig, Host, HostConfig, HostSource};
 use super::wire::{self, LinkError, ToClient, ToHost, WireEvent};
 use super::{RemoteHost, Secret};
 use crate::{Command, Event, LiveTarget, NOT_SCANNED, ScanJob, Session, Source};
@@ -23,14 +23,84 @@ fn secret() -> Secret {
 }
 
 fn host(speed: f32) -> Host {
+    host_holding(speed, HoldConfig::default())
+}
+
+fn host_holding(speed: f32, hold: HoldConfig) -> Host {
     Host::start(HostConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         secret: secret(),
         source: HostSource::Simulator,
         name: "test host".into(),
         sim_speed: SimSpeed::new(speed),
+        hold,
     })
     .unwrap()
+}
+
+/// An empty folder of the test's own for spill files.
+fn scratch(name: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("flexdrum-held-test-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    d
+}
+
+/// Spills every held scan to a file in `dir`, kept for `keep_for`.
+fn spilling(dir: &std::path::Path, keep_for: Duration) -> HoldConfig {
+    HoldConfig {
+        keep_for,
+        memory: 0,
+        dir: dir.to_path_buf(),
+    }
+}
+
+/// Waits up to 20 s for `f`, failing the test with `what` otherwise.
+fn wait_until(what: &str, f: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !f() {
+        assert!(start.elapsed() < Duration::from_secs(20), "never {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Reconnects and names what arrives up to `Connected` (and the usage read after it); collected
+/// scans' images too.
+fn reconnect(
+    session: &Session,
+    events: &async_channel::Receiver<Event>,
+) -> (Vec<String>, Vec<Image>) {
+    session.send(Command::Reconnect);
+    let mut got = Vec::new();
+    let mut images = Vec::new();
+    loop {
+        match recv(events) {
+            Event::Connected { reconnected, .. } => {
+                assert!(reconnected);
+                got.push("connected".into());
+                break;
+            }
+            Event::Scanned { job, image, .. } => {
+                got.push(format!("scanned {job}"));
+                images.push(image);
+            }
+            Event::Partial {
+                job, image, rows, ..
+            } => {
+                got.push(format!("partial {job}: {rows} rows"));
+                images.push(image);
+            }
+            Event::JobFailed { job, error } => got.push(format!("failed {job}: {error}")),
+            Event::Progress { message, .. } if message.contains("finishing") => {
+                if got.last().is_none_or(|g| g != "finishing") {
+                    got.push("finishing".into());
+                }
+            }
+            Event::Error(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    while !matches!(recv(events), Event::Usage(_)) {}
+    (got, images)
 }
 
 fn remote(addr: SocketAddr, secret: &str) -> Source {
@@ -198,6 +268,8 @@ fn every_message_survives_the_trip() {
         ToHost::Skip(7),
         ToHost::Reorder(vec![3, 1]),
         ToHost::Ping,
+        ToHost::Identify(super::ClientId::generate()),
+        ToHost::Received(5),
     ];
     for r in &requests {
         tx.send(r, &[]).unwrap();
@@ -443,14 +515,12 @@ fn hold_mid_scan(host: &Host, session: &Session, events: &async_channel::Receive
     }
 }
 
-#[test]
-fn a_dropped_connection_mid_scan_fails_the_batch_like_a_lost_scanner_and_reconnects() {
-    let host = host(0.0);
-    let (session, events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&session, &events, remote(host.addr(), SECRET));
-    hold_mid_scan(&host, &session, &events);
+/// Cuts the connection while the host holds job 1 of three mid-scan; checks the client ends
+/// the batch like a lost scanner.
+fn drop_mid_scan(host: &Host, session: &Session, events: &async_channel::Receiver<Event>) {
+    hold_mid_scan(host, session, events);
     session.sever_remote();
-    let (got, _) = until_idle(&events);
+    let (got, _) = until_idle(events);
     assert!(
         got[0].starts_with(&format!("failed 1: {HOST_LOST}")),
         "{got:?}"
@@ -467,36 +537,164 @@ fn a_dropped_connection_mid_scan_fails_the_batch_like_a_lost_scanner_and_reconne
             "idle".into()
         ]
     );
+}
+
+#[test]
+fn a_dropped_connection_mid_scan_fails_the_batch_then_reconnecting_collects_the_scan() {
+    let dir = scratch("collect");
+    let host = host_holding(0.0, spilling(&dir, Duration::from_secs(600)));
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    drop_mid_scan(&host, &session, &events);
     // Asking again without a connection says why.
     preview(&session);
     assert!(matches!(recv(&events), Event::Error(e) if e.contains("Lost the connection")));
 
-    // The host stopped the scan (the hold let go) and took the scanner back.
-    let start = Instant::now();
-    while host.client().is_some() {
-        assert!(
-            start.elapsed() < Duration::from_secs(20),
-            "host never settled"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(host.session().hold().state(), crate::HoldState::Off);
+    // The host finishes job 1 (not the queued ones), keeps it in a file and frees the scanner.
+    host.session().hold().release();
+    wait_until("held job 1", || {
+        host.held().len() == 1 && host.client().is_none()
+    });
+    let (held, file) = host.held().remove(0);
+    assert_eq!(held, 1);
+    let file = file.expect("spilled past the memory bound");
+    assert!(file.starts_with(&dir) && file.exists());
 
-    session.send(Command::Reconnect);
-    loop {
-        match recv(&events) {
-            Event::Connected { reconnected, .. } => {
-                assert!(reconnected);
-                break;
-            }
-            Event::Error(e) => panic!("{e}"),
-            _ => {}
-        }
-    }
+    // Reconnecting collects it, byte for byte what an uninterrupted scan gives, and the host
+    // lets go of it.
+    let (got, scans) = reconnect(&session, &events);
+    assert_eq!(got, ["scanned 1", "connected"]);
+    let whole = local(|s| s.send(Command::Scan(vec![job(1)])));
+    assert_eq!(scans, whole);
+    wait_until("let go", || host.held().is_empty() && !file.exists());
+
+    // Scanning goes on as usual, and a later connection collects nothing again.
     session.send(Command::Scan(vec![job(4)]));
     let (got, scans) = until_idle(&events);
     assert_eq!(got, ["started 4", "scanned 4", "idle"]);
     assert_eq!(scans, local(|s| s.send(Command::Scan(vec![job(4)]))));
+    assert!(host.held().is_empty(), "a confirmed scan is not kept");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reconnecting_while_the_host_finishes_waits_with_progress_then_collects() {
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    drop_mid_scan(&host, &session, &events);
+    assert_eq!(host.session().hold().state(), crate::HoldState::Holding);
+    session.send(Command::Reconnect);
+    loop {
+        match recv(&events) {
+            Event::Progress { message, .. } if message.contains("Scan 1 is finishing") => break,
+            Event::Connected { .. } => panic!("connected before the scan finished"),
+            Event::Error(e) => panic!("{e}"),
+            _ => {}
+        }
+    }
+    host.session().hold().release();
+    let mut scans = Vec::new();
+    loop {
+        match recv(&events) {
+            Event::Scanned { job, image, .. } => {
+                assert_eq!(job, 1);
+                scans.push(image);
+            }
+            Event::Connected { reconnected, .. } => {
+                assert!(reconnected);
+                break;
+            }
+            Event::Error(e) | Event::JobFailed { error: e, .. } => panic!("{e}"),
+            _ => {}
+        }
+    }
+    assert_eq!(scans, local(|s| s.send(Command::Scan(vec![job(1)]))));
+    wait_until("let go", || host.held().is_empty());
+}
+
+#[test]
+fn held_scans_expire_and_their_files_are_deleted() {
+    let dir = scratch("expire");
+    let host = host_holding(0.0, spilling(&dir, Duration::from_millis(300)));
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    drop_mid_scan(&host, &session, &events);
+    host.session().hold().release();
+    wait_until("held job 1", || host.held().len() == 1);
+    let file = host.held()[0].1.clone().unwrap();
+    wait_until("expired", || host.held().is_empty() && !file.exists());
+    // The app comes back too late: nothing to collect.
+    let (got, _) = reconnect(&session, &events);
+    assert_eq!(got, ["connected"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_host_that_ends_deletes_its_spill_files_and_one_that_starts_deletes_stale_ones() {
+    let dir = scratch("end");
+    let host = host_holding(0.0, spilling(&dir, Duration::from_secs(600)));
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    drop_mid_scan(&host, &session, &events);
+    host.session().hold().release();
+    wait_until("held job 1", || host.held().len() == 1);
+    let file = host.held()[0].1.clone().unwrap();
+    drop(host);
+    assert!(!file.exists());
+
+    // A file left by a host that was killed goes once it is older than the keeping time.
+    let stale = dir.join("flexdrum-held-1-0.rows");
+    std::fs::write(&stale, [0u8; 6]).unwrap();
+    let other = dir.join("notes.txt");
+    std::fs::write(&other, "mine").unwrap();
+    let host = host_holding(0.0, spilling(&dir, Duration::from_secs(600)));
+    assert!(stale.exists(), "too young");
+    drop(host);
+    let _host = host_holding(0.0, spilling(&dir, Duration::ZERO));
+    assert!(!stale.exists());
+    assert!(other.exists(), "not a spill file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_scanner_lost_on_the_host_after_the_network_dropped_offers_its_partial_scan() {
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    drop_mid_scan(&host, &session, &events);
+    host.session().sim_faults().unplug_after(2);
+    host.session().hold().release();
+    wait_until("held job 1", || host.held().len() == 1);
+    assert_eq!(host.held()[0].1, None, "under the memory bound: no file");
+    session.send(Command::Reconnect);
+    let (mut partial, mut failed) = (None, None);
+    while failed.is_none() {
+        match recv(&events) {
+            Event::Partial {
+                job, image, rows, ..
+            } => {
+                assert_eq!((job, rows as usize), (1, image.height));
+                partial = Some(image);
+            }
+            Event::JobFailed { job, error } => {
+                assert_eq!(job, 1);
+                failed = Some(error);
+            }
+            Event::Scanned { .. } => panic!("a whole scan"),
+            _ => {}
+        }
+    }
+    assert!(
+        failed.unwrap().contains("the scanner disconnected"),
+        "the scanner's failure, not the network's"
+    );
+    // Its rows are the first rows of an uninterrupted scan.
+    let partial = partial.expect("the partial scan first");
+    let whole = local(|s| s.send(Command::Scan(vec![job(1)]))).remove(0);
+    assert!(partial.height > 0 && partial.height < whole.height);
+    assert_eq!(partial.data[..], whole.data[..partial.data.len()]);
+    wait_until("let go", || host.held().is_empty());
 }
 
 #[test]

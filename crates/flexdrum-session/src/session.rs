@@ -18,9 +18,9 @@ use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 use flextight::usage::Usage;
 use serde::{Deserialize, Serialize};
 
-use crate::remote::RemoteHost;
 use crate::remote::client::Link;
 use crate::remote::wire::ToHost;
+use crate::remote::{ClientId, RemoteHost};
 
 #[derive(Clone, Debug)]
 pub enum Source {
@@ -310,6 +310,8 @@ pub struct Session {
     events: async_channel::Sender<Event>,
     /// The connection to a scanner host while one is the scanner.
     remote: Arc<Mutex<Option<Link>>>,
+    /// Who this session is to scanner hosts, across its connections.
+    client: ClientId,
     /// A local scanner is connected or waited for.
     local: Arc<AtomicBool>,
 }
@@ -364,6 +366,7 @@ impl Session {
             hold: links.hold.clone(),
             events: ev_tx,
             remote: Arc::default(),
+            client: ClientId::generate(),
             local: links.active.clone(),
         };
         let worker = Worker::new(links, sim_speed, session.sim_faults.clone());
@@ -397,7 +400,7 @@ impl Session {
                 if self.local.load(Ordering::Relaxed) {
                     let _ = self.commands.send(Command::Disconnect);
                 }
-                let link = Link::open(host, self.events.clone(), false);
+                let link = Link::open(host, self.client, self.events.clone(), false);
                 link.call(ToHost::Connect);
                 *remote = Some(link);
                 None
@@ -413,7 +416,8 @@ impl Session {
                     return Some(c);
                 };
                 if matches!(c, Command::Reconnect) && link.lost() {
-                    let link = Link::open(link.host().clone(), self.events.clone(), true);
+                    let link =
+                        Link::open(link.host().clone(), self.client, self.events.clone(), true);
                     link.call(ToHost::Connect);
                     *remote = Some(link);
                 } else {
@@ -464,6 +468,12 @@ impl Session {
             c => c,
         };
         let _ = self.commands.send(c);
+    }
+
+    /// Drops the queued jobs that have not started, without failing them (the scanner host,
+    /// whose client failed them already when its connection dropped).
+    pub(crate) fn drop_queued(&self) {
+        self.pending.lock().unwrap().clear();
     }
 
     /// Puts the queued jobs that have not started in the order of `ids` (ids that are not queued
