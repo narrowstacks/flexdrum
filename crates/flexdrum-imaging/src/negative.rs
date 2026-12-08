@@ -384,6 +384,122 @@ impl NegativeParams {
     }
 }
 
+/// How far past its density range the Flat engine's curve reaches before it clips, in places,
+/// at each end.
+pub const FLAT_HEADROOM: f32 = 0.04 / 0.92;
+
+/// Share of samples a flat positive may clip at 0 or full scale (0.01 %).
+pub const FLAT_CLIP_SHARE: f64 = 1e-4;
+
+/// [`NegativeParams::flat_unclipped`]'s result.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlatFit {
+    /// Flat output, the density ranges widened about their middles by `widened`.
+    pub params: NegativeParams,
+    /// 1 when the ranges were kept.
+    pub widened: f32,
+    /// Share of samples that would clip with the ranges as they were.
+    pub clipped_before: f64,
+    /// Share of samples that clip now.
+    pub clipped: f64,
+    /// The darkest and brightest output samples, 0..1.
+    pub min: f32,
+    pub max: f32,
+}
+
+/// Histogram bins of [`NegativeParams::flat_unclipped`] per place, over places -2 to 3.
+const FLAT_BINS_PER_PLACE: f32 = 4096.0;
+const FLAT_LO: f32 = -2.0;
+const FLAT_HI: f32 = 3.0;
+
+impl NegativeParams {
+    /// These parameters with the Flat engine's output, for every sample of `linear` (a scan's
+    /// linear data): the density ranges are widened about their middles, the same for each
+    /// channel so neutrals stay neutral, until no more than [`FLAT_CLIP_SHARE`] of samples
+    /// would clip at either end.
+    pub fn flat_unclipped(&self, linear: &Image) -> FlatFit {
+        let mut p = NegativeParams {
+            output: NegOutput::Flat,
+            ..self.clone()
+        };
+        let place: [Vec<f32>; 3] =
+            std::array::from_fn(|c| (0..16384u16).map(|v| p.place(v, c)).collect());
+        let m = (p.crosstalk.abs() >= 1e-3)
+            .then(|| crosstalk_matrix(p.crosstalk.clamp(0.0, MAX_CROSSTALK)));
+        let bins = ((FLAT_HI - FLAT_LO) * FLAT_BINS_PER_PLACE) as usize + 1;
+        let bin = |v: f32| {
+            (((v - FLAT_LO) * FLAT_BINS_PER_PLACE).round().max(0.0) as usize).min(bins - 1)
+        };
+        let mut hist = vec![0u64; bins];
+        for px in linear.data.as_chunks::<3>().0 {
+            let n: [f32; 3] = std::array::from_fn(|c| place[c][usize::from(px[c].min(16383))]);
+            let v = match &m {
+                Some(m) => {
+                    std::array::from_fn(|c| m[c][0] * n[0] + m[c][1] * n[1] + m[c][2] * n[2])
+                }
+                None => n,
+            };
+            for v in v {
+                hist[bin(v)] += 1;
+            }
+        }
+        let total: u64 = hist.iter().sum();
+        let value = |i: usize| FLAT_LO + i as f32 / FLAT_BINS_PER_PLACE;
+        // Share of samples outside the curve's reach once places are scaled by 1/k about 0.5.
+        let clipped = |k: f32| {
+            let out: u64 = hist
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    let v = 0.5 + (value(*i) - 0.5) / k;
+                    !(-FLAT_HEADROOM..=1.0 + FLAT_HEADROOM).contains(&v)
+                })
+                .map(|(_, n)| n)
+                .sum();
+            out as f64 / total.max(1) as f64
+        };
+        // The places that leave half the allowed share outside at each end.
+        let allowed = (FLAT_CLIP_SHARE / 2.0 * total as f64) as u64;
+        let lo = tail_bin(hist.iter().enumerate(), allowed).map_or(0.5, value);
+        let hi = tail_bin(hist.iter().enumerate().rev(), allowed).map_or(0.5, value);
+        let reach = 0.5 + FLAT_HEADROOM;
+        let k = ((0.5 - lo) / reach).max((hi - 0.5) / reach).max(1.0);
+        let k = if k > 1.0 { k * 1.001 } else { 1.0 };
+        let clipped_before = clipped(1.0);
+        if k > 1.0 {
+            for c in 0..3 {
+                let mid = (p.d_min[c] + p.d_max[c]) / 2.0;
+                let half = (p.d_max[c] - p.d_min[c]) / 2.0 * k;
+                p.d_min[c] = mid - half;
+                p.d_max[c] = mid + half;
+            }
+        }
+        let first = hist.iter().position(|&n| n > 0).unwrap_or(0);
+        let last = hist.iter().rposition(|&n| n > 0).unwrap_or(0);
+        let out = |i: usize| p.curve(0.5 + (value(i) - 0.5) / k);
+        FlatFit {
+            widened: k,
+            clipped_before,
+            clipped: clipped(k),
+            min: out(first),
+            max: out(last),
+            params: p,
+        }
+    }
+}
+
+/// The first bin, walking `bins` in order, past which more than `allowed` samples were seen.
+fn tail_bin<'a>(bins: impl Iterator<Item = (usize, &'a u64)>, allowed: u64) -> Option<usize> {
+    let mut seen = 0;
+    for (i, n) in bins {
+        seen += n;
+        if seen > allowed {
+            return Some(i);
+        }
+    }
+    None
+}
+
 pub struct Modern {
     params: NegativeParams,
     path: Arc<Path>,
@@ -600,6 +716,45 @@ mod tests {
             }
         }
         img
+    }
+
+    /// A negative whose densities run well past the fitted ranges: the Flat engine would clip
+    /// it, so the ranges widen until no more than 0.01 % of samples clip, alike for every
+    /// channel; a negative within the headroom keeps its ranges.
+    #[test]
+    fn flat_unclipped_widens_only_as_far_as_needed() {
+        let neg = negative();
+        let fit = NegativeParams::analyze(&neg, None, NegOutput::Flat, 0.1);
+        let once = fit.flat_unclipped(&neg).params;
+        let kept = once.flat_unclipped(&neg);
+        assert_eq!(kept.widened, 1.0);
+        assert_eq!(kept.params, once);
+        assert_eq!(kept.clipped, 0.0);
+        // Ranges a third as wide as the film's: most of the scan falls outside them.
+        let mut tight = fit.clone();
+        for c in 0..3 {
+            let mid = (fit.d_min[c] + fit.d_max[c]) / 2.0;
+            let half = (fit.d_max[c] - fit.d_min[c]) / 6.0;
+            tight.d_min[c] = mid - half;
+            tight.d_max[c] = mid + half;
+        }
+        tight.crosstalk = 0.5;
+        let f = tight.flat_unclipped(&neg);
+        assert!(f.clipped_before > 0.3, "{}", f.clipped_before);
+        assert!(f.widened > 2.0, "{}", f.widened);
+        assert!(f.clipped <= FLAT_CLIP_SHARE, "{}", f.clipped);
+        assert!(f.min >= 0.0 && f.max <= 1.0 && f.min < 0.1 && f.max > 0.9);
+        let ratio: Vec<f32> = (0..3)
+            .map(|c| (f.params.d_max[c] - f.params.d_min[c]) / (tight.d_max[c] - tight.d_min[c]))
+            .collect();
+        assert!(
+            ratio.iter().all(|r| (r - f.widened).abs() < 1e-3),
+            "{ratio:?}"
+        );
+        // The render clips no more than that.
+        let out = Modern::new(f.params, None).render(&neg);
+        let clipped = out.data.iter().filter(|&&v| v == 0 || v == 16383).count();
+        assert!(clipped as f64 <= out.data.len() as f64 * FLAT_CLIP_SHARE);
     }
 
     #[test]

@@ -130,7 +130,7 @@ impl ScanDocumentExt for ScanDocument {
 
     fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
         let meta = ExportMeta::of(self, false);
-        export_tiff_meta(self, path, bits, opts, meta.as_ref())
+        export_tiff_meta(self, &self.current(), path, bits, opts, meta.as_ref())
     }
 
     fn export(&self, path: &Path, spec: &ExportSpec, opts: &ExportOptions) -> Result<()> {
@@ -181,15 +181,17 @@ fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> R
     write_plain_with(path, size, false, 16, &plain, bands)
 }
 
-/// [`ScanDocumentExt::export_tiff_with`] with the roll metadata to write (or none).
+/// [`ScanDocumentExt::export_tiff_with`] of `setting` (the document's own, or a flat positive's)
+/// with the roll metadata to write (or none).
 pub(crate) fn export_tiff_meta(
     doc: &ScanDocument,
+    setting: &ImageSetting,
     path: &Path,
     bits: u16,
     opts: &ExportOptions,
     meta: Option<&ExportMeta>,
 ) -> Result<()> {
-    let setting = doc.current();
+    let setting = setting.clone();
     let gray = develop::is_gray(&setting);
     let json = provenance_json(doc);
     let conversion = opts

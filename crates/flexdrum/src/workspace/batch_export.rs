@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use flexdrum_imaging::export::{ExportSpec, Format};
+use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_imaging::naming::Target;
 use flexdrum_library::Library;
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
@@ -34,13 +34,17 @@ pub enum ExportPreset {
     Preview,
     /// Linear DNG for raw editors.
     Dng,
+    /// A flat, unclipped positive to grade elsewhere: 16-bit TIFF in ProPhoto, negatives through
+    /// the Flat engine, named with a `-flat` suffix.
+    Flat,
 }
 
 impl ExportPreset {
-    pub const ALL: [ExportPreset; 3] = [
+    pub const ALL: [ExportPreset; 4] = [
         ExportPreset::Normal,
         ExportPreset::Preview,
         ExportPreset::Dng,
+        ExportPreset::Flat,
     ];
 
     pub fn label(self) -> &'static str {
@@ -48,6 +52,7 @@ impl ExportPreset {
             ExportPreset::Normal => "Normal",
             ExportPreset::Preview => "Preview",
             ExportPreset::Dng => "DNG",
+            ExportPreset::Flat => "Flat positive",
         }
     }
 
@@ -56,6 +61,15 @@ impl ExportPreset {
             ExportPreset::Normal => "normal",
             ExportPreset::Preview => "preview",
             ExportPreset::Dng => "dng",
+            ExportPreset::Flat => "flat",
+        }
+    }
+
+    /// Added to the exported file's name.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            ExportPreset::Flat => "-flat",
+            _ => "",
         }
     }
 
@@ -75,6 +89,15 @@ impl ExportPreset {
                 long_edge: None,
                 ..base.clone()
             },
+            ExportPreset::Flat => ExportSpec {
+                format: Format::Tiff,
+                bits: 16,
+                long_edge: None,
+                scale_percent: None,
+                sharpening: OutputSharpening::Off,
+                flat: true,
+                ..base.clone()
+            },
         }
     }
 
@@ -92,6 +115,10 @@ impl ExportPreset {
             ),
             ExportPreset::Preview => format!("JPEG, {PREVIEW_EDGE} px long edge, for proofing"),
             ExportPreset::Dng => "Linear DNG for raw editors".into(),
+            ExportPreset::Flat => "16-bit TIFF in ProPhoto RGB, for grading elsewhere: negatives \
+                                   through the Flat engine with nothing clipped, no curves or \
+                                   sharpening; positives as developed. Named with -flat"
+                .into(),
         }
     }
 }
@@ -239,7 +266,7 @@ impl Workspace {
             let id = self.bx.next + 1;
             self.bx.next = id;
             let d = &self.docs[i];
-            let (path, state) = match self.export_target(i, ext, now) {
+            let (path, state) = match self.export_target(i, ext, preset.suffix(), now) {
                 Ok(Target::Skipped(p)) => (
                     p,
                     ExportState::Failed("the file exists and the export preset skips it".into()),
@@ -627,6 +654,25 @@ mod tests {
         );
         let d = ExportPreset::Dng.spec(&base);
         assert_eq!((d.format, d.long_edge), (Format::Dng, None));
+        // Flat: a full-size 16-bit TIFF, whatever the settings say.
+        let small = ExportSpec {
+            format: Format::Jpeg,
+            bits: 8,
+            long_edge: Some(900),
+            sharpening: super::OutputSharpening::High,
+            ..base.clone()
+        };
+        let f = ExportPreset::Flat.spec(&small);
+        assert_eq!(
+            (f.format, f.bits, f.long_edge, f.sharpening, f.flat),
+            (Format::Tiff, 16, None, super::OutputSharpening::Off, true)
+        );
+        assert_eq!(ExportPreset::Flat.suffix(), "-flat");
+        assert!(
+            !ExportPreset::ALL
+                .iter()
+                .any(|p| *p != ExportPreset::Flat && p.spec(&base).flat)
+        );
     }
 
     #[test]

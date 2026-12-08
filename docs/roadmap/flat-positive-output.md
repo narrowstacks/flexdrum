@@ -1,6 +1,6 @@
 # Flat negative-to-positive output
 
-Status: done-partly | Size: S | Group: Image processing and color
+Status: done (Lightroom check with the owner open) | Size: S | Group: Image processing and color
 Depends on: modern-negative-engines, dng-output (optional linear DNG variant)
 
 ## Goal
@@ -38,3 +38,27 @@ meant for grading elsewhere (Lightroom, Capture One, Photoshop).
 
 - Exported flat files open in Lightroom with no clipped channel on the owner's sample roll, and a
   single auto-tone gives a usable starting point.
+
+## Status
+
+Done (2026-12-08, #207):
+
+- `ExportSpec::flat` and `develop::flat_positive`: the export path renders a negative through
+  the Flat engine with its fit, exposure, balance and crosstalk (a classic-engine negative is
+  fitted afresh), no curves or modern sharpening (they belong to the editor), dust repair and
+  orientation kept, converted to ProPhoto RGB (gamma 1.8) whatever the output space. Positives
+  have no Flat engine and go out as developed, in ProPhoto. The document's own setting is not
+  changed, and a linked export records the flat spec, so updating it renders flat again.
+- No clipping: `NegativeParams::flat_unclipped` histograms every sample of the scan through the
+  Flat path (places, crosstalk) and widens all channels' density ranges about their middles by
+  one factor (neutrals stay neutral) until at most 0.01 % of samples fall outside the curve's
+  headroom. The export logs the factor, the clipped share before and after, and the output's
+  min and max.
+- Batch: File > Export Marked has a "Flat positive" preset: full-size 16-bit TIFF, no resize or
+  output sharpening, file names with a `-flat` suffix. `flexctl --export x.tif --flat` does the
+  same from the command line.
+- The flat linear DNG variant already exists: the DNG export's "linear positive" content
+  (`DngContent`) hands a negative's scene-linear positive to raw editors.
+
+Left: the Lightroom check of gamma and primaries with the owner (open question above); the
+sample roll acceptance test needs the owner's files.

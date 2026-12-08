@@ -1,7 +1,7 @@
 # Batch export (FlexColor's Batch Save): scan two crops, mark both scans, export them as
 # Preview JPEGs, each source 3F moved to the Trash (a folder in the output folder under the
 # harness) only once its export is written and checked; then the same scans as DNG, sources
-# untouched. Every export ends in the batch log.
+# untouched, then as flat positives. Every export ends in the batch log.
 sim
 idle 60
 expect preview 60x60
@@ -53,3 +53,12 @@ click-id bx-start
 idle 120
 expect export 3: 60x60-60x45 1 Done -> 60x60-60x45 1.dng source=None
 expect export 4: 60x60-60x45 2 Done -> 60x60-60x45 2.dng source=None
+# Flat positive: full-size 16-bit TIFFs named with -flat.
+keys shift-secondary-e
+click-id bx-flat
+expect batch export: preset=flat
+shot batch-export-flat.png
+click-id bx-start
+idle 120
+expect export 5: 60x60-60x45 1 Done -> 60x60-60x45 1-flat.tif
+expect export 6: 60x60-60x45 2 Done -> 60x60-60x45 2-flat.tif
