@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(drain_events(&mut d, true, None, Some(&lib), NOW), None);
 
         // The link resolves; the next frame writes them in order.
-        let scan = lib.register_file(&files[0], NOW).unwrap();
+        let scan = lib.register_file(&files[0], NOW, None).unwrap();
         let row = lib.scan(scan).unwrap().unwrap();
         let mut h = ScanHistory::new(scan, lib.history(scan).unwrap(), row.roll_id, row.frame_no);
         assert_eq!(
