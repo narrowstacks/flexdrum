@@ -1,12 +1,17 @@
 # Live scan preview: a sim preview and a small cropped batch scan fill in row by row.
 # env: FLEXDRUM_SIM_SPEED=16
-sim-hold
+sim-hold 0.2
 sim
 wait-for sim: simulated=true speed=16x
 expect live_effect: Blur glow=true
 # Mid-preview the viewer shows the rows received so far (held there until sim-release).
 wait-for live: Preview partial rendered
 expect busy: true
+# Further bands redraw the live view and the progress readouts, not the panels or filmstrip.
+work-mark
+sim-step 0.6
+expect busy: true
+expect-work regions 0
 sim-release
 idle 60
 expect live: none

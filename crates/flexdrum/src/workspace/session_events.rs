@@ -60,7 +60,10 @@ impl Workspace {
     // ---- scanner events -------------------------------------------------------------------
 
     pub(super) fn on_event(&mut self, ev: Event, cx: &mut Context<Self>) {
-        if matches!(ev, Event::Progress { .. } | Event::Rows(_)) {
+        // A band of a running scan redraws only what shows it: the progress readouts observing
+        // the report and the live view, not `Workspace` (`scan_progress.rs`, `live.rs`).
+        let band = matches!(ev, Event::Progress { .. } | Event::Rows(_));
+        if band {
             self.notify_progress();
         }
         // One reading for everything this event records (the log, statistics, names, the 3F).
@@ -82,7 +85,7 @@ impl Workspace {
                 self.status = if reconnected {
                     let failed = self.failed_jobs().len();
                     // The host's "finishing" progress, if the app waited for it.
-                    self.progress = None;
+                    self.set_progress(None, cx);
                     format!(
                         "Reconnected to {name} {serial}.{}{}",
                         collected_note(&self.collected),
@@ -120,7 +123,9 @@ impl Workspace {
                 }
             }
             Event::Usage(u) => self.stats.usage = Some(u),
-            Event::Progress { fraction, message } => self.progress = Some((fraction, message)),
+            Event::Progress { fraction, message } => {
+                self.set_progress(Some((fraction, message)), cx)
+            }
             Event::Rows(band) => self.on_rows(band, cx),
             Event::HolderDetected { detection, frame } => {
                 let what = match (detection, frame) {
@@ -292,7 +297,7 @@ impl Workspace {
                 self.stats_idle(now);
                 self.live = None;
                 self.busy = false;
-                self.progress = None;
+                self.set_progress(None, cx);
                 self.refresh_menus(cx);
                 // Preview and scan: only once the asked-for preview is in.
                 if let Some(from) = self.scan_after_preview.take()
@@ -310,13 +315,15 @@ impl Workspace {
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;
-                self.progress = None;
+                self.set_progress(None, cx);
                 self.status = e;
                 self.refresh_menus(cx);
             }
         }
         self.drain_notifications(cx);
-        cx.notify();
+        if !band {
+            cx.notify();
+        }
     }
 
     /// The look job `job`'s scan starts from.

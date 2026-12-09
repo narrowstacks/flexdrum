@@ -49,7 +49,11 @@ impl Render for Workspace {
         let p = palette(cx);
         let sheet = self.sheet_layer(window, cx);
         if self.regions.is_none() {
-            self.regions = Some(super::regions::Regions::new(&cx.entity(), cx));
+            self.regions = Some(super::regions::Regions::new(
+                &cx.entity(),
+                &self.progress,
+                cx,
+            ));
         }
         if self.live_view.is_none() {
             self.live_view = Some(super::live_view::LiveView::new(&cx.entity(), cx));
@@ -75,7 +79,7 @@ impl Render for Workspace {
         };
         let inspector = !self.library.open && self.editor.is_none();
         let column = inspector.then(|| {
-            let footer = side_card(self.scan_footer(cx).into_any_element()).flex_shrink_0();
+            let footer = side_card(r.scan_footer()).flex_shrink_0();
             let col = if self.settings.show_right {
                 div()
                     .v_flex()
@@ -140,12 +144,12 @@ impl Render for Workspace {
                     }),
             )
             .children(self.cleaning_notice(cx))
-            .child(self.status_bar(cx))
+            .child(r.status_bar())
             .children(self.perf_overlay_layer())
             // Sheets draw under deferred popovers, so the queue steps aside for them.
             .when(
                 self.drawer_open && !in_library && self.sheet.is_none(),
-                |d| d.child(self.drawer(window, cx)),
+                |d| d.child(r.drawer()),
             )
             .children(holder)
             .children(sheet);
