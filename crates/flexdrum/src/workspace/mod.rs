@@ -772,7 +772,7 @@ impl Workspace {
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_plans: Default::default(),
-            partials: Default::default(),
+            partials: partial_scan::Partials::new(),
             collected: Vec::new(),
             busy: false,
             progress: cx.new(|_| Default::default()),

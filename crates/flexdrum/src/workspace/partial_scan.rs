@@ -1,8 +1,10 @@
 //! The rows a scan received before the connection was lost: kept with the failed job until the
-//! user saves them as a 3F marked partial, never saved by themselves.
+//! user saves them as a 3F marked partial, never saved by themselves. Past a memory bound they
+//! wait in a spill file, as the scanner host keeps scans (see [`crate::session::spill`]).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use flexdrum_acquisition::{ScanLook, partial_details};
 use flexdrum_imaging::image::Image;
@@ -14,6 +16,11 @@ use gpui_kit::*;
 use super::Workspace;
 use super::job_plan::JobPlan;
 use crate::joblog::{self, Record, Status};
+use crate::session::spill::{self, HeldImage};
+
+/// Spill files older than this are left by an app that did not end cleanly; younger ones may
+/// belong to another running app.
+const STALE: Duration = Duration::from_secs(24 * 3600);
 
 /// A scan on its way to becoming a 3F: what [`Workspace::save_received`] needs.
 pub(super) struct Received {
@@ -27,14 +34,19 @@ pub(super) struct Received {
     pub(super) partial: Option<PartialScan>,
 }
 
-/// The rows of a lost scan, as received.
-pub(super) struct Held {
+/// A lost scan: what saving its rows needs besides the rows.
+struct Lost {
     name: String,
-    image: Image,
     info: ScanInfo,
     rows: u32,
     look: ScanLook,
     plan: JobPlan,
+}
+
+/// The rows of a lost scan, as received.
+pub(super) struct Held {
+    image: HeldImage,
+    lost: Lost,
 }
 
 pub(super) enum PartialState {
@@ -44,18 +56,100 @@ pub(super) enum PartialState {
     Failed(String),
 }
 
-/// Failed jobs' partial scans, by job.
-#[derive(Default)]
-pub(super) struct Partials(HashMap<u64, PartialState>);
+/// Failed jobs' partial scans, by job, and where their rows go past the memory bound.
+pub(super) struct Partials {
+    states: HashMap<u64, PartialState>,
+    dir: PathBuf,
+    memory: usize,
+}
 
 impl Partials {
+    /// The app's partial scans, spilled to its own folder; spill files an app left there are
+    /// deleted.
+    pub(super) fn new() -> Partials {
+        Partials::spilling_to(spill::folder("app"), spill::MEMORY_BOUND)
+    }
+
+    fn spilling_to(dir: PathBuf, memory: usize) -> Partials {
+        spill::remove_stale(&dir, STALE);
+        Partials {
+            states: HashMap::new(),
+            dir,
+            memory,
+        }
+    }
+
     pub(super) fn get(&self, job: u64) -> Option<&PartialState> {
-        self.0.get(&job)
+        self.states.get(&job)
     }
 
     /// Lets go of the partial scans of jobs no longer in the queue (retried or cleared).
     pub(super) fn keep_only(&mut self, jobs: impl Fn(u64) -> bool) {
-        self.0.retain(|&id, _| jobs(id));
+        self.states.retain(|&id, _| jobs(id));
+    }
+
+    /// Keeps job `job`'s rows until saved: in a file when, with the others held, they pass the
+    /// memory bound.
+    fn hold(&mut self, job: u64, image: Image, lost: Lost) {
+        let in_memory: usize = self
+            .states
+            .values()
+            .filter_map(|p| match p {
+                PartialState::Held(h) => Some(h.image.in_memory()),
+                _ => None,
+            })
+            .sum();
+        let over = in_memory + image.data.len() * 2 > self.memory;
+        let image = HeldImage::hold(image, over.then_some(self.dir.as_path()));
+        let held = Held { image, lost };
+        self.states.insert(job, PartialState::Held(Box::new(held)));
+    }
+
+    /// Takes job `job`'s held rows to save; the job's partial scan is then being saved.
+    fn take(&mut self, job: u64) -> Option<Held> {
+        let Some(PartialState::Held(h)) = self.states.remove(&job) else {
+            return None;
+        };
+        let (rows, planned) = (h.lost.rows, h.lost.info.plan.lines);
+        self.states
+            .insert(job, PartialState::Saving { rows, planned });
+        Some(*h)
+    }
+
+    /// Job `job`'s partial scan was saved, or not.
+    fn saved(&mut self, job: u64, result: Result<(), String>) {
+        let Some(&PartialState::Saving { rows, planned }) = self.states.get(&job) else {
+            return;
+        };
+        let state = match result {
+            Ok(()) => PartialState::Saved { rows, planned },
+            Err(e) => PartialState::Failed(e),
+        };
+        self.states.insert(job, state);
+    }
+}
+
+impl Held {
+    /// What saving needs, the rows read back from their file if they wait in one.
+    fn into_received(self, job: u64, include_serial: bool) -> std::io::Result<Received> {
+        let Lost {
+            name,
+            info,
+            rows,
+            look,
+            plan,
+        } = self.lost;
+        let details = partial_details(&info, rows, include_serial);
+        let partial = details.driver.partial;
+        Ok(Received {
+            job,
+            name,
+            image: self.image.into_image()?,
+            details,
+            look,
+            plan,
+            partial,
+        })
     }
 }
 
@@ -92,7 +186,7 @@ impl PartialState {
         match self {
             PartialState::Held(h) => format!(
                 "{} received, not saved",
-                rows_text(h.rows, h.info.plan.lines)
+                rows_text(h.lost.rows, h.lost.info.plan.lines)
             ),
             PartialState::Saving { .. } => "saving the partial scan".into(),
             PartialState::Saved { rows, planned } => {
@@ -123,49 +217,39 @@ impl Workspace {
         if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
             q.warnings.push(kept_note(rows, planned));
         }
-        let held = Held {
+        let lost = Lost {
             name,
-            image,
             info,
             rows,
             look: self.scan_look(job),
             plan: self.job_plans.take(job).unwrap_or_default(),
         };
-        self.partials
-            .0
-            .insert(job, PartialState::Held(Box::new(held)));
+        self.partials.hold(job, image, lost);
     }
 
     /// Saves job `job`'s partial scan as a 3F named like the scan, its height the rows received.
+    /// Rows in a spill file are read back in the background first.
     pub(super) fn save_partial(&mut self, job: u64, cx: &mut Context<Self>) {
-        let Some(PartialState::Held(h)) = self.partials.0.remove(&job) else {
+        let Some(held) = self.partials.take(job) else {
             return;
         };
-        let Held {
-            name,
-            image,
-            info,
-            rows,
-            look,
-            plan,
-        } = *h;
-        let planned = info.plan.lines;
-        self.partials
-            .0
-            .insert(job, PartialState::Saving { rows, planned });
-        let details = partial_details(&info, rows, self.settings.include_serial);
-        let partial = details.driver.partial;
-        let received = Received {
-            job,
-            name,
-            image,
-            details,
-            look,
-            plan,
-            partial,
-        };
-        self.save_received(received, crate::clock::now(), cx);
+        let include_serial = self.settings.include_serial;
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let received = cx
+                .background_executor()
+                .spawn(async move { held.into_received(job, include_serial) })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                let now = crate::clock::now();
+                match received {
+                    Ok(r) => w.save_received(r, now, cx),
+                    Err(e) => w.partial_saved(job, Err(format!("not read back: {e}")), now),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Job `job`'s partial scan was saved to the path, or not: the row and the batch log say so.
@@ -200,13 +284,7 @@ impl Workspace {
             error: result.as_ref().err().cloned(),
         };
         self.append_log(record);
-        self.partials.0.insert(
-            job,
-            match result {
-                Ok(_) => PartialState::Saved { rows, planned },
-                Err(e) => PartialState::Failed(e),
-            },
-        );
+        self.partials.saved(job, result.map(|_| ()));
     }
 
     /// The state dump's note on job `job`'s partial scan; empty without one.
@@ -219,7 +297,157 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{PartialState, kept_note};
+    use std::fs::File;
+    use std::path::Path;
+    use std::time::{Duration, SystemTime};
+
+    use flexdrum_acquisition::{ScanLook, finish_scan};
+    use flexdrum_imaging::ScanDocumentExt;
+    use flexdrum_imaging::document::{DateTime, Flavor};
+    use flexdrum_imaging::image::Image;
+    use flexdrum_imaging::settings::ImageSetting;
+    use flextight::frames::FRAMES_848;
+    use flextight::scanner::{CalibrationUse, CropCm, ScanInfo, ScanPlan};
+
+    use super::{Lost, PartialState, Partials, kept_note};
+
+    fn info() -> ScanInfo {
+        ScanInfo {
+            plan: ScanPlan {
+                dpi: 1600.0,
+                take: 2,
+                field_width_cm: 4.5,
+                take_one_dpi: 3200.0,
+                x: 0,
+                y: 0,
+                width: 40,
+                lines: 30,
+                ccd_pos: 0,
+                optic_pos: 0,
+                drum_pos: 0,
+            },
+            integration_time: 5000,
+            shutter: 7,
+            frame: FRAMES_848[0],
+            white_target: 15000.5,
+            scanner: "Hasselblad Flextight 848".into(),
+            serial: "SN123".into(),
+            firmware: "R185".into(),
+            crop_cm: CropCm {
+                left: 0.5,
+                top: 1.5,
+                width: 2.5,
+                height: 3.5,
+            },
+            calibration: CalibrationUse {
+                reused: true,
+                age: Duration::from_secs(90),
+                taken: 1_700_000_000,
+            },
+            scan_time: 1_700_000_100,
+        }
+    }
+
+    /// The 12 rows received of a 40x30 scan.
+    fn rows() -> Image {
+        let mut im = Image::new(40, 12);
+        for (i, v) in im.data.iter_mut().enumerate() {
+            *v = (i as u16).wrapping_mul(977);
+        }
+        im
+    }
+
+    fn lost() -> Lost {
+        Lost {
+            name: "roll-01".into(),
+            info: info(),
+            rows: 12,
+            look: ScanLook::Fitted(ImageSetting::default()),
+            plan: Default::default(),
+        }
+    }
+
+    /// Holds job 1's rows in `partials`, saves them as save_received does and gives the 3F's
+    /// bytes.
+    fn saved(partials: &mut Partials, out: &Path) -> Vec<u8> {
+        let r = partials.take(1).unwrap().into_received(1, true).unwrap();
+        assert!(r.partial.is_some());
+        let doc = finish_scan(
+            r.image,
+            &r.details,
+            r.look,
+            Some(&r.plan.frame),
+            DateTime::from_unix(0),
+        );
+        doc.save(out, Flavor::Flexdrum).unwrap();
+        std::fs::read(out).unwrap()
+    }
+
+    #[test]
+    fn a_partial_past_the_memory_bound_waits_in_a_file_and_saves_the_same() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-partials-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut memory = Partials::spilling_to(dir.join("none"), usize::MAX);
+        let mut file = Partials::spilling_to(dir.clone(), 2000);
+        memory.hold(1, rows(), lost());
+        file.hold(1, rows(), lost());
+        let Some(PartialState::Held(h)) = memory.get(1) else {
+            panic!("held");
+        };
+        assert_eq!(h.image.file(), None);
+        let Some(PartialState::Held(h)) = file.get(1) else {
+            panic!("held");
+        };
+        let spilled = h
+            .image
+            .file()
+            .expect("past the bound: in a file")
+            .to_path_buf();
+        assert_eq!(h.image.in_memory(), 0);
+
+        let a = saved(&mut memory, &dir.join("memory.3f"));
+        let b = saved(&mut file, &dir.join("file.3f"));
+        assert_eq!(a, b, "byte-identical 3F files");
+        assert!(!spilled.exists(), "read back to save: the file goes");
+        assert_eq!(file.get(1).unwrap().line(), "saving the partial scan");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn partials_count_together_against_the_bound_and_stale_files_go_at_start() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-partials-b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (stale, fresh) = (
+            dir.join("flexdrum-held-1-0.rows"),
+            dir.join("flexdrum-held-1-1.rows"),
+        );
+        for f in [&stale, &fresh] {
+            std::fs::write(f, b"rows").unwrap();
+        }
+        let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
+        File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(two_days_ago)
+            .unwrap();
+        // Room for one partial (2880 bytes) in memory, not two.
+        let mut partials = Partials::spilling_to(dir.clone(), 4000);
+        assert!(!stale.exists(), "left by an app that did not end cleanly");
+        assert!(fresh.exists(), "may be another running app's");
+        partials.hold(1, rows(), lost());
+        partials.hold(2, rows(), lost());
+        let file = |job| match partials.get(job) {
+            Some(PartialState::Held(h)) => h.image.file().map(Path::to_path_buf),
+            _ => panic!("held"),
+        };
+        assert_eq!(file(1), None);
+        let spilled = file(2).expect("the second passes the bound");
+        partials.keep_only(|job| job == 1);
+        assert!(!spilled.exists(), "let go: the file goes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn rows_are_counted_against_the_planned_height() {

@@ -8,7 +8,8 @@ Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the
 `Session` next to the scanner; the app's `Session` sends the same `Command`s to it and gets the
 same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (GPL: the session worker,
 moved there from the app so the host can run it without GPUI, and `src/remote/` with `host.rs`
-and `held.rs`) and `crates/flextight-remote` (MIT since #330: the session's messages, `wire.rs`
+and `held.rs`, its rows past a memory bound in files through `src/spill.rs`, which the app's held
+partial scans share since #351) and `crates/flextight-remote` (MIT since #330: the session's messages, `wire.rs`
 protocol, `client.rs`, `discovery.rs`, `pairing.rs` and `RemoteSession`, a blocking scan API that
 the `flextight` Python package wraps; `flexdrum-session` re-exports it at the old paths). #288 (protocol 2): the host finishes a scan the network cut short and
 keeps it for the app to collect when it reconnects. #286: hosts are found on the LAN (mDNS,
