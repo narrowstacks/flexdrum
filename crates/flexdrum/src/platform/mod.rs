@@ -85,6 +85,13 @@ pub fn physical_memory() -> Option<u64> {
     imp::physical_memory()
 }
 
+/// The CPU is ARM (Apple silicon on a Mac), whose GPU draws the blurred live effects and
+/// redraws the window with room to spare; an Intel Mac's integrated GPU may not. The same on
+/// every OS (it is the build's architecture), so it lives here and not in the OS files.
+pub fn arm_cpu() -> bool {
+    cfg!(target_arch = "aarch64")
+}
+
 /// The app's resident memory in bytes, for the performance overlay.
 pub fn resident_memory() -> Option<u64> {
     imp::resident_memory()

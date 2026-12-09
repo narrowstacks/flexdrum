@@ -48,12 +48,13 @@ impl Workspace {
                 ),
             )
         };
-        let running = self.scan_running();
+        let progress = self.batch_progress();
+        let running = progress.is_some();
         let usable = can_scan || running;
-        // While scanning, the button's spinner is a view of its own (its turning draws only
-        // itself); the button's own would draw the whole workspace every frame.
-        let spinner = self.scan_spinner.clone().filter(|_| running).map(|s| {
-            s.update(cx, |s, cx| s.set(cx));
+        // While scanning, the button's spinner is a view of its own, turned by the progress (a
+        // step draws only itself); the button's own would draw the whole workspace every frame.
+        let spinner = self.scan_spinner.clone().zip(progress).map(|(s, b)| {
+            s.update(cx, |s, cx| s.set(b.fraction, cx));
             ScanSpinner::slot(s)
         });
         let scan = tid(
