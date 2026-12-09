@@ -252,31 +252,36 @@ fn levels_source<'a>(
     hints: FitHints<'_>,
 ) -> std::borrow::Cow<'a, Image> {
     use std::borrow::Cow;
-    if film.is_positive() {
-        return Cow::Borrowed(preview);
+    let pictures = (!film.is_positive())
+        .then(|| picture_pixels(preview, hints))
+        .flatten();
+    match pictures {
+        Some(px) => Cow::Owned(Image::from_interleaved(px.len(), px.concat())),
+        None => Cow::Borrowed(preview),
     }
-    let owned;
-    let sample = match hints.sample {
-        Some(s) => s,
-        None => match hints.size_cm {
-            Some(cm) => {
-                owned = rebate::sample(preview, cm, hints.nominal_cm);
-                &owned
-            }
-            None => return Cow::Borrowed(preview),
-        },
-    };
-    let data: Vec<u16> = sample
-        .pictures
-        .iter()
-        .flatten()
-        .flatten()
-        .copied()
-        .collect();
-    if data.is_empty() {
-        return Cow::Borrowed(preview);
+}
+
+/// What frame detection found on `preview`: the hints' sample, else a new one when the film size
+/// is known, else nothing.
+fn film_sample<'a>(preview: &Image, hints: FitHints<'a>) -> std::borrow::Cow<'a, FilmSample> {
+    use std::borrow::Cow;
+    match hints.sample {
+        Some(s) => Cow::Borrowed(s),
+        None => Cow::Owned(
+            hints
+                .size_cm
+                .map(|cm| rebate::sample(preview, cm, hints.nominal_cm))
+                .unwrap_or_default(),
+        ),
     }
-    Cow::Owned(Image::from_interleaved(data.len() / 3, data))
+}
+
+/// The pixels of every picture frame detection finds on `preview` (see [`film_sample`]), all
+/// together; None when it finds none. Fits that read these leave the carrier, the mount, the
+/// gaps between frames and open light out.
+fn picture_pixels(preview: &Image, hints: FitHints<'_>) -> Option<Vec<[u16; 3]>> {
+    let sample = film_sample(preview, hints);
+    (!sample.pictures.is_empty()).then(|| sample.pictures.concat())
 }
 
 /// The negative fit of one image: base from the rebate and ranges on the pictures when the film
@@ -290,17 +295,7 @@ fn fit_negative(
     hints: FitHints<'_>,
     base: Option<[f32; 3]>,
 ) -> NegativeParams {
-    let owned;
-    let sample = match hints.sample {
-        Some(s) => s,
-        None => {
-            owned = hints
-                .size_cm
-                .map(|cm| rebate::sample(preview, cm, hints.nominal_cm))
-                .unwrap_or_default();
-            &owned
-        }
-    };
+    let sample = film_sample(preview, hints);
     let given = base.or(sample.base);
     let mut p = if sample.pictures.is_empty() {
         NegativeParams::analyze(preview, given, output, clip)
@@ -353,14 +348,8 @@ pub fn auto_correct(
             let owned;
             let hints = match region {
                 Some(r) => {
-                    let base = match hints.sample {
-                        Some(found) => found.base,
-                        None => hints
-                            .size_cm
-                            .and_then(|cm| rebate::sample(&preview, cm, hints.nominal_cm).base),
-                    };
                     owned = FilmSample {
-                        base,
+                        base: film_sample(&preview, hints).base,
                         pictures: vec![crate::tone::patch(&preview, r)],
                     };
                     FitHints {
@@ -400,22 +389,7 @@ pub fn auto_correct(
 /// new one when the film size is known), all of them together on a strip, else the whole
 /// preview. Leaves the mount, the holder and open light out of the fit.
 fn fit_area(preview: &Image, hints: FitHints<'_>) -> Vec<[u16; 3]> {
-    let owned;
-    let sample = match hints.sample {
-        Some(s) => s,
-        None => {
-            owned = hints
-                .size_cm
-                .map(|cm| rebate::sample(preview, cm, hints.nominal_cm))
-                .unwrap_or_default();
-            &owned
-        }
-    };
-    if sample.pictures.is_empty() {
-        negative::pixels(preview)
-    } else {
-        sample.pictures.concat()
-    }
+    picture_pixels(preview, hints).unwrap_or_else(|| negative::pixels(preview))
 }
 
 /// A fit of `image` alone for a frame on a roll that opts out of the roll's fit: its density
