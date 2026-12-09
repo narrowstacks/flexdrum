@@ -16,6 +16,7 @@ use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::paste::{self, PasteGroup, PasteGroups};
 use flexdrum_imaging::settings::ImageSetting;
+use flexdrum_library::HistoryEvent;
 use flextight::frames::Frame;
 
 use crate::batch::{Crop, Orient};
@@ -151,8 +152,11 @@ pub struct OpenDoc {
     dirty: bool,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
-    /// A `Step::Continue` gesture has recorded its undo step.
-    step_open: bool,
+    /// The setting when the `Step::Continue` gesture under way recorded its undo step.
+    gesture: Option<ImageSetting>,
+    /// What happened to the setting and catalog since [`OpenDoc::take_events`] (the library
+    /// history writes them).
+    events: Vec<HistoryEvent>,
 }
 
 impl OpenDoc {
@@ -167,7 +171,8 @@ impl OpenDoc {
             dirty: false,
             undo: Vec::new(),
             redo: Vec::new(),
-            step_open: false,
+            gesture: None,
+            events: Vec::new(),
         }
     }
 
@@ -211,7 +216,17 @@ impl OpenDoc {
             self.dirty = true;
         }
         Arc::make_mut(&mut self.doc).set_catalog(c);
+        self.events.push(HistoryEvent::CatalogChanged {
+            roll: c.map(|c| c.roll.id.clone()),
+            frame_no: c.and_then(|c| c.frame.frame_no.clone()),
+        });
         true
+    }
+
+    /// The events recorded since the last call, oldest first. Edits are recorded when they
+    /// finish (a gesture at [`OpenDoc::end_step`]); undo and redo only when the setting moves.
+    pub fn take_events(&mut self) -> Vec<HistoryEvent> {
+        std::mem::take(&mut self.events)
     }
 
     /// Undo and redo steps available.
@@ -248,11 +263,26 @@ impl OpenDoc {
     }
 
     pub fn set_setting(&mut self, s: ImageSetting, step: Step) {
-        if s == self.setting() {
-            return;
+        self.change_setting(s, step, None);
+    }
+
+    /// Makes `s` the setting as an undo step of its own named `label` in the library history
+    /// (a setup, a restore). False when that changes nothing.
+    pub fn set_setting_labelled(&mut self, s: ImageSetting, label: String) -> bool {
+        self.change_setting(s, Step::New, Some(label))
+    }
+
+    fn change_setting(&mut self, s: ImageSetting, step: Step, label: Option<String>) -> bool {
+        let before = self.setting();
+        if s == before {
+            return false;
         }
         self.record(step);
         self.write_setting(s);
+        if step == Step::New {
+            self.committed(&before, label);
+        }
+        true
     }
 
     /// Lets `f` change a copy of the setting and stores the result as `step`. False, with no
@@ -339,6 +369,7 @@ impl OpenDoc {
         }
         self.record(Step::New);
         self.restore(new);
+        self.committed(&before.setting, None);
         out.changed = true;
         out
     }
@@ -526,12 +557,14 @@ impl OpenDoc {
 
     /// Ends the gesture in progress: the next `Step::Continue` edit opens a new step.
     pub fn end_step(&mut self) {
-        self.step_open = false;
+        if let Some(from) = self.gesture.take() {
+            self.committed(&from, None);
+        }
     }
 
     /// A `Step::Continue` gesture (a slider drag) is under way: its edit is not finished yet.
     pub fn in_gesture(&self) -> bool {
-        self.step_open
+        self.gesture.is_some()
     }
 
     /// Takes on a history kept elsewhere (the library's, when a scan is reopened): `past`
@@ -550,7 +583,7 @@ impl OpenDoc {
         let skip = past.len().saturating_sub(HISTORY);
         self.undo = past.into_iter().skip(skip).map(snap).collect();
         self.redo = future.into_iter().rev().map(snap).collect();
-        self.step_open = false;
+        self.gesture = None;
         if current != self.setting() {
             self.write_setting(current);
         }
@@ -559,23 +592,33 @@ impl OpenDoc {
 
     /// Steps back once. False when there is nothing to undo.
     pub fn undo(&mut self) -> bool {
+        self.end_step();
         let Some(prev) = self.undo.pop() else {
             return false;
         };
         let now = self.snapshot();
+        let before = now.setting.clone();
         self.redo.push(now);
         self.restore(prev);
+        if self.setting() != before {
+            self.events.push(HistoryEvent::Undone);
+        }
         true
     }
 
     /// Steps forward once. False when there is nothing to redo.
     pub fn redo(&mut self) -> bool {
+        self.end_step();
         let Some(next) = self.redo.pop() else {
             return false;
         };
         let now = self.snapshot();
+        let before = now.setting.clone();
         self.undo.push(now);
         self.restore(next);
+        if self.setting() != before {
+            self.events.push(HistoryEvent::Redone);
+        }
         true
     }
 
@@ -599,9 +642,9 @@ impl OpenDoc {
     /// Records the state before an edit, once per gesture for `Step::Continue`.
     fn record(&mut self, step: Step) {
         match step {
-            Step::New => self.step_open = false,
-            Step::Continue if self.step_open => return,
-            Step::Continue => self.step_open = true,
+            Step::New => self.end_step(),
+            Step::Continue if self.gesture.is_some() => return,
+            Step::Continue => self.gesture = Some(self.setting()),
         }
         let s = self.snapshot();
         if self.undo.last() != Some(&s) {
@@ -613,8 +656,20 @@ impl OpenDoc {
         self.redo.clear();
     }
 
+    /// A finished edit that started from `before`: an event when the setting changed (crops
+    /// and a preview's display turn are not in the library history).
+    fn committed(&mut self, before: &ImageSetting, label: Option<String>) {
+        let setting = self.setting();
+        if setting != *before {
+            self.events.push(HistoryEvent::Committed {
+                setting: Box::new(setting),
+                label,
+            });
+        }
+    }
+
     fn restore(&mut self, s: Snapshot) {
-        self.step_open = false;
+        self.gesture = None;
         if s.setting != self.setting() {
             self.write_setting(s.setting);
         }
@@ -1668,5 +1723,126 @@ mod tests {
         // Saving makes the current setting the one to compare with.
         d.mark_saved();
         assert_eq!(d.render_before(BeforeKind::Saved), d.setting());
+    }
+
+    fn brightness(d: &OpenDoc, v: i64) -> ImageSetting {
+        let mut s = d.setting();
+        s.correction.brightness = Some(v);
+        s
+    }
+
+    fn committed(s: &ImageSetting, label: Option<&str>) -> HistoryEvent {
+        HistoryEvent::Committed {
+            setting: Box::new(s.clone()),
+            label: label.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn an_edit_records_one_committed_event_with_its_label() {
+        let mut d = scan();
+        let b3 = brightness(&d, 3);
+        d.set_setting(b3.clone(), Step::New);
+        assert_eq!(d.take_events(), [committed(&b3, None)]);
+        let b6 = brightness(&d, 6);
+        assert!(d.set_setting_labelled(b6.clone(), "Setup: Warm".into()));
+        assert!(!d.set_setting_labelled(b6.clone(), "Setup: Warm".into()));
+        assert_eq!(d.take_events(), [committed(&b6, Some("Setup: Warm"))]);
+        assert!(d.take_events().is_empty());
+    }
+
+    #[test]
+    fn a_gesture_records_its_edit_when_it_ends() {
+        let mut d = scan();
+        for v in 1..=5 {
+            d.set_setting(brightness(&d, v), Step::Continue);
+        }
+        assert!(d.take_events().is_empty());
+        d.end_step();
+        assert_eq!(d.take_events(), [committed(&brightness(&d, 5), None)]);
+        // A drag that ends where it started changed nothing.
+        let at = d.setting();
+        d.set_setting(brightness(&d, 9), Step::Continue);
+        d.set_setting(at, Step::Continue);
+        d.end_step();
+        assert!(d.take_events().is_empty());
+        // A new edit or an undo ends the gesture first.
+        d.set_setting(brightness(&d, 7), Step::Continue);
+        let b8 = brightness(&d, 8);
+        d.set_setting(b8.clone(), Step::New);
+        assert_eq!(
+            d.take_events(),
+            [committed(&brightness(&d, 7), None), committed(&b8, None)]
+        );
+        d.set_setting(brightness(&d, 2), Step::Continue);
+        assert!(d.undo());
+        assert_eq!(
+            d.take_events(),
+            [committed(&brightness(&d, 2), None), HistoryEvent::Undone]
+        );
+    }
+
+    #[test]
+    fn undo_and_redo_record_when_the_setting_moves() {
+        let mut d = scan();
+        let (b3, b6) = (brightness(&d, 3), brightness(&d, 6));
+        d.set_setting(b3, Step::New);
+        d.set_setting(b6, Step::New);
+        d.take_events();
+        assert!(d.undo() && d.undo());
+        assert!(!d.undo());
+        assert!(d.redo());
+        assert_eq!(
+            d.take_events(),
+            [
+                HistoryEvent::Undone,
+                HistoryEvent::Undone,
+                HistoryEvent::Redone
+            ]
+        );
+        // A step that only moved a preview's crops is not in the setting's history.
+        let mut p = preview();
+        p.add_crop(crop(0.1));
+        assert!(p.undo() && p.redo());
+        assert!(p.take_events().is_empty());
+    }
+
+    #[test]
+    fn a_paste_records_one_committed_event() {
+        let mut from = scan();
+        let b4 = brightness(&from, 4);
+        from.set_setting(b4, Step::New);
+        let mut d = scan();
+        assert!(d.paste_adjustments(&from.setting()));
+        assert_eq!(d.take_events(), [committed(&from.setting(), None)]);
+        let mut d = scan();
+        let out = d.paste_groups(&from.clip(), PasteGroups::look(), false);
+        assert!(out.changed);
+        assert_eq!(d.take_events(), [committed(&d.setting(), None)]);
+    }
+
+    #[test]
+    fn a_catalog_change_records_the_roll_and_frame() {
+        use flexdrum_imaging::catalog::{Catalog, Roll};
+        let mut d = scan();
+        let mut roll = Roll::new("2026-041");
+        roll.id = "R1".into();
+        let c = Catalog::new(roll, Some("7".into()));
+        assert!(d.set_catalog(Some(&c)));
+        assert!(!d.set_catalog(Some(&c)));
+        assert!(d.set_catalog(None));
+        assert_eq!(
+            d.take_events(),
+            [
+                HistoryEvent::CatalogChanged {
+                    roll: Some("R1".into()),
+                    frame_no: Some("7".into()),
+                },
+                HistoryEvent::CatalogChanged {
+                    roll: None,
+                    frame_no: None,
+                },
+            ]
+        );
     }
 }

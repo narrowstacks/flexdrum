@@ -18,8 +18,8 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flexdrum_library::{
-    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, HistoryStep,
-    Library, Rolls, ScanRow, Snapshot, Thumb, describe,
+    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, Library, Rolls,
+    ScanHistory, ScanRow, Snapshot, Thumb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -32,7 +32,7 @@ use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::clock::{self, Now};
-use crate::doc::{Kind, Step};
+use crate::doc::{Kind, OpenDoc};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -50,17 +50,6 @@ mod roll_report;
 const SHOWN: usize = 500;
 /// History steps listed in the History section (newest first).
 const STEPS_SHOWN: usize = 30;
-
-/// An open document's library row and the history as last written.
-struct Linked {
-    scan: i64,
-    steps: Vec<HistoryStep>,
-    current: usize,
-    /// The document's redo steps when last checked: more means an undo, fewer a redo.
-    redo: usize,
-    /// The roll and frame number the library has for it.
-    roll: (Option<String>, Option<String>),
-}
 
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
@@ -82,10 +71,11 @@ pub(super) struct LibraryUi {
     snap_name: Option<Entity<InputState>>,
     /// An import or relink in progress.
     pub(super) busy: Option<String>,
-    linked: HashMap<u64, Linked>,
+    /// The library history of each linked document, by document id.
+    linked: HashMap<u64, ScanHistory>,
+    /// Documents being added to the library: their events stay queued until the link is made.
+    linking: HashSet<u64>,
     snapshots: HashMap<i64, Vec<Snapshot>>,
-    /// Labels for the next step of a document (a restore), instead of the described change.
-    next_label: HashMap<u64, String>,
     /// Archive health: counts, files with something wrong, the backup folders.
     fixity: FixitySummary,
     problems: Vec<FixityProblem>,
@@ -147,8 +137,8 @@ impl LibraryUi {
             snap_name: None,
             busy: None,
             linked: HashMap::new(),
+            linking: HashSet::new(),
             snapshots: HashMap::new(),
-            next_label: HashMap::new(),
             fixity: FixitySummary::default(),
             problems: Vec::new(),
             backups: Vec::new(),
@@ -173,18 +163,33 @@ impl LibraryUi {
 
     /// The library scan a document is linked to.
     pub(super) fn scan_of(&self, doc: u64) -> Option<i64> {
-        self.linked.get(&doc).map(|l| l.scan)
-    }
-
-    /// Names the next history step of a document (instead of the described change).
-    pub(super) fn set_next_label(&mut self, doc: u64, label: String) {
-        self.next_label.insert(doc, label);
+        self.linked.get(&doc).map(ScanHistory::scan)
     }
 
     fn forget_thumb(&mut self, scan: i64) {
         self.thumbs.remove(&scan);
         self.requested.remove(&scan);
     }
+}
+
+/// One frame's events of document `d`: kept queued while its library link is pending
+/// (`linking`), written to `history` when it is linked, dropped otherwise (not in the library, a
+/// preview, a failed link). The scan, when its thumbnail needs redoing.
+fn drain_events(
+    d: &mut OpenDoc,
+    linking: bool,
+    history: Option<&mut ScanHistory>,
+    lib: Option<&Library>,
+    now: i64,
+) -> Option<i64> {
+    if linking {
+        return None;
+    }
+    let events = d.take_events();
+    let (Some(h), Some(lib)) = (history, lib) else {
+        return None;
+    };
+    (!events.is_empty() && h.apply(lib, events, now)).then(|| h.scan())
 }
 
 /// A thumbnail as a GPUI image (BGRA).
@@ -636,7 +641,7 @@ impl Workspace {
             self.library
                 .linked
                 .get(&d.id)
-                .is_some_and(|l| l.scan == scan)
+                .is_some_and(|l| l.scan() == scan)
         }) {
             self.library.open = false;
             self.select(Some(i), cx);
@@ -707,6 +712,7 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        self.library.linking.insert(doc);
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
@@ -723,6 +729,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| match got {
                 Ok((scan, history, row)) => {
+                    w.library.linking.remove(&doc);
                     if let Some(i) = w.docs.iter().position(|d| d.id == doc)
                         && !w.library.is_linked(doc)
                     {
@@ -737,7 +744,11 @@ impl Workspace {
                     }
                     cx.notify();
                 }
-                Err(e) => log::info!("not added to the library: {e}"),
+                Err(e) => {
+                    // Its queued events are dropped on the next frame.
+                    w.library.linking.remove(&doc);
+                    log::info!("not added to the library: {e}");
+                }
             });
         })
         .detach();
@@ -759,7 +770,9 @@ impl Workspace {
     }
 
     /// Links document `i` to library scan `scan`. A document without edits of its own takes
-    /// the library's current setting and its steps as undo and redo history.
+    /// the library's current setting and its steps as undo and redo history; one with edits
+    /// keeps them: its queued events (edits made while the link was pending) are written on the
+    /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
         let d = &mut self.docs[i];
         if d.history_len() == (0, 0)
@@ -775,102 +788,40 @@ impl Workspace {
                 .collect();
             d.seed_history(past, cur.setting.clone(), future);
         }
-        let redo = d.history_len().1;
-        let id = d.id;
+        let mut history = ScanHistory::new(scan, h, row.roll_id.clone(), row.frame_no.clone());
         if let Some(lib) = &self.library.lib {
             self.library
                 .snapshots
                 .insert(scan, lib.snapshots(scan).unwrap_or_default());
+            let catalog = d.doc().catalog();
+            history.set_roll(
+                lib,
+                catalog.as_ref().map(|c| c.roll.id.clone()),
+                catalog.and_then(|c| c.frame.frame_no),
+            );
         }
-        self.library.linked.insert(
-            id,
-            Linked {
-                scan,
-                current: h.current,
-                steps: h.steps,
-                redo,
-                roll: (row.roll_id.clone(), row.frame_no.clone()),
-            },
-        );
+        self.library.linked.insert(d.id, history);
     }
 
-    /// Writes finished edits of linked documents to the library: a new step for an edit, the
-    /// current step moved for an undo or redo. Called on every frame; cheap when nothing
-    /// changed.
+    /// Writes what happened to linked documents to the library (their recorded events: edits,
+    /// undo and redo, roll changes) and redraws the thumbnails that changed. Called on every
+    /// frame; cheap when nothing happened.
     pub(super) fn sync_library(&mut self, cx: &mut Context<Self>) {
-        let Some(lib) = self.library.lib.clone() else {
-            return;
-        };
-        let selected = self.selected.map(|i| self.docs[i].id);
+        let lib = self.library.lib.clone();
+        let now = clock::now().timestamp();
         let mut changed = Vec::new();
         let ui = &mut self.library;
-        for d in &self.docs {
-            let Some(link) = ui.linked.get_mut(&d.id) else {
-                continue;
-            };
-            if Some(d.id) == selected {
-                let roll = d
-                    .doc()
-                    .catalog()
-                    .map_or((None, None), |c| (Some(c.roll.id), c.frame.frame_no));
-                if roll != link.roll {
-                    match lib.set_roll(link.scan, roll.0.as_deref(), roll.1.as_deref()) {
-                        Ok(()) => link.roll = roll,
-                        Err(e) => {
-                            log::warn!("library roll: {e}");
-                            link.roll = roll;
-                        }
-                    }
-                }
+        for d in &mut self.docs {
+            let linking = ui.linking.contains(&d.id);
+            let history = ui.linked.get_mut(&d.id);
+            if let Some(scan) = drain_events(d, linking, history, lib.as_deref(), now) {
+                let doc = d.doc();
+                let view = d.view().clone();
+                let dpi = doc.dpi * view.width as f64 / doc.image.width.max(1) as f64;
+                changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
             }
-            if d.in_gesture() {
-                continue;
-            }
-            let s = d.setting();
-            let redo = d.history_len().1;
-            let cur = link.steps.get(link.current).map(|x| &x.setting);
-            if cur == Some(&s) {
-                link.redo = redo;
-                continue;
-            }
-            let back = link.current > 0 && link.steps[link.current - 1].setting == s;
-            let fwd = link
-                .steps
-                .get(link.current + 1)
-                .is_some_and(|x| x.setting == s);
-            // A restore is always a new step, even when it lands on the next or last state.
-            let restore = ui.next_label.contains_key(&d.id);
-            if back && redo > link.redo && !restore {
-                link.current -= 1;
-                let _ = lib.set_current_step(link.scan, link.steps[link.current].seq);
-            } else if fwd && redo < link.redo && !restore {
-                link.current += 1;
-                let _ = lib.set_current_step(link.scan, link.steps[link.current].seq);
-            } else {
-                let label = ui
-                    .next_label
-                    .remove(&d.id)
-                    .unwrap_or_else(|| describe(cur, &s));
-                match lib.commit(link.scan, &s, &label) {
-                    Ok(seq) => {
-                        link.steps.truncate(link.current + 1);
-                        link.steps.push(HistoryStep {
-                            seq,
-                            label,
-                            created: clock::now().timestamp(),
-                            setting: s.clone(),
-                        });
-                        link.current = link.steps.len() - 1;
-                    }
-                    Err(e) => log::warn!("library history: {e}"),
-                }
-            }
-            link.redo = redo;
-            let doc = d.doc();
-            let view = d.view().clone();
-            let dpi = doc.dpi * view.width as f64 / doc.image.width.max(1) as f64;
-            changed.push((link.scan, view, doc.dark_std_dev(), dpi, s));
         }
+        let Some(lib) = lib else { return };
         for (scan, view, dark, dpi, setting) in changed {
             self.library.forget_thumb(scan);
             let lib = lib.clone();
@@ -889,23 +840,18 @@ impl Workspace {
     /// Makes `s` the selected document's setting as a new step labeled `label`.
     fn restore_setting(&mut self, s: ImageSetting, label: String, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let id = self.docs[i].id;
-        if s == self.docs[i].setting() {
-            return;
+        if self.docs[i].set_setting_labelled(s, label) {
+            self.after_restore(i, cx);
         }
-        self.library.next_label.insert(id, label);
-        self.docs[i].set_setting(s, Step::New);
-        self.after_restore(i, cx);
     }
 
     fn add_snapshot(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(i), Some(lib)) = (self.selected, self.library.lib.clone()) else {
             return;
         };
-        let Some(link) = self.library.linked.get(&self.docs[i].id) else {
+        let Some(scan) = self.library.scan_of(self.docs[i].id) else {
             return;
         };
-        let scan = link.scan;
         let input = self.library.snap_name.clone();
         let typed = input
             .as_ref()
@@ -937,7 +883,7 @@ impl Workspace {
         let (Some(i), Some(lib)) = (self.selected, self.library.lib.clone()) else {
             return;
         };
-        let Some(scan) = self.library.linked.get(&self.docs[i].id).map(|l| l.scan) else {
+        let Some(scan) = self.library.scan_of(self.docs[i].id) else {
             return;
         };
         let n = lib.copies(scan).map_or(0, |c| c.len()) + 1;
@@ -992,10 +938,10 @@ impl Workspace {
             return panel;
         }
         let mut list = div().v_flex().gap(px(1.));
-        let n = link.steps.len();
-        for (k, step) in link.steps.iter().enumerate().rev().take(STEPS_SHOWN) {
-            let current = k == link.current;
-            let undone = k > link.current;
+        let n = link.steps().len();
+        for (k, step) in link.steps().iter().enumerate().rev().take(STEPS_SHOWN) {
+            let current = k == link.current();
+            let undone = k > link.current();
             let doc_id = self.docs[i].id;
             list = list.child(tid(
                 format_args!("hist-step-{k}"),
@@ -1033,7 +979,7 @@ impl Workspace {
                             .library
                             .linked
                             .get(&doc_id)
-                            .and_then(|l| l.steps.get(k))
+                            .and_then(|l| l.steps().get(k))
                         else {
                             return;
                         };
@@ -1053,7 +999,7 @@ impl Workspace {
             );
         }
         panel = panel.child(list);
-        let scan = link.scan;
+        let scan = link.scan();
         let snaps = self
             .library
             .snapshots
@@ -1921,7 +1867,7 @@ impl Workspace {
         for (doc, l) in linked {
             let snaps = ui
                 .snapshots
-                .get(&l.scan)
+                .get(&l.scan())
                 .map(|s| {
                     s.iter()
                         .map(|s| s.name.clone())
@@ -1931,12 +1877,77 @@ impl Workspace {
                 .unwrap_or_default();
             out += &format!(
                 "linked doc {doc}: scan={} steps={} current={} step=\"{}\" snapshots=[{snaps}]\n",
-                l.scan,
-                l.steps.len(),
-                l.current,
-                l.steps.get(l.current).map_or("", |s| s.label.as_str()),
+                l.scan(),
+                l.steps().len(),
+                l.current(),
+                l.current_step().map_or("", |s| s.label.as_str()),
             );
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's `test` attribute would come with it.
+    use std::sync::Arc;
+
+    use flexdrum_imaging::settings::ImageSetting;
+    use flexdrum_imaging::workflow;
+    use flexdrum_library::{Library, ScanHistory};
+
+    use super::drain_events;
+    use crate::doc::{Kind, OpenDoc, Step};
+    use flexdrum_library::fixtures;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn brightness(d: &OpenDoc, v: i64) -> ImageSetting {
+        let mut s = d.setting();
+        s.correction.brightness = Some(v);
+        s
+    }
+
+    #[test]
+    fn edits_made_while_the_link_is_pending_reach_the_library() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = fixtures::write_folder(&dir).unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let doc = workflow::open_scan_file(&files[0]).unwrap();
+        let view = Arc::new(doc.image.downscale(64));
+        let kind = Kind::Scan {
+            path: Some(files[0].clone()),
+        };
+        let mut d = OpenDoc::new(1, "a".into(), kind, doc, view);
+
+        // Frames go by while the scan is being added: the edits stay queued.
+        let (b3, b6) = (brightness(&d, 3), brightness(&d, 6));
+        d.set_setting(b3, Step::New);
+        assert_eq!(drain_events(&mut d, true, None, Some(&lib), NOW), None);
+        d.set_setting(b6.clone(), Step::New);
+        assert!(d.undo() && d.redo());
+        assert_eq!(drain_events(&mut d, true, None, Some(&lib), NOW), None);
+
+        // The link resolves; the next frame writes them in order.
+        let scan = lib.register_file(&files[0], NOW).unwrap();
+        let row = lib.scan(scan).unwrap().unwrap();
+        let mut h = ScanHistory::new(scan, lib.history(scan).unwrap(), row.roll_id, row.frame_no);
+        assert_eq!(
+            drain_events(&mut d, false, Some(&mut h), Some(&lib), NOW),
+            Some(scan)
+        );
+        let stored = lib.history(scan).unwrap();
+        let labels: Vec<_> = stored.steps.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["As scanned", "Brightness +3", "Brightness +6"]);
+        assert_eq!(stored.current, 2);
+        assert_eq!(lib.current_setting(scan).unwrap(), Some(b6));
+        assert_eq!(h.current(), 2);
+
+        // A document that is not linked has its events dropped.
+        d.set_setting(brightness(&d, 9), Step::New);
+        assert_eq!(drain_events(&mut d, false, None, Some(&lib), NOW), None);
+        assert!(d.take_events().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

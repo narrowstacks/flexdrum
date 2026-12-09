@@ -16,7 +16,7 @@ use gpui_kit::*;
 use super::pick::{PickKind, pick_path};
 use super::testid::tid;
 use super::{Sheet, Workspace};
-use crate::doc::{Kind, Step};
+use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
 use crate::theme::{TextRole, TextRoleExt, palette};
@@ -435,9 +435,8 @@ impl Workspace {
         );
         let note = match &link.origin.setting {
             Some(s) if *s != self.docs[i].setting() => {
-                self.library
-                    .set_next_label(id, format!("From export {}", file_name(&link.export)));
-                self.docs[i].set_setting(s.clone(), Step::New);
+                let label = format!("From export {}", file_name(&link.export));
+                self.docs[i].set_setting_labelled(s.clone(), label);
                 if self.selected == Some(i) {
                     self.after_restore(i, cx);
                 }

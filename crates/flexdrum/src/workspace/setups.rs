@@ -17,7 +17,6 @@ use super::Workspace;
 use super::pick::{PickKind, pick_new_path, pick_paths};
 use super::prefs::config_dir;
 use super::testid::tid;
-use crate::doc::Step;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
@@ -121,12 +120,8 @@ impl Workspace {
         let mut n = 0;
         for i in self.setup_targets() {
             let label = format!("Setup: {}", setup.name);
-            let doc_id = self.docs[i].id;
-            if self.docs[i].edit(Step::New, |s| {
-                *s = setup.apply(s);
-                true
-            }) {
-                self.library.set_next_label(doc_id, label);
+            let s = setup.apply(&self.docs[i].setting());
+            if self.docs[i].set_setting_labelled(s, label) {
                 self.ensure_render(i, cx);
                 n += 1;
             }
