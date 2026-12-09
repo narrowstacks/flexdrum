@@ -46,3 +46,22 @@ each run under the shared build lock.
 
 The batch footprint does not move here: every landed scan still holds its full pixels. Letting
 saved scans go (they read back from the 3F, and reopen from this cache) is #345.
+
+## Letting saved scans go (#345)
+
+Open scans hold full pixels up to a budget, an eighth of installed memory
+(`memory_budget::PIXEL_SHARE`, the one knob the performance profile #352 will turn). Past it, the
+full pixels of saved scans not looked at lately leave memory (`ScanPixels::unload`) and read back
+exactly from the 3F when the scan is selected again; the view, render and settings stay. The
+selected scan stays, and so does any scan whose pixels no file holds exactly: not saved yet,
+save failed, saved only in FlexColor's rounded flavor, or file changed on disk.
+
+Same build settings and Mac (16 GB, so a 2 GB budget), `tools/bench/batch4.txt` (preview, then
+four whole-frame 689 MB scans, sim speed 4):
+
+| Run | Before (89ed05d) | #353 only | With unload |
+| --- | --- | --- | --- |
+| Footprint after the 4th scan's save lands | 3.18 GB, never falls | 3.15 GB | **2.44 GB**: the oldest scan's 689 MB left memory the moment the 4th save pushed the four past the 2 GB budget |
+| Peak footprint (`time -l`) | 3.33 GB | 3.31 GB | 3.30 GB |
+
+The peak does not move: pixels leave only once their save lands, so the fourth scan's rows arrive while the first three are still held (3 x 689 MB is just under this Mac's 2 GB budget). On an 8 GB Mac the budget is 1 GB, so each saved scan beyond one leaves as the next save lands. Steady state stays near the budget plus the window's own 300 to 400 MB.

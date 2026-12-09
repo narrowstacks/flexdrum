@@ -426,6 +426,7 @@ impl Workspace {
                         d.wrote(&path, Flavor::Flexdrum);
                     }
                 }
+                w.trim_pixels();
                 if result.is_ok() {
                     w.library_attach(id, path.clone(), now, cx);
                 }

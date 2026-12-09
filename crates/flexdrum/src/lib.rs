@@ -8,6 +8,7 @@ pub mod holder_editor;
 pub mod icons;
 pub mod joblog;
 pub mod logging;
+mod memory_budget;
 pub mod naming;
 pub mod notify;
 pub mod perf;
