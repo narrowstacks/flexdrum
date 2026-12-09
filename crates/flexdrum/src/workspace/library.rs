@@ -1930,7 +1930,7 @@ mod tests {
         let files = fixtures::write_folder(&dir).unwrap();
         let lib = Library::open_in_memory().unwrap();
         let doc = workflow::open_scan_file(&files[0]).unwrap();
-        let view = Arc::new(doc.image.downscale(64));
+        let view = Arc::new(doc.image.load().unwrap().downscale(64));
         let kind = Kind::Scan {
             path: Some(files[0].clone()),
         };
