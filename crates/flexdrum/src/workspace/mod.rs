@@ -483,6 +483,8 @@ pub struct Workspace {
     engine: EngineKind,
     /// The engine last used for negatives, restored when going back from Positive.
     negative_engine: EngineKind,
+    /// The engine positives return to after a negative: Classic until one is picked.
+    positive_engine: EngineKind,
     resolution: Resolution,
     zoom: bool,
     /// Why the resolution went back to Native on its own (zoom turned off, another holder),
@@ -758,6 +760,7 @@ impl Workspace {
             } else {
                 engine
             },
+            positive_engine: EngineKind::Classic,
             resolution: Resolution::Native,
             zoom: false,
             resolution_note: None,

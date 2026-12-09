@@ -154,7 +154,6 @@ impl Workspace {
         let doc = self.selected.is_some();
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
-        let pos = self.film.is_positive();
         let app = Menu {
             name: "Flexdrum".into(),
             items: vec![
@@ -264,10 +263,10 @@ impl Workspace {
                     .disabled(!doc),
                 item("Print Conversion", EnginePrint)
                     .checked(self.engine == EngineKind::Print)
-                    .disabled(!doc || pos),
+                    .disabled(!doc),
                 item("Flat Conversion", EngineFlat)
                     .checked(self.engine == EngineKind::Flat)
-                    .disabled(!doc || pos),
+                    .disabled(!doc),
                 MenuItem::separator(),
                 item("Auto Adjust", AutoAdjust).disabled(!doc),
                 MenuItem::separator(),

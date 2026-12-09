@@ -444,18 +444,13 @@ pub fn develop_live(
 }
 
 /// Which profile a live frame's developed pixels are in, and whether they are gray (as
-/// `develop::fit` picks the engine: positives always take the classic one).
+/// `develop::fit` picks the engine).
 fn live_color(look: &LiveLook) -> (flexdrum_imaging::icc::Source, bool) {
     match &look.setting {
         Some(s) => (develop::color_source(s), develop::is_gray(s)),
         None => {
-            let engine = if look.film.is_positive() {
-                EngineKind::Classic
-            } else {
-                look.engine
-            };
             let gray = develop::is_gray(&workflow::default_setting(look.film));
-            (develop::engine_source(engine), gray)
+            (develop::engine_source(look.film, look.engine), gray)
         }
     }
 }

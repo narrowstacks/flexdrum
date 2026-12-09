@@ -15,6 +15,7 @@ use crate::image::{Image, gamma2_lut};
 use crate::negative::{self, NegativeParams};
 use crate::settings::{FilmType, ImageCorrection};
 use crate::sharpen::{self, ClassicSharpen};
+use crate::slide::{SlideEngine, SlideParams};
 
 /// Which engine renders a setting. Stored in the setting under `FlexdrumEngine`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,6 +23,8 @@ use crate::sharpen::{self, ClassicSharpen};
 pub enum EngineChoice {
     Classic,
     Modern(NegativeParams),
+    /// The modern slide engine (`slide`).
+    Slide(SlideParams),
 }
 
 pub trait Engine: Send + Sync {
@@ -125,6 +128,10 @@ pub fn engine(
         EngineChoice::Classic => Box::new(Classic::new(c, dark_std_dev, scale)),
         EngineChoice::Modern(p) => Box::new(
             negative::Modern::new(p.clone(), c.is_gray().then_some(mix))
+                .with_curves(curves::gradation_luts(c, c.is_gray())),
+        ),
+        EngineChoice::Slide(p) => Box::new(
+            SlideEngine::new(p.clone(), c.is_gray().then_some(mix))
                 .with_curves(curves::gradation_luts(c, c.is_gray())),
         ),
     }
