@@ -136,7 +136,7 @@ impl Workspace {
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
                     if result.is_ok() {
-                        d.written = Some(Flavor::Flexdrum);
+                        d.wrote(&path, Flavor::Flexdrum);
                     }
                 }
                 if result.is_ok() {

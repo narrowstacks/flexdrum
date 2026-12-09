@@ -4,10 +4,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use flexdrum_imaging::roundtrip::{self, Origin, Render};
-use flexdrum_imaging::workflow;
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
 use flexdrum_library::{ExportState, Library, SourceLookup, content_hash};
 use gpui_kit::component::{Sizable, StyledExt};
@@ -378,29 +376,17 @@ impl Workspace {
             let p = path.clone();
             let loaded = cx
                 .background_executor()
-                .spawn(async move {
-                    let doc = workflow::open_scan_file(&p)?;
-                    let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                    Ok::<_, flexdrum_imaging::Error>((doc, view))
-                })
+                .spawn(async move { crate::scan_cache::open(&p, None, VIEW_SIDE) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 match loaded {
-                    Ok((doc, view)) => {
+                    Ok(shown) => {
                         let name = path
                             .file_stem()
                             .map(|s| s.to_string_lossy().into_owned())
                             .unwrap_or_default();
                         let id = w.alloc_doc();
-                        w.docs.push(super::Doc::with_view(
-                            id,
-                            name,
-                            Kind::Scan {
-                                path: Some(path.clone()),
-                            },
-                            doc,
-                            view,
-                        ));
+                        w.docs.push(super::Doc::scan(id, name, path.clone(), shown));
                         let i = w.docs.len() - 1;
                         w.select(Some(i), cx);
                         w.attach_export(id, link, cx);

@@ -16,7 +16,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use flexdrum_imaging::catalog::RollStore;
 use flexdrum_imaging::develop;
 use flexdrum_imaging::settings::ImageSetting;
-use flexdrum_imaging::workflow;
 use flexdrum_library::{
     Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, Library, Rolls,
     ScanHistory, ScanRow, Snapshot, Thumb,
@@ -32,9 +31,10 @@ use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::clock::{self, Now};
-use crate::doc::{Kind, OpenDoc};
+use crate::doc::OpenDoc;
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
+use crate::scan_cache;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::tone::{row_muted, selection_fill, selection_ring};
@@ -53,6 +53,8 @@ const STEPS_SHOWN: usize = 30;
 
 pub(super) struct LibraryUi {
     pub(super) lib: Option<Arc<Library>>,
+    /// The cache folder (scans' views and focus maps; see `scan_cache`).
+    pub(super) cache: Arc<flexdrum_library::Cache>,
     /// Why the library could not be opened (rolls then stay in JSON files).
     error: Option<String>,
     /// The Library view is shown instead of the scanning workspace.
@@ -88,6 +90,12 @@ pub(super) struct LibraryUi {
 }
 
 impl LibraryUi {
+    /// Where scans' views and focus maps are kept, when the library is open.
+    pub(super) fn scan_store(&self) -> Option<scan_cache::Store> {
+        let lib = self.lib.clone()?;
+        Some(scan_cache::Store::new(lib, self.cache.clone()))
+    }
+
     /// Opens the library in the config folder and moves the JSON rolls in; without it, rolls
     /// stay in the JSON files.
     pub fn open() -> LibraryUi {
@@ -122,6 +130,10 @@ impl LibraryUi {
         };
         LibraryUi {
             lib,
+            cache: Arc::new(flexdrum_library::Cache::new(
+                config.cache(),
+                flexdrum_library::cache::DEFAULT_CAP_BYTES,
+            )),
             error,
             open: false,
             filter: Filter::default(),
@@ -663,29 +675,22 @@ impl Workspace {
         }
         let task = Task::new("Opening", row.title()).status(format!("Opening {}...", row.title()));
         let path = row.path.clone();
+        let store = self.library.scan_store();
         self.run_task(
             task,
             cx,
             move || {
-                let doc = workflow::open_scan_file(&path)?;
+                let shown = scan_cache::open(&path, store.as_ref(), VIEW_SIDE)?;
                 let history = lib
                     .history(scan)
                     .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
-                let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                Ok::<_, flexdrum_imaging::Error>((doc, view, history))
+                Ok::<_, flexdrum_imaging::Error>((shown, history))
             },
             move |w, loaded, cx| match loaded {
-                Ok((doc, view, history)) => {
+                Ok((shown, history)) => {
                     let id = w.alloc_doc();
-                    w.docs.push(Doc::with_view(
-                        id,
-                        row.title(),
-                        Kind::Scan {
-                            path: Some(row.path.clone()),
-                        },
-                        doc,
-                        view,
-                    ));
+                    w.docs
+                        .push(Doc::scan(id, row.title(), row.path.clone(), shown));
                     let i = w.docs.len() - 1;
                     w.link_doc(i, scan, history, &row);
                     w.library.open = false;
@@ -713,11 +718,21 @@ impl Workspace {
             return;
         };
         self.library.linking.insert(doc);
+        // Once the file is hashed, its view and focus map go into the cache.
+        let store = self.library.scan_store();
+        let shown = self
+            .docs
+            .iter()
+            .find(|d| d.id == doc)
+            .map(|d| (d.view().clone(), d.focus.clone()));
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
                 .spawn(async move {
                     let id = lib.register_file(&path, now.timestamp())?;
+                    if let (Some(store), Some((view, focus))) = (store, shown) {
+                        store.keep(&path, VIEW_SIDE, &view, focus.as_deref());
+                    }
                     Ok::<_, flexdrum_library::Error>((
                         id,
                         lib.history(id)?,
@@ -817,7 +832,7 @@ impl Workspace {
             if let Some(scan) = drain_events(d, linking, history, lib.as_deref(), now) {
                 let doc = d.doc();
                 let view = d.view().clone();
-                let dpi = doc.dpi * view.width as f64 / doc.image.width.max(1) as f64;
+                let dpi = doc.dpi * view.width as f64 / doc.image.width().max(1) as f64;
                 changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
             }
         }
@@ -1915,7 +1930,7 @@ mod tests {
         let files = fixtures::write_folder(&dir).unwrap();
         let lib = Library::open_in_memory().unwrap();
         let doc = workflow::open_scan_file(&files[0]).unwrap();
-        let view = Arc::new(doc.image.downscale(64));
+        let view = Arc::new(doc.image.load().unwrap().downscale(64));
         let kind = Kind::Scan {
             path: Some(files[0].clone()),
         };

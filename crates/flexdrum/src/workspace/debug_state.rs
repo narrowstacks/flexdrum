@@ -111,7 +111,7 @@ impl Workspace {
                         .unwrap_or_default()
                 ),
             };
-            let (iw, ih) = (d.doc().image.width, d.doc().image.height);
+            let (iw, ih) = (d.doc().image.width(), d.doc().image.height());
             let (sw, sh) = if d.is_preview() {
                 d.orientation().size((iw, ih))
             } else {
@@ -120,8 +120,8 @@ impl Workspace {
             out += &format!(
                 "doc {i}: {} [{kind}] {}x{} film={:?} engine={:?} gray={} mix={:?} histogram={} save={:?} dirty={} undo={} redo={} orient={} shown={sw}x{sh} rendered={} badges=[{}]\n",
                 d.name,
-                d.doc().image.width,
-                d.doc().image.height,
+                d.doc().image.width(),
+                d.doc().image.height(),
                 develop::film(&d.setting()),
                 develop::engine(&d.setting()),
                 develop::is_gray(&d.setting()),

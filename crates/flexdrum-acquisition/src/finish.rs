@@ -24,8 +24,9 @@ pub enum ScanLook {
 }
 
 impl ScanLook {
-    /// The setting for `image`, scanned at `dpi`.
-    pub fn fit(self, image: &Image, dpi: f32) -> ImageSetting {
+    /// The setting for a scan of `size_cm` on the film, fitted on `image`: the scan or any
+    /// downscaled copy of it (the fit reads 1024 px), such as its working copy.
+    pub fn fit(self, image: &Image, size_cm: (f32, f32)) -> ImageSetting {
         match self {
             ScanLook::Shared(b) if develop::engine(&b) == EngineKind::Classic => {
                 fit_for(EngineKind::Classic, b, image, FitHints::default())
@@ -36,7 +37,7 @@ impl ScanLook {
                 workflow::default_setting(film),
                 image,
                 FitHints {
-                    size_cm: Some(size_cm(image, dpi)),
+                    size_cm: Some(size_cm),
                     ..FitHints::default()
                 },
             ),
@@ -65,7 +66,7 @@ pub fn finish_scan(
     plan: Option<&FramePlan>,
     now: DateTime,
 ) -> ScanDocument {
-    let mut setting = look.fit(&image, details.dpi as f32);
+    let mut setting = look.fit(&image, size_cm(&image, details.dpi as f32));
     if let Some(p) = plan {
         setting = p.orient.apply_to(setting);
         develop::set_skew(&mut setting, p.skew);
@@ -286,7 +287,7 @@ mod tests {
         assert_eq!(develop::skew(&s), 1.5);
         assert_eq!(doc.catalog(), p.catalog);
         // The image stays as scanned: turn and skew are stored, not applied.
-        assert_eq!((doc.image.width, doc.image.height), (96, 64));
+        assert_eq!((doc.image.width(), doc.image.height()), (96, 64));
     }
 
     #[test]

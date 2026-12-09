@@ -14,11 +14,13 @@ pub const ENV_VAR: &str = "FLEXDRUM_CONFIG_DIR";
 const FOLDER: &str = "Flexdrum";
 const OLD_FOLDER: &str = "FlexColor Rebuild";
 const FIRMWARE_DIR: &str = "Firmware";
+const CACHE_DIR: &str = "Cache";
 
 /// The config folder and the paths inside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigDir {
     root: PathBuf,
+    cache: PathBuf,
 }
 
 /// The counters file in the resolved config folder: the one place the app and `flexctl` get it.
@@ -34,6 +36,9 @@ impl ConfigDir {
         if let Some(dir) = std::env::var_os(ENV_VAR) {
             return ConfigDir::at(dir);
         }
+        let cache = dirs::cache_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(FOLDER);
         let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         let dir = base.join(FOLDER);
         static MIGRATE: Once = Once::new();
@@ -43,16 +48,27 @@ impl ConfigDir {
                 let _ = std::fs::rename(&old, &dir);
             }
         });
-        ConfigDir { root: dir }
+        ConfigDir { root: dir, cache }
     }
 
-    /// A config folder at a known place, without looking at the environment.
+    /// A config folder at a known place, without looking at the environment. Its cache folder
+    /// is inside it.
     pub fn at(root: impl Into<PathBuf>) -> ConfigDir {
-        ConfigDir { root: root.into() }
+        let root = root.into();
+        ConfigDir {
+            cache: root.join(CACHE_DIR),
+            root,
+        }
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The cache folder ([`crate::Cache`]): the platform's (`~/Library/Caches/Flexdrum` on
+    /// macOS), or `Cache` in a config folder set by [`ENV_VAR`], so tests keep theirs apart.
+    pub fn cache(&self) -> &Path {
+        &self.cache
     }
 
     pub fn settings(&self) -> PathBuf {
@@ -152,5 +168,6 @@ mod tests {
         assert_eq!(c.firmware_root(), Path::new("/x/Firmware"));
         assert_eq!(c.stocks(), Path::new("/x/stocks.toml"));
         assert_eq!(c.library(), Path::new("/x/library.sqlite"));
+        assert_eq!(c.cache(), Path::new("/x/Cache"));
     }
 }

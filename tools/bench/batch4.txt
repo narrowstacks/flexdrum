@@ -1,0 +1,13 @@
+# Preview, then scan the whole 60x60 frame four times (four full-res docs in the filmstrip).
+sim
+idle 120
+expect preview 60x60
+keys secondary-r
+idle 900
+keys secondary-r
+idle 900
+keys secondary-r
+idle 900
+keys secondary-r
+idle 900
+state

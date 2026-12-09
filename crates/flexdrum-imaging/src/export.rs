@@ -324,7 +324,7 @@ pub(crate) fn export_linked(
     let mut setting = doc.current();
     let flat_opts;
     let opts = if spec.flat && format != Format::Dng {
-        if let Some((flat, fit)) = develop::flat_positive(&setting, &doc.image)? {
+        if let Some((flat, fit)) = develop::flat_positive(&setting, &*doc.image.load()?)? {
             log::info!(
                 "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
                  {:.4}%), output {:.4} to {:.4}",
@@ -342,7 +342,7 @@ pub(crate) fn export_linked(
     } else {
         opts
     };
-    let (width, height) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
+    let (width, height) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
     if format == Format::Dng {
         let dng = DngOptions {
             content: spec.dng_content,
@@ -465,11 +465,11 @@ fn render_converted(
     setting: &ImageSetting,
     conv: Option<&Conversion>,
 ) -> Result<Image> {
-    let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
+    let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), setting);
     let mut out = Image::new(w, h);
     let mut at = 0;
     develop::converted_bands(
-        &doc.image,
+        &*doc.image.load()?,
         setting,
         doc.dark_std_dev(),
         doc.dpi,
@@ -961,7 +961,7 @@ mod tests {
     fn expected(doc: &ScanDocument, color: &ColorOptions) -> (Image, Vec<u8>) {
         let s = doc.current();
         let c = color.conversion_for(&s).unwrap();
-        let mut img = doc.render().0;
+        let mut img = doc.render().unwrap().0;
         c.apply(&mut img);
         (img, c.icc().to_vec())
     }
@@ -1312,8 +1312,13 @@ mod tests {
     #[test]
     fn flat_positive_is_16_bit_prophoto_and_unclipped() {
         let mut doc = scan(48, 36, Some(Film::ColorNegative));
-        let mut s =
-            develop::fit(doc.current(), develop::EngineKind::Print, &doc.image, false).unwrap();
+        let mut s = develop::fit(
+            doc.current(),
+            develop::EngineKind::Print,
+            &doc.image.load().unwrap(),
+            false,
+        )
+        .unwrap();
         s.correction.apply_curves = Some(true);
         let mut g = s.correction.gradation(0);
         g.points[1].y = 200;

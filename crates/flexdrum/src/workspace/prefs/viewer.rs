@@ -13,6 +13,8 @@ use crate::workspace::pick::{PickKind, pick_path};
 use crate::workspace::testid::tid;
 use crate::workspace::{EffectsQuality, EffectsRate, LiveEffect, Workspace};
 
+use super::CACHE_GB;
+
 impl Workspace {
     /// Asks for a monitor profile and shows images in it from now on.
     fn choose_display_profile(&mut self, cx: &mut Context<Self>) {
@@ -114,6 +116,25 @@ impl Workspace {
             "Auto: 60 fps with full effects, 30 with light. Native: this screen's {} Hz.",
             self.native_fps
         );
+
+        let mut cache = segmented(cx);
+        for gb in CACHE_GB {
+            cache = cache.child(
+                segment(
+                    SharedString::from(format!("pref-cache-{gb}")),
+                    &format!("{gb} GB"),
+                    None,
+                    s.cache_gb == gb,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.cache_gb = gb;
+                    this.library.cache.set_cap(this.settings.cache_bytes());
+                    this.save_settings(cx);
+                })),
+            );
+        }
 
         let mut accuracy = segmented(cx);
         for a in ViewAccuracy::ALL {
@@ -234,6 +255,16 @@ impl Workspace {
                     "Through the export's color space (Settings > Output) and the display \
                      profile. Off shows the developed pixels unconverted, for comparison. The \
                      histogram always shows the export's values.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Cache",
+                cache,
+                Some(Self::note(
+                    "Scans' working copies and focus maps are kept here, so a scan reopens \
+                     without reading the whole file. The least recently used go first.",
                     cx,
                 )),
                 cx,

@@ -520,7 +520,7 @@ impl NameFields {
         now: NaiveDateTime,
     ) -> NameFields {
         use crate::develop;
-        let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
+        let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), setting);
         let size = spec.output_size(w.max(1), h.max(1));
         NameFields {
             name: Some(name.to_string()),

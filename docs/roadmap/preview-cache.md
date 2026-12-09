@@ -16,8 +16,16 @@ restarts, and re-render in the background.
   `docs/re/scan-flow.md` §1.3), which limits crop precision and auto-crop accuracy.
 - Done in the app: each `Doc` keeps a downscaled linear `view` and a cached render keyed by
   settings (`rendered_key`), rendering on a background task (`ensure_render`).
-- Not done: disk persistence, previews surviving a restart, and per-holder preview reuse when the
-  same holder is reinserted.
+- Done (2026-12-09, #353): the cache folder. `flexdrum_library::Cache` keeps entries as files
+  `<kind>-<key>` in one folder (`~/Library/Caches/Flexdrum`, the platform cache folder elsewhere,
+  `Cache` inside `$FLEXDRUM_CONFIG_DIR` for tests and the harness), with one size cap (Settings >
+  Viewer > Cache, 2 GB by default) and one least-recently-used eviction for every kind (a hit
+  touches the file's modification time). Its first kinds are a saved scan's working copy (`view`)
+  and focus measurements (`focus`), keyed by the scan data hash the library keeps for the file,
+  the working size and a format version (`crates/flexdrum/src/scan_cache.rs`); reopening a scan
+  reads them instead of the whole 3F (docs/perf/scan-cache.md).
+- Not done: live scanner previews in the cache (a kind of their own, keyed as below), previews
+  surviving a restart, and per-holder preview reuse when the same holder is reinserted.
 
 ## Implementation ideas
 
@@ -32,9 +40,9 @@ restarts, and re-render in the background.
 
 - Keep the full 1998 px take-4 preview (no 3x downsample) as the cached preview; it costs no
   extra scan time (inferred: the scanner delivers 1998 px either way).
-- Disk cache under `~/Library/Caches/Flexdrum/previews/` (platform cache dir elsewhere):
+- Disk cache: a `preview` kind in the cache folder above (same folder, cap and LRU):
   key = scanner serial + holder code + frame + calibration date; value = 16-bit linear preview
-  (zstd-compressed) plus metadata. Evict by LRU with a size cap (default 2 GB).
+  plus metadata.
 - Session restore: reopen the last session's previews and crops on launch, marked "cached" with
   the age, and a one-click "Refresh preview".
 - Rendered tiles: a small LRU of rendered preview images keyed by `(doc, settings hash, zoom

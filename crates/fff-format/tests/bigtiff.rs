@@ -135,7 +135,7 @@ fn scans_past_flexcolor_limits_save_in_strips() {
         h.div_ceil(tiff::strip_rows(w as u32, 3, 16) as usize)
     );
     let back = ScanDocument::open(&ours).unwrap();
-    assert_eq!(back.image.data, doc.image.data);
+    assert_eq!(back.image.load().unwrap(), doc.image.load().unwrap());
 
     // Within the limits the Flexdrum flavor keeps FlexColor's single strip.
     let small = doc_from(Image::new(20, 10));

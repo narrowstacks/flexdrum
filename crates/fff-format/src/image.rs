@@ -33,6 +33,37 @@ impl Image {
         }
     }
 
+    /// The image as bytes (width and height as u32, then the samples, all little-endian), for a
+    /// disk cache.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + self.data.len() * 2);
+        out.extend((self.width as u32).to_le_bytes());
+        out.extend((self.height as u32).to_le_bytes());
+        out.extend(self.data.iter().flat_map(|s| s.to_le_bytes()));
+        out
+    }
+
+    /// An image from exactly the bytes of [`Image::to_bytes`]; None for anything else.
+    pub fn from_bytes(b: &[u8]) -> Option<Image> {
+        let (dims, px) = b.split_at_checked(8)?;
+        let dim = |i: usize| u32::from_le_bytes(dims[i..i + 4].try_into().unwrap()) as usize;
+        let (width, height) = (dim(0), dim(4));
+        if px.len() != width.checked_mul(height)?.checked_mul(6)? {
+            return None;
+        }
+        let data = px
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        Some(Image {
+            width,
+            height,
+            data,
+        })
+    }
+
     pub fn row(&self, y: usize) -> &[u16] {
         &self.data[y * self.width * 3..(y + 1) * self.width * 3]
     }
@@ -196,6 +227,17 @@ mod tests {
             height: 2,
             data: (0..18).collect(),
         }
+    }
+
+    #[test]
+    fn bytes_read_back_exactly() {
+        let mut img = sample();
+        img.data[4] = 16383;
+        let b = img.to_bytes();
+        assert_eq!(Image::from_bytes(&b), Some(img));
+        assert_eq!(Image::from_bytes(&b[..b.len() - 1]), None);
+        assert_eq!(Image::from_bytes(&[b.as_slice(), &[0]].concat()), None);
+        assert_eq!(Image::from_bytes(&[0; 4]), None);
     }
 
     #[test]

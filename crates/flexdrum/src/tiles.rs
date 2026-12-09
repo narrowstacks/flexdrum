@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tile::{self, Rect, SharedRepair};
@@ -142,12 +141,12 @@ impl Tiles {
         }
     }
 
-    /// A job rendering `ids` of `doc` under `input` (at scale 1, or only adding the overlays
-    /// `want` asks for to those already rendered), as of render `key`, with the dust repair
-    /// from `repairs`.
+    /// A job rendering `ids` of the full scan `linear` under `input` (at scale 1, or only
+    /// adding the overlays `want` asks for to those already rendered), as of render `key`,
+    /// with the dust repair from `repairs`.
     pub fn job(
         &self,
-        doc: Arc<ScanDocument>,
+        linear: Arc<Image>,
         input: RenderInput,
         ids: Vec<TileId>,
         want: Overlays,
@@ -160,7 +159,7 @@ impl Tiles {
         TileJob {
             key: self.key,
             size: self.size,
-            doc,
+            linear,
             input,
             have,
             want,
@@ -174,7 +173,7 @@ impl Tiles {
 pub struct TileJob {
     key: u64,
     size: (usize, usize),
-    doc: Arc<ScanDocument>,
+    linear: Arc<Image>,
     input: RenderInput,
     /// The tiles to make, with what there is of each.
     have: Vec<(TileId, Option<Tile>)>,
@@ -192,7 +191,7 @@ pub struct TileJobDone {
 impl TileJob {
     /// Renders the tiles, several at once, through the viewer's display conversion.
     pub fn run(self) -> TileJobDone {
-        let linear = &self.doc.image;
+        let linear = &self.linear;
         // The whole-scan repair, found once, when a tile is rendered or gets the dust overlay.
         let needs = self.want.dust || self.have.iter().any(|(_, t)| t.is_none());
         let shared = self.input.repair_key().and_then(|k| {
@@ -511,6 +510,7 @@ mod tests {
     use super::*;
     use crate::render::ViewColor;
     use flexdrum_imaging::develop::{self, Dust, DustDetector, Film, develop};
+    use flexdrum_imaging::document::ScanDocument;
     use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
     use flexdrum_imaging::settings::ImageDescription;
     use flexdrum_imaging::workflow::default_setting;
@@ -722,12 +722,15 @@ mod tests {
         let doc = Arc::new(ScanDocument::new(linear, 2400.0, s.clone(), meta, source));
         let input = RenderInput::new(&doc, s, ViewColor::unmanaged(), 1.0);
         let repairs = RepairCache::default();
-        let whole = render::render_view(&doc.image, &input, (true, true), &repairs);
+        let whole = render::render_view(&doc.image.load().unwrap(), &input, (true, true), &repairs);
         let size = {
             let z = whole.image.size(0);
             (i32::from(z.width) as usize, i32::from(z.height) as usize)
         };
-        assert_eq!(size, tile::output_size(&doc.image, &input.setting));
+        assert_eq!(
+            size,
+            tile::output_size(&doc.image.load().unwrap(), &input.setting)
+        );
         let ring =
             |img: Option<&Arc<RenderImage>>| pad(&bytes(img.expect("made")), size, 4, [1; 4]);
         let full = [
@@ -746,11 +749,27 @@ mod tests {
         let mut tiles = Tiles::default();
         tiles.reset(1, size);
         let none = Overlays::default();
-        let job = tiles.job(doc.clone(), input.clone(), ids.clone(), none, &repairs);
-        assert!(repairs.get::<SharedRepair>(&doc.image, &key).is_none());
+        let job = tiles.job(
+            doc.image.load().unwrap(),
+            input.clone(),
+            ids.clone(),
+            none,
+            &repairs,
+        );
+        assert!(
+            repairs
+                .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
+                .is_none()
+        );
         tiles.land(job.run(), &ids);
-        let shared = repairs.get::<SharedRepair>(&doc.image, &key).unwrap();
-        assert!(repairs.get::<develop::Repaired>(&doc.image, &key).is_some());
+        let shared = repairs
+            .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
+            .unwrap();
+        assert!(
+            repairs
+                .get::<develop::Repaired>(&doc.image.load().unwrap(), &key)
+                .is_some()
+        );
 
         let all = Overlays {
             shadows: true,
@@ -761,10 +780,18 @@ mod tests {
             .iter()
             .map(|id| tiles.get(*id).unwrap().clone())
             .collect();
-        let job = tiles.job(doc.clone(), input.clone(), ids.clone(), all, &repairs);
+        let job = tiles.job(
+            doc.image.load().unwrap(),
+            input.clone(),
+            ids.clone(),
+            all,
+            &repairs,
+        );
         tiles.land(job.run(), &ids);
         assert!(Arc::ptr_eq(
-            &repairs.get::<SharedRepair>(&doc.image, &key).unwrap(),
+            &repairs
+                .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
+                .unwrap(),
             &shared
         ));
         for (id, was) in ids.iter().zip(plain) {
@@ -1046,16 +1073,16 @@ mod tests {
             accuracy: Default::default(),
         };
         let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
-        let (w, h) = (doc.image.width, doc.image.height);
+        let (w, h) = (doc.image.width(), doc.image.height());
         let t = Instant::now();
-        let view = Arc::new(doc.image.downscale(render::VIEW_SIDE));
+        let view = Arc::new(doc.image.load().unwrap().downscale(render::VIEW_SIDE));
         let scale = view.width as f32 / w as f32;
         let repairs = RepairCache::default();
         let view_input = RenderInput::new(&doc, s.clone(), color.clone(), scale);
         let r = render::render_view(&view, &view_input, (false, false), &repairs);
         let first = ms(t);
         drop(r);
-        let size = tile::output_size(&doc.image, &s);
+        let size = tile::output_size(&doc.image.load().unwrap(), &s);
         let (pw, ph) = (2560.0 / size.0 as f32, 1440.0 / size.1 as f32);
         let part = (
             0.5 - pw / 2.0,
@@ -1074,7 +1101,7 @@ mod tests {
                     break;
                 }
                 let input = RenderInput::new(&doc, s.clone(), color.clone(), 1.0);
-                let job = tiles.job(doc.clone(), input, missing, want, &repairs);
+                let job = tiles.job(doc.image.load().unwrap(), input, missing, want, &repairs);
                 tiles.land(job.run(), &wanted);
             }
             (ms(t), counts()[Work::TileDeveloped as usize] - n0)

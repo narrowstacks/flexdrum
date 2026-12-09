@@ -20,8 +20,8 @@ fn real_negative_base_comes_from_the_rebate() {
     }
     let doc = workflow::open_scan_file(&path).unwrap();
     let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
-    let size_cm = (cm(doc.image.width), cm(doc.image.height));
-    let view = doc.image.downscale(2000);
+    let size_cm = (cm(doc.image.width()), cm(doc.image.height()));
+    let view = doc.image.load().unwrap().downscale(2000);
     let sample = rebate::sample(&view, size_cm, None);
     let base = sample.base.expect("a rebate");
     let estimate = negative::NegativeParams::estimate_base(&negative::pixels(&view));

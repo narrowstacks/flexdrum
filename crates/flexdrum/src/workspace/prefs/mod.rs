@@ -25,7 +25,7 @@ use crate::workspace::{Sheet, Workspace};
 pub use model::{
     AppSettings, NetworkSettings, NeutralPreset, PerfOverlay, SettingsPane, speed_label,
 };
-pub(super) use model::{config_dir, load_input_profile};
+pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
 
 actions!(settings_sheet, [PreviousPane, NextPane]);

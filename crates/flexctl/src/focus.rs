@@ -35,7 +35,7 @@ pub struct FocusArgs {
 fn load(a: &FocusArgs) -> Result<Image> {
     if let Some(path) = &a.input {
         let doc = crate::open_scan(path)?;
-        return Ok(std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|i| (*i).clone()));
+        return Ok(std::sync::Arc::try_unwrap(doc.image.load()?).unwrap_or_else(|i| (*i).clone()));
     }
     let config = SimConfig {
         focus_tilt_mm: a.sim_tilt.unwrap_or(0.0),

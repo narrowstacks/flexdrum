@@ -25,6 +25,7 @@ impl Render for Workspace {
         crate::render::free_unused_images(window, cx);
         texture::set_scale(window.scale_factor());
         self.ensure_clip_overlays(cx);
+        self.ensure_pixels(cx);
         self.ensure_focus(cx);
         self.screen_scale = window.scale_factor();
         self.ensure_tiles(cx);

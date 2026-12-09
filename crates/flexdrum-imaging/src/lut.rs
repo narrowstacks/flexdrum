@@ -437,7 +437,7 @@ pub fn export(
     let lut = Lut::look(&setting, doc.dark_std_dev(), title, opts)?;
     lut.write_cube(path)?;
     let accuracy = check(
-        &doc.image.downscale(1024),
+        &doc.image.load()?.downscale(1024),
         &setting,
         doc.dark_std_dev(),
         &opts.color,

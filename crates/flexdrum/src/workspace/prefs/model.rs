@@ -196,6 +196,9 @@ pub struct AppSettings {
     pub manage_display: bool,
     /// Table size of the viewer's one-pass transform to the display (exports are unaffected).
     pub view_accuracy: ViewAccuracy,
+    /// Size cap of the cache folder (scans' views and focus maps), GB.
+    #[serde(default = "default_cache_gb")]
+    pub cache_gb: u32,
     /// A display profile file chosen in Settings; None uses the screen's (sRGB off macOS).
     pub display_profile: Option<PathBuf>,
     /// Paint clipped shadows blue over the image.
@@ -545,6 +548,7 @@ impl Default for AppSettings {
             grid_spacing: 1,
             manage_display: true,
             view_accuracy: ViewAccuracy::default(),
+            cache_gb: default_cache_gb(),
             display_profile: None,
             clip_shadows: false,
             clip_highlights: false,
@@ -607,6 +611,20 @@ impl AppSettings {
         if let Ok(j) = serde_json::to_vec_pretty(self) {
             let _ = std::fs::write(Self::path(), j);
         }
+    }
+}
+
+/// Cache sizes offered in Settings, GB.
+pub const CACHE_GB: [u32; 5] = [1, 2, 5, 10, 20];
+
+fn default_cache_gb() -> u32 {
+    (flexdrum_library::cache::DEFAULT_CAP_BYTES >> 30) as u32
+}
+
+impl AppSettings {
+    /// The cache folder's size cap, bytes.
+    pub fn cache_bytes(&self) -> u64 {
+        u64::from(self.cache_gb) << 30
     }
 }
 

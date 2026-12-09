@@ -216,7 +216,8 @@ fn real_scans() {
             }
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let linear = &doc.image;
+        let pixels = doc.image.load().unwrap();
+        let linear: &Image = &pixels;
         let (w, h) = (linear.width, linear.height);
         let t = Instant::now();
         let marks = dust::detect_marks(linear, doc.dpi, 0.5);
@@ -403,7 +404,8 @@ fn sheet_row(
     tx: &Patch,
     g: &Group,
 ) -> Vec<image::RgbImage> {
-    let linear = &doc.image;
+    let pixels = doc.image.load().unwrap();
+    let linear: &Image = &pixels;
     let (w, h) = (linear.width, linear.height);
     let mut plain = doc.current();
     // The repairs are shown unoriented, like the marks.

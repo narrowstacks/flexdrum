@@ -13,6 +13,7 @@ pub mod notify;
 pub mod perf;
 pub mod platform;
 pub mod render;
+pub mod scan_cache;
 pub mod secrets;
 pub use flexdrum_session as session;
 pub mod theme;

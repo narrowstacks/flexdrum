@@ -40,7 +40,7 @@ impl PreviewDeveloper for Developed {
 /// developed preview, export.
 pub trait ScanDocumentExt {
     /// Full-resolution render of the current setting, oriented.
-    fn render(&self) -> (Image, bool);
+    fn render(&self) -> Result<(Image, bool)>;
 
     /// Saves a 3F with the developed preview and default options.
     fn save(&self, path: &Path, flavor: Flavor) -> Result<()>;
@@ -89,15 +89,15 @@ pub trait ScanDocumentExt {
 }
 
 impl ScanDocumentExt for ScanDocument {
-    fn render(&self) -> (Image, bool) {
+    fn render(&self) -> Result<(Image, bool)> {
         let d = develop::develop(
-            &self.image,
+            &*self.image.load()?,
             &self.current(),
             self.dark_std_dev(),
             self.dpi,
             true,
         );
-        (d.image, d.gray)
+        Ok((d.image, d.gray))
     }
 
     fn save(&self, path: &Path, flavor: Flavor) -> Result<()> {
@@ -173,10 +173,10 @@ fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> R
         },
         meta: None,
     };
-    let size = develop::oriented_size(doc.image.width, doc.image.height, &setting);
-    let image = &doc.image;
+    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let image = doc.image.load()?;
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::orient_bands(image, &setting, sink)
+        develop::orient_bands(&image, &setting, sink)
     });
     write_plain_with(path, size, false, 16, &plain, bands)
 }
@@ -207,11 +207,11 @@ pub(crate) fn export_tiff_meta(
         opts: opts.clone(),
         meta,
     };
-    let size = develop::oriented_size(doc.image.width, doc.image.height, &setting);
-    let (image, dark, dpi) = (&doc.image, doc.dark_std_dev(), doc.dpi);
+    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let (image, dark, dpi) = (doc.image.load()?, doc.dark_std_dev(), doc.dpi);
     let convert = conversion.clone();
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::converted_bands(image, &setting, dark, dpi, convert.as_deref(), sink)
+        develop::converted_bands(&image, &setting, dark, dpi, convert.as_deref(), sink)
     });
     write_plain_with(path, size, gray, bits, &plain, bands)
 }
@@ -512,7 +512,7 @@ mod tests {
             }),
             ..ExportOptions::default()
         };
-        let (img, _) = d.render();
+        let (img, _) = d.render().unwrap();
         for space in OutputSpace::ALL {
             let p = dir.join(format!("{space:?}.tif"));
             let o = opts(space, GrayOutput::Gamma22);
@@ -582,7 +582,7 @@ mod tests {
         let mut d = doc();
         *d.settings.current_mut().unwrap() =
             crate::workflow::default_setting(develop::Film::BwPositive);
-        let (img, gray) = d.render();
+        let (img, gray) = d.render().unwrap();
         assert!(gray);
         for bits in [8u16, 16] {
             let p = dir.join(format!("g{bits}.tif"));
@@ -695,7 +695,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fc-round-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = doc();
-        let (img, _) = d.render();
+        let (img, _) = d.render().unwrap();
         let read = |name: &str, opts: Option<ExportOptions>| {
             let p = dir.join(name);
             match opts {
@@ -754,7 +754,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fc-rgb16-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let d = doc();
-        let (img, gray) = d.render();
+        let (img, gray) = d.render().unwrap();
         assert!(!gray);
         let p = dir.join("c.tif");
         d.export_tiff_with(&p, 16, &unconverted()).unwrap();

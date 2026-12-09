@@ -60,17 +60,20 @@ fn real_scan_dust_detection() {
     println!(
         "{}: {}x{} at {:.0} dpi, ApplyDust {:?} DustLevel {:?}",
         path.display(),
-        doc.image.width,
-        doc.image.height,
+        doc.image.width(),
+        doc.image.height(),
         doc.dpi,
         base.correction.apply_dust,
         base.correction.dust_level
     );
-    let side = 2048.min(doc.image.width).min(doc.image.height);
-    let (x0, y0) = ((doc.image.width - side) / 2, (doc.image.height - side) / 2);
-    let full = crop(&doc.image, x0, y0, side, side);
-    let view = doc.image.downscale(2400);
-    let scale = view.width as f64 / doc.image.width as f64;
+    let side = 2048.min(doc.image.width()).min(doc.image.height());
+    let (x0, y0) = (
+        (doc.image.width() - side) / 2,
+        (doc.image.height() - side) / 2,
+    );
+    let full = crop(&doc.image.load().unwrap(), x0, y0, side, side);
+    let view = doc.image.load().unwrap().downscale(2400);
+    let scale = view.width as f64 / doc.image.width() as f64;
     for detector in [DustDetector::Classic, DustDetector::Auto] {
         for level in [30, 50, 70] {
             let mut s = base.clone();

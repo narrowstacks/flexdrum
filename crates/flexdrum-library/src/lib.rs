@@ -11,6 +11,7 @@
 //! (hashing, reading tags) runs outside the lock. WAL mode lets the app and `flexctl` share the
 //! file.
 
+pub mod cache;
 pub mod config;
 mod contact_sheet;
 pub mod export;
@@ -33,6 +34,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+pub use cache::Cache;
 pub use config::{ConfigDir, counters_path};
 pub use contact_sheet::SheetReport;
 pub use fixity::{

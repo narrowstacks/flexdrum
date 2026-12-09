@@ -18,6 +18,7 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
+pub use crate::pixels::ScanPixels;
 use crate::settings::{self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
@@ -396,9 +397,10 @@ fn default_iptc() -> Vec<u8> {
 
 #[derive(Clone)]
 pub struct ScanDocument {
-    /// Linear 14-bit RGB as calibrated by the scanner layer.
-    /// Shared so a document (settings, metadata) clones cheaply while edits and saves overlap.
-    pub image: std::sync::Arc<Image>,
+    /// Linear 14-bit RGB as calibrated by the scanner layer: in memory, or left in the file the
+    /// document was opened from ([`ScanPixels`]). Shared, so a document (settings, metadata)
+    /// clones cheaply while edits and saves overlap.
+    pub image: ScanPixels,
     pub dpi: f64,
     pub settings: SettingsList,
     pub source: SourceInfo,
@@ -444,7 +446,7 @@ impl ScanDocument {
             s.info.get_or_insert_with(String::new);
         }
         ScanDocument {
-            image: std::sync::Arc::new(image),
+            image: image.into(),
             dpi,
             settings,
             source,
@@ -480,8 +482,9 @@ impl ScanDocument {
     ) -> Result<()> {
         let o = ByteOrder::Big;
         let classic = flavor == Flavor::FlexColor;
-        let (w, h) = (self.image.width as u32, self.image.height as u32);
-        let over_flexcolor = exceeds_flexcolor_limits(self.image.width, self.image.height);
+        let image = self.image.load()?;
+        let (w, h) = (image.width as u32, image.height as u32);
+        let over_flexcolor = exceeds_flexcolor_limits(image.width, image.height);
         if classic && over_flexcolor {
             return Err(Error::Format(format!(
                 "FlexColor cannot open 3F files over 2 GiB or with {FLEXCOLOR_MAX_LINES} lines or \
@@ -531,13 +534,13 @@ impl ScanDocument {
             self.current()
         };
         let small = if classic {
-            let (pw, ph) = flexcolor_preview_size(self.image.width, self.image.height);
-            self.image.downscale_to(pw, ph)
+            let (pw, ph) = flexcolor_preview_size(image.width, image.height);
+            image.downscale_to(pw, ph)
         } else {
-            self.image.downscale(PREVIEW_SIDE)
+            image.downscale(PREVIEW_SIDE)
         };
         // The dust repair runs at the preview's own resolution, as FlexColor's preview scan does.
-        let small_dpi = self.dpi * small.width as f64 / self.image.width.max(1) as f64;
+        let small_dpi = self.dpi * small.width as f64 / image.width.max(1) as f64;
         let corrected = developer.develop_preview(&small, &current, self.dark_std_dev(), small_dpi);
         let thumb = corrected.downscale(THUMB_SIDE);
         let mut thumb_tag = Vec::with_capacity(6 + thumb.data.len());
@@ -587,7 +590,7 @@ impl ScanDocument {
         } else {
             Box::new(encode_sqrt16)
         };
-        let data = &self.image.data;
+        let data = &image.data;
         let ifd0_pixels: tiff::PixelWriter = Box::new(move |w: &mut dyn Write| {
             let mut buf = Vec::with_capacity(1 << 16);
             for chunk in data.chunks(1 << 15) {
@@ -676,7 +679,17 @@ impl ScanDocument {
 
     /// Opens a 3F file written by FlexColor or by us.
     pub fn open(path: &Path) -> Result<ScanDocument> {
-        let mut t = tiff::TiffFile::open(path)?;
+        ScanDocument::open_with(path, true)
+    }
+
+    /// Opens a 3F file's settings and metadata and leaves its pixels in the file, to be read
+    /// when [`ScanPixels::load`] asks (a few tags instead of the whole scan).
+    pub fn open_unloaded(path: &Path) -> Result<ScanDocument> {
+        ScanDocument::open_with(path, false)
+    }
+
+    fn open_with(path: &Path, pixels: bool) -> Result<ScanDocument> {
+        let t = tiff::TiffFile::open(path)?;
         let o = t.order;
         let ifd0 = t.ifds[0].clone();
         if ifd0.get(tag::THUMBNAIL).is_none()
@@ -689,11 +702,13 @@ impl ScanDocument {
                     .into(),
             ));
         }
-        let px = t.read_pixels(0)?;
-        if px.samples != 3 || px.bits != 16 {
+        let (samples, bits) = (
+            ifd0.uint(o, tag::SAMPLES_PER_PIXEL).unwrap_or(1),
+            ifd0.uint(o, tag::BITS_PER_SAMPLE).unwrap_or(1),
+        );
+        if samples != 3 || bits != 16 {
             return Err(Error::Format(format!(
-                "unsupported 3F image: {} samples, {} bits",
-                px.samples, px.bits
+                "unsupported 3F image: {samples} samples, {bits} bits"
             )));
         }
         let mut settings = match ifd0.get(tag::SETTINGS_XML) {
@@ -748,10 +763,16 @@ impl ScanDocument {
         } else {
             PixelEncoding::FlexColorGamma2
         };
-        let mut data = px.data;
-        for v in &mut data {
-            *v = enc.to_linear(*v);
-        }
+        let image = if pixels {
+            ScanPixels::read(path, enc)?
+        } else {
+            let dim = |t: u16| {
+                ifd0.uint(o, t)
+                    .map(|v| v as usize)
+                    .ok_or_else(|| Error::Format(format!("missing tag {t:#06x}")))
+            };
+            ScanPixels::in_file(path, enc, dim(tag::IMAGE_WIDTH)?, dim(tag::IMAGE_LENGTH)?)?
+        };
         let source = ifd0
             .get(tag::SOURCE_INFO)
             .and_then(|e| SourceInfo::decode(o, &e.bytes))
@@ -777,11 +798,7 @@ impl ScanDocument {
             b
         });
         Ok(ScanDocument {
-            image: std::sync::Arc::new(Image {
-                width: px.width,
-                height: px.height,
-                data,
-            }),
+            image,
             dpi,
             settings,
             source,
@@ -827,29 +844,14 @@ impl ScanDocument {
         enc: PixelEncoding,
         setting: ImageSetting,
     ) -> Result<ScanDocument> {
-        let mut t = tiff::TiffFile::open(path)?;
+        let image = ScanPixels::read(path, enc)?;
+        let t = tiff::TiffFile::open(path)?;
         let o = t.order;
-        let px = t.read_pixels(0)?;
-        if px.samples != 3 || px.bits != 16 {
-            return Err(Error::Format(format!(
-                "need 16-bit RGB, got {} samples of {} bits",
-                px.samples, px.bits
-            )));
-        }
         let ifd = &t.ifds[0];
         let dpi = match ifd.uint(o, tag::RESOLUTION_UNIT).unwrap_or(2) {
             2 => ifd.rational(o, tag::X_RESOLUTION).unwrap_or(0.0),
             3 => ifd.rational(o, tag::X_RESOLUTION).unwrap_or(0.0) * 2.54,
             _ => 0.0,
-        };
-        let mut data = px.data;
-        for v in &mut data {
-            *v = enc.to_linear(*v);
-        }
-        let image = Image {
-            width: px.width,
-            height: px.height,
-            data,
         };
         let meta = ScanMetadata {
             format_version: 1,
@@ -858,13 +860,15 @@ impl ScanDocument {
             software: SOFTWARE.into(),
             ..Default::default()
         };
-        Ok(ScanDocument::new(
-            image,
+        let mut doc = ScanDocument::new(
+            Image::new(0, 0),
             dpi,
             setting,
             meta,
             SourceInfo::scanner_848(dpi, 0, 2.0, ""),
-        ))
+        );
+        doc.image = image;
+        Ok(doc)
     }
 }
 
@@ -1006,8 +1010,29 @@ mod tests {
         let p = dir.join("a.fff");
         save(&d, &p, Flavor::Flexdrum);
         let back = ScanDocument::open(&p).unwrap();
-        assert_eq!(back.image, d.image);
+        assert_eq!(back.image.load().unwrap(), d.image.load().unwrap());
         assert_eq!(back.dpi, 3200.0);
+        // Opened without its pixels, the same document reads them back exactly when asked.
+        let lazy = ScanDocument::open_unloaded(&p).unwrap();
+        assert!(lazy.image.resident().is_none());
+        assert_eq!(
+            (lazy.image.width(), lazy.image.height(), lazy.dpi),
+            (40, 30, 3200.0)
+        );
+        assert_eq!(lazy.current(), back.current());
+        assert_eq!(lazy.image.load().unwrap(), d.image.load().unwrap());
+        // A file changed since it was opened is not read.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&p)
+            .unwrap()
+            .write_all(b"more")
+            .unwrap();
+        assert!(matches!(lazy.image.load(), Err(Error::Changed(_))));
+        assert!(
+            back.image.resident().is_some(),
+            "an open document keeps its pixels"
+        );
         assert_eq!(
             back.settings.current().unwrap().correction,
             d.settings.current().unwrap().correction
@@ -1026,7 +1051,14 @@ mod tests {
         assert_eq!(xml.len() % 400_000, 0);
         assert!(!String::from_utf8_lossy(xml).contains("Flexdrum"));
         let reopened = ScanDocument::open(&q).unwrap();
-        for (a, b) in reopened.image.data.iter().zip(&d.image.data) {
+        for (a, b) in reopened
+            .image
+            .load()
+            .unwrap()
+            .data
+            .iter()
+            .zip(&d.image.load().unwrap().data)
+        {
             // gamma-2 14-bit loses precision in the highlights only.
             let tol = (f64::from(*b).sqrt() * 0.03).max(1.5) as i32 + 2;
             assert!((*a as i32 - *b as i32).abs() <= tol, "{a} vs {b}");

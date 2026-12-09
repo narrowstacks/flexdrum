@@ -207,7 +207,7 @@ fn tag_types(ifd: &RawIfd) -> Vec<(u16, u16)> {
 /// Checks every §12 rule on a strict file. `binary` says whether 0xB4C5 is expected.
 fn check_contract(path: &Path, doc: &ScanDocument, binary: bool) {
     let mut f = Raw::open(path);
-    let (w, h) = (doc.image.width as u32, doc.image.height as u32);
+    let (w, h) = (doc.image.width() as u32, doc.image.height() as u32);
 
     // Rule 7 (chain): IFD0, IFD1, IFD2, then 0.
     assert_eq!(f.ifds.len(), 3, "three IFDs");

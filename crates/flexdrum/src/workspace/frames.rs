@@ -108,7 +108,7 @@ impl Workspace {
             Some(frame.name),
             is_35mm,
         );
-        let found = detect::detect(&d.doc().image, &opts);
+        let found = detect::detect(d.pixels(), &opts);
         let crops = crops_for(
             &found.frames,
             size_cm,

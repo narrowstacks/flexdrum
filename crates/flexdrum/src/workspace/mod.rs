@@ -91,7 +91,7 @@ use crate::batch::{Crop, Orient, Resolution};
 pub(crate) use crate::doc::Aspect;
 use crate::doc::{BeforeKind, Clip, Kind, OpenDoc, Step};
 use crate::holder_editor::{HolderEditor, Profiles};
-use crate::render::{self, HistSource, Histogram, VIEW_SIDE};
+use crate::render::{self, HistSource, Histogram};
 use crate::session::{Command, Session, Source};
 
 pub use appearance::apply_look;
@@ -125,6 +125,8 @@ struct Doc {
     /// The scan's focus map and peaking, measured once when first needed.
     focus: Option<Arc<render::Focus>>,
     measuring_focus: bool,
+    /// The full pixels are being read back from the file, or could not be (why).
+    pixels: PixelLoad,
     /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
     focus_overlay: Option<render::FocusOverlay>,
     drawing_focus: bool,
@@ -170,6 +172,14 @@ struct HistKey {
     view: usize,
 }
 
+/// Reading a document's full pixels back from its file.
+#[derive(Clone, Debug, PartialEq)]
+enum PixelLoad {
+    Idle,
+    Loading,
+    Failed(String),
+}
+
 /// A crop thumbnail and what it was cut from.
 type CropThumb = (ThumbKey, Arc<RenderImage>);
 
@@ -183,9 +193,12 @@ struct ThumbKey {
 }
 
 impl Doc {
-    fn new(id: u64, name: String, kind: Kind, doc: ScanDocument) -> Doc {
-        let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-        Doc::with_view(id, name, kind, doc, view)
+    /// The scan at `path`, as [`crate::scan_cache`] landed or opened it.
+    fn scan(id: u64, name: String, path: PathBuf, shown: crate::scan_cache::Shown) -> Doc {
+        let kind = Kind::Scan { path: Some(path) };
+        let mut d = Doc::with_view(id, name, kind, shown.doc, shown.view);
+        d.focus = shown.focus;
+        d
     }
 
     fn with_view(id: u64, name: String, kind: Kind, doc: ScanDocument, view: Arc<Image>) -> Doc {
@@ -199,6 +212,7 @@ impl Doc {
             dust: None,
             focus: None,
             measuring_focus: false,
+            pixels: PixelLoad::Idle,
             focus_overlay: None,
             drawing_focus: false,
             focus_backdrop: None,
@@ -218,6 +232,22 @@ impl Doc {
             before_setting: None,
             nav_thumb: None,
         }
+    }
+
+    /// The document was written to `path` in `flavor`: remembered for saving again, and a
+    /// lossless file becomes where its full pixels are read back from.
+    fn wrote(&mut self, path: &std::path::Path, flavor: Flavor) {
+        self.written = Some(flavor);
+        if let Err(e) = self.pixels_mut().written(path, flavor) {
+            log::warn!("{}: {e}", path.display());
+        }
+    }
+
+    /// The full pixels, or the working copy while they are read back from the file (a scan
+    /// opened from the cache, see `ensure_pixels`): for readings placed by fractions of the
+    /// picture, such as the densitometer's.
+    fn pixels(&self) -> &Arc<Image> {
+        self.doc().image.resident().unwrap_or(self.view())
     }
 
     /// The tiles of `before`, when they are of it: the picture's own when it is unedited.
@@ -705,6 +735,7 @@ impl Workspace {
         let (film, engine) = (settings.default_film, settings.default_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open();
+        library.cache.set_cap(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
         let mut ws = Workspace {
             session,
@@ -851,7 +882,7 @@ impl Workspace {
 
 /// The working copy's size over the full scan, for the classic sharpening radius.
 fn view_scale(view: &Image, doc: &ScanDocument) -> f32 {
-    view.width as f32 / doc.image.width.max(1) as f32
+    view.width as f32 / doc.image.width().max(1) as f32
 }
 
 /// "Color negative": a film type as the app names it in sentences.

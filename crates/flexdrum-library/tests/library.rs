@@ -199,6 +199,35 @@ fn a_registered_file_carries_the_time_it_was_given() {
 }
 
 #[test]
+fn the_scan_data_hash_is_known_only_for_the_file_as_it_was_hashed() {
+    let dir = temp_dir("data-hash");
+    let files = fixtures::write_folder(&dir.join("scans")).unwrap();
+    let lib = Library::open_in_memory().unwrap();
+    assert_eq!(lib.scan_data_hash(&files[0]), None, "not in the library");
+    lib.register_file(&files[0], NOW).unwrap();
+    let hash = lib.scan_data_hash(&files[0]).expect("known");
+    // A settings-only save keeps the scan data, so the hash, once the library has it again.
+    let mut doc = workflow::open_scan_file(&files[0]).unwrap();
+    let s = doc.current();
+    doc.settings.settings[0] = brightness(&s, 4);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    doc.save(&files[0], flexdrum_imaging::document::Flavor::Flexdrum)
+        .unwrap();
+    assert_eq!(lib.scan_data_hash(&files[0]), None, "changed since hashed");
+    lib.refresh_file(&files[0], NOW).unwrap();
+    assert_eq!(lib.scan_data_hash(&files[0]), Some(hash.clone()));
+    // Other pixels make another hash.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    fixtures::scan(7, Film::ColorNegative)
+        .save(&files[0], flexdrum_imaging::document::Flavor::Flexdrum)
+        .unwrap();
+    assert_eq!(lib.scan_data_hash(&files[0]), None);
+    lib.refresh_file(&files[0], NOW).unwrap();
+    assert_ne!(lib.scan_data_hash(&files[0]), Some(hash));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn edit_history_survives_reopening_and_copies_are_independent() {
     let dir = temp_dir("history");
     let scans = dir.join("scans");
