@@ -1,5 +1,5 @@
 //! The worker pool's size never changes a result: a develop with each dust detector, an export
-//! (developed in bands, written as TIFF), the export resize and sharpening, the downscale, a skew
+//! (developed in bands, written as TIFF), a resized and sharpened export, the downscale, a skew
 //! and the focus map give the same output on a pool of one thread as on one of several.
 //!
 //! One test, because the pool's size is the whole process's.
@@ -9,8 +9,7 @@ use std::num::NonZeroUsize;
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, Dust, DustDetector, set_dust};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
-use flexdrum_imaging::export::{self, OutputSharpening};
-use flexdrum_imaging::icc::Tone;
+use flexdrum_imaging::export::{ExportSpec, OutputSharpening};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 use flexdrum_imaging::sharpness::FocusMap;
@@ -81,10 +80,15 @@ fn outputs(img: &Image) -> Vec<Vec<u8>> {
     doc.export_tiff_with(&path, 16, &ExportOptions::default())
         .unwrap();
     out.push(std::fs::read(&path).unwrap());
+    // A resized, sharpened export: the bands resized and sharpened as they stream.
+    let spec = ExportSpec {
+        long_edge: Some(700),
+        sharpening: OutputSharpening::ALL[3],
+        ..ExportSpec::default()
+    };
+    doc.export(&path, &spec, &ExportOptions::default()).unwrap();
+    out.push(std::fs::read(&path).unwrap());
     std::fs::remove_file(&path).ok();
-    let mut small = export::resize(img, 700, 520, Tone::Srgb);
-    export::sharpen(&mut small, OutputSharpening::ALL[3]);
-    out.push(u16s(&small.data));
     out.push(u16s(&img.downscale(400).data));
     out.push(u16s(&straighten::straighten(img, 1.3).data));
     let focus = FocusMap::measure(img);

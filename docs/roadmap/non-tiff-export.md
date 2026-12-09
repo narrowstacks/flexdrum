@@ -16,15 +16,18 @@ export and metadata are follow-ups.
   format, bits, quality, long_edge, sharpening, dng_content }` and `ScanDocument::export(path,
   spec, opts)`, which shares `ExportOptions` (color, 8-bit rounding, TIFF compression) with the
   TIFF export.
-  - Pipeline: the banded render, converted to the output space as for TIFF, collected into one
-    image; then resize (separable Lanczos3 in linear light, through the output profile's tone
+  - Pipeline: the banded render, converted to the output space as for TIFF, streamed a band at
+    a time (#349); then resize (separable Lanczos3 in linear light, through the output profile's tone
     curve: sRGB curve, Adobe RGB 563/256, ProPhoto 1.8, gray gammas, the fitted scanner gamma
     for unconverted classic output; never enlarges; dpi scaled so print size stays); then output
     sharpening (unsharp mask in output pixels, sigma 0.5/0.6/0.7, amount 0.35/0.6/1.0); then
     quantization. 8-bit samples use `Rounding8` (round by default, ordered dither as an option);
     16-bit PNG maps 14 bits to the full 0..65535 range (TIFF keeps FlexColor's `<< 2`).
   - A full-size TIFF without sharpening is exactly `export_tiff_with` (banded, byte-identical,
-    tested). Other formats hold one output-size image plus the scan.
+    tested). Resize and sharpening run on bands (`Banded` keeps the overlap rows the filter reads
+    across a band edge) and TIFF, PNG and JPEG write each band as it comes, so they hold no
+    full-size copy. WebP and AVIF hold the output as 8-bit RGB: libwebp's simple API and ravif
+    take the whole picture.
   - Profiles: JPEG APP2, PNG iCCP, WebP ICCP (libwebp's simple output rewrapped as VP8X + ICCP +
     VP8), TIFF tag 34675. AVIF: ravif writes no colr box for sRGB and states sRGB in the AV1
     sequence header, and has no ICC or other primaries, so AVIF exports are always converted to
@@ -42,8 +45,9 @@ export and metadata are follow-ups.
 - Dependencies (new, `flexdrum-imaging`):
   - `jpeg-encoder` 0.7.1 (pure Rust port of libjpeg's encoder; MIT/Apache-2.0 plus the IJG
     notice "based in part on the work of the Independent JPEG Group", now shown in About).
-    4:4:4 from quality 90 up, 4:2:0 below; optimized
-    Huffman tables.
+    4:4:4 from quality 90 up, 4:2:0 below; standard Huffman tables, since optimized ones make
+    the encoder hold every block of the image (#349: same pixels, files 3 to 7 % larger on a real
+    scan).
   - `png` 0.18.1 (already in the lockfile through `image`).
   - `libwebp-sys` 0.14.5 (MIT; compiles libwebp's vendored C with `cc`, static, no system lib).
   - `ravif` 0.13.0 / `rav1e` 0.8.1 (BSD, pure Rust, already in the lockfile). rav1e's x86_64
@@ -94,8 +98,7 @@ export and metadata are follow-ups.
   selections, and `flexctl export FILES...`.
 - Metadata: EXIF/XMP/IPTC from roll and frame (`roll-cataloging-and-metadata.md`); JPEG has no
   provenance yet (PNG has it as iTXt).
-- Memory: non-TIFF formats hold one output-size image; stream PNG and JPEG rows from the banded
-  render when not resizing, and resize in bands.
+- Memory: WebP and AVIF still hold one 8-bit output-size image; neither encoder takes rows.
 - Output sharpening presets by medium (screen, matte, glossy) and print-size resizing (size at a
   ppi, short edge, megapixels, percent).
 - Batch scans still save 3F only; an "also export" choice per batch.

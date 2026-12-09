@@ -130,7 +130,15 @@ impl ScanDocumentExt for ScanDocument {
 
     fn export_tiff_with(&self, path: &Path, bits: u16, opts: &ExportOptions) -> Result<()> {
         let meta = ExportMeta::of(self, false);
-        export_tiff_meta(self, &self.current(), path, bits, opts, meta.as_ref())
+        export_tiff_meta(
+            self,
+            &*self.image.load()?,
+            &self.current(),
+            path,
+            bits,
+            opts,
+            meta.as_ref(),
+        )
     }
 
     fn export(&self, path: &Path, spec: &ExportSpec, opts: &ExportOptions) -> Result<()> {
@@ -182,9 +190,11 @@ fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> R
 }
 
 /// [`ScanDocumentExt::export_tiff_with`] of `setting` (the document's own, or a flat positive's)
-/// with the roll metadata to write (or none).
+/// with the roll metadata to write (or none). `image` is the document's pixels, loaded once by
+/// the caller.
 pub(crate) fn export_tiff_meta(
     doc: &ScanDocument,
+    image: &Image,
     setting: &ImageSetting,
     path: &Path,
     bits: u16,
@@ -208,10 +218,10 @@ pub(crate) fn export_tiff_meta(
         meta,
     };
     let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
-    let (image, dark, dpi) = (doc.image.load()?, doc.dark_std_dev(), doc.dpi);
+    let (dark, dpi) = (doc.dark_std_dev(), doc.dpi);
     let convert = conversion.clone();
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::converted_bands(&image, &setting, dark, dpi, convert.as_deref(), sink)
+        develop::converted_bands(image, &setting, dark, dpi, convert.as_deref(), sink)
     });
     write_plain_with(path, size, gray, bits, &plain, bands)
 }
