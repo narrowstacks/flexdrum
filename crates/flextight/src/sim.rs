@@ -2380,6 +2380,7 @@ mod tests {
         assert!(rows > 0 && partial.height() == rows, "{rows} rows streamed");
         assert!(partial.height() < partial.info.plan.lines as usize);
         assert_eq!(partial.data.len(), rows * partial.width as usize * 3);
+        assert_eq!(partial.data.capacity(), partial.data.len());
 
         // Before the first image READ there is nothing to keep.
         faults.replug();
@@ -2401,6 +2402,30 @@ mod tests {
         assert!(err.to_string().contains("stopped responding"), "{err}");
         let log = b.log();
         assert_eq!(&log[log.len() - 2..], [0x28, 0xDB]);
+    }
+
+    #[test]
+    fn a_scan_fills_a_buffer_reserved_from_its_plan() {
+        let mut b = Bench::new(&SimFaults::default(), CancelAt::Never);
+        let a = b.scan(false).unwrap();
+        assert_eq!(
+            a.data.len(),
+            a.info.plan.width as usize * a.info.plan.lines as usize * 3
+        );
+        assert_eq!(a.data.capacity(), a.data.len());
+    }
+
+    #[test]
+    fn a_scan_too_large_to_hold_fails_before_scan() {
+        let mut b = Bench::new(&SimFaults::default(), CancelAt::Never);
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        // u32::MAX lines of 7992 pixels: 206 TB, past any address space.
+        req.crop_height = 1.0e9;
+        let err = b.scanner.acquire(&req, &mut ()).unwrap_err();
+        assert!(matches!(err, crate::Error::InvalidRequest(_)), "{err:?}");
+        assert!(err.to_string().contains("MB of memory"), "{err}");
+        assert!(!b.log().contains(&0x1B), "{:02x?}", b.log());
     }
 
     /// Opcodes of the image stream: from SCAN to the end.

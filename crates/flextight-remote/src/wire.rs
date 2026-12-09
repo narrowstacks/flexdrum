@@ -853,23 +853,34 @@ impl RowsSent {
     }
 }
 
-/// The client's copies of the rows of scans in flight, which become their images.
+/// The client's copies of the rows of scans in flight, which become their images. A scan whose
+/// image could not be reserved keeps no rows (`None`) and never finishes.
 #[derive(Default)]
-pub struct Assembly(HashMap<LiveTarget, (u32, Vec<u16>)>);
+pub struct Assembly(HashMap<LiveTarget, (u32, Option<Vec<u16>>)>);
 
 impl Assembly {
     /// Adds rows; a band that does not follow the ones before it starts over (first 0) or is an
-    /// error.
+    /// error. The first band reserves the whole image (it carries the row count), or is an error
+    /// when it cannot; the scan's later bands are then dropped quietly.
     pub fn add(&mut self, band: &RowBand) -> Result<(), String> {
         let row = band.width as usize * 3;
         if row == 0 || !band.data.len().is_multiple_of(row) {
             return Err("ragged rows".into());
         }
         if band.first == 0 {
-            self.0.insert(band.target, (band.width, Vec::new()));
+            match flextight::scanner::scan_buffer(band.width, band.total) {
+                Ok(data) => self.0.insert(band.target, (band.width, Some(data))),
+                Err(e) => {
+                    self.0.insert(band.target, (band.width, None));
+                    return Err(e.to_string());
+                }
+            };
         }
         let Some((width, data)) = self.0.get_mut(&band.target) else {
             return Err(format!("rows from {} without a start", band.first));
+        };
+        let Some(data) = data else {
+            return Ok(());
         };
         let have = (data.len() / row) as u32;
         if *width != band.width || have != band.first {
@@ -883,6 +894,7 @@ impl Assembly {
     /// The finished image of `target`, when every row of a `width` by `height` image arrived.
     pub fn finish(&mut self, target: LiveTarget, width: u32, height: u32) -> Option<Image> {
         let (w, data) = self.0.remove(&target)?;
+        let data = data?;
         (w == width && width > 0 && data.len() == width as usize * 3 * height as usize)
             .then(|| Image::from_interleaved(width as usize, data))
     }

@@ -249,3 +249,26 @@ fn another_protocol_version_is_refused_with_both_versions() {
     );
     fake.join().unwrap();
 }
+
+#[test]
+fn the_client_reserves_a_scan_from_its_first_band_or_refuses_it() {
+    let band = |first, total, rows: usize| crate::RowBand {
+        target: LiveTarget::Job(1),
+        width: 8000,
+        total,
+        first,
+        data: vec![7; rows * 8000 * 3],
+    };
+    let mut rows = wire::Assembly::default();
+    rows.add(&band(0, 3, 2)).unwrap();
+    rows.add(&band(2, 3, 1)).unwrap();
+    let image = rows.finish(LiveTarget::Job(1), 8000, 3).unwrap();
+    assert_eq!(image.data.capacity(), image.data.len());
+
+    // An image too large to hold (206 TB, past any address space) fails its first band with the
+    // reason; the rest are dropped without another error, and it never finishes.
+    let err = rows.add(&band(0, u32::MAX, 1)).unwrap_err();
+    assert!(err.contains("MB of memory"), "{err}");
+    rows.add(&band(1, u32::MAX, 1)).unwrap();
+    assert!(rows.finish(LiveTarget::Job(1), 8000, u32::MAX).is_none());
+}
