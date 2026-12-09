@@ -470,7 +470,7 @@ impl Backend {
         obs: &mut dyn Observer,
     ) -> Result<api::LinearScan, flextight_remote::ScanError> {
         match self {
-            Backend::Local(s) => Ok(s.scan(spec, obs)?),
+            Backend::Local(s) => s.scan(spec, obs).map_err(|e| e.map(Into::into)),
             Backend::Remote(s) => s.scan(spec, obs),
         }
     }

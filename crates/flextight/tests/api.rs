@@ -260,6 +260,12 @@ fn a_scan_that_loses_its_scanner_hands_back_the_rows_read() {
     faults.unplug_after(3);
     let err = s.scan(&spec, &mut ()).unwrap_err();
     assert!(err.error.is_disconnect(), "{err:?}");
+    // `?` into the crate's error keeps working.
+    let plain: flextight::Error = s.scan(&spec, &mut ()).map_err(Into::into).unwrap_err();
+    assert!(plain.connection_lost());
+    // Another error type (a remote session's, say) takes the failure with its rows.
+    let err = err.map(|e| e.to_string());
+    assert_eq!(err.to_string(), err.error);
     let partial = err.partial.expect("rows were read");
     let p = &partial.scan;
     // Three READs carry a few lines each.
@@ -276,9 +282,6 @@ fn a_scan_that_loses_its_scanner_hands_back_the_rows_read() {
         whole.data[..p.data.len()],
         "the same rows, shifted alike"
     );
-    // `?` into the crate's error keeps working.
-    let plain: flextight::Error = err.error;
-    assert!(plain.connection_lost());
 
     // Lost before the first row: nothing to hand back.
     faults.replug();
