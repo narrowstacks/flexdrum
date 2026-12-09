@@ -46,26 +46,9 @@ pub fn measure_file(path: &Path, width: usize, height: usize, dpi: f64) -> Resul
 /// Frames by label: measured, and left out with why.
 type Measured = (Vec<(String, FrameMeasure)>, Vec<(String, String)>);
 
-/// Measures the jobs on all cores, keeping their order; failures become skipped frames.
+/// Measures the jobs on the worker pool, keeping their order; failures become skipped frames.
 fn measure_all(jobs: &[Job]) -> Measured {
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let chunk = jobs.len().div_ceil(threads).max(1);
-    let results: Vec<Result<FrameMeasure>> = std::thread::scope(|s| {
-        let handles: Vec<_> = jobs
-            .chunks(chunk)
-            .map(|part| {
-                s.spawn(move || {
-                    part.iter()
-                        .map(|j| measure_file(j.path, j.width, j.height, j.dpi))
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
-    });
+    let results = flexdrum_pool::map(jobs, |j| measure_file(j.path, j.width, j.height, j.dpi));
     let mut ok = Vec::new();
     let mut skipped = Vec::new();
     for (j, r) in jobs.iter().zip(results) {

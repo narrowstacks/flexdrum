@@ -31,6 +31,7 @@ use crate::document::{
 use crate::icc::{self, ColorOptions, Conversion, GrayOutput, OutputSpace, Tone};
 use crate::image::Image;
 use crate::metadata::{self, Credit, ExportMeta};
+use crate::pipeline::fill_rows;
 use crate::settings::ImageSetting;
 use crate::{Error, Result};
 
@@ -484,28 +485,6 @@ fn render_converted(
     Ok(out)
 }
 
-/// Runs `f(row index, row)` over the rows of `data` (rows of `row_len` items) on every core.
-fn par_rows<T: Send>(data: &mut [T], row_len: usize, f: impl Fn(usize, &mut [T]) + Sync) {
-    let rows = data.len() / row_len.max(1);
-    if rows == 0 {
-        return;
-    }
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(rows);
-    let per = rows.div_ceil(threads);
-    std::thread::scope(|s| {
-        for (i, chunk) in data.chunks_mut(per * row_len).enumerate() {
-            let f = &f;
-            s.spawn(move || {
-                for (j, row) in chunk.chunks_mut(row_len).enumerate() {
-                    f(i * per + j, row);
-                }
-            });
-        }
-    });
-}
-
 fn lanczos3(x: f64) -> f64 {
     let x = x.abs();
     if x < 1e-9 {
@@ -556,7 +535,7 @@ pub fn resize(img: &Image, w: usize, h: usize, tone: Tone) -> Image {
     let (xs, ys) = (taps(img.width, w), taps(img.height, h));
     // Horizontal pass: every source row to `w` pixels of linear light.
     let mut mid = vec![0f32; w * img.height * 3];
-    par_rows(&mut mid, w * 3, |y, row| {
+    fill_rows(&mut mid, w * 3, |y, row| {
         let src = img.row(y);
         for (x, t) in xs.iter().enumerate() {
             let mut acc = [0f32; 3];
@@ -571,7 +550,7 @@ pub fn resize(img: &Image, w: usize, h: usize, tone: Tone) -> Image {
     });
     // Vertical pass, then back to the tone curve.
     let mut out = Image::new(w, h);
-    par_rows(&mut out.data, w * 3, |y, row| {
+    fill_rows(&mut out.data, w * 3, |y, row| {
         let t = &ys[y];
         let mut acc = vec![0f32; w * 3];
         for (k, &wt) in t.weights.iter().enumerate() {
@@ -604,7 +583,7 @@ pub fn sharpen(img: &mut Image, s: OutputSharpening) {
     // only reads the copy and the row itself.
     let mut tmp = vec![0u16; img.data.len()];
     let src = &*img;
-    par_rows(&mut tmp, img.width * 3, |y, row| {
+    fill_rows(&mut tmp, img.width * 3, |y, row| {
         let s = src.row(y);
         for x in 0..w {
             for c in 0..3 {
@@ -617,7 +596,7 @@ pub fn sharpen(img: &mut Image, s: OutputSharpening) {
         }
     });
     let row_len = img.width * 3;
-    par_rows(&mut img.data, row_len, |y, row| {
+    fill_rows(&mut img.data, row_len, |y, row| {
         for (i, v) in row.iter_mut().enumerate() {
             let mut blur = 0f32;
             for (j, k) in kernel.iter().enumerate() {

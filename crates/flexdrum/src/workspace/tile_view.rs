@@ -132,7 +132,8 @@ impl Workspace {
                 let n = missing.len();
                 let input = RenderInput::new(d.doc(), d.render_setting(), color, 1.0);
                 let job = d.tiles.job(linear, input, missing, want, &d.repairs);
-                self.run_tiles(job, false, n, cx);
+                // Only the ring around the view: prefetch, in the background.
+                self.run_tiles(job, false, late == 0, n, cx);
                 return;
             }
         }
@@ -162,12 +163,19 @@ impl Workspace {
         let n = missing.len();
         let input = RenderInput::new(d.doc(), setting, color, 1.0);
         let job = d.before_tiles.job(linear, input, missing, none, &d.repairs);
-        self.run_tiles(job, true, n, cx);
+        self.run_tiles(job, true, false, n, cx);
     }
 
     /// Runs a job of the selected document's `n` tiles (its "before" tiles with `before`) on a
-    /// worker and lands it.
-    fn run_tiles(&mut self, job: tiles::TileJob, before: bool, n: usize, cx: &mut Context<Self>) {
+    /// worker, at background priority when it is all `prefetch`, and lands it.
+    fn run_tiles(
+        &mut self,
+        job: tiles::TileJob,
+        before: bool,
+        prefetch: bool,
+        n: usize,
+        cx: &mut Context<Self>,
+    ) {
         let Some(doc_id) = self.selected.map(|i| self.docs[i].id) else {
             return;
         };
@@ -176,7 +184,13 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let done = cx
                 .background_executor()
-                .spawn(async move { job.run() })
+                .spawn(async move {
+                    if prefetch {
+                        flexdrum_pool::background(|| job.run())
+                    } else {
+                        job.run()
+                    }
+                })
                 .await;
             crate::perf::tiles_queued(-(n as i64));
             crate::perf::add(crate::perf::Work::TileRendered, n as u64);

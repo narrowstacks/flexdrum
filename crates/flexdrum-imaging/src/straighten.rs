@@ -8,6 +8,7 @@
 //! Angles are degrees, positive when the picture is turned clockwise as shown (y down).
 
 use crate::image::Image;
+use crate::pipeline::fill_rows;
 
 /// Below this the skew is not worth a resample.
 pub const MIN_SKEW_DEG: f32 = 0.05;
@@ -61,27 +62,15 @@ pub fn straighten(img: &Image, deg: f32) -> Image {
     let (cx, cy) = (img.width as f32 / 2.0, img.height as f32 / 2.0);
     let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
     let mut out = Image::new(ow, oh);
-    let line = ow * 3;
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .min(16);
-    let rows_per = oh.div_ceil(threads).max(1);
-    std::thread::scope(|scope| {
-        for (n, chunk) in out.data.chunks_mut(rows_per * line).enumerate() {
-            scope.spawn(move || {
-                for (r, row) in chunk.chunks_mut(line).enumerate() {
-                    let v = (n * rows_per + r) as f32 + 0.5 - ocy;
-                    for (x, px) in row.chunks_mut(3).enumerate() {
-                        let u = x as f32 + 0.5 - ocx;
-                        // The upright point (u, v) sits turned by deg in the source.
-                        let sx = cx + u * c - v * s - 0.5;
-                        let sy = cy + u * s + v * c - 0.5;
-                        let v3 = bicubic(img, sx, sy, (0, 0), (img.width, img.height));
-                        px.copy_from_slice(&v3);
-                    }
-                }
-            });
+    fill_rows(&mut out.data, ow * 3, |y, row| {
+        let v = y as f32 + 0.5 - ocy;
+        for (x, px) in row.chunks_mut(3).enumerate() {
+            let u = x as f32 + 0.5 - ocx;
+            // The upright point (u, v) sits turned by deg in the source.
+            let sx = cx + u * c - v * s - 0.5;
+            let sy = cy + u * s + v * c - 0.5;
+            let v3 = bicubic(img, sx, sy, (0, 0), (img.width, img.height));
+            px.copy_from_slice(&v3);
         }
     });
     out

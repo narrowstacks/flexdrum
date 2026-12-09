@@ -89,3 +89,6 @@ pub fn secret_set(_account: &str, _secret: &str) -> Result<(), String> {
 pub fn secret_delete(_account: &str) -> Result<(), String> {
     Err("no credential store on Linux".into())
 }
+
+/// Not on Linux: lowering a thread's nice value cannot be undone without privileges.
+pub fn set_thread_background(_on: bool) {}

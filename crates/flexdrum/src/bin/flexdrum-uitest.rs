@@ -1818,6 +1818,8 @@ fn main() {
     }
     // The app's logger, writing to the run's config folder.
     flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
+    // One worker per core; background work (scan finishing, focus, tile prefetch) at low priority.
+    flexdrum_pool::configure(None, flexdrum_app::platform::set_thread_background);
     // Scripts start on the bare window, not the first-run firmware sheet, unless they ask.
     if std::env::var_os("FLEXDRUM_SKIP_ONBOARDING").is_none() {
         // SAFETY: as above.

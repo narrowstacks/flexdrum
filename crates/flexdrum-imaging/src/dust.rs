@@ -599,27 +599,21 @@ fn specks(
             }),
         }
     };
-    // Each candidate is measured on its own, in parts on every core, kept in order.
+    // Each candidate is measured on its own, in parts on the worker pool, kept in order.
     let mut comps = components(class, w, h, SPECKS);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let per = comps.len().div_ceil(threads).max(64);
+    let per = comps.len().div_ceil(flexdrum_pool::threads()).max(64);
     let mut parts = Vec::new();
     while comps.len() > per {
         let rest = comps.split_off(per);
         parts.push(std::mem::replace(&mut comps, rest));
     }
     parts.push(comps);
-    let found = &found;
-    std::thread::scope(|s| {
-        let handles: Vec<_> = parts
-            .into_iter()
-            .map(|part| s.spawn(move || part.into_iter().map(found).collect::<Vec<_>>()))
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
+    flexdrum_pool::map(parts, |part| {
+        part.into_iter().map(&found).collect::<Vec<_>>()
     })
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// One speck candidate of Auto and its cues. Densities are of the scan (full scale); grain units

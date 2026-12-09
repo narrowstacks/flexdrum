@@ -729,17 +729,10 @@ fn register(scan_l: &Plane, ref_l: &Plane) -> Result<(Registration, Xform, f32)>
         let var = ref_l.v.iter().map(|p| (p[c] - mean).powi(2)).sum::<f32>() / n;
         (var.sqrt() / 10.0).min(1.0)
     });
-    let mut cands: Vec<Cand> = std::thread::scope(|sc| {
-        let jobs: Vec<_> = (0..8)
-            .map(|d| {
-                let (scan, refp) = (&scan, &refp);
-                sc.spawn(move || coarse(scan, refp, w, d))
-            })
-            .collect();
-        jobs.into_iter()
-            .flat_map(|j| j.join().unwrap_or_default())
-            .collect()
-    });
+    let mut cands: Vec<Cand> = flexdrum_pool::map(0..8, |d| coarse(&scan, &refp, w, d))
+        .into_iter()
+        .flatten()
+        .collect();
     cands.sort_by(|a, b| b.score.total_cmp(&a.score));
     let cands: Vec<Cand> = cands.into_iter().take(8).collect();
     // Scales the coarse search covers, for either orientation: refining stays within them.
@@ -753,16 +746,8 @@ fn register(scan_l: &Plane, ref_l: &Plane) -> Result<(Registration, Xform, f32)>
         .position(|p| p.w.max(p.h) <= COARSE_SIDE * 2)
         .unwrap_or(refp.len() - 1)
         .min(2);
-    let mut refined: Vec<Cand> = std::thread::scope(|sc| {
-        let jobs: Vec<_> = cands
-            .iter()
-            .map(|&c| {
-                let (scan, refp) = (&scan, &refp);
-                sc.spawn(move || refine(scan, refp, w, c, from, scales))
-            })
-            .collect();
-        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
-    });
+    let mut refined: Vec<Cand> =
+        flexdrum_pool::map(&cands, |&c| refine(&scan, &refp, w, c, from, scales));
     refined.sort_by(|a, b| b.score.total_cmp(&a.score));
     let Some(best) = refined.first().copied() else {
         return Err(Error::Format(

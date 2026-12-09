@@ -385,7 +385,10 @@ impl Workspace {
             let shown = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::scan_cache::land(image, &details, look, &plan, stamp, VIEW_SIDE)
+                    // Nobody waits on it the way they wait on the next scan's live view.
+                    flexdrum_pool::background(|| {
+                        crate::scan_cache::land(image, &details, look, &plan, stamp, VIEW_SIDE)
+                    })
                 })
                 .await;
             // Whether the film lay flat: one side softer than the rest warns.
@@ -418,7 +421,9 @@ impl Workspace {
             let p = path.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { to_save.save(&p, Flavor::Flexdrum) })
+                .spawn(
+                    async move { flexdrum_pool::background(|| to_save.save(&p, Flavor::Flexdrum)) },
+                )
                 .await;
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {

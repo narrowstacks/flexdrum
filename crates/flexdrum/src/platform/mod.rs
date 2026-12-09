@@ -123,6 +123,14 @@ pub fn process_cpu_time() -> Duration {
     imp::process_cpu_time()
 }
 
+/// Lowers the calling thread to background priority (`true`), or puts it back (`false`) to the
+/// priority it had before it was lowered (normal for a thread never lowered). macOS uses the
+/// utility QoS class, Windows below-normal priority. A no-op on Linux, where a thread cannot
+/// raise its priority again without privileges. The worker pool calls it (see `main`).
+pub fn set_thread_background(on: bool) {
+    imp::set_thread_background(on)
+}
+
 // Job notifications (see `crate::notify`). macOS posts through `UNUserNotificationCenter`;
 // without an app bundle (a dev binary) it bounces the Dock icon instead. Linux and Windows have
 // no desktop notification code yet: they report [`Delivery::Unavailable`] and the app shows the

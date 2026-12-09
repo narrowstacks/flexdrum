@@ -132,22 +132,15 @@ impl Image {
                 }
             }
         };
-        let threads = if self.width * self.height < MIN_PARALLEL_PIXELS {
+        let parts = if self.width * self.height < MIN_PARALLEL_PIXELS {
             1
         } else {
-            std::thread::available_parallelism().map_or(1, |n| n.get())
+            flexdrum_pool::threads()
         };
-        let rows = h.div_ceil(threads);
-        if rows >= h {
-            band(0, &mut out.data);
-        } else {
-            std::thread::scope(|s| {
-                for (i, part) in out.data.chunks_mut(rows * line).enumerate() {
-                    let band = &band;
-                    s.spawn(move || band(i * rows, part));
-                }
-            });
-        }
+        let rows = h.div_ceil(parts);
+        flexdrum_pool::map(out.data.chunks_mut(rows * line).enumerate(), |(i, part)| {
+            band(i * rows, part)
+        });
         out
     }
 

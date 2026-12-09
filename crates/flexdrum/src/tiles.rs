@@ -189,7 +189,8 @@ pub struct TileJobDone {
 }
 
 impl TileJob {
-    /// Renders the tiles, several at once, through the viewer's display conversion.
+    /// Renders the tiles, several at once on the worker pool, through the viewer's display
+    /// conversion.
     pub fn run(self) -> TileJobDone {
         let linear = &self.linear;
         // The whole-scan repair, found once, when a tile is rendered or gets the dust overlay.
@@ -211,16 +212,8 @@ impl TileJob {
             keep_clip: !self.bare,
         };
         let want = self.want;
-        let tiles = std::thread::scope(|s| {
-            let handles: Vec<_> = self
-                .have
-                .into_iter()
-                .map(|(id, have)| {
-                    let maker = &maker;
-                    s.spawn(move || (id, maker.make(tile_rect(maker.size, id), have, want)))
-                })
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        let tiles = flexdrum_pool::map(self.have, |(id, have)| {
+            (id, maker.make(tile_rect(maker.size, id), have, want))
         });
         TileJobDone {
             key: self.key,
@@ -1013,20 +1006,8 @@ mod tests {
                 },
             ),
         ] {
-            let batch = || {
-                std::thread::scope(|sc| {
-                    let hs: Vec<_> = ids
-                        .iter()
-                        .map(|&id| {
-                            let maker = &maker;
-                            sc.spawn(move || maker.make(tile_rect(size, id), None, want))
-                        })
-                        .collect();
-                    for h in hs {
-                        h.join().unwrap();
-                    }
-                })
-            };
+            let batch =
+                || flexdrum_pool::map(&ids, |&id| maker.make(tile_rect(size, id), None, want));
             batch();
             let mut ms: Vec<f64> = (0..15)
                 .map(|_| {

@@ -65,11 +65,13 @@ impl Workspace {
                 let focus = cx
                     .background_executor()
                     .spawn(async move {
-                        let focus = render::Focus::measure(&scan, &view);
-                        if let Some((store, path)) = keep {
-                            store.keep(&path, VIEW_SIDE, &view, Some(&focus));
-                        }
-                        Arc::new(focus)
+                        flexdrum_pool::background(|| {
+                            let focus = render::Focus::measure(&scan, &view);
+                            if let Some((store, path)) = keep {
+                                store.keep(&path, VIEW_SIDE, &view, Some(&focus));
+                            }
+                            Arc::new(focus)
+                        })
                     })
                     .await;
                 let _ = this.update(cx, |w, cx| {

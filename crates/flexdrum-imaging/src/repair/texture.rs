@@ -49,7 +49,7 @@ pub(super) fn fill(linear: &Image, marks: &Marks) -> (Vec<usize>, Vec<[u16; 3]>)
     let marks = &*wide;
     let at = &marks.at;
     let pieces = pieces(marks);
-    let healed = run_all(&pieces, |piece| heal(linear, marks, &piece.slots));
+    let healed = flexdrum_pool::map(&pieces, |piece| heal(linear, marks, &piece.slots));
     // In pages of its own, so its memory goes back to the system once used (#186).
     let mut sum = Pages::<[f32; 4]>::zeroed(at.len());
     for (piece, px) in pieces.iter().zip(healed) {
@@ -113,39 +113,6 @@ fn widen(marks: &Marks) -> Cow<'_, Marks> {
     all.sort_unstable_by_key(|&(i, _)| i);
     let (at, states) = all.into_iter().unzip();
     Cow::Owned(Marks::from_sorted(w, h, at, states))
-}
-
-/// `f` of each item, on every core; the results in the items' order.
-fn run_all<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(items.len().max(1));
-    if threads <= 1 {
-        return items.iter().map(f).collect();
-    }
-    let next = AtomicUsize::new(0);
-    let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
-        let handles: Vec<_> = (0..threads)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut mine = Vec::new();
-                    loop {
-                        let k = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(item) = items.get(k) else { break };
-                        mine.push((k, f(item)));
-                    }
-                    mine
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    });
-    done.sort_unstable_by_key(|&(k, _)| k);
-    done.into_iter().map(|(_, r)| r).collect()
 }
 
 /// Disjoint-set forest over `n` items.
