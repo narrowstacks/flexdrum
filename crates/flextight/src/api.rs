@@ -174,6 +174,22 @@ pub const FLEXCOLOR_WHITE_LEVEL: f32 = f848::WHITE_TARGET / FULL_SCALE;
 /// range.
 pub const NEGATIVE_WHITE_LEVEL: f32 = 0.9;
 
+/// The driver's 14-bit white target ([`ScanRequest::white_target`]) for a white level, a
+/// fraction of full scale. Fails with [`Error::InvalidRequest`] outside (0, 2].
+pub fn white_target(level: f32) -> Result<f32> {
+    if !(level.is_finite() && level > 0.0 && level <= 2.0) {
+        return Err(Error::InvalidRequest(format!(
+            "white level {level} is not between 0 and 2"
+        )));
+    }
+    // FlexColor's level exactly, not through a float round trip.
+    Ok(if level == FLEXCOLOR_WHITE_LEVEL {
+        f848::WHITE_TARGET
+    } else {
+        level * FULL_SCALE
+    })
+}
+
 /// A frame (a holder's aperture) the model can scan. Lengths in mm: width across the drum, the
 /// scanner's x; height along it, its y.
 #[derive(Clone, Debug, PartialEq)]
@@ -317,18 +333,7 @@ impl ScanSpec {
         req.dpi = self.dpi;
         req.zoom_to_crop = self.zoom;
         req.preview = self.preview;
-        let level = self.white_level.unwrap_or(self.film.white_level());
-        if !(level.is_finite() && level > 0.0 && level <= 2.0) {
-            return Err(Error::InvalidRequest(format!(
-                "white level {level} is not between 0 and 2"
-            )));
-        }
-        // FlexColor's level exactly, not through a float round trip.
-        req.white_target = if level == FLEXCOLOR_WHITE_LEVEL {
-            f848::WHITE_TARGET
-        } else {
-            level * FULL_SCALE
-        };
+        req.white_target = white_target(self.white_level.unwrap_or(self.film.white_level()))?;
         if !self.preview {
             let [left, top, width, height] = window_cm(self.window, &frame)?;
             (req.crop_left, req.crop_top, req.crop_width, req.crop_height) =

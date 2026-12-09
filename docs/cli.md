@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`, `serve`
+- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
@@ -85,7 +85,7 @@ The default output is plain text. The tab-separated and table outputs below are 
 
 ## JSON output
 
-`--json` is on `info`, `scan`, `convert`, `inspect`, `detect`, `dx`, `focus`, `library list`,
+`--json` is on `info`, `capabilities`, `scan`, `convert`, `inspect`, `detect`, `dx`, `focus`, `library list`,
 `library verify`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
@@ -96,6 +96,12 @@ stderr, and the exit code is the same). The shape is the same everywhere:
   read by name. Keys come out sorted, not in the order below.
 - Lengths are cm, angles are degrees, times are milliseconds, numbers are rounded to 4 decimals.
   Paths are strings. A value that does not apply is `null`, not absent.
+
+`capabilities`: `id`, `vendor`, `product`, `model`, `simulator`, `max_width_cm`,
+`max_height_cm` (the largest transmissive area), `max_zoom_dpi`, `prescan`, `films` (the `--film`
+values the model scans) and `frames`: one object per frame with `name` (as `--frame` takes it),
+`group`, `width_cm`, `height_cm`, `reflective` and `dpis` (what a scan of the frame delivers
+without `--zoom`, native first; a requested `--dpi` gets the lowest that reaches it).
 
 `info`: `vendor`, `product`, `model`, `firmware`, `serial` (null when unreadable, with
 `serial_error`), `fpgas` (`main`, `ccd`, or null), `optics` (`factory` or `defaults`),
@@ -185,6 +191,16 @@ Lists SCSI devices the transport can see, one per line: id, vendor, product and 
 peripheral type, tab separated. When none is attached it prints nothing on stdout and a note on
 stderr, and exits 0. `--sim` lists the simulated 848 (`sim`, its name and `simulated`) instead.
 
+### capabilities
+
+```sh
+flexctl capabilities [--sim] [--device ID] [--json]
+```
+
+What a scanner can scan: its frames with their sizes and resolutions, the largest area, the zoom
+limit and the films. It comes from the model, so the scanner is only identified, never sent a
+command, and it needs no firmware. Use it to fill a host program's scan dialog.
+
 ### info
 
 ```sh
@@ -254,6 +270,7 @@ Geometry options, shared with `scan`:
 | `--dpi N` | native for the frame | Output resolution. Rounded to what the optics can do. |
 | `--crop L,T,W,H` | whole frame | Crop in cm from the frame's top-left corner. |
 | `--zoom` | off | Zoom the lens to the crop for more real resolution. The crop must be centered. |
+| `--white-level L` | 1.0624 | Where open light lands, as a fraction of full scale (0 to 2). FlexColor's level clips clear film base; 0.9 keeps it below full scale for programs that invert negatives from the raw scan. |
 
 ### scan
 
@@ -791,15 +808,17 @@ interface:
 - `--json` on `scan` and `convert`: one object on stdout with every file written (see
   [JSON output](#json-output)). Notes and `wrote` lines stay on stderr.
 - `--progress json`: progress as JSON lines on stderr.
+- `capabilities --json`: the frames, resolutions and films to offer before scanning.
 - Exit codes: 0 done, 1 failed (`error: ...` on stderr), 2 bad arguments, 130 stopped by a signal.
   Send SIGTERM (or SIGINT) to stop a scan: the scanner stops cleanly and partial files are
   removed. Wait for the process to exit before starting another scan.
 
 NegPy's Hot Folder loads untagged 16-bit TIFFs as linear scanner data, which is what `--linear`
-writes. To scan into a folder NegPy watches, without a 3F:
+writes. To scan a negative into a folder NegPy watches, without a 3F, keeping the film base
+below full scale so NegPy can measure it:
 
 ```sh
-flexctl scan --no-app-settings --frame 24x36 --dpi 3200 \
+flexctl scan --no-app-settings --frame 24x36 --dpi 3200 --white-level 0.9 \
   --linear ~/NegPy/hot/roll12-01.tif --json --progress json
 ```
 
