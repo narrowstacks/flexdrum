@@ -882,3 +882,18 @@ fn a_remote_session_with_a_wrong_secret_is_refused_clearly() {
         .unwrap();
     assert!(err.connection_lost(), "{err:?}");
 }
+
+#[test]
+fn a_remote_session_whose_connection_dropped_between_calls_says_so() {
+    use flextight_remote::RemoteSession;
+    let host = host(0.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    host.drop_client();
+    wait_until("the host lets the client go", || host.client().is_none());
+    let start = Instant::now();
+    let err = remote.scan(&small_spec(), &mut ()).unwrap_err();
+    assert!(err.connection_lost(), "{err:?}");
+    assert!(start.elapsed() < Duration::from_secs(15), "no hang");
+    let again = remote.detect_holder(&mut ()).unwrap_err();
+    assert!(again.connection_lost(), "{again:?}");
+}

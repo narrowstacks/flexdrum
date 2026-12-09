@@ -355,7 +355,24 @@ impl RemoteSession {
         }
     }
 
-    fn usable(&self) -> Result<(), Error> {
+    fn usable(&mut self) -> Result<(), Error> {
+        // The link can be lost between calls, its events still queued here.
+        if self.lost.is_none() && (self.link.lost() || self.link.closed()) {
+            while let Ok(e) = self.events.try_recv() {
+                if let Event::Disconnected {
+                    reason: Some(r), ..
+                } = e
+                {
+                    self.lost = Some(r);
+                }
+            }
+            if self.lost.is_none() {
+                self.lost = Some(format!(
+                    "the connection to the scanner host at {} ended",
+                    self.address
+                ));
+            }
+        }
         match &self.lost {
             Some(why) => Err(Error::Connection(why.clone())),
             None => Ok(()),
@@ -385,9 +402,16 @@ impl RemoteSession {
             }
             let e = match self.events.try_recv() {
                 Ok(e) => e,
-                Err(async_channel::TryRecvError::Empty) if self.link.closed() => {
-                    self.lost
-                        .get_or_insert_with(|| "the link to the scanner host closed".into());
+                // Lost with nothing left to read: the link sent all it will.
+                Err(async_channel::TryRecvError::Empty)
+                    if self.link.closed() || self.link.lost() =>
+                {
+                    self.lost.get_or_insert_with(|| {
+                        format!(
+                            "the connection to the scanner host at {} ended",
+                            self.address
+                        )
+                    });
                     return Ok(());
                 }
                 Err(async_channel::TryRecvError::Empty) => {
