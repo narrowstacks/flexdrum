@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use flexdrum_imaging::image::Image;
 
 use super::ClientId;
-use super::wire::{self, WireEvent};
+use super::wire::{self, WireEvent, WireJobFailure};
 
 /// How long a host keeps scans for a client that dropped, how many bytes of them it keeps in
 /// memory, and where the rest wait.
@@ -45,7 +45,7 @@ pub(super) struct Kept {
     pub job: u64,
     pub image: Image,
     pub event: WireEvent,
-    pub failed: Option<String>,
+    pub failed: Option<WireJobFailure>,
 }
 
 /// A kept result, its rows in memory or in a file.
@@ -54,7 +54,7 @@ pub(super) struct HeldScan {
     pub width: u32,
     pub height: u32,
     pub event: WireEvent,
-    pub failed: Option<String>,
+    pub failed: Option<WireJobFailure>,
     rows: Rows,
 }
 

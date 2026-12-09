@@ -15,7 +15,6 @@ pub mod wire;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub use client::HOST_LOST;
 pub use messages::*;
 pub use remote_session::{Error, RemoteSession, ScanError, link_error};
 

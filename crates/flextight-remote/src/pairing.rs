@@ -346,7 +346,7 @@ mod tests {
         );
         assert_eq!(
             prologue(b"a", b"h"),
-            b"flexdrum pairingFXDR\0\x02\0\x02FXDR\0\x02\0\0ah"
+            b"flexdrum pairingFXDR\0\x03\0\x02FXDR\0\x03\0\0ah"
         );
         assert_eq!(
             serde_json::to_string(&PairedMsg {

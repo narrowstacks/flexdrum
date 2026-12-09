@@ -21,6 +21,7 @@ use super::{JobState, QueueItem, Workspace, config_dir};
 use crate::clock::{self, Now};
 use crate::icons::IconName;
 use crate::joblog::{self, Record, Status};
+use crate::session::{Step, StepError};
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
@@ -276,10 +277,10 @@ impl Workspace {
     }
 
     /// The scanner reported an error: a failed preview or holder read is a problem worth keeping.
-    pub(super) fn stats_error(&mut self, error: &str, now: Now) {
-        let scanner_failed = ["Preview failed", "Reading the holder failed"]
-            .iter()
-            .any(|p| error.starts_with(p));
+    pub(super) fn stats_error(&mut self, during: Step, cause: &StepError, error: &str, now: Now) {
+        // A preview or holder read the scanner failed; not one refused for want of a scanner.
+        let scanner_failed = matches!(during, Step::Preview | Step::HolderRead)
+            && !matches!(cause, StepError::NoScanner { .. });
         if !scanner_failed {
             return;
         }
@@ -369,7 +370,7 @@ impl Workspace {
             p.format = Some("3F".into());
         }
         if let JobState::Failed(e) = state {
-            p.error = Some(e.clone());
+            p.error = Some(e.to_string());
         }
         if let Some(w) = &q.focus_warning {
             self.record_event(EventKind::Focus, format!("{}: {w}", q.name), None, now);

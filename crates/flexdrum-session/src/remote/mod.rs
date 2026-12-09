@@ -8,7 +8,7 @@ mod held;
 pub mod host;
 
 pub use flextight_remote::{
-    ClientId, DEFAULT_PORT, HOST_LOST, MIN_SECRET, RemoteHost, Secret, client, discovery, pairing,
+    ClientId, DEFAULT_PORT, MIN_SECRET, RemoteHost, Secret, client, discovery, pairing,
     socket_address, wire,
 };
 

@@ -59,12 +59,6 @@ impl Partials {
     }
 }
 
-/// Whether a job failed because the network to the scanner host dropped: the host finishes it
-/// and hands it over when the app reconnects, so its plan is kept.
-pub(super) fn lost_on_network(error: &str) -> bool {
-    error.starts_with(crate::session::remote::HOST_LOST)
-}
-
 /// What the status says of a scan the host handed over on reconnecting.
 pub(super) const COLLECTED: &str = "finished on the scanner host while the network was down";
 

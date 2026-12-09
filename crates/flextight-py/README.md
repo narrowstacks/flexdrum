@@ -110,6 +110,8 @@ deadlocking.
 
 Every error derives from `FlextightError`, which carries `is_retryable`, `connection_lost`,
 `needs_power_cycle` and `sense_code` (the scanner's code, when it reported one).
+The class is the driver's classification of the error (`flextight::Error::kind`): a cancel
+first, then a retryable error, then a lost connection, then the rest.
 
 | Exception | Meaning |
 |---|---|

@@ -10,11 +10,10 @@ use flextight::api::{
     self, Capabilities, Detection, HolderDetection, LinearScan, Observer, PartialScan, ScanSpec,
 };
 use flextight::frames::{FRAMES_848, Frame};
-use flextight::transport::TransportError;
 
-use crate::client::{HOST_LOST, Link};
+use crate::client::Link;
 use crate::wire::{LinkError, ToHost};
-use crate::{ClientId, Command, Event, RemoteHost, ScanJob, Secret};
+use crate::{ClientId, Command, Event, JobFailure, RemoteHost, ScanJob, Secret, Step, StepError};
 
 /// How long connecting may take: dialing, the handshake and the host opening its scanner.
 const CONNECT: Duration = Duration::from_secs(60);
@@ -38,7 +37,8 @@ pub enum Error {
     Refused(String),
     /// The host serves another client now; try again later.
     Busy(String),
-    /// The host reported a failure this client does not recognize.
+    /// The host broke the protocol: an image that did not arrive whole, or a failure this
+    /// session cannot cause (a removed job, a holder check it never asked for).
     Host(String),
 }
 
@@ -146,63 +146,31 @@ pub fn link_error(e: LinkError) -> Error {
     }
 }
 
-/// A failure the host reported as text, as the error it was. The host sends the driver's
-/// errors as their messages; this reads them back, so a scanner error is retryable, canceled
-/// or fatal exactly as it is on a local session.
-fn host_error(message: &str) -> Error {
-    use flextight::Error as E;
-    // What the host's session puts in front of an error on its own.
-    let m = [
-        "Could not connect: ",
-        "Reading the holder failed: ",
-        "Preview failed: ",
-    ]
-    .iter()
-    .find_map(|p| message.strip_prefix(p))
-    .unwrap_or(message);
-    if m.starts_with(HOST_LOST) || m.starts_with("No scanner connected") {
-        return Error::Connection(m.to_owned());
-    }
-    let between = |prefix: &str, suffix: &str| {
-        m.strip_prefix(prefix)
-            .and_then(|r| r.rfind(suffix).map(|i| r[..i].to_owned()))
-    };
-    if m == "canceled" {
-        E::Canceled.into()
-    } else if m == TransportError::Busy.to_string() {
-        E::Transport(TransportError::Busy).into()
-    } else if let Some(code) = sense_code(m) {
-        E::Scanner { code }.into()
-    } else if let Some(r) = between("the scanner disconnected (", "); check") {
-        E::Disconnected(r).into()
-    } else if let Some(r) = between("the scanner stopped responding (", "); turn") {
-        E::NotResponding(r).into()
-    } else if let Some(r) = m.strip_prefix("invalid scan request: ") {
-        E::InvalidRequest(r.to_owned()).into()
-    } else if let Some(r) = m.strip_prefix("not a supported Flextight: ") {
-        E::Unsupported(r.to_owned()).into()
-    } else if let Some(r) = m.strip_prefix("firmware: ") {
-        E::Firmware(r.to_owned()).into()
-    } else if let Some(r) = m.strip_prefix("bad data from scanner: ") {
-        E::Protocol(r.to_owned()).into()
-    } else {
-        Error::Host(message.to_owned())
+/// A job's failure as the host reported it, as this session's error.
+fn job_error(f: JobFailure) -> Error {
+    let text = f.to_string();
+    match f {
+        JobFailure::Scanner(e) => Error::Scanner(e),
+        JobFailure::Canceled => Error::Scanner(flextight::Error::Canceled),
+        JobFailure::NotScanned | JobFailure::HostLost { .. } => Error::Connection(text),
+        // This session neither removes jobs nor checks the holder: from the host, a fault.
+        JobFailure::Removed | JobFailure::HolderChanged { .. } | JobFailure::Incomplete => {
+            Error::Host(text)
+        }
     }
 }
 
-/// The sense code in a scanner error's message ("... (scanner error 0900). ..." or
-/// "scanner error 9/0 (0900). ..."), when the message is the driver's own for it.
-fn sense_code(m: &str) -> Option<u16> {
-    let hex = |s: &str| (s.len() == 4).then(|| u16::from_str_radix(s, 16).ok())?;
-    let code = m
-        .split_once("(scanner error ")
-        .and_then(|(_, r)| hex(r.get(..4)?))
-        .or_else(|| {
-            m.strip_prefix("scanner error ")
-                .and_then(|r| r.split_once(" ("))
-                .and_then(|(_, r)| hex(r.get(..4)?))
-        })?;
-    (flextight::Error::Scanner { code }.to_string() == m).then_some(code)
+/// A step's failure as the host reported it, as this session's error.
+fn step_error(during: Step, e: StepError) -> Error {
+    let text = e.describe(during);
+    match e {
+        StepError::Scanner(e) => Error::Scanner(e),
+        StepError::NoScanner { .. }
+        | StepError::NothingToReconnect
+        | StepError::NoScannerOnHost
+        | StepError::Unreachable { .. } => Error::Connection(text),
+        StepError::Incomplete => Error::Host(text),
+    }
 }
 
 /// A scanner on a scanner host, held for as many scans as the caller wants. Dropping it lets
@@ -264,10 +232,10 @@ impl RemoteSession {
                         next_job: 1,
                     });
                 }
-                Event::Error(m) => {
+                Event::Error { during, error } => {
                     return Err(match link.take_dial_error() {
                         Some(e) => link_error(e),
-                        None => host_error(&m),
+                        None => step_error(during, error),
                     });
                 }
                 Event::Disconnected {
@@ -334,15 +302,15 @@ impl RemoteSession {
                 link.call(ToHost::Cancel);
                 None
             }
-            Event::Error(m) if found.is_none() => {
-                failure = Some(m);
+            Event::Error { during, error } if found.is_none() => {
+                failure = Some(step_error(during, error));
                 None
             }
             _ => None,
         })?;
         match (found, failure) {
             (Some(found), _) => Ok(found),
-            (None, Some(m)) => Err(host_error(&m)),
+            (None, Some(e)) => Err(e),
             (None, None) => Err(self.ended()),
         }
     }
@@ -399,11 +367,11 @@ impl RemoteSession {
                 None
             }
             Event::JobFailed { job, error } if job == id => {
-                failure = Some(error);
+                failure = Some(job_error(error));
                 None
             }
-            Event::Error(m) => {
-                failure.get_or_insert(m);
+            Event::Error { during, error } => {
+                failure.get_or_insert_with(|| step_error(during, error));
                 None
             }
             _ => None,
@@ -418,10 +386,7 @@ impl RemoteSession {
                 &frame,
                 info,
             )),
-            (None, Some(m)) => Err(ScanError {
-                error: host_error(&m),
-                partial,
-            }),
+            (None, Some(error)) => Err(ScanError { error, partial }),
             (None, None) => Err(ScanError {
                 error: self.ended(),
                 partial,
@@ -548,36 +513,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hosts_error_messages_classify_as_the_drivers_errors() {
+    fn the_hosts_failures_classify_as_the_drivers_errors() {
         use flextight::Error as E;
-        let round = |e: E| host_error(&e.to_string());
         for code in [0x0900u16, 0x0400, 0x09F0, 0x0931, 0x0A07] {
-            let e = round(E::Scanner { code });
+            let e = job_error(JobFailure::Scanner(E::Scanner { code }));
             assert!(
                 matches!(e, Error::Scanner(E::Scanner { code: c }) if c == code),
                 "{code:04X}: {e:?}"
             );
         }
-        assert!(round(E::Canceled).is_canceled());
-        assert!(round(E::Transport(TransportError::Busy)).is_retryable());
-        let gone = round(E::Disconnected("unplugged (cable)".into()));
-        assert!(matches!(&gone, Error::Scanner(E::Disconnected(m)) if m == "unplugged (cable)"));
+        assert!(job_error(JobFailure::Canceled).is_canceled());
+        let gone = step_error(
+            Step::Connect,
+            StepError::Scanner(E::Disconnected("x".into())),
+        );
         assert!(gone.connection_lost());
-        assert!(round(E::NotResponding("timed out".into())).connection_lost());
-        assert!(matches!(
-            round(E::InvalidRequest("x".into())),
-            Error::Scanner(E::InvalidRequest(_))
-        ));
-        // As the host's session words them.
-        let e = host_error("Preview failed: canceled");
-        assert!(e.is_canceled());
-        let e = host_error(&format!(
-            "Could not connect: {}",
-            E::Disconnected("x".into())
-        ));
+        for lost in [
+            JobFailure::NotScanned,
+            JobFailure::HostLost {
+                why: "reset".into(),
+            },
+        ] {
+            let text = lost.to_string();
+            let e = job_error(lost);
+            assert!(e.connection_lost() && !e.is_retryable(), "{e:?}");
+            assert_eq!(e.to_string(), text);
+        }
+        let e = step_error(Step::Preview, StepError::NoScanner { why: None });
         assert!(e.connection_lost());
-        assert!(host_error(&format!("{HOST_LOST}: reset")).connection_lost());
-        let other = host_error("the scanner did not respond (simulated failure)");
+        assert_eq!(e.to_string(), "No scanner connected");
+        let other = job_error(JobFailure::Incomplete);
         assert!(matches!(other, Error::Host(_)));
         assert!(!other.is_retryable() && !other.connection_lost());
     }

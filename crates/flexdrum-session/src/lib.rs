@@ -7,6 +7,6 @@ mod session;
 pub mod remote;
 
 pub use flextight_remote::{
-    Command, Event, HOLDER_CHANGED, LiveTarget, NOT_SCANNED, RowBand, ScanJob, Source,
+    Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Source, Step, StepError,
 };
 pub use session::*;

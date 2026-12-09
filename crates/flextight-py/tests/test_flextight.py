@@ -211,6 +211,24 @@ def test_sense_errors_map_by_remedy():
         assert e.value.sense_code == 0x0931 and not e.value.is_retryable
 
 
+@pytest.mark.parametrize(
+    ("code", "cls"),
+    [
+        (0x09F0, flextight.ScanCanceled),  # stopped with the scanner's button
+        (0x0999, flextight.TransientScanError),  # unknown: scan again
+        (0x0400, flextight.ScannerDisconnected),  # hardware error: power cycle
+        (0x0931, flextight.FlextightError),  # switch error: none of the above
+    ],
+)
+def test_each_kind_of_scanner_error_raises_its_class(code, cls):
+    # The class is a lookup on the driver's one classification, so it is the exact class.
+    with flextight.Session.open_sim(sense_errors=[(SCAN_MODE, code)]) as s:
+        with pytest.raises(flextight.FlextightError) as e:
+            s.scan(frame="60x60", window_mm=WINDOW_MM, dpi=lowest_dpi(s))
+        assert type(e.value) is cls, e.value
+        assert e.value.sense_code == code
+
+
 def test_unplug_maps_to_disconnected():
     with flextight.Session.open_sim(unplug_after_reads=1) as s:
         with pytest.raises(flextight.ScannerDisconnected) as e:

@@ -157,7 +157,7 @@ fn every_message_survives_the_trip() {
         WireEvent::JobStarted { job: 3 },
         WireEvent::JobFailed {
             job: 3,
-            error: "e".into(),
+            error: wire::WireJobFailure::Scanner(wire::WireError::Io("e".into())),
         },
         WireEvent::Partial {
             job: 3,
@@ -169,7 +169,12 @@ fn every_message_survives_the_trip() {
         },
         WireEvent::Usage(Err("no log".into())),
         WireEvent::Idle,
-        WireEvent::Error("x".into()),
+        WireEvent::Error {
+            during: crate::Step::HolderRead,
+            error: wire::WireStepError::NoScanner {
+                why: Some("x".into()),
+            },
+        },
     ];
     for e in events {
         let want = format!("{e:?}");

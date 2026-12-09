@@ -13,9 +13,9 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use flextight::Error;
 use flextight::api::{self, Film, Observer, ScanSpec, Window};
 use flextight::sim::{SimConfig, SimSpeed};
+use flextight::{Error, ErrorKind};
 use flextight_remote::discovery::Browser;
 use flextight_remote::pairing::{self, PairingCode};
 use flextight_remote::{Error as RemoteError, RemoteSession, Secret};
@@ -90,18 +90,13 @@ fn session_err(py: Python<'_>, e: flextight_remote::Error) -> PyErr {
 /// The driver's error as the matching Python exception, with its classification as attributes.
 fn py_err(py: Python<'_>, e: Error) -> PyErr {
     let msg = e.to_string();
-    let err = if e.is_canceled() {
-        ScanCanceled::new_err(msg)
-    } else if e.is_retryable() {
-        TransientScanError::new_err(msg)
-    } else if e.connection_lost() {
-        ScannerDisconnected::new_err(msg)
-    } else {
-        match e {
-            Error::InvalidRequest(_) => InvalidRequest::new_err(msg),
-            Error::Firmware(_) => FirmwareError::new_err(msg),
-            _ => FlextightError::new_err(msg),
-        }
+    let err = match e.kind() {
+        ErrorKind::Canceled => ScanCanceled::new_err(msg),
+        ErrorKind::Transient => TransientScanError::new_err(msg),
+        ErrorKind::ConnectionLost => ScannerDisconnected::new_err(msg),
+        ErrorKind::InvalidRequest => InvalidRequest::new_err(msg),
+        ErrorKind::Firmware => FirmwareError::new_err(msg),
+        _ => FlextightError::new_err(msg),
     };
     let value = err.value(py);
     let code = match e {
