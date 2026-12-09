@@ -297,6 +297,16 @@ impl ExportSpec {
     }
 }
 
+/// What an export wrote besides its pixels, as the export path decided it once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Written {
+    /// Pixels per inch in the file: the spec's ppi, else the scan's scaled with any resize (a
+    /// DNG keeps the scan's).
+    pub dpi: f64,
+    /// Bits per sample ([`ExportSpec::bits`]).
+    pub bits: u16,
+}
+
 /// What every encoder writes besides pixels.
 struct Meta<'a> {
     /// Pixels per inch; 0 when unknown.
@@ -316,7 +326,7 @@ pub(crate) fn export(
     path: &Path,
     spec: &ExportSpec,
     opts: &ExportOptions,
-) -> Result<()> {
+) -> Result<Written> {
     export_linked(doc, path, spec, opts, None)
 }
 
@@ -328,7 +338,7 @@ pub(crate) fn export_linked(
     spec: &ExportSpec,
     opts: &ExportOptions,
     link: Option<&crate::roundtrip::Link>,
-) -> Result<()> {
+) -> Result<Written> {
     let format = spec.format;
     if format == Format::Dng {
         let dng = DngOptions {
@@ -340,7 +350,10 @@ pub(crate) fn export_linked(
         for note in doc.export_dng(path, &dng)?.notes {
             log::info!("{}: {note}", path.display());
         }
-        return Ok(());
+        return Ok(Written {
+            dpi: doc.dpi,
+            bits: spec.bits(),
+        });
     }
     // The pixels, loaded once (read back from the 3F when unloaded) for every stage below.
     let image = doc.image.load()?;
@@ -373,21 +386,24 @@ pub(crate) fn export_linked(
         &spec.credit,
     );
     let (out_w, out_h) = spec.output_size(width, height);
-    // The resolution written: the export's ppi, else the scan's scaled with any resize.
-    let dpi = spec
-        .ppi
-        .map_or(doc.dpi * out_w as f64 / width as f64, f64::from);
+    let written = Written {
+        dpi: spec
+            .ppi
+            .map_or_else(|| doc.dpi_resized(width, out_w), f64::from),
+        bits: spec.bits(),
+    };
     if format == Format::Tiff && !spec.processes(width, height) {
-        return crate::document::export_tiff_meta(
+        crate::document::export_tiff_meta(
             doc,
             &image,
             &setting,
             path,
-            spec.bits(),
-            dpi,
+            written.bits,
+            written.dpi,
             opts,
             export_meta.as_ref(),
-        );
+        )?;
+        return Ok(written);
     }
     if out_w.max(out_h) > format.max_side() {
         return Err(Error::Format(format!(
@@ -419,7 +435,7 @@ pub(crate) fn export_linked(
         None => crate::document::provenance_json(doc),
     };
     let meta = Meta {
-        dpi,
+        dpi: written.dpi,
         icc,
         description: description.as_deref(),
         export: export_meta.as_ref(),
@@ -447,9 +463,9 @@ pub(crate) fn export_linked(
                 opts: opts.clone(),
                 meta: meta.export,
             };
-            write_plain_with(path, size, gray, spec.bits(), &plain, bands)
+            write_plain_with(path, size, gray, written.bits, &plain, bands)
         }
-        Format::Png => write_png(path, size, gray, spec.bits(), &meta, rounding, bands),
+        Format::Png => write_png(path, size, gray, written.bits, &meta, rounding, bands),
         Format::Jpeg => write_jpeg(path, size, gray, &meta, spec.quality(), rounding, bands),
         // libwebp and ravif take the whole picture: these two hold it, as 8-bit RGB.
         Format::WebP => {
@@ -463,7 +479,8 @@ pub(crate) fn export_linked(
             Ok(())
         }
         Format::Dng => unreachable!("written above"),
-    }
+    }?;
+    Ok(written)
 }
 
 /// Export options for a flat positive: ProPhoto RGB (wide gamut, gamma 1.8), gray as set.

@@ -66,7 +66,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
         let size_cm = (cm(full.width), cm(full.height));
         let small = Arc::new(full.downscale(WORK_SIDE));
-        doc.dpi *= small.width as f64 / full.width as f64;
+        doc.dpi = doc.dpi_resized(full.width, small.width);
         doc.image = small.clone().into();
         let name = path
             .file_stem()

@@ -841,7 +841,7 @@ impl Workspace {
             if let Some(scan) = drain_events(d, linking, history, lib.as_deref(), now) {
                 let doc = d.doc();
                 let view = d.view().clone();
-                let dpi = doc.dpi * view.width as f64 / doc.image.width().max(1) as f64;
+                let dpi = doc.dpi_resized(doc.image.width(), view.width);
                 changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
             }
         }

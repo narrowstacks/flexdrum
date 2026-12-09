@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
-use flexdrum_imaging::export::ExportSpec;
+use flexdrum_imaging::export::{ExportSpec, Written};
 use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::roundtrip::{self, Render};
 use flexdrum_imaging::verify;
@@ -61,10 +61,12 @@ pub struct Linked {
 }
 
 /// What an export wrote.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Exported {
     /// Pixel size, as read back from the file.
     pub size: (u32, u32),
+    /// The resolution and depth the export path wrote.
+    pub written: Written,
     pub link: Option<Linked>,
     /// Things that went wrong without failing the export (the library record).
     pub notes: Vec<String>,
@@ -88,33 +90,41 @@ pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
             .map(|s| size = Some(s))
             .inspect_err(|e| failure = Some(e.clone()))
     };
-    let written = write(job, lib, &mut check);
+    let result = write(job, lib, &mut check);
     if let Some(e) = failure {
         return Err(Error::Check(e));
     }
-    let link = written?;
+    let (written, link) = result?;
     let size = size.expect("the check ran when the write succeeded");
-    Ok(record(job.path, size, link, lib))
+    let notes = record(job.path, link.as_ref(), lib);
+    Ok(Exported {
+        size,
+        written,
+        link,
+        notes,
+    })
 }
 
 fn write(
     job: &ExportJob,
     lib: Option<&Library>,
     check: roundtrip::Check,
-) -> Result<Option<Linked>> {
+) -> Result<(Written, Option<Linked>)> {
     Ok(match (&job.write, job.source) {
         (Write::New { spec, opts }, None) => {
-            roundtrip::write_then_replace(job.path, |p| job.doc.export(p, spec, opts), check)?;
-            None
+            let written =
+                roundtrip::write_then_replace(job.path, |p| job.doc.export(p, spec, opts), check)?;
+            (written, None)
         }
         (Write::New { spec, opts }, Some(src)) => {
             let sref = source_of(lib, src);
             let done = roundtrip::export_with_origin(job.doc, job.path, spec, opts, &sref, check)?;
-            Some(Linked {
+            let link = Linked {
                 pixel_hash: done.pixel_hash,
                 render: Render::of(spec, opts),
                 scan: sref.scan,
-            })
+            };
+            (done.written, Some(link))
         }
         (Write::Update { .. }, None) => {
             return Err(Error::Other(
@@ -125,25 +135,26 @@ fn write(
             let sref = source_of(lib, src);
             let done =
                 roundtrip::update_export(job.doc, job.path, &sref, render, input.clone(), check)?;
-            Some(Linked {
+            let link = Linked {
                 pixel_hash: done.pixel_hash,
                 render: (*render).clone(),
                 scan: sref.scan,
-            })
+            };
+            (done.written, Some(link))
         }
     })
 }
 
 /// Records the verified file: one that does not check out never gets here, so is never
-/// recorded as Flexdrum's.
-fn record(path: &Path, size: (u32, u32), link: Option<Linked>, lib: Option<&Library>) -> Exported {
+/// recorded as Flexdrum's. Returns the notes for what went wrong.
+fn record(path: &Path, link: Option<&Linked>, lib: Option<&Library>) -> Vec<String> {
     let mut notes = Vec::new();
-    if let (Some(l), Some(k)) = (lib, &link)
+    if let (Some(l), Some(k)) = (lib, link)
         && let Err(e) = l.record_export(path, k.scan, &k.pixel_hash, &k.render)
     {
         notes.push(format!("export not recorded in the library: {e}"));
     }
-    Exported { size, link, notes }
+    notes
 }
 
 fn source_of(lib: Option<&Library>, src: Source) -> roundtrip::SourceRef {

@@ -656,11 +656,12 @@ pub(crate) struct Link {
 }
 
 /// What an export wrote.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Exported {
     /// [`pixel_hash`] of the new file.
     pub pixel_hash: String,
     pub size: (usize, usize),
+    pub written: export::Written,
 }
 
 fn output_size(doc: &ScanDocument, setting: &ImageSetting, spec: &ExportSpec) -> (usize, usize) {
@@ -691,23 +692,25 @@ pub type Check<'a> = &'a mut dyn FnMut(&Path) -> std::result::Result<(), String>
 /// file beside `target`, `check` reads it back, and only a pass renames it over `target`
 /// (keeping the old file's permissions). On any failure the temporary file is removed and
 /// `target` is untouched. A failed check is an [`Error::Format`] with the check's message.
-pub fn write_then_replace(
+/// Returns what `write` returned.
+pub fn write_then_replace<T>(
     target: &Path,
-    write: impl FnOnce(&Path) -> Result<()>,
+    write: impl FnOnce(&Path) -> Result<T>,
     check: Check,
-) -> Result<()> {
+) -> Result<T> {
     let name = target.file_name().map_or_else(
         || "export".to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
     let tmp = target.with_file_name(format!(".{name}.flexdrum-tmp"));
     let result = write(&tmp)
-        .and_then(|()| check(&tmp).map_err(Error::Format))
-        .and_then(|()| {
+        .and_then(|w| check(&tmp).map_err(Error::Format).map(|()| w))
+        .and_then(|w| {
             if let Ok(m) = std::fs::metadata(target) {
                 let _ = std::fs::set_permissions(&tmp, m.permissions());
             }
-            std::fs::rename(&tmp, target).map_err(Error::from)
+            std::fs::rename(&tmp, target).map_err(Error::from)?;
+            Ok(w)
         });
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
@@ -729,17 +732,18 @@ pub fn export_with_origin(
     let setting = doc.current();
     let size = output_size(doc, &setting, spec);
     if spec.format == Format::Dng {
-        write_then_replace(path, |p| export::export(doc, p, spec, opts), check)?;
+        let written = write_then_replace(path, |p| export::export(doc, p, spec, opts), check)?;
         return Ok(Exported {
             pixel_hash: pixel_hash(path)?,
             size,
+            written,
         });
     }
     let link = Link {
         origin: Origin::new(source, &setting, Render::of(spec, opts), size),
         existing_xmp: None,
     };
-    write_then_replace(
+    let written = write_then_replace(
         path,
         |p| export::export_linked(doc, p, spec, opts, Some(&link)),
         check,
@@ -748,6 +752,7 @@ pub fn export_with_origin(
     Ok(Exported {
         pixel_hash: pixel_hash(path)?,
         size,
+        written,
     })
 }
 
@@ -791,7 +796,7 @@ pub fn update_export(
         existing_xmp: existing,
     };
     let opts = render.options(input);
-    write_then_replace(
+    let written = write_then_replace(
         target,
         |p| export::export_linked(doc, p, spec, &opts, Some(&link)),
         check,
@@ -800,6 +805,7 @@ pub fn update_export(
     Ok(Exported {
         pixel_hash: pixel_hash(target)?,
         size,
+        written,
     })
 }
 

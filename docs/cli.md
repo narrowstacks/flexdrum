@@ -110,10 +110,10 @@ without `--zoom`, native first; a requested `--dpi` gets the lowest that reaches
 `scan` and `convert`: `files` (one object per file written, in the order written: `path` as given
 or named, `kind` (`fff`, `tiff`, `export`, `linear`, `log`, `lut` or `dng`), `format` (`fff`,
 `tiff`, `jpeg`, `png`, `webp`, `avif`, `dng` or `cube`), `width` and `height` (px, as read back
-from the file; null for a LUT), `dpi` (the scan's, scaled for a resized export; null for a LUT),
-`bits` (per sample; null for a LUT)), `elapsed_ms` (the whole command), `model` (the scanner the
-scan came from, or null), `film` (as `--film` spells it), and the scan's `width`, `height` and
-`dpi`. A `--name-preset` output skipped because the file exists is not listed.
+from the file; null for a LUT), `dpi` (as written in the file: an export's print size, else the
+scan's scaled with any resize; null for a LUT), `bits` (per sample; null for a LUT)),
+`elapsed_ms` (the whole command), `model` (the scanner the scan came from, or null), `film` (as
+`--film` spells it), and the scan's `width`, `height` and `dpi`. A `--name-preset` output skipped because the file exists is not listed.
 
 A `scan --json` whose scan fails prints `{"error": {"message": ..., "partial": ...}}` instead
 (still exit 1, or 130 when stopped by a signal). `partial` is null when no rows arrived; else
@@ -743,6 +743,7 @@ settings" below for the list.
 | `--export-bits N` | app (16) | Bit depth for TIFF and PNG; other formats write 8. |
 | `--quality N` | app (90) | Lossy quality 1 to 100 (JPEG, WebP, AVIF). |
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
+| `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
 | `--linear FILE` | | The uncorrected linear scan as a 16-bit TIFF. |
 | `--log FILE` | | The uncorrected scan in the log encoding a LUT takes, 16-bit TIFF. |
@@ -771,7 +772,7 @@ When a flag is absent, flexctl uses the value in the app's Settings instead of a
 
 | Setting in the app | Flag that overrides it |
 |---|---|
-| Export size (pixels or percent), print size (ppi) | `--long-edge` (replaces the size; the ppi stays) |
+| Export size (pixels or percent), print size (ppi) | `--long-edge` (replaces the size; the ppi stays), `--ppi` |
 | Bit depth, quality, output sharpening | `--export-bits`, `--quality`, `--output-sharpening` |
 | DNG content, GPS coordinates | `--dng-content`, `--gps` or `--no-gps` |
 | Default byline, copyright, keywords | `--byline`, `--copyright`, `--keywords` (an empty value clears it) |
