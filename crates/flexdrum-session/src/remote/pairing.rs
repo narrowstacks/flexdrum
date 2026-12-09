@@ -335,4 +335,30 @@ mod tests {
             "one code pairs once"
         );
     }
+
+    /// Pinned: a change here breaks pairing with an older app or host.
+    #[test]
+    fn pairing_keys_and_prologue_are_unchanged() {
+        let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(&psk(b"key")),
+            "9e9953b045294e5848899ca54ea14a495f481b098e8ad32a9b07d1aa5af2b96f"
+        );
+        assert_eq!(
+            prologue(b"a", b"h"),
+            b"flexdrum pairingFXDR\0\x02\0\x02FXDR\0\x02\0\0ah"
+        );
+        assert_eq!(
+            serde_json::to_string(&PairedMsg {
+                host: "h".into(),
+                secret: "s".into()
+            })
+            .unwrap(),
+            r#"{"host":"h","secret":"s"}"#
+        );
+        assert_eq!(
+            (ID_APP, ID_HOST, SPAKE_MSG),
+            (&b"flexdrum app"[..], &b"flexdrum scanner host"[..], 33)
+        );
+    }
 }
