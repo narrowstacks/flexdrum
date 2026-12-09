@@ -46,6 +46,33 @@ with flextight.Session.open(devices[0].id) as s:
 
 `Session.open_sim()` opens a simulated 848, which is how the tests run without hardware.
 
+## A scanner on another machine
+
+A Flextight attached to another computer is scanned through Flexdrum's scanner host, `flexctl
+serve`, running there (`--lan` to accept other machines and announce itself on the network,
+`--pair` to show a pairing code). `Session.connect` returns the same `Session` as
+`Session.open`: the same calls, results, progress, cancel and exceptions, so a program treats
+both alike.
+
+```python
+import flextight
+
+hosts = flextight.list_hosts(timeout=2.0)   # mDNS: HostInfo(name, address, port, pairing)
+h = hosts[0]
+# Once, while the host shows its code (flexctl serve --lan --pair); keep the secret.
+secret = flextight.pair(h.address, "1234 5678", port=h.port)
+
+with flextight.Session.connect(h.address, secret, port=h.port) as s:
+    print(s.host, s.capabilities.model)
+    scan = s.scan(frame="60x60", window=(0.1, 0.1, 0.9, 0.9), dpi=1600)
+```
+
+The secret can also be read from the host's console or its secret file. The scan travels
+encrypted and authenticated by the secret; the pixels are the same as a local scan's. The host
+serves one client at a time (`TransientScanError` while it serves another), loads the scanner's
+firmware itself (`firmware_state` and `load_firmware` raise `FirmwareError` on a remote
+session), and a lost network connection raises `ScannerDisconnected`: connect again.
+
 ## The data
 
 `ScanResult.rgb` is C-contiguous `(height, width, 3)` uint16, handed over from Rust without a
@@ -91,6 +118,7 @@ Every error derives from `FlextightError`, which carries `is_retryable`, `connec
 | `ScannerDisconnected` | The session is unusable. Open the scanner again once it is back (power cycle first when `needs_power_cycle`). |
 | `InvalidRequest` | The arguments cannot be scanned (window outside the frame, unknown frame or film, empty drum). |
 | `FirmwareError` | The firmware folder is missing files or could not be loaded. |
+| `HostRefused` | A scanner host refused: wrong secret or pairing code, another protocol version, or not a scanner host. |
 | `FlextightError` | Anything else; fails this call only. |
 
 ## A NegPy backend
@@ -147,6 +175,43 @@ The rest of an adapter is sessions (`open_session` returning a wrapper whose `ej
 False: the Flextight protocol has no eject command), naming the frame from `detect_holder()`
 once per holder, and translating messages.
 
+A networked scanner fits the same backend: list the hosts next to the local devices, keep the
+paired secrets in NegPy's settings, and open a `Session.connect` where the local one opens
+`Session.open`. Everything after that is unchanged.
+
+```python
+import flextight
+
+class FlextightBackend:
+    def __init__(self, secrets: dict[str, str]):   # host name -> secret from pair()
+        self._secrets = secrets
+        self._hosts: dict[str, flextight.HostInfo] = {}
+        self._sessions: dict[str, flextight.Session] = {}
+
+    def list_devices(self):
+        local = [ScannerDevice(d.id, d.vendor, d.model, caps_for(d.capabilities))
+                 for d in flextight.list_devices() if d.supported]
+        self._hosts = {f"host:{h.name}": h for h in flextight.list_hosts(timeout=1.0)
+                       if h.compatible and h.name in self._secrets}
+        remote = [ScannerDevice(id, "Flexdrum host", h.name, None)
+                  for id, h in self._hosts.items()]
+        return local + remote
+
+    def _open(self, device_id: str) -> flextight.Session:
+        h = self._hosts.get(device_id)
+        if h is None:
+            return flextight.Session.open(device_id)
+        return flextight.Session.connect(h.address, self._secrets[h.name], port=h.port)
+
+    def scan(self, device_id, params, progress, cancel):
+        s = self._sessions.get(device_id) or self._sessions.setdefault(
+            device_id, self._open(device_id))
+        ...                                          # as above
+```
+
+The remote device's capabilities are known once connected (`s.capabilities`); a pairing dialog
+calls `flextight.pair(h.address, code, port=h.port)` for a host whose `pairing` is true.
+
 ## License
 
-MIT, like the `flextight` and `flextight-transport` crates it wraps.
+MIT, like the `flextight`, `flextight-transport` and `flextight-remote` crates it wraps.

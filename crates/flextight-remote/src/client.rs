@@ -56,10 +56,12 @@ struct Shared {
     track: Mutex<Track>,
     /// To the host, for confirming results as they arrive.
     requests: mpsc::Sender<ToHost>,
+    /// Why the connection could not be made, for a caller that wants more than the message.
+    dial_error: Mutex<Option<LinkError>>,
 }
 
 /// A connection to a scanner host, made in the background.
-pub(crate) struct Link {
+pub struct Link {
     shared: Arc<Shared>,
     requests: mpsc::Sender<ToHost>,
 }
@@ -79,6 +81,7 @@ impl Link {
             id,
             events,
             requests: tx.clone(),
+            dial_error: Mutex::new(None),
             track: Mutex::new(Track {
                 phase: Phase::Open,
                 queued: Vec::new(),
@@ -166,6 +169,12 @@ impl Link {
         }
     }
 
+    /// Why the connection could not be made, once: set when it was not (the session gets an
+    /// [`Event::Error`] saying so).
+    pub fn take_dial_error(&self) -> Option<LinkError> {
+        self.shared.dial_error.lock().unwrap().take()
+    }
+
     /// Test hook: cuts the connection as a network failure would.
     pub fn sever(&self) {
         if let Some(s) = &self.shared.track.lock().unwrap().stream {
@@ -181,7 +190,7 @@ impl Drop for Link {
 }
 
 /// A TCP connection to `address` (host or host:port), ready for the handshake.
-pub(super) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
+pub(crate) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
     let addrs: Vec<_> = super::socket_address(address).to_socket_addrs()?.collect();
     let mut last = None;
     for a in addrs {
@@ -295,6 +304,7 @@ impl Shared {
         };
         drop(t);
         log::warn!("{what}");
+        *self.dial_error.lock().unwrap() = Some(e);
         self.emit(Event::Error(what));
     }
 

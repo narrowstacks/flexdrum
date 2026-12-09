@@ -7,26 +7,11 @@ license.workspace = true
 
 [dependencies]
 flextight.workspace = true
+flextight-remote.workspace = true
 flexdrum-imaging.workspace = true
 log.workspace = true
-serde.workspace = true
-serde_json = "1"
 async-channel = "2"
-# Network scanning: the Noise protocol (NNpsk0, X25519, ChaChaPoly, SHA-256) authenticates both
-# ends by the shared secret and encrypts the link. Only the primitives that pattern uses.
-snow = { version = "0.10", default-features = false, features = [
-    "std",
-    "use-chacha20poly1305",
-    "use-sha2",
-    "use-curve25519",
-    "use-getrandom",
-] }
-sha2 = "0.11"
-getrandom = "0.4"
-# Pairing by a short code: SPAKE2 (RustCrypto PAKEs) turns the code into a strong shared key, so
-# a recorded pairing cannot be brute-forced offline. 0.5 shares curve25519-dalek 5 and sha2 0.11
-# with snow and this crate; 0.4 would pull a second copy of the curve code.
+
+[dev-dependencies]
+# A test plays a pairing client that leaves halfway.
 spake2 = { version = "=0.5.0-pre.0", features = ["getrandom"] }
-# LAN discovery of scanner hosts (mDNS/DNS-SD), pure Rust on std sockets: no Bonjour SDK or
-# async runtime, so it builds the same for macOS (10.13 hosts too), Windows and Linux.
-mdns-sd = { version = "0.22", default-features = false, features = ["logging"] }

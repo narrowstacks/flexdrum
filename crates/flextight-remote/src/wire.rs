@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flexdrum_imaging::image::Image;
+use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
@@ -31,11 +31,11 @@ pub const VERSION: u16 = 2;
 const MAGIC: [u8; 4] = *b"FXDR";
 /// Hello statuses. A client sends OK to connect or PAIR to pair by code; a host answers OK, or
 /// VERSION, NOT_PAIRING or PAIR_BUSY and closes.
-pub(super) const HELLO_OK: u16 = 0;
+pub(crate) const HELLO_OK: u16 = 0;
 const HELLO_VERSION: u16 = 1;
-pub(super) const HELLO_PAIR: u16 = 2;
-pub(super) const HELLO_NOT_PAIRING: u16 = 3;
-pub(super) const HELLO_PAIR_BUSY: u16 = 4;
+pub(crate) const HELLO_PAIR: u16 = 2;
+pub const HELLO_NOT_PAIRING: u16 = 3;
+pub const HELLO_PAIR_BUSY: u16 = 4;
 
 /// What a client's hello asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ const MAX_FRAME: usize = 65535;
 const TAG: usize = 16;
 const MAX_PLAIN: usize = MAX_FRAME - TAG;
 /// The handshake messages are tiny; anything bigger is not a Flexdrum peer.
-pub(super) const MAX_HANDSHAKE: usize = 1024;
+pub(crate) const MAX_HANDSHAKE: usize = 1024;
 
 /// How often an end with nothing to send says it is still there, and how long without hearing
 /// anything (not even a partial message) the other end counts as gone.
@@ -185,7 +185,7 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8], until: Option<Instant>) -> io::R
 }
 
 /// One frame: a 2-byte big-endian length and that many bytes, at most `max`.
-pub(super) fn read_frame(
+pub(crate) fn read_frame(
     s: &TcpStream,
     max: usize,
     until: Option<Instant>,
@@ -201,12 +201,12 @@ pub(super) fn read_frame(
     Ok(buf)
 }
 
-pub(super) fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
-pub(super) fn hello(status: u16) -> [u8; 8] {
+pub fn hello(status: u16) -> [u8; 8] {
     let mut h = [0u8; 8];
     h[..4].copy_from_slice(&MAGIC);
     h[4..6].copy_from_slice(&VERSION.to_be_bytes());
@@ -227,7 +227,7 @@ fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkE
     ))
 }
 
-pub(super) fn builder<'a>(
+pub(crate) fn builder<'a>(
     psk: &'a [u8; 32],
     prologue: &'a [u8],
 ) -> Result<snow::Builder<'a>, LinkError> {
@@ -247,7 +247,7 @@ const ACCEPT: u8 = 0;
 const REFUSE: u8 = 1;
 
 /// The client's hello for `intent`, and the host's answer: Ok when the host goes on.
-pub(super) fn client_hello(
+pub(crate) fn client_hello(
     s: &TcpStream,
     intent: Intent,
     until: Option<Instant>,
@@ -280,7 +280,7 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
 }
 
 /// The client's half of the Noise handshake: proves it holds `psk` and checks the host does.
-pub(super) fn noise_initiator(
+pub(crate) fn noise_initiator(
     s: &TcpStream,
     psk: &[u8; 32],
     prologue: &[u8],
@@ -350,7 +350,7 @@ pub fn host_connect(
 
 /// The host's half of the Noise handshake: a client that does not hold `psk` is refused after
 /// a pause ([`LinkError::Refused`]).
-pub(super) fn noise_responder(
+pub(crate) fn noise_responder(
     s: &TcpStream,
     psk: &[u8; 32],
     prologue: &[u8],
@@ -390,6 +390,22 @@ fn halves(s: &TcpStream, noise: StatelessTransportState) -> Result<(Sealer, Open
     ))
 }
 
+/// A message before encryption: its length, its header's length (both 4-byte big-endian), the
+/// header as JSON and the payload.
+fn plain(header: &impl Serialize, payload: &[u8]) -> Result<Vec<u8>, LinkError> {
+    let head = serde_json::to_vec(header).map_err(|e| LinkError::Protocol(e.to_string()))?;
+    let total = 8 + head.len() + payload.len();
+    if total > MAX_MESSAGE {
+        return Err(LinkError::Protocol(format!("message of {total} bytes")));
+    }
+    let mut plain = Vec::with_capacity(total);
+    plain.extend_from_slice(&(total as u32).to_be_bytes());
+    plain.extend_from_slice(&(head.len() as u32).to_be_bytes());
+    plain.extend_from_slice(&head);
+    plain.extend_from_slice(payload);
+    Ok(plain)
+}
+
 /// The sending half of an open connection.
 pub struct Sealer {
     noise: Arc<StatelessTransportState>,
@@ -400,16 +416,8 @@ pub struct Sealer {
 impl Sealer {
     /// Sends `header` and `payload` as one message, in as many encrypted frames as it takes.
     pub fn send(&mut self, header: &impl Serialize, payload: &[u8]) -> Result<(), LinkError> {
-        let head = serde_json::to_vec(header).map_err(|e| LinkError::Protocol(e.to_string()))?;
-        let total = 8 + head.len() + payload.len();
-        if total > MAX_MESSAGE {
-            return Err(LinkError::Protocol(format!("message of {total} bytes")));
-        }
-        let mut plain = Vec::with_capacity(total);
-        plain.extend_from_slice(&(total as u32).to_be_bytes());
-        plain.extend_from_slice(&(head.len() as u32).to_be_bytes());
-        plain.extend_from_slice(&head);
-        plain.extend_from_slice(payload);
+        let plain = plain(header, payload)?;
+        let total = plain.len();
         let mut out = Vec::with_capacity(total + (total / MAX_PLAIN + 1) * (TAG + 2));
         let mut sealed = vec![0u8; MAX_FRAME];
         for piece in plain.chunks(MAX_PLAIN) {
@@ -886,5 +894,280 @@ impl Assembly {
 
     pub fn clear(&mut self) {
         self.0.clear();
+    }
+}
+
+/// The bytes an old host or client expects, pinned: a change here breaks talking to them
+/// without a [`VERSION`] bump.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flextight::frames::FRAMES_848;
+    use flextight::scanner::ScanRequest;
+
+    fn json(v: &impl Serialize) -> String {
+        serde_json::to_string(v).unwrap()
+    }
+
+    /// `v` as JSON with its `info` object (a driver `ScanInfo`, the driver's own format) as null.
+    fn json_without_info(v: &impl Serialize) -> String {
+        let s = json(v);
+        let start = s.find(r#""info":{"#).expect("an info") + 7;
+        let mut depth = 0;
+        let end = start
+            + s[start..]
+                .bytes()
+                .position(|b| {
+                    depth += i32::from(b == b'{') - i32::from(b == b'}');
+                    depth == 0
+                })
+                .unwrap();
+        format!("{}null{}", &s[..start], &s[end + 1..])
+    }
+
+    fn job() -> ScanJob {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut request = ScanRequest::whole_frame(frame);
+        request.dpi = Some(800.0);
+        ScanJob {
+            id: 1,
+            name: "job 1".into(),
+            request,
+            holder: Some(0x1234),
+            check_holder: true,
+        }
+    }
+
+    #[test]
+    fn hellos_and_keys_are_unchanged() {
+        assert_eq!(VERSION, 2);
+        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x02\0\0");
+        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x02\0\x02");
+        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x02\0\x01");
+        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x02\0\x03");
+        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x02\0\x04");
+        assert_eq!(
+            prologue(hello(HELLO_OK), hello(HELLO_OK)),
+            b"flexdrumFXDR\0\x02\0\0FXDR\0\x02\0\0"
+        );
+        let psk = Secret::parse("TEST1-SECRT-FOR22-THE33-HOST4")
+            .unwrap()
+            .psk();
+        assert_eq!(
+            hex(&psk),
+            "f027e1e7db4db23480bc6d42ccd7674f7dd89a1c2dd5fcc084167369a615134e"
+        );
+        assert_eq!(NOISE, "Noise_NNpsk0_25519_ChaChaPoly_SHA256");
+    }
+
+    fn hex(b: &[u8]) -> String {
+        b.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn a_message_is_its_length_the_header_length_the_json_and_the_payload() {
+        let plain = plain(&ToHost::Skip(7), &[1, 2, 3]).unwrap();
+        // 21 bytes, a 10-byte header: {"Skip":7}, then the payload.
+        assert_eq!(hex(&plain), "000000150000000a7b22536b6970223a377d010203");
+    }
+
+    #[test]
+    fn messages_to_the_host_encode_as_before() {
+        let frame = FRAMES_848[3];
+        let custom = Frame {
+            name: "My holder",
+            ..frame
+        };
+        let id = ClientId([7; 16]);
+        let got: Vec<String> = [
+            ToHost::Identify(id),
+            ToHost::Received(5),
+            ToHost::Connect,
+            ToHost::Reconnect,
+            ToHost::Disconnect,
+            ToHost::Preview {
+                frame,
+                detect: Some(vec![(0x1234, custom)]),
+            },
+            ToHost::Preview {
+                frame,
+                detect: None,
+            },
+            ToHost::Scan(vec![job()]),
+            ToHost::SetCalPolicy(CalPolicy::default()),
+            ToHost::ReadUsage,
+            ToHost::Cancel,
+            ToHost::Skip(7),
+            ToHost::Reorder(vec![3, 1]),
+            ToHost::Ping,
+        ]
+        .iter()
+        .map(json)
+        .collect();
+        let want = vec![
+            r#"{"Identify":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#,
+            r#"{"Received":5}"#,
+            r#""Connect""#,
+            r#""Reconnect""#,
+            r#""Disconnect""#,
+            r#"{"Preview":{"frame":{"id":32,"name":"24x36 HiRes","model":13,"holder":41,"reflective":false,"category":0,"aux":[0.0,4.5,3.1665,3.1665],"width_mode0":3.524,"width_mode1":2.5374,"height":4.0},"detect":[[4660,{"id":32,"name":"My holder","model":13,"holder":41,"reflective":false,"category":0,"aux":[0.0,4.5,3.1665,3.1665],"width_mode0":3.524,"width_mode1":2.5374,"height":4.0}]]}}"#,
+            r#"{"Preview":{"frame":{"id":32,"name":"24x36 HiRes","model":13,"holder":41,"reflective":false,"category":0,"aux":[0.0,4.5,3.1665,3.1665],"width_mode0":3.524,"width_mode1":2.5374,"height":4.0},"detect":null}}"#,
+            r#"{"Scan":[{"id":1,"name":"job 1","request":{"frame":{"id":1,"name":"60x60","model":1,"holder":55,"reflective":false,"category":0,"aux":[0.0,0.0,6.333,6.333],"width_mode0":6.344,"width_mode1":6.344,"height":6.45},"crop_left":0.0,"crop_top":0.0,"crop_width":6.344,"crop_height":6.45,"dpi":800.0,"zoom_to_crop":false,"preview":false,"white_target":17406.0,"autofocus":false},"holder":4660,"check_holder":true}]}"#,
+            r#"{"SetCalPolicy":{"calibrate_every_scan":false,"idle_limit":{"secs":600,"nanos":0}}}"#,
+            r#""ReadUsage""#,
+            r#""Cancel""#,
+            r#"{"Skip":7}"#,
+            r#"{"Reorder":[3,1]}"#,
+            r#""Ping""#,
+        ];
+        assert_eq!(got, want, "{got:#?}");
+    }
+
+    #[test]
+    fn messages_to_the_client_encode_as_before() {
+        let frame = FRAMES_848[3];
+        let got: Vec<String> = [
+            ToClient::Welcome {
+                host: "scanpc".into(),
+                held: vec![3],
+            },
+            ToClient::Finishing {
+                job: 3,
+                fraction: 0.5,
+            },
+            ToClient::Busy("someone".into()),
+            ToClient::Rows {
+                target: LiveTarget::Job(4),
+                width: 1000,
+                total: 100,
+                first: 16,
+                live: true,
+            },
+            ToClient::Rows {
+                target: LiveTarget::Preview,
+                width: 10,
+                total: 10,
+                first: 0,
+                live: false,
+            },
+            ToClient::Ping,
+            ToClient::Event(WireEvent::Connected {
+                name: "Flextight 848".into(),
+                serial: "SIM0000848".into(),
+                firmware: "R185".into(),
+                simulated: true,
+                reconnected: false,
+            }),
+            ToClient::Event(WireEvent::Disconnected {
+                reason: Some("gone".into()),
+                watching: true,
+            }),
+            ToClient::Event(WireEvent::Progress {
+                fraction: 0.25,
+                message: "Scanning".into(),
+            }),
+            ToClient::Event(WireEvent::HolderChanged {
+                message: "m".into(),
+                left: 2,
+            }),
+            ToClient::Event(WireEvent::HolderDetected {
+                detection: Detection::Code(0x4321),
+                frame: Some(frame),
+            }),
+            ToClient::Event(WireEvent::HolderDetected {
+                detection: Detection::Empty,
+                frame: None,
+            }),
+            ToClient::Event(WireEvent::JobStarted { job: 3 }),
+            ToClient::Event(WireEvent::JobFailed {
+                job: 3,
+                error: "e".into(),
+            }),
+            ToClient::Event(WireEvent::Usage(Err("no log".into()))),
+            ToClient::Event(WireEvent::Usage(Ok(Usage {
+                log: Default::default(),
+                service: Some(Default::default()),
+            }))),
+            ToClient::Event(WireEvent::Idle),
+            ToClient::Event(WireEvent::Error("x".into())),
+        ]
+        .iter()
+        .map(json)
+        .collect();
+        let want = vec![
+            r#"{"Welcome":{"host":"scanpc","held":[3]}}"#,
+            r#"{"Finishing":{"job":3,"fraction":0.5}}"#,
+            r#"{"Busy":"someone"}"#,
+            r#"{"Rows":{"target":{"Job":4},"width":1000,"total":100,"first":16,"live":true}}"#,
+            r#"{"Rows":{"target":"Preview","width":10,"total":10,"first":0,"live":false}}"#,
+            r#""Ping""#,
+            r#"{"Event":{"Connected":{"name":"Flextight 848","serial":"SIM0000848","firmware":"R185","simulated":true,"reconnected":false}}}"#,
+            r#"{"Event":{"Disconnected":{"reason":"gone","watching":true}}}"#,
+            r#"{"Event":{"Progress":{"fraction":0.25,"message":"Scanning"}}}"#,
+            r#"{"Event":{"HolderChanged":{"message":"m","left":2}}}"#,
+            r#"{"Event":{"HolderDetected":{"detection":{"Code":17185},"frame":{"id":32,"name":"24x36 HiRes","model":13,"holder":41,"reflective":false,"category":0,"aux":[0.0,4.5,3.1665,3.1665],"width_mode0":3.524,"width_mode1":2.5374,"height":4.0}}}}"#,
+            r#"{"Event":{"HolderDetected":{"detection":"Empty","frame":null}}}"#,
+            r#"{"Event":{"JobStarted":{"job":3}}}"#,
+            r#"{"Event":{"JobFailed":{"job":3,"error":"e"}}}"#,
+            r#"{"Event":{"Usage":{"Err":"no log"}}}"#,
+            r#"{"Event":{"Usage":{"Ok":{"log":{"transmission_time":0,"reflective_time":0,"transmission_scans":0,"reflective_scans":0,"power_ups":0,"power_on_time":0,"flatbed_transmission_time":0,"flatbed_reflective_time":0,"flatbed_transmission_scans":0,"flatbed_reflective_scans":0,"frame_feeder_scans":0,"slide_feeder_scans":0},"service":{"transmission_scans":0,"reflective_scans":0,"frame_feeder_scans":0,"slide_feeder_scans":0,"day":0,"month":0,"year":0,"postponed_days":0}}}}}"#,
+            r#"{"Event":"Idle"}"#,
+            r#"{"Event":{"Error":"x"}}"#,
+        ];
+        assert_eq!(got, want, "{got:#?}");
+    }
+
+    #[test]
+    fn events_with_images_encode_as_before() {
+        let mut sim = flextight::api::Session::open_sim(flextight::sim::SimConfig {
+            speed: flextight::sim::SimSpeed::new(0.0),
+            ..flextight::sim::SimConfig::from_env()
+        })
+        .unwrap();
+        let spec = flextight::api::ScanSpec {
+            preview: true,
+            ..flextight::api::ScanSpec::new("60x60", Default::default(), None, Default::default())
+        };
+        let info = sim.scan(&spec, &mut ()).unwrap().info;
+        // The driver's own format, nulled by json_without_info; it must still be there.
+        assert!(
+            json(&WireEvent::Preview {
+                width: 1,
+                height: 1,
+                info: info.clone()
+            })
+            .contains("\"plan\"")
+        );
+        let got: Vec<String> = [
+            ToClient::Event(WireEvent::Preview {
+                width: 10,
+                height: 4,
+                info: info.clone(),
+            }),
+            ToClient::Event(WireEvent::Scanned {
+                job: 3,
+                name: "job 3".into(),
+                width: 10,
+                height: 4,
+                info: info.clone(),
+            }),
+            ToClient::Event(WireEvent::Partial {
+                job: 3,
+                name: "job 3".into(),
+                width: 10,
+                height: 4,
+                info,
+                rows: 2,
+            }),
+        ]
+        .iter()
+        .map(json_without_info)
+        .collect();
+        let want = vec![
+            r#"{"Event":{"Preview":{"width":10,"height":4,"info":null}}}"#,
+            r#"{"Event":{"Scanned":{"job":3,"name":"job 3","width":10,"height":4,"info":null}}}"#,
+            r#"{"Event":{"Partial":{"job":3,"name":"job 3","width":10,"height":4,"info":null,"rows":2}}}"#,
+        ];
+        assert_eq!(got, want, "{got:#?}");
     }
 }

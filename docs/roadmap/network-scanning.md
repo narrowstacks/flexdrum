@@ -6,9 +6,11 @@ Depends on: hardware-bring-up-848, robust-transport; windows-backend for a Windo
 
 Implemented (2026-12-07, #206): the session-level seam. `flexctl serve` runs the existing scanner
 `Session` next to the scanner; the app's `Session` sends the same `Command`s to it and gets the
-same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (the session moved there
-from the app so the host can run it without GPUI), `src/remote/` (`wire.rs` protocol, `host.rs`,
-`client.rs`, `held.rs`). #288 (protocol 2): the host finishes a scan the network cut short and
+same `Event`s back (`Source::Remote`). Code: `crates/flexdrum-session` (GPL: the session worker,
+moved there from the app so the host can run it without GPUI, and `src/remote/` with `host.rs`
+and `held.rs`) and `crates/flextight-remote` (MIT since #330: the session's messages, `wire.rs`
+protocol, `client.rs`, `discovery.rs`, `pairing.rs` and `RemoteSession`, a blocking scan API that
+the `flextight` Python package wraps; `flexdrum-session` re-exports it at the old paths). #288 (protocol 2): the host finishes a scan the network cut short and
 keeps it for the app to collect when it reconnects. #286: hosts are found on the LAN (mDNS,
 `discovery.rs`) and an app pairs by a short code the host shows (SPAKE2, `pairing.rs`).
 
@@ -168,10 +170,32 @@ had to for the TCP port), and macOS asks for Local Network access for the app th
 browses (the bundle's Info.plist explains why: `NSLocalNetworkUsageDescription`,
 `NSBonjourServices`).
 
+### Crates and licenses
+
+The client side is MIT so programs outside Flexdrum (the `flextight` Python package, and through
+it NegPy) can scan through a host: `crates/flextight-remote` depends only on the MIT crates
+`flextight` and `fff-format` (whose `Image` the scan events carry). The host and the session
+worker it runs stay GPL in `crates/flexdrum-session`.
+
+`RemoteSession` (`flextight_remote`) gives a host's scanner the calls of a local
+`flextight::api::Session`: `capabilities` (the reported model's), `detect_holder` and
+`scan(&ScanSpec, &mut dyn Observer) -> LinearScan`. A scan is built by `ScanSpec::request`, the
+same path a local session takes, sent as a one-job batch, and returned through
+`LinearScan::from_driver`. The protocol has no holder-only call, so `detect_holder` asks for a
+preview with detection and cancels it once the holder is known. The host sends failures as
+text; `RemoteSession` reads the driver's messages back into `flextight::Error`, so retryable,
+canceled and lost classify as on a local session, and a refused, busy or unreachable host gets
+its own kind. Firmware stays the host's job. The Python package's `Session.connect(address,
+secret)`, `pair(address, code)` and `list_hosts(timeout)` wrap this.
+
 ### Tests
 
-- `crates/flexdrum-session/src/remote/tests.rs`, the simulator on both ends over localhost:
-  every message round trip; the size limit both ways; another protocol version refused on both
+- `crates/flextight-remote`: the protocol's bytes pinned (each message's JSON, the message layout,
+  the hellos, the Noise prologue, the keys from a secret and from a pairing), so a change that
+  would break an older host or app fails a test; host-error messages classified as the driver's
+  errors.
+- `crates/flexdrum-session/src/remote/tests.rs` and `crates/flextight-remote/src/tests.rs`, the
+  simulator on both ends over localhost: every message round trip; the size limit both ways; another protocol version refused on both
   ends; a wrong secret refused (and a non-Flexdrum client); preview and a two-job batch whose
   images are byte-identical to a local simulator's, with live rows in order; a connection cut by
   the client and by the host mid-scan (running job, Disconnected, queued jobs, Idle; the
@@ -182,7 +206,11 @@ browses (the bundle's Info.plist explains why: `NSLocalNetworkUsageDescription`,
   (the partial scan, the first rows of an uninterrupted scan, offered on reconnect); a throttled
   proxy (slow,
   delayed network) delivering the same scan; cancel over the network; the scanner unplugged on
-  the host mid-scan, whose partial scan reaches the app byte-identical to a local one.
+  the host mid-scan, whose partial scan reaches the app byte-identical to a local one;
+  `RemoteSession` scanning the same pixels as a local session, canceling, and a wrong secret.
+- `crates/flextight-py/tests/test_remote.py`: the Python package against `flexctl serve --sim`
+  on localhost (connect, capabilities, holder, a scan equal to a local one, cancel, a wrong secret,
+  no host, pairing by code).
 - Pairing (`tests.rs`): the right code hands over the secret, which then connects; wrong codes
   are refused after a pause and end pairing mode after 3 (the right code is then too late, normal
   connections unaffected); leaving after the host's SPAKE2 message still counts; a host not in

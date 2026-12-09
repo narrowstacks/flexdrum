@@ -11,6 +11,8 @@ __version__: str
 
 #: The id of the simulated Flextight 848.
 SIM_ID: str
+#: The port a scanner host listens on unless told otherwise.
+DEFAULT_PORT: int
 #: The top 16-bit sample value: the scanner's 14-bit full scale (16383) shifted left by 2.
 FULL_SCALE: int
 #: Default white level for negatives: open light at 90 % of FULL_SCALE, so a clear base does
@@ -54,13 +56,20 @@ class ScanCanceled(FlextightError):
     """The cancel flag was set, or the scan was stopped at the scanner. Not a failure."""
 
 class ScannerDisconnected(FlextightError):
-    """The connection is gone (unplugged, not responding, needs a power cycle)."""
+    """The connection is gone (unplugged, not responding, needs a power cycle), or for a
+    session through a scanner host, the host could not be reached or the connection to it
+    was lost. Open or connect again."""
 
 class InvalidRequest(FlextightError):
     """The request cannot be scanned as given; the message says what to change."""
 
 class FirmwareError(FlextightError):
-    """The firmware files could not be read or loaded."""
+    """The firmware files could not be read or loaded (or the session is through a scanner
+    host, which loads its scanner's firmware itself)."""
+
+class HostRefused(FlextightError):
+    """The scanner host refused: a wrong secret or pairing code, another protocol version, or
+    not a scanner host. The message says what to change."""
 
 @final
 class FrameInfo:
@@ -147,6 +156,33 @@ class ScanResult:
     #: Everything the driver recorded: plan, exposure, calibration reuse, serial, firmware.
     info: dict[str, Any]
 
+@final
+class HostInfo:
+    """A scanner host (flexctl serve --lan) found on the local network."""
+
+    #: The name the host gave (flexctl serve --name, else the computer's name).
+    name: str
+    #: Its IP address; pass it with port to Session.connect or pair.
+    address: str
+    port: int
+    #: It is in pairing mode now (flexctl serve --lan --pair).
+    pairing: bool
+    #: It speaks this module's network protocol.
+    compatible: bool
+
+def list_hosts(timeout: float = 2.0) -> list[HostInfo]:
+    """Scanner hosts on the local network, listening for timeout seconds (mDNS).
+
+    Releases the GIL while it listens.
+    """
+
+def pair(address: str, code: str, *, port: Optional[int] = None) -> str:
+    """Pairs with the scanner host at address by the 8-digit code its console shows.
+
+    Returns the host's secret for Session.connect; keep it. Raises HostRefused for a wrong
+    code or a host that is not pairing.
+    """
+
 def list_devices(include_sim: bool = False) -> list[DeviceInfo]:
     """Every Flextight connected, plus the simulator when include_sim.
 
@@ -157,12 +193,15 @@ def list_devices(include_sim: bool = False) -> list[DeviceInfo]:
 class Session:
     """An open connection to one scanner, held for as many scans as the host wants.
 
-    Calibration is reused between scans. Use as a context manager, or call close().
-    Methods that talk to the scanner release the GIL.
+    The scanner is on this machine (Session.open) or on a scanner host (Session.connect); both
+    have the same calls, results and exceptions. Calibration is reused between scans. Use as a
+    context manager, or call close(). Methods that talk to the scanner release the GIL.
     """
 
-    #: The device id this session was opened with.
+    #: The device id this session was opened with (the address, for Session.connect).
     id: str
+    #: The scanner host's address for a session through one; None for a local scanner.
+    host: Optional[str]
     device: DeviceInfo
     capabilities: Capabilities
     #: "" when the scanner would not report one.
@@ -174,6 +213,16 @@ class Session:
     @staticmethod
     def open(id: str) -> Session:
         """Connects to the scanner list_devices reported as id (ScannerDisconnected if gone)."""
+
+    @staticmethod
+    def connect(address: str, secret: str, *, port: Optional[int] = None) -> Session:
+        """Connects to the scanner on the scanner host at address (host or host:port, port
+        DEFAULT_PORT unless given), with the host's secret (dashes and case do not matter).
+
+        Raises HostRefused for a wrong secret, ScannerDisconnected when the host cannot be
+        reached, TransientScanError when it serves another client. Firmware is the host's job:
+        firmware_state and load_firmware raise FirmwareError on such a session.
+        """
 
     @staticmethod
     def open_sim(

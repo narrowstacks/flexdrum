@@ -13,7 +13,7 @@ use flextight::sim::SimSpeed;
 use super::client::HOST_LOST;
 use super::host::{HoldConfig, Host, HostConfig, HostSource};
 use super::pairing::{self, PairingCode, PairingEnd, PairingStatus};
-use super::wire::{self, LinkError, ToClient, ToHost, WireEvent};
+use super::wire::{self, LinkError};
 use super::{RemoteHost, Secret};
 use crate::{Command, Event, LiveTarget, NOT_SCANNED, ScanJob, Session, Source};
 
@@ -205,211 +205,6 @@ fn preview(session: &Session) {
         frame,
         detect: None,
     });
-}
-
-#[test]
-fn secrets_ignore_dashes_and_case_and_must_be_long() {
-    let s = Secret::generate();
-    assert_eq!(s.display().len(), 29);
-    assert_eq!(Secret::parse(&s.display().to_lowercase()), Some(s.clone()));
-    assert_ne!(Secret::generate(), s);
-    assert!(Secret::parse("short-secret").is_none());
-    assert_eq!(format!("{s:?}"), "Secret(..)");
-    let h = RemoteHost {
-        address: "scanpc".into(),
-        secret: s,
-    };
-    assert_eq!(format!("{h:?}"), "RemoteHost(scanpc)", "never the secret");
-    assert_eq!(h.socket_address(), "scanpc:48848");
-    for (a, want) in [
-        ("10.0.0.5:9000", "10.0.0.5:9000"),
-        ("::1", "[::1]:48848"),
-        ("[::1]:9000", "[::1]:9000"),
-    ] {
-        let h = RemoteHost {
-            address: a.into(),
-            secret: secret(),
-        };
-        assert_eq!(h.socket_address(), want);
-    }
-}
-
-/// A connected pair of sockets, client end first.
-fn pair() -> (TcpStream, TcpStream) {
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
-    let (h, _) = l.accept().unwrap();
-    wire::prepare(&c).unwrap();
-    wire::prepare(&h).unwrap();
-    (c, h)
-}
-
-#[test]
-fn every_message_survives_the_trip() {
-    let (c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).map(|x| (x, h)));
-    let (mut tx, mut rx) = wire::client_handshake(&c, &secret()).unwrap();
-    let ((mut htx, mut hrx), _h) = t.join().unwrap().unwrap();
-    let frame = FRAMES_848[3];
-    let custom = flextight::frames::Frame {
-        name: "My holder",
-        ..frame
-    };
-    let requests = vec![
-        ToHost::Connect,
-        ToHost::Reconnect,
-        ToHost::Disconnect,
-        ToHost::Preview {
-            frame,
-            detect: Some(vec![(0x1234, custom)]),
-        },
-        ToHost::Scan(vec![job(1), job(2)]),
-        ToHost::SetCalPolicy(Default::default()),
-        ToHost::ReadUsage,
-        ToHost::Cancel,
-        ToHost::Skip(7),
-        ToHost::Reorder(vec![3, 1]),
-        ToHost::Ping,
-        ToHost::Identify(super::ClientId::generate()),
-        ToHost::Received(5),
-    ];
-    for r in &requests {
-        tx.send(r, &[]).unwrap();
-        let (back, payload) = hrx.recv::<ToHost>().unwrap();
-        assert!(payload.is_empty());
-        assert_eq!(format!("{back:?}"), format!("{r:?}"));
-    }
-    // A custom holder's name comes back as the same text.
-    if let (
-        ToHost::Preview {
-            detect: Some(d), ..
-        },
-        _,
-    ) = {
-        tx.send(&requests[3], &[]).unwrap();
-        hrx.recv::<ToHost>().unwrap()
-    } {
-        assert_eq!(d[0].1.name, "My holder");
-        assert_eq!(d[0].1, custom);
-    }
-    let events = vec![
-        WireEvent::Connected {
-            name: "Flextight 848".into(),
-            serial: "SIM0000848".into(),
-            firmware: "R185".into(),
-            simulated: true,
-            reconnected: false,
-        },
-        WireEvent::Disconnected {
-            reason: Some("gone".into()),
-            watching: true,
-        },
-        WireEvent::Progress {
-            fraction: 0.1 + 0.2,
-            message: "Scanning".into(),
-        },
-        WireEvent::HolderChanged {
-            message: "m".into(),
-            left: 2,
-        },
-        WireEvent::HolderDetected {
-            detection: flextight::holders::Detection::Code(0x4321),
-            frame: Some(frame),
-        },
-        WireEvent::JobStarted { job: 3 },
-        WireEvent::JobFailed {
-            job: 3,
-            error: "e".into(),
-        },
-        WireEvent::Partial {
-            job: 3,
-            name: "job 3".into(),
-            width: 10,
-            height: 4,
-            info: sim_info(),
-            rows: 4,
-        },
-        WireEvent::Usage(Err("no log".into())),
-        WireEvent::Idle,
-        WireEvent::Error("x".into()),
-    ];
-    for e in events {
-        let want = format!("{e:?}");
-        htx.send(&ToClient::Event(e), &[]).unwrap();
-        let (back, _) = rx.recv::<ToClient>().unwrap();
-        assert_eq!(format!("{back:?}"), format!("Event({want})"));
-    }
-    // Row data bigger than one frame, as raw bytes.
-    let samples: Vec<u16> = (0..200_000u32).map(|i| (i * 7 % 16384) as u16).collect();
-    let header = ToClient::Rows {
-        target: LiveTarget::Job(4),
-        width: 1000,
-        total: 100,
-        first: 0,
-        live: true,
-    };
-    htx.send(&header, &wire::sample_bytes(&samples)).unwrap();
-    let (_, payload) = rx.recv::<ToClient>().unwrap();
-    assert_eq!(wire::samples(&payload), samples);
-}
-
-#[test]
-fn messages_over_the_limit_are_refused_both_ways() {
-    let (c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).map(|x| (x, h)));
-    let (mut tx, _rx) = wire::client_handshake(&c, &secret()).unwrap();
-    let ((_htx, mut hrx), _h) = t.join().unwrap().unwrap();
-    let big = vec![0u8; wire::MAX_MESSAGE];
-    assert!(matches!(
-        tx.send(&ToHost::Ping, &big),
-        Err(LinkError::Protocol(_))
-    ));
-    // A message that says it is bigger than the limit ends the connection unread.
-    tx.send_claiming(wire::MAX_MESSAGE as u32 + 1).unwrap();
-    assert!(matches!(
-        hrx.recv::<ToHost>(),
-        Err(LinkError::Protocol(m)) if m.contains("bytes")
-    ));
-}
-
-#[test]
-fn another_protocol_version_is_refused_with_both_versions() {
-    let (mut c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).err());
-    let mut hello = *b"FXDR\0\0\0\0";
-    hello[4..6].copy_from_slice(&(wire::VERSION + 1).to_be_bytes());
-    c.write_all(&hello).unwrap();
-    let mut reply = [0u8; 8];
-    c.read_exact(&mut reply).unwrap();
-    assert_eq!(&reply[..4], b"FXDR");
-    assert_eq!(
-        u16::from_be_bytes([reply[6], reply[7]]),
-        1,
-        "version status"
-    );
-    let err = t.join().unwrap().unwrap();
-    assert!(matches!(err, LinkError::Version { .. }), "{err:?}");
-    assert!(err.to_string().contains("same Flexdrum version"));
-
-    // And the client says why when the host speaks another version.
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
-    let fake = thread::spawn(move || {
-        let (mut s, _) = l.accept().unwrap();
-        let mut h = [0u8; 8];
-        s.read_exact(&mut h).unwrap();
-        let mut reply = *b"FXDR\0\0\0\x01";
-        reply[4..6].copy_from_slice(&(wire::VERSION + 1).to_be_bytes());
-        s.write_all(&reply).unwrap();
-    });
-    let c = TcpStream::connect(addr).unwrap();
-    wire::prepare(&c).unwrap();
-    let err = wire::client_handshake(&c, &secret()).err().unwrap();
-    assert!(
-        matches!(err, LinkError::Version { theirs, .. } if theirs == wire::VERSION + 1),
-        "{err:?}"
-    );
-    fake.join().unwrap();
 }
 
 #[test]
@@ -776,18 +571,6 @@ fn canceling_over_the_network_stops_the_hosts_scan() {
     assert!(host.client().is_some(), "still connected");
 }
 
-/// A real `ScanInfo`, from a local simulator scan.
-fn sim_info() -> flextight::scanner::ScanInfo {
-    let (session, events) = Session::start_with(SimSpeed::new(0.0));
-    connect(&session, &events, Source::Simulator);
-    session.send(Command::Scan(vec![job(1)]));
-    loop {
-        if let Event::Scanned { info, .. } = recv(&events) {
-            return info;
-        }
-    }
-}
-
 #[test]
 fn a_scanner_lost_on_the_host_hands_its_partial_rows_to_the_app() {
     let host = host(0.0);
@@ -981,4 +764,136 @@ fn recording_proxy(to: SocketAddr) -> (SocketAddr, std::sync::Arc<std::sync::Mut
         pipe(b, a, keep);
     });
     (addr, log)
+}
+
+/// Cancels once a scan's rows are arriving.
+#[derive(Default)]
+struct CancelWhenScanning {
+    scanning: std::cell::Cell<bool>,
+    phases: Vec<String>,
+}
+
+impl flextight::api::Observer for CancelWhenScanning {
+    fn progress(&mut self, _: f32, message: &str) {
+        if self.phases.last().is_none_or(|p| p != message) {
+            self.phases.push(message.to_owned());
+        }
+        if message == flextight::api::phase::SCANNING {
+            self.scanning.set(true);
+        }
+    }
+
+    fn canceled(&self) -> bool {
+        self.scanning.get()
+    }
+}
+
+fn small_spec() -> flextight::api::ScanSpec {
+    use flextight::api::{Film, ScanSpec, Window};
+    let window = Window::Normalized {
+        left: 0.2,
+        top: 0.2,
+        right: 0.6,
+        bottom: 0.4,
+    };
+    ScanSpec::new("60x60", window, Some(800.0), Film::Negative)
+}
+
+#[test]
+fn a_remote_session_scans_as_a_local_one_does() {
+    use flextight_remote::RemoteSession;
+    let host = host(0.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    let mut local = flextight::api::Session::open_sim(flextight::sim::SimConfig {
+        speed: SimSpeed::new(0.0),
+        ..flextight::sim::SimConfig::from_env()
+    })
+    .unwrap();
+    assert!(remote.simulated());
+    assert_eq!(remote.capabilities(), &local.capabilities());
+    assert_eq!(remote.serial(), local.serial());
+
+    let found = remote.detect_holder(&mut ()).unwrap();
+    assert_eq!(found, local.detect_holder(&mut ()).unwrap());
+
+    let spec = small_spec();
+    let (a, b) = (
+        remote.scan(&spec, &mut ()).unwrap(),
+        local.scan(&spec, &mut ()).unwrap(),
+    );
+    assert_eq!((a.width, a.height, a.dpi), (b.width, b.height, b.dpi));
+    assert_eq!(
+        (&a.model, &a.frame, a.white_level),
+        (&b.model, &b.frame, b.white_level)
+    );
+    assert_eq!(a.data, b.data, "the same pixels");
+
+    // No frame named: the holder's, read first, as a local session does.
+    let whole = flextight::api::ScanSpec {
+        preview: true,
+        ..Default::default()
+    };
+    let (a, b) = (
+        remote.scan(&whole, &mut ()).unwrap(),
+        local.scan(&whole, &mut ()).unwrap(),
+    );
+    assert_eq!((a.frame, a.width, a.height), (b.frame, b.width, b.height));
+    drop(remote);
+    wait_until("the host lets its client go", || host.client().is_none());
+}
+
+#[test]
+fn a_remote_scan_is_canceled_by_its_observer_and_the_session_scans_again() {
+    use flextight_remote::RemoteSession;
+    let host = host(1.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    let mut obs = CancelWhenScanning::default();
+    let err = remote.scan(&small_spec(), &mut obs).unwrap_err();
+    assert!(err.is_canceled(), "{err:?}");
+    assert!(!err.connection_lost() && !err.is_retryable());
+    assert!(
+        obs.phases
+            .iter()
+            .any(|p| p == flextight::api::phase::SCANNING)
+    );
+    host.session().sim_speed().set(0.0);
+    let scan = remote.scan(&small_spec(), &mut ()).unwrap();
+    assert!(scan.width > 0);
+}
+
+#[test]
+fn a_remote_session_with_a_wrong_secret_is_refused_clearly() {
+    use flextight_remote::{Error, RemoteSession};
+    let host = host(0.0);
+    let wrong = Secret::parse("WRONG-SECRT-FOR22-THE33-HOST4").unwrap();
+    let err = RemoteSession::connect(&host.addr().to_string(), &wrong)
+        .err()
+        .unwrap();
+    assert!(matches!(err, Error::Refused(_)), "{err:?}");
+    assert!(err.to_string().contains("refused the secret"), "{err}");
+    assert!(!err.is_retryable());
+
+    let nobody = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let err = RemoteSession::connect(&nobody.to_string(), &secret())
+        .err()
+        .unwrap();
+    assert!(err.connection_lost(), "{err:?}");
+}
+
+#[test]
+fn a_remote_session_whose_connection_dropped_between_calls_says_so() {
+    use flextight_remote::RemoteSession;
+    let host = host(0.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    host.drop_client();
+    wait_until("the host lets the client go", || host.client().is_none());
+    let start = Instant::now();
+    let err = remote.scan(&small_spec(), &mut ()).unwrap_err();
+    assert!(err.connection_lost(), "{err:?}");
+    assert!(start.elapsed() < Duration::from_secs(15), "no hang");
+    let again = remote.detect_holder(&mut ()).unwrap_err();
+    assert!(again.connection_lost(), "{again:?}");
 }

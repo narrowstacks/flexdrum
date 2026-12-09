@@ -248,6 +248,27 @@ pub struct Capabilities {
 }
 
 impl Capabilities {
+    /// What the scanner called `name` can do: the vendor and product it reports (e.g.
+    /// "Imacon Flextight 848", as a scanner host announces it). None for a name that is no
+    /// Flextight this driver can scan with.
+    pub fn for_scanner(name: &str) -> Option<Capabilities> {
+        const MODELS: [Model; 8] = [
+            Model::F848,
+            Model::F2848,
+            Model::F646,
+            Model::F343,
+            Model::F949,
+            Model::RF,
+            Model::X1,
+            Model::X5,
+        ];
+        let model = MODELS
+            .into_iter()
+            .filter(|m| name.contains(m.name()))
+            .max_by_key(|m| m.name().len())?;
+        Capabilities::of(model)
+    }
+
     fn of(model: Model) -> Option<Capabilities> {
         if !model.is_supported() {
             return None;
@@ -327,8 +348,28 @@ impl ScanSpec {
         }
     }
 
+    /// The frame to scan and the driver's request for it: the one way from a spec to a
+    /// [`ScanRequest`], for a [`Session`] and for a scanner on another machine alike.
+    /// `read_holder` reads the holder's code strip when [`ScanSpec::frame`] is None (what it
+    /// found and the standard frame that names); it is not called otherwise.
+    pub fn request(
+        &self,
+        read_holder: impl FnOnce() -> Result<(Detection, Option<Frame>)>,
+    ) -> Result<(Frame, ScanRequest)> {
+        let frame = match &self.frame {
+            Some(name) => frames::by_name(name).ok_or_else(|| {
+                Error::InvalidRequest(format!("unknown frame {name:?}; see the capabilities"))
+            })?,
+            None => {
+                let (detection, frame) = read_holder()?;
+                inserted_frame(detection, frame)?
+            }
+        };
+        Ok((frame, self.request_for(frame)?))
+    }
+
     /// The driver's request for `frame`.
-    fn request(&self, frame: Frame) -> Result<ScanRequest> {
+    fn request_for(&self, frame: Frame) -> Result<ScanRequest> {
         let mut req = ScanRequest::whole_frame(frame);
         req.dpi = self.dpi;
         req.zoom_to_crop = self.zoom;
@@ -341,6 +382,21 @@ impl ScanSpec {
         }
         Ok(req)
     }
+}
+
+/// The frame a holder read names, or why it names none to scan.
+fn inserted_frame(detection: Detection, frame: Option<Frame>) -> Result<Frame> {
+    frame.ok_or_else(|| {
+        Error::InvalidRequest(match detection {
+            Detection::Empty => "no holder in the scanner".into(),
+            Detection::Unreadable => {
+                "the holder's code strip could not be read; name the frame".into()
+            }
+            Detection::Code(c) => {
+                format!("holder code {c:04X} is not a standard holder; name the frame")
+            }
+        })
+    })
 }
 
 /// The window in cm from the frame's corner, checked against the frame.
@@ -415,6 +471,34 @@ pub struct LinearScan {
     pub info: ScanInfo,
 }
 
+impl LinearScan {
+    /// A scan from what the driver delivered: `width` pixels per row of interleaved 14-bit RGB
+    /// (as [`Scanner::acquire`](crate::scanner::Scanner::acquire) gives it, here or on a scanner
+    /// host), of `frame`, on `model`. The one place a driver scan becomes a [`LinearScan`].
+    pub fn from_driver(
+        width: u32,
+        data: Vec<u16>,
+        model: String,
+        film: Film,
+        frame: &Frame,
+        info: ScanInfo,
+    ) -> LinearScan {
+        let mut data = data;
+        data.iter_mut().for_each(|v| *v <<= 2);
+        LinearScan {
+            width,
+            height: (data.len() / (width as usize * 3).max(1)) as u32,
+            dpi: info.plan.dpi,
+            data,
+            model,
+            film,
+            frame: frame.name.to_owned(),
+            white_level: info.white_target / FULL_SCALE,
+            info,
+        }
+    }
+}
+
 /// What reading the holder's code strip found.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -423,6 +507,16 @@ pub struct HolderDetection {
     /// The standard frame the code names; None for an empty drum, an unreadable strip or a code
     /// this driver does not know (a custom holder, say).
     pub frame: Option<FrameInfo>,
+}
+
+impl HolderDetection {
+    /// What a read found, and the standard frame its code names (holders::resolve).
+    pub fn new(detection: Detection, frame: Option<&Frame>) -> HolderDetection {
+        HolderDetection {
+            detection,
+            frame: frame.and_then(FrameInfo::new),
+        }
+    }
 }
 
 /// An open connection to one scanner, kept for as many scans as the host wants. Calibration is
@@ -498,10 +592,7 @@ impl Session {
     /// Reads the code strip of the holder in the scanner. Moves the drum; takes a few seconds.
     pub fn detect_holder(&mut self, obs: &mut dyn Observer) -> Result<HolderDetection> {
         let (detection, frame) = self.read_holder(obs)?;
-        Ok(HolderDetection {
-            detection,
-            frame: frame.as_ref().and_then(FrameInfo::new),
-        })
+        Ok(HolderDetection::new(detection, frame.as_ref()))
     }
 
     /// The holder's code and the standard frame it names.
@@ -515,13 +606,7 @@ impl Session {
     /// [`Observer::canceled`] turns true. The scanner is stopped and the session stays usable
     /// after a cancel or a failure that is not [`Error::connection_lost`].
     pub fn scan(&mut self, spec: &ScanSpec, obs: &mut dyn Observer) -> Result<LinearScan> {
-        let frame = match &spec.frame {
-            Some(name) => frames::by_name(name).ok_or_else(|| {
-                Error::InvalidRequest(format!("unknown frame {name:?}; see the capabilities"))
-            })?,
-            None => self.inserted_frame(obs)?,
-        };
-        let req = spec.request(frame)?;
+        let (frame, req) = spec.request(|| self.read_holder(obs))?;
         let obs = RefCell::new(obs);
         let mut shared = Shared(&obs);
         let mut reported = None;
@@ -537,32 +622,14 @@ impl Session {
                 }
             })
             .map_err(|f| f.error)?;
-        Ok(LinearScan {
-            width: acquired.width,
-            height: acquired.height() as u32,
-            dpi: acquired.info.plan.dpi,
-            data: acquired.data.iter().map(|v| v << 2).collect(),
-            model: self.device.model.clone(),
-            film: spec.film,
-            frame: frame.name.to_owned(),
-            white_level: acquired.info.white_target / FULL_SCALE,
-            info: acquired.info,
-        })
-    }
-
-    fn inserted_frame(&mut self, obs: &mut dyn Observer) -> Result<Frame> {
-        let (detection, frame) = self.read_holder(obs)?;
-        frame.ok_or_else(|| {
-            Error::InvalidRequest(match detection {
-                Detection::Empty => "no holder in the scanner".into(),
-                Detection::Unreadable => {
-                    "the holder's code strip could not be read; name the frame".into()
-                }
-                Detection::Code(c) => {
-                    format!("holder code {c:04X} is not a standard holder; name the frame")
-                }
-            })
-        })
+        Ok(LinearScan::from_driver(
+            acquired.width,
+            acquired.data,
+            self.device.model.clone(),
+            spec.film,
+            &frame,
+            acquired.info,
+        ))
     }
 
     /// The driver's own connection, for what this module does not offer. Internal API: it may
@@ -650,6 +717,31 @@ mod tests {
         let (w, h) = caps.max_area_mm;
         assert!((w - 211.45).abs() < 0.01 && h == 250.0, "{w} x {h}");
         assert!(Capabilities::of(Model::X5).is_none());
+    }
+
+    #[test]
+    fn a_scanner_name_gives_its_models_capabilities() {
+        let caps = Capabilities::for_scanner("Imacon Flextight 848").unwrap();
+        assert_eq!(caps, Capabilities::of(Model::F848).unwrap());
+        assert!(Capabilities::for_scanner("Hasselblad Flextight 2848").is_none());
+        assert!(Capabilities::for_scanner("Imacon Flextight X5").is_none());
+        assert!(Capabilities::for_scanner("Epson V850").is_none());
+    }
+
+    #[test]
+    fn a_spec_without_a_frame_reads_the_holder_for_one() {
+        let spec = ScanSpec::default();
+        let (frame, req) = spec
+            .request(|| Ok((Detection::Code(0), Some(frame("60x60")))))
+            .unwrap();
+        assert_eq!((frame.name, req.frame.name), ("60x60", "60x60"));
+        let empty = spec.request(|| Ok((Detection::Empty, None))).unwrap_err();
+        assert!(matches!(empty, Error::InvalidRequest(m) if m.contains("no holder")));
+        let named = ScanSpec::new("60x60", Window::Whole, None, Film::Positive);
+        let (_, req) = named
+            .request(|| panic!("a named frame needs no holder read"))
+            .unwrap();
+        assert_eq!(req.white_target, f848::WHITE_TARGET);
     }
 
     #[test]
