@@ -136,6 +136,7 @@ impl ScanDocumentExt for ScanDocument {
             &self.current(),
             path,
             bits,
+            self.dpi,
             opts,
             meta.as_ref(),
         )
@@ -190,14 +191,16 @@ fn export_scan_tiff(doc: &ScanDocument, path: &Path, enc16: fn(u16) -> u16) -> R
 }
 
 /// [`ScanDocumentExt::export_tiff_with`] of `setting` (the document's own, or a flat positive's)
-/// with the roll metadata to write (or none). `image` is the document's pixels, loaded once by
-/// the caller.
+/// at `dpi`, with the roll metadata to write (or none). `image` is the document's pixels, loaded
+/// once by the caller.
+#[allow(clippy::too_many_arguments)] // one export's inputs, each needed and all distinct
 pub(crate) fn export_tiff_meta(
     doc: &ScanDocument,
     image: &Image,
     setting: &ImageSetting,
     path: &Path,
     bits: u16,
+    dpi: f64,
     opts: &ExportOptions,
     meta: Option<&ExportMeta>,
 ) -> Result<()> {
@@ -210,7 +213,7 @@ pub(crate) fn export_tiff_meta(
         .map(|c| c.conversion_for(&setting))
         .transpose()?;
     let plain = PlainTiff {
-        dpi: doc.dpi,
+        dpi,
         enc16: flexcolor16,
         description: json.as_deref(),
         icc: conversion.as_ref().map(|c| c.icc()),
@@ -218,10 +221,10 @@ pub(crate) fn export_tiff_meta(
         meta,
     };
     let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
-    let (dark, dpi) = (doc.dark_std_dev(), doc.dpi);
+    let (dark, scan_dpi) = (doc.dark_std_dev(), doc.dpi);
     let convert = conversion.clone();
     let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
-        develop::converted_bands(image, &setting, dark, dpi, convert.as_deref(), sink)
+        develop::converted_bands(image, &setting, dark, scan_dpi, convert.as_deref(), sink)
     });
     write_plain_with(path, size, gray, bits, &plain, bands)
 }
