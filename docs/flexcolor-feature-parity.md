@@ -389,8 +389,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Network scanning**: the scanner on one machine (`flexctl serve`), the app on another, over an
   encrypted link with a shared secret; files are written on the app's machine. A scan the
   network cut short is finished on the host and collected when the app reconnects. Hosts are
-  found on the LAN (mDNS) and paired by a short code (SPAKE2)
-  (`crates/flexdrum-session/src/remote/`, [network-scanning](roadmap/network-scanning.md)).
+  found on the LAN (mDNS) and paired by a short code (SPAKE2). The client is MIT
+  (`crates/flextight-remote`) and other programs scan through it too; the host stays in
+  `crates/flexdrum-session/src/remote/` ([network-scanning](roadmap/network-scanning.md)).
 - **Scan provenance** (take, exposure, calibration age, firmware) in the file and Info section.
 - **Color-managed viewer**, before/after split, clipping overlays.
 - **Live scan view** with rows filling in, simulator speed control and optional effects.
@@ -409,7 +410,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   headroom, `capabilities --json`, Ctrl-C and SIGTERM stop the scan and exit 130; [cli.md](cli.md)).
 - **Scanner library for other programs**: the stable `flextight::api` (Rust) and its Python
   bindings, scans as linear 16-bit numpy arrays with progress and cancel, shaped for NegPy's
-  scanner backends (`crates/flextight-py`; simulator only so far).
+  scanner backends, for a scanner on this machine or on a scanner host (`Session.connect`,
+  `pair`, `list_hosts`) (`crates/flextight-py`; simulator only so far).
 - **Universal macOS build** and Linux/Windows transports.
 
 ## Open questions and unverified items

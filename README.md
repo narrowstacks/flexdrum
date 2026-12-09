@@ -109,7 +109,9 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
 | `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
 | `crates/flexctl` | Command line tool ([docs](docs/cli.md)) |
-| `crates/flextight-py` | Python bindings for the scanner driver (MIT, [docs](crates/flextight-py/README.md)) |
+| `crates/flextight-remote` | Network scanning client (MIT): the protocol, the connection to a scanner host, LAN discovery, pairing |
+| `crates/flexdrum-session` | The scanner session worker and the scanner host (`flexctl serve`) |
+| `crates/flextight-py` | Python bindings for the scanner driver, local and through a scanner host (MIT, [docs](crates/flextight-py/README.md)) |
 | `docs/re` | Notes on how FlexColor and the scanners work, from reverse engineering for interoperability |
 | `docs/roadmap` | Planned work, one file per item |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
@@ -125,7 +127,8 @@ General Public License, version 3 or later: see [LICENSE](LICENSE).
 
 The scanner and file format crates are MIT licensed so other tools can reuse them: `flextight`
 (Flextight protocol, calibration, firmware import), its Python bindings (`flextight-py`),
-`flextight-transport` (SCSI and FireWire transports) and `fff-format` (reading and writing
+`flextight-transport` (SCSI and FireWire transports), `flextight-remote` (the network scanning
+client: protocol, connection, discovery, pairing) and `fff-format` (reading and writing
 FlexColor 3F files: TIFF/BigTIFF, previews, FlexColor settings). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
 
 ## Trademarks
