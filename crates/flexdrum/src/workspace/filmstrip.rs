@@ -59,7 +59,9 @@ impl Workspace {
         Badges {
             unsaved: d.is_dirty(),
             flavor: d.flavor(),
-            engine: (!film.is_positive()).then(|| develop::engine(&d.setting())),
+            // Positives are badged only off the classic engine, which most of them use.
+            engine: Some(develop::engine(&d.setting()))
+                .filter(|&e| !film.is_positive() || e != EngineKind::Classic),
             failed: jobs + usize::from(matches!(d.save, SaveState::Failed(_))),
         }
     }

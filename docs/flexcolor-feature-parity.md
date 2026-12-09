@@ -358,6 +358,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   rebate, roll fit shared across frames, crosstalk correction, white balance picker
   (`img/negative.rs`, `img/rebate.rs`, `app/workspace/negative.rs`;
   [modern-negative-engines](roadmap/modern-negative-engines.md)).
+- **Modern slide engine** (Print and Flat for positives): white balance and exposure in linear
+  light, a tone curve on the max-RGB norm that keeps hue and never clips, auto fit on the
+  detected pictures (`img/slide.rs`; [modern-slide-engine](roadmap/modern-slide-engine.md)).
 - **Flat, unclipped positive output** for finishing elsewhere: the Flat positive batch preset
   and `flexctl --flat` (16-bit ProPhoto TIFF, ranges widened until under 0.01 % clips)
   ([flat-positive-output](roadmap/flat-positive-output.md)).

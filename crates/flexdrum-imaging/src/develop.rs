@@ -21,6 +21,7 @@ use crate::repair::{self, Fill, Marks, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::sharpen::modern::{ModernSharpen, Sharpened};
+use crate::slide::SlideParams;
 use crate::straighten;
 
 /// Settings key holding the engine choice. FlexColor ignores it; the FlexColor save flavor drops it.
@@ -89,7 +90,8 @@ pub fn film(s: &ImageSetting) -> Film {
 pub fn engine(s: &ImageSetting) -> EngineKind {
     match choice(s) {
         EngineChoice::Classic => EngineKind::Classic,
-        EngineChoice::Modern(p) => match p.output {
+        EngineChoice::Modern(NegativeParams { output, .. })
+        | EngineChoice::Slide(SlideParams { output, .. }) => match output {
             NegOutput::Flat => EngineKind::Flat,
             NegOutput::Print { .. } => EngineKind::Print,
         },
@@ -100,20 +102,30 @@ pub fn engine(s: &ImageSetting) -> EngineKind {
 pub fn negative_params(s: &ImageSetting) -> Option<NegativeParams> {
     match choice(s) {
         EngineChoice::Modern(p) => Some(p),
-        EngineChoice::Classic => None,
+        EngineChoice::Classic | EngineChoice::Slide(_) => None,
+    }
+}
+
+/// The slide parameters of a positive that uses the Print or Flat engine.
+pub fn slide_params(s: &ImageSetting) -> Option<SlideParams> {
+    match choice(s) {
+        EngineChoice::Slide(p) => Some(p),
+        EngineChoice::Classic | EngineChoice::Modern(_) => None,
     }
 }
 
 /// Which profile describes a setting's developed RGB: the scanner's input profile for the
-/// classic engine (as FlexColor), sRGB for the Print and Flat engines.
+/// classic engine (as FlexColor) and for every positive, sRGB for negatives' Print and Flat.
 pub fn color_source(s: &ImageSetting) -> icc::Source {
-    engine_source(engine(s))
+    engine_source(film(s), engine(s))
 }
 
-/// The profile of an engine's developed RGB (see [`color_source`]).
-pub fn engine_source(e: EngineKind) -> icc::Source {
+/// The profile of a film's developed RGB with an engine (see [`color_source`]). The slide
+/// engine keeps the scanner's RGB and encoding, so the input profile describes it.
+pub fn engine_source(film: Film, e: EngineKind) -> icc::Source {
     match e {
         EngineKind::Classic => icc::Source::Scanner,
+        _ if film.is_positive() => icc::Source::Scanner,
         EngineKind::Flat | EngineKind::Print => icc::Source::Srgb,
     }
 }
@@ -133,8 +145,8 @@ pub struct FitHints<'a> {
 }
 
 /// Fits `base` to a scan (any size; it is downscaled for analysis) and sets its engine.
-/// Positives always get the classic engine, whatever `engine` asks for. `auto_levels` re-derives
-/// the classic Highlight/Shadow values; leave it off to keep levels from a preset or the file.
+/// Positives get the slide engine for Print and Flat (`slide`). `auto_levels` re-derives the
+/// classic Highlight/Shadow values; leave it off to keep levels from a preset or the file.
 pub fn fit(
     base: ImageSetting,
     engine: EngineKind,
@@ -152,11 +164,6 @@ pub fn fit_with(
     auto_levels: bool,
     hints: FitHints<'_>,
 ) -> Result<ImageSetting> {
-    let engine = if film(&base).is_positive() {
-        EngineKind::Classic
-    } else {
-        engine
-    };
     let preview = image.downscale(1024);
     let choice = match engine {
         EngineKind::Classic => {
@@ -164,6 +171,18 @@ pub fn fit_with(
                 pipeline::auto_levels(&mut base.correction, &preview);
             }
             EngineChoice::Classic
+        }
+        EngineKind::Flat | EngineKind::Print if film(&base).is_positive() => {
+            let output = match engine {
+                EngineKind::Flat => NegOutput::Flat,
+                _ => NegOutput::Print { contrast: 1.0 },
+            };
+            let gray = film(&base).is_gray();
+            EngineChoice::Slide(SlideParams::analyze(
+                &fit_area(&preview, hints),
+                output,
+                gray,
+            ))
         }
         EngineKind::Flat | EngineKind::Print => {
             let (output, clip) = match engine {
@@ -281,8 +300,42 @@ pub fn auto_correct(
             p.crosstalk = old.crosstalk;
             let _ = set_choice(&mut out, &EngineChoice::Modern(p));
         }
+        EngineChoice::Slide(old) => {
+            let preview = image.downscale(1024);
+            let area = match region {
+                Some(r) => crate::tone::patch(&preview, r),
+                None => fit_area(&preview, hints),
+            };
+            let mut p = SlideParams::analyze(&area, old.output, is_gray(s));
+            p.exposure = old.exposure;
+            p.balance = old.balance;
+            p.saturation = old.saturation;
+            let _ = set_choice(&mut out, &EngineChoice::Slide(p));
+        }
     }
     out
+}
+
+/// The pixels a slide fit looks at: the pictures frame detection finds (the hints' sample, or a
+/// new one when the film size is known), all of them together on a strip, else the whole
+/// preview. Leaves the mount, the holder and open light out of the fit.
+fn fit_area(preview: &Image, hints: FitHints<'_>) -> Vec<[u16; 3]> {
+    let owned;
+    let sample = match hints.sample {
+        Some(s) => s,
+        None => {
+            owned = hints
+                .size_cm
+                .map(|cm| rebate::sample(preview, cm, hints.nominal_cm))
+                .unwrap_or_default();
+            &owned
+        }
+    };
+    if sample.pictures.is_empty() {
+        negative::pixels(preview)
+    } else {
+        sample.pictures.concat()
+    }
 }
 
 /// A fit of `image` alone for a frame on a roll that opts out of the roll's fit: its density
@@ -425,10 +478,21 @@ pub fn adjustments(s: &ImageSetting) -> Adjustments {
                 },
             }
         }
-        EngineChoice::Modern(p) => Adjustments::Negative {
-            exposure: p.exposure,
-            balance: p.balance,
-            print_contrast: match p.output {
+        EngineChoice::Modern(NegativeParams {
+            exposure,
+            balance,
+            output,
+            ..
+        })
+        | EngineChoice::Slide(SlideParams {
+            exposure,
+            balance,
+            output,
+            ..
+        }) => Adjustments::Negative {
+            exposure,
+            balance,
+            print_contrast: match output {
                 NegOutput::Print { contrast } => Some(contrast),
                 NegOutput::Flat => None,
             },
@@ -476,21 +540,24 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
             balance,
             print_contrast,
         } => {
-            let EngineChoice::Modern(old) = choice(s) else {
-                return;
+            let old = choice(s);
+            let mut new = old.clone();
+            let (e, b, output) = match &mut new {
+                EngineChoice::Classic => return,
+                EngineChoice::Modern(p) => (&mut p.exposure, &mut p.balance, &mut p.output),
+                EngineChoice::Slide(p) => (&mut p.exposure, &mut p.balance, &mut p.output),
             };
-            let mut p = old.clone();
-            p.exposure = exposure;
-            p.balance = balance;
-            if let (NegOutput::Print { .. }, Some(contrast)) = (p.output, print_contrast) {
-                p.output = NegOutput::Print { contrast };
+            *e = exposure;
+            *b = balance;
+            if let (NegOutput::Print { .. }, Some(contrast)) = (*output, print_contrast) {
+                *output = NegOutput::Print { contrast };
             }
             // Left as stored when nothing changes: serializing again could reformat the key.
-            if p == old {
+            if new == old {
                 return;
             }
-            // Serializing NegativeParams to a plist cannot fail.
-            let _ = set_choice(s, &EngineChoice::Modern(p));
+            // Serializing the parameters to a plist cannot fail.
+            let _ = set_choice(s, &new);
         }
     }
 }
@@ -500,6 +567,7 @@ pub fn set_adjustments(s: &mut ImageSetting, a: &Adjustments) {
 pub fn neutral_balance(s: &ImageSetting, patch: [f32; 3]) -> Option<[f32; 3]> {
     match choice(s) {
         EngineChoice::Modern(p) => Some(p.neutral_balance(patch)),
+        EngineChoice::Slide(p) => Some(p.neutral_balance(patch)),
         EngineChoice::Classic => None,
     }
 }
@@ -899,7 +967,7 @@ pub fn flat_positive(
     let fitted;
     let p = match choice(s) {
         EngineChoice::Modern(p) => p,
-        EngineChoice::Classic => {
+        EngineChoice::Classic | EngineChoice::Slide(_) => {
             fitted = fit(s.clone(), EngineKind::Flat, linear, false)?;
             negative_params(&fitted).expect("a negative fitted for Flat has parameters")
         }
@@ -1250,11 +1318,35 @@ mod tests {
     }
 
     #[test]
-    fn positives_always_fit_to_classic() {
+    fn positives_fit_to_the_slide_engine() {
         for e in [EngineKind::Flat, EngineKind::Print] {
             let s = fit(default_setting(Film::Positive), e, &negative_scan(), true).unwrap();
-            assert_eq!(engine(&s), EngineKind::Classic);
+            assert_eq!(engine(&s), e);
+            assert!(slide_params(&s).is_some() && negative_params(&s).is_none());
             assert_eq!(film(&s), Film::Positive);
+            // The slide engine keeps the scanner's RGB, which the input profile describes.
+            assert_eq!(color_source(&s), icc::Source::Scanner);
+            // FlexColor gets a classic positive.
+            assert_eq!(engine(&flexcolor_setting(&s)), EngineKind::Classic);
+            let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
+            assert_eq!(slide_params(&back), slide_params(&s));
+            // Exposure, balance and contrast go through the shared adjustments.
+            let mut t = s.clone();
+            set_adjustments(
+                &mut t,
+                &Adjustments::Negative {
+                    exposure: 0.5,
+                    balance: [0.1, 0.0, -0.1],
+                    print_contrast: Some(1.3),
+                },
+            );
+            let p = slide_params(&t).unwrap();
+            assert_eq!((p.exposure, p.balance), (0.5, [0.1, 0.0, -0.1]));
+            let want = match e {
+                EngineKind::Print => NegOutput::Print { contrast: 1.3 },
+                _ => NegOutput::Flat,
+            };
+            assert_eq!(p.output, want);
         }
         let s = fit(
             default_setting(Film::BwNegative),
@@ -1430,9 +1522,9 @@ mod tests {
         let back = ImageSetting::from_plist(&s.to_plist()).unwrap();
         assert_eq!(film(&back), Film::BwPositive);
         assert_eq!(film(&flexcolor_setting(&back)), Film::BwPositive);
-        // Positives, color or B&W, only develop with the classic engine.
+        // B&W positives develop gray with the slide engine too.
         let fitted = fit(s, EngineKind::Print, &negative_scan(), true).unwrap();
-        assert_eq!(engine(&fitted), EngineKind::Classic);
+        assert_eq!(engine(&fitted), EngineKind::Print);
         assert_eq!(film(&fitted), Film::BwPositive);
         assert!(develop(&negative_scan(), &fitted, 2.0, 0.0, false).gray);
         assert_eq!(film(&default_setting(Film::Positive)), Film::Positive);

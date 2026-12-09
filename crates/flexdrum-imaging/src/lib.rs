@@ -42,6 +42,7 @@ pub mod roundtrip;
 pub mod setups;
 pub mod sharpen;
 pub mod sharpness;
+pub mod slide;
 pub mod stocks;
 pub mod straighten;
 pub mod tile;

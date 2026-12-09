@@ -89,10 +89,10 @@ impl Workspace {
     ) -> Stateful<Div> {
         let pos = self.film.is_positive();
         let help = match self.engine {
-            EngineKind::Classic if pos => {
-                "FlexColor 4.8's own correction. Print and Flat are negative conversions."
-            }
             EngineKind::Classic => "FlexColor 4.8's own correction, as in the original app.",
+            EngineKind::Print if pos => {
+                "White balance in linear light, soft highlights that keep their hue, nothing clipped."
+            }
             EngineKind::Print => "Film base removed in density space, print-like contrast.",
             EngineKind::Flat => "Flat, unclipped positive to finish in other software.",
         };
@@ -106,9 +106,8 @@ impl Workspace {
                 ("eng-print", "Print", EngineKind::Print),
                 ("eng-flat", "Flat", EngineKind::Flat),
             ] {
-                let disabled = pos && e != EngineKind::Classic;
                 seg = seg.child(
-                    segment(id, label, None, self.engine == e, disabled, cx)
+                    segment(id, label, None, self.engine == e, false, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
                 );
             }

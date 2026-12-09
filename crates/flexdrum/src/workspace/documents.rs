@@ -37,9 +37,7 @@ impl Workspace {
             let s = self.docs[i].setting();
             self.engine = develop::engine(&s);
             self.film = develop::film(&s);
-            if !self.film.is_positive() {
-                self.negative_engine = self.engine;
-            }
+            self.remember_engine();
             if let Kind::Preview { frame, .. } = self.docs[i].kind() {
                 self.frame = *frame;
             }

@@ -115,13 +115,13 @@ impl Workspace {
         if self.film == f {
             return false;
         }
-        if !self.film.is_positive() {
-            self.negative_engine = self.engine;
-        }
+        self.remember_engine();
         self.film = f;
-        if !f.is_positive() {
-            self.engine = self.negative_engine;
-        }
+        self.engine = if f.is_positive() {
+            self.positive_engine
+        } else {
+            self.negative_engine
+        };
         true
     }
 
@@ -199,12 +199,21 @@ impl Workspace {
     }
 
     pub(super) fn set_engine(&mut self, e: EngineKind, cx: &mut Context<Self>) {
-        if self.engine == e || (self.film.is_positive() && e != EngineKind::Classic) {
+        if self.engine == e {
             return;
         }
         self.engine = e;
-        self.negative_engine = e;
+        self.remember_engine();
         self.refit(cx);
+    }
+
+    /// Keeps the engine as the one the film's kind (positive or negative) returns to.
+    pub(super) fn remember_engine(&mut self) {
+        if self.film.is_positive() {
+            self.positive_engine = self.engine;
+        } else {
+            self.negative_engine = self.engine;
+        }
     }
 
     /// Film type or engine changed: rebuild the setting from defaults and fit it to the image.

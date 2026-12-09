@@ -117,9 +117,10 @@ enum GrayMixArg {
 enum EngineArg {
     /// FlexColor 4.8's own correction pipeline.
     Classic,
-    /// Density-based negative conversion, flat (low contrast, unclipped) positive.
+    /// Flat (low contrast, unclipped) positive: density-based for negatives, linear for slides.
     Flat,
-    /// Density-based negative conversion with a print-like curve.
+    /// Print-like curve: density-based for negatives; for slides, white balance in linear light
+    /// and a soft, hue-keeping shoulder.
     Print,
 }
 
@@ -527,9 +528,7 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
         EngineArg::Flat => EngineKind::Flat,
         EngineArg::Print => EngineKind::Print,
     };
-    if engine != EngineKind::Classic && develop::film(&s).is_positive() {
-        eprintln!("note: positives always use the classic engine");
-    } else if out.flexcolor && engine != EngineKind::Classic {
+    if out.flexcolor && engine != EngineKind::Classic {
         eprintln!(
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"
         );
