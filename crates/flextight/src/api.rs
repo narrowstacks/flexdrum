@@ -45,7 +45,7 @@ use crate::holders;
 use crate::model::{Model, f848};
 use crate::optics::Calibration;
 use crate::scanner::{ScanRequest, Scanner, plan_scan};
-use crate::sim::SimConfig;
+use crate::sim::{SimConfig, SimSpeed};
 
 pub use crate::holders::Detection;
 pub use crate::scanner::{FirmwareState, Observer, ScanInfo};
@@ -117,7 +117,8 @@ pub fn list_devices(include_sim: bool) -> Result<Vec<DeviceInfo>> {
 }
 
 fn find(include_sim: bool) -> Result<Vec<Candidate>> {
-    let sim = SimSource::new(SimConfig::from_env());
+    // Listing needs only the simulator's name, not its environment.
+    let sim = SimSource::new(SimConfig::default());
     let mut sources: Vec<&dyn ScannerSource> = vec![&ScsiSource];
     if include_sim {
         sources.push(&sim);
@@ -600,10 +601,13 @@ pub struct Session {
 
 impl Session {
     /// Connects to the scanner [`list_devices`] reported as `id`. Fails with
-    /// [`Error::Disconnected`] when no scanner has that id now.
+    /// [`Error::Disconnected`] when no scanner has that id now. [`SIM_ID`] opens the simulator
+    /// as [`SimConfig::from_env`] sets it up, instant unless `FLEXDRUM_SIM_SPEED` says otherwise
+    /// and without a scan file loader (`FLEXDRUM_SIM_IMAGE` gets a warning and the test chart;
+    /// [`Session::open_sim`] takes a config built with one).
     pub fn open(id: &str) -> Result<Session> {
         if id == SIM_ID {
-            return Session::open_sim(SimConfig::from_env());
+            return Session::open_sim(SimConfig::from_env(SimSpeed::INSTANT, None));
         }
         let found = find(false)?;
         let c = found.iter().find(|c| c.id == id).ok_or_else(|| {

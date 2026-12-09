@@ -629,8 +629,11 @@ impl Session {
         sense_errors: Option<Vec<(Option<u8>, u16)>>,
         unplug_after_reads: Option<u32>,
     ) -> PyResult<Session> {
-        let mut config = SimConfig::from_env();
-        config.speed = SimSpeed::new(speed);
+        // No scan file loader here: FLEXDRUM_SIM_IMAGE leaves the test chart (documented).
+        let mut config = SimConfig {
+            speed: SimSpeed::new(speed),
+            ..SimConfig::from_env(SimSpeed::INSTANT, None)
+        };
         if empty_drum {
             config.holder = None;
         }

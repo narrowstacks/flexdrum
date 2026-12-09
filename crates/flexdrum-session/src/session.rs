@@ -384,36 +384,28 @@ impl Session {
     }
 }
 
-/// The image `FLEXDRUM_SIM_IMAGE` names (a 3F or TIFF), loaded once per process; None when unset
-/// or unreadable (a warning is logged and the simulator keeps its test chart).
-fn sim_image() -> Option<SimImage> {
-    static IMAGE: std::sync::OnceLock<Option<SimImage>> = std::sync::OnceLock::new();
-    IMAGE
-        .get_or_init(|| {
-            let path = SimConfig::image_path_from_env()?;
-            let (image, positive) = match flexdrum_imaging::workflow::open_film_pixels(&path) {
-                Ok(p) => p,
-                Err(e) => {
-                    log::warn!(
-                        "FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
-                        path.display()
-                    );
-                    return None;
-                }
-            };
-            SimImage::new(image.width, image.height, Arc::new(image.data))
-                .map(|i| i.with_positive(positive))
-        })
-        .clone()
+/// Decodes a 3F or TIFF for the simulator to scan: the [`flextight::sim::ImageLoader`] the app
+/// and `flexctl` pass to [`SimConfig::from_env`].
+pub fn load_sim_image(path: &std::path::Path) -> Result<SimImage, String> {
+    let (image, positive) =
+        flexdrum_imaging::workflow::open_film_pixels(path).map_err(|e| e.to_string())?;
+    SimImage::new(image.width, image.height, Arc::new(image.data))
+        .map(|i| i.with_positive(positive))
+        .ok_or_else(|| "empty image".into())
+}
+
+/// The simulator as the environment sets it up, read (and its image decoded) once per process.
+fn sim_env() -> &'static SimConfig {
+    static CONFIG: std::sync::OnceLock<SimConfig> = std::sync::OnceLock::new();
+    CONFIG.get_or_init(|| SimConfig::from_env(SimSpeed::REALISTIC, Some(load_sim_image)))
 }
 
 fn open(source: &Source, speed: &SimSpeed, faults: &SimFaults) -> flextight::Result<Scanner> {
     match source {
         Source::Simulator => SimSource::new(SimConfig {
-            image: sim_image(),
             speed: speed.clone(),
             faults: faults.clone(),
-            ..SimConfig::from_env()
+            ..sim_env().clone()
         })
         .candidate()
         .open(),
