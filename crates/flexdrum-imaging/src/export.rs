@@ -330,10 +330,24 @@ pub(crate) fn export_linked(
     link: Option<&crate::roundtrip::Link>,
 ) -> Result<()> {
     let format = spec.format;
+    if format == Format::Dng {
+        let dng = DngOptions {
+            content: spec.dng_content,
+            input: opts.color.as_ref().and_then(|c| c.input.clone()),
+            gps: spec.gps,
+            credit: spec.credit.clone(),
+        };
+        for note in doc.export_dng(path, &dng)?.notes {
+            log::info!("{}: {note}", path.display());
+        }
+        return Ok(());
+    }
+    // The pixels, loaded once (read back from the 3F when unloaded) for every stage below.
+    let image = doc.image.load()?;
     let mut setting = doc.current();
     let flat_opts;
-    let opts = if spec.flat && format != Format::Dng {
-        if let Some((flat, fit)) = develop::flat_positive(&setting, &*doc.image.load()?)? {
+    let opts = if spec.flat {
+        if let Some((flat, fit)) = develop::flat_positive(&setting, &image)? {
             log::info!(
                 "{}: flat positive: ranges widened x{:.3}, {:.4}% of samples clipped (was \
                  {:.4}%), output {:.4} to {:.4}",
@@ -352,18 +366,6 @@ pub(crate) fn export_linked(
         opts
     };
     let (width, height) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
-    if format == Format::Dng {
-        let dng = DngOptions {
-            content: spec.dng_content,
-            input: opts.color.as_ref().and_then(|c| c.input.clone()),
-            gps: spec.gps,
-            credit: spec.credit.clone(),
-        };
-        for note in doc.export_dng(path, &dng)?.notes {
-            log::info!("{}: {note}", path.display());
-        }
-        return Ok(());
-    }
     let export_meta = ExportMeta::credited(
         ExportMeta::for_export(doc, spec.gps, link),
         doc,
@@ -373,6 +375,7 @@ pub(crate) fn export_linked(
     if format == Format::Tiff && !spec.processes(width, height) {
         return crate::document::export_tiff_meta(
             doc,
+            &image,
             &setting,
             path,
             spec.bits(),
@@ -423,6 +426,7 @@ pub(crate) fn export_linked(
     let mut bands: Bands<'_> = Box::new(|sink: &mut BandSink<'_>| {
         output_bands(
             doc,
+            &image,
             &setting,
             conversion.as_deref(),
             size,
@@ -474,6 +478,7 @@ fn flat_options(opts: &ExportOptions) -> ExportOptions {
 /// says. No stage holds more than a band and the overlap rows its filter reads.
 fn output_bands(
     doc: &ScanDocument,
+    image: &Image,
     setting: &ImageSetting,
     conv: Option<&Conversion>,
     size: (usize, usize),
@@ -486,7 +491,7 @@ fn output_bands(
     let mut sharpen = Sharpen::new(size, sharpening).map(Banded::new);
     let mut sharpened = |b: &Image| Banded::pass(&mut sharpen, b, sink);
     develop::converted_bands(
-        &*doc.image.load().map_err(io::Error::other)?,
+        image,
         setting,
         doc.dark_std_dev(),
         doc.dpi,
@@ -1561,11 +1566,20 @@ mod tests {
             let conv = o.color.as_ref().unwrap().conversion_for(&s).unwrap();
             assert!(!conv.is_identity(), "gray {gray}");
             let streamed = d.join(format!("streamed-{gray}.tif"));
-            crate::document::export_tiff_meta(&doc, &s, &streamed, 16, &o, None).unwrap();
+            let image = doc.image.load().unwrap();
+            crate::document::export_tiff_meta(&doc, &image, &s, &streamed, 16, &o, None).unwrap();
             let buffered = d.join(format!("buffered-{gray}.tif"));
             let size = develop::oriented_size(doc.image.width(), doc.image.height(), &s);
             let img = collect(size.0, |sink| {
-                output_bands(&doc, &s, Some(&conv), size, OutputSharpening::Off, sink)
+                output_bands(
+                    &doc,
+                    &image,
+                    &s,
+                    Some(&conv),
+                    size,
+                    OutputSharpening::Off,
+                    sink,
+                )
             })
             .unwrap();
             crate::document::write_plain(&buffered, &img, gray, 16, doc.dpi).unwrap();
