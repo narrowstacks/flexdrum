@@ -682,6 +682,8 @@ impl Workspace {
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             this.refresh_display(window, cx);
             this.follow_system_accent(cx);
+            // Live effects paused in the background (on Intel) start again.
+            this.ensure_live_ticker(cx);
         }));
         // While the shortcut editor records, keys go to it instead of running their actions.
         let weak = cx.weak_entity();

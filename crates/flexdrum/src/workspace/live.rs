@@ -25,6 +25,7 @@ use gpui_kit::*;
 
 use super::{Workspace, fx};
 use crate::batch::Crop;
+use crate::platform;
 use crate::render;
 use crate::session::{LiveTarget, RowBand, ScanHold};
 use crate::theme::palette;
@@ -248,10 +249,13 @@ impl EffectsRate {
     }
 }
 
-/// Whether this machine runs full effects under Auto: Apple silicon's GPUs handle the blurred
-/// glows with room to spare; Intel Macs' integrated GPUs may not.
-pub fn capable_machine() -> bool {
-    cfg!(target_arch = "aarch64")
+/// Whether decorative animation (the live effects) runs now: always while the window is key,
+/// and in the background too on Apple silicon. On Intel it pauses while another app is in
+/// front (new rows still show as they arrive): the integrated GPU would redraw the whole
+/// window, 5K on an iMac, for effects nobody watches. The performance profile (#352) is to
+/// replace `arm_cpu()` here, pausing in the background on every machine under Reduced.
+fn decorating(cx: &App) -> bool {
+    platform::arm_cpu() || cx.active_window().is_some()
 }
 
 /// A rectangle in normalized coordinates (0..1) of an area.
@@ -783,7 +787,7 @@ impl Workspace {
             && match self.settings.effects_quality {
                 EffectsQuality::Light => false,
                 EffectsQuality::Full => true,
-                EffectsQuality::Auto => capable_machine() && !self.fx_throttled,
+                EffectsQuality::Auto => platform::arm_cpu() && !self.fx_throttled,
             }
     }
 
@@ -793,9 +797,10 @@ impl Workspace {
         if self.full_effects(cx) { e } else { e.light() }
     }
 
-    /// The live scan needs redrawing every frame, and how often.
+    /// The live scan needs redrawing every frame, and how often: not with reduced motion, nor
+    /// while the effects pause in the background ([`decorating`]).
     fn live_frame_interval(&self, cx: &App) -> Option<Duration> {
-        if self.live.is_none() || cx.reduce_motion() {
+        if self.live.is_none() || cx.reduce_motion() || !decorating(cx) {
             return None;
         }
         let full = self.full_effects(cx);
@@ -808,10 +813,11 @@ impl Workspace {
         on.then(|| self.settings.effects_rate.interval(full, self.native_fps))
     }
 
-    /// Redraws the live view while an animated scan runs (not with reduced motion), at the chosen
-    /// rate (Auto: about 60 times a second with full effects, 30 with light ones). Only that view
-    /// is notified per frame, not `Workspace`. Under Auto, frames that keep arriving late step
-    /// the effects down to light for the rest of the session.
+    /// Redraws the live view while an animated scan runs (not with reduced motion, nor while the
+    /// effects pause in the background: the window coming to the front restarts it), at the
+    /// chosen rate (Auto: about 60 times a second with full effects, 30 with light ones). Only
+    /// that view is notified per frame, not `Workspace`. Under Auto, frames that keep arriving
+    /// late step the effects down to light for the rest of the session.
     pub(super) fn ensure_live_ticker(&mut self, cx: &mut Context<Self>) {
         if self.live_ticking || self.live_frame_interval(cx).is_none() {
             return;

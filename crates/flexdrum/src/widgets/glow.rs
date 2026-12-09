@@ -1,6 +1,7 @@
-//! The Scan button's glow, a view of its own: while a scan runs it pulses every frame, and only
-//! this view is drawn again for that, not the workspace around it. The pulse holds still with
-//! reduced motion on; Flat has no glow at all.
+//! The Scan button's glow, a view of its own: when a batch starts it pulses a few times
+//! ([`effects::PULSE_CYCLES`]), drawing only this view again each frame, then holds still for the
+//! rest of the batch, so a long batch draws no frames for it. The pulse holds still with reduced
+//! motion on; Flat has no glow at all.
 
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ pub enum Glow {
     Off,
     /// The steady accent glow of the primary action.
     Still,
-    /// Breathing while a scan runs.
+    /// Breathing when a batch starts, then held at the pulse's rest while it runs.
     Pulse,
 }
 
@@ -27,6 +28,9 @@ pub struct ScanGlow {
     glow: Glow,
     /// What the glow is drawn from: the accent, the style and the button's radius.
     look: Option<(Hsla, Style, f32)>,
+    /// The pulse is still running its cycles; the task ends them.
+    breathing: bool,
+    _settle: Option<Task<()>>,
 }
 
 impl ScanGlow {
@@ -35,10 +39,30 @@ impl ScanGlow {
         let p = palette(cx);
         let look = Some((p.accent, p.style, p.radius.control));
         if self.glow != glow || self.look != look {
+            if glow == Glow::Pulse && self.glow != Glow::Pulse {
+                self.breathe(cx);
+            }
             self.glow = glow;
             self.look = look;
             cx.notify();
         }
+    }
+
+    /// Starts the pulse's cycles and the timer that holds it still after them.
+    fn breathe(&mut self, cx: &mut Context<Self>) {
+        let cycles = effects::PULSE_CYCLES;
+        self.breathing = cycles > 0;
+        self._settle = self.breathing.then(|| {
+            let length = Duration::from_secs_f32(effects::PULSE_SECONDS * cycles as f32);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(length).await;
+                this.update(cx, |g, cx| {
+                    g.breathing = false;
+                    cx.notify();
+                })
+                .ok();
+            })
+        });
     }
 
     /// The style a cached [`ScanGlow`] view is laid out at: over its parent, under the button.
@@ -58,7 +82,7 @@ impl Render for ScanGlow {
         let pulse = self.glow == Glow::Pulse && effects::scan_pulse(&p) && !cx.reduce_motion();
         match self.glow {
             Glow::Off => base.into_any_element(),
-            _ if pulse => base
+            _ if pulse && self.breathing => base
                 .with_animation(
                     "scan-pulse",
                     Animation::new(Duration::from_secs_f32(effects::PULSE_SECONDS))
@@ -67,6 +91,8 @@ impl Render for ScanGlow {
                     move |d, t| d.shadow(effects::pulse_glow(&p, t)),
                 )
                 .into_any_element(),
+            // Held where a cycle ends, so the last one runs into it without a jump.
+            _ if pulse => base.shadow(effects::pulse_glow(&p, 0.)).into_any_element(),
             _ => base.shadow(effects::primary_glow(&p)).into_any_element(),
         }
     }
