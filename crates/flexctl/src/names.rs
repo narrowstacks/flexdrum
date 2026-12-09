@@ -2,7 +2,8 @@
 //! `--name-template` on `scan` and `convert` make every output path a folder and name the file in
 //! it, with the preset's conflict policy; `flexctl names` lists presets and variables and shows
 //! the names files would get. Presets come from the app's settings file, counters from the
-//! counters file next to it, shared with the app under a lock.
+//! counters file next to it, shared with the app under a lock (neither with `--no-app-settings`,
+//! see `app`).
 
 use std::path::{Path, PathBuf};
 
@@ -10,10 +11,8 @@ use clap::{Args, Subcommand};
 use flexdrum_imaging::document::ScanDocument;
 use flexdrum_imaging::naming::{
     Conflict, Counters, NameFields, NamePreset, NamePresets, Place, Target, Template, VARS,
-    reserve_named,
+    reserve, reserve_named,
 };
-
-use flexdrum_library::{ConfigDir, counters_path};
 
 use crate::Result;
 
@@ -35,7 +34,7 @@ pub struct NameArgs {
 }
 
 fn load_presets() -> NamePresets {
-    ConfigDir::resolve().name_presets()
+    crate::app::name_presets()
 }
 
 /// Names outputs from a preset or template.
@@ -45,20 +44,42 @@ pub struct Namer {
     conflict: Conflict,
 }
 
+/// The preset and its parsed template; None without --name-preset or --name-template. Refuses a
+/// template that counts when there are no counters (`--no-app-settings`).
+fn preset(a: &NameArgs) -> Result<Option<(NamePreset, Template)>> {
+    let preset = match (&a.name_preset, &a.name_template) {
+        (Some(name), _) => load_presets()
+            .get(name)
+            .ok_or_else(|| format!("no name preset \"{name}\" (see `flexctl names list`)"))?,
+        (None, Some(t)) => NamePreset::new("--name-template", t),
+        (None, None) => return Ok(None),
+    };
+    let template = Template::parse(&preset.template).map_err(|errs| {
+        let list: Vec<String> = errs.iter().map(|e| e.to_string()).collect();
+        format!("template {:?}: {}", preset.template, list.join("; "))
+    })?;
+    if template.uses_counters() && crate::app::counters().is_none() {
+        return Err(format!(
+            "{} numbers files with the app's counters, which --no-app-settings leaves alone; use \
+             a template without counters",
+            preset.name
+        )
+        .into());
+    }
+    Ok(Some((preset, template)))
+}
+
+/// Checks the naming options before a scan, so a bad one fails before the scanner runs.
+pub fn check(a: &NameArgs) -> Result<()> {
+    preset(a).map(|_| ())
+}
+
 impl Namer {
     /// None without --name-preset or --name-template: paths are used as given.
     pub fn new(a: &NameArgs) -> Result<Option<Namer>> {
-        let preset = match (&a.name_preset, &a.name_template) {
-            (Some(name), _) => load_presets()
-                .get(name)
-                .ok_or_else(|| format!("no name preset \"{name}\" (see `flexctl names list`)"))?,
-            (None, Some(t)) => NamePreset::new("--name-template", t),
-            (None, None) => return Ok(None),
+        let Some((preset, template)) = preset(a)? else {
+            return Ok(None);
         };
-        let template = Template::parse(&preset.template).map_err(|errs| {
-            let list: Vec<String> = errs.iter().map(|e| e.to_string()).collect();
-            format!("template {:?}: {}", preset.template, list.join("; "))
-        })?;
         let conflict = match a.conflict {
             Some(c) => c,
             // Replacing files needs saying so on the command line.
@@ -94,13 +115,16 @@ impl Namer {
             policy: self.conflict,
             protected: &none,
         };
-        let (t, e) = reserve_named(
-            &counters_path(),
-            &self.template,
-            fields(doc, name),
-            None,
-            &place,
-        )?;
+        let (t, e) = match crate::app::counters() {
+            Some(counters) => {
+                reserve_named(&counters, &self.template, fields(doc, name), None, &place)?
+            }
+            // No counters file (`Namer::new` refused templates that count).
+            None => {
+                let e = self.template.expand(&fields(doc, name));
+                (reserve(dir, &e, ext, self.conflict, &none)?, e)
+            }
+        };
         if !e.missing.is_empty() {
             eprintln!(
                 "note: no value for {} in {}",
@@ -210,7 +234,9 @@ pub fn run(args: NamesArgs) -> Result<()> {
             let Some(namer) = Namer::new(&naming)? else {
                 return Ok(());
             };
-            let counters = Counters::load(&counters_path());
+            let counters = crate::app::counters()
+                .map(|p| Counters::load(&p))
+                .unwrap_or_default();
             for (i, f) in files.iter().enumerate() {
                 let doc = crate::open_doc(f)?;
                 let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned());

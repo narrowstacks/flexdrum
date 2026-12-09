@@ -6,7 +6,9 @@
 #[macro_use]
 mod out;
 
+mod app;
 mod bringup;
+mod cancel;
 mod choices;
 mod contact_sheet;
 mod detect;
@@ -22,10 +24,12 @@ mod roundtrip;
 mod serve;
 mod stats;
 
+use std::cell::RefCell;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use flexdrum_acquisition::report::ScannerReport;
@@ -48,14 +52,15 @@ use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
 use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
-use flextight::sim::{SimConfig, SimImage};
+use flextight::sim::{SimConfig, SimImage, SimSpeed};
 use flextight::{ScsiSource, SimSource};
 
 /// Exit code of a command that ran fine and found a problem: `library verify` found damaged or
 /// changed files, or `focus --fail-on-warning` got a warning. 2 is taken by the argument parser.
 pub(crate) const EXIT_FINDING: u8 = 3;
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+type Error = Box<dyn std::error::Error>;
+type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Parser)]
 #[command(
@@ -65,6 +70,21 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
+    /// Leave the app's config folder alone: `scan` and `convert` use the built-in defaults
+    /// instead of the app's settings, never link exports, and never touch the library or the
+    /// naming counters.
+    #[arg(long, global = true, env = app::ENV_VAR, value_parser = clap::builder::BoolishValueParser::new())]
+    no_app_settings: bool,
+    /// How progress is printed on stderr: `text` (a line that updates) or `json` (one object per
+    /// line, `{"phase": ..., "fraction": ...}`).
+    #[arg(long, global = true, value_enum, default_value = "text")]
+    progress: ProgressArg,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ProgressArg {
+    Text,
+    Json,
 }
 
 #[derive(Args, Clone)]
@@ -303,7 +323,7 @@ enum Cmd {
         #[command(flatten)]
         geo: Geometry,
     },
-    /// Scan to a 3F file (and optional TIFFs).
+    /// Scan to a 3F file and optional exports (or only exports, without -o).
     Scan {
         #[command(flatten)]
         dev: DeviceArgs,
@@ -311,12 +331,20 @@ enum Cmd {
         geo: Geometry,
         #[command(flatten)]
         out: Output,
-        /// Output .fff file.
-        #[arg(short, long)]
-        output: PathBuf,
+        /// Output .fff file. May be left out when another output (--linear, --tiff, --export,
+        /// --dng, --log, --lut) is given; then no 3F is written.
+        #[arg(
+            short,
+            long,
+            required_unless_present_any = ["tiff", "export", "linear", "lut", "log", "dng"]
+        )]
+        output: Option<PathBuf>,
         /// Leave the scanner serial number out of the file's metadata.
         #[arg(long)]
         no_serial: bool,
+        /// Print one JSON object with the files written instead of text.
+        #[arg(long)]
+        json: bool,
     },
     /// Build a per-unit scanner input profile from a scan of an IT8.7/1 target, with a Delta E
     /// report (`--synthetic` tries it on a built-in synthetic target).
@@ -392,6 +420,9 @@ enum Cmd {
         /// Photoshop, `linear` for our linear export.
         #[arg(long, value_enum)]
         import: Option<ImportArg>,
+        /// Print one JSON object with the files written instead of text.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -433,9 +464,11 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
 }
 
 /// The simulator as the environment sets it up, scanning the image `FLEXDRUM_SIM_IMAGE` names
-/// (a 3F or TIFF) when set; a warning and the test chart when that is unreadable.
+/// (a 3F or TIFF) when set (a warning and the test chart when that is unreadable), at the speed
+/// `FLEXDRUM_SIM_SPEED` gives (instant by default).
 fn sim_source() -> SimSource {
     let mut config = SimConfig::from_env();
+    config.speed = SimSpeed::from_env(SimSpeed::INSTANT);
     if let Some(path) = SimConfig::image_path_from_env() {
         match workflow::open_film_pixels(&path) {
             Ok((image, positive)) => {
@@ -483,12 +516,66 @@ fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     .into())
 }
 
-struct Progress;
+/// Progress on stderr, as text or JSON lines (`--progress`), for the driver and for the rows of
+/// a scan; and the driver's way to hear that a stop was asked for (`cancel`). Shared (`&Progress`
+/// is the observer) so a scan's row callback reports through it too.
+struct Progress {
+    json: bool,
+    /// The last phase and fraction printed, so a scan's rows print once per percent.
+    last: RefCell<Option<(String, f32)>>,
+}
 
-impl Observer for Progress {
+impl Progress {
+    fn new(mode: ProgressArg) -> Progress {
+        Progress {
+            json: mode == ProgressArg::Json,
+            last: RefCell::new(None),
+        }
+    }
+
+    /// Prints `fraction` of `phase` (a `snake_case` id such as `scanning`) unless less than a
+    /// percent has passed since the last line of the same phase.
+    fn report(&self, phase: &str, fraction: f32) {
+        let fraction = fraction.clamp(0.0, 1.0);
+        let mut last = self.last.borrow_mut();
+        // Same phase: print once a percent has passed, and the end once.
+        if let Some((p, f)) = &*last
+            && p == phase
+            && (fraction <= *f || (fraction < 1.0 && fraction - f < 0.01))
+        {
+            return;
+        }
+        *last = Some((phase.to_string(), fraction));
+        if self.json {
+            let line = serde_json::json!({ "phase": phase, "fraction": num(fraction) });
+            eprintln!("{line}");
+        } else {
+            let label = phase.replace('_', " ");
+            eprint!("\r{:>5.1}% {label:<40}", fraction * 100.0);
+            let _ = std::io::stderr().flush();
+        }
+    }
+
+    /// Ends the text line, so what follows starts on its own.
+    fn finish(&self) {
+        if self.last.take().is_some() && !self.json {
+            eprintln!();
+        }
+    }
+}
+
+impl Observer for &Progress {
     fn progress(&mut self, fraction: f32, message: &str) {
-        eprint!("\r{:>5.1}% {message:<40}", fraction * 100.0);
-        let _ = std::io::stderr().flush();
+        // The driver says "Done" when the scanner has delivered the last line.
+        let phase = match message {
+            "Done" => "scanning".to_string(),
+            m => m.to_lowercase().replace(' ', "_"),
+        };
+        self.report(&phase, fraction);
+    }
+
+    fn canceled(&self) -> bool {
+        cancel::requested()
     }
 }
 
@@ -572,6 +659,70 @@ fn fit_setting(
     Ok(s)
 }
 
+/// A file `scan` or `convert` wrote, as `--json` reports it.
+struct Written {
+    path: PathBuf,
+    /// What it is: `fff`, `tiff`, `export`, `linear`, `log`, `lut` or `dng`.
+    kind: &'static str,
+    /// The file format: `fff`, `tiff`, `jpeg`, `png`, `webp`, `avif`, `dng` or `cube`.
+    format: &'static str,
+    /// Pixel size, None for a LUT.
+    size: Option<(u32, u32)>,
+    dpi: Option<f64>,
+    /// Bits per sample, None for a LUT.
+    bits: Option<u16>,
+}
+
+impl Written {
+    /// A TIFF-like file at the scan's resolution, its size read back from the file.
+    fn scan_tiff(path: PathBuf, kind: &'static str, dpi: f64, bits: u16) -> Written {
+        let size = flexdrum_imaging::verify::check_written(&path, Format::Tiff).ok();
+        Written {
+            path,
+            kind,
+            format: "tiff",
+            size,
+            dpi: Some(dpi),
+            bits: Some(bits),
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "path": self.path.display().to_string(),
+            "kind": self.kind,
+            "format": self.format,
+            "width": self.size.map(|s| s.0),
+            "height": self.size.map(|s| s.1),
+            "dpi": self.dpi.map(num),
+            "bits": self.bits,
+        })
+    }
+}
+
+/// The files written so far. A stop asked for between two files (`cancel`) removes them all.
+#[derive(Default)]
+struct Outputs(Vec<Written>);
+
+impl Outputs {
+    fn add(&mut self, w: Written) -> Result<()> {
+        self.0.push(w);
+        if cancel::requested() {
+            self.remove();
+            return Err(cancel::error());
+        }
+        Ok(())
+    }
+
+    fn remove(&self) {
+        for w in &self.0 {
+            if std::fs::remove_file(&w.path).is_ok() {
+                eprintln!("removed {}", w.path.display());
+            }
+        }
+    }
+}
+
 /// Writes the 3F and the exports asked for. With --name-preset or --name-template, every path
 /// is a folder and the file in it is named from `name` and the document.
 fn write_outputs(
@@ -580,9 +731,8 @@ fn write_outputs(
     path: Option<&Path>,
     name: &str,
     source: Option<&Path>,
-) -> Result<()> {
-    let settings = ExportSettings::load(&flexdrum_library::ConfigDir::resolve());
-    write_outputs_with(doc, out, path, name, source, &settings)
+) -> Result<Vec<Written>> {
+    write_outputs_with(doc, out, path, name, source, &app::export_settings())
 }
 
 /// `write_outputs` starting from `settings` (the app's export settings) for every choice the
@@ -594,18 +744,20 @@ fn write_outputs_with(
     name: &str,
     source: Option<&Path>,
     settings: &ExportSettings,
-) -> Result<()> {
+) -> Result<Vec<Written>> {
+    cancel::check()?;
     let namer = names::Namer::new(&out.naming)?;
     let place = |p: &Path, ext: &str| names::place(namer.as_ref(), doc, name, p, ext);
+    let linked = app::link_exports(out.link, out.no_link, settings)?;
+    let mut done = Outputs::default();
     // The scan the exports are made from: the file converted, else the 3F written here.
     let mut source = source.map(Path::to_path_buf);
     if let Some(p) = path
         && let Some(p) = place(p, "fff")?
     {
-        let p = p.as_path();
-        source.get_or_insert_with(|| p.to_path_buf());
+        source.get_or_insert_with(|| p.clone());
         doc.save_with(
-            p,
+            &p,
             if out.flexcolor {
                 Flavor::FlexColor
             } else {
@@ -616,6 +768,14 @@ fn write_outputs_with(
             },
         )?;
         eprintln!("wrote {}", p.display());
+        done.add(Written {
+            path: p,
+            kind: "fff",
+            format: "fff",
+            size: Some((doc.image.width as u32, doc.image.height as u32)),
+            dpi: Some(doc.dpi),
+            bits: Some(16),
+        })?;
     }
     let resolved = Resolved::new(out, settings)?;
     if let Some(opts) = &resolved.opts {
@@ -624,20 +784,38 @@ fn write_outputs_with(
         {
             doc.export_tiff_with(&p, out.bits, opts)?;
             eprintln!("wrote {}", p.display());
+            done.add(Written::scan_tiff(p, "tiff", doc.dpi, out.bits))?;
         }
         if let Some(p) = &out.export {
             let spec = export_spec(out, settings, p)?;
             if let Some(p) = place(p, spec.format.extension())? {
-                let linked = pick(out.link, out.no_link, settings.link);
                 let src = source.as_deref().filter(|s| s.is_file() && linked);
-                let lib = src.and_then(|_| roundtrip::existing_library(None));
+                let lib = src.and_then(|_| app::library());
                 let job = ExportJob {
                     doc,
                     path: &p,
                     write: Write::New { spec: &spec, opts },
                     source: src.map(|path| Source { path, scan: None }),
                 };
-                roundtrip::wrote(&p, &export::run(&job, lib.as_ref())?);
+                let exported = export::run(&job, lib.as_ref())?;
+                roundtrip::wrote(&p, &exported);
+                let (w, h) = exported.size;
+                let (fw, fh) =
+                    develop::oriented_size(doc.image.width, doc.image.height, &doc.current());
+                let full = fw.max(fh).max(1) as f64;
+                let long = f64::from(w.max(h));
+                done.add(Written {
+                    path: p,
+                    kind: "export",
+                    format: choices::format_name(spec.format),
+                    size: Some((w, h)),
+                    dpi: Some(doc.dpi * long / full),
+                    bits: Some(match spec.format {
+                        Format::Tiff | Format::Png => spec.bits,
+                        Format::Dng => 16,
+                        _ => 8,
+                    }),
+                })?;
             }
         }
     }
@@ -646,6 +824,7 @@ fn write_outputs_with(
     {
         doc.export_linear_tiff(&p)?;
         eprintln!("wrote {}", p.display());
+        done.add(Written::scan_tiff(p, "linear", doc.dpi, 16))?;
     }
     if let Some(p) = &out.lut
         && let Some(p) = place(p, "cube")?
@@ -667,24 +846,32 @@ fn write_outputs_with(
             opts.size,
             r.accuracy
         );
+        done.add(Written {
+            path: p,
+            kind: "lut",
+            format: "cube",
+            size: None,
+            dpi: None,
+            bits: None,
+        })?;
     }
     if let Some(p) = &out.log
         && let Some(p) = place(p, "tif")?
     {
         doc.export_log_tiff(&p)?;
         eprintln!("wrote {}", p.display());
+        done.add(Written::scan_tiff(p, "log", doc.dpi, 16))?;
     }
     if let Some(p) = &out.dng
         && let Some(p) = place(p, "dng")?
     {
-        let p = p.as_path();
         let opts = DngOptions {
             gps: pick(out.gps, out.no_gps, settings.spec.gps),
             credit: credit(out, &settings.spec.credit),
             content: out.dng_content.unwrap_or(settings.spec.dng_content),
             input: resolved.input.clone(),
         };
-        let r = doc.export_dng(p, &opts)?;
+        let r = doc.export_dng(&p, &opts)?;
         for n in &r.notes {
             eprintln!("note: {n}");
         }
@@ -703,8 +890,45 @@ fn write_outputs_with(
             r.as_shot_neutral[2],
             r.profile_name
         );
+        done.add(Written {
+            path: p,
+            kind: "dng",
+            format: "dng",
+            size: Some((r.width as u32, r.height as u32)),
+            dpi: Some(doc.dpi),
+            bits: Some(16),
+        })?;
     }
-    Ok(())
+    Ok(done.0)
+}
+
+/// What `scan --json` and `convert --json` print: the files written, the time taken, and the
+/// scan they came from.
+fn result_json(doc: &ScanDocument, files: &[Written], started: Instant) -> serde_json::Value {
+    serde_json::json!({
+        "files": files.iter().map(Written::json).collect::<Vec<_>>(),
+        "elapsed_ms": started.elapsed().as_millis() as u64,
+        "model": doc
+            .settings
+            .metadata
+            .as_ref()
+            .and_then(|m| m.scanner.as_deref())
+            .filter(|m| !m.is_empty()),
+        "film": film_name(develop::film(&doc.current())),
+        "width": doc.image.width,
+        "height": doc.image.height,
+        "dpi": num(doc.dpi),
+    })
+}
+
+/// The `--film` spelling of `film`.
+fn film_name(film: develop::Film) -> &'static str {
+    match film {
+        develop::Film::Positive => "positive",
+        develop::Film::ColorNegative => "negative",
+        develop::Film::BwNegative => "bw",
+        develop::Film::BwPositive => "bw-positive",
+    }
 }
 
 /// The output choices resolved once per run: the scanner profile loaded from --input-profile
@@ -929,6 +1153,10 @@ fn print_json(v: &serde_json::Value) -> Result<()> {
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
+    if cli.no_app_settings {
+        app::ignore();
+    }
+    let progress = Progress::new(cli.progress);
     match cli.cmd {
         Cmd::List { sim } => {
             if sim {
@@ -979,8 +1207,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;
             let set = FirmwareSet::load(&firmware)?;
-            s.update_fpgas(&set, &mut Progress)?;
-            eprintln!("\nFPGAs loaded");
+            s.update_fpgas(&set, &mut &progress)?;
+            progress.finish();
+            eprintln!("FPGAs loaded");
         }
         Cmd::Plan { geo } => {
             let p = plan_scan(&request(&geo)?, &Calibration::DEFAULT)?;
@@ -1001,11 +1230,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
             out,
             output,
             no_serial,
+            json,
         } => {
+            let started = Instant::now();
+            cancel::install();
+            // What would fail only after scanning.
+            names::check(&out.naming)?;
+            app::link_exports(out.link, out.no_link, &ExportSettings::default())?;
             let req = request(&geo)?;
             let mut s = open_scanner(&dev)?;
-            let acq = s.acquire(&req, &mut Progress)?;
-            eprintln!();
+            let acq = s
+                .acquire_streaming(&req, &mut &progress, |row, rows, _| {
+                    // The driver reports calibration and the end; the rows give the rest.
+                    progress.report("scanning", (row + 1) as f32 / rows.max(1) as f32);
+                })
+                .map_err(|f| f.error)?;
+            progress.finish();
+            cancel::check()?;
             let info = &acq.info;
             if let Some(want) = geo.dpi
                 && (info.plan.dpi - want).abs() > 0.5
@@ -1029,7 +1270,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 "{} x {} px at {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
             );
-            write_outputs(&doc, &out, Some(&output), info.frame.name, None)?;
+            let files = write_outputs(&doc, &out, output.as_deref(), info.frame.name, None)?;
+            if json {
+                print_json(&result_json(&doc, &files, started))?;
+            }
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
@@ -1222,7 +1466,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             output,
             keep_settings,
             import,
+            json,
         } => {
+            let started = Instant::now();
+            cancel::install();
             let mut doc = match import {
                 None => open_doc(&input)?,
                 Some(i) => {
@@ -1248,13 +1495,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }
             let name = input.file_stem().map(|s| s.to_string_lossy().into_owned());
-            write_outputs(
+            let files = write_outputs(
                 &doc,
                 &out,
                 output.as_deref(),
                 &name.unwrap_or_default(),
                 Some(&input),
             )?;
+            if json {
+                print_json(&result_json(&doc, &files, started))?;
+            }
         }
     }
     Ok(ExitCode::SUCCESS)
@@ -1296,6 +1546,10 @@ fn main() -> ExitCode {
     match run(cli) {
         Ok(code) => code,
         Err(e) if out::is_broken_pipe_error(e.as_ref()) => ExitCode::from(out::BROKEN_PIPE_EXIT),
+        Err(_) if cancel::requested() => {
+            eprintln!("canceled");
+            ExitCode::from(cancel::EXIT_CANCELED)
+        }
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::FAILURE
