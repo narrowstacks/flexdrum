@@ -1249,11 +1249,16 @@ enum Scanned {
     Inconsistent,
 }
 
+/// How far past the SET WINDOW lines the buffer-lines counter goes. The 848 (R185) ends one line
+/// past them: 5946, 4078 and 8153 for windows of 5945, 4077 and 8152 lines (Windows bring-up,
+/// 2026-12-08; a preview and 60x60 scans at 1600 and 3200 dpi).
+pub(crate) const COUNTER_OVERRUN: u32 = 1;
+
 /// Reads `buffer_lines` as lines scanned since SCAN, kept in 16 bits, against `read` lines
 /// already transferred, `want` more and a `window` of SET WINDOW lines.
 fn scanned(buffer_lines: u16, read: u32, want: u32, window: u32) -> Scanned {
     let ahead = u32::from(buffer_lines.wrapping_sub(read as u16));
-    if ahead > window.saturating_sub(read) {
+    if ahead > window.saturating_sub(read) + COUNTER_OVERRUN {
         Scanned::Inconsistent
     } else if ahead >= want {
         Scanned::Ready
@@ -1357,7 +1362,12 @@ mod tests {
         assert_eq!(scanned(40, 40, 20, 200), Scanned::Short);
         // Fewer than already read, or more than the window holds: not that counter.
         assert_eq!(scanned(30, 40, 20, 200), Scanned::Inconsistent);
-        assert_eq!(scanned(241, 40, 20, 200), Scanned::Inconsistent);
+        assert_eq!(scanned(242, 40, 20, 200), Scanned::Inconsistent);
+        // The 848 counts one line past the window at the end (hardware, 2026-12-08: 4078 of a
+        // 4077-line window, after 4060 read).
+        assert_eq!(scanned(201, 40, 20, 200), Scanned::Ready);
+        assert_eq!(scanned(4078, 4060, 16, 4077), Scanned::Ready);
+        assert_eq!(scanned(8153, 8140, 11, 8152), Scanned::Ready);
         // The 16-bit counter wraps on windows of more than 65535 lines.
         assert_eq!(scanned(4, 65530, 10, 70000), Scanned::Ready);
         assert_eq!(scanned(3, 65530, 10, 70000), Scanned::Short);
