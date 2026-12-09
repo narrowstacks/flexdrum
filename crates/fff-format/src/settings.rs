@@ -265,6 +265,11 @@ fn arr4(v: &Option<Vec<i64>>, default: i64) -> [i64; 4] {
 }
 
 impl ImageCorrection {
+    /// The input profile's name (e.g. "Flextight Input"), empty when the setting names none.
+    pub fn input_profile(&self) -> String {
+        profile_of(&self.extra, "InputProfile").0
+    }
+
     /// Our default for positives: FlexColor's shipped "RGB standard" levels, no extras.
     pub fn positive() -> ImageCorrection {
         ImageCorrection {

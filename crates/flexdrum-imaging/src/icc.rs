@@ -45,8 +45,11 @@ const COPYRIGHT: &str = "No copyright, use freely";
 /// Where an input profile came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProfileOrigin {
-    /// Read from this file (a FlexColor install, or a copy the user chose).
+    /// Chosen: a file the user picked, `$FLEXDRUM_INPUT_PROFILE` or a command line flag. It
+    /// overrides the profile a setting names.
     File(PathBuf),
+    /// Found in the system profile folders a FlexColor install fills, not chosen.
+    Installed(PathBuf),
     /// Flexdrum's own stand-in, used when no scanner profile is found.
     Approximate,
 }
@@ -134,7 +137,7 @@ impl InputProfile {
             .chain(host::system_profile_dirs())
             .find_map(|dir| {
                 let path = find_848(&dir)?;
-                InputProfile::from_file(&path)
+                InputProfile::installed(&path)
                     .map_err(|e| log::warn!("{e}"))
                     .ok()
             })
@@ -173,6 +176,18 @@ impl InputProfile {
         self.origin == ProfileOrigin::Approximate
     }
 
+    /// Whether the profile was chosen (see [`ProfileOrigin::File`]) rather than found or made up.
+    pub fn is_chosen(&self) -> bool {
+        matches!(self.origin, ProfileOrigin::File(_))
+    }
+
+    /// [`InputProfile::from_file`] for a profile found, not chosen.
+    fn installed(path: &Path) -> Result<InputProfile> {
+        let mut p = InputProfile::from_file(path)?;
+        p.origin = ProfileOrigin::Installed(path.into());
+        Ok(p)
+    }
+
     /// The profile's bytes, as embedded in unconverted exports.
     pub fn icc(&self) -> &[u8] {
         &self.icc
@@ -186,30 +201,82 @@ impl InputProfile {
 
 /// The 848 profile in `dir` (one level of subfolders too, as ColorSync allows), any letter case.
 fn find_848(dir: &Path) -> Option<PathBuf> {
-    let entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
-    let hit = entries.iter().find(|e| {
-        let n = e.file_name();
+    find_profile(dir, &FLEXTIGHT_848_FILES)
+}
+
+/// The first file in `dir` named one of `names` (one level of subfolders too, as ColorSync
+/// allows), any letter case.
+fn find_profile<S: AsRef<str>>(dir: &Path, names: &[S]) -> Option<PathBuf> {
+    let named = |n: &std::ffi::OsStr| {
         let n = n.to_string_lossy();
-        FLEXTIGHT_848_FILES
-            .iter()
-            .any(|f| n.eq_ignore_ascii_case(f))
-    });
-    if let Some(e) = hit {
+        names.iter().any(|f| n.eq_ignore_ascii_case(f.as_ref()))
+    };
+    let entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
+    if let Some(e) = entries.iter().find(|e| named(&e.file_name())) {
         return Some(e.path());
     }
     entries
         .iter()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .find_map(|e| {
-            std::fs::read_dir(e.path()).ok()?.flatten().find_map(|f| {
-                let n = f.file_name();
-                let n = n.to_string_lossy();
-                FLEXTIGHT_848_FILES
-                    .iter()
-                    .any(|x| n.eq_ignore_ascii_case(x))
-                    .then(|| f.path())
-            })
+            std::fs::read_dir(e.path())
+                .ok()?
+                .flatten()
+                .find(|f| named(&f.file_name()))
+                .map(|f| f.path())
         })
+}
+
+/// Input profiles that settings name: by name (None when not installed) and by id.
+#[derive(Default)]
+struct Named {
+    ids: HashMap<String, Option<u64>>,
+    profiles: HashMap<u64, Arc<InputProfile>>,
+}
+
+static NAMED: OnceLock<Mutex<Named>> = OnceLock::new();
+
+/// The installed input profile a setting names (FlexColor's InputProfile, e.g. "Flextight
+/// Input"), as an id for [`Source::Named`], looked up once per name in the system profile
+/// folders a FlexColor install fills. None for an empty name, FlexColor's placeholders (".dp:")
+/// and profiles not installed. FlexColor 4.8.9 for Windows converts from this profile.
+pub fn named_input(name: &str) -> Option<u64> {
+    named_in(name, &host::system_profile_dirs())
+}
+
+/// [`named_input`], searching `dirs`.
+fn named_in(name: &str, dirs: &[PathBuf]) -> Option<u64> {
+    let name = name.trim();
+    if name.is_empty() || name.starts_with('.') {
+        return None;
+    }
+    let reg = NAMED.get_or_init(Default::default);
+    if let Some(id) = reg.lock().unwrap().ids.get(name) {
+        return *id;
+    }
+    // FlexColor's Windows installs also spell "A & B" as "A_B" in file names.
+    let files: Vec<String> = [name.to_owned(), name.replace(" & ", "_").replace(' ', "_")]
+        .iter()
+        .flat_map(|n| [format!("{n}.icc"), format!("{n}.icm")])
+        .collect();
+    let found = dirs.iter().find_map(|dir| {
+        let path = find_profile(dir, &files)?;
+        InputProfile::installed(&path)
+            .map_err(|e| log::warn!("{e}"))
+            .ok()
+    });
+    let mut reg = reg.lock().unwrap();
+    let id = found.map(|p| {
+        let id = p.id;
+        reg.profiles.insert(id, Arc::new(p));
+        id
+    });
+    reg.ids.insert(name.to_owned(), id);
+    id
+}
+
+fn named_profile(id: u64) -> Option<Arc<InputProfile>> {
+    NAMED.get()?.lock().unwrap().profiles.get(&id).cloned()
 }
 
 /// The RGB space of a color export.
@@ -478,6 +545,9 @@ impl Tone {
 pub enum Source {
     /// The scanner's input profile: the classic engine, as in FlexColor.
     Scanner,
+    /// The installed input profile a classic setting names ([`named_input`]): taken as
+    /// [`Source::Scanner`] with that profile, unless the options' own profile was chosen.
+    Named(u64),
     /// sRGB: the Print and Flat engines, which were tuned on an sRGB screen and do not use the
     /// scanner profile (a linear working space for them is a follow-up).
     Srgb,
@@ -509,6 +579,13 @@ impl ColorOptions {
     /// The conversion for a developed image from `source` (gray or RGB), cached.
     pub fn conversion(&self, source: Source, gray: bool) -> Result<Arc<Conversion>> {
         let input = self.input();
+        let (input, source) = match source {
+            Source::Named(id) if !input.is_chosen() => {
+                (named_profile(id).unwrap_or(input), Source::Scanner)
+            }
+            Source::Named(_) => (input, Source::Scanner),
+            s => (input, s),
+        };
         let key = Key {
             input: input.id,
             source,
@@ -582,7 +659,7 @@ impl Conversion {
         match key.out {
             Out::Rgb(space) => {
                 let (src, src_icc) = match source {
-                    Source::Scanner => (
+                    Source::Scanner | Source::Named(_) => (
                         Profile::new_icc_context(&ctx, input.icc()).map_err(cms)?,
                         input.icc.clone(),
                     ),
@@ -1280,7 +1357,7 @@ fn link(
 fn source_tone(input: &InputProfile, source: Source) -> Result<Tone> {
     Ok(match source {
         Source::Srgb => Tone::Srgb,
-        Source::Scanner => Tone::Gamma(fit_gray_gamma(input)?),
+        Source::Scanner | Source::Named(_) => Tone::Gamma(fit_gray_gamma(input)?),
     })
 }
 
@@ -1475,7 +1552,7 @@ fn gray_icc(gamma: f64, label: &str) -> Result<Arc<[u8]>> {
 /// Flat engines' gray gets sRGB's tone curve instead, matching their RGB source.
 fn gray_source_icc(input: &InputProfile, source: Source) -> Result<Arc<[u8]>> {
     match source {
-        Source::Scanner => {
+        Source::Scanner | Source::Named(_) => {
             let g = fit_gray_gamma(input)?;
             gray_profile_icc(
                 &ToneCurve::new(g),
@@ -1857,6 +1934,54 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_named_profile_is_used_unless_one_was_chosen() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-named-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let ctx = ThreadContext::new();
+        let mut p = Profile::new_srgb_context(&ctx);
+        p.set_device_class(ProfileClassSignature::InputClass);
+        let icc = finish(&mut p, "named stand-in").unwrap();
+        // One folder down, in the underscore spelling of FlexColor's Windows installs.
+        std::fs::write(dir.join("sub").join("TEST_INPUT_A_B.ICM"), &icc).unwrap();
+        let dirs = [dir.clone()];
+        let id = named_in("Test Input A & B", &dirs).expect("found");
+        assert_eq!(
+            named_in("Test Input A & B", &[]),
+            Some(id),
+            "cached by name"
+        );
+        for none in ["", ".dp:", "Not Installed Here"] {
+            assert_eq!(named_in(none, &dirs), None, "{none:?}");
+        }
+        let named = named_profile(id).unwrap();
+        assert!(!named.is_chosen());
+
+        let found = ColorOptions {
+            input: Some(Arc::new(InputProfile::approximate())),
+            ..ColorOptions::default()
+        };
+        let c = found.conversion(Source::Named(id), false).unwrap();
+        assert_eq!(c.key.input, id);
+        assert_eq!(c.key.source, Source::Scanner);
+        let mut other = Profile::new_srgb_context(&ctx);
+        other.set_device_class(ProfileClassSignature::InputClass);
+        std::fs::write(
+            dir.join("chosen.icc"),
+            finish(&mut other, "chosen").unwrap(),
+        )
+        .unwrap();
+        let chosen = ColorOptions {
+            input: Some(Arc::new(
+                InputProfile::from_file(&dir.join("chosen.icc")).unwrap(),
+            )),
+            ..ColorOptions::default()
+        };
+        let c = chosen.conversion(Source::Named(id), false).unwrap();
+        assert_eq!(c.key.input, chosen.input().id(), "a chosen profile wins");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn locate_prefers_the_env_file_and_falls_back_to_approximate() {
         let dir = std::env::temp_dir().join(format!("flexdrum-icc-{}", std::process::id()));
         let sub = dir.join("Flextight Input");
@@ -1869,7 +1994,8 @@ mod tests {
         let found = InputProfile::locate(std::slice::from_ref(&dir));
         if std::env::var_os(INPUT_PROFILE_ENV).is_none() {
             assert_eq!(found.name(), "stand-in");
-            assert!(matches!(found.origin(), ProfileOrigin::File(_)));
+            assert!(matches!(found.origin(), ProfileOrigin::Installed(_)));
+            assert!(!found.is_chosen());
         }
         let empty = dir.join("empty");
         std::fs::create_dir_all(&empty).unwrap();

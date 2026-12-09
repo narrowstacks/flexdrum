@@ -475,6 +475,10 @@ impl Workspace {
             }
             ProfileOrigin::File(p) if user_copy => format!("Your copy, in {}", p.display()),
             ProfileOrigin::File(p) => format!("From {}", p.display()),
+            ProfileOrigin::Installed(p) => format!(
+                "From {}, unless a setting names another installed profile",
+                p.display()
+            ),
         };
         let profile_row = div()
             .h_flex()
