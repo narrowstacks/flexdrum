@@ -12,6 +12,9 @@
 //! behind everything else in the queue, and its threads run at background priority through the
 //! function given to [`configure`] (the app passes its `platform::set_thread_background`;
 //! without one, priorities are left alone).
+//!
+//! Work that needs a thread of its own beside the pool (a stream feeding a pipeline, an encoder
+//! fed by a render) starts it with [`spawn`], which names it and gives it its starter's priority.
 
 use std::any::Any;
 use std::cell::Cell;
@@ -61,6 +64,29 @@ pub fn background<R>(f: impl FnOnce() -> R) -> R {
     BACKGROUND.set(true);
     let _restore = Restore(set);
     f()
+}
+
+/// Starts `f` on a new thread of `scope` called `name`, at this thread's priority: inside
+/// [`background`] it runs in the background too, and so does every [`map`] it starts. Panics
+/// if the system cannot start a thread, as [`std::thread::Scope::spawn`] does.
+pub fn spawn<'scope, R>(
+    scope: &'scope std::thread::Scope<'scope, '_>,
+    name: &str,
+    f: impl FnOnce() -> R + Send + 'scope,
+) -> std::thread::ScopedJoinHandle<'scope, R>
+where
+    R: Send + 'scope,
+{
+    let in_background = BACKGROUND.get();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn_scoped(
+            scope,
+            move || {
+                if in_background { background(f) } else { f() }
+            },
+        )
+        .expect("start a thread")
 }
 
 /// `f` of each item on the pool, the results in the items' order. A panic in `f` is raised
@@ -331,14 +357,30 @@ mod tests {
         assert!(r.is_err());
     }
 
+    #[test]
+    fn spawn_runs_on_a_named_thread() {
+        let name = std::thread::scope(|s| {
+            spawn(s, "flexdrum-test", || {
+                std::thread::current().name().map(str::to_owned)
+            })
+            .join()
+            .unwrap()
+        });
+        assert_eq!(name.as_deref(), Some("flexdrum-test"));
+    }
+
     /// One test changes the size and the priority function, so no other test sees them change
     /// mid-way (results never depend on either).
     #[test]
     fn size_and_background() {
         static LOWERED: AtomicUsize = AtomicUsize::new(0);
+        static LOWERED_NAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
         fn set(on: bool) {
             if on {
                 LOWERED.fetch_add(1, Ordering::Relaxed);
+                if let Some(n) = std::thread::current().name() {
+                    lock(&LOWERED_NAMES).push(n.to_owned());
+                }
             }
         }
         // A pool of one runs on the caller.
@@ -374,6 +416,17 @@ mod tests {
         assert!(nested_background.load(Ordering::Relaxed));
         assert!(LOWERED.load(Ordering::Relaxed) >= 1);
         assert!(!BACKGROUND.get());
+        // A thread started inside background work runs in the background; one started outside
+        // does not.
+        std::thread::scope(|s| {
+            spawn(s, "flexdrum-normal", || ()).join().unwrap();
+            let r = background(|| spawn(s, "flexdrum-lowered", || 5).join().unwrap());
+            assert_eq!(r, 5);
+        });
+        let names = lock(&LOWERED_NAMES);
+        assert!(names.iter().any(|n| n == "flexdrum-lowered"));
+        assert!(!names.iter().any(|n| n == "flexdrum-normal"));
+        drop(names);
         configure(None, set);
         assert_eq!(threads(), cores());
     }
