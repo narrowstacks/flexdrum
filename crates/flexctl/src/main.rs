@@ -9,6 +9,7 @@ mod out;
 mod app;
 mod bringup;
 mod cancel;
+mod capabilities;
 mod choices;
 mod contact_sheet;
 mod detect;
@@ -111,6 +112,10 @@ struct Geometry {
     /// Zoom the lens to the crop for more real resolution (crop must be centered).
     #[arg(long)]
     zoom: bool,
+    /// Where open light lands, as a fraction of full scale. Default: FlexColor's 1.0624, which
+    /// clips clear film base; 0.9 keeps it for programs that invert negatives themselves.
+    #[arg(long, value_name = "LEVEL")]
+    white_level: Option<f32>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -311,6 +316,14 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// What a scanner can scan: frames, resolutions, area and films (no scanner commands sent).
+    Capabilities {
+        #[command(flatten)]
+        dev: DeviceArgs,
+        /// Print one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
+    },
     /// Load the FPGAs from your FlexColor install (volatile, nothing is written to flash).
     LoadFpga {
         #[command(flatten)]
@@ -457,6 +470,9 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
     let mut req = ScanRequest::whole_frame(find_frame(&geo.frame)?);
     req.dpi = geo.dpi;
     req.zoom_to_crop = geo.zoom;
+    if let Some(level) = geo.white_level {
+        req.white_target = flextight::api::white_target(level)?;
+    }
     if let Some([l, t, w, h]) = geo.crop {
         (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (l, t, w, h);
     }
@@ -1203,6 +1219,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 return Ok(ExitCode::SUCCESS);
             }
             print!("{report}");
+        }
+        Cmd::Capabilities { dev, json } => {
+            let (device, caps) = capabilities::find(dev.sim, dev.device.as_deref())?;
+            if json {
+                print_json(&capabilities::json(&device, &caps))?;
+            } else {
+                capabilities::print(&device, &caps);
+            }
         }
         Cmd::LoadFpga { dev, firmware } => {
             let mut s = open_scanner(&dev)?;

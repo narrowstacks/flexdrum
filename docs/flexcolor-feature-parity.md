@@ -405,8 +405,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Simulator** detailed enough for full UI tests, and an **offscreen UI harness**.
 - **`flexctl`**: scriptable scan, convert, inspect (golden comparison with FlexColor's preview),
   detect, roll, names, library and negative-comparison commands; safe to drive from other programs
-  (`--no-app-settings`, `scan --json`, `--progress json`, scans without a 3F, Ctrl-C and SIGTERM
-  stop the scan and exit 130; [cli.md](cli.md)).
+  (`--no-app-settings`, `scan --json`, `--progress json`, scans without a 3F, `--white-level` for film-base
+  headroom, `capabilities --json`, Ctrl-C and SIGTERM stop the scan and exit 130; [cli.md](cli.md)).
 - **Universal macOS build** and Linux/Windows transports.
 
 ## Open questions and unverified items

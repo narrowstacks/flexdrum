@@ -219,3 +219,66 @@ fn sigint_stops_the_scan_and_removes_its_files() {
     assert_eq!(files_in(&dir), ["cfg"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn capabilities_json_lists_frames_and_films() {
+    let dir = folder("capabilities");
+    let v = json(
+        &flexctl(&dir, &["capabilities", "--sim", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(v["id"], "sim");
+    assert_eq!(v["simulator"], true);
+    assert!(v["max_width_cm"].as_f64().unwrap() > 20.0);
+    let films: Vec<&str> = v["films"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f.as_str().unwrap())
+        .collect();
+    assert_eq!(films, ["negative", "positive", "bw", "bw-positive"]);
+    let frame = v["frames"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "24x36")
+        .expect("the 24x36 frame");
+    let dpis = frame["dpis"].as_array().unwrap();
+    assert!(dpis[0].as_f64().unwrap() > dpis[1].as_f64().unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn white_level_is_checked_and_scans() {
+    let dir = folder("white-level");
+    let ok = scan(
+        &dir,
+        &[
+            "--no-app-settings",
+            "--white-level",
+            "0.9",
+            "--linear",
+            "lin.tif",
+        ],
+    );
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert!(dir.join("lin.tif").is_file());
+    let bad = scan(
+        &dir,
+        &[
+            "--no-app-settings",
+            "--white-level",
+            "3",
+            "--linear",
+            "bad.tif",
+        ],
+    );
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("white level"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
