@@ -198,12 +198,10 @@ impl Workspace {
                     .text_color(gpui_kit::white())
             };
             if let Some(e) = badges.engine {
-                let name = match e {
-                    EngineKind::Classic => "Classic",
-                    EngineKind::Flat => "Flat",
-                    EngineKind::Print => "Print",
-                };
-                chips = chips.child(tid(format_args!("badge-engine-{i}"), chip().child(name)));
+                chips = chips.child(tid(
+                    format_args!("badge-engine-{i}"),
+                    chip().child(e.label()),
+                ));
             }
             if is_preview && badges.failed > 0 {
                 chips = chips.child(tid(

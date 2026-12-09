@@ -13,7 +13,6 @@ use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::{self, Adjustments, FitHints};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::knobs::{KnobId, knob};
-use flexdrum_imaging::negative::NegOutput;
 use flexdrum_imaging::rebate::{self, FilmSample};
 use flexdrum_imaging::reference::Reference;
 use flexdrum_imaging::roll::{self, RollFrame};
@@ -190,10 +189,7 @@ impl Workspace {
         let Some(p) = develop::negative_params(&self.docs[sel].setting()) else {
             return;
         };
-        let (output, clip) = match p.output {
-            NegOutput::Flat => (NegOutput::Flat, 0.1),
-            out => (out, 0.5),
-        };
+        let output = p.output;
         let crops = self.docs[sel].crops().to_vec();
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
@@ -210,7 +206,7 @@ impl Workspace {
                     rect: Some((c.x, c.y, c.w, c.h)),
                 })
                 .collect();
-            (vec![sel], roll::fit(&frames, output, clip))
+            (vec![sel], roll::fit(&frames, output))
         } else {
             let members: Vec<usize> = (0..self.docs.len())
                 .filter(|&i| {
@@ -237,7 +233,7 @@ impl Workspace {
                     rect: None,
                 })
                 .collect();
-            let fit = roll::fit(&frames, output, clip);
+            let fit = roll::fit(&frames, output);
             (members, fit)
         };
         // A cataloged roll's frames share its id; otherwise the fit gets one of its own.

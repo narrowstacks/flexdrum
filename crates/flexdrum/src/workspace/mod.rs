@@ -699,10 +699,7 @@ impl Workspace {
             }
         });
         Self::discover_devices(cx);
-        let (film, engine) = (
-            settings.default_film.film(),
-            settings.default_engine.engine(),
-        );
+        let (film, engine) = (settings.default_film, settings.default_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open();
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());

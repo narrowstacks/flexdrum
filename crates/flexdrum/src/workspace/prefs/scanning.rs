@@ -1,10 +1,11 @@
 //! The Scanning pane of Settings.
 
+use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::model::{EnginePref, FilmPref, SIM_SPEEDS, speed_label};
+use super::model::{SIM_SPEEDS, speed_label};
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt};
 use crate::widgets::{segment, segmented, tool_button};
@@ -20,10 +21,10 @@ impl Workspace {
 
         let mut film = segmented(cx);
         for (label, f) in [
-            ("Positive", FilmPref::Positive),
-            ("Color neg", FilmPref::ColorNegative),
-            ("B&W neg", FilmPref::BwNegative),
-            ("B&W pos", FilmPref::BwPositive),
+            ("Positive", Film::Positive),
+            ("Color neg", Film::ColorNegative),
+            ("B&W neg", Film::BwNegative),
+            ("B&W pos", Film::BwPositive),
         ] {
             film = film.child(
                 segment(
@@ -41,11 +42,8 @@ impl Workspace {
             );
         }
         let mut engine = segmented(cx);
-        for (label, e) in [
-            ("FlexColor", EnginePref::Classic),
-            ("Print", EnginePref::Print),
-            ("Flat", EnginePref::Flat),
-        ] {
+        for e in EngineKind::ALL {
+            let label = e.label();
             engine = engine.child(
                 segment(
                     SharedString::from(format!("pref-engine-{label}")),

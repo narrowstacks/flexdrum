@@ -49,15 +49,6 @@ impl StockType {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StockEngine {
-    #[default]
-    Print,
-    Flat,
-    Classic,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stock {
     pub name: String,
@@ -75,8 +66,9 @@ pub struct Stock {
     pub short: String,
     #[serde(default)]
     pub discontinued: bool,
-    #[serde(default)]
-    pub engine: StockEngine,
+    /// Read as `engine = "print"` (lowercase) from stocks.toml; Print when not given.
+    #[serde(default = "print_engine")]
+    pub engine: EngineKind,
     /// Print engine contrast to start from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contrast: Option<f32>,
@@ -87,6 +79,10 @@ pub struct Stock {
     /// DX numbers from community lists only, not confirmed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dx_unverified: Vec<DxProduct>,
+}
+
+fn print_engine() -> EngineKind {
+    EngineKind::Print
 }
 
 impl Stock {
@@ -100,11 +96,7 @@ impl Stock {
         if self.film().is_positive() {
             return EngineKind::Classic;
         }
-        match self.engine {
-            StockEngine::Print => EngineKind::Print,
-            StockEngine::Flat => EngineKind::Flat,
-            StockEngine::Classic => EngineKind::Classic,
-        }
+        self.engine
     }
 
     /// Puts the stock's Print contrast on a setting that develops with the Print engine. False
@@ -504,5 +496,20 @@ aliases = ["HB50"]
         assert!(!hits[0].discontinued);
         assert!(hits.last().unwrap().discontinued);
         assert_eq!(db.search("").len(), db.stocks.len());
+    }
+
+    /// stocks.toml names engines in lowercase; a stock without one suggests Print.
+    #[test]
+    fn stocks_toml_reads_lowercase_engines() {
+        let stock = |engine: &str| {
+            let text = format!(
+                "name = \"X\"\nmaker = \"Y\"\ntype = \"color-negative\"\niso = 100\nprocess = \"C-41\"\n{engine}"
+            );
+            toml::from_str::<Stock>(&text).unwrap().engine
+        };
+        assert_eq!(stock("engine = \"classic\""), EngineKind::Classic);
+        assert_eq!(stock("engine = \"print\""), EngineKind::Print);
+        assert_eq!(stock("engine = \"flat\""), EngineKind::Flat);
+        assert_eq!(stock(""), EngineKind::Print);
     }
 }

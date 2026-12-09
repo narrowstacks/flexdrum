@@ -127,6 +127,11 @@ pub fn menus() -> Vec<Menu> {
     }]
 }
 
+/// An engine's menu item name ("FlexColor Conversion").
+fn conversion(e: EngineKind) -> String {
+    format!("{} Conversion", e.label())
+}
+
 fn item(name: &str, a: impl Action) -> MenuItem {
     MenuItem::action(name.to_string(), a)
 }
@@ -258,13 +263,13 @@ impl Workspace {
                     .checked(self.film_auto)
                     .disabled(!doc),
                 MenuItem::separator(),
-                item("FlexColor Conversion", EngineClassic)
+                item(&conversion(EngineKind::Classic), EngineClassic)
                     .checked(self.engine == EngineKind::Classic)
                     .disabled(!doc),
-                item("Print Conversion", EnginePrint)
+                item(&conversion(EngineKind::Print), EnginePrint)
                     .checked(self.engine == EngineKind::Print)
                     .disabled(!doc),
-                item("Flat Conversion", EngineFlat)
+                item(&conversion(EngineKind::Flat), EngineFlat)
                     .checked(self.engine == EngineKind::Flat)
                     .disabled(!doc),
                 MenuItem::separator(),
