@@ -21,6 +21,7 @@ use crate::repair::{self, Fill, Marks, Mask};
 use crate::roll;
 use crate::settings::{FilmType, ImageSetting};
 use crate::sharpen::modern::{ModernSharpen, Sharpened};
+pub use crate::slide::Fade;
 use crate::slide::SlideParams;
 use crate::straighten;
 
@@ -114,6 +115,28 @@ pub fn slide_params(s: &ImageSetting) -> Option<SlideParams> {
     }
 }
 
+/// The faded-dye restoration of a color positive on the slide engine.
+pub fn fade(s: &ImageSetting) -> Option<Fade> {
+    slide_params(s).filter(|_| !is_gray(s)).map(|p| p.fade)
+}
+
+/// `s` with `restore` (0 to 1) of the faded-dye restoration, refitted to `image` as
+/// [`auto_correct`] does (the restoration moves the fit's white balance); None when `s` does not
+/// use the slide engine or is gray.
+pub fn restore_fade(
+    s: &ImageSetting,
+    restore: f32,
+    image: &Image,
+    region: Option<(f32, f32, f32, f32)>,
+    hints: FitHints<'_>,
+) -> Option<ImageSetting> {
+    let mut p = slide_params(s).filter(|_| !is_gray(s))?;
+    p.fade.restore = restore.clamp(0.0, 1.0);
+    let mut out = s.clone();
+    set_choice(&mut out, &EngineChoice::Slide(p)).ok()?;
+    Some(auto_correct(&out, image, region, hints))
+}
+
 /// Which profile describes a setting's developed RGB: the scanner's input profile for the
 /// classic engine (as FlexColor) and for every positive, sRGB for negatives' Print and Flat.
 pub fn color_source(s: &ImageSetting) -> icc::Source {
@@ -178,10 +201,13 @@ pub fn fit_with(
                 _ => NegOutput::Print { contrast: 1.0 },
             };
             let gray = film(&base).is_gray();
+            // A refit keeps the faded-dye restoration the setting asks for.
+            let restore = slide_params(&base).map_or(0.0, |p| p.fade.restore);
             EngineChoice::Slide(SlideParams::analyze(
                 &fit_area(&preview, hints),
                 output,
                 gray,
+                restore,
             ))
         }
         EngineKind::Flat | EngineKind::Print => {
@@ -306,7 +332,7 @@ pub fn auto_correct(
                 Some(r) => crate::tone::patch(&preview, r),
                 None => fit_area(&preview, hints),
             };
-            let mut p = SlideParams::analyze(&area, old.output, is_gray(s));
+            let mut p = SlideParams::analyze(&area, old.output, is_gray(s), old.fade.restore);
             p.exposure = old.exposure;
             p.balance = old.balance;
             p.saturation = old.saturation;
@@ -1356,6 +1382,62 @@ mod tests {
         )
         .unwrap();
         assert_eq!(engine(&s), EngineKind::Flat);
+    }
+
+    #[test]
+    fn fade_restoration_is_kept_through_refits_and_saves() {
+        let scan = negative_scan();
+        let s = fit(
+            default_setting(Film::Positive),
+            EngineKind::Print,
+            &scan,
+            true,
+        )
+        .unwrap();
+        assert_eq!(fade(&s).unwrap().restore, 0.0);
+        let mut t = s.clone();
+        set_adjustments(
+            &mut t,
+            &Adjustments::Negative {
+                exposure: 0.3,
+                balance: [0.05, 0.0, 0.0],
+                print_contrast: Some(1.2),
+            },
+        );
+        let r = restore_fade(&t, 1.0, &scan, None, FitHints::default()).unwrap();
+        assert_eq!(fade(&r).unwrap().restore, 1.0);
+        // The user's adjustments stay; Auto and a refit keep the restoration.
+        let p = slide_params(&r).unwrap();
+        assert_eq!((p.exposure, p.balance[0]), (0.3, 0.05));
+        let a = auto_correct(&r, &scan, None, FitHints::default());
+        assert_eq!(fade(&a).unwrap().restore, 1.0);
+        let f = fit(r.clone(), EngineKind::Flat, &scan, true).unwrap();
+        assert_eq!(fade(&f).unwrap().restore, 1.0);
+        let back = ImageSetting::from_plist(&r.to_plist()).unwrap();
+        assert_eq!(fade(&back), fade(&r));
+        // Not for the classic engine, B&W slides or negatives.
+        let classic = fit(
+            default_setting(Film::Positive),
+            EngineKind::Classic,
+            &scan,
+            true,
+        );
+        assert!(restore_fade(&classic.unwrap(), 1.0, &scan, None, FitHints::default()).is_none());
+        let bw = fit(
+            default_setting(Film::BwPositive),
+            EngineKind::Print,
+            &scan,
+            true,
+        )
+        .unwrap();
+        assert!(restore_fade(&bw, 1.0, &scan, None, FitHints::default()).is_none());
+        let neg = fit(
+            default_setting(Film::ColorNegative),
+            EngineKind::Print,
+            &scan,
+            true,
+        );
+        assert!(fade(&neg.unwrap()).is_none());
     }
 
     #[test]

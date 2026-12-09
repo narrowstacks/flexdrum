@@ -102,7 +102,7 @@ pub(super) struct ToneUi {
 
 impl Workspace {
     /// The area Auto fits: the selected crop of a preview, else the whole image.
-    fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
+    pub(super) fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
         let d = &self.docs[i];
         if !d.is_preview() {
             return None;

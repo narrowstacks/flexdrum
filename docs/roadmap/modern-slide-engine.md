@@ -1,6 +1,6 @@
 # Modern slide engine
 
-Status: done-partly (phase 1) | Size: L | Group: Image processing and color
+Status: done-partly (phases 1 and 2) | Size: L | Group: Image processing and color
 Depends on: icc-color-management (input profile), custom-input-profile (per-unit IT8 profiles help most here)
 
 ## Goal
@@ -45,9 +45,8 @@ clip. For grading elsewhere, like the negatives' Flat positive.
 1. Core engine (this PR): `SlideParams`, render, auto fit (exposure and white balance from
    scene statistics: a highlight white patch blended with a midtone log gray-world estimate,
    capped), Print and Flat for positives, auto corrections, neutral picker, flexctl.
-2. Faded-dye restoration: per-channel gamma in log space fitted so the faded channels' tonal
-   spread matches the strongest one, with black and white per channel already fitted. Strength
-   slider.
+2. Faded-dye restoration: per-channel gamma in log space fitted so the faded channels' shadow
+   depth matches the deepest one, above one black for all channels. A toggle that refits.
 3. Dense-shadow recovery: noise-aware shadow toe (lift only above the dark noise floor),
    better flare estimate, and blending of a second, longer exposure pass where
    `multi-pass-and-oversampling` provides one.
@@ -74,6 +73,20 @@ saturation. The Adjust sliders (exposure, balance, contrast) and the neutral pic
 the shared `Adjustments`; the Conversion section, Image menu and `flexctl --engine` offer Print
 and Flat for positives; positives start on Classic and remember their engine apart from
 negatives. Output stays in the scanner's RGB, so `color_source` is `Scanner` for every positive.
+
+Phase 2: `slide::Fade` (stored as `Fade` in the slide params: `Restore`, `Gamma`, `Pivot`). A
+dye that fades loses a share of its density, so its channel becomes a power of what it was about
+its white; the fit reads each channel's density at its 2nd percentile above a flare estimate
+(half the lowest channel black) and gives each channel the power that makes its shadows as deep
+as the deepest channel's (capped at 2.5). Restoring moves the black to one level for all
+channels (a faded dye's lifted Dmax is not black) and refits the white balance on the restored
+pixels; the fit runs always, the restoration is the user's choice (`develop::restore_fade`, the
+Conversion section's "Restore faded dyes" with a note naming the faded dye, `flexctl
+--restore-fade 1`). Auto and a change of engine keep it. On a synthetic slide whose cyan dye kept
+60 % and yellow 80 % of their density, the restored Print render matches the unfaded one closely;
+scene color moves the fit by up to about 0.2 (a warm sunset reads as a slightly faded slide), so
+it is not automatic. Left: a strength slider (restoration in between 0 and 1 works and is
+stored), and a check on real faded slides.
 
 Left for phase 1: a saturation slider (the parameter exists), the Flat positive export preset for
 slides (`develop::flat_positive` still skips positives), and a check on the owner's slide scans.

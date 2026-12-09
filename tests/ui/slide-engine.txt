@@ -29,3 +29,17 @@ expect engine: Flat
 click-id film-neg
 idle 30
 expect engine: Classic
+# Faded-dye restoration: on for color slides on Print or Flat, refitted, one undo step.
+click-id film-pos
+idle 30
+expect engine: Flat
+expect-visible fade-restore
+expect fade: restore=0
+click-id fade-restore
+idle 30
+expect fade: restore=1
+expect status: Faded dyes restored.
+shot slide-fade.png
+click-id fade-restore
+idle 30
+expect fade: restore=0

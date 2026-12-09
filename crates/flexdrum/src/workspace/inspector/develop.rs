@@ -112,8 +112,39 @@ impl Workspace {
                 );
             }
             panel = panel.child(seg);
+            panel = self.fade_row(panel, cx);
         }
         panel
+    }
+
+    /// Faded-dye restoration, for color slides on Print or Flat: the toggle, and which dye the
+    /// fit finds faded.
+    fn fade_row(&self, mut panel: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Some(fade) = self
+            .selected
+            .and_then(|i| develop::fade(&self.docs[i].setting()))
+        else {
+            return panel;
+        };
+        let on = fade.restore > 0.0;
+        panel = panel.child(
+            div().pt_1p5().child(tid(
+                "fade-restore",
+                checkbox("fade-restore")
+                    .label("Restore faded dyes")
+                    .checked(on)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| this.set_fade_restore(*on, cx))),
+            )),
+        );
+        let p = palette(cx);
+        panel.child(tid(
+            "fade-note",
+            div()
+                .pt_1()
+                .text_role(TextRole::Caption, cx)
+                .text_color(p.muted)
+                .child(fade_note(&fade)),
+        ))
     }
 
     /// The engine's sliders, copy and paste.
@@ -232,3 +263,25 @@ impl Workspace {
         panel
     }
 }
+
+/// What the fade fit found: the dye that lost the most density, or that none did.
+fn fade_note(fade: &develop::Fade) -> String {
+    let (c, g) = fade
+        .gamma
+        .iter()
+        .copied()
+        .enumerate()
+        .fold((0, 1.0), |a, (c, g)| if g > a.1 { (c, g) } else { a });
+    if g < FADED {
+        return "No faded dye found.".into();
+    }
+    let dye = ["Cyan", "Magenta", "Yellow"][c];
+    format!(
+        "{dye} dye looks faded: about {:.0} % of its density left.",
+        100.0 / g
+    )
+}
+
+/// Strongest restoration under which a slide counts as unfaded: scene color alone moves the
+/// fit by up to about 0.2.
+const FADED: f32 = 1.25;
