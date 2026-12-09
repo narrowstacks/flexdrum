@@ -372,6 +372,11 @@ pub(crate) fn export_linked(
         spec.gps,
         &spec.credit,
     );
+    let (out_w, out_h) = spec.output_size(width, height);
+    // The resolution written: the export's ppi, else the scan's scaled with any resize.
+    let dpi = spec
+        .ppi
+        .map_or(doc.dpi * out_w as f64 / width as f64, f64::from);
     if format == Format::Tiff && !spec.processes(width, height) {
         return crate::document::export_tiff_meta(
             doc,
@@ -379,11 +384,11 @@ pub(crate) fn export_linked(
             &setting,
             path,
             spec.bits(),
+            dpi,
             opts,
             export_meta.as_ref(),
         );
     }
-    let (out_w, out_h) = spec.output_size(width, height);
     if out_w.max(out_h) > format.max_side() {
         return Err(Error::Format(format!(
             "{} stores at most {} pixels a side; this export is {out_w} x {out_h} (set a \
@@ -414,9 +419,7 @@ pub(crate) fn export_linked(
         None => crate::document::provenance_json(doc),
     };
     let meta = Meta {
-        dpi: spec
-            .ppi
-            .map_or(doc.dpi * out_w as f64 / width as f64, f64::from),
+        dpi,
         icc,
         description: description.as_deref(),
         export: export_meta.as_ref(),
@@ -1567,7 +1570,8 @@ mod tests {
             assert!(!conv.is_identity(), "gray {gray}");
             let streamed = d.join(format!("streamed-{gray}.tif"));
             let image = doc.image.load().unwrap();
-            crate::document::export_tiff_meta(&doc, &image, &s, &streamed, 16, &o, None).unwrap();
+            crate::document::export_tiff_meta(&doc, &image, &s, &streamed, 16, doc.dpi, &o, None)
+                .unwrap();
             let buffered = d.join(format!("buffered-{gray}.tif"));
             let size = develop::oriented_size(doc.image.width(), doc.image.height(), &s);
             let img = collect(size.0, |sink| {
@@ -1688,20 +1692,24 @@ mod tests {
     fn a_print_resolution_is_written_as_the_files_dpi() {
         let doc = scan(120, 80, None);
         let d = dir("ppi");
-        let p = d.join("p.tif");
-        let spec = ExportSpec {
-            long_edge: Some(60),
-            ppi: Some(300),
-            ..ExportSpec::default()
-        };
-        doc.export(&p, &spec, &opts(OutputSpace::Srgb)).unwrap();
-        let t = crate::tiff::TiffFile::open(&p).unwrap();
-        let x = t.ifds[0].get(crate::tiff::tag::X_RESOLUTION).unwrap();
-        let (n, dn) = (
-            u32::from_le_bytes(x.bytes[0..4].try_into().unwrap()),
-            u32::from_le_bytes(x.bytes[4..8].try_into().unwrap()),
-        );
-        assert!((f64::from(n) / f64::from(dn) - 300.0).abs() < 0.01);
+        // Resized, and full size (the streamed TIFF).
+        for long_edge in [Some(60), None] {
+            let p = d.join(format!("p-{long_edge:?}.tif"));
+            let spec = ExportSpec {
+                long_edge,
+                ppi: Some(300),
+                ..ExportSpec::default()
+            };
+            doc.export(&p, &spec, &opts(OutputSpace::Srgb)).unwrap();
+            let t = crate::tiff::TiffFile::open(&p).unwrap();
+            let x = t.ifds[0].get(crate::tiff::tag::X_RESOLUTION).unwrap();
+            let (n, dn) = (
+                u32::from_le_bytes(x.bytes[0..4].try_into().unwrap()),
+                u32::from_le_bytes(x.bytes[4..8].try_into().unwrap()),
+            );
+            let dpi = f64::from(n) / f64::from(dn);
+            assert!((dpi - 300.0).abs() < 0.01, "{long_edge:?}: {dpi}");
+        }
         std::fs::remove_dir_all(d).ok();
     }
 
