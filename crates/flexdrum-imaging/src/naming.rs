@@ -530,7 +530,7 @@ impl NameFields {
                 .as_ref()
                 .and_then(|m| m.frame_name.clone()),
             film: Some(film_code(develop::film(setting)).into()),
-            engine: Some(engine_code(develop::engine(setting)).into()),
+            engine: Some(develop::engine(setting).code().into()),
             dpi: Some(doc.dpi as f32).filter(|d| *d > 0.0),
             size: Some((size.0 as u32, size.1 as u32)),
             rotation: Some(rotation_code(Orient::of_setting(setting))),
@@ -550,16 +550,6 @@ pub fn film_code(f: crate::develop::Film) -> &'static str {
         Film::ColorNegative => "neg",
         Film::BwNegative => "bw",
         Film::BwPositive => "bwpos",
-    }
-}
-
-/// `{engine}`: classic, flat, print.
-pub fn engine_code(e: crate::develop::EngineKind) -> &'static str {
-    use crate::develop::EngineKind;
-    match e {
-        EngineKind::Classic => "classic",
-        EngineKind::Flat => "flat",
-        EngineKind::Print => "print",
     }
 }
 
@@ -1595,6 +1585,6 @@ mod tests {
         );
         assert_eq!(rotation_code(Orient::IDENTITY.rotated(-1)), "r270");
         assert_eq!(film_code(Film::BwPositive), "bwpos");
-        assert_eq!(engine_code(EngineKind::Print), "print");
+        assert_eq!(EngineKind::Print.code(), "print");
     }
 }

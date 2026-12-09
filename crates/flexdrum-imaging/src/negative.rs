@@ -29,6 +29,18 @@ pub enum NegOutput {
     Print { contrast: f32 },
 }
 
+impl NegOutput {
+    /// Percentage of image pixels a fit lets past each end of the density range (see
+    /// [`NegativeParams::analyze`]), for one frame or a roll (`roll::fit`): 0.1 for Flat, 0.5
+    /// for Print.
+    pub fn fit_clip(self) -> f32 {
+        match self {
+            NegOutput::Flat => 0.1,
+            NegOutput::Print { .. } => 0.5,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NegativeParams {
     /// Film base (clear, unexposed film) transmittance per channel, 0..1 of full scale.
@@ -1121,5 +1133,12 @@ mod tests {
         }
         let back: NegativeParams = plist::from_value(&v).unwrap();
         assert_eq!(back, p);
+    }
+
+    #[test]
+    fn each_output_has_its_fit_clip() {
+        assert_eq!(NegOutput::Flat.fit_clip(), 0.1);
+        assert_eq!(NegOutput::Print { contrast: 1.0 }.fit_clip(), 0.5);
+        assert_eq!(NegOutput::Print { contrast: 2.0 }.fit_clip(), 0.5);
     }
 }

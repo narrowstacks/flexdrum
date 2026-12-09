@@ -11,7 +11,6 @@ use flexdrum_imaging::density::{Densitometer, PixelRect};
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, FitHints};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
 use flexdrum_imaging::export::{ExportSpec, Format};
-use flexdrum_imaging::negative::NegOutput;
 use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::workflow::{self, Film};
 
@@ -75,7 +74,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         docs.push((name, doc, size_cm));
     }
     let base = workflow::default_setting(Film::ColorNegative);
-    let roll_fit = (docs.len() > 1).then(|| {
+    let roll_fit = engine.output().filter(|_| docs.len() > 1).map(|output| {
         let frames: Vec<RollFrame> = docs
             .iter()
             .map(|(_, d, cm)| RollFrame {
@@ -84,11 +83,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
                 rect: None,
             })
             .collect();
-        let (output, clip) = match engine {
-            EngineKind::Flat => (NegOutput::Flat, 0.1),
-            _ => (NegOutput::Print { contrast: 1.0 }, 0.5),
-        };
-        roll::fit(&frames, output, clip)
+        roll::fit(&frames, output)
     });
     let roll_id = roll::new_id();
     for (name, doc, size_cm) in &mut docs {

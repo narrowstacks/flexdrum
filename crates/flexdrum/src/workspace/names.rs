@@ -19,7 +19,7 @@ use crate::doc::Kind;
 use crate::icons::IconName;
 use crate::naming::{
     Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Place, Target, Template,
-    VARS, engine_code, film_code, peek_name, reserve_named, rotation_code,
+    VARS, film_code, peek_name, reserve_named, rotation_code,
 };
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
@@ -233,7 +233,7 @@ impl Workspace {
             frame: Some(self.frame.name.to_string()),
             n: Some(n as u64),
             film: Some(film_code(self.film).into()),
-            engine: Some(engine_code(self.engine).into()),
+            engine: Some(self.engine.code().into()),
             dpi: job.plan.as_ref().ok().map(|p| p.dpi),
             size: job.output_px(),
             rotation: Some(rotation_code(job.orient)),

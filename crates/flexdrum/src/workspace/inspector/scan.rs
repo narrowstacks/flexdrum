@@ -159,17 +159,10 @@ impl Workspace {
                 .map(|&(k, f)| (k, super::super::film_name(f).to_string(), Some(f))),
         )
         .collect();
-        let engines: Vec<(&'static str, String, Option<EngineKind>)> = std::iter::once((
-            "batch",
-            format!("As batch ({})", engine_name(self.engine)),
-            None,
-        ))
-        .chain(
-            ENGINES
-                .iter()
-                .map(|&(k, e)| (k, engine_name(e).to_string(), Some(e))),
-        )
-        .collect();
+        let engines: Vec<(&'static str, String, Option<EngineKind>)> =
+            std::iter::once(("batch", format!("As batch ({})", self.engine.label()), None))
+                .chain(EngineKind::ALL.map(|e| (e.code(), e.label().to_string(), Some(e))))
+                .collect();
         let film_label = films
             .iter()
             .find(|(_, _, f)| *f == look.film)
@@ -623,7 +616,7 @@ impl Workspace {
                                         let turn = c.orient.label();
                                         let own = [
                                             c.look.film.map(short_film),
-                                            c.look.engine.map(engine_name),
+                                            c.look.engine.map(EngineKind::label),
                                         ]
                                         .into_iter()
                                         .flatten()
@@ -781,22 +774,6 @@ const FILMS: [(&str, Film); 4] = [
     ("bw-negative", Film::BwNegative),
     ("bw-positive", Film::BwPositive),
 ];
-
-/// Conversions a crop can take, with their test id keys.
-const ENGINES: [(&str, EngineKind); 3] = [
-    ("classic", EngineKind::Classic),
-    ("print", EngineKind::Print),
-    ("flat", EngineKind::Flat),
-];
-
-/// The conversion as the Develop tab names it.
-pub(in crate::workspace) fn engine_name(e: EngineKind) -> &'static str {
-    match e {
-        EngineKind::Classic => "FlexColor",
-        EngineKind::Print => "Print",
-        EngineKind::Flat => "Flat",
-    }
-}
 
 /// The film type as the Develop tab's segments name it.
 fn short_film(f: Film) -> &'static str {

@@ -1,10 +1,10 @@
 //! Rendering: linear scanner data in, corrected 14-bit image out.
 //!
-//! Two engines share one interface. `Classic` reproduces FlexColor 4.8.13 (docs/re/image-pipeline.md);
-//! `negative::Modern` is a density-domain negative conversion in the style of current tools.
-//! Dust and grain repair runs before either engine (`repair`, `dust`, `develop`).
-//! Not yet ported from FlexColor: ICC conversion (output is FlexColor's gamma-2.0 working
-//! encoding, untagged).
+//! Three engines share one interface. `Classic` reproduces FlexColor 4.8.13
+//! (docs/re/image-pipeline.md); `negative::Modern` is a density-domain negative conversion in the
+//! style of current tools; `slide::SlideEngine` renders positives with Print or Flat. Dust and
+//! grain repair runs before any engine (`repair`, `dust`, `develop`). Output is 14-bit and
+//! gamma-encoded; exports convert it to the output space with ICC (`icc`).
 
 use serde::{Deserialize, Serialize};
 

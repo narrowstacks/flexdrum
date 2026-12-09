@@ -278,7 +278,7 @@ impl Workspace {
             "Crop {} scans as {}, {}{}",
             n + 1,
             super::film_name(film),
-            super::inspector::scan::engine_name(engine),
+            engine.label(),
             if look == crate::batch::CropLook::BATCH {
                 " (as the batch)"
             } else {

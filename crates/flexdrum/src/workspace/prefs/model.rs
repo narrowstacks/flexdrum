@@ -106,42 +106,6 @@ impl SettingsPane {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum FilmPref {
-    Positive,
-    ColorNegative,
-    BwNegative,
-    BwPositive,
-}
-
-impl FilmPref {
-    pub fn film(self) -> Film {
-        match self {
-            FilmPref::Positive => Film::Positive,
-            FilmPref::ColorNegative => Film::ColorNegative,
-            FilmPref::BwNegative => Film::BwNegative,
-            FilmPref::BwPositive => Film::BwPositive,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum EnginePref {
-    Classic,
-    Print,
-    Flat,
-}
-
-impl EnginePref {
-    pub fn engine(self) -> EngineKind {
-        match self {
-            EnginePref::Classic => EngineKind::Classic,
-            EnginePref::Print => EngineKind::Print,
-            EnginePref::Flat => EngineKind::Flat,
-        }
-    }
-}
-
 /// The scanner host to connect to: its address (host or host:port) and the secret it printed.
 /// The secret lives in the OS credential store (see `secrets`), never in settings.json.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -213,9 +177,9 @@ pub struct AppSettings {
     pub output_space: OutputSpace,
     /// Gray space of gray (B&W) TIFF exports.
     pub gray_output: GrayOutput,
-    pub default_film: FilmPref,
+    pub default_film: Film,
     /// Conversion for negatives (positives always use FlexColor's).
-    pub default_engine: EnginePref,
+    pub default_engine: EngineKind,
     pub show_left: bool,
     pub show_right: bool,
     pub show_filmstrip: bool,
@@ -569,8 +533,8 @@ impl Default for AppSettings {
             max_flexcolor_compat: false,
             output_space: OutputSpace::default(),
             gray_output: GrayOutput::default(),
-            default_film: FilmPref::ColorNegative,
-            default_engine: EnginePref::Print,
+            default_film: Film::ColorNegative,
+            default_engine: EngineKind::Print,
             show_left: true,
             show_right: true,
             show_filmstrip: true,
@@ -840,6 +804,27 @@ mod tests {
         assert_eq!(
             keys_for(&effective(&back.shortcuts), "Scan"),
             vec!["secondary-k"]
+        );
+    }
+
+    /// settings.json keeps today's names for the default film and engine.
+    #[test]
+    fn default_film_and_engine_keep_their_names_on_disk() {
+        use flexdrum_imaging::workflow::{EngineKind, Film};
+        let old: AppSettings =
+            serde_json::from_str(r#"{"default_film": "BwNegative", "default_engine": "Classic"}"#)
+                .unwrap();
+        assert_eq!(
+            (old.default_film, old.default_engine),
+            (Film::BwNegative, EngineKind::Classic)
+        );
+        let json = serde_json::to_value(AppSettings::default()).unwrap();
+        assert_eq!(json["default_film"], "ColorNegative");
+        assert_eq!(json["default_engine"], "Print");
+        let back: AppSettings = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            (back.default_film, back.default_engine),
+            (Film::ColorNegative, EngineKind::Print)
         );
     }
 }

@@ -7,6 +7,8 @@
 
 use std::io;
 
+use serde::{Deserialize, Serialize};
+
 use crate::Result;
 pub use crate::color::GrayMix;
 use crate::dust_edits::DustEdits;
@@ -49,7 +51,9 @@ pub(crate) const SHARPEN_KEY: &str = "FlexdrumSharpen";
 
 /// The film a setting is for. B&W positive has no FlexColor film type of its own: it is stored as
 /// FlexColor would, a positive (FilmType 0) with a gray Mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// Serialized by variant name ("ColorNegative"), as the app's settings.json stores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Film {
     Positive,
     ColorNegative,
@@ -58,7 +62,8 @@ pub enum Film {
 }
 
 impl Film {
-    /// Positives develop with the classic engine only.
+    /// Slides and other positives: no film base to remove. The Print and Flat engines render them
+    /// with the slide engine (`slide`), not the negative one.
     pub fn is_positive(self) -> bool {
         matches!(self, Film::Positive | Film::BwPositive)
     }
@@ -69,14 +74,66 @@ impl Film {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What renders a setting. The one description of an engine: its name in the UI, its code in
+/// file names, what it does and the output it renders with.
+///
+/// Serialized by variant name ("Print"), as settings.json and the library store it; the
+/// lowercase names of stocks.toml ("print") read too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EngineKind {
     /// FlexColor 4.8's pipeline.
+    #[serde(alias = "classic")]
     Classic,
     /// Density-based negative conversion, low contrast and unclipped.
+    #[serde(alias = "flat")]
     Flat,
     /// Density-based negative conversion with a print-like curve.
+    #[serde(alias = "print")]
     Print,
+}
+
+impl EngineKind {
+    /// Every engine, in the order the UI lists them.
+    pub const ALL: [EngineKind; 3] = [EngineKind::Classic, EngineKind::Print, EngineKind::Flat];
+
+    /// The engine's name in the UI. Classic shows as FlexColor.
+    pub fn label(self) -> &'static str {
+        match self {
+            EngineKind::Classic => "FlexColor",
+            EngineKind::Print => "Print",
+            EngineKind::Flat => "Flat",
+        }
+    }
+
+    /// The engine in file names (`{engine}`): classic, print, flat.
+    pub fn code(self) -> &'static str {
+        match self {
+            EngineKind::Classic => "classic",
+            EngineKind::Print => "print",
+            EngineKind::Flat => "flat",
+        }
+    }
+
+    /// One line on what the engine does with `film`, as the inspector shows it.
+    pub fn description(self, film: Film) -> &'static str {
+        match self {
+            EngineKind::Classic => "FlexColor 4.8's own correction, as in the original app.",
+            EngineKind::Print if film.is_positive() => {
+                "White balance in linear light, soft highlights that keep their hue, nothing clipped."
+            }
+            EngineKind::Print => "Film base removed in density space, print-like contrast.",
+            EngineKind::Flat => "Flat, unclipped positive to finish in other software.",
+        }
+    }
+
+    /// The output a fresh fit with this engine renders with; None for Classic.
+    pub fn output(self) -> Option<NegOutput> {
+        match self {
+            EngineKind::Classic => None,
+            EngineKind::Print => Some(NegOutput::Print { contrast: 1.0 }),
+            EngineKind::Flat => Some(NegOutput::Flat),
+        }
+    }
 }
 
 pub fn film(s: &ImageSetting) -> Film {
@@ -200,19 +257,15 @@ pub fn fit_with(
     hints: FitHints<'_>,
 ) -> Result<ImageSetting> {
     let preview = image.downscale(1024);
-    let choice = match engine {
-        EngineKind::Classic => {
+    let choice = match engine.output() {
+        None => {
             if auto_levels {
                 let source = levels_source(&preview, film(&base), hints);
                 pipeline::auto_levels(&mut base.correction, &source);
             }
             EngineChoice::Classic
         }
-        EngineKind::Flat | EngineKind::Print if film(&base).is_positive() => {
-            let output = match engine {
-                EngineKind::Flat => NegOutput::Flat,
-                _ => NegOutput::Print { contrast: 1.0 },
-            };
+        Some(output) if film(&base).is_positive() => {
             let gray = film(&base).is_gray();
             // A refit keeps the faded-dye restoration the setting asks for.
             let restore = slide_params(&base).map_or(0.0, |p| p.fade.restore);
@@ -223,19 +276,8 @@ pub fn fit_with(
                 restore,
             ))
         }
-        EngineKind::Flat | EngineKind::Print => {
-            let (output, clip) = match engine {
-                EngineKind::Flat => (NegOutput::Flat, 0.1),
-                _ => (NegOutput::Print { contrast: 1.0 }, 0.5),
-            };
-            EngineChoice::Modern(fit_negative(
-                &preview,
-                film(&base),
-                output,
-                clip,
-                hints,
-                None,
-            ))
+        Some(output) => {
+            EngineChoice::Modern(fit_negative(&preview, film(&base), output, hints, None))
         }
     };
     set_choice(&mut base, &choice)?;
@@ -291,10 +333,10 @@ fn fit_negative(
     preview: &Image,
     film: Film,
     output: NegOutput,
-    clip: f32,
     hints: FitHints<'_>,
     base: Option<[f32; 3]>,
 ) -> NegativeParams {
+    let clip = output.fit_clip();
     let sample = film_sample(preview, hints);
     let given = base.or(sample.base);
     let mut p = if sample.pictures.is_empty() {
@@ -359,11 +401,7 @@ pub fn auto_correct(
                 }
                 None => hints,
             };
-            let clip = match old.output {
-                NegOutput::Flat => 0.1,
-                NegOutput::Print { .. } => 0.5,
-            };
-            let mut p = fit_negative(&preview, film(s), old.output, clip, hints, None);
+            let mut p = fit_negative(&preview, film(s), old.output, hints, None);
             p.exposure = old.exposure;
             p.balance = old.balance;
             p.crosstalk = old.crosstalk;
@@ -396,16 +434,11 @@ fn fit_area(preview: &Image, hints: FitHints<'_>) -> Vec<[u16; 3]> {
 /// ranges measured over the roll's base (see [`NegativeParams::follow_roll`]).
 pub fn fit_own(s: &ImageSetting, image: &Image, hints: FitHints<'_>) -> Option<NegativeParams> {
     let p = negative_params(s)?;
-    let clip = match p.output {
-        NegOutput::Flat => 0.1,
-        NegOutput::Print { .. } => 0.5,
-    };
     let base = p.roll.as_ref().map(|r| r.base);
     Some(fit_negative(
         &image.downscale(1024),
         film(s),
         p.output,
-        clip,
         hints,
         base,
     ))
@@ -2388,5 +2421,73 @@ mod tests {
         );
         assert_eq!(adjustments(&crop), a);
         assert_ne!(negative_params(&crop), negative_params(&neg));
+    }
+
+    /// `ALL` lists every engine once; the match has no wildcard, so a new engine fails to
+    /// compile here until it is added.
+    #[test]
+    fn all_engines_are_listed_and_described() {
+        let index = |e: EngineKind| match e {
+            EngineKind::Classic => 0,
+            EngineKind::Print => 1,
+            EngineKind::Flat => 2,
+        };
+        let mut seen = [false; 3];
+        for e in EngineKind::ALL {
+            assert!(!std::mem::replace(&mut seen[index(e)], true), "{e:?} twice");
+        }
+        assert!(seen.iter().all(|&s| s));
+        let films = [
+            Film::Positive,
+            Film::ColorNegative,
+            Film::BwNegative,
+            Film::BwPositive,
+        ];
+        for e in EngineKind::ALL {
+            assert!(!e.label().is_empty() && !e.code().is_empty(), "{e:?}");
+            for f in films {
+                assert!(!e.description(f).is_empty(), "{e:?} {f:?}");
+            }
+        }
+        let names = EngineKind::ALL.map(|e| (e.label(), e.code()));
+        assert_eq!(
+            names,
+            [
+                ("FlexColor", "classic"),
+                ("Print", "print"),
+                ("Flat", "flat")
+            ]
+        );
+        assert_eq!(EngineKind::Classic.output(), None);
+        assert_eq!(
+            EngineKind::Print.output(),
+            Some(NegOutput::Print { contrast: 1.0 })
+        );
+        assert_eq!(EngineKind::Flat.output(), Some(NegOutput::Flat));
+    }
+
+    /// On-disk names: settings.json and the library store the Debug names ("Print",
+    /// "ColorNegative"); stocks.toml's lowercase engines read too. Nothing on disk migrates.
+    #[test]
+    fn engine_and_film_serialize_as_their_debug_names() {
+        for e in EngineKind::ALL {
+            let debug = format!("{e:?}");
+            assert_eq!(serde_json::to_value(e).unwrap(), serde_json::json!(debug));
+            let back: EngineKind = serde_json::from_value(serde_json::json!(debug)).unwrap();
+            assert_eq!(back, e);
+            let lower: EngineKind = serde_json::from_value(serde_json::json!(e.code())).unwrap();
+            assert_eq!(lower, e);
+        }
+        for f in [
+            Film::Positive,
+            Film::ColorNegative,
+            Film::BwNegative,
+            Film::BwPositive,
+        ] {
+            let debug = format!("{f:?}");
+            assert_eq!(serde_json::to_value(f).unwrap(), serde_json::json!(debug));
+            let back: Film = serde_json::from_value(serde_json::json!(debug)).unwrap();
+            assert_eq!(back, f);
+        }
     }
 }

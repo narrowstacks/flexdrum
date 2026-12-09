@@ -87,27 +87,16 @@ impl Workspace {
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let pos = self.film.is_positive();
-        let help = match self.engine {
-            EngineKind::Classic => "FlexColor 4.8's own correction, as in the original app.",
-            EngineKind::Print if pos => {
-                "White balance in linear light, soft highlights that keep their hue, nothing clipped."
-            }
-            EngineKind::Print => "Film base removed in density space, print-like contrast.",
-            EngineKind::Flat => "Flat, unclipped positive to finish in other software.",
-        };
+        let help = self.engine.description(self.film);
         let (head, open) =
             self.header_with_help("Conversion", IconName::Layers, Some(help.into()), None, cx);
         panel = panel.child(head);
         if open {
             let mut seg = segmented(cx);
-            for (id, label, e) in [
-                ("eng-classic", "FlexColor", EngineKind::Classic),
-                ("eng-print", "Print", EngineKind::Print),
-                ("eng-flat", "Flat", EngineKind::Flat),
-            ] {
+            for e in EngineKind::ALL {
+                let id = SharedString::from(format!("eng-{}", e.code()));
                 seg = seg.child(
-                    segment(id, label, None, self.engine == e, false, cx)
+                    segment(id, e.label(), None, self.engine == e, false, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
                 );
             }

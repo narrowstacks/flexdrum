@@ -23,8 +23,9 @@ pub struct RollFrame<'a> {
 
 /// Fits one set of negative parameters over the frames. The film base is the median of the
 /// rebate samples found (an image with several crops is sampled once), else the clearest pixels
-/// over all frames. Each frame weighs the same in the range fit.
-pub fn fit(frames: &[RollFrame<'_>], output: NegOutput, clip: f32) -> NegativeParams {
+/// over all frames. Each frame weighs the same in the range fit, clipped as `output` asks
+/// ([`NegOutput::fit_clip`]).
+pub fn fit(frames: &[RollFrame<'_>], output: NegOutput) -> NegativeParams {
     let mut bases: Vec<[f32; 3]> = Vec::new();
     let mut regions: Vec<Vec<[u16; 3]>> = Vec::new();
     // All the film of every image (once each), for a base estimate when no rebate shows.
@@ -55,8 +56,12 @@ pub fn fit(frames: &[RollFrame<'_>], output: NegOutput, clip: f32) -> NegativePa
     regions.retain(|r| !r.is_empty());
     let base = median_base(&bases);
     let estimate = NegativeParams::estimate_base(&film_px);
-    let mut p =
-        NegativeParams::analyze_regions(&regions, Some(base.unwrap_or(estimate)), output, clip);
+    let mut p = NegativeParams::analyze_regions(
+        &regions,
+        Some(base.unwrap_or(estimate)),
+        output,
+        output.fit_clip(),
+    );
     p.rebate_base = base.is_some();
     p
 }
@@ -132,7 +137,7 @@ mod tests {
                 rect: None,
             })
             .collect();
-        let roll = fit(&frames, out, 0.5);
+        let roll = fit(&frames, out);
         // Scene exposure 0.9 sits at x = 149 on `dark` and at x = 42.6 on `bright`.
         let at = |img: &Image, x: usize, p: &NegativeParams| {
             Modern::new(p.clone(), None).render(img).pixel(x, 0)
