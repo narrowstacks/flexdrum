@@ -33,6 +33,9 @@ Linux versions can follow.
 - **Command line:** `flexctl` lists devices, plans, scans, inspects and converts files, and
   manages rolls and the library. See [docs/cli.md](docs/cli.md) and
   [scripting examples](docs/cli-examples.md).
+- **Libraries:** other programs can drive a scanner through the `flextight` crate's stable
+  `flextight::api` module (Rust), or its Python bindings, which return scans as numpy arrays.
+  See [crates/flextight-py](crates/flextight-py/README.md).
 
 See [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) for what is planned: hardware bring-up,
 automatic frame detection, roll metadata and a library, more export formats, and Windows and
@@ -106,6 +109,7 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
 | `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
 | `crates/flexctl` | Command line tool ([docs](docs/cli.md)) |
+| `crates/flextight-py` | Python bindings for the scanner driver (MIT, [docs](crates/flextight-py/README.md)) |
 | `docs/re` | Notes on how FlexColor and the scanners work, from reverse engineering for interoperability |
 | `docs/roadmap` | Planned work, one file per item |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
@@ -120,9 +124,9 @@ The Flexdrum app and its image, library and command-line crates are licensed und
 General Public License, version 3 or later: see [LICENSE](LICENSE).
 
 The scanner and file format crates are MIT licensed so other tools can reuse them: `flextight`
-(Flextight protocol, calibration, firmware import), `flextight-transport` (SCSI and FireWire
-transports) and `fff-format` (reading and writing FlexColor 3F files: TIFF/BigTIFF, previews,
-FlexColor settings). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
+(Flextight protocol, calibration, firmware import), its Python bindings (`flextight-py`),
+`flextight-transport` (SCSI and FireWire transports) and `fff-format` (reading and writing
+FlexColor 3F files: TIFF/BigTIFF, previews, FlexColor settings). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
 
 ## Trademarks
 

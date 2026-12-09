@@ -407,6 +407,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   detect, roll, names, library and negative-comparison commands; safe to drive from other programs
   (`--no-app-settings`, `scan --json`, `--progress json`, scans without a 3F, `--white-level` for film-base
   headroom, `capabilities --json`, Ctrl-C and SIGTERM stop the scan and exit 130; [cli.md](cli.md)).
+- **Scanner library for other programs**: the stable `flextight::api` (Rust) and its Python
+  bindings, scans as linear 16-bit numpy arrays with progress and cancel, shaped for NegPy's
+  scanner backends (`crates/flextight-py`; simulator only so far).
 - **Universal macOS build** and Linux/Windows transports.
 
 ## Open questions and unverified items

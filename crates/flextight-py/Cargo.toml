@@ -1,0 +1,18 @@
+[package]
+name = "flextight-py"
+description = "Python bindings for the flextight Flextight scanner driver"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish = false
+
+[lib]
+# The Python module is `flextight`; the Rust library needs another name next to the driver crate.
+name = "flextight_py"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flextight.workspace = true
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+numpy = "0.30"
+serde_json = "1"
