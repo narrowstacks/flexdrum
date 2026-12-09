@@ -10,8 +10,9 @@ native menus and the shortcuts sheet, no restart.
 
 ## What was built
 
-- `workspace/shortcuts.rs`: the model. `ACTIONS` (menu, action, label) covers every action in
-  `menus.rs` (a unit test checks the `actions!` list against it); `defaults()` replaces the old
+- `workspace/shortcuts.rs`: the model. `ACTIONS` (menu, action, label) comes from the one
+  `declare_actions!` list in `menus.rs`, which also declares the GPUI actions and names the
+  menu items; `defaults()` replaces the old
   `SHORTCUTS` table and is spelled with `secondary-`. The user's changes are an `Overrides` diff
   (`version`, `added`, `removed`) kept in `settings.json` as `shortcuts`, so new defaults still
   arrive and an empty diff is exactly the shipped set. `effective` merges (a replacement keeps the
