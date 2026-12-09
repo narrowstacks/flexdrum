@@ -16,8 +16,6 @@ serde_json = "1"
 # SQLite. `bundled` compiles SQLite's C source with cc (FTS5 on), so every target (arm64 and
 # x86_64 macOS, Windows, Linux) links its own copy and needs no system library.
 rusqlite = { version = "0.40", features = ["bundled"] }
-# Content hashes of scan files, for relinking moved files; already in the lockfile.
-sha2 = "0.10"
 # Thumbnails are stored as small JPEGs: the encoder imaging already uses, and image's JPEG
 # decoder (zune-jpeg), both already in the lockfile.
 jpeg-encoder = "0.7"

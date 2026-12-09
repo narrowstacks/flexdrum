@@ -575,7 +575,8 @@ fn hex(d: &[u8]) -> String {
 
 /// SHA-256 of the image data alone as the file encodes it (a TIFF's strips, a JPEG's scan, a PNG's
 /// IDAT chunks, a WebP's image chunks; the whole file for other formats). Metadata edits leave it
-/// as it was; a retouch in another editor changes it.
+/// as it was; a retouch in another editor changes it. Not the scan data hash of [`crate::hash`],
+/// which digests each strip on its own: stored round-trip links hold this value.
 pub fn pixel_hash(path: &Path) -> Result<String> {
     let mut f = std::fs::File::open(path)?;
     let mut head = [0u8; 12];

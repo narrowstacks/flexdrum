@@ -56,7 +56,8 @@ Implemented (2026-12-06):
 
 - Schema 2 (`schema.rs`, migration adds columns, so old libraries upgrade in place after the usual
   `library.v1.bak`): `files.verified_at`, `files.fixity` (`ok`, `damaged`, `metadata`, `changed`),
-  `files.pixel_hash`; table `backup_files` (path, size, mtime, hash).
+  `files.pixel_hash` (renamed `files.scan_data_hash` in schema 4, so it does not share a name with
+  the round-trip `exports.pixel_hash`); table `backup_files` (path, size, mtime, hash).
 - `crates/flexdrum-library/src/fixity.rs`. `hash_file` reads a file once and returns the whole
   SHA-256 and the scan data hash (digest over the digests of IFD0's strips, so a metadata editor
   moving strips does not change it). `Library::verify_fixity(opts, cancel, progress)` re-hashes

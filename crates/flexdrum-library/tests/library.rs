@@ -133,6 +133,27 @@ fn imports_a_folder_with_rolls_frames_and_thumbnails() {
 }
 
 #[test]
+fn content_hash_is_the_sha256_of_the_whole_file() {
+    // The values libraries already store: plain SHA-256 of the bytes, across read chunks too.
+    let dir = temp_dir("content-hash");
+    let (small, big) = (dir.join("abc"), dir.join("big"));
+    std::fs::write(&small, b"abc").unwrap();
+    let bytes: Vec<u8> = (0..3 * (1u32 << 20) + 5)
+        .map(|i| (i * 7 % 251) as u8)
+        .collect();
+    std::fs::write(&big, bytes).unwrap();
+    assert_eq!(
+        flexdrum_library::content_hash(&small).unwrap(),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        flexdrum_library::content_hash(&big).unwrap(),
+        "ec2623f73dcc1952ac286d1a0e4b72f10904022864fa6db9558717a7e5a94ec4"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn moved_files_are_relinked_by_content_hash() {
     let dir = temp_dir("relink");
     let scans = dir.join("scans");
