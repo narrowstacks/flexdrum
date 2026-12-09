@@ -948,6 +948,16 @@ pub fn box_thumbnail(src: &RenderImage, max_side: u32) -> Option<Arc<RenderImage
     Some(new_image(buf))
 }
 
+/// Mixed into the render key of a draft, so the full-size render on release is not taken
+/// for one already done.
+const DRAFT_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// Render key of a view: the setting, the view color and whether it is a half-size draft.
+/// The renderer and the UI state dump both use it, so they agree on what "fresh" means.
+pub fn view_key(setting: &ImageSetting, color: &ViewColor, draft: bool) -> u64 {
+    setting_key(setting) ^ color.key() ^ if draft { DRAFT_KEY } else { 0 }
+}
+
 /// Cache key for a rendered setting: the setting's serialized form.
 pub fn setting_key(setting: &ImageSetting) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -962,6 +972,22 @@ pub fn setting_key(setting: &ImageSetting) -> u64 {
 mod tests {
     use super::*;
     use flexdrum_imaging::ScanDocumentExt;
+
+    /// A draft and the full-size render of the same view have different keys, and the key
+    /// follows the setting and the view color.
+    #[test]
+    fn view_key_tells_drafts_settings_and_colors_apart() {
+        let (s, color) = (ImageSetting::default(), ViewColor::unmanaged());
+        let full = view_key(&s, &color, false);
+        assert_eq!(full, view_key(&s, &color, false));
+        assert_ne!(full, view_key(&s, &color, true));
+        let managed = ViewColor {
+            display: Some(p3_display()),
+            ..ViewColor::unmanaged()
+        };
+        assert_ne!(full, view_key(&s, &managed, false));
+        assert_eq!(full, setting_key(&s) ^ color.key());
+    }
 
     /// The setting reaches the viewer's transform and changes the render key, so a change
     /// re-renders the view (and its tiles, which follow the render's key).

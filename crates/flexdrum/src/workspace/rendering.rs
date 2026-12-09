@@ -11,10 +11,6 @@ use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
 use crate::render::{self, HistSource, Histogram};
 
-/// Mixed into the render key of a draft, so the full-size render on release is not taken
-/// for one already done.
-const DRAFT_KEY: u64 = 0x9e37_79b9_7f4a_7c15;
-
 impl Workspace {
     /// Shows or hides the histogram (the toolbar and viewer toggles, the View menu, Alt Cmd/Ctrl H).
     pub(super) fn toggle_histogram(&mut self, cx: &mut Context<Self>) {
@@ -91,7 +87,7 @@ impl Workspace {
         let setting = d.render_setting();
         // A slider drag renders a half-size draft; the full-size render follows on release.
         let draft = d.in_gesture() && render::drafts(d.view());
-        let key = render::setting_key(&setting) ^ color.key() ^ if draft { DRAFT_KEY } else { 0 };
+        let key = render::view_key(&setting, &color, draft);
         if d.rendered.is_some() && d.rendered_key == key {
             return;
         }
@@ -189,7 +185,7 @@ impl Workspace {
     /// again when the display, the "before" choice or (for defaults) the film type changed.
     pub(super) fn ensure_before(&mut self, i: usize, cx: &mut Context<Self>) {
         let color = self.view_color();
-        let key = color.key();
+        let color_key = color.key();
         let kind = self.before_kind;
         let d = &mut self.docs[i];
         let want = (kind, develop::film(&d.setting()));
@@ -200,7 +196,7 @@ impl Workspace {
         let (view, setting, doc_id) = (d.view().clone(), d.render_before(kind), d.id);
         let (cache, repairs) = (d.view_cache.clone(), d.repairs.clone());
         let tiles_of = (
-            render::setting_key(&setting) ^ key,
+            render::view_key(&setting, &color, false),
             setting.clone(),
             tile::output_size(&d.doc().image, &setting),
         );
@@ -216,7 +212,7 @@ impl Workspace {
                 .0
                 .image;
             let _ = this.update(cx, |w, cx| {
-                let current = w.view_color().key() == key && w.before_kind == kind;
+                let current = w.view_color().key() == color_key && w.before_kind == kind;
                 if let Some(i) = w.docs.iter().position(|d| d.id == doc_id) {
                     let d = &mut w.docs[i];
                     d.rendering_before = false;
