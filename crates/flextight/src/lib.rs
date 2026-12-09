@@ -6,7 +6,8 @@
 //! # Stable and internal API
 //!
 //! Programs outside Flexdrum should use [`api`] only: list scanners, open one into a session,
-//! read its capabilities and scan into linear 16-bit RGB. It and the items it re-exports
+//! read its capabilities and scan into linear 16-bit RGB (negatives with headroom for a clear
+//! film base by default). It and the items it re-exports
 //! ([`Error`] and its classification methods, [`Result`], [`scanner::Observer`],
 //! [`scanner::ScanInfo`], [`scanner::FirmwareState`], [`holders::Detection`]) follow semver.
 //!

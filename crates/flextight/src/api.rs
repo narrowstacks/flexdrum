@@ -20,12 +20,15 @@
 //!
 //! Everything here is a thin layer over the driver's own steps (discovery, [`Scanner::open`],
 //! [`Scanner::acquire_streaming`], holder detection, FPGA loading), the same ones Flexdrum's CLI
-//! and app call, so a scan through this module is the scan they make.
+//! and app call, so a scan through this module is the scan they make. One default differs from
+//! FlexColor's: negatives are calibrated so open light lands at 90 % of full scale
+//! ([`NEGATIVE_WHITE_LEVEL`]) and a clear film base does not clip; positives keep FlexColor's
+//! 106 % ([`FLEXCOLOR_WHITE_LEVEL`]). [`ScanSpec::white_level`] overrides either.
 //!
 //! What is not here: ejecting the holder (the reverse-engineered protocol in docs/re/ has no
-//! command for it, and FlexColor sends none), downloading scanner OS code (use `flexctl`), custom holder
-//! profiles, and ICC profiles (color management lives in Flexdrum's GPL imaging crate; the
-//! pixels are the scanner's device RGB).
+//! command for it, and FlexColor sends none), downloading scanner OS code (use `flexctl`),
+//! custom holder profiles, and ICC profiles (color management lives in Flexdrum's GPL imaging
+//! crate; the pixels are the scanner's device RGB).
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -124,9 +127,9 @@ fn find(include_sim: bool) -> Result<Vec<Candidate>> {
     }
 }
 
-/// Film in the holder. The 848 scans every transmissive film the same way (as FlexColor does),
-/// so this does not change the pixels; it is passed through to [`LinearScan::film`] for the
-/// host's conversion.
+/// Film in the holder. It picks the default white level ([`Film::white_level`]); otherwise the
+/// 848 scans every transmissive film the same way, and the film is passed through to
+/// [`LinearScan::film`] for the host's conversion.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Film {
     #[default]
@@ -143,7 +146,33 @@ impl Film {
         Film::BwNegative,
         Film::BwPositive,
     ];
+
+    /// The white level a scan of this film uses unless [`ScanSpec::white_level`] says
+    /// otherwise: [`NEGATIVE_WHITE_LEVEL`] for negatives, [`FLEXCOLOR_WHITE_LEVEL`] for
+    /// positives.
+    pub fn white_level(self) -> f32 {
+        match self {
+            Film::Negative | Film::BwNegative => NEGATIVE_WHITE_LEVEL,
+            Film::Positive | Film::BwPositive => FLEXCOLOR_WHITE_LEVEL,
+        }
+    }
 }
+
+/// Full scale of the scanner's 14-bit samples, which a white level is a fraction of.
+const FULL_SCALE: f32 = 16383.0;
+
+/// FlexColor's white level: open light lands at 17406 on the 14-bit scale, about 106 % of full
+/// scale, so the clearest parts of the film clip. Kept for positives, whose clear areas are
+/// highlights FlexColor users expect to look as FlexColor scans them.
+pub const FLEXCOLOR_WHITE_LEVEL: f32 = f848::WHITE_TARGET / FULL_SCALE;
+
+/// The default white level for negatives: open light at 90 % of full scale. A negative's
+/// clearest part is its film base (and the open light through perforations and frame gaps),
+/// which a host measures to invert the film; at FlexColor's level anything clearer than
+/// density about 0.03 clips, and a clipped base skews the inversion. 90 % keeps open light
+/// itself, plus some lamp and calibration drift, below full scale for the cost of 0.15 stop of
+/// range.
+pub const NEGATIVE_WHITE_LEVEL: f32 = 0.9;
 
 /// A frame (a holder's aperture) the model can scan. Lengths in mm: width across the drum, the
 /// scanner's x; height along it, its y.
@@ -259,6 +288,10 @@ pub struct ScanSpec {
     /// [`LinearScan::dpi`] says which. Never upsampled.
     pub dpi: Option<f32>,
     pub film: Film,
+    /// Where open light (no film) lands after calibration, as a fraction of full scale
+    /// (1.0 = the top 16-bit value). None uses [`Film::white_level`]: headroom for negatives,
+    /// FlexColor's 106 % for positives. Values above 1.0 clip the clearest film.
+    pub white_level: Option<f32>,
     /// Zoom the optics to the window instead of the whole frame width, for more than the
     /// native resolution. The window must sit near the middle of the frame's width.
     pub zoom: bool,
@@ -284,6 +317,18 @@ impl ScanSpec {
         req.dpi = self.dpi;
         req.zoom_to_crop = self.zoom;
         req.preview = self.preview;
+        let level = self.white_level.unwrap_or(self.film.white_level());
+        if !(level.is_finite() && level > 0.0 && level <= 2.0) {
+            return Err(Error::InvalidRequest(format!(
+                "white level {level} is not between 0 and 2"
+            )));
+        }
+        // FlexColor's level exactly, not through a float round trip.
+        req.white_target = if level == FLEXCOLOR_WHITE_LEVEL {
+            f848::WHITE_TARGET
+        } else {
+            level * FULL_SCALE
+        };
         if !self.preview {
             let [left, top, width, height] = window_cm(self.window, &frame)?;
             (req.crop_left, req.crop_top, req.crop_width, req.crop_height) =
@@ -351,13 +396,16 @@ pub struct LinearScan {
     pub dpi: f32,
     /// `height` rows of `width` pixels, interleaved R, G, B, linear in the light through the
     /// film. The scanner's 14-bit values shifted to 16 bits (`<< 2`, as FlexColor hands them to
-    /// color management), so 0..=65532; open film base maps to 106 % of full scale (FlexColor's
-    /// white target) and clips. Device RGB: no profile applied.
+    /// color management), so 0..=65532; open light lands at [`LinearScan::white_level`] of
+    /// that and clips above it. Device RGB: no profile applied.
     pub data: Vec<u16>,
     pub model: String,
     pub film: Film,
     /// The frame scanned.
     pub frame: String,
+    /// Where open light landed, as a fraction of full scale ([`ScanSpec::white_level`]); the
+    /// 14-bit target itself is `info.white_target`.
+    pub white_level: f32,
     /// Everything the driver recorded: plan, exposure, calibration reuse, serial, firmware.
     pub info: ScanInfo,
 }
@@ -492,6 +540,7 @@ impl Session {
             model: self.device.model.clone(),
             film: spec.film,
             frame: frame.name.to_owned(),
+            white_level: acquired.info.white_target / FULL_SCALE,
             info: acquired.info,
         })
     }

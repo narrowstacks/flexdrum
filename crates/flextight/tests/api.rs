@@ -158,3 +158,74 @@ fn bad_requests_fail_without_touching_the_connection() {
         Err(e) if e.is_disconnect()
     ));
 }
+
+/// Film whose base is very clear (density 0.01) everywhere, as a negative's rebate can be.
+fn clear_base_session() -> Session {
+    use flextight::sim::{SimConfig, SimImage};
+    use std::sync::Arc;
+    let image = SimImage::new(64, 64, Arc::new(vec![16000; 64 * 64 * 3])).unwrap();
+    Session::open_sim(SimConfig {
+        image: Some(image),
+        ..SimConfig::default()
+    })
+    .unwrap()
+}
+
+fn median(data: &[u16]) -> u16 {
+    let mut v = data.to_vec();
+    v.sort_unstable();
+    v[v.len() / 2]
+}
+
+#[test]
+fn negatives_keep_clear_base_below_full_scale_and_flexcolors_level_still_clips() {
+    let mut session = clear_base_session();
+    let window = Window::Mm {
+        left: 10.0,
+        top: 10.0,
+        width: 20.0,
+        height: 20.0,
+    };
+    let low = *session.capabilities().frames[0].dpis.last().unwrap();
+    let negative = ScanSpec::new("60x60", window, Some(low), Film::Negative);
+
+    let scan = session.scan(&negative, &mut ()).unwrap();
+    assert_eq!(scan.white_level, api::NEGATIVE_WHITE_LEVEL);
+    assert!((scan.info.white_target - 0.9 * 16383.0).abs() < 0.01);
+    let max = *scan.data.iter().max().unwrap();
+    assert!(max < 65532, "clear base clipped: {max}");
+    // Base at 16000 / 16383 of open light, open light at 90 % of full scale.
+    let want = 0.9 * 16000.0 / 16383.0 * 65532.0;
+    let got = f32::from(median(&scan.data));
+    assert!(
+        (got - want).abs() < want * 0.03,
+        "base {got}, want about {want}"
+    );
+
+    // FlexColor's level, asked for: the same base clips, as it always did.
+    let flexcolor = ScanSpec {
+        white_level: Some(api::FLEXCOLOR_WHITE_LEVEL),
+        ..negative.clone()
+    };
+    let scan = session.scan(&flexcolor, &mut ()).unwrap();
+    assert_eq!(scan.info.white_target, 17406.0);
+    assert_eq!(median(&scan.data), 65532);
+
+    // Positives default to FlexColor's level.
+    let positive = ScanSpec {
+        film: Film::Positive,
+        ..negative.clone()
+    };
+    let scan = session.scan(&positive, &mut ()).unwrap();
+    assert_eq!(scan.info.white_target, 17406.0);
+    assert_eq!(scan.white_level, api::FLEXCOLOR_WHITE_LEVEL);
+
+    let nonsense = ScanSpec {
+        white_level: Some(0.0),
+        ..negative
+    };
+    assert!(matches!(
+        session.scan(&nonsense, &mut ()),
+        Err(flextight::Error::InvalidRequest(_))
+    ));
+}
