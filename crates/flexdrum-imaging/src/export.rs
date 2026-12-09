@@ -385,7 +385,7 @@ pub(crate) fn export_linked(
     let color = format.color_options(opts.color.clone(), gray_doc);
     let conversion = color
         .as_ref()
-        .map(|c| c.conversion(develop::color_source(&setting), gray_doc))
+        .map(|c| c.conversion_for(&setting))
         .transpose()?;
     let mut img = render_converted(doc, &setting, conversion.as_deref())?;
     let tone = conversion.as_ref().map_or(Tone::Srgb, |c| c.tone());
@@ -468,22 +468,15 @@ fn render_converted(
     let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, setting);
     let mut out = Image::new(w, h);
     let mut at = 0;
-    develop::develop_bands(
+    develop::converted_bands(
         &doc.image,
         setting,
         doc.dark_std_dev(),
         doc.dpi,
+        conv,
         &mut |band| {
             let n = band.data.len();
-            let dst = &mut out.data[at..at + n];
-            match conv {
-                Some(c) if !c.is_identity() => {
-                    let mut b = band.clone();
-                    c.apply(&mut b);
-                    dst.copy_from_slice(&b.data);
-                }
-                _ => dst.copy_from_slice(&band.data),
-            }
+            out.data[at..at + n].copy_from_slice(&band.data);
             at += n;
             Ok(())
         },
@@ -967,9 +960,7 @@ mod tests {
     /// What an export should hold before quantization: the render converted as `opts` says.
     fn expected(doc: &ScanDocument, color: &ColorOptions) -> (Image, Vec<u8>) {
         let s = doc.current();
-        let c = color
-            .conversion(develop::color_source(&s), develop::is_gray(&s))
-            .unwrap();
+        let c = color.conversion_for(&s).unwrap();
         let mut img = doc.render().0;
         c.apply(&mut img);
         (img, c.icc().to_vec())
@@ -1120,6 +1111,30 @@ mod tests {
         let img = img.into_rgb8();
         assert_eq!(img.as_raw(), &samples8(&want, false, Rounding8::Round));
         std::fs::remove_dir_all(d).ok();
+    }
+
+    /// The TIFF export streams the converted bands and the buffered path collects them: both
+    /// hold the same pixels, for a color and a gray document, under a conversion that changes
+    /// them.
+    #[test]
+    fn streamed_and_buffered_tiffs_hold_the_same_pixels() {
+        let d = dir("streamed");
+        let o = opts(OutputSpace::AdobeRgb);
+        for film in [None, Some(Film::BwPositive)] {
+            let doc = scan(40, 30, film);
+            let s = doc.current();
+            let gray = develop::is_gray(&s);
+            let conv = o.color.as_ref().unwrap().conversion_for(&s).unwrap();
+            assert!(!conv.is_identity(), "gray {gray}");
+            let streamed = d.join(format!("streamed-{gray}.tif"));
+            crate::document::export_tiff_meta(&doc, &s, &streamed, 16, &o, None).unwrap();
+            let buffered = d.join(format!("buffered-{gray}.tif"));
+            let img = render_converted(&doc, &s, Some(&conv)).unwrap();
+            crate::document::write_plain(&buffered, &img, gray, 16, doc.dpi).unwrap();
+            let ((a, _), (b, _)) = (decode(&streamed), decode(&buffered));
+            assert_eq!(a.color(), b.color(), "gray {gray}");
+            assert_eq!(a.as_bytes(), b.as_bytes(), "gray {gray}");
+        }
     }
 
     #[test]

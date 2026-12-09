@@ -496,7 +496,7 @@ pub fn render_developed(
     color: &ColorOptions,
     box_px: (usize, usize),
 ) -> Result<Image> {
-    let conv = color.conversion(develop::color_source(setting), develop::is_gray(setting))?;
+    let conv = color.conversion_for(setting)?;
     conv.apply(&mut img);
     let (w, h) = fit_size((img.width, img.height), box_px);
     if (w, h) == (img.width, img.height) {

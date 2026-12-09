@@ -604,6 +604,12 @@ impl ColorOptions {
         cache.lock().unwrap().insert(key, c.clone());
         Ok(c)
     }
+
+    /// [`conversion`](Self::conversion) for pixels developed with `s`: its source profile and
+    /// whether it is gray come from the setting.
+    pub fn conversion_for(&self, s: &crate::settings::ImageSetting) -> Result<Arc<Conversion>> {
+        self.conversion(crate::develop::color_source(s), crate::develop::is_gray(s))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

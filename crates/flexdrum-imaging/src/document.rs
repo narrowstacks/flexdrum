@@ -197,7 +197,7 @@ pub(crate) fn export_tiff_meta(
     let conversion = opts
         .color
         .as_ref()
-        .map(|c| c.conversion(develop::color_source(&setting), gray))
+        .map(|c| c.conversion_for(&setting))
         .transpose()?;
     let plain = PlainTiff {
         dpi: doc.dpi,
@@ -210,15 +210,8 @@ pub(crate) fn export_tiff_meta(
     let size = develop::oriented_size(doc.image.width, doc.image.height, &setting);
     let (image, dark, dpi) = (&doc.image, doc.dark_std_dev(), doc.dpi);
     let convert = conversion.clone();
-    let bands = Box::new(move |sink: &mut develop::BandSink<'_>| match &convert {
-        Some(c) if !c.is_identity() => {
-            develop::develop_bands(image, &setting, dark, dpi, &mut |b| {
-                let mut b = b.clone();
-                c.apply(&mut b);
-                sink(&b)
-            })
-        }
-        _ => develop::develop_bands(image, &setting, dark, dpi, sink),
+    let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
+        develop::converted_bands(image, &setting, dark, dpi, convert.as_deref(), sink)
     });
     write_plain_with(path, size, gray, bits, &plain, bands)
 }
