@@ -192,7 +192,7 @@ mod tests {
     fn linked() -> (Library, ScanHistory) {
         let files = fixtures::write_folder(&temp_dir("scan-history")).unwrap();
         let lib = Library::open_in_memory().unwrap();
-        let scan = lib.register_file(&files[0], NOW).unwrap();
+        let scan = lib.register_file(&files[0], NOW, None).unwrap();
         let row = lib.scan(scan).unwrap().unwrap();
         let h = ScanHistory::new(scan, lib.history(scan).unwrap(), row.roll_id, row.frame_no);
         (lib, h)

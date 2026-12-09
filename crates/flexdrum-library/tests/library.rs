@@ -176,7 +176,7 @@ fn moved_files_are_relinked_by_content_hash() {
     doc.settings.current_mut().unwrap().correction.brightness = Some(7);
     doc.save(&resaved, flexdrum_imaging::document::Flavor::Flexdrum)
         .unwrap();
-    lib.refresh_file(&resaved, NOW).unwrap();
+    lib.refresh_file(&resaved, NOW, None).unwrap();
     std::fs::rename(&resaved, scans.join("back.fff")).unwrap();
     let rep = lib.relink(std::slice::from_ref(&scans), NOW).unwrap();
     assert_eq!(rep.relinked.len(), 1, "{rep:?}");
@@ -194,7 +194,7 @@ fn a_registered_file_carries_the_time_it_was_given() {
     let dir = temp_dir("stamp");
     let files = fixtures::write_folder(&dir.join("scans")).unwrap();
     let lib = Library::open_in_memory().unwrap();
-    let id = lib.register_file(&files[0], NOW).unwrap();
+    let id = lib.register_file(&files[0], NOW, None).unwrap();
     assert_eq!(lib.scan(id).unwrap().unwrap().imported, NOW);
 }
 
@@ -204,7 +204,7 @@ fn the_scan_data_hash_is_known_only_for_the_file_as_it_was_hashed() {
     let files = fixtures::write_folder(&dir.join("scans")).unwrap();
     let lib = Library::open_in_memory().unwrap();
     assert_eq!(lib.scan_data_hash(&files[0]), None, "not in the library");
-    lib.register_file(&files[0], NOW).unwrap();
+    lib.register_file(&files[0], NOW, None).unwrap();
     let hash = lib.scan_data_hash(&files[0]).expect("known");
     // A settings-only save keeps the scan data, so the hash, once the library has it again.
     let mut doc = workflow::open_scan_file(&files[0]).unwrap();
@@ -214,7 +214,7 @@ fn the_scan_data_hash_is_known_only_for_the_file_as_it_was_hashed() {
     doc.save(&files[0], flexdrum_imaging::document::Flavor::Flexdrum)
         .unwrap();
     assert_eq!(lib.scan_data_hash(&files[0]), None, "changed since hashed");
-    lib.refresh_file(&files[0], NOW).unwrap();
+    lib.refresh_file(&files[0], NOW, None).unwrap();
     assert_eq!(lib.scan_data_hash(&files[0]), Some(hash.clone()));
     // Other pixels make another hash.
     std::thread::sleep(std::time::Duration::from_millis(1100));
@@ -222,7 +222,7 @@ fn the_scan_data_hash_is_known_only_for_the_file_as_it_was_hashed() {
         .save(&files[0], flexdrum_imaging::document::Flavor::Flexdrum)
         .unwrap();
     assert_eq!(lib.scan_data_hash(&files[0]), None);
-    lib.refresh_file(&files[0], NOW).unwrap();
+    lib.refresh_file(&files[0], NOW, None).unwrap();
     assert_ne!(lib.scan_data_hash(&files[0]), Some(hash));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -235,7 +235,7 @@ fn edit_history_survives_reopening_and_copies_are_independent() {
     let db = dir.join("library.sqlite");
     let (id, as_scanned) = {
         let lib = Library::open(&db).unwrap();
-        let id = lib.register_file(&files[0], NOW).unwrap();
+        let id = lib.register_file(&files[0], NOW, None).unwrap();
         let s0 = lib.current_setting(id).unwrap().unwrap();
         lib.commit(id, &brightness(&s0, 3), "Brightness +3")
             .unwrap();
@@ -503,7 +503,7 @@ mod fixity {
         doc.settings.current_mut().unwrap().correction.brightness = Some(5);
         doc.save(&f, flexdrum_imaging::document::Flavor::Flexdrum)
             .unwrap();
-        lib.refresh_file(&f, NOW).unwrap();
+        lib.refresh_file(&f, NOW, None).unwrap();
         // Checked right after the save and again once the file has settled.
         let rep = check(&lib);
         assert!(rep.problems.is_empty(), "{rep:?}");

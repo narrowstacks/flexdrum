@@ -52,4 +52,4 @@ pub mod verify;
 pub mod workflow;
 
 pub use document::ScanDocumentExt;
-pub use fff_format::{Error, Result, image, settings, tiff};
+pub use fff_format::{Error, Result, hash, image, settings, tiff};

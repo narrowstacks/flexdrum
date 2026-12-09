@@ -7,13 +7,13 @@
 //! records the new hash as verified, so a save never looks like damage.
 
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use flexdrum_imaging::hash::{FileHasher, FileHashes};
 use flexdrum_imaging::tiff::{TiffFile, tag};
 use rusqlite::params;
-use sha2::{Digest, Sha256};
 
 use crate::import::{mtime_secs, walk};
 use crate::{Error, Library, Result, now};
@@ -165,40 +165,15 @@ fn strip_ranges(path: &Path) -> Option<Vec<(u64, u64)>> {
     (offs.len() == lens.len()).then(|| offs.into_iter().zip(lens).collect())
 }
 
-fn hex(d: &[u8]) -> String {
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// SHA-256 of the whole file and, for a TIFF, of its scan data alone (a digest over the
-/// digest of each strip in order, so moving the strips around in the file, as a
-/// metadata editor may, does not change it). One pass over the file. `None` when `cancelled`
-/// turned true before the end.
-pub(crate) fn hash_file(
-    path: &Path,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Option<(String, Option<String>)>> {
+/// SHA-256 of the whole file and, for a TIFF, of its scan data alone (see
+/// [`flexdrum_imaging::hash`]). One pass over the file. `None` when `cancelled` turned true before the
+/// end.
+pub(crate) fn hash_file(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<FileHashes>> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
-    // Strips in logical order, each with its place in the file; sorted by place to stream.
-    let logical = strip_ranges(path).filter(|r| {
-        let mut by_pos: Vec<_> = r.iter().filter(|s| s.1 > 0).collect();
-        by_pos.sort();
-        !r.is_empty()
-            && by_pos.iter().all(|s| s.0.saturating_add(s.1) <= len)
-            && by_pos.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0)
-    });
-    let mut order: Vec<usize> = Vec::new();
-    if let Some(r) = &logical {
-        order = (0..r.len()).filter(|&i| r[i].1 > 0).collect();
-        order.sort_by_key(|&i| r[i].0);
-    }
-    let mut digests: Vec<Option<[u8; 32]>> = vec![None; logical.as_ref().map_or(0, Vec::len)];
-    let mut whole = Sha256::new();
-    let mut strip = Sha256::new();
-    let mut at = 0usize; // index into `order`
-    let mut pos = 0u64;
+    let strips = strip_ranges(path).filter(|r| r.iter().all(|s| s.0.saturating_add(s.1) <= len));
+    let mut h = FileHasher::new(strips);
     let mut buf = vec![0u8; 1 << 20];
-    f.seek(SeekFrom::Start(0))?;
     loop {
         if cancelled() {
             return Ok(None);
@@ -207,37 +182,18 @@ pub(crate) fn hash_file(
         if n == 0 {
             break;
         }
-        whole.update(&buf[..n]);
-        if let Some(r) = &logical {
-            let (chunk_start, chunk_end) = (pos, pos + n as u64);
-            while at < order.len() {
-                let (off, cnt) = r[order[at]];
-                if off >= chunk_end {
-                    break;
-                }
-                let from = off.max(chunk_start);
-                let to = (off + cnt).min(chunk_end);
-                if to > from {
-                    strip.update(&buf[(from - chunk_start) as usize..(to - chunk_start) as usize]);
-                }
-                if off + cnt <= chunk_end {
-                    digests[order[at]] = Some(strip.finalize_reset().into());
-                    at += 1;
-                } else {
-                    break;
-                }
-            }
-        }
-        pos += n as u64;
+        h.update(&buf[..n]);
     }
-    let pixel = logical.map(|_| {
-        let mut all = Sha256::new();
-        for d in &digests {
-            all.update(d.unwrap_or([0; 32]));
-        }
-        hex(&all.finalize())
-    });
-    Ok(Some((hex(&whole.finalize()), pixel)))
+    Ok(Some(h.finish()))
+}
+
+/// The hashes of the file at `path`, of `size` bytes: `known` when they were made for a file of
+/// that size (by the save that wrote it, as it wrote it), else read from the file.
+pub(crate) fn hashes(path: &Path, size: u64, known: Option<&FileHashes>) -> Result<FileHashes> {
+    match known {
+        Some(h) if h.size == size => Ok(h.clone()),
+        _ => hash_file(path, &|| false)?.ok_or_else(|| Error::Other("cancelled".into())),
+    }
 }
 
 /// A file on a macOS volume that is not mounted (`/Volumes/<name>` is gone).
@@ -386,7 +342,11 @@ impl Library {
             rep.skipped_busy += 1;
             return Ok(Checked::Done);
         }
-        let (hash, pixel) = hashed;
+        let FileHashes {
+            content: hash,
+            scan_data: pixel,
+            ..
+        } = hashed;
         rep.checked += 1;
         let status = if hash == row.hash {
             FixityStatus::Ok
@@ -537,8 +497,7 @@ impl Library {
                 .query_row("SELECT path FROM files WHERE id = ?1", [file], |r| r.get(0))?;
         let p = Path::new(&path);
         let meta = std::fs::metadata(p)?;
-        let (hash, pixel) =
-            hash_file(p, &|| false)?.ok_or_else(|| Error::Other("cancelled".into()))?;
+        let h = hashes(p, meta.len(), None)?;
         self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, pixel_hash = ?5,
                 missing = 0, verified_at = ?6, fixity = 'ok' WHERE id = ?1",
@@ -546,8 +505,8 @@ impl Library {
                 file,
                 meta.len() as i64,
                 mtime_secs(&meta),
-                hash,
-                pixel,
+                h.content,
+                h.scan_data,
                 now()
             ],
         )?;
@@ -653,7 +612,7 @@ impl Library {
                 continue;
             }
             match hash_file(p, &|| cancel.load(Ordering::Relaxed)) {
-                Ok(Some((hash, _))) => {
+                Ok(Some(FileHashes { content: hash, .. })) => {
                     self.db().execute(
                         "INSERT INTO backup_files(path, size, mtime, hash) VALUES (?1, ?2, ?3, ?4)
                          ON CONFLICT(path) DO UPDATE SET size = excluded.size,
@@ -694,4 +653,58 @@ impl Library {
 enum Checked {
     Done,
     Cancelled,
+}
+
+#[cfg(test)]
+mod tests {
+    use flexdrum_imaging::ScanDocumentExt;
+    use flexdrum_imaging::develop::Film;
+    use flexdrum_imaging::document::Flavor;
+
+    use super::*;
+    use crate::fixtures;
+
+    /// A save hashes its file as it writes it; the library takes those hashes instead of reading
+    /// the file again, so they must equal what reading it back gives, or entries made either way
+    /// would stop matching.
+    #[test]
+    fn a_save_hashes_its_file_as_reading_it_back_does() {
+        let dir = std::env::temp_dir().join(format!("fd-save-hashes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (seed, film) in [(1, Film::ColorNegative), (4, Film::BwNegative)] {
+            for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+                let path = dir.join(format!("{seed}-{flavor:?}.fff"));
+                let saved = fixtures::scan(seed, film).save(&path, flavor).unwrap();
+                let read = hash_file(&path, &|| false).unwrap().unwrap();
+                assert_eq!(saved, read, "{seed} {flavor:?}");
+                assert!(saved.scan_data.is_some());
+                assert_eq!(saved.content, crate::content_hash(&path).unwrap());
+                assert_eq!(
+                    hashes(&path, saved.size, Some(&saved)).unwrap(),
+                    read,
+                    "known hashes are taken"
+                );
+            }
+        }
+        // Hashes made for another file (a different size) are not trusted: the file is read.
+        let path = dir.join(format!("1-{:?}.fff", Flavor::Flexdrum));
+        let other = FileHashes {
+            content: "0".repeat(64),
+            scan_data: None,
+            size: 1,
+        };
+        let size = std::fs::metadata(&path).unwrap().len();
+        assert_eq!(
+            hashes(&path, size, Some(&other)).unwrap(),
+            hash_file(&path, &|| false).unwrap().unwrap()
+        );
+        // The library records the save's hashes as its own.
+        let saved = fixtures::scan(2, Film::ColorNegative)
+            .save(&path, Flavor::Flexdrum)
+            .unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        lib.register_file(&path, 0, Some(&saved)).unwrap();
+        assert_eq!(lib.scan_data_hash(&path), saved.scan_data);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

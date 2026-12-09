@@ -419,7 +419,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
                     d.save = match &result {
-                        Ok(()) => SaveState::Saved,
+                        Ok(_) => SaveState::Saved,
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
                     if result.is_ok() {
@@ -427,14 +427,14 @@ impl Workspace {
                     }
                 }
                 w.trim_pixels();
-                if result.is_ok() {
-                    w.library_attach(id, path.clone(), now, cx);
+                if let Ok(hashes) = &result {
+                    w.library_attach(id, path.clone(), now, Some(hashes.clone()), cx);
                 }
                 if partial.is_some() {
                     w.partial_saved(
                         job,
                         match &result {
-                            Ok(()) => Ok(path.clone()),
+                            Ok(_) => Ok(path.clone()),
                             Err(e) => Err(format!("not saved: {e}")),
                         },
                         now,
@@ -448,7 +448,7 @@ impl Workspace {
                     w.set_job(
                         job,
                         match &result {
-                            Ok(()) => JobState::Done(path.clone()),
+                            Ok(_) => JobState::Done(path.clone()),
                             Err(e) => {
                                 JobState::Failed(Failure::NotSaved(format!("not saved: {e}")))
                             }
@@ -457,7 +457,7 @@ impl Workspace {
                     );
                 }
                 let mut status = match result {
-                    Ok(()) => format!("{what} {job} saved to {}", path.display()),
+                    Ok(_) => format!("{what} {job} saved to {}", path.display()),
                     Err(e) => format!("{what} {job} NOT saved ({}): {e}", path.display()),
                 };
                 if let Some(i) = w.collected.iter().position(|&j| j == job) {

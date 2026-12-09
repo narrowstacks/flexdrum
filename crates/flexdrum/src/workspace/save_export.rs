@@ -132,7 +132,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
                     d.save = match &result {
-                        Ok(()) => SaveState::Saved,
+                        Ok(_) => SaveState::Saved,
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
                     if result.is_ok() {
@@ -143,11 +143,11 @@ impl Workspace {
                 if result.is_ok() {
                     w.mark_saved(id, cx);
                 }
-                if result.is_ok() {
-                    w.library_file_saved(path.clone(), crate::clock::now(), cx);
-                }
                 w.status = match result {
-                    Ok(()) => format!("Saved {}", path.display()),
+                    Ok(hashes) => {
+                        w.library_file_saved(path.clone(), crate::clock::now(), hashes, cx);
+                        format!("Saved {}", path.display())
+                    }
                     Err(e) => format!("Save failed: {e}"),
                 };
                 cx.notify();
@@ -193,7 +193,7 @@ impl Workspace {
                         }
                     }
                     w.status = match result {
-                        Ok(()) => format!("Saved {}", path.display()),
+                        Ok(_) => format!("Saved {}", path.display()),
                         Err(e) => format!("Save failed: {e}"),
                     };
                 },

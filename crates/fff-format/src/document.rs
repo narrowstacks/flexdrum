@@ -17,6 +17,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::hash::FileHashes;
 use crate::image::{Image, gamma2_lut, gamma2_to_linear, to16};
 pub use crate::pixels::ScanPixels;
 use crate::settings::{self, ImageCorrection, ImageSetting, ScanMetadata, SettingsList};
@@ -472,14 +473,16 @@ impl ScanDocument {
     }
 
     /// Writes the document as a 3F file. `developer` renders the corrected preview (IFD1 and the
-    /// thumbnail) from the scan downscaled to preview size; see [`PreviewDeveloper`].
+    /// thumbnail) from the scan downscaled to preview size; see [`PreviewDeveloper`]. Returns
+    /// the file's hashes, made as it is written ([`tiff::write_hashed`]), so the file need not
+    /// be read back to hash it.
     pub fn write_3f(
         &self,
         path: &Path,
         flavor: Flavor,
         opts: SaveOptions,
         developer: &dyn PreviewDeveloper,
-    ) -> Result<()> {
+    ) -> Result<FileHashes> {
         let o = ByteOrder::Big;
         let classic = flavor == Flavor::FlexColor;
         let image = self.image.load()?;
@@ -627,7 +630,7 @@ impl ScanDocument {
             ifd2_entries.extend(flexcolor_dimensions(o, pw, ph));
         }
 
-        tiff::write(
+        tiff::write_hashed(
             path,
             o,
             vec![
@@ -673,8 +676,7 @@ impl ScanDocument {
                     children: Vec::new(),
                 },
             ],
-        )?;
-        Ok(())
+        )
     }
 
     /// Opens a 3F file written by FlexColor or by us.

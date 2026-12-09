@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use flexdrum_imaging::catalog::{Catalog, StoredRoll, next_frame_no};
 use flexdrum_imaging::develop::{self, Film};
 use flexdrum_imaging::document::{PixelEncoding, ScanDocument, SourceInfo};
+use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageSetting, SettingsList};
 use flexdrum_imaging::tiff::{TiffFile, tag};
@@ -411,7 +412,7 @@ impl Library {
         let total = files.len();
         for (i, f) in files.iter().enumerate() {
             progress(i, total, f);
-            match self.import_file(f, now) {
+            match self.import_file(f, now, None) {
                 Ok(Outcome::Added(id)) => {
                     report.added += 1;
                     report.scans.push(id);
@@ -436,10 +437,12 @@ impl Library {
     }
 
     /// Adds one file (or finds it), returning its scan: what the app does when it opens or
-    /// saves a scan.
-    pub fn register_file(&self, path: &Path, now: i64) -> Result<i64> {
+    /// saves a scan. `hashes`: the file's hashes when the save that wrote it made them
+    /// ([`flexdrum_imaging::document::ScanDocument::write_3f`]), so the file is not read again
+    /// to hash it.
+    pub fn register_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<i64> {
         let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        match self.import_file(&p, now)? {
+        match self.import_file(&p, now, hashes)? {
             Outcome::Added(id)
             | Outcome::Updated(id)
             | Outcome::Unchanged(id)
@@ -447,7 +450,7 @@ impl Library {
         }
     }
 
-    fn import_file(&self, path: &Path, now: i64) -> Result<Outcome> {
+    fn import_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<Outcome> {
         let meta = std::fs::metadata(path)?;
         let (size, mtime) = (meta.len() as i64, mtime_secs(&meta));
         let path_s = path.to_string_lossy().into_owned();
@@ -477,8 +480,11 @@ impl Library {
         }
         // Read and hash outside the lock: a full-size 3F takes a moment.
         let info = scan_info(path)?;
-        let (hash, pixel) = crate::fixity::hash_file(path, &|| false)?
-            .ok_or_else(|| Error::Other("cancelled".into()))?;
+        let FileHashes {
+            content: hash,
+            scan_data: pixel,
+            ..
+        } = crate::fixity::hashes(path, meta.len(), hashes)?;
         let t = now;
         let mut db = self.db();
         let tx = db.transaction()?;
@@ -704,12 +710,16 @@ impl Library {
 
     /// Updates a known file's size, time and hash after Flexdrum rewrote it (a save), without
     /// re-reading its settings into the library. The new content counts as verified, so a
-    /// fixity check never takes Flexdrum's own write for damage.
-    pub fn refresh_file(&self, path: &Path, now: i64) -> Result<()> {
+    /// fixity check never takes Flexdrum's own write for damage. `hashes`: as for
+    /// [`Library::register_file`].
+    pub fn refresh_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<()> {
         let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let meta = std::fs::metadata(&p)?;
-        let (hash, pixel) = crate::fixity::hash_file(&p, &|| false)?
-            .ok_or_else(|| Error::Other("cancelled".into()))?;
+        let FileHashes {
+            content: hash,
+            scan_data: pixel,
+            ..
+        } = crate::fixity::hashes(&p, meta.len(), hashes)?;
         self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, missing = 0,
                 last_seen = ?5, pixel_hash = ?6, verified_at = ?5, fixity = 'ok'

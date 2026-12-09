@@ -19,7 +19,8 @@ When a scan lands (`scan_cache::land`) the full pixels are now read twice, not f
 | Focus: noise and tile sharpness | every tile | same |
 | Focus: peaking | a second pass over every tile | only the tiles judged sharp (the rest have no peaks to draw) |
 
-The 3F save and the library's hashing still read the scan; they are left for a later change.
+The 3F save hashes the file as it writes it (#365), so the library no longer reads the scan
+back to hash it; see "One read after landing" below.
 
 ## The cache folder
 
@@ -65,3 +66,28 @@ four whole-frame 689 MB scans, sim speed 4):
 | Peak footprint (`time -l`) | 3.33 GB | 3.31 GB | 3.30 GB |
 
 The peak does not move: pixels leave only once their save lands, so the fourth scan's rows arrive while the first three are still held (3 x 689 MB is just under this Mac's 2 GB budget). On an 8 GB Mac the budget is 1 GB, so each saved scan beyond one leaves as the next save lands. Steady state stays near the budget plus the window's own 300 to 400 MB.
+
+## One read after landing (#365)
+
+The library keeps two hashes of every file: the content hash (SHA-256 of the whole file) and the
+scan data hash (over IFD0's strips). It used to read a landed scan back from disk to make them.
+Now the 3F writer makes them while it writes: every IFD of a 3F is uncompressed, so where each
+directory goes is known before the first byte is written, the writer goes front to back without
+going back to fill in pointers, and every byte passes through one `fff_format::hash::FileHasher`
+on its way out. The library's own read (`hash_file`, used by fixity checks and imports) feeds the
+same hasher, so the values are the same either way (tested), and the file bytes are the same as
+before.
+
+Same build settings and Mac, `cargo test -p flexdrum --lib scan_cache::tests::land_a_6x17 --
+--ignored --nocapture` under `/usr/bin/time -l` (two runs each):
+
+| Step | Before | After |
+| --- | --- | --- |
+| Land (view, fit, focus) | 5.29 s, 5.27 s | 5.36 s, 5.39 s (unchanged) |
+| Save the 3F | 1.73 s, 1.64 s | 4.72 s, 4.52 s (now hashes) |
+| Add to the library | 3.75 s, 3.76 s (reads and hashes 1073 MB) | **6 ms** (takes the save's hashes) |
+| Save + library | 5.49 s, 5.40 s | **4.72 s, 4.53 s** |
+| Peak memory footprint | 1109 MB, 1107 MB | 1109 MB, 1107 MB (unchanged) |
+
+SHA-256 itself is most of what is left: `sha2` is built without its `asm` feature, so on ARM it
+does not use the CPU's SHA instructions.

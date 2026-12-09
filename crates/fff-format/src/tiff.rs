@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use crate::hash::{FileHasher, FileHashes};
 use crate::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,14 @@ pub enum TiffKind {
 }
 
 impl TiffKind {
+    /// Where the header ends, past the pointer to the first IFD.
+    fn header_end(self) -> u64 {
+        match self {
+            TiffKind::Classic => 8,
+            TiffKind::Big => 16,
+        }
+    }
+
     /// Size of an offset, and of the value field of an IFD entry.
     fn field(self) -> usize {
         match self {
@@ -422,9 +431,58 @@ pub fn write_as(
     ifds: Vec<IfdSpec<'_>>,
 ) -> Result<()> {
     check_fits(kind, &ifds)?;
-    let mut w = Writer::create(path, order, kind)?;
-    for spec in ifds {
-        w.chain(spec)?;
+    write_chain(Writer::create(path, order, kind, None)?, ifds)?;
+    Ok(())
+}
+
+/// [`write`], hashing the file as it is written: the same [`FileHashes`] that reading the file
+/// back through a [`FileHasher`] gives, without that read. Every IFD must be uncompressed and
+/// without children, so the file is written front to back.
+pub fn write_hashed(path: &Path, order: ByteOrder, ifds: Vec<IfdSpec<'_>>) -> Result<FileHashes> {
+    let kind = kind_for(&ifds);
+    check_fits(kind, &ifds)?;
+    if ifds.iter().any(|s| s.deflate || !s.children.is_empty()) {
+        return Err(Error::Format(
+            "a hashed TIFF write takes only uncompressed IFDs without children".into(),
+        ));
+    }
+    // The scan data hash covers IFD0's strips, which are known before anything is written.
+    let ranges = ifds.first().map(|s| {
+        let (offsets, counts) = strips(s, data_start(kind.header_end()));
+        offsets.into_iter().zip(counts).collect()
+    });
+    let w = Writer::create(path, order, kind, Some(FileHasher::new(ranges)))?;
+    let hash = write_chain(w, ifds)?;
+    Ok(hash.expect("the writer hashes"))
+}
+
+/// Writes `ifds` chained in order after the header. The pointer to an IFD is written in place
+/// when its directory's position is known beforehand (an uncompressed IFD without children),
+/// else as zero and filled in once the directory is written.
+fn write_chain(mut w: Writer, mut ifds: Vec<IfdSpec<'_>>) -> Result<Option<FileHashes>> {
+    let mut plan = match ifds.first_mut() {
+        Some(s) => w.plan(s, w.kind.header_end())?,
+        None => None,
+    };
+    w.pointer(plan.as_ref().map(|p| p.ifd_at))?;
+    let mut rest = ifds.into_iter();
+    let mut cur = rest.next();
+    while let Some(spec) = cur.take() {
+        let entries = match plan.take() {
+            Some(p) => w.planned_data(spec, p)?,
+            None => w.data(spec)?,
+        };
+        cur = rest.next();
+        let end = w.layout(&entries, w.w.pos)?.end;
+        plan = match cur.as_mut() {
+            Some(s) => w.plan(s, end)?,
+            None => None,
+        };
+        let next = match (&cur, &plan) {
+            (None, _) => Some(0),
+            (Some(_), p) => p.as_ref().map(|p| p.ifd_at),
+        };
+        w.chain(entries, next)?;
     }
     w.finish()
 }
@@ -445,11 +503,12 @@ pub fn write_with_sub_ifds(
             "image too large for classic TIFF (over 4 GiB)".into(),
         ));
     }
-    let mut w = Writer::create(path, order, kind)?;
+    let mut w = Writer::create(path, order, kind, None)?;
+    w.pointer(None)?;
     let mut offsets = Vec::with_capacity(subs.len());
     for spec in subs {
-        let (at, _) = w.ifd(spec)?;
-        offsets.push(at);
+        let entries = w.data(spec)?;
+        offsets.push(w.directory(entries, Some(0))?);
     }
     main.entries.push(match kind {
         TiffKind::Classic => Entry {
@@ -469,8 +528,10 @@ pub fn write_with_sub_ifds(
             bytes: offsets.iter().flat_map(|v| order.u64(*v)).collect(),
         },
     });
-    w.chain(main)?;
-    w.finish()
+    let entries = w.data(main)?;
+    w.chain(entries, Some(0))?;
+    w.finish()?;
+    Ok(())
 }
 
 fn check_fits(kind: TiffKind, ifds: &[IfdSpec<'_>]) -> Result<()> {
@@ -482,43 +543,131 @@ fn check_fits(kind: TiffKind, ifds: &[IfdSpec<'_>]) -> Result<()> {
     Ok(())
 }
 
+/// Where an IFD's data starts when the file is at `pos`: the next word boundary.
+fn data_start(pos: u64) -> u64 {
+    pos + pos % 2
+}
+
+/// The strips (offsets, byte counts) of an uncompressed IFD whose data starts at `data_at`.
+fn strips(spec: &IfdSpec<'_>, data_at: u64) -> (Vec<u64>, Vec<u64>) {
+    let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
+    let strips = spec.height.div_ceil(rps).max(1);
+    let mut offsets = Vec::new();
+    let mut counts = Vec::new();
+    for s in 0..strips {
+        let rows = rps.min(spec.height - s * rps);
+        offsets.push(data_at + u64::from(s * rps) * spec.row_bytes());
+        counts.push(u64::from(rows) * spec.row_bytes());
+    }
+    (offsets, counts)
+}
+
+/// The file being written: its position, and the hasher that sees every byte in file order.
+struct Out {
+    w: BufWriter<File>,
+    pos: u64,
+    hash: Option<FileHasher>,
+}
+
+impl Write for Out {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.w.write(buf)?;
+        if let Some(h) = &mut self.hash {
+            h.update(&buf[..n]);
+        }
+        self.pos += n as u64;
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
+    }
+}
+
+impl Seek for Out {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        if to == SeekFrom::Current(0) {
+            return Ok(self.pos);
+        }
+        if self.hash.is_some() {
+            return Err(io::Error::other("a hashed TIFF write cannot go back"));
+        }
+        self.pos = self.w.seek(to)?;
+        Ok(self.pos)
+    }
+}
+
+/// Where an uncompressed IFD without children lands, worked out before any of it is written.
+struct Plan {
+    data_at: u64,
+    /// Its directory's entries, structure tags included.
+    entries: Vec<Entry>,
+    ifd_at: u64,
+}
+
+/// Where a directory and its out-of-line payloads land.
+struct Layout {
+    /// The value field of each entry: the value itself, or the offset of its payload.
+    values: Vec<Vec<u8>>,
+    /// Where each out-of-line payload goes.
+    payload_at: Vec<Option<u64>>,
+    ifd_at: u64,
+    /// Just past the directory's next pointer.
+    end: u64,
+}
+
 /// Writes IFDs one after another and links the ones in the main chain.
 struct Writer {
-    w: BufWriter<File>,
+    w: Out,
     o: ByteOrder,
     kind: TiffKind,
-    /// Where the pointer to the next chained IFD goes.
-    next_ptr_at: u64,
+    /// A zero pointer to the next chained IFD, waiting for that IFD's position.
+    pending: Option<u64>,
 }
 
 impl Writer {
-    fn create(path: &Path, order: ByteOrder, kind: TiffKind) -> Result<Writer> {
-        let mut w = BufWriter::new(File::create(path)?);
+    /// Starts the file: the header up to the pointer to the first IFD.
+    fn create(
+        path: &Path,
+        order: ByteOrder,
+        kind: TiffKind,
+        hash: Option<FileHasher>,
+    ) -> Result<Writer> {
+        let mut w = Out {
+            w: BufWriter::new(File::create(path)?),
+            pos: 0,
+            hash,
+        };
         let magic: &[u8] = if order == ByteOrder::Big {
             b"MM"
         } else {
             b"II"
         };
         w.write_all(magic)?;
-        let next_ptr_at = match kind {
-            TiffKind::Classic => {
-                w.write_all(&order.u16(42))?;
-                4u64
-            }
+        match kind {
+            TiffKind::Classic => w.write_all(&order.u16(42))?,
             TiffKind::Big => {
                 w.write_all(&order.u16(43))?;
                 w.write_all(&order.u16(8))?;
                 w.write_all(&order.u16(0))?;
-                8u64
             }
-        };
-        w.write_all(&vec![0; kind.field()])?;
+        }
         Ok(Writer {
             w,
             o: order,
             kind,
-            next_ptr_at,
+            pending: None,
         })
+    }
+
+    /// Writes a pointer to the next chained IFD: `Some` when its position is known, else zero,
+    /// filled in by the next [`Writer::chain`].
+    fn pointer(&mut self, to: Option<u64>) -> Result<()> {
+        if to.is_none() {
+            self.pending = Some(self.w.pos);
+        }
+        let v = self.offset(to.unwrap_or(0))?;
+        self.w.write_all(&v)?;
+        Ok(())
     }
 
     /// An offset or count in the file's offset size.
@@ -553,28 +702,49 @@ impl Writer {
         })
     }
 
-    /// Writes an IFD and links it after the previous chained one.
-    fn chain(&mut self, spec: IfdSpec<'_>) -> Result<()> {
-        let (at, next) = self.ifd(spec)?;
-        let ptr = self.offset(at)?;
-        let end = self.w.stream_position()?;
-        self.w.seek(SeekFrom::Start(self.next_ptr_at))?;
-        self.w.write_all(&ptr)?;
-        self.w.seek(SeekFrom::Start(end))?;
-        self.next_ptr_at = next;
-        Ok(())
-    }
-
-    fn finish(mut self) -> Result<()> {
+    fn finish(mut self) -> Result<Option<FileHashes>> {
         self.w.flush()?;
-        Ok(())
+        Ok(self.w.hash.take().map(FileHasher::finish))
     }
 
-    /// Writes one IFD (pixels, payloads, directory) with a zero next pointer. Returns where the
-    /// directory starts and where its next pointer is.
-    fn ifd(&mut self, mut spec: IfdSpec<'_>) -> Result<(u64, u64)> {
-        let (o, kind) = (self.o, self.kind);
+    /// The layout of an uncompressed IFD without children whose data starts at the next word
+    /// boundary from `pos`; `None` for any other IFD. Takes the spec's entries.
+    fn plan(&self, spec: &mut IfdSpec<'_>, pos: u64) -> Result<Option<Plan>> {
+        if spec.deflate || !spec.children.is_empty() {
+            return Ok(None);
+        }
+        let data_at = data_start(pos);
+        let (offsets, counts) = strips(spec, data_at);
+        let entries = self.entries(spec, &offsets, &counts)?;
+        let layout = self.layout(
+            &entries,
+            data_at + spec.row_bytes() * u64::from(spec.height),
+        )?;
+        Ok(Some(Plan {
+            data_at,
+            entries,
+            ifd_at: layout.ifd_at,
+        }))
+    }
+
+    /// Writes a planned IFD's pixels; returns its directory's entries.
+    fn planned_data(&mut self, mut spec: IfdSpec<'_>, plan: Plan) -> Result<Vec<Entry>> {
+        align2(&mut self.w)?;
+        debug_assert_eq!(self.w.pos, plan.data_at);
         let total = spec.row_bytes() * u64::from(spec.height);
+        (spec.pixels)(&mut self.w)?;
+        let written = self.w.pos - plan.data_at;
+        if written != total {
+            return Err(Error::Format(format!(
+                "pixel writer produced {written} bytes, expected {total}"
+            )));
+        }
+        Ok(plan.entries)
+    }
+
+    /// Writes an IFD's pixels and child directories; returns its directory's entries.
+    fn data(&mut self, mut spec: IfdSpec<'_>) -> Result<Vec<Entry>> {
+        let (o, kind) = (self.o, self.kind);
         let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
         let data_at = align2(&mut self.w)?;
         let (offsets, counts) = if spec.deflate {
@@ -592,47 +762,19 @@ impl Writer {
             (spec.pixels)(&mut enc)?;
             enc.finish()?
         } else {
+            let total = spec.row_bytes() * u64::from(spec.height);
             (spec.pixels)(&mut self.w)?;
-            let written = self.w.stream_position()? - data_at;
+            let written = self.w.pos - data_at;
             if written != total {
                 return Err(Error::Format(format!(
                     "pixel writer produced {written} bytes, expected {total}"
                 )));
             }
-            let strips = spec.height.div_ceil(rps).max(1);
-            let mut offsets = Vec::new();
-            let mut counts = Vec::new();
-            for s in 0..strips {
-                let rows = rps.min(spec.height - s * rps);
-                offsets.push(data_at + u64::from(s * rps) * spec.row_bytes());
-                counts.push(u64::from(rows) * spec.row_bytes());
-            }
-            (offsets, counts)
+            strips(&spec, data_at)
         };
-
-        let mut entries = std::mem::take(&mut spec.entries);
-        entries.push(Entry::longs(o, tag::IMAGE_WIDTH, &[spec.width]));
-        entries.push(Entry::longs(o, tag::IMAGE_LENGTH, &[spec.height]));
-        entries.push(Entry::shorts(
-            o,
-            tag::BITS_PER_SAMPLE,
-            &vec![spec.bits; spec.samples as usize],
-        ));
-        let compression = if spec.deflate { DEFLATE as u16 } else { 1 };
-        entries.push(Entry::shorts(o, tag::COMPRESSION, &[compression]));
-        if spec.deflate {
-            entries.push(Entry::shorts(o, tag::PREDICTOR, &[2]));
-        }
-        entries.push(Entry::shorts(o, tag::PHOTOMETRIC, &[spec.photometric]));
-        entries.push(self.strip_table(tag::STRIP_OFFSETS, &offsets)?);
-        entries.push(Entry::shorts(o, tag::SAMPLES_PER_PIXEL, &[spec.samples]));
-        entries.push(Entry::longs(o, tag::ROWS_PER_STRIP, &[rps]));
-        entries.push(self.strip_table(tag::STRIP_BYTE_COUNTS, &counts)?);
-        if spec.planar_config {
-            entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
-        }
+        let mut entries = self.entries(&mut spec, &offsets, &counts)?;
         for (pointer, child) in std::mem::take(&mut spec.children) {
-            let (at, _) = self.directory(child)?;
+            let at = self.directory(child, Some(0))?;
             entries.push(match kind {
                 TiffKind::Classic => Entry {
                     tag: pointer,
@@ -648,48 +790,134 @@ impl Writer {
                 },
             });
         }
-        self.directory(entries)
+        Ok(entries)
     }
 
-    /// Writes a directory of `entries` (sorted, out-of-line payloads first) with a zero next
-    /// pointer. Returns where it starts and where its next pointer is.
-    fn directory(&mut self, mut entries: Vec<Entry>) -> Result<(u64, u64)> {
-        let (o, kind) = (self.o, self.kind);
-        let field = kind.field();
-        entries.sort_by_key(|e| e.tag);
-        entries.dedup_by_key(|e| e.tag);
+    /// The spec's own entries followed by the image structure tags for its strips. Takes the
+    /// spec's entries.
+    fn entries(
+        &self,
+        spec: &mut IfdSpec<'_>,
+        offsets: &[u64],
+        counts: &[u64],
+    ) -> Result<Vec<Entry>> {
+        let o = self.o;
+        let rps = spec.rows_per_strip.unwrap_or(spec.height.max(1)).max(1);
+        let mut entries = std::mem::take(&mut spec.entries);
+        entries.push(Entry::longs(o, tag::IMAGE_WIDTH, &[spec.width]));
+        entries.push(Entry::longs(o, tag::IMAGE_LENGTH, &[spec.height]));
+        entries.push(Entry::shorts(
+            o,
+            tag::BITS_PER_SAMPLE,
+            &vec![spec.bits; spec.samples as usize],
+        ));
+        let compression = if spec.deflate { DEFLATE as u16 } else { 1 };
+        entries.push(Entry::shorts(o, tag::COMPRESSION, &[compression]));
+        if spec.deflate {
+            entries.push(Entry::shorts(o, tag::PREDICTOR, &[2]));
+        }
+        entries.push(Entry::shorts(o, tag::PHOTOMETRIC, &[spec.photometric]));
+        entries.push(self.strip_table(tag::STRIP_OFFSETS, offsets)?);
+        entries.push(Entry::shorts(o, tag::SAMPLES_PER_PIXEL, &[spec.samples]));
+        entries.push(Entry::longs(o, tag::ROWS_PER_STRIP, &[rps]));
+        entries.push(self.strip_table(tag::STRIP_BYTE_COUNTS, counts)?);
+        if spec.planar_config {
+            entries.push(Entry::shorts(o, tag::PLANAR_CONFIG, &[1]));
+        }
+        Ok(entries)
+    }
 
-        // Out-of-line payloads, word aligned.
-        let mut value_fields = Vec::with_capacity(entries.len());
+    /// Where a directory of `entries` (sorted, and the first of each tag kept, as
+    /// [`Writer::directory`] writes it) and its payloads land when written from `pos`:
+    /// out-of-line payloads first, word aligned, then the directory, word aligned.
+    fn layout(&self, entries: &[Entry], mut pos: u64) -> Result<Layout> {
+        let field = self.kind.field();
+        let entries = sorted(entries);
+        let mut values = Vec::with_capacity(entries.len());
+        let mut payload_at = Vec::with_capacity(entries.len());
         for e in &entries {
             if e.bytes.len() <= field {
                 let mut v = e.bytes.clone();
                 v.resize(field, 0);
-                value_fields.push(v);
+                values.push(v);
+                payload_at.push(None);
             } else {
-                let at = align2(&mut self.w)?;
-                self.w.write_all(&e.bytes)?;
-                value_fields.push(self.offset(at)?);
+                let at = data_start(pos);
+                values.push(self.offset(at)?);
+                payload_at.push(Some(at));
+                pos = at + e.bytes.len() as u64;
             }
         }
-        let ifd_at = align2(&mut self.w)?;
-        match kind {
+        let ifd_at = data_start(pos);
+        let (count, entry) = match self.kind {
+            TiffKind::Classic => (2, 12),
+            TiffKind::Big => (8, 20),
+        };
+        let end = ifd_at + count + entry * entries.len() as u64 + field as u64;
+        Ok(Layout {
+            values,
+            payload_at,
+            ifd_at,
+            end,
+        })
+    }
+
+    /// Writes the directory of the next IFD in the main chain (see [`Writer::directory`]) and
+    /// points a pointer left waiting by the IFD before it here.
+    fn chain(&mut self, entries: Vec<Entry>, next: Option<u64>) -> Result<u64> {
+        let waiting = self.pending.take();
+        let at = self.directory(entries, next)?;
+        if let Some(slot) = waiting {
+            let ptr = self.offset(at)?;
+            let here = self.w.pos;
+            self.w.seek(SeekFrom::Start(slot))?;
+            self.w.write_all(&ptr)?;
+            self.w.seek(SeekFrom::Start(here))?;
+        }
+        Ok(at)
+    }
+
+    /// Writes a directory of `entries` at the current position (see [`Writer::layout`]), with
+    /// `next` as its pointer to the next chained IFD (`None`: not known yet). Returns where the
+    /// directory starts.
+    fn directory(&mut self, entries: Vec<Entry>, next: Option<u64>) -> Result<u64> {
+        let o = self.o;
+        let layout = self.layout(&entries, self.w.pos)?;
+        let entries = sorted(&entries);
+        for (e, at) in entries.iter().zip(&layout.payload_at) {
+            if let Some(at) = at {
+                align2(&mut self.w)?;
+                debug_assert_eq!(self.w.pos, *at);
+                self.w.write_all(&e.bytes)?;
+            }
+        }
+        align2(&mut self.w)?;
+        debug_assert_eq!(self.w.pos, layout.ifd_at);
+        match self.kind {
             TiffKind::Classic => self.w.write_all(&o.u16(entries.len() as u16))?,
             TiffKind::Big => self.w.write_all(&o.u64(entries.len() as u64))?,
         }
-        for (e, v) in entries.iter().zip(&value_fields) {
+        for (e, v) in entries.iter().zip(&layout.values) {
             self.w.write_all(&o.u16(e.tag))?;
             self.w.write_all(&o.u16(e.ty))?;
-            match kind {
+            match self.kind {
                 TiffKind::Classic => self.w.write_all(&o.u32(e.count))?,
                 TiffKind::Big => self.w.write_all(&o.u64(u64::from(e.count)))?,
             }
             self.w.write_all(v)?;
         }
-        let next_at = self.w.stream_position()?;
-        self.w.write_all(&vec![0; field])?;
-        Ok((ifd_at, next_at))
+        self.pointer(next)?;
+        debug_assert_eq!(self.w.pos, layout.end);
+        Ok(layout.ifd_at)
     }
+}
+
+/// Entries sorted by tag, the first of each tag kept: a caller's entry wins over the writer's.
+fn sorted(entries: &[Entry]) -> Vec<&Entry> {
+    let mut e: Vec<&Entry> = entries.iter().collect();
+    e.sort_by_key(|e| e.tag);
+    e.dedup_by_key(|e| e.tag);
+    e
 }
 
 /// One parsed IFD: raw tag values in file byte order.
@@ -1203,6 +1431,56 @@ mod tests {
                 assert_eq!((p1.width, p1.bits, p1.data), (2, 8, vec![9; 12]));
             }
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Hashing while writing gives what hashing the written file gives, and the file reads
+    /// back: a chain of IFDs, the first in strips.
+    #[test]
+    fn a_hashed_write_hashes_the_file_it_writes() {
+        let dir = std::env::temp_dir().join(format!("fd-hashed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for order in [ByteOrder::Big, ByteOrder::Little] {
+            for rps in [None, Some(2), Some(3)] {
+                let path = dir.join(format!("{order:?}-{rps:?}.tif"));
+                let px: Vec<u16> = (0..5 * 7 * 3).map(|v| v * 611).collect();
+                let data: Vec<u8> = px.iter().flat_map(|v| order.u16(*v)).collect();
+                // Odd-sized 8-bit pixels put the next IFD off a word boundary.
+                let small = vec![9u8; 3 * 3];
+                let mut second = spec(order, &small, None, false);
+                (second.width, second.height, second.bits) = (3, 1, 8);
+                let third = spec(order, &data, None, false);
+                let hashes = write_hashed(
+                    &path,
+                    order,
+                    vec![spec(order, &data, rps, false), second, third],
+                )
+                .unwrap();
+
+                let mut t = TiffFile::open(&path).unwrap();
+                assert_eq!(t.ifds.len(), 3);
+                assert_eq!(t.read_pixels(0).unwrap().data, px);
+                assert_eq!(t.read_pixels(1).unwrap().data, vec![9; 9]);
+                assert_eq!(t.read_pixels(2).unwrap().data, px);
+                let ifd = &t.ifds[0];
+                let offs = ifd.u64s(order, tag::STRIP_OFFSETS).unwrap();
+                let lens = ifd.u64s(order, tag::STRIP_BYTE_COUNTS).unwrap();
+                assert_eq!(offs.len(), 7usize.div_ceil(rps.unwrap_or(7) as usize));
+                let mut read_back = FileHasher::new(Some(offs.into_iter().zip(lens).collect()));
+                read_back.update(&std::fs::read(&path).unwrap());
+                assert_eq!(hashes, read_back.finish());
+            }
+        }
+        // Deflate strips are sized only once written: not a hashed write.
+        let data = vec![0u8; 5 * 7 * 6];
+        assert!(
+            write_hashed(
+                &dir.join("deflate.tif"),
+                ByteOrder::Big,
+                vec![spec(ByteOrder::Big, &data, Some(2), true)]
+            )
+            .is_err()
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
