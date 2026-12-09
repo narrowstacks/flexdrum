@@ -1,6 +1,6 @@
 //! Scans held for later, their rows in memory or, past a memory bound, in a file deleted when the
 //! scan is let go. The scanner host keeps a dropped client's scans this way, and the app keeps the
-//! rows of a scan the lost connection cut short.
+//! rows of a scan the lost connection cut short. [`Spill`] decides which, for both.
 
 use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -14,12 +14,62 @@ use flextight_remote::wire;
 /// Bytes of held rows a process keeps in memory before the next scan's rows go to a file.
 pub const MEMORY_BOUND: usize = 256 << 20;
 
+/// Spill files older than this were left by a process that did not end cleanly; younger ones
+/// may belong to another running app or host. Longer than a host keeps a dropped client's scans.
+const STALE: Duration = Duration::from_secs(24 * 3600);
+
 const PREFIX: &str = "flexdrum-held-";
 const EXT: &str = "rows";
 
-/// The folder `owner`'s spill files go to, in the system's temporary folder.
-pub fn folder(owner: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("flexdrum-{owner}"))
+/// Where held rows go past a memory bound: one folder (a subfolder of the cache folder, which
+/// evicts only its own top-level files) and the bound, counted across every image held.
+#[derive(Clone, Debug)]
+pub struct Spill {
+    folder: PathBuf,
+    bound: usize,
+}
+
+impl Spill {
+    pub fn new(folder: PathBuf, bound: usize) -> Spill {
+        Spill { folder, bound }
+    }
+
+    /// Holds `image` with the images already `held`: in memory while all of them fit under the
+    /// bound, else in a new file (or in memory, with a warning, when it cannot be written).
+    pub fn hold<'a>(
+        &self,
+        image: Image,
+        held: impl IntoIterator<Item = &'a HeldImage>,
+    ) -> HeldImage {
+        let in_memory: usize = held.into_iter().map(HeldImage::in_memory).sum();
+        let over = in_memory + image.data.len() * 2 > self.bound;
+        HeldImage::hold(image, over.then_some(self.folder.as_path()))
+    }
+
+    /// Deletes the spill files in the folder a process that did not end cleanly left.
+    pub fn remove_stale(&self) {
+        let Ok(entries) = fs::read_dir(&self.folder) else {
+            return;
+        };
+        let now = SystemTime::now();
+        for e in entries.flatten() {
+            let path = e.path();
+            let ours = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(EXT));
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| now.duration_since(t).ok())
+                .is_some_and(|d| d >= STALE);
+            if ours && old {
+                log::info!("removing a stale spill file {}", path.display());
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
 }
 
 /// An image held for later: its rows in memory or in a file.
@@ -32,13 +82,13 @@ pub struct HeldImage {
 enum Rows {
     Memory(Vec<u16>),
     /// Little-endian samples, as they travel.
-    File(Spill),
+    File(SpillFile),
 }
 
 /// A file of rows, deleted when dropped.
-struct Spill(PathBuf);
+struct SpillFile(PathBuf);
 
-impl Drop for Spill {
+impl Drop for SpillFile {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_file(&self.0) {
             log::warn!("removing {}: {e}", self.0.display());
@@ -49,7 +99,7 @@ impl Drop for Spill {
 impl HeldImage {
     /// Holds `image`: in a new file in `spill_to` when given, else (or when the file cannot be
     /// written, with a warning) in memory.
-    pub fn hold(image: Image, spill_to: Option<&Path>) -> HeldImage {
+    fn hold(image: Image, spill_to: Option<&Path>) -> HeldImage {
         let (width, height) = (image.width, image.height);
         let rows = match spill_to.map(|dir| spill(&image, dir)) {
             Some(Ok(s)) => Rows::File(s),
@@ -75,7 +125,7 @@ impl HeldImage {
     }
 
     /// Bytes of rows held in memory: none once they are in a file.
-    pub fn in_memory(&self) -> usize {
+    fn in_memory(&self) -> usize {
         match &self.rows {
             Rows::Memory(d) => d.len() * 2,
             Rows::File(_) => 0,
@@ -132,7 +182,7 @@ impl HeldImage {
 }
 
 /// Writes `image`'s samples to a new file in `dir`.
-fn spill(image: &Image, dir: &Path) -> io::Result<Spill> {
+fn spill(image: &Image, dir: &Path) -> io::Result<SpillFile> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     fs::create_dir_all(dir)?;
     let name = format!(
@@ -140,7 +190,7 @@ fn spill(image: &Image, dir: &Path) -> io::Result<Spill> {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
-    let spill = Spill(dir.join(name));
+    let spill = SpillFile(dir.join(name));
     let mut w = BufWriter::new(File::create(&spill.0)?);
     for row in image.data.chunks(1 << 16) {
         w.write_all(&wire::sample_bytes(row))?;
@@ -149,34 +199,13 @@ fn spill(image: &Image, dir: &Path) -> io::Result<Spill> {
     Ok(spill)
 }
 
-/// Deletes spill files in `dir` older than `age`: left by a process that did not end cleanly.
-pub fn remove_stale(dir: &Path, age: Duration) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let now = SystemTime::now();
-    for e in entries.flatten() {
-        let path = e.path();
-        let ours = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(EXT));
-        let old = e
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| now.duration_since(t).ok())
-            .is_some_and(|d| d >= age);
-        if ours && old {
-            log::info!("removing a stale spill file {}", path.display());
-            let _ = fs::remove_file(&path);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::HeldImage;
+    use std::fs::File;
+    use std::path::PathBuf;
+    use std::time::{Duration, SystemTime};
+
+    use super::{HeldImage, STALE, Spill};
     use flexdrum_imaging::image::Image;
 
     fn image() -> Image {
@@ -187,9 +216,17 @@ mod tests {
         im
     }
 
+    /// An empty folder of the test's own.
+    fn scratch(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("flexdrum-spill-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
     #[test]
     fn spilled_rows_read_back_as_held_in_memory() {
-        let dir = super::folder(&format!("spill-test-{}", std::process::id()));
+        let dir = scratch("read-back");
         let memory = HeldImage::hold(image(), None);
         let file = HeldImage::hold(image(), Some(&dir));
         assert_eq!((memory.file(), memory.in_memory()), (None, 7 * 5 * 6));
@@ -208,6 +245,56 @@ mod tests {
         assert_eq!(a.data, b.data);
         assert_eq!(b.data, image().data);
         assert!(!path.exists(), "read back and let go: the file goes");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn images_held_count_together_against_the_bound() {
+        let dir = scratch("bound");
+        // Room for two images (210 bytes each) in memory, not three.
+        let spill = Spill::new(dir.clone(), 500);
+        let mut held = Vec::new();
+        for _ in 0..3 {
+            let h = spill.hold(image(), &held);
+            held.push(h);
+        }
+        let files: Vec<_> = held.iter().map(|h| h.file().is_some()).collect();
+        assert_eq!(files, [false, false, true]);
+        // One spilled image takes no memory: the next fits again.
+        held.remove(0);
+        assert_eq!(spill.hold(image(), &held).file(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stale_spill_files_go_and_young_ones_stay() {
+        let dir = scratch("stale");
+        std::fs::create_dir_all(&dir).unwrap();
+        let [stale, young, other] = [
+            "flexdrum-held-1-0.rows",
+            "flexdrum-held-1-1.rows",
+            "notes.txt",
+        ]
+        .map(|n| dir.join(n));
+        for f in [&stale, &young, &other] {
+            std::fs::write(f, b"rows").unwrap();
+        }
+        let long_ago = SystemTime::now() - STALE - Duration::from_secs(60);
+        for f in [&stale, &other] {
+            File::options()
+                .write(true)
+                .open(f)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        Spill::new(dir.clone(), 0).remove_stale();
+        assert!(
+            !stale.exists(),
+            "left by a process that did not end cleanly"
+        );
+        assert!(young.exists(), "may be another running process's");
+        assert!(other.exists(), "not a spill file");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

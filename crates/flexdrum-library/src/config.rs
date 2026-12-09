@@ -15,6 +15,7 @@ const FOLDER: &str = "Flexdrum";
 const OLD_FOLDER: &str = "FlexColor Rebuild";
 const FIRMWARE_DIR: &str = "Firmware";
 const CACHE_DIR: &str = "Cache";
+const SPILL_DIR: &str = "Spill";
 
 /// The config folder and the paths inside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,6 +70,12 @@ impl ConfigDir {
     /// macOS), or `Cache` in a config folder set by [`ENV_VAR`], so tests keep theirs apart.
     pub fn cache(&self) -> &Path {
         &self.cache
+    }
+
+    /// Where the app and the scanner host spill held scans' rows: a subfolder of the cache
+    /// folder, so the cache's eviction (of top-level files only) leaves them alone.
+    pub fn spill(&self) -> PathBuf {
+        self.cache.join(SPILL_DIR)
     }
 
     pub fn settings(&self) -> PathBuf {
@@ -169,5 +176,6 @@ mod tests {
         assert_eq!(c.stocks(), Path::new("/x/stocks.toml"));
         assert_eq!(c.library(), Path::new("/x/library.sqlite"));
         assert_eq!(c.cache(), Path::new("/x/Cache"));
+        assert_eq!(c.spill(), Path::new("/x/Cache/Spill"));
     }
 }

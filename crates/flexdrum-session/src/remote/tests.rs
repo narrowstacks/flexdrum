@@ -17,6 +17,7 @@ use super::host::{HoldConfig, Host, HostConfig, HostSource};
 use super::pairing::{self, PairingCode, PairingEnd, PairingStatus};
 use super::wire::{self, LinkError};
 use super::{RemoteHost, Secret};
+use crate::spill::{MEMORY_BOUND, Spill};
 use crate::{Command, Event, LiveTarget, ScanJob, Session, Source, Step, StepError};
 
 const SECRET: &str = "TEST1-SECRT-FOR22-THE33-HOST4";
@@ -26,7 +27,7 @@ fn secret() -> Secret {
 }
 
 fn host(speed: f32) -> Host {
-    host_holding(speed, HoldConfig::default())
+    host_holding(speed, in_memory())
 }
 
 fn host_holding(speed: f32, hold: HoldConfig) -> Host {
@@ -53,9 +54,14 @@ fn scratch(name: &str) -> std::path::PathBuf {
 fn spilling(dir: &std::path::Path, keep_for: Duration) -> HoldConfig {
     HoldConfig {
         keep_for,
-        memory: 0,
-        dir: dir.to_path_buf(),
+        ..HoldConfig::new(Spill::new(dir.to_path_buf(), 0))
     }
+}
+
+/// Holds scans as a host does by default: the test scans fit in memory.
+fn in_memory() -> HoldConfig {
+    let dir = std::env::temp_dir().join(format!("flexdrum-held-test-{}", std::process::id()));
+    HoldConfig::new(Spill::new(dir, MEMORY_BOUND))
 }
 
 /// Waits up to 20 s for `f`, failing the test with `what` otherwise.
@@ -449,16 +455,27 @@ fn a_host_that_ends_deletes_its_spill_files_and_one_that_starts_deletes_stale_on
     drop(host);
     assert!(!file.exists());
 
-    // A file left by a host that was killed goes once it is older than the keeping time.
-    let stale = dir.join("flexdrum-held-1-0.rows");
-    std::fs::write(&stale, [0u8; 6]).unwrap();
+    // A file left by a host that was killed goes once it is stale.
+    let (stale, young) = (
+        dir.join("flexdrum-held-1-0.rows"),
+        dir.join("flexdrum-held-1-1.rows"),
+    );
     let other = dir.join("notes.txt");
-    std::fs::write(&other, "mine").unwrap();
-    let host = host_holding(0.0, spilling(&dir, Duration::from_secs(600)));
-    assert!(stale.exists(), "too young");
-    drop(host);
-    let _host = host_holding(0.0, spilling(&dir, Duration::ZERO));
+    for f in [&stale, &young, &other] {
+        std::fs::write(f, [0u8; 6]).unwrap();
+    }
+    let two_days_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
+    for f in [&stale, &other] {
+        std::fs::File::options()
+            .write(true)
+            .open(f)
+            .unwrap()
+            .set_modified(two_days_ago)
+            .unwrap();
+    }
+    let _host = host_holding(0.0, spilling(&dir, Duration::from_secs(600)));
     assert!(!stale.exists());
+    assert!(young.exists(), "too young");
     assert!(other.exists(), "not a spill file");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -632,7 +649,7 @@ fn pairing_host(code: &str) -> Host {
         name: "test host".into(),
         sim_speed: SimSpeed::new(0.0),
         pairing: Some(PairingCode::parse(code).unwrap()),
-        hold: HoldConfig::default(),
+        hold: in_memory(),
     })
     .unwrap()
 }

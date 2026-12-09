@@ -11,23 +11,22 @@ use flexdrum_imaging::image::Image;
 
 use super::ClientId;
 use super::wire::{WireEvent, WireJobFailure};
-use crate::spill::{self, HeldImage};
+use crate::spill::{HeldImage, Spill};
 
-/// How long a host keeps scans for a client that dropped, how many bytes of them it keeps in
-/// memory, and where the rest wait.
+/// How long a host keeps scans for a client that dropped, and where their rows wait past the
+/// memory bound.
 #[derive(Clone, Debug)]
 pub struct HoldConfig {
     pub keep_for: Duration,
-    pub memory: usize,
-    pub dir: PathBuf,
+    pub spill: Spill,
 }
 
-impl Default for HoldConfig {
-    fn default() -> HoldConfig {
+impl HoldConfig {
+    /// Kept for 12 hours, spilled as `spill` says.
+    pub fn new(spill: Spill) -> HoldConfig {
         HoldConfig {
             keep_for: Duration::from_secs(12 * 3600),
-            memory: spill::MEMORY_BOUND,
-            dir: spill::folder("host"),
+            spill,
         }
     }
 }
@@ -71,14 +70,6 @@ impl Store {
         }
     }
 
-    fn in_memory(&self) -> usize {
-        self.by_client
-            .values()
-            .flat_map(|b| &b.scans)
-            .map(|s| s.image.in_memory())
-            .sum()
-    }
-
     /// Keeps `results` for `client`, with what is still kept for it (a job kept again replaces
     /// its older result), and starts its time again. Rows past the
     /// memory bound go to a file (or stay in memory, with a warning, when it cannot be written).
@@ -101,12 +92,9 @@ impl Store {
             log::info!("dropping the scans kept for client {oldest:?}: too many clients");
             self.by_client.remove(&oldest);
         }
-        let mut memory =
-            self.in_memory() + scans.iter().map(|s| s.image.in_memory()).sum::<usize>();
         for k in results {
-            let over = memory + k.image.data.len() * 2 > self.config.memory;
-            let image = HeldImage::hold(k.image, over.then_some(self.config.dir.as_path()));
-            memory += image.in_memory();
+            let held = self.by_client.values().flat_map(|b| &b.scans).chain(&scans);
+            let image = self.config.spill.hold(k.image, held.map(|s| &s.image));
             log::info!("keeping scan {} for client {client:?}", k.job);
             scans.push(Arc::new(HeldScan {
                 job: k.job,

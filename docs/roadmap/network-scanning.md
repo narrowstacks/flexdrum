@@ -136,11 +136,12 @@ holder's (`frames::intern_name`, each distinct name once).
   It keeps, for that client id, the finished scan (or the partial scan and failure, when the
   scanner was lost meanwhile) and every job result the client had not confirmed with Received
   (a result sent just as the link died). Then it disconnects the scanner and waits for the next
-  client. Kept scans past 256 MiB in memory wait in files (`flexdrum-held-*.rows` in the temp
-  folder's `flexdrum-host`), so a host short of RAM keeps a whole 848 scan. They are dropped
-  when the client confirms them, after 12 hours, or when more than 4 clients have scans kept
-  (the oldest go); a host that ends deletes its files, and one that starts deletes files older
-  than 12 hours left by a host that was killed.
+  client. Kept scans past 256 MiB in memory wait in files (`flexdrum-held-*.rows` in the cache
+  folder's `Spill` subfolder, shared with the app's partial scans through one `Spill`), so a
+  host short of RAM keeps a whole 848 scan. They are dropped when the client confirms them,
+  after 12 hours, or when more than 4 clients have scans kept (the oldest go); a host that ends
+  deletes its files, and one that starts (like the app) deletes files older than 24 hours left
+  by a process that was killed.
 - **Reconnecting** (#288): the same app session (same client id) gets the kept scans right after
   Welcome: all rows, then the event, as for a live scan. They arrive as the job's ordinary
   `Scanned` (or `Partial` and `JobFailed`) after its earlier failure; the app saves them as usual
