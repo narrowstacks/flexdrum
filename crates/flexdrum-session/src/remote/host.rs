@@ -20,13 +20,14 @@ use flextight::ScsiSource;
 use flextight::sim::SimSpeed;
 
 pub use super::held::HoldConfig;
-use super::held::{HeldScan, Kept, Store, remove_stale};
+use super::held::{HeldScan, Kept, Store};
 use super::pairing::{self, PAIR_WINDOW, PairingCode, PairingMode, PairingStatus};
 use super::wire::{
     self, HEARTBEAT, Intent, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost,
     WireEvent,
 };
 use super::{ClientId, Secret};
+use crate::spill::remove_stale;
 use crate::{Command, Event, LiveTarget, RowBand, Session, Source, Step, StepError};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
@@ -628,16 +629,17 @@ fn write(
 
 /// A kept result: all its rows, then its event (and the job's failure after a partial scan).
 fn send_held(sealer: &mut Sealer, h: &HeldScan) -> Result<(), LinkError> {
-    let per = wire::rows_per_message(h.width);
-    for first in (0..h.height as usize).step_by(per) {
+    let (width, height) = (h.image.width() as u32, h.image.height());
+    let per = wire::rows_per_message(width);
+    for first in (0..height).step_by(per) {
         let header = ToClient::Rows {
             target: LiveTarget::Job(h.job),
-            width: h.width,
-            total: h.height,
+            width,
+            total: height as u32,
             first: first as u32,
             live: false,
         };
-        sealer.send(&header, &h.row_bytes(first, per)?)?;
+        sealer.send(&header, &h.image.row_bytes(first, per)?)?;
     }
     sealer.send(&ToClient::Event(h.event.clone()), &[])?;
     if let Some(error) = &h.failed {

@@ -3,17 +3,15 @@
 //! host short of RAM can keep a whole 848 scan.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use flexdrum_imaging::image::Image;
 
 use super::ClientId;
-use super::wire::{self, WireEvent, WireJobFailure};
+use super::wire::{WireEvent, WireJobFailure};
+use crate::spill::{self, HeldImage};
 
 /// How long a host keeps scans for a client that dropped, how many bytes of them it keeps in
 /// memory, and where the rest wait.
@@ -28,16 +26,14 @@ impl Default for HoldConfig {
     fn default() -> HoldConfig {
         HoldConfig {
             keep_for: Duration::from_secs(12 * 3600),
-            memory: 256 << 20,
-            dir: std::env::temp_dir().join("flexdrum-host"),
+            memory: spill::MEMORY_BOUND,
+            dir: spill::folder("host"),
         }
     }
 }
 
 /// Clients whose scans are kept at once; one more replaces the one kept longest.
 const MAX_CLIENTS: usize = 4;
-const PREFIX: &str = "flexdrum-held-";
-const EXT: &str = "rows";
 
 /// A job's result as the session sent it: the image, the event that carries it (Scanned or
 /// Partial, without pixels) and, after a partial scan, the job's failure.
@@ -51,79 +47,9 @@ pub(super) struct Kept {
 /// A kept result, its rows in memory or in a file.
 pub(super) struct HeldScan {
     pub job: u64,
-    pub width: u32,
-    pub height: u32,
+    pub image: HeldImage,
     pub event: WireEvent,
     pub failed: Option<WireJobFailure>,
-    rows: Rows,
-}
-
-enum Rows {
-    Memory(Vec<u16>),
-    /// Little-endian samples, as they travel.
-    File(Spill),
-}
-
-/// A file of rows, deleted when dropped.
-struct Spill(PathBuf);
-
-impl Drop for Spill {
-    fn drop(&mut self) {
-        if let Err(e) = fs::remove_file(&self.0) {
-            log::warn!("removing {}: {e}", self.0.display());
-        }
-    }
-}
-
-impl HeldScan {
-    fn bytes_in_memory(&self) -> usize {
-        match &self.rows {
-            Rows::Memory(d) => d.len() * 2,
-            Rows::File(_) => 0,
-        }
-    }
-
-    /// The spill file, if the rows wait in one.
-    pub fn file(&self) -> Option<&Path> {
-        match &self.rows {
-            Rows::File(s) => Some(&s.0),
-            Rows::Memory(_) => None,
-        }
-    }
-
-    /// Rows `first..first + n` as little-endian bytes.
-    pub fn row_bytes(&self, first: usize, n: usize) -> io::Result<Vec<u8>> {
-        let row = self.width as usize * 3;
-        let (a, b) = (first * row, (first + n).min(self.height as usize) * row);
-        match &self.rows {
-            Rows::Memory(d) => Ok(wire::sample_bytes(&d[a..b])),
-            Rows::File(s) => {
-                let mut f = File::open(&s.0)?;
-                f.seek(SeekFrom::Start(a as u64 * 2))?;
-                let mut buf = vec![0u8; (b - a) * 2];
-                f.read_exact(&mut buf)?;
-                Ok(buf)
-            }
-        }
-    }
-}
-
-/// Writes `image`'s samples to a new file in `dir`.
-fn spill(image: &Image, dir: &Path) -> io::Result<Spill> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    fs::create_dir_all(dir)?;
-    let name = format!(
-        "{PREFIX}{}-{}.{EXT}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let spill = Spill(dir.join(name));
-    let mut w = BufWriter::new(File::create(&spill.0)?);
-    for row in image.data.chunks(1 << 16) {
-        w.write_all(&wire::sample_bytes(row))?;
-    }
-    w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-    Ok(spill)
 }
 
 struct Batch {
@@ -149,7 +75,7 @@ impl Store {
         self.by_client
             .values()
             .flat_map(|b| &b.scans)
-            .map(|s| s.bytes_in_memory())
+            .map(|s| s.image.in_memory())
             .sum()
     }
 
@@ -176,30 +102,17 @@ impl Store {
             self.by_client.remove(&oldest);
         }
         let mut memory =
-            self.in_memory() + scans.iter().map(|s| s.bytes_in_memory()).sum::<usize>();
+            self.in_memory() + scans.iter().map(|s| s.image.in_memory()).sum::<usize>();
         for k in results {
-            let bytes = k.image.data.len() * 2;
-            let rows = if memory + bytes > self.config.memory {
-                match spill(&k.image, &self.config.dir) {
-                    Ok(s) => Rows::File(s),
-                    Err(e) => {
-                        log::warn!("keeping scan {} in memory: {e}", k.job);
-                        memory += bytes;
-                        Rows::Memory(k.image.data)
-                    }
-                }
-            } else {
-                memory += bytes;
-                Rows::Memory(k.image.data)
-            };
+            let over = memory + k.image.data.len() * 2 > self.config.memory;
+            let image = HeldImage::hold(k.image, over.then_some(self.config.dir.as_path()));
+            memory += image.in_memory();
             log::info!("keeping scan {} for client {client:?}", k.job);
             scans.push(Arc::new(HeldScan {
                 job: k.job,
-                width: k.image.width as u32,
-                height: k.image.height as u32,
+                image,
                 event: k.event,
                 failed: k.failed,
-                rows,
             }));
         }
         let until = Instant::now() + self.config.keep_for;
@@ -245,34 +158,9 @@ impl Store {
             .by_client
             .values()
             .flat_map(|b| &b.scans)
-            .map(|s| (s.job, s.file().map(Path::to_path_buf)))
+            .map(|s| (s.job, s.image.file().map(Path::to_path_buf)))
             .collect();
         v.sort_by_key(|(j, _)| *j);
         v
-    }
-}
-
-/// Deletes spill files in `dir` older than `age`: left by a host that did not end cleanly.
-pub(super) fn remove_stale(dir: &Path, age: Duration) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let now = SystemTime::now();
-    for e in entries.flatten() {
-        let path = e.path();
-        let ours = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with(PREFIX) && n.ends_with(EXT));
-        let old = e
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| now.duration_since(t).ok())
-            .is_some_and(|d| d >= age);
-        if ours && old {
-            log::info!("removing a stale spill file {}", path.display());
-            let _ = fs::remove_file(&path);
-        }
     }
 }
