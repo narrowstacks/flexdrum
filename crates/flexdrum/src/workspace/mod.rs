@@ -480,6 +480,8 @@ pub struct Workspace {
     job_crops: HashMap<u64, (u64, Crop)>,
     /// What each batch job plans for its frame, until its scan is received.
     job_plans: job_plan::JobPlans,
+    /// This machine's byte budgets: the full pixels kept, held partial rows, the batch warning.
+    budget: crate::memory_budget::Budget,
     /// Rows of scans the lost connection cut short, until saved or the job is gone.
     partials: partial_scan::Partials,
     /// Jobs the scanner host finished while the network was down and handed over on
@@ -756,6 +758,7 @@ impl Workspace {
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
+        let budget = crate::memory_budget::Budget::of_machine();
         let mut ws = Workspace {
             session,
             connected: None,
@@ -771,7 +774,8 @@ impl Workspace {
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_plans: Default::default(),
-            partials: partial_scan::Partials::new(),
+            budget,
+            partials: partial_scan::Partials::new(budget.held_rows()),
             collected: Vec::new(),
             busy: false,
             progress: cx.new(|_| Default::default()),

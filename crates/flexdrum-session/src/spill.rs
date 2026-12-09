@@ -11,7 +11,9 @@ use std::time::{Duration, SystemTime};
 use flexdrum_imaging::image::Image;
 use flextight_remote::wire;
 
-/// Bytes of held rows a process keeps in memory before the next scan's rows go to a file.
+/// Bytes of held rows the scanner host (`flexctl serve`, or the UI harness's in-process stand-in
+/// for it) keeps in memory before the next scan's rows go to a file. The host has no memory
+/// budget; the app passes its own bound, a share of installed memory.
 pub const MEMORY_BOUND: usize = 256 << 20;
 
 /// Spill files older than this were left by a process that did not end cleanly; younger ones
@@ -41,8 +43,7 @@ impl Spill {
         image: Image,
         held: impl IntoIterator<Item = &'a HeldImage>,
     ) -> HeldImage {
-        let in_memory: usize = held.into_iter().map(HeldImage::in_memory).sum();
-        let over = in_memory + image.data.len() * 2 > self.bound;
+        let over = in_memory(held) + image.data.len() * 2 > self.bound;
         HeldImage::hold(image, over.then_some(self.folder.as_path()))
     }
 
@@ -70,6 +71,11 @@ impl Spill {
             }
         }
     }
+}
+
+/// Bytes of `held` images' rows in memory; spilled rows take none.
+pub fn in_memory<'a>(held: impl IntoIterator<Item = &'a HeldImage>) -> usize {
+    held.into_iter().map(HeldImage::in_memory).sum()
 }
 
 /// An image held for later: its rows in memory or in a file.

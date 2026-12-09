@@ -58,11 +58,12 @@ pub(super) struct Partials {
 }
 
 impl Partials {
-    /// The app's partial scans, spilled to the cache folder's spill folder; stale spill files
-    /// there are deleted.
-    pub(super) fn new() -> Partials {
+    /// The app's partial scans, their rows in memory up to `bound` bytes (the memory budget's)
+    /// and spilled past it to the cache folder's spill folder; stale spill files there are
+    /// deleted.
+    pub(super) fn new(bound: usize) -> Partials {
         let dir = flexdrum_library::ConfigDir::resolve().spill();
-        Partials::spilling_to(Spill::new(dir, spill::MEMORY_BOUND))
+        Partials::spilling_to(Spill::new(dir, bound))
     }
 
     fn spilling_to(spill: Spill) -> Partials {
@@ -82,14 +83,23 @@ impl Partials {
         self.states.retain(|&id, _| jobs(id));
     }
 
+    /// The rows held, in memory or in files.
+    fn held(&self) -> impl Iterator<Item = &HeldImage> {
+        self.states.values().filter_map(|p| match p {
+            PartialState::Held(h) => Some(&h.image),
+            _ => None,
+        })
+    }
+
+    /// Bytes of held rows in memory, which count toward the memory budget's pixels.
+    pub(super) fn in_memory(&self) -> u64 {
+        spill::in_memory(self.held()) as u64
+    }
+
     /// Keeps job `job`'s rows until saved: in a file when, with the others held, they pass the
     /// memory bound.
     fn hold(&mut self, job: u64, image: Image, lost: Lost) {
-        let held = self.states.values().filter_map(|p| match p {
-            PartialState::Held(h) => Some(&h.image),
-            _ => None,
-        });
-        let image = self.spill.hold(image, held);
+        let image = self.spill.hold(image, self.held());
         let held = Held { image, lost };
         self.states.insert(job, PartialState::Held(Box::new(held)));
     }
@@ -214,6 +224,7 @@ impl Workspace {
             plan: self.job_plans.take(job).unwrap_or_default(),
         };
         self.partials.hold(job, image, lost);
+        self.trim_pixels();
     }
 
     /// Saves job `job`'s partial scan as a 3F named like the scan, its height the rows received.
