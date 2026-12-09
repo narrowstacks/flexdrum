@@ -178,7 +178,7 @@ impl Workspace {
         let saving = self
             .queue
             .iter()
-            .filter(|q| q.state == JobState::Saving)
+            .filter(|q| matches!(q.state, JobState::Saving))
             .count();
         if saving > 0 {
             out.push(BgTask {

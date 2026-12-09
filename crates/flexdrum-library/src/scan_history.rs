@@ -59,17 +59,10 @@ impl ScanHistory {
         self.scan
     }
 
-    pub fn steps(&self) -> &[HistoryStep] {
-        &self.history.steps
-    }
-
-    /// Index of the current step in [`ScanHistory::steps`].
-    pub fn current(&self) -> usize {
-        self.history.current
-    }
-
-    pub fn current_step(&self) -> Option<&HistoryStep> {
-        self.history.current_step()
+    /// The steps as last written to the library, and which one is current. Written only
+    /// through [`ScanHistory::apply`] and [`ScanHistory::set_current_step`].
+    pub fn history(&self) -> &History {
+        &self.history
     }
 
     /// Writes `events` to the library in order; `now` dates new steps. True when the current
@@ -98,14 +91,8 @@ impl ScanHistory {
 
     /// Makes `setting` the step after the current one (dropping the undone steps), named
     /// `label` or by what changed. Nothing happens when it is the current setting already.
-    pub fn commit(
-        &mut self,
-        lib: &Library,
-        setting: ImageSetting,
-        label: Option<String>,
-        now: i64,
-    ) {
-        let cur = self.current_step().map(|s| &s.setting);
+    fn commit(&mut self, lib: &Library, setting: ImageSetting, label: Option<String>, now: i64) {
+        let cur = self.history.current_step().map(|s| &s.setting);
         if cur == Some(&setting) {
             return;
         }
@@ -139,7 +126,7 @@ impl ScanHistory {
         self.set_current_step(lib, k);
     }
 
-    /// Makes step `k` (an index into [`ScanHistory::steps`]) current without adding one.
+    /// Makes step `k` (an index into [`History::steps`]) current without adding one.
     pub fn set_current_step(&mut self, lib: &Library, k: usize) {
         let Some(seq) = self.history.steps.get(k).map(|s| s.seq) else {
             return;
@@ -153,7 +140,7 @@ impl ScanHistory {
 
     /// Puts the scan on `roll` with frame number `frame_no` in the library, when that changes
     /// anything.
-    pub fn set_roll(&mut self, lib: &Library, roll: Option<String>, frame_no: Option<String>) {
+    fn set_roll(&mut self, lib: &Library, roll: Option<String>, frame_no: Option<String>) {
         let new = (roll, frame_no);
         if new == self.roll {
             return;
@@ -166,7 +153,7 @@ impl ScanHistory {
     }
 
     fn current_setting(&self) -> Option<ImageSetting> {
-        self.current_step().map(|s| s.setting.clone())
+        self.history.current_step().map(|s| s.setting.clone())
     }
 
     /// A write did not happen: the copy is read again, so later undo and redo positions match
@@ -199,7 +186,7 @@ mod tests {
     }
 
     fn brightness(h: &ScanHistory, v: i64) -> ImageSetting {
-        let mut s = h.steps()[0].setting.clone();
+        let mut s = h.history().steps[0].setting.clone();
         s.correction.brightness = Some(v);
         s
     }
@@ -215,16 +202,16 @@ mod tests {
     fn same_as_library(lib: &Library, h: &ScanHistory) {
         let stored = lib.history(h.scan()).unwrap();
         let labels = |s: &[HistoryStep]| s.iter().map(|s| s.label.clone()).collect::<Vec<_>>();
-        assert_eq!(labels(h.steps()), labels(&stored.steps));
-        assert_eq!(h.current(), stored.current);
+        assert_eq!(labels(&h.history().steps), labels(&stored.steps));
+        assert_eq!(h.history().current, stored.current);
         assert_eq!(
             lib.current_setting(h.scan()).unwrap().as_ref(),
-            h.current_step().map(|s| &s.setting)
+            h.history().current_step().map(|s| &s.setting)
         );
     }
 
     fn labels(h: &ScanHistory) -> Vec<&str> {
-        h.steps().iter().map(|s| s.label.as_str()).collect()
+        h.history().steps.iter().map(|s| s.label.as_str()).collect()
     }
 
     #[test]
@@ -233,20 +220,20 @@ mod tests {
         let b3 = brightness(&h, 3);
         assert!(h.apply(&lib, [edit(&b3)], NOW));
         assert_eq!(labels(&h), ["As scanned", "Brightness +3"]);
-        assert_eq!(h.current(), 1);
+        assert_eq!(h.history().current, 1);
         same_as_library(&lib, &h);
 
         assert!(h.apply(&lib, [HistoryEvent::Undone], NOW));
-        assert_eq!(h.current(), 0);
+        assert_eq!(h.history().current, 0);
         same_as_library(&lib, &h);
 
         assert!(h.apply(&lib, [HistoryEvent::Redone], NOW));
-        assert_eq!(h.current(), 1);
+        assert_eq!(h.history().current, 1);
         same_as_library(&lib, &h);
 
         // Past either end nothing moves.
         assert!(!h.apply(&lib, [HistoryEvent::Redone], NOW));
-        assert_eq!(h.current(), 1);
+        assert_eq!(h.history().current, 1);
     }
 
     #[test]
@@ -255,8 +242,8 @@ mod tests {
         let (b3, b6) = (brightness(&h, 3), brightness(&h, 6));
         h.apply(&lib, [edit(&b3), edit(&b6)], NOW);
         assert!(h.apply(&lib, [HistoryEvent::Undone, HistoryEvent::Undone], NOW));
-        assert_eq!(h.steps().len(), 3);
-        assert_eq!(h.current(), 0);
+        assert_eq!(h.history().steps.len(), 3);
+        assert_eq!(h.history().current, 0);
         same_as_library(&lib, &h);
     }
 
@@ -270,7 +257,7 @@ mod tests {
             NOW,
         );
         assert_eq!(labels(&h), ["As scanned", "Brightness +3", "Brightness -2"]);
-        assert_eq!(h.current(), 2);
+        assert_eq!(h.history().current, 2);
         same_as_library(&lib, &h);
     }
 
@@ -294,8 +281,8 @@ mod tests {
         };
         assert!(h.apply(&lib, [restore], NOW));
         assert_eq!(labels(&h), ["As scanned", "Restore: Brightness +3"]);
-        assert_eq!(h.current(), 1);
-        assert_eq!(h.current_step().unwrap().setting, b3);
+        assert_eq!(h.history().current, 1);
+        assert_eq!(h.history().current_step().unwrap().setting, b3);
         same_as_library(&lib, &h);
     }
 
@@ -310,7 +297,7 @@ mod tests {
         let row = lib.scan(h.scan()).unwrap().unwrap();
         assert_eq!(row.roll_id.as_deref(), Some("R0000A041"));
         assert_eq!(row.frame_no.as_deref(), Some("9"));
-        assert_eq!(h.steps().len(), 1);
+        assert_eq!(h.history().steps.len(), 1);
     }
 
     #[test]
@@ -326,12 +313,12 @@ mod tests {
             .unwrap();
         assert!(!h.apply(&lib, [edit(&b6)], NOW));
         assert_eq!(labels(&h), ["As scanned", "Brightness +3"]);
-        assert_eq!(h.current(), 1);
+        assert_eq!(h.history().current, 1);
         same_as_library(&lib, &h);
 
         lib.db().execute_batch("DROP TRIGGER no_steps").unwrap();
         assert!(h.apply(&lib, [HistoryEvent::Undone], NOW));
-        assert_eq!(h.current(), 0);
+        assert_eq!(h.history().current, 0);
         same_as_library(&lib, &h);
     }
 }

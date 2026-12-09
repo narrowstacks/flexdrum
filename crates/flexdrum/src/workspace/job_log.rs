@@ -190,8 +190,7 @@ impl Workspace {
         self.batch_setting = again.setting.clone();
         self.batch_film = again.film.unwrap_or(self.batch_film);
         self.batch_engine = again.engine.unwrap_or(self.batch_engine);
-        self.queue
-            .retain(|q| !old.iter().any(|o| o.id == q.id && q.state == o.state));
+        self.queue.retain(|q| !old.iter().any(|o| o.id == q.id));
         let first = self.next_job;
         let jobs: Vec<ScanJob> = old
             .into_iter()
@@ -258,7 +257,7 @@ impl Workspace {
         let waiting = |w: &Self, id: u64| {
             w.queue
                 .iter()
-                .any(|q| q.id == id && q.state == JobState::Waiting)
+                .any(|q| q.id == id && matches!(q.state, JobState::Waiting))
         };
         if job == onto || !waiting(self, job) || !waiting(self, onto) {
             return;
@@ -276,7 +275,7 @@ impl Workspace {
         let order: Vec<u64> = self
             .queue
             .iter()
-            .filter(|q| q.state == JobState::Waiting)
+            .filter(|q| matches!(q.state, JobState::Waiting))
             .map(|q| q.id)
             .collect();
         self.session.reorder(&order);
