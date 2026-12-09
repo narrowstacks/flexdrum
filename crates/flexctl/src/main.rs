@@ -847,6 +847,11 @@ struct Comparison {
     mean: [f64; 3],
     /// Percent of samples differing by 0-1, 2-4, 5-10, 11-25 and more than 25 levels.
     hist: [f64; 5],
+    /// Mean signed difference (ours - FlexColor) per channel, in 8-bit levels.
+    signed: [f64; 3],
+    /// Mean signed difference per channel for each eighth of FlexColor's value (0-31, 32-63,
+    /// ...), None where fewer than 50 samples fall: which tones and which way we are off.
+    by_tone: [[Option<f64>; 8]; 3],
 }
 
 fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comparison> {
@@ -858,6 +863,8 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
     let ours = develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
     let mut sum = [0f64; 3];
     let mut hist = [0usize; 5];
+    let mut signed = [0f64; 3];
+    let mut tone = [[(0f64, 0usize); 8]; 3];
     for (a, b) in ours
         .data
         .as_chunks::<3>()
@@ -866,7 +873,12 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
         .zip(theirs.data.as_chunks::<3>().0.iter())
     {
         for c in 0..3 {
-            let d = (i32::from(a[c] >> 6) - i32::from(b[c] >> 6)).abs();
+            let s = i32::from(a[c] >> 6) - i32::from(b[c] >> 6);
+            signed[c] += f64::from(s);
+            let bin = &mut tone[c][usize::from(b[c] >> 11)];
+            bin.0 += f64::from(s);
+            bin.1 += 1;
+            let d = s.abs();
             sum[c] += f64::from(d);
             hist[match d {
                 0..=1 => 0,
@@ -897,6 +909,8 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
     Ok(Comparison {
         mean: sum.map(|v| v / n),
         hist: hist.map(|h| h as f64 * 100.0 / t),
+        signed: signed.map(|v| v / n),
+        by_tone: tone.map(|bins| bins.map(|(s, k)| (k >= 50).then(|| s / k as f64))),
     })
 }
 
@@ -1105,6 +1119,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         "within_5_to_10_percent": num(c.hist[2]),
                         "within_11_to_25_percent": num(c.hist[3]),
                         "over_25_percent": num(c.hist[4]),
+                        "mean_signed_difference": c.signed.map(num),
+                        "signed_difference_by_tone": c.by_tone.map(|b| b.map(|v| v.map(num))),
                     })),
                 }))?;
                 return Ok(ExitCode::SUCCESS);
@@ -1180,6 +1196,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "          samples within 1: {:.1}%, 2-4: {:.1}%, 5-10: {:.1}%, 11-25: {:.1}%, >25: {:.1}%",
                     c.hist[0], c.hist[1], c.hist[2], c.hist[3], c.hist[4]
                 );
+                println!(
+                    "          mean ours - FlexColor: R {:+.2} G {:+.2} B {:+.2}",
+                    c.signed[0], c.signed[1], c.signed[2]
+                );
+                for (ch, bins) in ["R", "G", "B"].iter().zip(&c.by_tone) {
+                    let cells: Vec<String> = bins
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| match v {
+                            Some(v) => format!("{:>3}: {v:+6.1}", i * 32),
+                            None => format!("{:>3}:      -", i * 32),
+                        })
+                        .collect();
+                    println!("          {ch} by FlexColor value  {}", cells.join("  "));
+                }
             }
         }
         Cmd::Convert {
