@@ -26,3 +26,12 @@ pub fn flexcolor_settings_dirs() -> Vec<PathBuf> {
 pub fn is_cloud_placeholder(_meta: &std::fs::Metadata) -> bool {
     false
 }
+
+/// Windows ICM only: false here (see the Windows version).
+pub fn system_cmm_rgb14(_src_icc: &[u8], _dst_icc: &[u8], _px: &mut [[u16; 3]]) -> bool {
+    false
+}
+
+/// The file name of Windows' default display profile, searched in [`system_profile_dirs`] (a copy
+/// may be installed here).
+pub const DEFAULT_DISPLAY_PROFILE: &str = "sRGB Color Space Profile.icm";

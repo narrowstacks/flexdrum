@@ -253,7 +253,7 @@ one of their settings; the gaps below are mostly missing UI.
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
 | FC-NEG-01 | Film type: positive, color negative, B&W negative | rsrc CMNU 1010 | done | Film section (`panels.rs:628-640`), Image menu (`menus.rs:221-231`); adds B&W positive | Must | Pick the film | Core | [black-and-white](roadmap/black-and-white.md) |
-| FC-NEG-02 | FlexColor negative inversion and curves | `CGammaNegCurve`, `CNegativeCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.4.2-I.4.3 | done | `img/curves.rs:31, 72`; matches FlexColor's own preview within 1 level ([roadmap.md](roadmap.md)) | Must | Old 3F files look as they did | Parity with existing archives | [golden-reference-tests](roadmap/golden-reference-tests.md) |
+| FC-NEG-02 | FlexColor negative inversion and curves | `CGammaNegCurve`, `CNegativeCurve`; [re/image-pipeline.md](re/image-pipeline.md) §I.4.2-I.4.3 | done | `img/curves.rs:31, 72`; matches FlexColor's own preview within 0.1 level, Mac and Windows files (Windows: display-converted preview, [re/image-pipeline.md](re/image-pipeline.md) Part W) | Must | Old 3F files look as they did | Parity with existing archives | [golden-reference-tests](roadmap/golden-reference-tests.md) |
 | FC-NEG-03 | Gray output for B&W (Grayscale, Grayscale 16 bit) | rsrc CMNU 1003 Mode | done | Gray documents and gray mix (`panels.rs:738-757`) | Must | True gray files for B&W | Smaller, correct files | [black-and-white](roadmap/black-and-white.md) |
 
 ### Dust and scratches (FC-DST)

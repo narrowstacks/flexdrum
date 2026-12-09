@@ -21,6 +21,7 @@ pub mod dx;
 pub mod export;
 pub mod exposure;
 pub mod film_guess;
+pub mod flexcolor_preview;
 pub mod helpers;
 pub mod host;
 pub mod icc;

@@ -8,6 +8,9 @@
 //!   and the user's own (they may not exist).
 //! - `is_cloud_placeholder(meta)`: whether a file is an online-only placeholder of a cloud-synced
 //!   folder, which reading would download.
+//! - `system_cmm_rgb14(src, dst, px)`: converts 14-bit RGB through the system CMM the way
+//!   FlexColor did on that OS (Windows ICM); false where there is none to match.
+//! - `DEFAULT_DISPLAY_PROFILE`: file name of Windows' default display profile.
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod linux;

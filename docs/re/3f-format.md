@@ -182,7 +182,9 @@ Written by `CCaptureFlow::Scan` 0x2921b6 in this order (**confirmed** unless not
 * Each byte = `corrected14 >> 6`. Input is the preview after the image correction pipeline:
   a `CLineHandlerResize` shrinks the raw scan lines (kept for IFD2) and a
   `CLineHandlerCorrection` corrects them with ScannerType 2 and USM scale 1.0, with no line
-  handler, so there is no ICC conversion (see image-pipeline.md §II.1).
+  handler, so there is no ICC conversion (see image-pipeline.md §II.1). This is FlexColor for
+  Mac; FlexColor 4.8.9 for Windows stores its on-screen preview instead: no USM, neutral curves
+  off and converted to the monitor profile through Windows ICM (image-pipeline.md Part W).
 * The same bytes are passed to `gWritePlatformThumbnail` (Finder icon), and are downsampled with
   `CResize` to fit 300x300 (aspect preserved, long side = 300) and stored in tag 0xC51A.
 * Camera files (device type 1) instead turn IFD0 itself into mode 0 and copy it; ignore.

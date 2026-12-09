@@ -44,8 +44,11 @@ compares with IFD1 (mean, p99, max per channel in 8-bit levels), writes `golden.
 file into a temp dir and diffs tag sets per IFD and the stored settings. A generated synthetic set
 (positive, negative, B&W) runs in the normal `cargo test`. First real file (Flextight 848, 596x739
 preview): mean 0.87/0.87/0.85, p99 9, max 40 before the USM port, 0.02/0.03/0.04, p99 1, max 1
-after it; the threshold is now mean 0.1. The corrected preview IFD1 is not ICC converted, so the
-ICC port will not show here.
+after it; the threshold is now mean 0.1. The Mac corrected preview IFD1 is not ICC converted, so the
+ICC port will not show here. FlexColor for Windows files store a display-converted preview with no
+USM and the neutral curves off (re/image-pipeline.md Part W); `flexcolor_preview::reproduce` picks
+the flavour from the application string. Three Windows files (2026-12-08): 0.07 to 0.09 through
+Windows ICM; on other OSes they fall back to Little CMS and are held to 2.5.
 
 Follow-ups:
 
