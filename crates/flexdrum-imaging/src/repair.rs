@@ -525,29 +525,19 @@ fn find_marks(linear: &Image, r: usize, level: f64) -> Marks {
     grow(linear, dust, w, h, r, k)
 }
 
-/// Indices `i` of a `w` x `h` image where `f(i)` holds, in raster order, found on every core.
+/// Indices `i` of a `w` x `h` image where `f(i)` holds, in raster order, found on the pool.
 fn par_find(w: usize, h: usize, f: impl Fn(usize) -> bool + Sync) -> Vec<usize> {
     par_collect(w, h, |y0, y1| (y0 * w..y1 * w).filter(|&i| f(i)).collect())
 }
 
-/// `f(y0, y1)` for bands of rows `y0..y1` of a `w` x `h` image, on every core, concatenated
+/// `f(y0, y1)` for bands of rows `y0..y1` of a `w` x `h` image, on the pool, concatenated
 /// from the top.
 fn par_collect<T: Send>(w: usize, h: usize, f: impl Fn(usize, usize) -> Vec<T> + Sync) -> Vec<T> {
     let rows = band_rows(w, h).max(1);
-    let band = |y0: usize| f(y0, (y0 + rows).min(h));
-    if rows >= h {
-        return band(0);
-    }
-    std::thread::scope(|s| {
-        let bands: Vec<_> = (0..h)
-            .step_by(rows)
-            .map(|y0| s.spawn(move || band(y0)))
-            .collect();
-        bands
-            .into_iter()
-            .flat_map(|b| b.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    })
+    flexdrum_pool::map((0..h).step_by(rows), |y0| f(y0, (y0 + rows).min(h)))
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// The two growth passes after detection, on the marks of `dust` (raster order). Each visits,

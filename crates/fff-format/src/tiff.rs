@@ -1003,7 +1003,7 @@ impl TiffFile {
         }
         let strips = height.div_ceil(rps);
         let have = strips.min(offsets.len()).min(counts.len());
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let threads = flexdrum_pool::threads();
         let mut data = vec![0u16; line * height];
         let mut dst = data.chunks_mut(rps * line);
         let mut s = 0;
@@ -1022,19 +1022,9 @@ impl TiffFile {
             let decode = |group: &mut [(Vec<u8>, &mut [u16])]| {
                 group.iter_mut().try_for_each(|(p, d)| l.inflate(p, d))
             };
-            if per >= batch.len() {
-                decode(&mut batch)?;
-            } else {
-                std::thread::scope(|sc| {
-                    let decode = &decode;
-                    let jobs: Vec<_> = batch
-                        .chunks_mut(per)
-                        .map(|g| sc.spawn(move || decode(g)))
-                        .collect();
-                    jobs.into_iter()
-                        .try_for_each(|j| j.join().expect("Deflate strip thread panicked"))
-                })?;
-            }
+            flexdrum_pool::map(batch.chunks_mut(per), decode)
+                .into_iter()
+                .collect::<Result<()>>()?;
         }
         if have < strips {
             return Err(Error::Format("image data is truncated".into()));

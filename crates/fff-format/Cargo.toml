@@ -6,6 +6,7 @@ edition.workspace = true
 license = "MIT"
 
 [dependencies]
+flexdrum-pool.workspace = true
 thiserror.workspace = true
 log.workspace = true
 plist.workspace = true

@@ -124,28 +124,17 @@ impl Levels {
             ridge_rows(&dr, wr, hr, g.r, 3.0 * ridge),
             ridge_rows(&dt, hr, wr, g.r, 3.0 * ridge),
         );
-        let mut along: Vec<f32> = std::thread::scope(|s| {
-            let handles: Vec<_> = which
-                .iter()
-                .map(|&(steep, k)| {
-                    let (rg, iw, ih) = if steep {
-                        (&rgt, hr, wr)
-                    } else {
-                        (&rgr, wr, hr)
-                    };
-                    s.spawn(move || {
-                        let mut v = Vec::with_capacity(iw * ih);
-                        strip(rg, iw, ih, g, (0, iw), &[k], |_, _, _, a| {
-                            v.push(a);
-                        });
-                        noise(&v)
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|h| h.join().unwrap_or(1e-4))
-                .collect()
+        let mut along: Vec<f32> = flexdrum_pool::map(&which, |&(steep, k)| {
+            let (rg, iw, ih) = if steep {
+                (&rgt, hr, wr)
+            } else {
+                (&rgr, wr, hr)
+            };
+            let mut v = Vec::with_capacity(iw * ih);
+            strip(rg, iw, ih, g, (0, iw), &[k], |_, _, _, a| {
+                v.push(a);
+            });
+            noise(&v)
         });
         along.sort_by(f32::total_cmp);
         Levels {
@@ -1171,7 +1160,7 @@ fn strongest(
     (z, k)
 }
 
-/// [`strongest`] over the shallow slopes of `d`, on every core: in strips of columns, and the
+/// [`strongest`] over the shallow slopes of `d`, on the worker pool: in strips of columns, and the
 /// slopes in a few groups when the strips alone are too few to share out.
 fn family(
     d: &[f32],
@@ -1185,11 +1174,9 @@ fn family(
     const STRIP: usize = 128;
     let n = g.slopes.len();
     let strips = w.div_ceil(STRIP);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let groups = (3 * threads).div_ceil(strips).clamp(1, n);
+    let groups = (3 * flexdrum_pool::threads()).div_ceil(strips).clamp(1, n);
     let tasks = strips * groups;
     let rg = ridge_rows(d, w, h, g.r, clamp);
-    let next = std::sync::atomic::AtomicUsize::new(0);
     // Parts are merged into the whole in task (slope) order, as one pass over all slopes would
     // keep them, each as soon as those before it are in.
     struct Merged {
@@ -1222,42 +1209,29 @@ fn family(
         }
         m.next += 1;
     };
-    std::thread::scope(|s| {
-        let work = || loop {
-            let task = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if task >= tasks {
-                break;
+    flexdrum_pool::map(0..tasks, |task| {
+        let (si, gi) = (task / groups, task % groups);
+        let (x0, x1) = (si * STRIP, ((si + 1) * STRIP).min(w));
+        let sw = x1 - x0;
+        let which: Vec<usize> = (gi * n / groups..(gi + 1) * n / groups).collect();
+        let mut z = vec![f32::MIN; sw * h];
+        let mut k = vec![0u8; sw * h];
+        strip(&rg, w, h, g, (x0, x1), &which, |ki, x, y, a| {
+            let i = y * sw + x - x0;
+            if a > z[i] {
+                z[i] = a;
+                k[i] = k0 + ki as u8;
             }
-            let (si, gi) = (task / groups, task % groups);
-            let (x0, x1) = (si * STRIP, ((si + 1) * STRIP).min(w));
-            let sw = x1 - x0;
-            let which: Vec<usize> = (gi * n / groups..(gi + 1) * n / groups).collect();
-            let mut z = vec![f32::MIN; sw * h];
-            let mut k = vec![0u8; sw * h];
-            strip(&rg, w, h, g, (x0, x1), &which, |ki, x, y, a| {
-                let i = y * sw + x - x0;
-                if a > z[i] {
-                    z[i] = a;
-                    k[i] = k0 + ki as u8;
-                }
-            });
-            let mut m = merged.lock().unwrap_or_else(|e| e.into_inner());
-            if m.next == task {
-                merge(&mut m, task, &z, &k);
-                while let Some(p) = m.waiting.iter().position(|p| p.0 == m.next) {
-                    let (t, z, k) = m.waiting.swap_remove(p);
-                    merge(&mut m, t, &z, &k);
-                }
-            } else {
-                m.waiting.push((task, z, k));
+        });
+        let mut m = merged.lock().unwrap_or_else(|e| e.into_inner());
+        if m.next == task {
+            merge(&mut m, task, &z, &k);
+            while let Some(p) = m.waiting.iter().position(|p| p.0 == m.next) {
+                let (t, z, k) = m.waiting.swap_remove(p);
+                merge(&mut m, t, &z, &k);
             }
-        };
-        let handles: Vec<_> = (1..threads.min(tasks)).map(|_| s.spawn(work)).collect();
-        work();
-        for h in handles {
-            if let Err(e) = h.join() {
-                std::panic::resume_unwind(e);
-            }
+        } else {
+            m.waiting.push((task, z, k));
         }
     });
     let Merged { mut z, k, .. } = merged.into_inner().unwrap_or_else(|e| e.into_inner());

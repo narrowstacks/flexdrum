@@ -311,3 +311,31 @@ pub fn secret_delete(account: &str) -> Result<(), String> {
         _ => Ok(()),
     }
 }
+
+thread_local! {
+    /// The QoS class this thread had before it was lowered.
+    static QOS_BEFORE: std::cell::Cell<Option<libc::qos_class_t>> =
+        const { std::cell::Cell::new(None) };
+}
+
+pub fn set_thread_background(on: bool) {
+    use libc::qos_class_t::{QOS_CLASS_UNSPECIFIED, QOS_CLASS_USER_INITIATED, QOS_CLASS_UTILITY};
+    let class = if on {
+        if QOS_BEFORE.get().is_none() {
+            let (mut class, mut relative) = (QOS_CLASS_UNSPECIFIED, 0);
+            // SAFETY: both are valid out pointers, for the calling thread.
+            unsafe {
+                libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut relative)
+            };
+            QOS_BEFORE.set(Some(class));
+        }
+        QOS_CLASS_UTILITY
+    } else {
+        match QOS_BEFORE.take() {
+            None | Some(QOS_CLASS_UNSPECIFIED) => QOS_CLASS_USER_INITIATED,
+            Some(class) => class,
+        }
+    };
+    // SAFETY: plain call on the calling thread; a refusal leaves its priority as it was.
+    unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
+}

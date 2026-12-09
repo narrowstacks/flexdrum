@@ -12,6 +12,8 @@ use gpui_kit::*;
 
 fn main() {
     flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
+    // One worker per core; background work (scan finishing, focus, tile prefetch) at low priority.
+    flexdrum_pool::configure(None, flexdrum_app::platform::set_thread_background);
     let mut simulator = false;
     let mut files = Vec::new();
     for arg in std::env::args_os().skip(1) {

@@ -75,12 +75,6 @@ fn tonal_range(img: &Image) -> f32 {
     (SQRT[at(0.99)] - SQRT[at(0.01)]).max(1.0)
 }
 
-fn threads() -> usize {
-    std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .min(16)
-}
-
 /// The tile side used for a `width` x `height` image: [`TILE`], smaller for small images, a
 /// multiple of the coarse block.
 pub fn tile_for(width: usize, height: usize) -> usize {
@@ -119,7 +113,7 @@ pub struct FocusMap {
 }
 
 impl FocusMap {
-    /// Measures `img` in tiles of [`tile_for`] its size, on all cores.
+    /// Measures `img` in tiles of [`tile_for`] its size, on the worker pool.
     pub fn measure(img: &Image) -> FocusMap {
         FocusMap::measure_with(img, tile_for(img.width, img.height))
     }
@@ -149,17 +143,13 @@ impl FocusMap {
         // Blocks are worked out again in each pass rather than kept: a 400 MP scan has 25
         // million of them.
         let each_tile = |indices: Vec<usize>, f: &(dyn Fn(usize, &[Block]) + Sync)| {
-            let per = indices.len().div_ceil(threads()).max(1);
-            std::thread::scope(|s| {
-                for chunk in indices.chunks(per) {
-                    s.spawn(move || {
-                        let mut l = vec![0f32; t * t];
-                        let mut b = vec![Block::default(); n];
-                        for &i in chunk {
-                            tile_blocks(img, (i % cols) * t, (i / cols) * t, t, &mut l, &mut b);
-                            f(i, &b);
-                        }
-                    });
+            let per = indices.len().div_ceil(flexdrum_pool::threads()).max(1);
+            flexdrum_pool::map(indices.chunks(per), |chunk| {
+                let mut l = vec![0f32; t * t];
+                let mut b = vec![Block::default(); n];
+                for &i in chunk {
+                    tile_blocks(img, (i % cols) * t, (i / cols) * t, t, &mut l, &mut b);
+                    f(i, &b);
                 }
             });
         };

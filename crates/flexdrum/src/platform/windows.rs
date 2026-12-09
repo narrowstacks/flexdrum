@@ -10,7 +10,8 @@ use windows_sys::Win32::System::SystemInformation::{
     GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentThread, GetProcessTimes, GetThreadTimes,
+    GetCurrentProcess, GetCurrentThread, GetProcessTimes, GetThreadPriority, GetThreadTimes,
+    SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
 };
 
 pub const MAC: bool = false;
@@ -196,4 +197,25 @@ pub fn secret_delete(account: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+thread_local! {
+    /// The priority this thread had before it was lowered.
+    static PRIORITY_BEFORE: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+pub fn set_thread_background(on: bool) {
+    // SAFETY: the pseudo handle of the calling thread, always valid.
+    let me = unsafe { GetCurrentThread() };
+    let priority = if on {
+        if PRIORITY_BEFORE.get().is_none() {
+            // SAFETY: as above.
+            PRIORITY_BEFORE.set(Some(unsafe { GetThreadPriority(me) }));
+        }
+        THREAD_PRIORITY_BELOW_NORMAL
+    } else {
+        PRIORITY_BEFORE.take().unwrap_or(THREAD_PRIORITY_NORMAL)
+    };
+    // SAFETY: as above; a refusal leaves the priority as it was.
+    unsafe { SetThreadPriority(me, priority) };
 }

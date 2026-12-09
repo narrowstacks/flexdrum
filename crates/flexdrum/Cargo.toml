@@ -30,6 +30,7 @@ gpui-fast = ["gpui-kit/gpui-fast"]
 [dependencies]
 flextight.workspace = true
 flexdrum-imaging.workspace = true
+flexdrum-pool.workspace = true
 flexdrum-library.workspace = true
 flexdrum-acquisition.workspace = true
 flexdrum-session.workspace = true

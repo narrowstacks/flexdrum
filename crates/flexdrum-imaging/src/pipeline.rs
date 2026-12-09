@@ -51,21 +51,19 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// Rows per band to render a `width` x `height` image on every core.
+/// Rows per band to render a `width` x `height` image on every thread of the pool.
 pub(crate) fn band_rows(width: usize, height: usize) -> usize {
     #[cfg(test)]
     if let Some(rows) = TEST_BAND_ROWS.get() {
         return rows;
     }
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     height
-        .div_ceil(threads)
+        .div_ceil(flexdrum_pool::threads())
         .max(MIN_BAND_PIXELS.div_ceil(width.max(1)))
         .max(1)
 }
 
-/// Runs `f(first row, band)` over bands of `rows` rows of `out`, each on a scoped thread (on
-/// this one when a single band covers the image).
+/// Runs `f(first row, band)` over bands of `rows` rows of `out`, on the worker pool.
 pub(crate) fn par_bands(out: &mut Image, rows: usize, f: impl Fn(usize, &mut [u16]) + Sync) {
     par_rows(&mut out.data, out.width * 3, rows, f);
 }
@@ -81,19 +79,12 @@ pub(crate) fn par_rows<T: Send>(
         return;
     }
     let rows = rows.max(1);
-    if rows * line >= data.len() {
-        f(0, data);
-        return;
-    }
-    std::thread::scope(|s| {
-        for (i, band) in data.chunks_mut(rows * line).enumerate() {
-            let f = &f;
-            s.spawn(move || f(i * rows, band));
-        }
+    flexdrum_pool::map(data.chunks_mut(rows * line).enumerate(), |(i, band)| {
+        f(i * rows, band)
     });
 }
 
-/// A `width` x `height` row-major buffer whose rows `f(y, row)` fills, in bands on every core.
+/// A `width` x `height` row-major buffer whose rows `f(y, row)` fills, in bands on the pool.
 pub(crate) fn par_fill<T: Copy + Default + Send>(
     width: usize,
     height: usize,
@@ -104,7 +95,7 @@ pub(crate) fn par_fill<T: Copy + Default + Send>(
     out
 }
 
-/// Fills the rows (`width` long) of `out` with `f(y, row)`, in bands on every core.
+/// Fills the rows (`width` long) of `out` with `f(y, row)`, in bands on the pool.
 pub(crate) fn fill_rows<T: Send>(out: &mut [T], width: usize, f: impl Fn(usize, &mut [T]) + Sync) {
     let height = out.len() / width.max(1);
     par_rows(out, width, band_rows(width, height), |y0, band| {

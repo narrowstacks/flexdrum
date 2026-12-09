@@ -800,11 +800,7 @@ impl Conversion {
                     }
                 };
                 let per = 3 * per_thread(img.data.len() / 3);
-                std::thread::scope(|s| {
-                    for part in img.data.chunks_mut(per) {
-                        s.spawn(move || convert(part));
-                    }
-                });
+                flexdrum_pool::map(img.data.chunks_mut(per), convert);
             }
         }
     }
@@ -951,11 +947,10 @@ impl std::fmt::Debug for DisplayTransform {
     }
 }
 
-/// Pixels per thread when `px` pixels go through the CMM on every core: at least 16K, so small
-/// images (and export bands of a few rows) are not worth many threads.
+/// Pixels per part when `px` pixels go through the CMM on the worker pool: at least 16K, so
+/// small images (and export bands of a few rows) are not worth many parts.
 fn per_thread(px: usize) -> usize {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    px.div_ceil(threads).max(1 << 14)
+    px.div_ceil(flexdrum_pool::threads()).max(1 << 14)
 }
 
 impl DisplayTransform {
@@ -1046,43 +1041,41 @@ impl DisplayTransform {
     }
 
     /// A 14-bit image (developed or converted to an output space) as display BGRA, opaque, in
-    /// `out` (`4 * width * height` bytes). Rows are shared out over the machine's cores.
+    /// `out` (`4 * width * height` bytes). Rows are shared out over the worker pool.
     pub fn to_bgra(&self, img: &Image, out: &mut [u8]) {
         to_bgra(img, out, |src, dst| self.convert16(src, dst));
     }
 }
 
 /// `img`'s pixels as 16-bit samples (14-bit `<< 2`), 4096 at a time and shared out over the
-/// cores, through `convert` (which may scribble on the samples) to opaque display BGRA in `out`.
+/// worker pool, through `convert` (which may scribble on the samples) to opaque display BGRA in `out`.
 fn to_bgra(img: &Image, out: &mut [u8], convert: impl Fn(&mut [[u16; 3]], &mut [[u8; 3]]) + Sync) {
     let px = img.width * img.height;
     assert_eq!(out.len(), px * 4);
     let per = per_thread(px);
     let src = img.data.as_chunks::<3>().0;
-    let convert = &convert;
-    std::thread::scope(|s| {
-        for (src, out) in src.chunks(per).zip(out.chunks_mut(per * 4)) {
-            s.spawn(move || {
-                let mut buf16 = Vec::with_capacity(4096);
-                let mut buf8 = vec![[0u8; 3]; 4096];
-                for (src, out) in src.chunks(4096).zip(out.chunks_mut(4096 * 4)) {
-                    buf16.clear();
-                    buf16.extend(src.iter().map(|p| {
-                        [
-                            p[0].min(16383) << 2,
-                            p[1].min(16383) << 2,
-                            p[2].min(16383) << 2,
-                        ]
-                    }));
-                    let rgb = &mut buf8[..src.len()];
-                    convert(&mut buf16, rgb);
-                    for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgb.iter()) {
-                        *d = [s[2], s[1], s[0], 255];
-                    }
+    flexdrum_pool::map(
+        src.chunks(per).zip(out.chunks_mut(per * 4)),
+        |(src, out)| {
+            let mut buf16 = Vec::with_capacity(4096);
+            let mut buf8 = vec![[0u8; 3]; 4096];
+            for (src, out) in src.chunks(4096).zip(out.chunks_mut(4096 * 4)) {
+                buf16.clear();
+                buf16.extend(src.iter().map(|p| {
+                    [
+                        p[0].min(16383) << 2,
+                        p[1].min(16383) << 2,
+                        p[2].min(16383) << 2,
+                    ]
+                }));
+                let rgb = &mut buf8[..src.len()];
+                convert(&mut buf16, rgb);
+                for (d, s) in out.as_chunks_mut::<4>().0.iter_mut().zip(rgb.iter()) {
+                    *d = [s[2], s[1], s[0], 255];
                 }
-            });
-        }
-    });
+            }
+        },
+    );
 }
 
 /// `img` (14-bit, in the profile `source`) on `display` as [`DisplayTransform`] converts it, but

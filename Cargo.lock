@@ -2040,6 +2040,7 @@ name = "fff-format"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "flexdrum-pool",
  "log",
  "plist",
  "thiserror 2.0.21",
@@ -2117,6 +2118,7 @@ dependencies = [
  "flexdrum-acquisition",
  "flexdrum-imaging",
  "flexdrum-library",
+ "flexdrum-pool",
  "flexdrum-session",
  "flextight",
  "gpui-kit",
@@ -2154,6 +2156,7 @@ dependencies = [
  "chrono",
  "fff-format",
  "flate2",
+ "flexdrum-pool",
  "flextight",
  "image",
  "jpeg-encoder",
@@ -2185,6 +2188,7 @@ dependencies = [
  "dirs 6.0.0",
  "flate2",
  "flexdrum-imaging",
+ "flexdrum-pool",
  "image",
  "jpeg-encoder",
  "log",
@@ -2195,6 +2199,10 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "flexdrum-pool"
+version = "0.1.0"
 
 [[package]]
 name = "flexdrum-quicklook"

@@ -12,6 +12,7 @@ flextight-transport = { path = "crates/flextight-transport" }
 flextight = { path = "crates/flextight" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }
 fff-format = { path = "crates/fff-format" }
+flexdrum-pool = { path = "crates/flexdrum-pool" }
 flexdrum-library = { path = "crates/flexdrum-library" }
 flexdrum-acquisition = { path = "crates/flexdrum-acquisition" }
 flexdrum-session = { path = "crates/flexdrum-session" }

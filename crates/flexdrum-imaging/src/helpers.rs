@@ -286,7 +286,7 @@ pub(crate) fn box_row(src: &[f32], out: &mut [f32], r: usize) {
 }
 
 /// Box blur of width `2r + 1` along rows (`horizontal`) or columns, edges clamped. Rows (or
-/// columns) are split across cores; each is summed in the same order as on one.
+/// columns) are split over the worker pool; each is summed in the same order as on one.
 pub(crate) fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bool) -> Pages<f32> {
     if r == 0 {
         return Pages::copy_of(src);
@@ -318,16 +318,9 @@ pub(crate) fn box_pass(src: &[f32], w: usize, h: usize, r: usize, horizontal: bo
             }
         }
     };
-    if strips.len() == 1 {
-        column(0, strips.pop().unwrap_or_default());
-    } else {
-        std::thread::scope(|s| {
-            for (k, rows) in strips.into_iter().enumerate() {
-                let column = &column;
-                s.spawn(move || column(k * cols, rows));
-            }
-        });
-    }
+    flexdrum_pool::map(strips.into_iter().enumerate(), |(k, rows)| {
+        column(k * cols, rows)
+    });
     out
 }
 

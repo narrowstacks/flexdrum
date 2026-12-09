@@ -106,6 +106,7 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 | `crates/flexdrum` | The GPUI desktop app |
 | `crates/flexdrum-imaging` | Correction engines, developing and saving scan documents, exports |
 | `crates/fff-format` | 3F files (MIT): TIFF/BigTIFF I/O, the 3F container, FlexColor settings |
+| `crates/flexdrum-pool` | The one bounded worker pool every image kernel runs on (MIT), with background priority |
 | `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
 | `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
 | `crates/flexctl` | Command line tool ([docs](docs/cli.md)) |
@@ -129,7 +130,8 @@ The scanner and file format crates are MIT licensed so other tools can reuse the
 (Flextight protocol, calibration, firmware import), its Python bindings (`flextight-py`),
 `flextight-transport` (SCSI and FireWire transports), `flextight-remote` (the network scanning
 client: protocol, connection, discovery, pairing) and `fff-format` (reading and writing
-FlexColor 3F files: TIFF/BigTIFF, previews, FlexColor settings). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
+FlexColor 3F files: TIFF/BigTIFF, previews, FlexColor settings), with the worker pool it uses
+(`flexdrum-pool`). See [LICENSE-MIT](LICENSE-MIT) and the `LICENSE` file in each crate.
 
 ## Trademarks
 

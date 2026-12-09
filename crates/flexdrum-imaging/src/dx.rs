@@ -639,7 +639,7 @@ impl Work {
     /// Mean density over rows `y0..y1` around column `x` (fractional, a pixel either side);
     /// None off the image.
     fn at(&self, x: f32, y0: usize, y1: usize) -> Option<f32> {
-        if x < 1.0 || x > (self.w - 2) as f32 || y1 > self.h || y0 >= y1 {
+        if x < 1.0 || x >= (self.w - 2) as f32 || y1 > self.h || y0 >= y1 {
             return None;
         }
         let (xi, t) = (x.floor() as usize, x.fract());
@@ -709,40 +709,29 @@ fn read_from(image: &Image, opts: &DxOptions, min_px_mm: f32) -> DxReading {
             x0 += step;
         }
     }
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(lines.len().div_ceil(16).max(1));
+    let parts = flexdrum_pool::threads().min(lines.len().div_ceil(16).max(1));
     let narrow = (FRAME_NARROW_MM.0 * px_per_mm, FRAME_NARROW_MM.1 * px_per_mm);
-    let (found, frames): (Vec<DxMark>, Vec<FrameMark>) = std::thread::scope(|s| {
-        let work = &work;
-        let parts: Vec<_> = lines
-            .chunks(lines.len().div_ceil(threads).max(1))
-            .map(|part| {
-                s.spawn(move || {
-                    let (mut out, mut frames) = (Vec::new(), Vec::new());
-                    for &line in part {
-                        let runs = runs(&profile(work, line), unit);
-                        for clock in clocks(&runs, unit) {
-                            out.extend(data_beside(work, line, &clock));
-                        }
-                        frames.extend(frame_codes(&runs, narrow).into_iter().map(|mut f| {
-                            let y = f.center.1;
-                            f.center = (line.x(y) / work.px_mm.0 / 10.0, y / work.px_mm.1 / 10.0);
-                            f
-                        }));
-                    }
-                    (out, frames)
-                })
-            })
-            .collect();
-        let (mut a, mut b) = (Vec::new(), Vec::new());
-        for h in parts {
-            let (x, y) = h.join().unwrap_or_default();
-            a.extend(x);
-            b.extend(y);
+    let work = &work;
+    let (mut found, mut frames) = (Vec::<DxMark>::new(), Vec::<FrameMark>::new());
+    let per = lines.len().div_ceil(parts).max(1);
+    for (marks, codes) in flexdrum_pool::map(lines.chunks(per), |part| {
+        let (mut out, mut frames) = (Vec::new(), Vec::new());
+        for &line in part {
+            let runs = runs(&profile(work, line), unit);
+            for clock in clocks(&runs, unit) {
+                out.extend(data_beside(work, line, &clock));
+            }
+            frames.extend(frame_codes(&runs, narrow).into_iter().map(|mut f| {
+                let y = f.center.1;
+                f.center = (line.x(y) / work.px_mm.0 / 10.0, y / work.px_mm.1 / 10.0);
+                f
+            }));
         }
-        (a, b)
-    });
+        (out, frames)
+    }) {
+        found.extend(marks);
+        frames.extend(codes);
+    }
     DxReading {
         marks: merge(found),
         frames: merge_frames(frames),

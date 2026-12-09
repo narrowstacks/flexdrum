@@ -1,0 +1,8 @@
+[package]
+name = "flexdrum-pool"
+description = "One bounded worker pool for Flexdrum's image kernels, with background priority for work nobody is waiting on"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+
+[dependencies]
