@@ -114,6 +114,7 @@ impl Workspace {
             s => s,
         };
         let input = Some(self.input_profile.clone());
+        let performance = self.settings.performance;
         let (tx, rx) = async_channel::unbounded::<String>();
         self.library.busy = Some("Contact sheet...".into());
         self.status = "Making a contact sheet...".into();
@@ -136,12 +137,15 @@ impl Workspace {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let rows = lib.scans(&filter)?;
-                    if rows.is_empty() {
-                        return Err(flexdrum_library::Error::Other("no scans to show".into()));
-                    }
-                    lib.export_contact_sheet(&rows, &path, format, &opts, input, &mut |d, t| {
-                        let _ = tx.try_send(format!("Contact sheet: frame {d} of {t}"));
+                    // The user need not wait for it: in the background under Reduced threads.
+                    performance.long_job(|| {
+                        let rows = lib.scans(&filter)?;
+                        if rows.is_empty() {
+                            return Err(flexdrum_library::Error::Other("no scans to show".into()));
+                        }
+                        lib.export_contact_sheet(&rows, &path, format, &opts, input, &mut |d, t| {
+                            let _ = tx.try_send(format!("Contact sheet: frame {d} of {t}"));
+                        })
                     })
                 })
                 .await;

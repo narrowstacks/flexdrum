@@ -78,10 +78,11 @@ impl Workspace {
         Some(part)
     }
 
-    /// The tiles [`Self::tile_plan`] wants, then the ring of tiles just past them, rendered
-    /// ahead so a pan finds them ready (and kept while in it).
+    /// The tiles [`Self::tile_plan`] wants, then (unless the tile cache is Reduced) the ring of
+    /// tiles just past them, rendered ahead so a pan finds them ready (and kept while in it).
     fn tiles_with_ring(&self, full: (usize, usize), shown: Vec<TileId>) -> Vec<TileId> {
-        let Some(part) = self.tiled_part(full, 1.0) else {
+        let part = self.tiled_part(full, 1.0);
+        let Some(part) = part.filter(|_| self.settings.performance.prefetch_tiles()) else {
             return shown;
         };
         let mut all = shown;
@@ -202,13 +203,14 @@ impl Workspace {
                         .map(|(full, shown)| w.tiles_with_ring(full, shown))
                 }
                 .unwrap_or_default();
+                let most = w.settings.performance.tiles_kept();
                 if let Some(d) = w.docs.iter_mut().find(|d| d.id == doc_id) {
                     let tiles = if before {
                         &mut d.before_tiles
                     } else {
                         &mut d.tiles
                     };
-                    tiles.land(done, &keep);
+                    tiles.land(done, &keep, most);
                 }
                 w.ensure_tiles(cx);
                 w.notify_viewer(cx);

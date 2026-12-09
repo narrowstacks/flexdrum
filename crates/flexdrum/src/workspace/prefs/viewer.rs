@@ -72,27 +72,7 @@ impl Workspace {
                 })),
             );
         }
-        let mut quality = segmented(cx);
-        for q in EffectsQuality::ALL {
-            quality = quality.child(
-                segment(
-                    SharedString::from(format!("pref-fx-{}", q.label())),
-                    q.label(),
-                    None,
-                    s.effects_quality == q,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.effects_quality = q;
-                    // A fresh choice gets a fresh chance at full effects.
-                    this.fx_throttled = false;
-                    this.save_settings(cx);
-                    this.ensure_live_ticker(cx);
-                    cx.notify();
-                })),
-            );
-        }
+        let quality = self.effects_quality_control(cx);
         let mut rate = segmented(cx);
         for r in EffectsRate::ALL {
             rate = rate.child(
@@ -136,23 +116,7 @@ impl Workspace {
             );
         }
 
-        let mut accuracy = segmented(cx);
-        for a in ViewAccuracy::ALL {
-            accuracy = accuracy.child(
-                segment(
-                    SharedString::from(format!("pref-accuracy-{}", a.label().to_lowercase())),
-                    a.label(),
-                    None,
-                    s.view_accuracy == a,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.view_accuracy = a;
-                    this.save_settings(cx);
-                })),
-            );
-        }
+        let accuracy = self.view_accuracy_control(cx);
 
         let mut units = segmented(cx);
         for u in Units::ALL {
@@ -394,16 +358,72 @@ impl Workspace {
             ))
             .child(Self::pref_row(
                 "Scan line",
-                Self::pref_check(
-                    "pref-glow",
-                    "Glow around the scan line",
-                    s.glow_line,
-                    |s| s.glow_line = !s.glow_line,
-                    cx,
-                ),
+                self.glow_line_switch(cx),
                 None,
                 cx,
             ))
+    }
+
+    /// Effects quality (Auto, Light, Full): in Viewer > Live scan, and under the performance
+    /// profile, which sets it.
+    pub(super) fn effects_quality_control(&self, cx: &mut Context<Self>) -> Div {
+        let mut quality = segmented(cx);
+        for q in EffectsQuality::ALL {
+            quality = quality.child(
+                segment(
+                    SharedString::from(format!("pref-fx-{}", q.label())),
+                    q.label(),
+                    None,
+                    self.settings.effects_quality == q,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.effects_quality = q;
+                    // A fresh choice gets a fresh chance at full effects.
+                    this.fx_throttled = false;
+                    this.save_settings(cx);
+                    this.ensure_live_ticker(cx);
+                    cx.notify();
+                })),
+            );
+        }
+        quality
+    }
+
+    /// The glow around the live scan line: in Viewer > Live scan, and under the performance
+    /// profile, which sets it.
+    pub(super) fn glow_line_switch(&self, cx: &mut Context<Self>) -> AnyElement {
+        Self::pref_check(
+            "pref-glow",
+            "Glow around the scan line",
+            self.settings.glow_line,
+            |s| s.glow_line = !s.glow_line,
+            cx,
+        )
+    }
+
+    /// Preview color accuracy: in Viewer > Color, and under the performance profile, which
+    /// sets it.
+    pub(super) fn view_accuracy_control(&self, cx: &mut Context<Self>) -> Div {
+        let mut accuracy = segmented(cx);
+        for a in ViewAccuracy::ALL {
+            accuracy = accuracy.child(
+                segment(
+                    SharedString::from(format!("pref-accuracy-{}", a.label().to_lowercase())),
+                    a.label(),
+                    None,
+                    self.settings.view_accuracy == a,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.settings.view_accuracy = a;
+                    this.save_settings(cx);
+                })),
+            );
+        }
+        accuracy
     }
 }
 

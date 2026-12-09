@@ -13,6 +13,8 @@
 //! drawn from the last one (GPUI Fast reuses views nothing changed) matches a full redraw.
 //! With FLEXDRUM_UITEST_TIMES set, each line's run time goes to stderr. With
 //! FLEXDRUM_UITEST_ANIMATE set, animations get their frame callbacks and move between draws.
+//! Scripts run under the Full performance profile, whatever the machine, unless
+//! FLEXDRUM_UITEST_PROFILE says `reduced` or `auto`.
 //!
 //! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points):
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
@@ -1822,8 +1824,19 @@ fn main() {
     }
     // The app's logger, writing to the run's config folder.
     flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
-    // One worker per core; background work (scan finishing, focus, tile prefetch) at low priority.
-    flexdrum_pool::configure(None, flexdrum_app::platform::set_thread_background);
+    // The performance profile, so scripts do not depend on the machine they run on.
+    {
+        use flexdrum_app::performance::{Profile, pick};
+        let profile = match std::env::var("FLEXDRUM_UITEST_PROFILE").as_deref() {
+            Err(_) | Ok("full") => Profile::Full,
+            Ok("reduced") => Profile::Reduced,
+            Ok("auto") => Profile::Auto,
+            Ok(other) => panic!("FLEXDRUM_UITEST_PROFILE: {other}? (full, reduced or auto)"),
+        };
+        let mut s = flexdrum_app::workspace::AppSettings::load();
+        pick(&mut s, profile, &flexdrum_app::platform::machine());
+        s.save();
+    }
     // Scripts start on the bare window, not the first-run firmware sheet, unless they ask.
     if std::env::var_os("FLEXDRUM_SKIP_ONBOARDING").is_none() {
         // SAFETY: as above.

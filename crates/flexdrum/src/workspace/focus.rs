@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use super::{Doc, Workspace};
-use crate::render::{self, FocusOverlay, VIEW_SIDE};
+use crate::render::{self, FocusOverlay};
 use crate::theme::{TextRole, TextRoleExt};
 use flexdrum_imaging::orient::Orient;
 
@@ -41,6 +41,7 @@ impl Workspace {
         }
         let Some(i) = self.selected else { return };
         let store = self.library.scan_store();
+        let side = self.settings.performance.working_side();
         let d = &mut self.docs[i];
         let id = d.id;
         if self.focus_ui.map {
@@ -68,7 +69,7 @@ impl Workspace {
                         flexdrum_pool::background(|| {
                             let focus = render::Focus::measure(&scan, &view);
                             if let Some((store, path)) = keep {
-                                store.keep(&path, VIEW_SIDE, &view, Some(&focus));
+                                store.keep(&path, side, &view, Some(&focus));
                             }
                             Arc::new(focus)
                         })

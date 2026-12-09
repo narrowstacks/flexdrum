@@ -6,6 +6,7 @@ mod developer;
 mod model;
 mod notifications;
 mod output;
+mod performance;
 mod profiles;
 mod rows;
 mod scanner;
@@ -234,6 +235,7 @@ impl Workspace {
             SettingsPane::Scanner => (None, self.scanner_pane(cx)),
             SettingsPane::Output => (None, self.output_pane(cx)),
             SettingsPane::Viewer => (None, self.viewer_pane(cx)),
+            SettingsPane::Performance => (None, self.performance_pane(cx)),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),
             SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
             SettingsPane::Developer => (None, self.developer_pane(cx)),

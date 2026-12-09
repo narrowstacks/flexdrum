@@ -65,7 +65,7 @@ keys up
 expect settings pane: Output
 keys up up up
 expect settings pane: Appearance
-keys down down down down down down
+keys down down down down down down down
 expect settings pane: Shortcuts
 keys escape
 expect sheet: None

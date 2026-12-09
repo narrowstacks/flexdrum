@@ -238,8 +238,8 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Dust edits**: brush strokes over the dust mask that add marks the detector missed or clear
   ones it got wrong; one undo step per stroke. Flexdrum state in the setting
   (`FlexdrumDustEdits`), in scan pixels, never written to FlexColor's keys.
-- **View**: the downscaled linear copy of a document (at most 2400 px on the long side) that every
-  edit re-renders on screen.
+- **View**: the downscaled linear copy of a document (at most 2400 px on the long side, 1600 px
+  under the Reduced performance profile) that every edit re-renders on screen.
 - **Tile**: a 512 px square of a document's full-resolution render, drawn over the view when the
   viewer zooms past the view's resolution, with its own clipping and dust mask overlays; the
   "before" of a before/after has tiles too. Tiles are kept until the setting or display changes.
@@ -279,6 +279,12 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   hash means the picture was edited in another program.
 - **Developer pane**: Settings > Developer: the performance overlay, tile outlines, the repaint
   flash, the log file and bug report helpers (docs/developer-options.md). Off by default.
+- **Performance profile**: Settings > Performance: Auto, Full or Reduced, and the settings it
+  sets (working size, zoom tiles, scan memory, threads, live scan rate, animation, JPEG tables,
+  effects quality, scan line glow, preview color accuracy), each still changeable. Full is the
+  app as it always ran; Reduced makes each lighter for older and low-end Macs; Auto picks Reduced
+  on an Intel machine with 8 GB or less, or 4 cores or fewer. Changing one of its settings shows
+  the profile as **Custom**. Not the ICC profiles above.
 - **Performance overlay**: frame rate, a frame time graph and the work behind the viewer's
   frames, in the viewer's corner (Off, FPS, Graph, Full).
 - **Viewer frame**: one render of the viewer region; what the overlay's frame rate counts.

@@ -50,8 +50,8 @@ saved scans go (they read back from the 3F, and reopen from this cache) is #345.
 
 ## Letting saved scans go (#345)
 
-Open scans hold full pixels up to a budget, an eighth of installed memory (`memory_budget`'s
-shares, the values the performance profile #352 will choose). Past it, the
+Open scans hold full pixels up to a budget, an eighth of installed memory (a sixteenth under
+the Reduced performance profile, #352; `memory_budget`'s shares). Past it, the
 full pixels of saved scans not looked at lately leave memory (`ScanPixels::unload`) and read back
 exactly from the 3F when the scan is selected again; the view, render and settings stay. The
 selected scan stays, and so does any scan whose pixels no file holds exactly: not saved yet,

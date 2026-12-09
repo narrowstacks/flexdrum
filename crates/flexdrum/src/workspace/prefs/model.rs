@@ -48,18 +48,20 @@ pub enum SettingsPane {
     Scanner,
     Output,
     Viewer,
+    Performance,
     Notifications,
     Shortcuts,
     Developer,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 8] = [
+    pub const ALL: [SettingsPane; 9] = [
         SettingsPane::Appearance,
         SettingsPane::Scanning,
         SettingsPane::Scanner,
         SettingsPane::Output,
         SettingsPane::Viewer,
+        SettingsPane::Performance,
         SettingsPane::Notifications,
         SettingsPane::Shortcuts,
         SettingsPane::Developer,
@@ -72,6 +74,7 @@ impl SettingsPane {
             SettingsPane::Scanner => "Scanner",
             SettingsPane::Output => "Output",
             SettingsPane::Viewer => "Viewer",
+            SettingsPane::Performance => "Performance",
             SettingsPane::Notifications => "Notifications",
             SettingsPane::Shortcuts => "Shortcuts",
             SettingsPane::Developer => "Developer",
@@ -93,6 +96,7 @@ impl SettingsPane {
             SettingsPane::Scanner => IconName::ChartColumn,
             SettingsPane::Output => IconName::HardDriveDownload,
             SettingsPane::Viewer => IconName::Eye,
+            SettingsPane::Performance => IconName::Cpu,
             SettingsPane::Notifications => IconName::Bell,
             SettingsPane::Shortcuts => IconName::Keyboard,
             SettingsPane::Developer => IconName::Bug,
@@ -272,6 +276,9 @@ pub struct AppSettings {
     /// Unattended raw scanning and batch export (Scan 3F and Batch Save in FlexColor).
     #[serde(default)]
     pub batch: BatchSettings,
+    /// The performance profile and the knobs it sets (Settings > Performance).
+    #[serde(default)]
+    pub performance: crate::performance::Performance,
 }
 
 /// Settings > Scanner. Reminders are off until the user sets one.
@@ -584,6 +591,7 @@ impl Default for AppSettings {
             dev: DevSettings::default(),
             stats: StatsSettings::default(),
             batch: BatchSettings::default(),
+            performance: Default::default(),
         }
     }
 }
@@ -595,10 +603,19 @@ impl AppSettings {
 
     pub fn load() -> AppSettings {
         let bytes = std::fs::read(Self::path()).ok();
-        let mut s: AppSettings = bytes
+        let value: Option<serde_json::Value> = bytes
             .as_deref()
-            .and_then(|b| serde_json::from_slice(b).ok())
+            .and_then(|b| serde_json::from_slice(b).ok());
+        // A file from before the performance profile.
+        let unprofiled = value
+            .as_ref()
+            .is_some_and(|v| v.get("performance").is_none());
+        let mut s: AppSettings = value
+            .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default();
+        if unprofiled {
+            crate::performance::migrate(&mut s);
+        }
         // The presets (and the migration of a pre-preset file) come from the shared reader.
         s.name_presets = flexdrum_library::settings::name_presets(bytes.as_deref().unwrap_or(&[]));
         (s.output_space, s.gray_output) =

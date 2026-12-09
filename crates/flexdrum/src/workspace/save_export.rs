@@ -51,10 +51,15 @@ impl Workspace {
         export_settings_of(&self.settings)
     }
 
-    /// The export options from Settings: one place for single and batch exports.
+    /// The export options from Settings: one place for single and batch exports. JPEG tables
+    /// follow the performance profile.
     pub(super) fn export_options(&self) -> ExportOptions {
-        self.export_settings()
-            .options(Some(self.input_profile.clone()))
+        ExportOptions {
+            optimize_jpeg: self.settings.performance.optimize_jpeg(),
+            ..self
+                .export_settings()
+                .options(Some(self.input_profile.clone()))
+        }
     }
 
     /// The color management of exports, from Settings.

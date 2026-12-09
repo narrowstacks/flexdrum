@@ -16,7 +16,6 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
-use crate::render::VIEW_SIDE;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
@@ -372,11 +371,12 @@ impl Workspace {
 
     /// Opens a source scan without the library (none, or it would not take the file).
     fn open_plain_source(&mut self, path: PathBuf, link: ExportLink, cx: &mut Context<Self>) {
+        let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
             let p = path.clone();
             let loaded = cx
                 .background_executor()
-                .spawn(async move { crate::scan_cache::open(&p, None, VIEW_SIDE) })
+                .spawn(async move { crate::scan_cache::open(&p, None, side) })
                 .await;
             let _ = this.update(cx, |w, cx| {
                 match loaded {

@@ -2,6 +2,8 @@
 # keys), Levels per channel with the black, gray and white point pickers, Auto % and cast removal
 # (classic engine), neutral presets, gradation curves per channel for every engine with the tone
 # finder, and Auto on the selected crop and on each new crop. Every edit is one undo step.
+# Auto levels are fitted on the working copy: the Full performance profile's 2400 px.
+# env: FLEXDRUM_UITEST_PROFILE=full
 sim
 idle 60
 click-id tab-develop

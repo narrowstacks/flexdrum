@@ -480,6 +480,9 @@ pub struct Workspace {
     job_crops: HashMap<u64, (u64, Crop)>,
     /// What each batch job plans for its frame, until its scan is received.
     job_plans: job_plan::JobPlans,
+    /// This machine's memory, cores and architecture, read once at startup: the performance
+    /// profile's Auto, the worker pool and the memory budget follow it.
+    machine: crate::platform::Machine,
     /// This machine's byte budgets: the full pixels kept, held partial rows, the batch warning.
     budget: crate::memory_budget::Budget,
     /// Rows of scans the lost connection cut short, until saved or the job is gone.
@@ -674,6 +677,8 @@ impl Workspace {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Workspace {
         let mut settings = AppSettings::load();
+        let machine = crate::platform::machine();
+        let budget = crate::performance::start(&mut settings, &machine);
         if crate::secrets::load_network_secret(
             &mut settings.network,
             crate::secrets::default_store(),
@@ -758,7 +763,6 @@ impl Workspace {
         let collapsed = settings.collapsed.iter().cloned().collect();
         let library = library::LibraryUi::open(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
-        let budget = crate::memory_budget::Budget::of_machine();
         let mut ws = Workspace {
             session,
             connected: None,
@@ -774,6 +778,7 @@ impl Workspace {
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_plans: Default::default(),
+            machine,
             budget,
             partials: partial_scan::Partials::new(budget.held_rows()),
             collected: Vec::new(),
@@ -891,6 +896,7 @@ impl Workspace {
 
     fn save_settings(&mut self, cx: &mut Context<Self>) {
         self.settings.collapsed = self.collapsed.iter().cloned().collect();
+        self.budget = crate::performance::changed(&mut self.settings, &self.machine);
         self.session
             .send(Command::SetCalPolicy(self.settings.cal_policy()));
         self.settings.save();

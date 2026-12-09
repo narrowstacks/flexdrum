@@ -1,5 +1,7 @@
 # Live scan effects: the full ones (Aurora, Embers) run under Auto here (Apple silicon) and step
 # down to their light stand-ins when Light is chosen. Esc closes Settings without canceling.
+# The effects defaults are the Full performance profile's (Reduced sets Light, no glow).
+# env: FLEXDRUM_UITEST_PROFILE=full
 # env: FLEXDRUM_SIM_SPEED=4
 expect quality=Auto
 expect rate=Auto

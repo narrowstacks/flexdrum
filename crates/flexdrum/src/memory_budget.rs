@@ -12,8 +12,10 @@
 
 use std::time::Instant;
 
-/// Shares of installed memory: the values the performance profile (#352) will choose, not
-/// settings.
+use crate::performance::Level;
+
+/// Shares of installed memory, one set per level of the performance profile's scan memory.
+#[derive(Clone, Copy, Debug)]
 struct Shares {
     /// Full pixels the window keeps: open scans, held partial rows and the scan in flight. An
     /// eighth of 16 GB (2 GB) holds two or three 700 MB scans; of 8 GB, one besides the
@@ -27,11 +29,24 @@ struct Shares {
     batch: f64,
 }
 
-const SHARES: Shares = Shares {
-    pixels: 1.0 / 8.0,
-    held_rows: 1.0 / 64.0,
-    batch: 1.0 / 2.0,
-};
+impl Shares {
+    fn of(level: Level) -> Shares {
+        match level {
+            Level::Full => Shares {
+                pixels: 1.0 / 8.0,
+                held_rows: 1.0 / 64.0,
+                batch: 1.0 / 2.0,
+            },
+            // Half the pixels (one 700 MB scan besides the selected one on 16 GB, none on 8),
+            // and so half the held rows; the warning still comes at half of memory.
+            Level::Reduced => Shares {
+                pixels: 1.0 / 16.0,
+                held_rows: 1.0 / 128.0,
+                batch: 1.0 / 2.0,
+            },
+        }
+    }
+}
 
 /// Memory assumed when the platform cannot tell: the smallest Mac the app supports.
 const UNKNOWN_RAM: u64 = 8 << 30;
@@ -40,17 +55,16 @@ const UNKNOWN_RAM: u64 = 8 << 30;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Budget {
     ram: u64,
+    shares: Shares,
 }
 
 impl Budget {
-    /// The budgets of this machine's installed memory.
-    pub(crate) fn of_machine() -> Budget {
-        Budget::with_ram(crate::platform::physical_memory())
-    }
-
-    fn with_ram(ram: Option<u64>) -> Budget {
+    /// The budgets of `ram` bytes of installed memory (`platform::Machine::ram`) at the
+    /// performance profile's scan memory `level`.
+    pub(crate) fn new(ram: Option<u64>, level: Level) -> Budget {
         Budget {
             ram: ram.unwrap_or(UNKNOWN_RAM),
+            shares: Shares::of(level),
         }
     }
 
@@ -60,13 +74,13 @@ impl Budget {
 
     /// Bytes of full pixels the window keeps.
     fn pixels(self) -> u64 {
-        self.share(SHARES.pixels)
+        self.share(self.shares.pixels)
     }
 
     /// Bytes of partial rows held in memory before the next partial goes to a spill file
     /// (`Spill::new`'s bound).
     pub(crate) fn held_rows(self) -> usize {
-        self.share(SHARES.held_rows) as usize
+        self.share(self.shares.held_rows) as usize
     }
 
     /// Indices of `docs` whose pixels leave memory so the rest fit in the pixel budget besides
@@ -81,7 +95,7 @@ impl Budget {
     /// the largest, if more), and the largest is held once more while it is received and saved.
     pub(crate) fn batch_over(self, scans: u64, largest: u64) -> Option<(u64, u64)> {
         let need = scans.min(self.pixels().max(largest)) + largest;
-        (need > self.share(SHARES.batch)).then_some((need, self.ram))
+        (need > self.share(self.shares.batch)).then_some((need, self.ram))
     }
 }
 
@@ -135,16 +149,20 @@ mod tests {
 
     #[test]
     fn the_budget_is_a_share_of_memory() {
-        let b = Budget::with_ram(Some(16 * GB));
+        let b = Budget::new(Some(16 * GB), Level::Full);
         assert_eq!((b.pixels(), b.held_rows()), (2 * GB, 256 << 20));
-        assert_eq!(Budget::with_ram(None).pixels(), GB);
+        assert_eq!(Budget::new(None, Level::Full).pixels(), GB);
+        // The Reduced profile keeps half as much, and warns at the same point.
+        let r = Budget::new(Some(16 * GB), Level::Reduced);
+        assert_eq!((r.pixels(), r.held_rows()), (GB, 128 << 20));
+        assert_eq!(r.shares.batch, b.shares.batch);
     }
 
     #[test]
     fn on_a_small_machine_the_partial_rows_and_open_scans_shrink_together() {
         let (big, small) = (
-            Budget::with_ram(Some(16 * GB)),
-            Budget::with_ram(Some(4 * GB)),
+            Budget::new(Some(16 * GB), Level::Full),
+            Budget::new(Some(4 * GB), Level::Full),
         );
         assert_eq!(small.pixels(), big.pixels() / 4);
         assert_eq!(small.held_rows(), big.held_rows() / 4);
@@ -164,7 +182,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("flexdrum-budget-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         // 1 GB installed: 128 MB of pixels, partial rows in memory up to 16 MB.
-        let budget = Budget::with_ram(Some(GB));
+        let budget = Budget::new(Some(GB), Level::Full);
         let spill = Spill::new(dir.clone(), budget.held_rows());
         // Two open scans of 60 MB fit; the newer is selected.
         let docs = [held(60 * MB, true, 20), held(60 * MB, false, 10)];
@@ -185,7 +203,7 @@ mod tests {
     #[test]
     fn the_scan_in_flight_counts_toward_the_pixel_budget() {
         // Three saved 689 MB scans fit 16 GB's 2 GB; with a fourth arriving the oldest goes.
-        let budget = Budget::with_ram(Some(16 * GB));
+        let budget = Budget::new(Some(16 * GB), Level::Full);
         let scan = 689_000_000;
         let docs = [
             held(scan, true, 30),
@@ -212,18 +230,23 @@ mod tests {
             largest_scan: largest,
         };
         let four = batch(4, scan);
-        assert_eq!(four.memory_warning(Budget::with_ram(Some(16 * GB))), None);
-        let w = four.memory_warning(Budget::with_ram(Some(8 * GB))).unwrap();
+        assert_eq!(
+            four.memory_warning(Budget::new(Some(16 * GB), Level::Full)),
+            None
+        );
+        let w = four
+            .memory_warning(Budget::new(Some(8 * GB), Level::Full))
+            .unwrap();
         assert!(w.contains("5.2 GB") && w.contains("8.6 GB"), "{w}");
         // Forty 300 MB scans need the pixel budget and the largest once more, not all forty:
         // fine on 4 GB, too much on 1 GB.
         assert_eq!(
-            batch(40, 300_000_000).memory_warning(Budget::with_ram(Some(4 * GB))),
+            batch(40, 300_000_000).memory_warning(Budget::new(Some(4 * GB), Level::Full)),
             None
         );
         assert!(
             batch(40, 300_000_000)
-                .memory_warning(Budget::with_ram(Some(GB)))
+                .memory_warning(Budget::new(Some(GB), Level::Full))
                 .is_some()
         );
     }

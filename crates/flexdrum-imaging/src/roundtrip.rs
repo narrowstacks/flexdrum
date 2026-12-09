@@ -94,6 +94,7 @@ impl Render {
                 gray: self.gray,
                 input,
             }),
+            ..ExportOptions::default()
         }
     }
 }

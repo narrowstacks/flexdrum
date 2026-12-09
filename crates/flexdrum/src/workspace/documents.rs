@@ -8,7 +8,6 @@ use gpui_kit::*;
 use super::pick::{PickKind, pick_paths};
 use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
-use crate::render::VIEW_SIDE;
 use crate::scan_cache;
 
 impl Workspace {
@@ -240,6 +239,7 @@ impl Workspace {
     /// Opens 3F files, or TIFFs that hold FlexColor data (a 3F re-saved by another program). An
     /// export Flexdrum wrote opens the scan it was made from instead.
     pub fn open_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let side = self.settings.performance.working_side();
         cx.spawn(async move |this, cx| {
             for path in paths {
                 let p = path.clone();
@@ -259,7 +259,7 @@ impl Workspace {
                 };
                 let loaded = cx
                     .background_executor()
-                    .spawn(async move { scan_cache::open(&p, store.as_ref(), VIEW_SIDE) })
+                    .spawn(async move { scan_cache::open(&p, store.as_ref(), side) })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     match loaded {
