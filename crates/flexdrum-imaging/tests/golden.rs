@@ -9,9 +9,10 @@
 //!   The report goes to `$FLEXDRUM_GOLDEN_OUT/golden.csv` (default: `out/golden/` in the repo,
 //!   which is git-ignored). Real scans are private: never copy them into the repo.
 //!
-//! The comparison follows `flexctl inspect --compare`: render IFD2 (uncorrected preview) with the
-//! stored setting on the classic engine and compare with IFD1 (FlexColor's corrected preview) in
-//! 8-bit levels.
+//! The comparison follows `flexctl inspect --compare`: render IFD2 (uncorrected preview) the way
+//! the FlexColor that wrote the file made IFD1 (`flexcolor_preview::reproduce`: the classic engine
+//! with the stored setting, as FlexColor for Mac or for Windows does it) and compare with IFD1
+//! (FlexColor's corrected preview) in 8-bit levels.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -19,14 +20,20 @@ use std::path::{Path, PathBuf};
 
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::document::{Flavor, ScanDocument, SourceInfo};
+use flexdrum_imaging::flexcolor_preview;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
 use flexdrum_imaging::tiff::TiffFile;
 
 /// Fails the run when any file's mean error (8-bit levels) exceeds this. With unsharp mask ported
-/// the owner's first real file is at 0.02 to 0.04 (p99 1, max 1). FlexColor's stored corrected
-/// preview is not ICC converted (docs/re/3f-format.md §5.2), so ICC will not change this.
+/// the owner's first real file (FlexColor for Mac) is at 0.02 to 0.04 (p99 1, max 1); the owner's
+/// FlexColor for Windows files are at 0.07 to 0.09 through Windows ICM (docs/re/image-pipeline.md
+/// §W).
 const MAX_MEAN: f64 = 0.1;
+
+/// A Windows file reproduced without Windows ICM (another OS, or its profiles not installed) is
+/// only held to this: Little CMS evaluates the input profile a level or two away from ICM.
+const MAX_MEAN_APPROXIMATE: f64 = 2.5;
 
 /// Structural differences we know a strict re-save still has (see roadmap item
 /// flexcolor-3f-compatibility). They are reported but do not fail the run; anything else does.
@@ -123,6 +130,9 @@ struct Report {
     size: (usize, usize),
     stats: [Stats; 3],
     structure: Vec<String>,
+    /// How FlexColor's preview was reproduced: its flavor, and why not exactly when it is not.
+    how: String,
+    exact: bool,
 }
 
 fn is_candidate(p: &Path) -> bool {
@@ -143,18 +153,12 @@ fn check_file(path: &Path, tmp: &Path) -> Result<Option<Report>, String> {
         Err(_) => return Ok(None),
     };
     let doc = ScanDocument::open(path).map_err(|e| e.to_string())?;
-    let classic = flexdrum_imaging::develop::flexcolor_setting(&doc.current());
-    // FlexColor repairs dust in its preview at the preview's resolution.
-    let preview_dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
-    let ours = flexdrum_imaging::develop::develop(
-        &uncorrected,
-        &classic,
-        doc.dark_std_dev(),
-        preview_dpi,
-        false,
-    )
-    .image;
-    let stats = compare(&ours, &theirs);
+    let ours = flexcolor_preview::reproduce(&doc, &uncorrected);
+    let stats = compare(&ours.image, &theirs);
+    let how = match &ours.note {
+        Some(n) => format!("{:?}, {n}", ours.flavor),
+        None => format!("{:?}", ours.flavor),
+    };
 
     let resaved = tmp.join("resave.3f");
     doc.save(&resaved, Flavor::FlexColor)
@@ -166,6 +170,8 @@ fn check_file(path: &Path, tmp: &Path) -> Result<Option<Report>, String> {
         size: (theirs.width, theirs.height),
         stats,
         structure,
+        how,
+        exact: ours.exact,
     }))
 }
 
@@ -204,8 +210,9 @@ fn print(reports: &[Report]) {
     for r in reports {
         let st = &r.stats;
         println!(
-            "{}: {}x{}  mean R {:.2} G {:.2} B {:.2} | p99 {}/{}/{} | max {}/{}/{} | structure {}",
+            "{} ({}): {}x{}  mean R {:.2} G {:.2} B {:.2} | p99 {}/{}/{} | max {}/{}/{} | structure {}",
             r.name,
+            r.how,
             r.size.0,
             r.size.1,
             st[0].mean,
@@ -272,10 +279,16 @@ fn real_files_match_flexcolor() {
     );
     for r in &reports {
         for (c, s) in r.stats.iter().enumerate() {
+            let max = if r.exact {
+                MAX_MEAN
+            } else {
+                MAX_MEAN_APPROXIMATE
+            };
             assert!(
-                s.mean <= MAX_MEAN,
-                "{}: channel {c} mean {:.2} exceeds {MAX_MEAN}",
+                s.mean <= max,
+                "{} ({}): channel {c} mean {:.2} exceeds {max}",
                 r.name,
+                r.how,
                 s.mean
             );
         }

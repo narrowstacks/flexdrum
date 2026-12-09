@@ -729,3 +729,77 @@ affects display. **confirmed**
   using perceptual intent.
 - Blockers: exact UI ranges (PPob resources not decoded), dust repair weights for large areas
   and the scratch tracer, the CImageData+0x68 auto-USM trigger.
+
+# Part W: FlexColor for Windows (4.8.9) and its stored preview
+
+FlexColor 4.8.9 for Windows (`FlexColor.dll`, 32-bit, image base 0x70000000; addresses below are
+in that image) runs the same correction code as the Mac 4.8.13 described above (the NEG
+constants at 0x70735298..0x707352b4, `ColorMap14bit` 0x702D4B50 and `PrepareColorMap`
+0x702d57b0 match it; one difference: Windows truncates the colour map output with no upper
+clamp). What differs is the **corrected preview it stores in a 3F's IFD1**. Rendering IFD2 with
+the classic engine as for a Mac file misses a Windows file by 4 to 7 levels (mean, per channel);
+with the three differences below it comes within 0.07 to 0.09 levels on all three of the owner's
+Windows files (`flexcolor_preview::reproduce`, golden test). Selected by the file's application
+string (source info 0xB4C7): Windows writes `"English v. 4.8.9 (PC)"`, Mac `"4.8.13 Mac"`.
+
+## W.1 The stored preview is the on-screen preview, display-converted (**confirmed** in code, **confirmed** numerically)
+
+- The on-screen preview path 0x702dc370 runs: optional filter, `DarkColorFilter` (vt+0x1c,
+  0x702d4f80, only when EnhancedShadow and FilmType 0), the final LUTs (+0x520/524/528),
+  `ColorMap14bit`, then `CICMColorManager::RGBToRGB` 0x703fbed0 into the display's colours
+  (world = SoftProof ? 3 : 0). There is **no sharpening and no `ApplyYGrad`** on this path.
+- `RGBToRGB` builds a 16-bit `COLOR` array (`v << 2`, two `add dx,dx`), calls
+  `TranslateColors(COLOR_RGB in and out)` and shifts `>> 2`.
+- The world builder 0x703fada0 calls `CreateMultiProfileTransform([input, display], intents [0],
+  1, flags 3 = BEST_MODE, cmm 0)`. The input is the colour manager's own profile (the setting's
+  `InputProfile`, "Flextight Input"); the display is `MonitorFromWindow` → `EnumDisplayMonitors`
+  → `GetICMProfileW` (0x703FC120; fallback 0x703FC710 uses `GetDC(NULL)`), on the owner's
+  machine Windows' default "sRGB Color Space Profile.icm".
+- Numerically: the classic engine, USM off, then exactly this Windows ICM call (mscms,
+  `host::system_cmm_rgb14`) reproduces IFD1; with USM on the error is ~1.2 levels.
+- So unlike the Mac (3f-format.md §5.2: IFD1 is never ICC converted), a Windows IFD1 depends on
+  the writing machine's monitor profile. A file from a machine with a calibrated monitor will not
+  be reproduced with sRGB; the profile used is not recorded in the file.
+
+## W.2 Little CMS does not reproduce Windows ICM on this profile (**confirmed** numerically)
+
+"Flextight Input.icc" is an ICC v2 scanner profile with PCS Lab, matrix/TRC tags and A2B0/1/2
+tables (header intent perceptual; intents 0, 1 and 2 give identical ICM results). Little CMS, with
+the built-in or the Windows sRGB file, any intent, with or without black point compensation or
+`NO_OPTIMIZE`, lands 1.65 / 0.44 / 0.35 levels (R/G/B) from FlexColor and about as far from mscms;
+matrix/TRC only is 2.9. Exact reproduction therefore needs Windows ICM: elsewhere the golden test
+falls back to Little CMS (`icc::convert_rgb14`) and only holds such files to 2.5 levels.
+
+## W.3 The neutral (gray point) curves are off (**inferred**)
+
+All three Windows files store Gray = (128, 94, 92, 90), as does FlexColor's "Negative RGB standard"
+preset and the Pref.xml default. Inverting the ICM transform on IFD1 puts mid-tone blue about 130
+(14-bit) below the classic engine with neutral curves on, independent of saturation, with signs
+and size matching the single-point curves `(Gray[c], mean)` of §I.4.7. With the neutral curves
+off (or Gray at 128) the remaining error is 0.07 to 0.09 levels with a signed mean of 0.00 to
+0.02; with them on it is 1.26 / 0.14 / 0.67. The raw full-resolution develop agrees, so IFD2 is
+not the cause. The Mac reference file (§14 of 3f-format.md, same scanner and setting) matches
+with them on.
+
+What turns them off is **not found**. Traced and ruled out:
+
+- 0x702d7ac0 calls `SetEnabled` (vt+0x40, `mov [ecx+0x1C],al` at 0x70268b70) on each channel's
+  neutral single-point curve (`CImageCorrection`+0x68+4c) with `ApplyHistogram(+0x121A) &&
+  !byte[+0x121B]`; the single-point `Get14` 0x70268b30 returns x unchanged when +0x1C is 0. The
+  constructor clears +0x121B, and the only writers, the gray-picker brackets at
+  0x70024890/0x7002499f and 0x7003166a/0x700316b3, set it and clear it again symmetrically.
+- `CalcNeutralCurves` 0x702d4840 sets x0 = Gray[c] (+0x538 + 2c) and y0 = mean; its
+  remove-cast branch runs only for FilmType 0. The loader puts Gray into +0x536 (Shadow
+  +0x11E6, Highlight +0x53E).
+- The capture flow (~0x70248370..0x70248a00) sets ScannerType +0x11E4 = 2 and calls 0x702DCC60
+  (`CalcNeutralCurves`, `CalculateFinalGradations` 0x702D4A20, `PrepareColorMap`); the only
+  caller of the preview path 0x702DC370 is 0x7003823c.
+- Also ruled out as causes: the dark noise level, `DarkColorFilter` (positives only), other input
+  profiles (all much worse), the rendering intent, the display fallback, `FilmCurve` (camera
+  only), the colour map and NEG constants.
+
+Flexdrum reproduces it by setting Gray to 128 for the Windows preview only
+(`flexcolor_preview::windows_preview_setting`). The classic engine itself is unchanged: exports
+and the Mac preview keep the neutral curves, as FlexColor for Mac does. If a Windows file's
+full-resolution export is ever compared with FlexColor for Windows' own TIFF, check whether the
+neutral curves are off there too; the stored settings alone do not say.

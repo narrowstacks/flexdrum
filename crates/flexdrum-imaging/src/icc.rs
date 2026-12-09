@@ -1050,6 +1050,29 @@ pub fn exact_display_rgb(
         .collect())
 }
 
+/// 14-bit RGB pixels converted in place from the profile `src` to `dst` with Little CMS,
+/// perceptual intent, each value `<< 2` in and `>> 2` out. For reproducing a conversion another
+/// application made with its own CMM when that CMM is not at hand, so close but not exact.
+pub fn convert_rgb14(src: &[u8], dst: &[u8], px: &mut [[u16; 3]]) -> Result<()> {
+    let src = Profile::new_icc(src).map_err(cms)?;
+    let dst = Profile::new_icc(dst).map_err(cms)?;
+    let t: Transform<[u16; 3], [u16; 3]> = Transform::new_flags(
+        &src,
+        PixelFormat::RGB_16,
+        &dst,
+        PixelFormat::RGB_16,
+        Intent::Perceptual,
+        Flags::NO_CACHE,
+    )
+    .map_err(cms)?;
+    let inp: Vec<[u16; 3]> = px.iter().map(|p| p.map(|v| v.min(16383) << 2)).collect();
+    t.transform_pixels(&inp, px);
+    for p in px.iter_mut() {
+        *p = p.map(|v| v >> 2);
+    }
+    Ok(())
+}
+
 /// Developed pixels straight to a display: an export's [`Conversion`] and then the
 /// [`DisplayTransform`] of its profile, in one Little CMS pass where they can be joined.
 pub struct ViewTransform {

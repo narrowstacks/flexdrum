@@ -36,3 +36,12 @@ pub fn is_cloud_placeholder(meta: &std::fs::Metadata) -> bool {
     const SF_DATALESS: u32 = 0x4000_0000;
     meta.st_flags() & SF_DATALESS != 0
 }
+
+/// Windows ICM only: false here (see the Windows version).
+pub fn system_cmm_rgb14(_src_icc: &[u8], _dst_icc: &[u8], _px: &mut [[u16; 3]]) -> bool {
+    false
+}
+
+/// The file name of Windows' default display profile, searched in [`system_profile_dirs`] (a copy
+/// may be installed here).
+pub const DEFAULT_DISPLAY_PROFILE: &str = "sRGB Color Space Profile.icm";

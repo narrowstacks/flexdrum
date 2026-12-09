@@ -858,9 +858,12 @@ fn compare_previews(input: &Path, doc: &ScanDocument, dir: &Path) -> Result<Comp
     std::fs::create_dir_all(dir)?;
     let (theirs, uncorrected) =
         ScanDocument::read_previews(input).map_err(|e| format!("{}: {e}", input.display()))?;
-    let classic = develop::flexcolor_setting(&doc.current());
-    let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width.max(1) as f64;
-    let ours = develop::develop(&uncorrected, &classic, doc.dark_std_dev(), dpi, false).image;
+    let reproduced = flexdrum_imaging::flexcolor_preview::reproduce(doc, &uncorrected);
+    match &reproduced.note {
+        Some(n) => eprintln!("FlexColor for {:?} preview, {n}", reproduced.flavor),
+        None => eprintln!("FlexColor for {:?} preview", reproduced.flavor),
+    }
+    let ours = reproduced.image;
     let mut sum = [0f64; 3];
     let mut hist = [0usize; 5];
     let mut signed = [0f64; 3];
