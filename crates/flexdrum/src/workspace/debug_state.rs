@@ -363,7 +363,7 @@ impl Workspace {
         let fresh = self.selected.and_then(|i| self.docs.get(i)).map(|d| {
             d.rendered.is_some()
                 && d.rendered_key
-                    == crate::render::setting_key(&d.render_setting()) ^ self.view_color().key()
+                    == crate::render::view_key(&d.render_setting(), &self.view_color(), false)
         });
         out += &format!("view render fresh: {fresh:?}\n");
         out += &format!(
