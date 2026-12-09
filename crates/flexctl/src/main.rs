@@ -217,6 +217,10 @@ struct Output {
     /// Longest side of --export in pixels (never enlarges). Replaces the app's size setting.
     #[arg(long, requires = "export")]
     long_edge: Option<u32>,
+    /// Pixels per inch written in --export (a print size). Default: the app's setting, else
+    /// the scan's resolution scaled with any resize.
+    #[arg(long, requires = "export", value_parser = clap::value_parser!(u32).range(1..))]
+    ppi: Option<u32>,
     /// Make --export a flat positive for grading elsewhere: negatives through the Flat engine
     /// with their ranges widened until nothing clips, no curves or sharpening, converted to
     /// ProPhoto RGB (positives as developed). Use a 16-bit TIFF.
@@ -928,22 +932,13 @@ fn write_outputs_with(
                 };
                 let exported = export::run(&job, lib.as_ref())?;
                 roundtrip::wrote(&p, &exported);
-                let (w, h) = exported.size;
-                let (fw, fh) =
-                    develop::oriented_size(doc.image.width(), doc.image.height(), &doc.current());
-                let full = fw.max(fh).max(1) as f64;
-                let long = f64::from(w.max(h));
                 done.add(Written {
                     path: p,
                     kind: "export",
                     format: choices::format_name(spec.format),
-                    size: Some((w, h)),
-                    dpi: Some(doc.dpi * long / full),
-                    bits: Some(match spec.format {
-                        Format::Tiff | Format::Png => spec.bits,
-                        Format::Dng => 16,
-                        _ => 8,
-                    }),
+                    size: Some(exported.size),
+                    dpi: Some(exported.written.dpi),
+                    bits: Some(exported.written.bits),
                 })?;
             }
         }
@@ -1155,7 +1150,7 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
         quality: out.quality.unwrap_or(base.quality),
         long_edge,
         scale_percent,
-        ppi: base.ppi,
+        ppi: out.ppi.or(base.ppi),
         sharpening: out.output_sharpening.unwrap_or(base.sharpening),
         dng_content: out.dng_content.unwrap_or(base.dng_content),
         gps: pick(out.gps, out.no_gps, base.gps),

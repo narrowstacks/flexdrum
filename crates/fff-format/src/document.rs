@@ -472,6 +472,12 @@ impl ScanDocument {
             .unwrap_or(self.source.dark_std_dev)
     }
 
+    /// The resolution of this scan resized from `full` to `resized` pixels along one side: the
+    /// dpi a preview develops at and a resized export writes.
+    pub fn dpi_resized(&self, full: usize, resized: usize) -> f64 {
+        self.dpi * resized as f64 / full.max(1) as f64
+    }
+
     /// Writes the document as a 3F file. `developer` renders the corrected preview (IFD1 and the
     /// thumbnail) from the scan downscaled to preview size; see [`PreviewDeveloper`]. Returns
     /// the file's hashes, made as it is written ([`tiff::write_hashed`]), so the file need not
@@ -543,7 +549,7 @@ impl ScanDocument {
             image.downscale(PREVIEW_SIDE)
         };
         // The dust repair runs at the preview's own resolution, as FlexColor's preview scan does.
-        let small_dpi = self.dpi * small.width as f64 / image.width.max(1) as f64;
+        let small_dpi = self.dpi_resized(image.width, small.width);
         let corrected = developer.develop_preview(&small, &current, self.dark_std_dev(), small_dpi);
         let thumb = corrected.downscale(THUMB_SIDE);
         let mut thumb_tag = Vec::with_capacity(6 + thumb.data.len());

@@ -77,8 +77,13 @@ pub trait ScanDocumentExt {
 
     /// The current setting exported as `spec` says. A TIFF at full size without output
     /// sharpening is [`ScanDocumentExt::export_tiff_with`] (written in bands); everything else
-    /// renders the whole image once.
-    fn export(&self, path: &Path, spec: &ExportSpec, opts: &ExportOptions) -> Result<()>;
+    /// renders the whole image once. Returns the resolution and depth written.
+    fn export(
+        &self,
+        path: &Path,
+        spec: &ExportSpec,
+        opts: &ExportOptions,
+    ) -> Result<crate::export::Written>;
 
     /// The scan's provenance block, when it has one (Flexdrum flavor scans do).
     fn provenance(&self) -> Option<Provenance>;
@@ -144,7 +149,12 @@ impl ScanDocumentExt for ScanDocument {
         )
     }
 
-    fn export(&self, path: &Path, spec: &ExportSpec, opts: &ExportOptions) -> Result<()> {
+    fn export(
+        &self,
+        path: &Path,
+        spec: &ExportSpec,
+        opts: &ExportOptions,
+    ) -> Result<crate::export::Written> {
         crate::export::export(self, path, spec, opts)
     }
 

@@ -199,7 +199,7 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
         let setting = workflow::default_setting(Film::ColorNegative);
         let doc = ScanDocument::import_tiff(path, PixelEncoding::FlexColorGamma2, setting)?;
         let small = doc.image.load()?.downscale(THUMB_SIDE * 2);
-        let dpi_small = doc.dpi * small.width as f64 / doc.image.width().max(1) as f64;
+        let dpi_small = doc.dpi_resized(doc.image.width(), small.width);
         let cur = doc.current();
         let dev = develop::develop(&small, &cur, doc.dark_std_dev(), dpi_small, true);
         return Ok(ScanInfo {

@@ -336,3 +336,36 @@ fn keep_partial_writes_the_rows_read_and_still_fails() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn export_json_reports_the_resolution_and_depth_in_the_file() {
+    use flexdrum_imaging::tiff::{TiffFile, tag};
+    let dir = folder("ppi");
+    // A print size, and the app's 32 px resize at the scan's own 400 dpi scaled down.
+    let cases: [(&[&str], Option<f64>); 2] = [
+        (
+            &["--export", "print.tif", "--ppi", "300", "--json"],
+            Some(300.0),
+        ),
+        (&["--export", "resized.tif", "--json"], None),
+    ];
+    for (args, want) in cases {
+        let r = json(&scan(&dir, args));
+        let f = &r["files"][0];
+        let t = TiffFile::open(&dir.join(f["path"].as_str().unwrap())).unwrap();
+        let ifd = &t.ifds[0];
+        let in_file = ifd.rational(t.order, tag::X_RESOLUTION).unwrap();
+        let reported = f["dpi"].as_f64().unwrap();
+        assert!(
+            (reported - in_file).abs() < 0.01,
+            "{args:?}: {reported} vs {in_file}"
+        );
+        match want {
+            Some(ppi) => assert!((reported - ppi).abs() < 0.01, "{args:?}: {reported}"),
+            None => assert!(reported > 0.0 && reported < 400.0, "{reported}"),
+        }
+        let bits = ifd.uint(t.order, tag::BITS_PER_SAMPLE).unwrap();
+        assert_eq!(f["bits"].as_u64(), Some(u64::from(bits)), "{args:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

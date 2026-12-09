@@ -58,7 +58,7 @@ pub fn reproduce(doc: &ScanDocument, uncorrected: &Image) -> Reproduced {
         windows_preview_setting(&mut setting);
     }
     // FlexColor repairs dust in its preview at the preview's resolution.
-    let dpi = doc.dpi * uncorrected.width as f64 / doc.image.width().max(1) as f64;
+    let dpi = doc.dpi_resized(doc.image.width(), uncorrected.width);
     let mut image = develop::develop(uncorrected, &setting, doc.dark_std_dev(), dpi, false).image;
     let (exact, note) = match flavor {
         PreviewFlavor::Mac => (true, None),
