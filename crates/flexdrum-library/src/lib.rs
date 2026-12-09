@@ -21,6 +21,7 @@ mod history;
 mod import;
 mod rolls;
 mod roundtrip;
+mod scan_history;
 mod scans;
 mod schema;
 pub mod settings;
@@ -43,6 +44,7 @@ pub use import::{
 };
 pub use rolls::{RollMigration, Rolls};
 pub use roundtrip::{ExportRecord, ExportState, SourceLookup, source_ref_of};
+pub use scan_history::{HistoryEvent, ScanHistory};
 pub use scans::{Filter, ScanRow};
 pub use schema::SCHEMA_VERSION;
 
