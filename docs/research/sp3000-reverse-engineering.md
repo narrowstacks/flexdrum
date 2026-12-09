@@ -96,6 +96,53 @@ bridge box**: a Raspberry Pi CM4/CM5 or similar with a PCIe OHCI 1394 chip on a 
 speaks 1394 to the scanner and USB 3 / Ethernet to the host. That is a PCB with one standard chip, not
 a custom FPGA. Only consider tapping the backplane if the protocol turns out to be unusable.
 
+## 3c. Goal update (2026-12-09): replace the GPA23
+
+The GPA23 is a common failure point, so the goal is now to take it out of the chain. That settles
+question 3a: the GPA23 is "Image processing", so the look has to be rebuilt off the board, on a
+modern host.
+
+What is known about the board:
+- **known** (service manual, via ManualsLib p.124/126/585): it carries several DSPs. An abnormal DSP
+  raises an error and is disabled automatically; the scanner keeps working on the remaining DSPs, only
+  slower. There are DSP reset-failure errors, whose listed fixes are reseat or replace the board.
+- **reported** (Mini Lab Help): typical fault is one DSP ("DSP1") going bad; disabling it in the menu
+  keeps the scanner running for a while. Part number given as 113C1042101A (unverified).
+- **inferred**: work is split across DSPs (by strip or frame) by the GMB23 CPU, so the GPA23 is a
+  compute slave fed by GMB23, not a fixed pipeline stage wired to GIA23. That is good news: the data
+  going in and out of it crosses one interface we can tap.
+- **unknown**: DSP family (TI C6x, ADI SHARC, other), where its code lives (flash on the board, or
+  loaded at reset by GMB23 or by the PC), and the slot's electrical bus (the service docs mention PCI
+  boards in the box; if GPA23 is a 32-bit PCI card, FPGA PCI target cores exist off the shelf).
+
+Routes, best first:
+
+1. **Software bypass (no new hardware).** If the box can send pre-GPA23 data out over FireWire, for
+   example through a service or calibration mode that dumps CCD data, the host does all processing and
+   the GPA23 can be pulled. Test: what does the box do with zero DSPs enabled, and what raw-data modes
+   does the Fuji service software offer? Cheapest to try, may not exist.
+2. **Slot capture board.** A small FPGA board in the GPA23 slot that accepts what GMB23 sends to the DSPs
+   and forwards it to the host over USB 3 or Ethernet. Control still goes over FireWire; image data comes
+   back over the new link. This is where custom USB hardware does earn its place. Needs the slot's bus
+   and the GMB23-to-DSP protocol reverse engineered, but not the algorithm on the board.
+3. **Full drop-in replacement.** Same board as route 2, but it also computes and returns results to GMB23,
+   so the Fuji software keeps working unchanged. Hardest: everything in route 2 plus a faithful
+   implementation fast enough to meet the timing GMB23 expects. Only worth it if keeping the original PC
+   software matters.
+
+Recovering the look in all routes: the algorithm is the DSP code. Get it from the Toshiba disk (search for
+DSP load images) or by dumping the flash on a GPA23 with a chip programmer; dead boards are fine donors for
+this. Then disassemble it (tool support depends on the DSP family; identify the chip first) and port it to
+Rust on CPU/GPU. Per-film tables probably come from the PC software and live on the Toshiba disk.
+
+Golden test vectors: with one **working** GPA23 and a slot extender/interposer with a logic analyzer or
+FPGA capture, record exactly what goes into and out of the board for real scans. Those pairs are the
+spec: the port is right when it reproduces the outputs from the inputs bit for bit, or within a stated
+tolerance. Get these while a working board still exists.
+
+Not the stated goal, but worth pricing: if the failures are BGA solder joints or one DSP chip, reballing or
+swapping DSPs from donor boards may keep scanners running while this project runs.
+
 ## 4. Plan of action
 
 Each phase has a gate: do not start the next until the gate is met. Safety rules from open-frontier
@@ -106,8 +153,10 @@ the Fuji software send; never hot-plug FireWire; keep the original disks untouch
 1. Image both PC disks (Toshiba and front-end) with `dd`/Clonezilla before anything else. Calibration
    data and DSP firmware may exist only there.
 2. Photograph every board, label and jumper in the image box, especially GMB23, GIE23 and GPA23 chip
-   markings (DSP part numbers, FPGA/CPLD, 1394 link/PHY chips, flash/EEPROM).
-3. Scan a reference set on the untouched system: a few negatives of different stocks, a blank leader,
+   markings (DSP part numbers, FPGA/CPLD, 1394 link/PHY chips, flash/EEPROM), and the GPA23 slot
+   connector (pin count and edge shape identify the bus).
+3. If a working GPA23 exists, capture golden test vectors through it (section 3c) before it fails.
+4. Scan a reference set on the untouched system: a few negatives of different stocks, a blank leader,
    a step wedge if you have one. Keep the RAW/INF and the final JPEG/TIFF. These are the ground truth for
    every later phase.
 
