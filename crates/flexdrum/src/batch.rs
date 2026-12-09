@@ -283,6 +283,13 @@ impl PlannedJob {
         Some(self.orient.size(self.straightened((p.width, p.lines))))
     }
 
+    /// Bytes the scan takes in memory (16-bit RGB) while it arrives and once it is open, `None`
+    /// when planning failed.
+    pub fn scan_bytes(&self) -> Option<u64> {
+        let p = self.plan.as_ref().ok()?;
+        Some(u64::from(p.width) * u64::from(p.lines) * BYTES_3F_PER_PIXEL)
+    }
+
     /// A size of the scanned box once the skew is taken out (the picture inside).
     fn straightened(&self, (w, h): (u32, u32)) -> (u32, u32) {
         let (w, h) =
@@ -598,23 +605,22 @@ pub struct BatchEstimate {
     /// between jobs of the same take), then every job.
     pub seconds: f32,
     pub warnings: Vec<LimitWarning>,
-    /// Memory the batch needs, about: every finished scan stays open as a document (16-bit RGB),
-    /// and the largest one is held twice while it is received and saved.
-    pub memory: u64,
+    /// Bytes of every scan in memory (16-bit RGB), and of the largest: what the memory budget
+    /// weighs to warn.
+    pub scan_bytes: u64,
+    pub largest_scan: u64,
 }
 
 impl BatchEstimate {
-    /// A warning when the batch needs more than half of `physical` bytes of memory, the point
-    /// where the app and the system start competing for RAM.
-    pub fn memory_warning(&self, physical: u64) -> Option<String> {
-        (self.memory > physical / 2).then(|| {
-            format!(
-                "Needs about {} of memory, this Mac has {}: scan fewer crops at a time or close \
-                 documents",
-                format_bytes(self.memory),
-                format_bytes(physical)
-            )
-        })
+    /// A warning when the batch needs more memory at its peak than `budget` allows a batch.
+    pub(crate) fn memory_warning(&self, budget: crate::memory_budget::Budget) -> Option<String> {
+        let (need, ram) = budget.batch_over(self.scan_bytes, self.largest_scan)?;
+        Some(format!(
+            "Needs about {} of memory, this Mac has {}: scan fewer crops at a time or close \
+             documents",
+            format_bytes(need),
+            format_bytes(ram)
+        ))
     }
 }
 
@@ -637,17 +643,16 @@ pub fn estimate_batch_measured(
         bytes_tiff: 0,
         seconds: 0.0,
         warnings: Vec::new(),
-        memory: 0,
+        scan_bytes: 0,
+        largest_scan: 0,
     };
     let mut takes = Vec::new();
-    let mut largest = 0;
-    for (e, dpi) in jobs
+    for (e, dpi, scan) in jobs
         .iter()
-        .filter_map(|j| Some((j.estimate(out)?, j.plan.as_ref().ok()?.dpi)))
+        .filter_map(|j| Some((j.estimate(out)?, j.plan.as_ref().ok()?.dpi, j.scan_bytes()?)))
     {
-        let scan = e.pixels * BYTES_3F_PER_PIXEL;
-        total.memory += scan;
-        largest = largest.max(scan);
+        total.scan_bytes += scan;
+        total.largest_scan = total.largest_scan.max(scan);
         total.jobs += 1;
         total.bytes_3f += e.bytes_3f;
         total.bytes_tiff += e.bytes_tiff;
@@ -665,7 +670,6 @@ pub fn estimate_batch_measured(
     if total.jobs > 0 {
         total.seconds += timing::BATCH_SETUP_S;
     }
-    total.memory += largest;
     total
 }
 
@@ -1390,10 +1394,8 @@ mod estimate_tests {
             &[job.clone(), job.clone(), job.clone()],
             OutputFormat::RGB16,
         );
-        assert_eq!(three.memory, 4 * rgb16.pixels * 6);
-        assert!(three.memory_warning(32_000_000_000).is_none());
-        let w = three.memory_warning(16_000_000_000).unwrap();
-        assert!(w.contains("10.3 GB") && w.contains("16.0 GB"), "{w}");
+        assert_eq!(three.scan_bytes, 3 * rgb16.pixels * 6);
+        assert_eq!(three.largest_scan, rgb16.pixels * 6);
 
         let mut p = job.plan.clone().unwrap();
         p.lines = 100_000; // 4.8 GB

@@ -492,9 +492,7 @@ impl Workspace {
         for w in &total.warnings {
             d = d.child(div().text_color(p.warn).child(w.text()));
         }
-        if let Some(w) =
-            crate::platform::physical_memory().and_then(|ram| total.memory_warning(ram))
-        {
+        if let Some(w) = total.memory_warning(self.budget) {
             d = d.child(div().text_color(p.warn).child(w));
         }
         d

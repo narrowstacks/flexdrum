@@ -229,7 +229,9 @@ impl Workspace {
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
                     q.started = Some(std::time::Instant::now());
                 }
-                self.set_job(job, JobState::Scanning, now)
+                self.set_job(job, JobState::Scanning, now);
+                // Its rows arrive from now on: room for them before they do.
+                self.trim_pixels();
             }
             Event::Scanned {
                 job,

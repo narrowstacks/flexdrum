@@ -50,8 +50,8 @@ saved scans go (they read back from the 3F, and reopen from this cache) is #345.
 
 ## Letting saved scans go (#345)
 
-Open scans hold full pixels up to a budget, an eighth of installed memory
-(`memory_budget::PIXEL_SHARE`, the one knob the performance profile #352 will turn). Past it, the
+Open scans hold full pixels up to a budget, an eighth of installed memory (`memory_budget`'s
+shares, the values the performance profile #352 will choose). Past it, the
 full pixels of saved scans not looked at lately leave memory (`ScanPixels::unload`) and read back
 exactly from the 3F when the scan is selected again; the view, render and settings stay. The
 selected scan stays, and so does any scan whose pixels no file holds exactly: not saved yet,
@@ -66,6 +66,36 @@ four whole-frame 689 MB scans, sim speed 4):
 | Peak footprint (`time -l`) | 3.33 GB | 3.31 GB | 3.30 GB |
 
 The peak does not move: pixels leave only once their save lands, so the fourth scan's rows arrive while the first three are still held (3 x 689 MB is just under this Mac's 2 GB budget). On an 8 GB Mac the budget is 1 GB, so each saved scan beyond one leaves as the next save lands. Steady state stays near the budget plus the window's own 300 to 400 MB.
+
+## One memory budget (#374)
+
+`memory_budget::Budget` turns installed memory (`platform::physical_memory`, read once when the
+window opens) into every byte budget the app uses, all shares of it in one place:
+
+- full pixels: an eighth. Open scans count, and so do partial rows held in memory and the scan
+  in flight (its plan's 16-bit RGB size, from `JobStarted` until it is received). The window
+  trims when a scan starts and when a partial is held, as well as when a save lands or the
+  selection changes;
+- partial rows held in memory before the next partial goes to a spill file: a sixty-fourth
+  (256 MB of 16 GB, the old fixed bound), so it shrinks with the pixel budget;
+- the batch warning: a batch whose peak (finished scans up to the pixel budget, plus the largest
+  once more while it is received and saved) passes half of memory.
+
+The scanner host (`flexctl serve`) keeps its fixed 256 MiB bound (`spill::MEMORY_BOUND`): it is
+another process, often another machine, and has no memory budget.
+
+Same build settings and Mac, `tools/bench/batch4.txt`:
+
+| Run | Before (#382) | One budget |
+| --- | --- | --- |
+| Footprint at the end | 3.14 GB | **2.62 GB** |
+| Peak footprint (`time -l`) | 3.29 GB | **3.14 GB** |
+
+The oldest scan now leaves when the third scan's save lands, since the fourth scan, in flight,
+counts: 3 x 689 MB of open scans plus 689 MB arriving pass the 2 GB budget. It does not leave
+when the fourth scan starts, because the third is still landing then (its pixels are in no
+document yet, so they are not counted).
+
 
 ## One read after landing (#365)
 
