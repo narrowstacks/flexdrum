@@ -24,7 +24,7 @@ impl Workspace {
             self.selected,
             self.marked.len(),
         );
-        out += &self.tasks_debug();
+        out += &self.tasks_debug(cx);
         if let Some(f) = self
             .selected
             .and_then(|i| develop::fade(&self.docs[i].setting()))
@@ -138,7 +138,7 @@ impl Workspace {
                     let s = r.size(0);
                     format!("{}x{}", s.width.0, s.height.0)
                 }),
-                self.badges(d).describe(),
+                self.badges(d, cx).describe(),
             );
         }
         out += &format!(

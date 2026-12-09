@@ -436,7 +436,8 @@ pub struct Workspace {
     /// reconnecting, until saved: the status says so.
     collected: Vec<u64>,
     busy: bool,
-    progress: Option<(f32, String)>,
+    /// The scanner's progress report, which the progress readouts observe.
+    progress: Entity<scan_progress::ScannerProgress>,
     status: String,
     devices: Vec<flextight::Candidate>,
     frame: Frame,
@@ -723,7 +724,7 @@ impl Workspace {
             partials: Default::default(),
             collected: Vec::new(),
             busy: false,
-            progress: None,
+            progress: cx.new(|_| Default::default()),
             status: "Looking for scanners...".into(),
             devices: Vec::new(),
             frame: standard_frame(1),

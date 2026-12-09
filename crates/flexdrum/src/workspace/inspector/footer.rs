@@ -48,7 +48,7 @@ impl Workspace {
                 ),
             )
         };
-        let progress = self.batch_progress();
+        let progress = self.batch_progress(cx);
         let running = progress.is_some();
         let usable = can_scan || running;
         // While scanning, the button's spinner is a view of its own, turned by the progress (a
@@ -65,7 +65,7 @@ impl Workspace {
                     Some(s) => b.icon(s),
                     None => b.icon(icon(IconName::ScanLine)),
                 })
-                .child(self.scan_button_content())
+                .child(self.scan_button_content(cx))
                 .tooltip(shortcuts::with_hint("Scan", "Scan", cx))
                 .loading(running)
                 .unavailable(!usable)
@@ -73,7 +73,7 @@ impl Workspace {
         );
         // The glow under the button (a view of its own, so its pulse draws only itself) and
         // grain over it at twice the ground's.
-        let glow = self.scan_glow_kind();
+        let glow = self.scan_glow_kind(cx);
         let glow_view = self.scan_glow.clone().map(|g| {
             g.update(cx, |g, cx| g.set(glow, cx));
             g.cached(ScanGlow::layout())
@@ -104,13 +104,13 @@ impl Workspace {
                     .numeric()
                     .text_color(p.muted)
                     .truncate()
-                    .child(self.scan_footer_caption()),
+                    .child(self.scan_footer_caption(cx)),
             ))
     }
 
     /// How the Scan button glows: not while it cannot be used, breathing while a batch scans.
-    pub(in crate::workspace) fn scan_glow_kind(&self) -> Glow {
-        match (self.can_scan(), self.scan_running()) {
+    pub(in crate::workspace) fn scan_glow_kind(&self, cx: &App) -> Glow {
+        match (self.can_scan(), self.scan_running(cx)) {
             (_, true) => Glow::Pulse,
             (true, false) => Glow::Still,
             (false, false) => Glow::Off,
@@ -131,8 +131,8 @@ impl Workspace {
 
     /// Under the buttons: how far the running batch is ("1/2 · under 1 min left"), or what a
     /// scan makes ("60x60 / 60x45 · 3200 dpi · 689 MB").
-    pub(in crate::workspace) fn scan_footer_caption(&self) -> String {
-        if let Some(run) = self.batch_progress() {
+    pub(in crate::workspace) fn scan_footer_caption(&self, cx: &App) -> String {
+        if let Some(run) = self.batch_progress(cx) {
             return run.caption();
         }
         let jobs = self.jobs();

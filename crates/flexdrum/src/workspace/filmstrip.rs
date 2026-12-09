@@ -47,13 +47,13 @@ impl Badges {
 }
 
 impl Workspace {
-    pub(super) fn badges(&self, d: &Doc) -> Badges {
+    pub(super) fn badges(&self, d: &Doc, cx: &App) -> Badges {
         let film = develop::film(&d.setting());
         let jobs = self
             .job_crops
             .iter()
             .filter(|(job, (doc, _))| {
-                *doc == d.id && self.job_phase(**job) == Some(JobPhase::Failed)
+                *doc == d.id && self.job_phase(**job, cx) == Some(JobPhase::Failed)
             })
             .count();
         Badges {
@@ -94,7 +94,7 @@ impl Workspace {
                 (_, SaveState::Saving) => ("saving...".into(), row_muted(&p)),
                 (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
                 _ => {
-                    let badges = self.badges(d);
+                    let badges = self.badges(d, cx);
                     let flavor = match badges.flavor {
                         Some(Flavor::Flexdrum) => "Flexdrum 3F",
                         Some(Flavor::FlexColor) => "FlexColor 3F",
@@ -109,7 +109,7 @@ impl Workspace {
                     }
                 }
             };
-            let badges = self.badges(d);
+            let badges = self.badges(d, cx);
             // Inside a tray (a preview with crops) the picture gives up the tray's padding.
             let thumb_h = if d.crops().is_empty() { 78.0 } else { 70.0 };
             let thumb = match &d.rendered {

@@ -152,10 +152,10 @@ impl Workspace {
     }
 
     /// Everything running in the background now, the scanner first.
-    pub(super) fn background_tasks(&self) -> Vec<BgTask> {
+    pub(super) fn background_tasks(&self, cx: &App) -> Vec<BgTask> {
         let mut out = Vec::new();
-        let progress = self.progress.as_ref();
-        if let Some(b) = self.batch_progress() {
+        let progress = self.progress(cx);
+        if let Some(b) = self.batch_progress(cx) {
             out.push(BgTask {
                 what: "Batch scan".into(),
                 detail: format!(
@@ -232,8 +232,8 @@ impl Workspace {
     }
 
     /// Tasks that quitting would cut short.
-    fn guarding_tasks(&self) -> usize {
-        self.background_tasks()
+    fn guarding_tasks(&self, cx: &App) -> usize {
+        self.background_tasks(cx)
             .iter()
             .filter(|t| t.guards_quit)
             .count()
@@ -241,7 +241,7 @@ impl Workspace {
 
     /// Quit: at once when nothing would be lost, else the quit sheet asks.
     pub(super) fn request_quit(&mut self, cx: &mut Context<Self>) {
-        if self.guarding_tasks() == 0 {
+        if self.guarding_tasks(cx) == 0 {
             cx.quit();
             return;
         }
@@ -251,7 +251,7 @@ impl Workspace {
 
     /// Closing the window: allowed unless tasks run, in which case the quit sheet asks.
     fn may_close(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.guarding_tasks() == 0 || self.tasks.quitting {
+        if self.guarding_tasks(cx) == 0 || self.tasks.quitting {
             return true;
         }
         self.sheet = Some(Sheet::QuitWhileBusy);
@@ -343,7 +343,7 @@ impl Workspace {
     /// The queue popover's Tasks tab.
     pub(super) fn tasks_list(&self, cx: &App) -> AnyElement {
         let p = palette(cx);
-        let tasks = self.background_tasks();
+        let tasks = self.background_tasks(cx);
         let mut list = div()
             .id("tasks-list")
             .v_flex()
@@ -368,8 +368,8 @@ impl Workspace {
     }
 
     /// The popover header's summary for the Tasks tab.
-    pub(super) fn tasks_summary(&self) -> String {
-        match self.background_tasks().len() {
+    pub(super) fn tasks_summary(&self, cx: &App) -> String {
+        match self.background_tasks(cx).len() {
             0 => "Nothing running".into(),
             1 => "1 task".into(),
             n => format!("{n} tasks"),
@@ -380,7 +380,7 @@ impl Workspace {
     pub(super) fn quit_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let tasks: Vec<BgTask> = self
-            .background_tasks()
+            .background_tasks(cx)
             .into_iter()
             .filter(|t| t.guards_quit)
             .collect();
@@ -448,8 +448,8 @@ impl Workspace {
     }
 
     /// The harness's lines about background tasks.
-    pub(super) fn tasks_debug(&self) -> String {
-        let tasks = self.background_tasks();
+    pub(super) fn tasks_debug(&self, cx: &App) -> String {
+        let tasks = self.background_tasks(cx);
         let mut out = format!(
             "tasks: {}{}\nreconnect: {}\nlost device: {}\n",
             tasks.len(),

@@ -601,6 +601,8 @@ impl Workspace {
     pub(super) fn on_rows(&mut self, band: RowBand, cx: &mut Context<Self>) {
         if self.live.as_ref().is_none_or(|l| l.target != band.target) {
             self.start_live(&band, cx);
+            // The viewer shows the live scan from now on; later bands redraw only the live view.
+            cx.notify();
         }
         let Some(l) = self.live.as_mut() else { return };
         l.received = band.first + band.rows();

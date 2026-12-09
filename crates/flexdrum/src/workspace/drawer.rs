@@ -65,8 +65,8 @@ enum Phase {
 
 impl Workspace {
     /// The popover group of a queued job, from its `job_phase` (a removed job counts as done).
-    fn phase(&self, q: &QueueItem) -> Phase {
-        match self.job_phase(q.id) {
+    fn phase(&self, q: &QueueItem, cx: &App) -> Phase {
+        match self.job_phase(q.id, cx) {
             Some(JobPhase::Queued) => Phase::Queued,
             Some(JobPhase::Scanning(_) | JobPhase::Saving) => Phase::Running,
             _ => Phase::Done,
@@ -74,8 +74,8 @@ impl Workspace {
     }
 
     /// One running job's own progress, 0..1: full while it saves.
-    fn job_fraction_shown(&self, q: &QueueItem) -> Option<f32> {
-        match self.job_phase(q.id)? {
+    fn job_fraction_shown(&self, q: &QueueItem, cx: &App) -> Option<f32> {
+        match self.job_phase(q.id, cx)? {
             JobPhase::Scanning(f) => Some(f),
             JobPhase::Saving => Some(1.0),
             _ => None,
@@ -90,10 +90,10 @@ impl Workspace {
     }
 
     /// Queued, running and unfinished jobs.
-    fn active_jobs(&self) -> usize {
+    fn active_jobs(&self, cx: &App) -> usize {
         self.queue
             .iter()
-            .filter(|q| self.phase(q) != Phase::Done)
+            .filter(|q| self.phase(q, cx) != Phase::Done)
             .count()
     }
 
@@ -110,7 +110,7 @@ impl Workspace {
         } else {
             Vec::new()
         };
-        let finished = self.queue.iter().any(|q| self.phase(q) == Phase::Done)
+        let finished = self.queue.iter().any(|q| self.phase(q, cx) == Phase::Done)
             || self.bx.items.len() > self.exports_active();
         let failed = self.failed_jobs().len();
         let show_tasks = self.tasks.show;
@@ -176,14 +176,19 @@ impl Workspace {
             .child(tabs)
             .child(div().flex_1().min_w_0().truncate().font_semibold().child({
                 if show_tasks {
-                    self.tasks_summary()
+                    self.tasks_summary(cx)
                 } else if show_log {
                     match self.joblog.records.len() {
                         1 => "1 job".to_string(),
                         n => format!("{n} jobs"),
                     }
                 } else {
-                    let n = |ph| self.queue.iter().filter(|q| self.phase(q) == ph).count();
+                    let n = |ph| {
+                        self.queue
+                            .iter()
+                            .filter(|q| self.phase(q, cx) == ph)
+                            .count()
+                    };
                     let exports = self.exports_active();
                     let parts: Vec<String> = [
                         (n(Phase::Running), "running"),
@@ -280,8 +285,11 @@ impl Workspace {
             (Phase::Running, "Running"),
             (Phase::Queued, "Queued \u{b7} drag to reorder"),
         ] {
-            let items: Vec<&QueueItem> =
-                self.queue.iter().filter(|q| self.phase(q) == ph).collect();
+            let items: Vec<&QueueItem> = self
+                .queue
+                .iter()
+                .filter(|q| self.phase(q, cx) == ph)
+                .collect();
             if items.is_empty() {
                 continue;
             }
@@ -299,7 +307,7 @@ impl Workspace {
                 let line = job_line(&q.job, self.output_format(), time);
                 let mut r = row(key.clone(), ic, color, q.name.clone(), line);
                 if ph == Phase::Running
-                    && let Some(f) = self.job_fraction_shown(q)
+                    && let Some(f) = self.job_fraction_shown(q, cx)
                 {
                     r = r.child(
                         div()
@@ -411,7 +419,7 @@ impl Workspace {
         let done: Vec<&QueueItem> = self
             .queue
             .iter()
-            .filter(|q| self.phase(q) == Phase::Done)
+            .filter(|q| self.phase(q, cx) == Phase::Done)
             .collect();
         if !done.is_empty() {
             list = list.child(group("Done"));
@@ -561,8 +569,8 @@ impl Workspace {
         } else {
             0
         };
-        let active = self.active_jobs() + self.exports_active();
-        let run = self.batch_progress();
+        let active = self.active_jobs(cx) + self.exports_active();
+        let run = self.batch_progress(cx);
         // While a batch runs the chip says which job, not what the next batch would be; the
         // percentage is on the Scan button.
         let label = match run {

@@ -4,6 +4,10 @@
 //!
 //! The scanner thread reports one fraction for the whole run (each job an equal share), so a
 //! job's own fraction and the time left both come from it.
+//!
+//! That report is [`ScannerProgress`], an entity of its own: a `Progress` event, one per band,
+//! notifies it and not `Workspace`, so only the readouts observing it draw again (see
+//! `regions.rs`), not the panels around them.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -17,6 +21,11 @@ use super::{JobState, Workspace};
 use crate::batch::Crop;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
+
+/// The scanner's latest report: how far (0..1) and what it is doing. The one copy every readout
+/// draws from.
+#[derive(Default)]
+pub(super) struct ScannerProgress(Option<(f32, String)>);
 
 /// A batch as it was started: when, and the ids of its jobs (allocated in a row).
 pub(super) struct ScanRun {
@@ -153,8 +162,21 @@ fn ring(value: f32, color: Hsla) -> impl IntoElement {
 }
 
 impl Workspace {
+    /// The scanner's latest report, while it works.
+    pub(super) fn progress<'a>(&self, cx: &'a App) -> Option<&'a (f32, String)> {
+        self.progress.read(cx).0.as_ref()
+    }
+
+    /// Records the scanner's report, redrawing the readouts that observe it.
+    pub(super) fn set_progress(&self, report: Option<(f32, String)>, cx: &mut App) {
+        self.progress.update(cx, |p, cx| {
+            p.0 = report;
+            cx.notify();
+        });
+    }
+
     /// The running batch, while one scans; None while idle or previewing.
-    pub(super) fn batch_progress(&self) -> Option<BatchProgress> {
+    pub(super) fn batch_progress(&self, cx: &App) -> Option<BatchProgress> {
         let run = self.scan_run.as_ref().filter(|_| self.busy)?;
         let jobs: Vec<&super::QueueItem> = self
             .queue
@@ -171,10 +193,7 @@ impl Workspace {
             .iter()
             .position(|q| matches!(q.state, JobState::Scanning | JobState::Waiting))
             .map_or(jobs.len(), |i| i + 1);
-        let fraction = self
-            .progress
-            .as_ref()
-            .map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
+        let fraction = self.progress(cx).map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
         Some(BatchProgress {
             index,
             total: jobs.len(),
@@ -184,37 +203,37 @@ impl Workspace {
     }
 
     /// A batch is scanning: the Scan button shows its progress instead of starting another.
-    pub(super) fn scan_running(&self) -> bool {
-        self.batch_progress().is_some()
+    pub(super) fn scan_running(&self, cx: &App) -> bool {
+        self.batch_progress(cx).is_some()
     }
 
     /// What the Scan button says: the scan it would start, or how far the running batch is.
-    pub(super) fn scan_button_text(&self) -> String {
-        match self.batch_progress() {
+    pub(super) fn scan_button_text(&self, cx: &App) -> String {
+        match self.batch_progress(cx) {
             Some(b) => b.button_label(),
             None => self.footer_scan_label(),
         }
     }
 
-    pub(super) fn scan_button_content(&self) -> AnyElement {
-        div().child(self.scan_button_text()).into_any_element()
+    pub(super) fn scan_button_content(&self, cx: &App) -> AnyElement {
+        div().child(self.scan_button_text(cx)).into_any_element()
     }
 
     /// One job's own progress (0..1) while it scans, from the run's.
-    fn job_fraction(&self, job: u64) -> Option<f32> {
+    fn job_fraction(&self, job: u64, cx: &App) -> Option<f32> {
         let run = self.scan_run.as_ref().filter(|r| r.jobs.contains(&job))?;
-        let (f, _) = self.progress.as_ref()?;
+        let (f, _) = self.progress(cx)?;
         let n = run.order.len() as f32;
         let at = run.order.iter().position(|j| *j == job)? as f32;
         Some((f * n - at).clamp(0.0, 1.0))
     }
 
     /// Where job `job` is, or None when it is not in the queue (or was removed from it).
-    pub(super) fn job_phase(&self, job: u64) -> Option<JobPhase> {
+    pub(super) fn job_phase(&self, job: u64, cx: &App) -> Option<JobPhase> {
         let q = self.queue.iter().find(|q| q.id == job)?;
         Some(match &q.state {
             JobState::Waiting => JobPhase::Queued,
-            JobState::Scanning => JobPhase::Scanning(self.job_fraction(job).unwrap_or(0.0)),
+            JobState::Scanning => JobPhase::Scanning(self.job_fraction(job, cx).unwrap_or(0.0)),
             JobState::Saving => JobPhase::Saving,
             JobState::Done(_) => JobPhase::Done,
             JobState::Failed(_) => JobPhase::Failed,
@@ -224,7 +243,7 @@ impl Workspace {
     }
 
     /// The latest job scanning preview `doc`'s crop `crop`, or (None) its whole frame.
-    fn job_for_cell(&self, doc: u64, crop: Option<Crop>) -> Option<u64> {
+    fn job_for_cell(&self, doc: u64, crop: Option<Crop>, cx: &App) -> Option<u64> {
         self.job_crops
             .iter()
             // The look may change after queuing; the place on the film is what matches.
@@ -238,7 +257,7 @@ impl Workspace {
                     })
             })
             .map(|(job, _)| *job)
-            .filter(|job| self.job_phase(*job).is_some())
+            .filter(|job| self.job_phase(*job, cx).is_some())
             .max()
     }
 
@@ -246,8 +265,8 @@ impl Workspace {
     /// the percentage), then a done or error mark until the queue is cleared.
     pub(super) fn job_ring(&self, doc: u64, crop: Option<Crop>, cx: &App) -> Option<AnyElement> {
         let p = palette(cx);
-        let job = self.job_for_cell(doc, crop)?;
-        let phase = self.job_phase(job)?;
+        let job = self.job_for_cell(doc, crop, cx)?;
+        let phase = self.job_phase(job, cx)?;
         // The style's glow on the accent rings, over a dark disc that keeps it off the middle
         // (GPUI draws a glow under the whole element) and the percentage readable.
         let glow = effects::progress_glow(&p);
@@ -342,14 +361,14 @@ impl Workspace {
         let p = palette(cx);
         let mut out = format!(
             "scan button: {}\nscan caption: {}\nscan glow: {:?} pulse={} reduce_motion={}\n",
-            self.scan_button_text(),
-            self.scan_footer_caption(),
-            self.scan_glow_kind(),
+            self.scan_button_text(cx),
+            self.scan_footer_caption(cx),
+            self.scan_glow_kind(cx),
             effects::scan_pulse(&p),
             cx.reduce_motion(),
         );
         for q in &self.queue {
-            if let Some(phase) = self.job_phase(q.id) {
+            if let Some(phase) = self.job_phase(q.id, cx) {
                 let phase = match phase {
                     JobPhase::Scanning(f) => format!("Scanning {:.0}%", f * 100.0),
                     other => format!("{other:?}"),

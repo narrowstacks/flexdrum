@@ -71,14 +71,56 @@ and the drawing, which this change does not touch.
 
 ## Left
 
-- **`Workspace` still renders about once per band**, and the panels and filmstrip with it
-  (`region_renders` 0.22): each band comes with an `Event::Progress`, whose percentage, bar,
-  Scan button text, filmstrip cell and tasks drawer are all drawn from `Workspace`. Narrowing
-  that needs the progress readouts in views of their own, or the regions not observing
-  `Workspace` for progress alone. Candidate follow-up.
+- ~~**`Workspace` still renders about once per band**, and the panels and filmstrip with it
+  (`region_renders` 0.22)~~: done in #357, below.
 - `workspace_renders` with animations on (0.62) is the effect ticker (30 or 60 fps by
   `EffectsRate`), unchanged here; #347 covers repeating animations.
 - A frame still converts the whole live image to the screen (`ViewColor::to_screen`, a
   1024 px image) and uploads it; `sample` shows the conversion at about 2 % of a core
   (`TetrahedralInterp16`). Converting only new rows would need the screen buffer kept in viewer
   orientation; not worth it at this size.
+
+## Progress readouts in views of their own (#357)
+
+Each band came as an `Event::Rows` and an `Event::Progress`, and `on_event` notified `Workspace`
+for both, so the right panel, the filmstrip and the viewer region were built again for a
+percentage.
+
+1. **One progress model.** The scanner's report (`ScannerProgress` in `scan_progress.rs`) is an
+   entity of its own and the only copy; `Workspace` reads it through `progress(cx)` and writes
+   it through `set_progress`, which notifies the model and nothing else.
+2. **The readouts are region views** (`regions.rs`): the status bar (percentage and bar), the
+   footer with the Scan button and its caption, and the queue and tasks drawer are `Region`
+   parts, not cached (each is laid out as its builder's root). Every part also observes the
+   model and draws again on a report when it shows one (`Part::shows_progress`): the status bar
+   and drawer always, the footer and the filmstrip (its progress rings) only while a batch
+   scans. A ring nested in the cached filmstrip would redraw the filmstrip anyway on upstream
+   GPUI (notifying a view marks its ancestors dirty), so the filmstrip region is that readout.
+3. **A band does not notify `Workspace`**: `Progress` sets the model, `Rows` redraws the live
+   view when its frame lands (above); the first band of a scan still notifies `Workspace`, so
+   the viewer starts showing the live scan.
+
+Same method as above, 3 alternating runs of each build (`origin/live-view`, then this one):
+
+| Run | `workspace_renders` / frame | `region_renders` / frame | `viewer_renders` / frame | Process CPU | Mean ms / p95 ms |
+| --- | --- | --- | --- | --- | --- |
+| 10 s, animations off, before | 0.11-0.16 | 0.21-0.22 | 0.11-0.16 | 25.1 / 29.5 / 29.7 % | 1.49-2.15 / 12-20 |
+| 10 s, animations off, after | 0.06-0.11 | **0.01** | **0.01-0.06** | 27.3 / 30.0 / 30.5 % | 1.08-1.79 / 9-22 |
+| 10 s, animations on, before | 0.62-0.63 | 0.22 | 0.62-0.63 | 34.9 / 35.0 / 34.3 % | 3.22-3.33 / 20-21 |
+| 10 s, animations on, after | 0.57-0.58 | **0.01** | 0.52-0.53 | 34.8 / 35.1 / 35.1 % | 3.24-3.28 / 15 |
+| 50 s, animations off, before | 0.18 | 0.25 | 0.18 | 31.0 % | 2.52 / 35 |
+| 50 s, animations off, after | 0.12 | **0.01** | 0.06 | 29.6 % | 1.89 / 21 |
+
+The 0.01 left is the scan's start and end (the first band, the preview landing).
+`workspace_renders` cannot reach 0 here: on upstream GPUI the root holds `Workspace` uncached,
+so it renders in every frame drawn, and a scan draws a frame for each live frame and report.
+What a `Workspace` notify used to cost on top (the regions) is gone. Process CPU did not move
+within the noise: the simulator, the live development and the drawing dominate it.
+
+`tests/ui/live-preview.txt` checks it: a held preview stepped from 20 % to 60 % renders no
+region (`expect-work regions 0`; the build before rendered 4). The UI suite passes with
+`FLEXDRUM_UITEST_CHECK_STALE=1`.
+
+Left: the quit sheet's task rows show the scanner's fraction and are drawn by `Workspace`, not
+a readout; on upstream GPUI they are drawn every frame anyway, on GPUI Fast they would wait for
+the next `Workspace` notify.

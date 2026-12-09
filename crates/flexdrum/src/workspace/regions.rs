@@ -7,18 +7,47 @@
 //! builders take its context), and a cached view is not drawn again for such a write, only for
 //! a notification. Each region observes `Workspace` and notifies itself when it does, which is
 //! what upstream GPUI needs to draw a cached view again.
+//!
+//! The scan progress readouts (the status bar, the Scan button's footer, the queue and tasks
+//! drawer) are views of the same kind, so a progress report, one per band of a scan, draws them
+//! and not the panels. They are not cached: each is laid out as its builder's root, and draws
+//! again whenever `Workspace` does. The parts that show progress also observe the report
+//! ([`ScannerProgress`]) and draw again when it changes; on upstream GPUI that redraws the view's
+//! ancestors too, so the filmstrip's progress rings are drawn by the whole filmstrip region.
 
 use gpui_kit::*;
 
 use super::Workspace;
+use super::scan_progress::ScannerProgress;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Part {
     Left,
     Right,
     Viewer,
     Filmstrip,
     Library,
+    StatusBar,
+    ScanFooter,
+    Drawer,
+}
+
+impl Part {
+    /// A progress readout rather than a region: not cached, and not counted as a region render.
+    fn readout(self) -> bool {
+        matches!(self, Part::StatusBar | Part::ScanFooter | Part::Drawer)
+    }
+
+    /// Whether a progress report changes what this part draws while a batch is (`batch`) or is not
+    /// scanning: a preview's progress shows only in the status bar and the tasks drawer, a
+    /// batch's also on the Scan button and the filmstrip's rings.
+    fn shows_progress(self, batch: bool) -> bool {
+        match self {
+            Part::StatusBar | Part::Drawer => true,
+            Part::ScanFooter | Part::Filmstrip => batch,
+            Part::Left | Part::Right | Part::Viewer | Part::Library => false,
+        }
+    }
 }
 
 pub(super) struct Region {
@@ -27,7 +56,7 @@ pub(super) struct Region {
     /// Times this region was asked to draw again, for the repaint flash's color. Counted on the
     /// request, not the render, so redrawing the same state keeps the same color.
     redraws: u64,
-    _observe: Subscription,
+    _observe: [Subscription; 2],
 }
 
 impl Render for Region {
@@ -39,7 +68,7 @@ impl Render for Region {
             crate::perf::count(crate::perf::Work::ViewerRender);
             // A pan draws the viewer alone, dropping tiles as it goes: free their textures.
             crate::render::free_unused_images(window, cx);
-        } else {
+        } else if !part.readout() {
             crate::perf::count(crate::perf::Work::RegionRender);
         }
         let (el, flash) = self
@@ -51,8 +80,11 @@ impl Render for Region {
                     Part::Viewer => ws.viewer(cx).into_any_element(),
                     Part::Filmstrip => ws.filmstrip(cx).into_any_element(),
                     Part::Library => ws.library_view(cx).into_any_element(),
+                    Part::StatusBar => ws.status_bar(cx).into_any_element(),
+                    Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
+                    Part::Drawer => ws.drawer(window, cx),
                 };
-                (el, ws.settings.dev.flash_repaints)
+                (el, ws.settings.dev.flash_repaints && !part.readout())
             })
             .unwrap_or_else(|_| (div().into_any_element(), false));
         if let Some(start) = start {
@@ -87,19 +119,37 @@ pub(super) struct Regions {
     viewer: Entity<Region>,
     filmstrip: Entity<Region>,
     library: Entity<Region>,
+    status_bar: Entity<Region>,
+    scan_footer: Entity<Region>,
+    drawer: Entity<Region>,
 }
 
 impl Regions {
-    pub(super) fn new(ws: &Entity<Workspace>, cx: &mut App) -> Self {
+    pub(super) fn new(
+        ws: &Entity<Workspace>,
+        progress: &Entity<ScannerProgress>,
+        cx: &mut App,
+    ) -> Self {
         let mut region = |part| {
             cx.new(|cx| Region {
                 ws: ws.downgrade(),
                 part,
                 redraws: 0,
-                _observe: cx.observe(ws, |r: &mut Region, _, cx| {
-                    r.redraws += 1;
-                    cx.notify()
-                }),
+                _observe: [
+                    cx.observe(ws, |r: &mut Region, _, cx| {
+                        r.redraws += 1;
+                        cx.notify()
+                    }),
+                    cx.observe(progress, |r: &mut Region, _, cx| {
+                        let batch =
+                            r.ws.upgrade()
+                                .is_some_and(|ws| ws.read(cx).scan_running(cx));
+                        if r.part.shows_progress(batch) {
+                            r.redraws += 1;
+                            cx.notify()
+                        }
+                    }),
+                ],
             })
         };
         Self {
@@ -108,6 +158,9 @@ impl Regions {
             viewer: region(Part::Viewer),
             filmstrip: region(Part::Filmstrip),
             library: region(Part::Library),
+            status_bar: region(Part::StatusBar),
+            scan_footer: region(Part::ScanFooter),
+            drawer: region(Part::Drawer),
         }
     }
 
@@ -152,5 +205,17 @@ impl Regions {
     pub(super) fn library(&self) -> AnyElement {
         let style = StyleRefinement::default().flex_1().min_w_0().h_full();
         self.library.clone().cached(style).into_any_element()
+    }
+
+    pub(super) fn status_bar(&self) -> AnyElement {
+        self.status_bar.clone().into_any_element()
+    }
+
+    pub(super) fn scan_footer(&self) -> AnyElement {
+        self.scan_footer.clone().into_any_element()
+    }
+
+    pub(super) fn drawer(&self) -> AnyElement {
+        self.drawer.clone().into_any_element()
     }
 }
