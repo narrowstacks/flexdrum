@@ -201,7 +201,7 @@ pub(super) fn zip(
             .map(|mut stream| {
                 let (tx, rx) = sync_channel(AHEAD);
                 let (back, spare) = channel::<Vec<f32>>();
-                s.spawn(move || {
+                flexdrum_pool::spawn(s, "dust-stream", move || {
                     for _ in 0..h {
                         let mut row = spare.try_recv().unwrap_or_else(|_| vec![0.0; w]);
                         stream.next(&mut row);

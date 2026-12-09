@@ -3,9 +3,8 @@
 //! and the PDF and JPEG writers are `flexdrum_imaging::contact_sheet`.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 
 use flexdrum_imaging::catalog::Roll;
 use flexdrum_imaging::contact_sheet::{
@@ -37,7 +36,7 @@ enum Got {
     Skipped(String),
 }
 
-/// Scans developed at once: each holds its file's full pixels while it develops.
+/// Scans developed at once on the pool: each holds its file's full pixels while it develops.
 const WORKERS: usize = 3;
 
 fn today() -> String {
@@ -149,7 +148,7 @@ impl Library {
 
     /// Writes a contact sheet of `rows`, in their order, to `path`. `input` is the scanner
     /// profile for the classic engine's color (None: the default). `progress(done, total)` is
-    /// called as frames are developed.
+    /// called as frames are developed, on the thread that developed each.
     pub fn export_contact_sheet(
         &self,
         rows: &[ScanRow],
@@ -157,7 +156,7 @@ impl Library {
         format: SheetFormat,
         opts: &SheetOptions,
         input: Option<Arc<InputProfile>>,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut (dyn FnMut(usize, usize) + Send),
     ) -> Result<SheetReport> {
         let header = self.sheet_header(rows)?;
         let box_px = opts.image_box_px()?;
@@ -176,34 +175,27 @@ impl Library {
 
         let total = rows.len();
         let next = AtomicUsize::new(0);
-        let (tx, rx) = mpsc::channel::<(usize, Got)>();
-        let mut got: Vec<Option<Got>> = (0..total).map(|_| None).collect();
-        std::thread::scope(|s| {
-            for _ in 0..WORKERS.min(total) {
-                let tx = tx.clone();
-                let (next, labels, color) = (&next, &labels, &color);
-                s.spawn(move || {
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        if i >= total {
-                            break;
-                        }
-                        let g = self.sheet_frame(&rows[i], labels[i].clone(), color, box_px);
-                        if tx.send((i, g)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-            drop(tx);
-            let mut done = 0;
-            progress(0, total);
-            for (i, g) in rx {
-                got[i] = Some(g);
-                done += 1;
-                progress(done, total);
+        progress(0, total);
+        let done = Mutex::new((0, progress));
+        // Each lane develops one scan at a time, claiming the next until none are left.
+        let lanes = flexdrum_pool::map(0..WORKERS.min(total), |_| {
+            let mut mine = Vec::new();
+            loop {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= total {
+                    return mine;
+                }
+                let g = self.sheet_frame(&rows[i], labels[i].clone(), &color, box_px);
+                mine.push((i, g));
+                let (n, progress) = &mut *done.lock().unwrap_or_else(|e| e.into_inner());
+                *n += 1;
+                progress(*n, total);
             }
         });
+        let mut got: Vec<Option<Got>> = (0..total).map(|_| None).collect();
+        for (i, g) in lanes.into_iter().flatten() {
+            got[i] = Some(g);
+        }
 
         let mut report = SheetReport::default();
         let mut frames = Vec::with_capacity(total);

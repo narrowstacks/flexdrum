@@ -1013,7 +1013,7 @@ fn write_jpeg(
         band: RefCell::new((Vec::new(), 0..0)),
     };
     let (fed, encoded) = std::thread::scope(|s| {
-        let encoder = s.spawn(move || enc.encode_image(feed));
+        let encoder = flexdrum_pool::spawn(s, "jpeg-encoder", move || enc.encode_image(feed));
         let fed = bands8(&mut bands, gray, rounding, &mut |b| {
             tx.send(b)
                 .map_err(|_| io::Error::other("the JPEG encoder stopped"))
