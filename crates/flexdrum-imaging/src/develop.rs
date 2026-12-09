@@ -198,7 +198,8 @@ pub fn fit_with(
     let choice = match engine {
         EngineKind::Classic => {
             if auto_levels {
-                pipeline::auto_levels(&mut base.correction, &preview);
+                let source = levels_source(&preview, film(&base), hints);
+                pipeline::auto_levels(&mut base.correction, &source);
             }
             EngineChoice::Classic
         }
@@ -234,6 +235,43 @@ pub fn fit_with(
     };
     set_choice(&mut base, &choice)?;
     Ok(base)
+}
+
+/// The pixels classic auto-levels reads on `preview`: the pictures on a negative when the hints
+/// find them, so clear sprocket holes, the carrier and the gaps between frames do not set the
+/// levels (FlexColor's own Auto on a 35 mm strip ignores them too; Windows bring-up 2026-12-08),
+/// else all of it. The histogram does not care how the pixels are laid out.
+fn levels_source<'a>(
+    preview: &'a Image,
+    film: Film,
+    hints: FitHints<'_>,
+) -> std::borrow::Cow<'a, Image> {
+    use std::borrow::Cow;
+    if film.is_positive() {
+        return Cow::Borrowed(preview);
+    }
+    let owned;
+    let sample = match hints.sample {
+        Some(s) => s,
+        None => match hints.size_cm {
+            Some(cm) => {
+                owned = rebate::sample(preview, cm, hints.nominal_cm);
+                &owned
+            }
+            None => return Cow::Borrowed(preview),
+        },
+    };
+    let data: Vec<u16> = sample
+        .pictures
+        .iter()
+        .flatten()
+        .flatten()
+        .copied()
+        .collect();
+    if data.is_empty() {
+        return Cow::Borrowed(preview);
+    }
+    Cow::Owned(Image::from_interleaved(data.len() / 3, data))
 }
 
 /// The negative fit of one image: base from the rebate and ranges on the pictures when the film
@@ -294,13 +332,17 @@ pub fn auto_correct(
 ) -> ImageSetting {
     let mut out = s.clone();
     match choice(s) {
-        EngineChoice::Classic => {
-            let area = match region {
-                Some(r) => crate::tone::crop(image, r),
-                None => image.clone(),
-            };
-            pipeline::auto_levels(&mut out.correction, &area.downscale(1024));
-        }
+        EngineChoice::Classic => match region {
+            Some(r) => {
+                let area = crate::tone::crop(image, r).downscale(1024);
+                pipeline::auto_levels(&mut out.correction, &area);
+            }
+            None => {
+                let preview = image.downscale(1024);
+                let source = levels_source(&preview, film(s), hints);
+                pipeline::auto_levels(&mut out.correction, &source);
+            }
+        },
         EngineChoice::Modern(old) => {
             let preview = image.downscale(1024);
             let owned;

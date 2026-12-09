@@ -316,4 +316,41 @@ mod tests {
             assert!((base[c] - BASE[c]).abs() < 0.005, "{base:?}");
         }
     }
+
+    #[test]
+    fn classic_levels_come_from_the_pictures_not_open_light() {
+        use crate::develop::{self, EngineKind, FitHints};
+        use crate::workflow::default_setting;
+        let (img, _) = strip();
+        let base = default_setting(crate::develop::Film::ColorNegative);
+        let levels = |s: &crate::settings::ImageSetting| {
+            (
+                s.correction.shadow4().to_vec(),
+                s.correction.highlight4().to_vec(),
+            )
+        };
+        let hints = FitHints {
+            size_cm: Some((3.0, 9.0)),
+            ..Default::default()
+        };
+        let fitted =
+            develop::fit_with(base.clone(), EngineKind::Classic, &img, true, hints).unwrap();
+        let whole = develop::fit(base.clone(), EngineKind::Classic, &img, true).unwrap();
+
+        let found = sample(&img.downscale(1024), (3.0, 9.0), None);
+        let data: Vec<u16> = found.pictures.iter().flatten().flatten().copied().collect();
+        let mut pictures = base.correction.clone();
+        crate::pipeline::auto_levels(
+            &mut pictures,
+            &Image::from_interleaved(data.len() / 3, data),
+        );
+
+        assert_eq!(levels(&fitted).0, pictures.shadow4().to_vec());
+        assert_eq!(levels(&fitted).1, pictures.highlight4().to_vec());
+        assert_ne!(
+            levels(&fitted),
+            levels(&whole),
+            "open light should move the whole-image fit"
+        );
+    }
 }
