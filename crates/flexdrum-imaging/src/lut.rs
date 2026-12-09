@@ -107,9 +107,7 @@ impl Lut {
             return Err(Error::Format(format!("LUT size {n}: use 2 to 256 points")));
         }
         let gray = develop::is_gray(setting);
-        let conv = opts
-            .color
-            .conversion(develop::color_source(setting), gray)?;
+        let conv = opts.color.conversion_for(setting)?;
         // Every grid point as a pixel: red along a row, then green, then blue down the rows.
         let nodes: Vec<u16> = (0..n)
             .map(|i| log_decode(i as f64 / (n - 1) as f64).round() as u16)
@@ -381,8 +379,7 @@ pub fn check(
     lut: &Lut,
     interp: Interp,
 ) -> Result<Accuracy> {
-    let gray = develop::is_gray(setting);
-    let conv = color.conversion(develop::color_source(setting), gray)?;
+    let conv = color.conversion_for(setting)?;
     let mut want = develop::look_engine(setting, dark_std_dev).render(scan);
     conv.apply(&mut want);
     let want: Vec<[f64; 3]> = want

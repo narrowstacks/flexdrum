@@ -216,10 +216,7 @@ impl Workspace {
     fn output_at(&self, d: &Doc, film: (f32, f32)) -> Option<[String; 3]> {
         let s = d.setting();
         let gray = develop::is_gray(&s);
-        let conv = self
-            .export_color()
-            .conversion(develop::color_source(&s), gray)
-            .ok()?;
+        let conv = self.export_color().conversion_for(&s).ok()?;
         let img = &d.doc().image;
         let (x, y) = pixel_at(img, film);
         let patch = PixelRect::around(x, y, self.dens.radius(), img.width, img.height).pixels(img);

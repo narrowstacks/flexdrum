@@ -1186,6 +1186,26 @@ pub fn develop_bands(
     develop_bands_of(linear, s, dark_std_dev, dpi, band_rows(linear.width), sink)
 }
 
+/// [`develop_bands`] converted by `conv` (skipped when it is the identity): the export's
+/// pixels, streamed to a TIFF or collected into an image.
+pub fn converted_bands(
+    linear: &Image,
+    s: &ImageSetting,
+    dark_std_dev: f32,
+    dpi: f64,
+    conv: Option<&icc::Conversion>,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
+    match conv {
+        Some(c) if !c.is_identity() => develop_bands(linear, s, dark_std_dev, dpi, &mut |b| {
+            let mut b = b.clone();
+            c.apply(&mut b);
+            sink(&b)
+        }),
+        _ => develop_bands(linear, s, dark_std_dev, dpi, sink),
+    }
+}
+
 /// [`develop_bands`] in bands of `rows` input rows.
 fn develop_bands_of(
     linear: &Image,
