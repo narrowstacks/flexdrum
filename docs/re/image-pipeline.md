@@ -726,7 +726,8 @@ affects display. **confirmed**
   Decide whether to replicate this.
 - Input profile for the 848: "Flextight X1 848 & 646.icc"; with ColorSync on, convert
   14-bit corrected RGB (scaled to 16-bit) from that profile to the chosen output profile
-  using perceptual intent.
+  using perceptual intent. FlexColor for Windows converts from the setting's named profile
+  ("Flextight Input") instead, and Flexdrum follows it when that profile is installed (W.4).
 - Blockers: exact UI ranges (PPob resources not decoded), dust repair weights for large areas
   and the scratch tracer, the CImageData+0x68 auto-USM trigger.
 
@@ -803,3 +804,26 @@ Flexdrum reproduces it by setting Gray to 128 for the Windows preview only
 and the Mac preview keep the neutral curves, as FlexColor for Mac does. If a Windows file's
 full-resolution export is ever compared with FlexColor for Windows' own TIFF, check whether the
 neutral curves are off there too; the stored settings alone do not say.
+
+## W.4 Exports convert from the setting's InputProfile (**confirmed** numerically)
+
+A 35 mm Kodak Gold 200 strip on the 848, scanned interactively in FlexColor 4.8.9 for Windows
+("Negative RGB standard", 300 ppi, 8-bit TIFF to Adobe RGB) and scanned again by Flexdrum
+(classic engine, FlexColor's Auto levels copied in), compared in CIELAB:
+
+| Flexdrum input profile | mean L\*a\*b\* (FlexColor 44.8 / -4.3 / 7.4) | db at L\* 40-60 |
+|---|---|---|
+| "Flextight X1 848 & 646" (the Mac factory profile, II.5.1) | 44.3 / -7.6 / 17.3 | +15.0 |
+| "Flextight Input" (the profile the setting names) | 45.2 / -3.4 / 10.0 | +3.1 |
+
+So Windows converts from the profile the setting names, "Flextight Input", installed with
+FlexColor in `System32\spool\drivers\color`, as in W.1 for the preview. The rest of the gap is
+within two separate scans. Flexdrum's `develop::color_source` therefore takes the installed
+profile a classic setting names (`icc::named_input`) unless the user, `$FLEXDRUM_INPUT_PROFILE`
+or `--input-profile` chose one; the 848 profile remains the fallback. Whether FlexColor for Mac
+resolves a named profile the same way, or always uses the device profile of II.5.1, is not known.
+
+The same comparison showed FlexColor's interactive Auto picking levels by a rule not yet found:
+shadow 7 / 68 / 138 and highlight 173 / 224 / 238 (8-bit) on that strip, against 0 and
+251 / 252 / 252 from its 3F Scan auto over the whole frame (which our port reproduces) and the
+film base at 11 / 82 / 140.

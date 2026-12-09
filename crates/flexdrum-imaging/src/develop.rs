@@ -144,10 +144,15 @@ pub fn restore_fade(
     set_fade_restore(&mut out, restore).then(|| auto_correct(&out, image, region, hints))
 }
 
-/// Which profile describes a setting's developed RGB: the scanner's input profile for the
-/// classic engine (as FlexColor) and for every positive, sRGB for negatives' Print and Flat.
+/// Which profile describes a setting's developed RGB. In the scanner's RGB (the classic engine,
+/// and every positive) that is the installed input profile the setting names (as FlexColor 4.8.9
+/// for Windows), else the scanner's; sRGB for negatives' Print and Flat.
 pub fn color_source(s: &ImageSetting) -> icc::Source {
-    engine_source(film(s), engine(s))
+    match engine_source(film(s), engine(s)) {
+        icc::Source::Scanner => icc::named_input(&s.correction.input_profile())
+            .map_or(icc::Source::Scanner, icc::Source::Named),
+        other => other,
+    }
 }
 
 /// The profile of a film's developed RGB with an engine (see [`color_source`]). The slide
