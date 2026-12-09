@@ -8,15 +8,22 @@ use gpui_kit::*;
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
 
-/// Declares the app's actions once: each line is `"Menu" Name "Label";`, in menu order. It
-/// expands to GPUI's `actions!` and to [`ACTIONS`], which the shortcut editor and the menus read.
+/// Declares the app's actions once: each line is `"Menu" Name label;`, in menu order, where the
+/// label is a literal or an expression giving a `String`. It expands to GPUI's `actions!` and to
+/// [`ACTIONS`], which the shortcut editor and the menus read.
 macro_rules! declare_actions {
-    ($($group:literal $name:ident $label:literal;)*) => {
+    ($($group:literal $name:ident $label:expr;)*) => {
         actions!(flexdrum, [$($name),*]);
 
         /// Every action that can have a shortcut: (menu, action, label), in menu order.
-        pub const ACTIONS: &[(&str, &str, &str)] = &[$(($group, stringify!($name), $label)),*];
+        pub static ACTIONS: std::sync::LazyLock<Vec<(&str, &str, String)>> =
+            std::sync::LazyLock::new(|| vec![$(($group, stringify!($name), String::from($label))),*]);
     };
+}
+
+/// An engine's action label, from its name in the UI ("FlexColor Conversion").
+fn conversion_label(e: EngineKind) -> String {
+    format!("{} Conversion", e.label())
 }
 
 // One line per action. Menu items that open a dialog add "..." to the label (`dialog_item`).
@@ -80,9 +87,9 @@ declare_actions! {
     "Image" FilmBw "B&W Negative";
     "Image" FilmBwPositive "B&W Positive";
     "Image" FilmAuto "Film Type Auto";
-    "Image" EngineClassic "FlexColor Conversion";
-    "Image" EnginePrint "Print Conversion";
-    "Image" EngineFlat "Flat Conversion";
+    "Image" EngineClassic conversion_label(EngineKind::Classic);
+    "Image" EnginePrint conversion_label(EngineKind::Print);
+    "Image" EngineFlat conversion_label(EngineKind::Flat);
     "Image" AutoAdjust "Auto Adjust";
     "Image" RotateLeft "Rotate Left";
     "Image" RotateRight "Rotate Right";
@@ -134,11 +141,6 @@ pub fn menus() -> Vec<Menu> {
         items: vec![menu_item(Quit)],
         disabled: false,
     }]
-}
-
-/// An engine's menu item name ("FlexColor Conversion").
-fn conversion(e: EngineKind) -> String {
-    format!("{} Conversion", e.label())
 }
 
 fn item(name: &str, a: impl Action) -> MenuItem {
@@ -285,13 +287,13 @@ impl Workspace {
                     .disabled(!doc),
                 menu_item(FilmAuto).checked(self.film_auto).disabled(!doc),
                 MenuItem::separator(),
-                item(&conversion(EngineKind::Classic), EngineClassic)
+                menu_item(EngineClassic)
                     .checked(self.engine == EngineKind::Classic)
                     .disabled(!doc),
-                item(&conversion(EngineKind::Print), EnginePrint)
+                menu_item(EnginePrint)
                     .checked(self.engine == EngineKind::Print)
                     .disabled(!doc),
-                item(&conversion(EngineKind::Flat), EngineFlat)
+                menu_item(EngineFlat)
                     .checked(self.engine == EngineKind::Flat)
                     .disabled(!doc),
                 MenuItem::separator(),
@@ -543,5 +545,28 @@ impl Workspace {
         let d = on!(d, ZoomWindow, |this, window, cx| window.zoom_window());
         on!(d, ToggleFullScreen, |this, window, cx| window
             .toggle_fullscreen())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EngineClassic, EngineFlat, EngineKind, EnginePrint, menu_item, shortcuts};
+    use gpui_kit::MenuItem;
+
+    #[test]
+    fn engine_items_are_named_as_the_shortcut_table_names_them() {
+        let items = [
+            (EngineKind::Classic, menu_item(EngineClassic)),
+            (EngineKind::Print, menu_item(EnginePrint)),
+            (EngineKind::Flat, menu_item(EngineFlat)),
+        ];
+        for (e, item) in items {
+            let MenuItem::Action { name, action, .. } = item else {
+                panic!("{e:?} is not an action item");
+            };
+            let row = shortcuts::label(action.name().trim_start_matches("flexdrum::"));
+            assert_eq!(name.as_ref(), row);
+            assert_eq!(row, format!("{} Conversion", e.label()));
+        }
     }
 }

@@ -3,6 +3,7 @@
 //! `ValueEnum` variants anyway). A test checks every table covers its enum's `ALL`.
 
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
+use flexdrum_imaging::develop::EngineKind;
 use flexdrum_imaging::dng::DngContent;
 use flexdrum_imaging::document::Rounding8;
 use flexdrum_imaging::export::{Format, OutputSharpening};
@@ -162,6 +163,24 @@ pub fn conflict() -> impl TypedValueParser<Value = Conflict> {
     parser(&CONFLICTS)
 }
 
+/// `--engine`: the engines by their file-name code, parsed with `EngineKind::from_str`.
+pub fn engine() -> impl TypedValueParser<Value = EngineKind> {
+    let help = |e| match e {
+        EngineKind::Classic => "FlexColor 4.8's own correction pipeline",
+        EngineKind::Flat => {
+            "Flat (low contrast, unclipped) positive: density-based for negatives, linear for slides"
+        }
+        EngineKind::Print => {
+            "Print-like curve: density-based for negatives; for slides, white balance in linear \
+             light and a soft, hue-keeping shoulder"
+        }
+    };
+    let names = [EngineKind::Classic, EngineKind::Flat, EngineKind::Print]
+        .map(|e| PossibleValue::new(e.code()).help(help(e)));
+    PossibleValuesParser::new(names)
+        .map(|s| s.parse().expect("the parser only passes engine codes"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -171,6 +190,19 @@ mod tests {
             assert!(table.iter().any(|x| x.value == *v), "a variant has no name");
         }
         assert_eq!(table.len(), all.len());
+    }
+
+    #[test]
+    fn every_engine_parses_from_its_code() {
+        let cmd =
+            clap::Command::new("t").arg(clap::Arg::new("e").long("engine").value_parser(engine()));
+        for e in EngineKind::ALL {
+            let m = cmd
+                .clone()
+                .try_get_matches_from(["t", "--engine", e.code()])
+                .unwrap();
+            assert_eq!(m.get_one::<EngineKind>("e"), Some(&e));
+        }
     }
 
     #[test]

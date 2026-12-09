@@ -141,17 +141,6 @@ enum GrayMixArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-enum EngineArg {
-    /// FlexColor 4.8's own correction pipeline.
-    Classic,
-    /// Flat (low contrast, unclipped) positive: density-based for negatives, linear for slides.
-    Flat,
-    /// Print-like curve: density-based for negatives; for slides, white balance in linear light
-    /// and a soft, hue-keeping shoulder.
-    Print,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
 enum ImportArg {
     Flexcolor,
     Linear,
@@ -164,8 +153,8 @@ struct Output {
     #[arg(long, value_enum)]
     film: Option<Film>,
     /// Rendering engine for the setting stored in the file and for TIFF exports.
-    #[arg(long, value_enum, default_value = "classic")]
-    engine: EngineArg,
+    #[arg(long, value_parser = choices::engine(), default_value = EngineKind::Classic.code())]
+    engine: EngineKind,
     /// Restore faded dyes on a color slide (positive film, Print or Flat engine): 0 to 1, how much
     /// of the fitted restoration applies (1 for all of it).
     #[arg(long, value_name = "AMOUNT")]
@@ -755,11 +744,7 @@ fn fit_setting(
     image: &Image,
     dpi: Option<f32>,
 ) -> Result<ImageSetting> {
-    let engine = match out.engine {
-        EngineArg::Classic => EngineKind::Classic,
-        EngineArg::Flat => EngineKind::Flat,
-        EngineArg::Print => EngineKind::Print,
-    };
+    let engine = out.engine;
     if out.flexcolor && engine != EngineKind::Classic {
         eprintln!(
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"

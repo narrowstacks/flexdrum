@@ -176,7 +176,7 @@ pub fn label(action: &str) -> &str {
     ACTIONS
         .iter()
         .find(|(_, a, _)| *a == action)
-        .map_or(action, |(_, _, l)| l)
+        .map_or(action, |(_, _, l)| l.as_str())
 }
 
 /// The defaults with the user's changes applied. Unknown actions and unreadable keys are skipped.
@@ -662,7 +662,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), ACTIONS.len());
-        for (g, a, _) in ACTIONS {
+        for (g, a, _) in ACTIONS.iter() {
             assert!(GROUPS.contains(g), "{a} is in unknown menu {g}");
         }
     }

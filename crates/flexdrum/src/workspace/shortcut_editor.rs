@@ -648,7 +648,7 @@ impl Workspace {
         for (action, keys) in installed {
             out += &format!("keymap {action}: {keys}\n");
         }
-        for (_, action, _) in shortcuts::ACTIONS {
+        for (_, action, _) in shortcuts::ACTIONS.iter() {
             let keys = shortcuts::keys_for(&binds, action);
             if !keys.is_empty() {
                 out += &format!("shortcut {action}: {}\n", keys.join(" "));

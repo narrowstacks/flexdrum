@@ -136,6 +136,18 @@ impl EngineKind {
     }
 }
 
+impl std::str::FromStr for EngineKind {
+    type Err = String;
+
+    /// The engine whose [`code`](EngineKind::code) is `s`.
+    fn from_str(s: &str) -> std::result::Result<EngineKind, String> {
+        EngineKind::ALL
+            .into_iter()
+            .find(|e| e.code() == s)
+            .ok_or_else(|| format!("unknown engine {s:?}"))
+    }
+}
+
 pub fn film(s: &ImageSetting) -> Film {
     match s.correction.film() {
         FilmType::Positive if s.correction.is_gray() => Film::BwPositive,
@@ -2491,6 +2503,10 @@ mod tests {
                 ("Flat", "flat")
             ]
         );
+        for e in EngineKind::ALL {
+            assert_eq!(e.code().parse::<EngineKind>(), Ok(e));
+        }
+        assert!("FlexColor".parse::<EngineKind>().is_err());
         assert_eq!(EngineKind::Classic.output(), None);
         assert_eq!(
             EngineKind::Print.output(),
