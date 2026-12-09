@@ -1,7 +1,7 @@
 //! The app's end of a connection to a scanner host: commands go out, the host's events come
 //! back as the session's own [`Event`]s. A lost connection ends like a lost scanner: the job
 //! that was running fails, then [`Event::Disconnected`], then the queued jobs fail with
-//! [`NOT_SCANNED`]. The host finishes that job meanwhile and keeps its result: on reconnecting
+//! [`JobFailure::NotScanned`]. The host finishes that job meanwhile and keeps its result: on reconnecting
 //! the client collects it, and it arrives as the job's ordinary `Scanned` (or `Partial` and
 //! `JobFailed`), after the job's earlier failure.
 
@@ -15,13 +15,10 @@ use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
 use super::{ClientId, RemoteHost};
-use crate::{Command, Event, LiveTarget, NOT_SCANNED, RowBand};
+use crate::{Command, Event, JobFailure, LiveTarget, RowBand, Step, StepError};
 
 /// How long connecting to a host may take.
 const DIAL: Duration = Duration::from_secs(5);
-
-/// Why the running job fails when the connection to the host is lost.
-pub const HOST_LOST: &str = "the connection to the scanner host was lost";
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
@@ -122,22 +119,26 @@ impl Link {
     pub fn command(&self, c: Command) {
         let mut t = self.shared.track.lock().unwrap();
         if let Phase::Lost(why) = &t.phase {
-            match c {
-                Command::Preview { .. } | Command::Scan(_) | Command::ReadUsage => {
-                    let why = why.clone();
-                    drop(t);
-                    self.shared
-                        .emit(Event::Error(format!("No scanner connected. {why}")));
-                }
-                Command::Disconnect => {
-                    t.phase = Phase::Closed;
-                    drop(t);
-                    self.shared.emit(Event::Disconnected {
-                        reason: None,
-                        watching: false,
-                    });
-                }
-                _ => {}
+            let during = match c {
+                Command::Preview { .. } => Some(Step::Preview),
+                Command::Scan(_) => Some(Step::Scan),
+                Command::ReadUsage => Some(Step::ReadUsage),
+                _ => None,
+            };
+            if let Some(during) = during {
+                let why = Some(why.clone());
+                drop(t);
+                self.shared.emit(Event::Error {
+                    during,
+                    error: StepError::NoScanner { why },
+                });
+            } else if let Command::Disconnect = c {
+                t.phase = Phase::Closed;
+                drop(t);
+                self.shared.emit(Event::Disconnected {
+                    reason: None,
+                    watching: false,
+                });
             }
             return;
         }
@@ -294,18 +295,25 @@ impl Shared {
         if t.phase != Phase::Open {
             return;
         }
-        let what = if t.reconnect {
-            let what = format!("Could not reconnect to {}: {e}", self.host.address);
+        let during = if t.reconnect {
+            Step::Reconnect
+        } else {
+            Step::Connect
+        };
+        let error = StepError::Unreachable {
+            address: self.host.address.clone(),
+            why: e.to_string(),
+        };
+        let what = error.describe(during);
+        if t.reconnect {
             t.phase = Phase::Lost(what.clone());
-            what
         } else {
             t.phase = Phase::Closed;
-            format!("Could not connect to {}: {e}", self.host.address)
-        };
+        }
         drop(t);
         log::warn!("{what}");
         *self.dial_error.lock().unwrap() = Some(e);
-        self.emit(Event::Error(what));
+        self.emit(Event::Error { during, error });
     }
 
     /// Receives the host's messages until the link ends.
@@ -445,7 +453,7 @@ impl Shared {
         if let Some(job) = t.running.take() {
             self.emit(Event::JobFailed {
                 job,
-                error: format!("{HOST_LOST}: {why}"),
+                error: JobFailure::HostLost { why: why.clone() },
             });
         }
         self.emit(Event::Disconnected {
@@ -455,7 +463,7 @@ impl Shared {
         for job in std::mem::take(&mut t.queued) {
             self.emit(Event::JobFailed {
                 job,
-                error: NOT_SCANNED.into(),
+                error: JobFailure::NotScanned,
             });
         }
         if std::mem::take(&mut t.busy) {

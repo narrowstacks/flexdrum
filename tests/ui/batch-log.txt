@@ -19,10 +19,10 @@ idle 300
 expect log: 3 lines
 expect log 1: saved
 expect log 2: failed
-expect error=Some("the scanner did not respond (simulated failure)")
+expect error=Some("the scanner stopped responding (simulated); turn it off and on, then connect again")
 expect log 3: saved
 expect-file-has flexcolor-log.jsonl "status":"failed"
-expect-file-has flexcolor-log.jsonl "error":"the scanner did not respond (simulated failure)"
+expect-file-has flexcolor-log.jsonl "error":"the scanner stopped responding (simulated); turn it off and on, then connect again"
 expect-file-has flexcolor-log.jsonl "status":"saved"
 expect badge=1
 # Clicking the failure notification opens the queue (the popover may have closed itself).

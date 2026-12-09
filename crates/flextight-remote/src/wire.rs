@@ -18,14 +18,16 @@ use serde::{Deserialize, Serialize};
 use snow::StatelessTransportState;
 
 use super::{ClientId, Secret};
-use crate::{Command, Event, LiveTarget, RowBand, ScanJob};
+use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, StepError};
 
 /// Protocol version. Both ends must speak the same one: a host and an app from different
 /// Flexdrum versions refuse each other with a clear message instead of misreading messages.
 /// 2: the client says who it is first, the host keeps scans for a client whose connection
 /// dropped (`Identify`, `Finishing`, `Welcome.held`, `Received`), and the client's hello says
 /// whether it connects or pairs by code (#286).
-pub const VERSION: u16 = 2;
+/// 3: failures travel typed ([`WireJobFailure`], [`WireStepError`], [`WireError`]), not as
+/// text the client parses back (#334).
+pub const VERSION: u16 = 3;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
@@ -611,7 +613,7 @@ pub enum WireEvent {
     },
     JobFailed {
         job: u64,
-        error: String,
+        error: WireJobFailure,
     },
     /// The rows read before the scanner was lost (`height` of them); the rows go first.
     Partial {
@@ -624,8 +626,80 @@ pub enum WireEvent {
     },
     Usage(Result<Usage, String>),
     Idle,
-    Error(String),
+    Error {
+        during: Step,
+        error: WireStepError,
+    },
 }
+
+/// [`flextight::Error`] as it travels. Every variant comes back as it went, except `Io` and a
+/// `Transport` failure other than busy: those carry their text (an `std::io::Error` or a
+/// transport error cannot be sent), and come back as an I/O or transport error with it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WireError {
+    /// `Transport(TransportError::Busy)`: the one transport failure that is retried.
+    Busy,
+    Transport(String),
+    Disconnected(String),
+    NotResponding(String),
+    Unsupported(String),
+    Scanner {
+        code: u16,
+    },
+    Firmware(String),
+    Protocol(String),
+    InvalidRequest(String),
+    Canceled,
+    Io(String),
+}
+
+impl From<&flextight::Error> for WireError {
+    fn from(e: &flextight::Error) -> WireError {
+        use flextight::Error as E;
+        use flextight::transport::TransportError as T;
+        match e {
+            E::Transport(T::Busy) => WireError::Busy,
+            // The text inside an I/O transport error, so it comes back as it was.
+            E::Transport(T::Io(m)) => WireError::Transport(m.clone()),
+            E::Transport(t) => WireError::Transport(t.to_string()),
+            E::Disconnected(m) => WireError::Disconnected(m.clone()),
+            E::NotResponding(m) => WireError::NotResponding(m.clone()),
+            E::Unsupported(m) => WireError::Unsupported(m.clone()),
+            E::Scanner { code } => WireError::Scanner { code: *code },
+            E::Firmware(m) => WireError::Firmware(m.clone()),
+            E::Protocol(m) => WireError::Protocol(m.clone()),
+            E::InvalidRequest(m) => WireError::InvalidRequest(m.clone()),
+            E::Canceled => WireError::Canceled,
+            E::Io(io) => WireError::Io(io.to_string()),
+        }
+    }
+}
+
+impl From<WireError> for flextight::Error {
+    fn from(e: WireError) -> flextight::Error {
+        use flextight::Error as E;
+        use flextight::transport::TransportError as T;
+        match e {
+            WireError::Busy => E::Transport(T::Busy),
+            WireError::Transport(m) => E::Transport(T::Io(m)),
+            WireError::Disconnected(m) => E::Disconnected(m),
+            WireError::NotResponding(m) => E::NotResponding(m),
+            WireError::Unsupported(m) => E::Unsupported(m),
+            WireError::Scanner { code } => E::Scanner { code },
+            WireError::Firmware(m) => E::Firmware(m),
+            WireError::Protocol(m) => E::Protocol(m),
+            WireError::InvalidRequest(m) => E::InvalidRequest(m),
+            WireError::Canceled => E::Canceled,
+            WireError::Io(m) => E::Io(io::Error::other(m)),
+        }
+    }
+}
+
+/// [`JobFailure`] as it travels.
+pub type WireJobFailure = JobFailure<WireError>;
+
+/// [`StepError`] as it travels.
+pub type WireStepError = StepError<WireError>;
 
 /// What the host sends for one event.
 pub enum Outgoing {
@@ -722,15 +796,18 @@ pub fn outgoing(e: Event) -> Outgoing {
             Outgoing::Event(WireEvent::HolderDetected { detection, frame })
         }
         Event::JobStarted { job } => Outgoing::Event(WireEvent::JobStarted { job }),
-        Event::JobFailed { job, error } => Outgoing::Event(WireEvent::JobFailed { job, error }),
+        Event::JobFailed { job, error } => Outgoing::Event(WireEvent::JobFailed {
+            job,
+            error: error.map(|e| (&e).into()),
+        }),
         Event::Usage(u) => Outgoing::Event(WireEvent::Usage(u)),
         Event::Idle => Outgoing::Event(WireEvent::Idle),
-        Event::Error(e) => Outgoing::Event(WireEvent::Error(e)),
+        Event::Error { during, error } => Outgoing::Event(WireEvent::Error {
+            during,
+            error: error.map(|e| (&e).into()),
+        }),
     }
 }
-
-/// Why a finished scan fails on the client when its rows did not all arrive.
-pub const INCOMPLETE: &str = "the image did not arrive whole from the scanner host";
 
 /// The event again; an image is put together from the rows in `rows`. None for a partial scan
 /// whose rows did not all arrive (the job's failure follows anyway).
@@ -742,7 +819,10 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             info,
         } => match rows.finish(LiveTarget::Preview, width, height) {
             Some(image) => Event::Preview { image, info },
-            None => Event::Error(format!("Preview failed: {INCOMPLETE}")),
+            None => Event::Error {
+                during: Step::Preview,
+                error: StepError::Incomplete,
+            },
         },
         WireEvent::Scanned {
             job,
@@ -759,7 +839,7 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             },
             None => Event::JobFailed {
                 job,
-                error: INCOMPLETE.into(),
+                error: JobFailure::Incomplete,
             },
         },
         WireEvent::Partial {
@@ -796,10 +876,16 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             Event::HolderDetected { detection, frame }
         }
         WireEvent::JobStarted { job } => Event::JobStarted { job },
-        WireEvent::JobFailed { job, error } => Event::JobFailed { job, error },
+        WireEvent::JobFailed { job, error } => Event::JobFailed {
+            job,
+            error: error.map(Into::into),
+        },
         WireEvent::Usage(u) => Event::Usage(u),
         WireEvent::Idle => Event::Idle,
-        WireEvent::Error(e) => Event::Error(e),
+        WireEvent::Error { during, error } => Event::Error {
+            during,
+            error: error.map(Into::into),
+        },
     })
 }
 
@@ -952,15 +1038,15 @@ mod tests {
 
     #[test]
     fn hellos_and_keys_are_unchanged() {
-        assert_eq!(VERSION, 2);
-        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x02\0\0");
-        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x02\0\x02");
-        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x02\0\x01");
-        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x02\0\x03");
-        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x02\0\x04");
+        assert_eq!(VERSION, 3);
+        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x03\0\0");
+        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x03\0\x02");
+        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x03\0\x01");
+        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x03\0\x03");
+        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x03\0\x04");
         assert_eq!(
             prologue(hello(HELLO_OK), hello(HELLO_OK)),
-            b"flexdrumFXDR\0\x02\0\0FXDR\0\x02\0\0"
+            b"flexdrumFXDR\0\x03\0\0FXDR\0\x03\0\0"
         );
         let psk = Secret::parse("TEST1-SECRT-FOR22-THE33-HOST4")
             .unwrap()
@@ -1093,7 +1179,17 @@ mod tests {
             ToClient::Event(WireEvent::JobStarted { job: 3 }),
             ToClient::Event(WireEvent::JobFailed {
                 job: 3,
-                error: "e".into(),
+                error: WireJobFailure::NotScanned,
+            }),
+            ToClient::Event(WireEvent::JobFailed {
+                job: 3,
+                error: WireJobFailure::Scanner(WireError::Scanner { code: 0x0900 }),
+            }),
+            ToClient::Event(WireEvent::JobFailed {
+                job: 3,
+                error: WireJobFailure::HostLost {
+                    why: "reset".into(),
+                },
             }),
             ToClient::Event(WireEvent::Usage(Err("no log".into()))),
             ToClient::Event(WireEvent::Usage(Ok(Usage {
@@ -1101,7 +1197,14 @@ mod tests {
                 service: Some(Default::default()),
             }))),
             ToClient::Event(WireEvent::Idle),
-            ToClient::Event(WireEvent::Error("x".into())),
+            ToClient::Event(WireEvent::Error {
+                during: Step::Preview,
+                error: WireStepError::Scanner(WireError::Busy),
+            }),
+            ToClient::Event(WireEvent::Error {
+                during: Step::Scan,
+                error: WireStepError::NoScanner { why: None },
+            }),
         ]
         .iter()
         .map(json)
@@ -1120,11 +1223,14 @@ mod tests {
             r#"{"Event":{"HolderDetected":{"detection":{"Code":17185},"frame":{"id":32,"name":"24x36 HiRes","model":13,"holder":41,"reflective":false,"category":0,"aux":[0.0,4.5,3.1665,3.1665],"width_mode0":3.524,"width_mode1":2.5374,"height":4.0}}}}"#,
             r#"{"Event":{"HolderDetected":{"detection":"Empty","frame":null}}}"#,
             r#"{"Event":{"JobStarted":{"job":3}}}"#,
-            r#"{"Event":{"JobFailed":{"job":3,"error":"e"}}}"#,
+            r#"{"Event":{"JobFailed":{"job":3,"error":"NotScanned"}}}"#,
+            r#"{"Event":{"JobFailed":{"job":3,"error":{"Scanner":{"Scanner":{"code":2304}}}}}}"#,
+            r#"{"Event":{"JobFailed":{"job":3,"error":{"HostLost":{"why":"reset"}}}}}"#,
             r#"{"Event":{"Usage":{"Err":"no log"}}}"#,
             r#"{"Event":{"Usage":{"Ok":{"log":{"transmission_time":0,"reflective_time":0,"transmission_scans":0,"reflective_scans":0,"power_ups":0,"power_on_time":0,"flatbed_transmission_time":0,"flatbed_reflective_time":0,"flatbed_transmission_scans":0,"flatbed_reflective_scans":0,"frame_feeder_scans":0,"slide_feeder_scans":0},"service":{"transmission_scans":0,"reflective_scans":0,"frame_feeder_scans":0,"slide_feeder_scans":0,"day":0,"month":0,"year":0,"postponed_days":0}}}}}"#,
             r#"{"Event":"Idle"}"#,
-            r#"{"Event":{"Error":"x"}}"#,
+            r#"{"Event":{"Error":{"during":"Preview","error":{"Scanner":"Busy"}}}}"#,
+            r#"{"Event":{"Error":{"during":"Scan","error":{"NoScanner":{"why":null}}}}}"#,
         ];
         assert_eq!(got, want, "{got:#?}");
     }
@@ -1181,5 +1287,128 @@ mod tests {
             r#"{"Event":{"Partial":{"job":3,"name":"job 3","width":10,"height":4,"info":null,"rows":2}}}"#,
         ];
         assert_eq!(got, want, "{got:#?}");
+    }
+
+    /// Every driver error, every variant once. The match has no wildcard: a new variant fails
+    /// to compile here until the wire copy carries it.
+    fn every_driver_error() -> Vec<flextight::Error> {
+        use flextight::Error as E;
+        use flextight::transport::TransportError as T;
+        let all = vec![
+            E::Transport(T::Busy),
+            E::Transport(T::Io("bus reset".into())),
+            E::Disconnected("unplugged".into()),
+            E::NotResponding("timed out".into()),
+            E::Unsupported("Flextight 343".into()),
+            E::Scanner { code: 0x0900 },
+            E::Firmware("no files".into()),
+            E::Protocol("short read".into()),
+            E::InvalidRequest("no holder".into()),
+            E::Canceled,
+            E::Io(io::Error::other("disk full")),
+        ];
+        for e in &all {
+            match e {
+                E::Transport(_)
+                | E::Disconnected(_)
+                | E::NotResponding(_)
+                | E::Unsupported(_)
+                | E::Scanner { .. }
+                | E::Firmware(_)
+                | E::Protocol(_)
+                | E::InvalidRequest(_)
+                | E::Canceled
+                | E::Io(_) => {}
+            }
+        }
+        all
+    }
+
+    /// Every job failure, every variant once, with no wildcard (see [`every_driver_error`]).
+    fn every_job_failure() -> Vec<JobFailure> {
+        let mut all = vec![
+            JobFailure::Canceled,
+            JobFailure::Removed,
+            JobFailure::HolderChanged {
+                message: "expected A, found B".into(),
+            },
+            JobFailure::NotScanned,
+            JobFailure::HostLost {
+                why: "reset".into(),
+            },
+            JobFailure::Incomplete,
+        ];
+        all.extend(every_driver_error().into_iter().map(JobFailure::Scanner));
+        for f in &all {
+            match f {
+                JobFailure::Canceled
+                | JobFailure::Removed
+                | JobFailure::HolderChanged { .. }
+                | JobFailure::NotScanned
+                | JobFailure::HostLost { .. }
+                | JobFailure::Incomplete
+                | JobFailure::Scanner(_) => {}
+            }
+        }
+        all
+    }
+
+    /// Through JSON and back.
+    fn through<W: Serialize + DeserializeOwned>(w: W) -> W {
+        serde_json::from_str(&json(&w)).unwrap()
+    }
+
+    #[test]
+    fn driver_errors_cross_the_wire_as_they_were() {
+        for e in every_driver_error() {
+            let back: flextight::Error = through(WireError::from(&e)).into();
+            // The same text and the same class, whatever the variant.
+            assert_eq!(back.to_string(), e.to_string(), "{e:?}");
+            assert_eq!(back.kind(), e.kind(), "{e:?}");
+            assert_eq!(back.needs_power_cycle(), e.needs_power_cycle(), "{e:?}");
+            assert_eq!(format!("{back:?}"), format!("{e:?}"));
+        }
+    }
+
+    #[test]
+    fn job_failures_cross_the_wire_as_they_were() {
+        for f in every_job_failure() {
+            let text = f.to_string();
+            let wire = f.map(|e| WireError::from(&e));
+            let back: JobFailure = through(wire.clone()).map(Into::into);
+            assert_eq!(back.to_string(), text);
+            assert_eq!(back.map(|e| WireError::from(&e)), wire);
+        }
+    }
+
+    #[test]
+    fn step_errors_cross_the_wire_as_they_were() {
+        let mut all = vec![
+            StepError::NoScanner { why: None },
+            StepError::NoScanner {
+                why: Some("Lost the connection.".into()),
+            },
+            StepError::NothingToReconnect,
+            StepError::NoScannerOnHost,
+            StepError::Unreachable {
+                address: "scanpc".into(),
+                why: "refused".into(),
+            },
+            StepError::Incomplete,
+        ];
+        all.extend(every_driver_error().into_iter().map(StepError::Scanner));
+        for e in all {
+            match &e {
+                StepError::Scanner(_)
+                | StepError::NoScanner { .. }
+                | StepError::NothingToReconnect
+                | StepError::NoScannerOnHost
+                | StepError::Unreachable { .. }
+                | StepError::Incomplete => {}
+            }
+            let text = e.describe(Step::Connect);
+            let back: StepError = through(e.map(|e| WireError::from(&e))).map(Into::into);
+            assert_eq!(back.describe(Step::Connect), text);
+        }
     }
 }

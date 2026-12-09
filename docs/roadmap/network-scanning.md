@@ -34,7 +34,7 @@ keeps it for the app to collect when it reconnects. #286: hosts are found on the
   pairing code field with Pair, which fills in the secret. A "Connect HOST" button sits in the toolbar's device
   list while no scanner is connected. The status line says "Connected to ... on HOST".
 
-### Protocol (version 2)
+### Protocol (version 3)
 
 One TCP connection per client session, default port 48848.
 
@@ -59,7 +59,10 @@ One TCP connection per client session, default port 48848.
    client's scan), Busy, Event (every `Event` but `Rows`, without pixels; Preview, Scanned and
    Partial carry the image's size), Rows (a header and the rows as little-endian u16), Ping.
    Version 2 added Identify, Received, Finishing and Welcome's job list; a version 1 app and a
-   version 2 host refuse each other at the hello with both numbers.
+   version 2 host refuse each other at the hello with both numbers. Version 3 (#334) sends
+   failures typed: `JobFailed` carries a `JobFailure` and `Error` a `Step` and a `StepError`,
+   their scanner errors as `WireError` (a copy of the driver's error), so nothing parses error
+   text back. A version 3 end and a version 2 end refuse each other the same way.
 4. **Images**: rows travel only once. Live bands go out as `Rows { live: true }` in pieces of at
    most 4 MiB; when a preview or scan finishes, the host sends whatever rows were not sent live
    (`live: false`) and then the event with the image's width and height. The client assembles
@@ -124,11 +127,11 @@ holder's (`frames::intern_name`, each distinct name once).
 - **Connection lost (client side)**: the client ends the work it sent the way a lost local
   scanner does (#222, #267): the running job fails with "the connection to the scanner host was
   lost: ...", then `Disconnected { reason: "Lost the connection to the scanner host HOST: ...",
-  watching: false }`, then the queued jobs fail with `NOT_SCANNED`, then Idle. The app shows
+  watching: false }`, then the queued jobs fail with `JobFailure::NotScanned`, then Idle. The app shows
   Reconnect; commands without a connection answer "No scanner connected. <why>". Reconnect dials
   again and connects the host's scanner; its `Connected` comes marked as a reconnect.
 - **Client gone (host side)** (#288): the host finishes the batch job that is scanning and drops
-  the queued ones (the client already failed them with `NOT_SCANNED`); a preview is canceled.
+  the queued ones (the client already failed them with `JobFailure::NotScanned`); a preview is canceled.
   It keeps, for that client id, the finished scan (or the partial scan and failure, when the
   scanner was lost meanwhile) and every job result the client had not confirmed with Received
   (a result sent just as the link died). Then it disconnects the scanner and waits for the next

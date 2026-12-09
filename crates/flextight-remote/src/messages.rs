@@ -94,8 +94,8 @@ pub enum Event {
     Rows(RowBand),
     /// The connection ended: asked for (`reason` None), or lost because the scanner went away
     /// or stopped responding, with what happened. In a batch it comes after the running job's
-    /// failure and before the queued jobs fail with [`NOT_SCANNED`], so a batch still counts
-    /// those as unfinished.
+    /// failure and before the queued jobs fail with [`JobFailure::NotScanned`], so a batch
+    /// still counts those as unfinished.
     ///
     /// `watching`: the session waits for the scanner to come back (it went away, or it needs a
     /// power cycle and is still there) and connects again by itself. A scanner that stopped
@@ -111,7 +111,7 @@ pub enum Event {
     },
     /// The holder in the scanner is not the one the next job was queued for, so the batch
     /// stopped before scanning it. `message` says what was expected and found. It comes before
-    /// the jobs fail with [`HOLDER_CHANGED`] (the unscanned jobs are retryable).
+    /// the jobs fail with [`JobFailure::HolderChanged`] (the unscanned jobs are retryable).
     HolderChanged {
         message: String,
         /// Jobs not scanned because of it, the one that was next included.
@@ -138,7 +138,7 @@ pub enum Event {
     },
     JobFailed {
         job: u64,
-        error: String,
+        error: JobFailure,
     },
     /// The rows job `job` read before the connection was lost (`rows` of `info.plan.lines`),
     /// for the user to save or not. It comes just before the job's [`Event::JobFailed`].
@@ -152,11 +152,161 @@ pub enum Event {
     /// The scanner's own usage counters and service record, or why they could not be read.
     Usage(Result<Usage, String>),
     Idle,
-    Error(String),
+    /// A step that is not a batch job failed: what the session was doing, and why.
+    /// [`StepError::describe`] is the text the user reads.
+    Error {
+        during: Step,
+        error: StepError,
+    },
 }
 
-/// Why queued jobs fail when the connection is lost before they start.
-pub const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
+/// What [`JobFailure::NotScanned`] says: why queued jobs fail when the connection is lost
+/// before they start.
+const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
 
-/// Why queued jobs fail when the holder was changed before they started.
-pub const HOLDER_CHANGED: &str = "not scanned: the holder changed";
+/// What [`JobFailure::HolderChanged`] starts with: why queued jobs fail when the holder was
+/// changed before they started.
+const HOLDER_CHANGED: &str = "not scanned: the holder changed";
+
+/// What [`JobFailure::HostLost`] starts with.
+const HOST_LOST: &str = "the connection to the scanner host was lost";
+
+/// Why a scan or preview fails on the client when its rows did not all arrive.
+const INCOMPLETE: &str = "the image did not arrive whole from the scanner host";
+
+/// Why a batch job was not scanned, as [`Event::JobFailed`] carries it. Code matches the
+/// variant; `Display` is the text the user reads (the status line, the batch log). `E` is the
+/// scanner's error: [`flextight::Error`], or its wire copy on the network.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum JobFailure<E = flextight::Error> {
+    /// Stopped by a cancel before or during its scan.
+    Canceled,
+    /// The user removed it from the queue before it started.
+    Removed,
+    /// The holder in the scanner is not the one the job was queued for; `message` says what
+    /// was expected and found. The batch stops; the job can be retried.
+    HolderChanged { message: String },
+    /// Still queued when the connection to the scanner was lost: never tried, retryable.
+    NotScanned,
+    /// The network to the scanner host dropped while the job ran (`why`). The host finishes
+    /// it and hands it over when the client connects again.
+    HostLost { why: String },
+    /// The scanner host's image did not arrive whole.
+    Incomplete,
+    /// What the scanner (or the driver next to it) reported.
+    Scanner(E),
+}
+
+impl<E> JobFailure<E> {
+    /// The same failure with its scanner error converted by `f`.
+    pub fn map<F>(self, f: impl FnOnce(E) -> F) -> JobFailure<F> {
+        match self {
+            JobFailure::Canceled => JobFailure::Canceled,
+            JobFailure::Removed => JobFailure::Removed,
+            JobFailure::HolderChanged { message } => JobFailure::HolderChanged { message },
+            JobFailure::NotScanned => JobFailure::NotScanned,
+            JobFailure::HostLost { why } => JobFailure::HostLost { why },
+            JobFailure::Incomplete => JobFailure::Incomplete,
+            JobFailure::Scanner(e) => JobFailure::Scanner(f(e)),
+        }
+    }
+}
+
+impl From<flextight::Error> for JobFailure {
+    /// A driver error as the job's failure; a cancel is [`JobFailure::Canceled`].
+    fn from(e: flextight::Error) -> JobFailure {
+        match e {
+            flextight::Error::Canceled => JobFailure::Canceled,
+            e => JobFailure::Scanner(e),
+        }
+    }
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for JobFailure<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            JobFailure::Canceled => f.write_str("canceled"),
+            JobFailure::Removed => f.write_str("removed"),
+            JobFailure::HolderChanged { message } => write!(f, "{HOLDER_CHANGED}: {message}"),
+            JobFailure::NotScanned => f.write_str(NOT_SCANNED),
+            JobFailure::HostLost { why } => write!(f, "{HOST_LOST}: {why}"),
+            JobFailure::Incomplete => f.write_str(INCOMPLETE),
+            JobFailure::Scanner(e) => e.fmt(f),
+        }
+    }
+}
+
+/// What the session was doing when it sent an [`Event::Error`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Step {
+    Connect,
+    Reconnect,
+    /// Reading the holder's code strip before a preview.
+    HolderRead,
+    Preview,
+    /// A batch asked for without a scanner.
+    Scan,
+    /// The usage log asked for without a scanner.
+    ReadUsage,
+}
+
+impl Step {
+    /// "Could not connect", "Preview failed": what the text of a failure in this step starts with.
+    fn failed(self) -> &'static str {
+        match self {
+            Step::Connect => "Could not connect",
+            Step::Reconnect => "Could not reconnect",
+            Step::HolderRead => "Reading the holder failed",
+            Step::Preview => "Preview failed",
+            Step::Scan => "Scan failed",
+            Step::ReadUsage => "Reading the usage log failed",
+        }
+    }
+}
+
+/// Why a step of [`Event::Error`] failed. `E` is the scanner's error, as for [`JobFailure`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum StepError<E = flextight::Error> {
+    /// What the scanner (or the driver next to it) reported.
+    Scanner(E),
+    /// No scanner is connected; `why` says why the last one went when that was not asked for.
+    NoScanner { why: Option<String> },
+    /// Asked to reconnect before any scanner was connected.
+    NothingToReconnect,
+    /// The scanner host has no scanner to connect.
+    NoScannerOnHost,
+    /// The scanner host at `address` could not be reached: `why`.
+    Unreachable { address: String, why: String },
+    /// The scanner host's image did not arrive whole.
+    Incomplete,
+}
+
+impl<E> StepError<E> {
+    /// The same failure with its scanner error converted by `f`.
+    pub fn map<F>(self, f: impl FnOnce(E) -> F) -> StepError<F> {
+        match self {
+            StepError::Scanner(e) => StepError::Scanner(f(e)),
+            StepError::NoScanner { why } => StepError::NoScanner { why },
+            StepError::NothingToReconnect => StepError::NothingToReconnect,
+            StepError::NoScannerOnHost => StepError::NoScannerOnHost,
+            StepError::Unreachable { address, why } => StepError::Unreachable { address, why },
+            StepError::Incomplete => StepError::Incomplete,
+        }
+    }
+}
+
+impl<E: std::fmt::Display> StepError<E> {
+    /// The text the user reads for this failure during `step`.
+    pub fn describe(&self, step: Step) -> String {
+        let failed = step.failed();
+        match self {
+            StepError::Scanner(e) => format!("{failed}: {e}"),
+            StepError::NoScanner { why: None } => "No scanner connected".into(),
+            StepError::NoScanner { why: Some(w) } => format!("No scanner connected. {w}"),
+            StepError::NothingToReconnect => "No scanner to reconnect to".into(),
+            StepError::NoScannerOnHost => format!("{failed}: no scanner found on the host"),
+            StepError::Unreachable { address, why } => format!("{failed} to {address}: {why}"),
+            StepError::Incomplete => format!("{failed}: {INCOMPLETE}"),
+        }
+    }
+}

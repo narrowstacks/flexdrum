@@ -31,7 +31,7 @@ impl QueueEvent {
             JobState::Scanning => QueueEvent::Started(job),
             JobState::Saving => QueueEvent::Moving,
             JobState::Done(_) => QueueEvent::Ended(job, Outcome::Saved),
-            JobState::Failed(e) => QueueEvent::Ended(job, Outcome::Failed(e.clone())),
+            JobState::Failed(e) => QueueEvent::Ended(job, Outcome::Failed(e.to_string())),
             JobState::Canceled => QueueEvent::Ended(job, Outcome::Canceled),
             JobState::Removed => QueueEvent::Ended(job, Outcome::Removed),
             JobState::Waiting => return None,

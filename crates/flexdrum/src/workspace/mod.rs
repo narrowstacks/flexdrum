@@ -30,6 +30,7 @@ mod holder_popover;
 mod holders;
 mod info;
 mod inspector;
+mod job_failure;
 mod job_log;
 mod job_plan;
 mod library;
@@ -329,7 +330,7 @@ enum JobState {
     Scanning,
     Saving,
     Done(PathBuf),
-    Failed(String),
+    Failed(job_failure::Failure),
     Canceled,
     Removed,
 }

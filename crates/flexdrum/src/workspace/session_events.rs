@@ -13,8 +13,9 @@ use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
+use super::job_failure::{Failure, job_failed, lost_on_network};
 use super::job_plan::JobPlan;
-use super::partial_scan::{COLLECTED, Received, collected_note, lost_on_network};
+use super::partial_scan::{COLLECTED, Received, collected_note};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
@@ -242,7 +243,7 @@ impl Workspace {
                     break 'scanned;
                 }
                 // The network dropped during the scan and the host finished it meanwhile.
-                let collected = matches!(state, Some(JobState::Failed(e)) if lost_on_network(e));
+                let collected = matches!(state, Some(JobState::Failed(f)) if f.lost_on_network());
                 self.end_live(LiveTarget::Job(job));
                 self.stats_scanned(&info, now);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
@@ -274,24 +275,13 @@ impl Workspace {
             } => self.on_partial(job, name, image, info, rows),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
-                let state = match error.as_str() {
-                    "canceled" => JobState::Canceled,
-                    "removed" => JobState::Removed,
-                    _ => JobState::Failed(error.clone()),
-                };
-                // Jobs a lost connection never started keep the connection message in view.
-                if !matches!(state, JobState::Removed)
-                    && error != crate::session::NOT_SCANNED
-                    && !error.starts_with(crate::session::HOLDER_CHANGED)
-                {
-                    self.status = match &state {
-                        JobState::Canceled => format!("Scan {job} canceled"),
-                        _ => format!("Scan {job} failed: {error}"),
-                    };
-                }
                 // The host may still hand over a scan the network cut short.
                 if !lost_on_network(&error) {
                     self.job_plans.clear(job);
+                }
+                let (state, status) = job_failed(job, error);
+                if let Some(s) = status {
+                    self.status = s;
                 }
                 self.set_job(job, state, now);
             }
@@ -312,8 +302,9 @@ impl Workspace {
                     self.start_scan(cx);
                 }
             }
-            Event::Error(e) => {
-                self.stats_error(&e, now);
+            Event::Error { during, error } => {
+                let e = error.describe(during);
+                self.stats_error(during, &error, &e, now);
                 self.scan_after_preview = None;
                 self.live = None;
                 self.busy = false;
@@ -371,7 +362,7 @@ impl Workspace {
                 self.status = format!("{what} {job}: {msg}");
                 match partial {
                     Some(_) => self.partial_saved(job, Err(msg), now),
-                    None => self.set_job(job, JobState::Failed(msg), now),
+                    None => self.set_job(job, JobState::Failed(Failure::NotSaved(msg)), now),
                 }
                 cx.notify();
                 return;
@@ -457,7 +448,9 @@ impl Workspace {
                         job,
                         match &result {
                             Ok(()) => JobState::Done(path.clone()),
-                            Err(e) => JobState::Failed(format!("not saved: {e}")),
+                            Err(e) => {
+                                JobState::Failed(Failure::NotSaved(format!("not saved: {e}")))
+                            }
                         },
                         now,
                     );

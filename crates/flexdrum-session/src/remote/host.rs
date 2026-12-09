@@ -27,7 +27,7 @@ use super::wire::{
     WireEvent,
 };
 use super::{ClientId, Secret};
-use crate::{Command, Event, LiveTarget, RowBand, Session, Source};
+use crate::{Command, Event, LiveTarget, RowBand, Session, Source, Step, StepError};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
 const SETTLE: Duration = Duration::from_secs(120);
@@ -511,9 +511,10 @@ impl Inner {
                     {
                         Some(c) => s.send(Command::Connect(Source::Device(c))),
                         None => {
-                            let _ = out.send(Event::Error(
-                                "Could not connect: no scanner found on the host".into(),
-                            ));
+                            let _ = out.send(Event::Error {
+                                during: Step::Connect,
+                                error: StepError::NoScannerOnHost,
+                            });
                         }
                     }
                 }
@@ -565,7 +566,7 @@ fn take_result(kept: &mut Vec<Kept>, e: Event) -> Option<u64> {
     match e {
         Event::JobFailed { job, error } => {
             if let Some(k) = kept.iter_mut().find(|k| k.job == job) {
-                k.failed.get_or_insert(error);
+                k.failed.get_or_insert(error.map(|e| (&e).into()));
             }
             Some(job)
         }
@@ -657,7 +658,8 @@ fn send_event(
     e: Event,
     unconfirmed: &Mutex<Vec<Kept>>,
 ) -> Result<(), LinkError> {
-    if let Event::JobFailed { job, error } = &e
+    let out = wire::outgoing(e);
+    if let Outgoing::Event(WireEvent::JobFailed { job, error }) = &out
         && let Some(k) = unconfirmed
             .lock()
             .unwrap()
@@ -666,7 +668,7 @@ fn send_event(
     {
         k.failed.get_or_insert_with(|| error.clone());
     }
-    match wire::outgoing(e) {
+    match out {
         Outgoing::Rows(band) => {
             send_rows(sealer, &band, true)?;
             sent.sent(&band);

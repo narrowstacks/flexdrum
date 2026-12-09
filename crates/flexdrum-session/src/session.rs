@@ -19,7 +19,7 @@ use flextight::sim::{SimConfig, SimFaults, SimImage, SimSpeed};
 use crate::remote::ClientId;
 use crate::remote::client::Link;
 use crate::remote::wire::ToHost;
-use crate::{Command, Event, HOLDER_CHANGED, LiveTarget, NOT_SCANNED, RowBand, ScanJob, Source};
+use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Source, Step, StepError};
 
 /// Live rows go out at most every [`LIVE_INTERVAL`] and at least [`LIVE_MIN_ROWS`] at a time
 /// (whichever is coarser), plus whatever is left when the scan ends.
@@ -453,13 +453,13 @@ impl Links {
     }
 
     /// Fails every job still queued with `error`, without trying it.
-    fn fail_queued(&self, error: &str) {
+    fn fail_queued(&self, error: &dyn Fn() -> JobFailure) {
         let rest: Vec<ScanJob> = self.pending.lock().unwrap().drain(..).collect();
         for j in rest {
             self.skipped.lock().unwrap().remove(&j.id);
             self.send(Event::JobFailed {
                 job: j.id,
-                error: error.to_owned(),
+                error: error(),
             });
         }
     }
@@ -484,7 +484,7 @@ impl Links {
             match check_holder(s, job, baseline, &self.progress(base, 0.0)) {
                 Ok(None) => {}
                 Ok(Some(message)) => return Err(JobError::HolderChanged(message)),
-                Err(e) if connection_lost(&e) => {
+                Err(e) if e.connection_lost() => {
                     let what = format!("Reading the holder failed: {e}");
                     return Err(JobError::Lost {
                         error: e,
@@ -511,7 +511,7 @@ impl Links {
             &self.hold,
         )
         .map_err(|f| {
-            if connection_lost(&f.error) {
+            if f.error.connection_lost() {
                 let what = format!("Scan {} failed: {}", job.id, f.error);
                 JobError::Lost {
                     error: f.error,
@@ -546,22 +546,29 @@ enum JobError {
 }
 
 impl JobError {
-    /// The job's [`Event::JobFailed`] message.
-    fn message(&self) -> String {
+    /// The job's [`Event::JobFailed`] failure.
+    fn failure(self) -> JobFailure {
         match self {
-            JobError::Canceled => "canceled".into(),
-            JobError::Removed => "removed".into(),
-            JobError::HolderChanged(m) => format!("{HOLDER_CHANGED}: {m}"),
-            JobError::Lost { error, .. } | JobError::Scanner(error) => error.to_string(),
-            JobError::Simulated => "the scanner did not respond (simulated failure)".into(),
+            JobError::Canceled => JobFailure::Canceled,
+            JobError::Removed => JobFailure::Removed,
+            JobError::HolderChanged(message) => JobFailure::HolderChanged { message },
+            JobError::Lost { error, .. } | JobError::Scanner(error) => error.into(),
+            JobError::Simulated => {
+                JobFailure::Scanner(flextight::Error::NotResponding("simulated".into()))
+            }
         }
     }
 
-    /// What the jobs still queued fail with; None when the batch goes on.
-    fn queued(&self) -> Option<String> {
+    /// What each job still queued fails with; None when the batch goes on.
+    fn queued(&self) -> Option<Box<dyn Fn() -> JobFailure>> {
         match self {
-            JobError::HolderChanged(_) => Some(self.message()),
-            JobError::Lost { .. } => Some(NOT_SCANNED.into()),
+            JobError::HolderChanged(m) => {
+                let message = m.clone();
+                Some(Box::new(move || JobFailure::HolderChanged {
+                    message: message.clone(),
+                }))
+            }
+            JobError::Lost { .. } => Some(Box::new(|| JobFailure::NotScanned)),
             _ => None,
         }
     }
@@ -649,7 +656,7 @@ impl Worker {
                     watching: false,
                 });
             }
-            Command::Preview { .. } if self.scanner.is_none() => self.no_scanner(),
+            Command::Preview { .. } if self.scanner.is_none() => self.no_scanner(Step::Preview),
             Command::Preview { frame, detect } => {
                 self.preview(frame, detect);
                 self.links.send(Event::Idle);
@@ -685,9 +692,12 @@ impl Worker {
                 self.read_usage();
             }
             Err(e) => {
-                let what = format!("Could not connect: {e}");
-                self.why = Some(what.clone());
-                self.links.send(Event::Error(what));
+                let error = StepError::Scanner(e);
+                self.why = Some(error.describe(Step::Connect));
+                self.links.send(Event::Error {
+                    during: Step::Connect,
+                    error,
+                });
             }
         }
     }
@@ -703,17 +713,22 @@ impl Worker {
             .map(|w| w.source.clone())
             .or(self.last.clone());
         let Some(lost) = lost else {
-            self.links
-                .send(Event::Error("No scanner to reconnect to".into()));
+            self.links.send(Event::Error {
+                during: Step::Reconnect,
+                error: StepError::NothingToReconnect,
+            });
             return;
         };
         let target = find_again(&lost, &self.sim_faults).unwrap_or(lost);
         match open(&target, &self.sim_speed, &self.sim_faults) {
             Ok(s) => self.attach(s, target, true),
             Err(e) => {
-                let what = format!("Could not reconnect: {e}");
-                self.why = Some(what.clone());
-                self.links.send(Event::Error(what));
+                let error = StepError::Scanner(e);
+                self.why = Some(error.describe(Step::Reconnect));
+                self.links.send(Event::Error {
+                    during: Step::Reconnect,
+                    error,
+                });
             }
         }
     }
@@ -742,30 +757,39 @@ impl Worker {
     /// The scanner went away or stopped answering: the connection is closed (a reconnect opens
     /// a fresh one, which reads the scanner's state and calibrates again).
     fn lose(&mut self, e: &flextight::Error, what: String) {
+        let watch = self.last.clone().and_then(|source| Watch::after(source, e));
+        self.lost(watch, what);
+    }
+
+    /// [`Worker::lose`], with the watch for the scanner already worked out.
+    fn lost(&mut self, watch: Option<Watch>, what: String) {
         self.scanner = None;
         log::warn!("{what}");
         self.why = Some(what.clone());
-        self.watch = self.last.clone().and_then(|source| Watch::after(source, e));
+        self.watch = watch;
         self.links.send(Event::Disconnected {
             reason: Some(what),
             watching: self.watch.is_some(),
         });
     }
 
-    /// A command failed with `e`: drops the connection when it was lost, else reports `what`.
-    fn fail(&mut self, e: &flextight::Error, what: String) {
-        if connection_lost(e) {
-            self.lose(e, what);
-        } else {
-            self.links.send(Event::Error(what));
+    /// Step `during` failed with `e`: drops the connection when it was lost, else reports it.
+    fn fail(&mut self, during: Step, e: flextight::Error) {
+        let error = StepError::Scanner(e);
+        let what = error.describe(during);
+        match error {
+            StepError::Scanner(e) if e.connection_lost() => self.lose(&e, what),
+            error => self.links.send(Event::Error { during, error }),
         }
     }
 
-    fn no_scanner(&self) {
-        self.links.send(Event::Error(match &self.why {
-            Some(w) => format!("No scanner connected. {w}"),
-            None => "No scanner connected".into(),
-        }));
+    fn no_scanner(&self, during: Step) {
+        self.links.send(Event::Error {
+            during,
+            error: StepError::NoScanner {
+                why: self.why.clone(),
+            },
+        });
     }
 
     fn read_usage(&mut self) {
@@ -774,7 +798,7 @@ impl Worker {
         };
         match s.usage() {
             Ok(u) => self.links.send(Event::Usage(Ok(u))),
-            Err(e) if connection_lost(&e) => {
+            Err(e) if e.connection_lost() => {
                 self.lose(&e, format!("Reading the usage log failed: {e}"))
             }
             Err(e) => {
@@ -798,10 +822,7 @@ impl Worker {
             });
             let detection = match s.detect_holder(&self.links.progress(0.0, 0.0)) {
                 Ok(d) => d,
-                Err(e) => {
-                    let what = format!("Reading the holder failed: {e}");
-                    return self.fail(&e, what);
-                }
+                Err(e) => return self.fail(Step::HolderRead, e),
             };
             let found = holders::resolve(&detection, &custom);
             self.links.send(Event::HolderDetected {
@@ -834,10 +855,7 @@ impl Worker {
                     info: a.info,
                 });
             }
-            Err(e) => {
-                let what = format!("Preview failed: {e}");
-                self.fail(&e, what);
-            }
+            Err(e) => self.fail(Step::Preview, e),
         }
     }
 
@@ -845,7 +863,7 @@ impl Worker {
     /// jobs still queued fail without being tried, so they can be retried later.
     fn scan(&mut self) {
         let Some(s) = self.scanner.as_mut() else {
-            self.no_scanner();
+            self.no_scanner(Step::Scan);
             return;
         };
         let n = self.links.pending.lock().unwrap().len().max(1) as f32;
@@ -890,17 +908,25 @@ impl Worker {
                     left: 1 + self.links.pending.lock().unwrap().len(),
                 });
             }
+            let queued = err.queued();
+            let lost = match &err {
+                JobError::Lost { error, what, .. } => Some((
+                    self.last.clone().and_then(|s| Watch::after(s, error)),
+                    what.clone(),
+                )),
+                _ => None,
+            };
             self.links.send(Event::JobFailed {
                 job: job.id,
-                error: err.message(),
+                error: err.failure(),
             });
-            let Some(queued) = err.queued() else {
+            let Some(queued) = queued else {
                 continue;
             };
-            if let JobError::Lost { error, what, .. } = err {
-                self.lose(&error, what);
+            if let Some((watch, what)) = lost {
+                self.lost(watch, what);
             }
-            self.links.fail_queued(&queued);
+            self.links.fail_queued(&*queued);
             break;
         }
         self.links.send(Event::Idle);
@@ -950,15 +976,6 @@ fn describe_holder(d: Detection) -> String {
             None => format!("an unknown holder ({c:04X})"),
         },
     }
-}
-
-/// The scanner is gone or wedged, or needs a power cycle: talking to it again needs a new
-/// connection.
-fn connection_lost(e: &flextight::Error) -> bool {
-    matches!(
-        e,
-        flextight::Error::Disconnected(_) | flextight::Error::NotResponding(_)
-    ) || e.needs_power_cycle()
 }
 
 /// How often a lost real scanner is looked for, and how many polls in a row must find it before
@@ -1074,6 +1091,9 @@ fn acquire_live(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// What the jobs a lost connection or a changed holder never started fail with.
+    const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
+    const HOLDER_CHANGED: &str = "not scanned: the holder changed";
     use flextight::frames::FRAMES_848;
 
     thread_local! {
@@ -1090,7 +1110,7 @@ mod tests {
             Event::Partial { .. } => "Partial",
             Event::Scanned { .. } => "Scanned",
             Event::Preview { .. } => "Preview",
-            Event::Error(_) => "Error",
+            Event::Error { .. } => "Error",
             Event::HolderChanged { .. } => "HolderChanged",
             Event::Idle => "Idle",
             Event::Rows(_) => "Rows",
@@ -1196,7 +1216,7 @@ mod tests {
                     bands.push(b.rows());
                 }
                 Event::Scanned { image, .. } => assert_eq!(image.height as u32, next),
-                Event::Error(e) => panic!("{e}"),
+                Event::Error { during, error } => panic!("{}", error.describe(during)),
                 Event::Idle => break,
                 _ => {}
             }
@@ -1225,7 +1245,7 @@ mod tests {
         let (mut rows, total) = loop {
             match recv(&events) {
                 Event::Rows(b) => break (b.rows(), b.total),
-                Event::Error(e) => panic!("{e}"),
+                Event::Error { during, error } => panic!("{}", error.describe(during)),
                 _ => {}
             }
         };
@@ -1242,7 +1262,7 @@ mod tests {
         loop {
             match recv(&events) {
                 Event::Rows(b) => rows += b.rows(),
-                Event::Error(e) => panic!("{e}"),
+                Event::Error { during, error } => panic!("{}", error.describe(during)),
                 Event::Idle => break,
                 _ => {}
             }
@@ -1272,10 +1292,10 @@ mod tests {
                     scanned.push(job);
                 }
                 Event::JobFailed { job, error } => {
-                    assert_eq!(error, "removed");
+                    assert!(matches!(error, JobFailure::Removed), "{error}");
                     removed.push(job);
                 }
-                Event::Error(e) => panic!("{e}"),
+                Event::Error { during, error } => panic!("{}", error.describe(during)),
                 Event::Idle => break,
                 _ => {}
             }
@@ -1297,7 +1317,7 @@ mod tests {
         loop {
             match recv(&events) {
                 Event::Scanned { info, .. } => reused.push(info.calibration.reused),
-                Event::Error(e) => panic!("{e}"),
+                Event::Error { during, error } => panic!("{}", error.describe(during)),
                 Event::Idle => break,
                 _ => {}
             }
@@ -1340,7 +1360,7 @@ mod tests {
                 Event::Partial { job, rows, .. } => format!("partial {job}: {rows} rows"),
                 Event::Scanned { job, .. } => format!("scanned {job}"),
                 Event::Preview { .. } => "preview".into(),
-                Event::Error(e) => format!("error {e}"),
+                Event::Error { during, error } => format!("error {}", error.describe(during)),
                 Event::HolderChanged { message, .. } => format!("holder {message}"),
                 Event::Idle => "idle".into(),
                 Event::Rows(_)
@@ -1469,7 +1489,7 @@ mod tests {
         session.send(Command::Connect(Source::Simulator));
         session.send(Command::Disconnect);
         let next = || match recv(&events) {
-            Event::Error(e) => e,
+            Event::Error { during, error } => error.describe(during),
             Event::Disconnected { reason: None, .. } => "disconnected".into(),
             _ => "other".into(),
         };
@@ -1747,39 +1767,53 @@ mod tests {
     }
 
     #[test]
-    fn each_job_error_has_one_message_and_says_what_the_queue_gets() {
+    fn each_job_error_has_one_failure_and_says_what_the_queue_gets() {
+        use flextight::Error as E;
         let lost = JobError::Lost {
-            error: flextight::Error::Disconnected("gone".into()),
+            error: E::Disconnected("gone".into()),
             what: "Scan 1 failed".into(),
             partial: None,
         };
+        let changed = || JobFailure::HolderChanged {
+            message: "expected A, found B".into(),
+        };
         let cases = [
-            (JobError::Canceled, "canceled".to_string(), None),
-            (JobError::Removed, "removed".into(), None),
+            (JobError::Canceled, JobFailure::Canceled, None),
+            (JobError::Removed, JobFailure::Removed, None),
             (
                 JobError::HolderChanged("expected A, found B".into()),
-                format!("{HOLDER_CHANGED}: expected A, found B"),
-                Some(format!("{HOLDER_CHANGED}: expected A, found B")),
+                changed(),
+                Some(changed()),
             ),
             (
                 lost,
-                flextight::Error::Disconnected("gone".into()).to_string(),
-                Some(NOT_SCANNED.to_string()),
+                JobFailure::Scanner(E::Disconnected("gone".into())),
+                Some(JobFailure::NotScanned),
             ),
             (
                 JobError::Simulated,
-                "the scanner did not respond (simulated failure)".into(),
+                JobFailure::Scanner(E::NotResponding("simulated".into())),
                 None,
             ),
+            (JobError::Scanner(E::Canceled), JobFailure::Canceled, None),
             (
-                JobError::Scanner(flextight::Error::Canceled),
-                "canceled".into(),
+                JobError::Scanner(E::Scanner { code: 0x0900 }),
+                JobFailure::Scanner(E::Scanner { code: 0x0900 }),
                 None,
             ),
         ];
-        for (err, message, queued) in cases {
-            assert_eq!(err.message(), message, "{err:?}");
-            assert_eq!(err.queued(), queued, "{err:?}");
+        for (err, failure, queued) in cases {
+            let what = format!("{err:?}");
+            assert_eq!(
+                err.queued().map(|f| format!("{:?}", f())),
+                queued.map(|f| format!("{f:?}")),
+                "{what}"
+            );
+            assert_eq!(
+                format!("{:?}", err.failure()),
+                format!("{failure:?}"),
+                "{what}"
+            );
         }
     }
 
@@ -1788,7 +1822,13 @@ mod tests {
         let (mut w, events) = bare_worker();
         w.handle(Command::Scan(Vec::new()));
         assert!(
-            matches!(recv(&events), Event::Error(e) if e == "No scanner connected"),
+            matches!(
+                recv(&events),
+                Event::Error {
+                    during: Step::Scan,
+                    error: StepError::NoScanner { why: None }
+                }
+            ),
             "scanning without a connection says so"
         );
         w.handle(Command::Connect(Source::Simulator));
@@ -1806,7 +1846,7 @@ mod tests {
             until_idle(&events),
             [
                 "started 1",
-                "failed 1: the scanner did not respond (simulated failure)",
+                "failed 1: the scanner stopped responding (simulated); turn it off and on, then connect again",
                 "started 2",
                 "scanned 2",
                 "failed 3: removed",

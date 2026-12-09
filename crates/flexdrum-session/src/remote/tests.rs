@@ -10,12 +10,14 @@ use flextight::frames::FRAMES_848;
 use flextight::scanner::ScanRequest;
 use flextight::sim::SimSpeed;
 
-use super::client::HOST_LOST;
+/// What a job the network cut short fails with, and the jobs it never started.
+const HOST_LOST: &str = "the connection to the scanner host was lost";
+const NOT_SCANNED: &str = "not scanned: the connection to the scanner was lost";
 use super::host::{HoldConfig, Host, HostConfig, HostSource};
 use super::pairing::{self, PairingCode, PairingEnd, PairingStatus};
 use super::wire::{self, LinkError};
 use super::{RemoteHost, Secret};
-use crate::{Command, Event, LiveTarget, NOT_SCANNED, ScanJob, Session, Source};
+use crate::{Command, Event, LiveTarget, ScanJob, Session, Source, Step, StepError};
 
 const SECRET: &str = "TEST1-SECRT-FOR22-THE33-HOST4";
 
@@ -97,7 +99,7 @@ fn reconnect(
                     got.push("finishing".into());
                 }
             }
-            Event::Error(e) => panic!("{e}"),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
             _ => {}
         }
     }
@@ -173,7 +175,7 @@ fn until_idle(events: &async_channel::Receiver<Event>) -> (Vec<String>, Vec<Imag
             Event::Disconnected { reason, watching } => {
                 got.push(format!("disconnected {reason:?} {watching}"))
             }
-            Event::Error(e) => got.push(format!("error {e}")),
+            Event::Error { during, error } => got.push(format!("error {}", error.describe(during))),
             _ => {}
         }
     }
@@ -184,7 +186,7 @@ fn connect(session: &Session, events: &async_channel::Receiver<Event>, source: S
     loop {
         match recv(events) {
             Event::Connected { .. } => break,
-            Event::Error(e) => panic!("{e}"),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
             _ => {}
         }
     }
@@ -217,7 +219,8 @@ fn a_wrong_secret_is_refused_and_says_so() {
     )));
     loop {
         match recv(&events) {
-            Event::Error(e) => {
+            Event::Error { during, error } => {
+                let e = error.describe(during);
                 assert!(e.contains("refused the secret"), "{e}");
                 break;
             }
@@ -271,7 +274,8 @@ fn preview_and_batch_over_the_network_match_a_local_scanner_byte_for_byte() {
                 scans.push(image);
             }
             Event::Idle => break,
-            Event::Error(e) | Event::JobFailed { error: e, .. } => panic!("{e}"),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
+            Event::JobFailed { error, .. } => panic!("{error}"),
             _ => {}
         }
     }
@@ -345,7 +349,11 @@ fn a_dropped_connection_mid_scan_fails_the_batch_then_reconnecting_collects_the_
     drop_mid_scan(&host, &session, &events);
     // Asking again without a connection says why.
     preview(&session);
-    assert!(matches!(recv(&events), Event::Error(e) if e.contains("Lost the connection")));
+    assert!(matches!(
+        recv(&events),
+        Event::Error { during: Step::Preview, error: StepError::NoScanner { why: Some(why) } }
+            if why.contains("Lost the connection")
+    ));
 
     // The host finishes job 1 (not the queued ones), keeps it in a file and frees the scanner.
     host.session().hold().release();
@@ -386,7 +394,7 @@ fn reconnecting_while_the_host_finishes_waits_with_progress_then_collects() {
         match recv(&events) {
             Event::Progress { message, .. } if message.contains("Scan 1 is finishing") => break,
             Event::Connected { .. } => panic!("connected before the scan finished"),
-            Event::Error(e) => panic!("{e}"),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
             _ => {}
         }
     }
@@ -402,7 +410,8 @@ fn reconnecting_while_the_host_finishes_waits_with_progress_then_collects() {
                 assert!(reconnected);
                 break;
             }
-            Event::Error(e) | Event::JobFailed { error: e, .. } => panic!("{e}"),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
+            Event::JobFailed { error, .. } => panic!("{error}"),
             _ => {}
         }
     }
@@ -483,8 +492,13 @@ fn a_scanner_lost_on_the_host_after_the_network_dropped_offers_its_partial_scan(
         }
     }
     assert!(
-        failed.unwrap().contains("the scanner disconnected"),
-        "the scanner's failure, not the network's"
+        matches!(
+            failed,
+            Some(crate::JobFailure::Scanner(flextight::Error::Disconnected(
+                _
+            )))
+        ),
+        "the scanner's failure, not the network's: {failed:?}"
     );
     // Its rows are the first rows of an uninterrupted scan.
     let partial = partial.expect("the partial scan first");

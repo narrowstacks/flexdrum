@@ -106,7 +106,7 @@ impl Workspace {
             duration_s: took,
             warnings: q.warnings.clone(),
             error: match state {
-                JobState::Failed(e) => Some(plain_cause(e)),
+                JobState::Failed(e) => Some(plain_cause(&e.to_string())),
                 _ => None,
             },
         };

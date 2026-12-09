@@ -49,7 +49,7 @@ use crate::sim::SimConfig;
 
 pub use crate::holders::Detection;
 pub use crate::scanner::{FirmwareState, Observer, ScanInfo};
-pub use crate::{Error, Result};
+pub use crate::{Error, ErrorKind, Result};
 
 /// The id of the simulated Flextight 848 in [`list_devices`] and [`Session::open`].
 pub const SIM_ID: &str = "sim";
