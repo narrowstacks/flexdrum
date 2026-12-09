@@ -458,6 +458,14 @@ pub const FRAMES_848: &[Frame] = &[
     },
 ];
 
+/// The standard frame named `name`, ignoring case.
+pub fn by_name(name: &str) -> Option<Frame> {
+    FRAMES_848
+        .iter()
+        .find(|f| f.name.eq_ignore_ascii_case(name))
+        .copied()
+}
+
 /// Format groups for frame lists, in display order.
 pub const FORMAT_GROUPS: [&str; 6] = [
     "35 mm",
