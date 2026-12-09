@@ -76,6 +76,11 @@ pub fn display_icc(window: &Window) -> Option<Vec<u8>> {
 
 pub fn screen_fps(window: &Window) -> Option<u32> {
     let screen = ns_view(window)?.window()?.screen()?;
+    // `maximumFramesPerSecond` is macOS 12+: on 11 the call raises an Objective-C exception
+    // that AppKit swallows, leaving the app without a window or menus.
+    if !screen.respondsToSelector(objc2::sel!(maximumFramesPerSecond)) {
+        return None;
+    }
     u32::try_from(screen.maximumFramesPerSecond()).ok()
 }
 
