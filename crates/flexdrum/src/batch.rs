@@ -1402,7 +1402,7 @@ mod estimate_tests {
         job.plan = Ok(p);
         let e = job.estimate(OutputFormat::RGB16).unwrap();
         assert!(e.warnings.contains(&LimitWarning::BigTiff));
-        assert!(crate::platform::physical_memory().is_none_or(|m| m > 1 << 30));
+        assert!(crate::platform::machine().ram.is_none_or(|m| m > 1 << 30));
     }
 
     #[test]

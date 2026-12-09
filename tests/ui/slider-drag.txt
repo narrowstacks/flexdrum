@@ -1,5 +1,7 @@
 # A slider drag renders the viewer at half size (a draft), drawn at the same place, and
 # the histogram follows it; letting go renders at full size again.
+# Sizes are of the Full performance profile's 2400 px working size.
+# env: FLEXDRUM_UITEST_PROFILE=full
 sim
 idle 60
 click-id tab-develop

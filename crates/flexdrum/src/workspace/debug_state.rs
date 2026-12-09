@@ -353,6 +353,12 @@ impl Workspace {
             self.settings.export.credit.keywords,
         );
         out += &format!(
+            "performance: {:?} working_side={} pool={:?}\n",
+            self.settings.performance,
+            self.settings.performance.working_side(),
+            self.settings.performance.pool(&self.machine),
+        );
+        out += &format!(
             "view color: managed={} display={:?} origin={} accuracy={:?}\n",
             self.settings.manage_display,
             self.display.name(),

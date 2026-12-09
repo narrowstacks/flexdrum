@@ -1,4 +1,6 @@
 # Live scan preview: a sim preview and a small cropped batch scan fill in row by row.
+# The effects defaults are the Full performance profile's (Reduced turns the glow off).
+# env: FLEXDRUM_UITEST_PROFILE=full
 # env: FLEXDRUM_SIM_SPEED=16
 sim-hold 0.2
 sim

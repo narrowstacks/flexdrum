@@ -15,8 +15,6 @@ use crate::render::{self, LazyClipMap, RenderInput, RepairCache};
 
 /// Side of a tile, full-resolution pixels.
 pub const TILE: usize = 512;
-/// Tiles kept per document (about 1 MB each): those in view stay when there are more.
-const KEEP: usize = 96;
 /// Most tiles one worker job renders, so a pan soon gets the tiles it now needs.
 const BATCH: usize = 8;
 
@@ -124,14 +122,15 @@ impl Tiles {
     }
 
     /// Takes in a job's result when it is of the current key; tiles out of `keep` go first
-    /// when there are too many, and let go of the pixels kept for their clip maps.
-    pub fn land(&mut self, done: TileJobDone, keep: &[TileId]) {
+    /// when there are more than `most` (`Performance::tiles_kept`), and let go of the pixels
+    /// kept for their clip maps.
+    pub fn land(&mut self, done: TileJobDone, keep: &[TileId], most: usize) {
         self.busy = false;
         if done.key != self.key {
             return;
         }
         self.tiles.extend(done.tiles);
-        if self.tiles.len() > KEEP {
+        if self.tiles.len() > most {
             self.tiles.retain(|id, _| keep.contains(id));
         }
         for (_, t) in self.tiles.iter().filter(|(id, _)| !keep.contains(id)) {
@@ -501,6 +500,7 @@ pub fn visible_part(size: (f32, f32), rect: (f32, f32, f32, f32)) -> Option<(f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::performance::Performance;
     use crate::render::ViewColor;
     use flexdrum_imaging::develop::{self, Dust, DustDetector, Film, develop};
     use flexdrum_imaging::document::ScanDocument;
@@ -754,7 +754,7 @@ mod tests {
                 .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
                 .is_none()
         );
-        tiles.land(job.run(), &ids);
+        tiles.land(job.run(), &ids, Performance::default().tiles_kept());
         let shared = repairs
             .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
             .unwrap();
@@ -780,7 +780,7 @@ mod tests {
             all,
             &repairs,
         );
-        tiles.land(job.run(), &ids);
+        tiles.land(job.run(), &ids, Performance::default().tiles_kept());
         assert!(Arc::ptr_eq(
             &repairs
                 .get::<SharedRepair>(&doc.image.load().unwrap(), &key)
@@ -1056,7 +1056,12 @@ mod tests {
         let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
         let (w, h) = (doc.image.width(), doc.image.height());
         let t = Instant::now();
-        let view = Arc::new(doc.image.load().unwrap().downscale(render::VIEW_SIDE));
+        let view = Arc::new(
+            doc.image
+                .load()
+                .unwrap()
+                .downscale(Performance::default().working_side()),
+        );
         let scale = view.width as f32 / w as f32;
         let repairs = RepairCache::default();
         let view_input = RenderInput::new(&doc, s.clone(), color.clone(), scale);
@@ -1083,7 +1088,7 @@ mod tests {
                 }
                 let input = RenderInput::new(&doc, s.clone(), color.clone(), 1.0);
                 let job = tiles.job(doc.image.load().unwrap(), input, missing, want, &repairs);
-                tiles.land(job.run(), &wanted);
+                tiles.land(job.run(), &wanted, Performance::default().tiles_kept());
             }
             (ms(t), counts()[Work::TileDeveloped as usize] - n0)
         };

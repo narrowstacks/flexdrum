@@ -278,6 +278,10 @@ pub struct ExportOptions {
     /// Conversion to an output space and the embedded ICC profile; `None` writes the developed
     /// pixels with no profile at all.
     pub color: Option<ColorOptions>,
+    /// JPEG exports get Huffman tables made for their own pixels: a few percent smaller, but the
+    /// encoder holds the whole picture (about three times its 8-bit size) before it writes.
+    /// Off, the standard tables stream (the performance profile's Reduced JPEG).
+    pub optimize_jpeg: bool,
 }
 
 impl Default for ExportOptions {
@@ -287,6 +291,7 @@ impl Default for ExportOptions {
             rounding: Rounding8::Round,
             compress: true,
             color: Some(ColorOptions::default()),
+            optimize_jpeg: true,
         }
     }
 }
@@ -299,6 +304,7 @@ impl ExportOptions {
             rounding: Rounding8::Truncate,
             compress: false,
             color: Some(ColorOptions::unconverted()),
+            optimize_jpeg: true,
         }
     }
 }
@@ -679,6 +685,7 @@ mod tests {
                 rounding,
                 compress: false,
                 color: None,
+                optimize_jpeg: true,
             };
             let plain = PlainTiff {
                 dpi: 0.0,

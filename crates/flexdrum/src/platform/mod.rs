@@ -80,16 +80,27 @@ pub fn system_accent() -> Option<u32> {
     imp::system_accent()
 }
 
-/// Installed RAM in bytes.
-pub fn physical_memory() -> Option<u64> {
-    imp::physical_memory()
+/// What the performance profile is chosen from: installed memory, cores and CPU architecture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// Installed RAM in bytes, when the OS says.
+    pub ram: Option<u64>,
+    /// CPU threads that run at once (logical cores).
+    pub cores: usize,
+    /// The CPU is ARM (Apple silicon on a Mac), whose GPU draws the blurred live effects and
+    /// redraws the window with room to spare; an Intel Mac's integrated GPU may not.
+    pub arm: bool,
 }
 
-/// The CPU is ARM (Apple silicon on a Mac), whose GPU draws the blurred live effects and
-/// redraws the window with room to spare; an Intel Mac's integrated GPU may not. The same on
-/// every OS (it is the build's architecture), so it lives here and not in the OS files.
-pub fn arm_cpu() -> bool {
-    cfg!(target_arch = "aarch64")
+/// This machine's memory, cores and architecture. The app reads it once, at startup. Cores and
+/// architecture are the same on every OS (the standard library's count, the build's
+/// architecture), so only the memory comes from the OS files.
+pub fn machine() -> Machine {
+    Machine {
+        ram: imp::physical_memory(),
+        cores: std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get),
+        arm: cfg!(target_arch = "aarch64"),
+    }
 }
 
 /// The app's resident memory in bytes, for the performance overlay.

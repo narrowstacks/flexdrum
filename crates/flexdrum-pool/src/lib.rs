@@ -24,13 +24,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 
-/// Sets the pool's size, `threads` working at once on one call (None: one per core), and the
+/// Sets the pool's size, `threads` working at once on one call (None: one per core), whether
+/// its workers run everything at background priority (`all_background`: normal jobs still go
+/// first, but the threads that call [`map`] are the only ones at their own priority), and the
 /// function that lowers (`true`) or restores (`false`) the calling thread's priority. Calls
 /// already running finish as they started; surplus workers leave once idle.
-pub fn configure(threads: Option<NonZeroUsize>, set_background: fn(bool)) {
+pub fn configure(threads: Option<NonZeroUsize>, all_background: bool, set_background: fn(bool)) {
     let p = pool();
     let mut s = lock(&p.state);
     s.size = threads.map_or_else(cores, NonZeroUsize::get);
+    s.all_background = all_background;
     s.set_background = set_background;
     SIZE.store(s.size, Ordering::Relaxed);
     drop(s);
@@ -145,6 +148,8 @@ struct State {
     size: usize,
     /// Worker threads alive; at most `size - 1` once the surplus has left.
     workers: usize,
+    /// Workers run normal jobs at background priority too.
+    all_background: bool,
     set_background: fn(bool),
     /// Jobs with items not yet claimed, oldest first; background ones only run when no normal
     /// one is waiting.
@@ -158,6 +163,7 @@ fn pool() -> &'static Pool {
         state: Mutex::new(State {
             size: threads(),
             workers: 0,
+            all_background: false,
             set_background: |_| {},
             normal: VecDeque::new(),
             background: VecDeque::new(),
@@ -264,14 +270,15 @@ fn run(len: usize, item: &(dyn Fn(usize) + Sync)) {
 }
 
 /// A worker: takes the oldest job with items left, normal before background, at that job's
-/// priority, until the pool shrinks below it.
+/// priority (background for every job when the pool is set so), until the pool shrinks below
+/// it.
 fn worker() {
     let p = pool();
     let mut lowered = false;
     // Normal priority, whatever the thread that started this one runs at.
     (lock(&p.state).set_background)(false);
     loop {
-        let (job, set_background) = {
+        let (job, low, set_background) = {
             let mut s = lock(&p.state);
             loop {
                 if s.workers + 1 > s.size {
@@ -279,15 +286,18 @@ fn worker() {
                     return;
                 }
                 if let Some(job) = next_job(&mut s) {
-                    break (job, s.set_background);
+                    let low = job.background || s.all_background;
+                    break (job, low, s.set_background);
                 }
                 s = p.wake.wait(s).unwrap_or_else(|e| e.into_inner());
             }
         };
-        if job.background != lowered {
-            lowered = job.background;
+        if low != lowered {
+            lowered = low;
             set_background(lowered);
         }
+        // A worker lowered for every job counts as background inside it too, so `background`
+        // there does not raise it again on the way out.
         BACKGROUND.set(lowered);
         job.work();
     }
@@ -384,7 +394,7 @@ mod tests {
             }
         }
         // A pool of one runs on the caller.
-        configure(NonZeroUsize::new(1), set);
+        configure(NonZeroUsize::new(1), false, set);
         assert_eq!(threads(), 1);
         let me = std::thread::current().id();
         assert!(
@@ -393,7 +403,7 @@ mod tests {
                 .all(|&t| t == me)
         );
         // A pool of three never has more than three at work on one call.
-        configure(NonZeroUsize::new(3), set);
+        configure(NonZeroUsize::new(3), false, set);
         let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
         map(0..64, |_| {
             let n = now.fetch_add(1, Ordering::SeqCst) + 1;
@@ -427,7 +437,15 @@ mod tests {
         assert!(names.iter().any(|n| n == "flexdrum-lowered"));
         assert!(!names.iter().any(|n| n == "flexdrum-normal"));
         drop(names);
-        configure(None, set);
+        // A pool set to run everything in the background lowers its workers for normal work
+        // too (after a normal call has put them back to normal).
+        let nap = |_| std::thread::sleep(std::time::Duration::from_millis(1));
+        map(0..16, nap);
+        lock(&LOWERED_NAMES).clear();
+        configure(NonZeroUsize::new(3), true, set);
+        map(0..16, nap);
+        assert!(lock(&LOWERED_NAMES).iter().any(|n| n == "flexdrum-pool"));
+        configure(None, false, set);
         assert_eq!(threads(), cores());
     }
 }

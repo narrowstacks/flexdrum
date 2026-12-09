@@ -40,9 +40,9 @@ right panels, filmstrip) built again, which only a `Workspace` notify does.
 2. **A landing frame redraws the live view alone** (`notify_live`, the call the animation ticker
    already made), as `pan_to` draws the viewer alone. Nothing outside the live view reads what
    a frame changes (the frame, the rows shown, the bursts).
-3. **A refresh cap** (`LIVE_REFRESH`): at most one live frame per interval, bands arriving
-   meanwhile wait for the next one. It equals the session's band interval (100 ms), so nothing
-   changes yet; the performance profile (#352) is to set it to about 250 ms on 4 or fewer cores.
+3. **A refresh cap** (`Performance::live_refresh`): at most one live frame per interval, bands
+   arriving meanwhile wait for the next one. Under the Full performance profile it equals the
+   session's band interval (100 ms); Reduced sets 250 ms (#352).
    `EffectsRate` does not govern this: it paces the effect animation, not development.
 
 ## Measured

@@ -74,8 +74,9 @@ impl Workspace {
         // The glow under the button (a view of its own, so its pulse draws only itself) and
         // grain over it at twice the ground's.
         let glow = self.scan_glow_kind(cx);
+        let cycles = self.settings.performance.pulse_cycles();
         let glow_view = self.scan_glow.clone().map(|g| {
-            g.update(cx, |g, cx| g.set(glow, cx));
+            g.update(cx, |g, cx| g.set(glow, cycles, cx));
             g.cached(ScanGlow::layout())
         });
         let scan = div()

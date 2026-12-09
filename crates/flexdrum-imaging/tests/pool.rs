@@ -108,10 +108,10 @@ fn outputs(img: &Image) -> Vec<Vec<u8>> {
 #[test]
 fn pool_size_does_not_change_results() {
     let img = scan(1200, 900);
-    flexdrum_pool::configure(NonZeroUsize::new(1), |_| {});
+    flexdrum_pool::configure(NonZeroUsize::new(1), false, |_| {});
     let one = outputs(&img);
     for n in [3, 8] {
-        flexdrum_pool::configure(NonZeroUsize::new(n), |_| {});
+        flexdrum_pool::configure(NonZeroUsize::new(n), false, |_| {});
         let many = outputs(&img);
         for (k, (a, b)) in one.iter().zip(&many).enumerate() {
             assert!(a == b, "output {k} differs between a pool of 1 and of {n}");

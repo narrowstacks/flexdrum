@@ -19,7 +19,6 @@ use super::partial_scan::{COLLECTED, Received, collected_note};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
-use crate::render::VIEW_SIDE;
 use crate::session::{Event, LiveTarget};
 
 impl Workspace {
@@ -182,7 +181,7 @@ impl Workspace {
                 let start = workflow::default_setting(self.film);
                 let start = self.setups.start_setting(self.film, start);
                 let setting = fit_for(self.engine, start, &image, hints);
-                let view = Arc::new(image.downscale(VIEW_SIDE));
+                let view = Arc::new(image.downscale(self.settings.performance.working_side()));
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self
@@ -355,6 +354,7 @@ impl Workspace {
             "Scan"
         };
         let stamp = header_time(now);
+        let side = self.settings.performance.working_side();
         let id = self.alloc_doc();
         let dir = self.output_dir();
         let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
@@ -380,7 +380,7 @@ impl Workspace {
                 .spawn(async move {
                     // Nobody waits on it the way they wait on the next scan's live view.
                     flexdrum_pool::background(|| {
-                        crate::scan_cache::land(image, &details, look, &plan, stamp, VIEW_SIDE)
+                        crate::scan_cache::land(image, &details, look, &plan, stamp, side)
                     })
                 })
                 .await;

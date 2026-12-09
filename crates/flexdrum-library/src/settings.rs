@@ -127,6 +127,7 @@ impl ExportSettings {
                 gray: self.gray,
                 input,
             }),
+            ..ExportOptions::default()
         }
     }
 }

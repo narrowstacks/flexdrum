@@ -1,7 +1,8 @@
 //! The Scan button's glow, a view of its own: when a batch starts it pulses a few times
-//! ([`effects::PULSE_CYCLES`]), drawing only this view again each frame, then holds still for the
-//! rest of the batch, so a long batch draws no frames for it. The pulse holds still with reduced
-//! motion on; Flat has no glow at all.
+//! (`Performance::pulse_cycles`, none under Reduced), drawing only this view again each frame,
+//! then holds still at the pulse's rest (`pulse_glow` at 0) for the rest of the batch, so a long
+//! batch draws no frames for it. The pulse holds still with reduced motion on; Flat has no glow
+//! at all.
 
 use std::time::Duration;
 
@@ -34,13 +35,14 @@ pub struct ScanGlow {
 }
 
 impl ScanGlow {
-    /// Changes the glow, drawing this view again only when it or the look changed.
-    pub fn set(&mut self, glow: Glow, cx: &mut Context<Self>) {
+    /// Changes the glow, drawing this view again only when it or the look changed. A pulse
+    /// that starts breathes `cycles` times.
+    pub fn set(&mut self, glow: Glow, cycles: u32, cx: &mut Context<Self>) {
         let p = palette(cx);
         let look = Some((p.accent, p.style, p.radius.control));
         if self.glow != glow || self.look != look {
             if glow == Glow::Pulse && self.glow != Glow::Pulse {
-                self.breathe(cx);
+                self.breathe(cycles, cx);
             }
             self.glow = glow;
             self.look = look;
@@ -48,9 +50,8 @@ impl ScanGlow {
         }
     }
 
-    /// Starts the pulse's cycles and the timer that holds it still after them.
-    fn breathe(&mut self, cx: &mut Context<Self>) {
-        let cycles = effects::PULSE_CYCLES;
+    /// Starts the pulse's `cycles` and the timer that holds it still after them.
+    fn breathe(&mut self, cycles: u32, cx: &mut Context<Self>) {
         self.breathing = cycles > 0;
         self._settle = self.breathing.then(|| {
             let length = Duration::from_secs_f32(effects::PULSE_SECONDS * cycles as f32);

@@ -25,17 +25,12 @@ use gpui_kit::*;
 
 use super::{Workspace, fx};
 use crate::batch::Crop;
-use crate::platform;
 use crate::render;
 use crate::session::{LiveTarget, RowBand, ScanHold};
 use crate::theme::palette;
 
 /// Long side of the live buffer. The viewer stretches it; the final render replaces it.
 pub const LIVE_SIDE: usize = 1024;
-/// Shortest time between two live frames (developed and uploaded). Bands arrive at most every
-/// `LIVE_INTERVAL`, so this shows each one; the performance profile (#352) is to lengthen it on
-/// small machines (about 4 frames a second on 4 or fewer cores).
-const LIVE_REFRESH: Duration = crate::session::LIVE_INTERVAL;
 /// Frame interval of the light effects (about 30 fps), only while a scan runs.
 const TICK: Duration = Duration::from_millis(33);
 /// Frame interval of the full effects (about 60 fps).
@@ -247,15 +242,6 @@ impl EffectsRate {
         };
         Duration::from_secs_f64(1.0 / fps as f64)
     }
-}
-
-/// Whether decorative animation (the live effects) runs now: always while the window is key,
-/// and in the background too on Apple silicon. On Intel it pauses while another app is in
-/// front (new rows still show as they arrive): the integrated GPU would redraw the whole
-/// window, 5K on an iMac, for effects nobody watches. The performance profile (#352) is to
-/// replace `arm_cpu()` here, pausing in the background on every machine under Reduced.
-fn decorating(cx: &App) -> bool {
-    platform::arm_cpu() || cx.active_window().is_some()
 }
 
 /// A rectangle in normalized coordinates (0..1) of an area.
@@ -536,7 +522,7 @@ pub struct LiveScan {
     /// Scanner rows the current frame shows.
     pub shown: u32,
     rendering: bool,
-    /// When the last frame began developing, for [`LIVE_REFRESH`].
+    /// When the last frame began developing, for `Performance::live_refresh`.
     rendered_at: Option<Instant>,
     pub orientation: Orientation,
     /// Tiny render of the frame's previous preview (of the crop, for a batch job), for the Blur
@@ -712,8 +698,9 @@ impl Workspace {
         .detach();
     }
 
-    /// Develops what has arrived, one render at a time and at most one every [`LIVE_REFRESH`];
-    /// bands that come in meanwhile wait for the next one. A frame redraws the live view alone,
+    /// Develops what has arrived, one render at a time and at most one every
+    /// `Performance::live_refresh` (as often as bands arrive under Full); bands that come in
+    /// meanwhile wait for the next one. A frame redraws the live view alone,
     /// not the regions around it.
     fn ensure_live_render(&mut self, cx: &mut Context<Self>) {
         let Some(l) = self.live.as_mut() else { return };
@@ -721,9 +708,10 @@ impl Workspace {
             return;
         }
         l.rendering = true;
+        let refresh = self.settings.performance.live_refresh();
         let wait = l
             .rendered_at
-            .map_or(Duration::ZERO, |t| LIVE_REFRESH.saturating_sub(t.elapsed()));
+            .map_or(Duration::ZERO, |t| refresh.saturating_sub(t.elapsed()));
         let target = l.target;
         cx.spawn(async move |this, cx| {
             if !wait.is_zero() {
@@ -789,7 +777,7 @@ impl Workspace {
             && match self.settings.effects_quality {
                 EffectsQuality::Light => false,
                 EffectsQuality::Full => true,
-                EffectsQuality::Auto => platform::arm_cpu() && !self.fx_throttled,
+                EffectsQuality::Auto => self.machine.arm && !self.fx_throttled,
             }
     }
 
@@ -799,10 +787,22 @@ impl Workspace {
         if self.full_effects(cx) { e } else { e.light() }
     }
 
+    /// Whether decorative animation (the live effects) runs now: always while the window is
+    /// key, and in the background too where the profile says
+    /// (`Performance::animates_in_background`: Apple silicon under Full). Otherwise it pauses
+    /// while another app is in front (new rows still show as they arrive): an Intel Mac's
+    /// integrated GPU would redraw the whole window, 5K on an iMac, for effects nobody watches.
+    fn decorating(&self, cx: &App) -> bool {
+        self.settings
+            .performance
+            .animates_in_background(&self.machine)
+            || cx.active_window().is_some()
+    }
+
     /// The live scan needs redrawing every frame, and how often: not with reduced motion, nor
-    /// while the effects pause in the background ([`decorating`]).
+    /// while the effects pause in the background ([`Self::decorating`]).
     fn live_frame_interval(&self, cx: &App) -> Option<Duration> {
-        if self.live.is_none() || cx.reduce_motion() || !decorating(cx) {
+        if self.live.is_none() || cx.reduce_motion() || !self.decorating(cx) {
             return None;
         }
         let full = self.full_effects(cx);

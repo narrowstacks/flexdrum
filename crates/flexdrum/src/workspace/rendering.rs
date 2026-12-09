@@ -83,10 +83,11 @@ impl Workspace {
         }
         let color = self.view_color();
         let clip = self.clip_overlays();
+        let draft_side = self.settings.performance.draft_side();
         let d = &mut self.docs[i];
         let setting = d.render_setting();
-        // A slider drag renders a half-size draft; the full-size render follows on release.
-        let draft = d.in_gesture() && render::drafts(d.view());
+        // A slider drag renders a smaller draft; the full-size render follows on release.
+        let draft = d.in_gesture() && render::drafts(d.view(), draft_side);
         let key = render::view_key(&setting, &color, draft);
         if d.rendered.is_some() && d.rendered_key == key {
             return;
@@ -100,7 +101,8 @@ impl Workspace {
             let (r, cache) = cx
                 .background_executor()
                 .spawn(async move {
-                    let (r, cache) = cache.render(&view, draft, &input, clip, &repairs);
+                    let (r, cache) =
+                        cache.render(&view, draft.then_some(draft_side), &input, clip, &repairs);
                     let thumb = render::box_thumbnail(&r.image, super::tile_view::NAV_THUMB_SIDE);
                     ((r, thumb), cache)
                 })
@@ -206,7 +208,7 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let clip = (false, false);
-                    cache.render(&view, false, &input, clip, &repairs)
+                    cache.render(&view, None, &input, clip, &repairs)
                 })
                 .await
                 .0

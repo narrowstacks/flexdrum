@@ -1,0 +1,31 @@
+# Settings > Performance: picking a profile sets every setting under it; changing one keeps it
+# and shows the profile as Custom; picking a profile again sets them all back.
+# env: FLEXDRUM_UITEST_PROFILE=full
+sim
+idle 60
+expect performance: Performance { profile: Full, working_size: Full
+expect working_side=2400
+keys secondary-,
+click-id pref-pane-performance
+expect settings pane: Performance
+click-id pref-profile-reduced
+expect performance: Performance { profile: Reduced, working_size: Reduced, tile_cache: Reduced, scan_memory: Reduced, threads: Reduced, live_rate: Reduced, animation: Reduced, jpeg: Reduced }
+expect working_side=1600
+expect quality=Light
+expect glow=false
+# One setting changed: kept, and the profile shows Custom.
+click-id pref-perf-working-full
+expect performance: Performance { profile: Custom, working_size: Full, tile_cache: Reduced
+expect working_side=2400
+expect-visible pref-profile-custom
+# The existing settings it sets count too, from either pane.
+click-id pref-profile-full
+expect performance: Performance { profile: Full, working_size: Full, tile_cache: Full
+expect quality=Auto
+expect glow=true
+click-id pref-glow
+expect performance: Performance { profile: Custom
+click-id pref-profile-full
+expect glow=true
+keys escape
+expect sheet: None

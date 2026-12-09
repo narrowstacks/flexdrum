@@ -12,6 +12,7 @@ mod memory_budget;
 pub mod naming;
 pub mod notify;
 pub mod perf;
+pub mod performance;
 pub mod platform;
 pub mod render;
 pub mod scan_cache;

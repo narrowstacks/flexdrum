@@ -368,6 +368,7 @@ fn settings_summary(s: &AppSettings) -> Vec<(String, String)> {
             "effects",
             format!("{:?} {:?}", s.effects_quality, s.effects_rate),
         ),
+        ("performance", format!("{:?}", s.performance)),
         ("perf overlay", d.perf_overlay.label().to_string()),
         ("log level", d.log.level.label().to_string()),
         ("log detail for", areas.join(" ")),

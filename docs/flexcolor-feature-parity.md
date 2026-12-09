@@ -395,6 +395,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Scan provenance** (take, exposure, calibration age, firmware) in the file and Info section.
 - **Color-managed viewer**, before/after split, clipping overlays.
 - **Live scan view** with rows filling in, simulator speed control and optional effects.
+- **Performance profile** (Settings > Performance: Auto, Full, Reduced): a lighter working size,
+  tile cache, scan memory, worker pool, live scan rate, animation and JPEG path for older Intel
+  Macs, each still changeable; Auto picks it from the machine (`app/performance.rs`, #352).
 - **Filmstrip multi-select** with copy, paste (all, or chosen groups) and apply adjustments,
   filmstrip badges, one unsaved-changes prompt for a closed selection; per-crop rotation.
 - **Custom keyboard shortcuts**, themes (JSON files), accent color with dark and light values,
@@ -473,3 +476,4 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-07: FC-TON-07, FC-TON-09, FC-TON-13 and FC-RES-05 done (#201): enhanced shadow detail,
   selective color with the dominant color picker, Color Info output values, unsharp mask grain and
   dark limits. Summary not recounted here.
+- 2026-12-09: Beyond FlexColor: the performance profile (#352). No row changed.

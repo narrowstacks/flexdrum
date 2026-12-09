@@ -12,7 +12,8 @@
 //! Each step works a band of rows at a time, keeping only the rows its filter reads across a
 //! band edge, and TIFF, PNG and JPEG write each band as it comes, so an export never holds a
 //! full-size copy of the image. WebP and AVIF do: their encoders take the whole picture, which
-//! they get as 8-bit RGB.
+//! they get as 8-bit RGB. So does a JPEG with optimized Huffman tables
+//! ([`ExportOptions::optimize_jpeg`]), inside the encoder.
 //!
 //! WebP and AVIF have no gray pixels, so gray documents go out as RGB with three equal channels
 //! on sRGB's tone curve. AVIF is written by ravif, which can only tag sRGB (CICP 1/13/6, no ICC
@@ -466,7 +467,13 @@ pub(crate) fn export_linked(
             write_plain_with(path, size, gray, written.bits, &plain, bands)
         }
         Format::Png => write_png(path, size, gray, written.bits, &meta, rounding, bands),
-        Format::Jpeg => write_jpeg(path, size, gray, &meta, spec.quality(), rounding, bands),
+        Format::Jpeg => {
+            let jpeg = Jpeg {
+                quality: spec.quality(),
+                optimize: opts.optimize_jpeg,
+            };
+            write_jpeg(path, size, gray, &meta, jpeg, rounding, bands)
+        }
         // libwebp and ravif take the whole picture: these two hold it, as 8-bit RGB.
         Format::WebP => {
             let rgb = rgb8(&mut bands, size, rounding)?;
@@ -954,24 +961,35 @@ fn write_png(
     Ok(())
 }
 
+/// A JPEG's quality and Huffman tables.
+#[derive(Clone, Copy)]
+struct Jpeg {
+    quality: u8,
+    /// Tables made for the picture (`ExportOptions::optimize_jpeg`).
+    optimize: bool,
+}
+
 /// A baseline JPEG of `size`, encoded as `bands` hands the rows out. jpeg-encoder asks for rows
 /// one at a time from the top while it encodes, so it runs on a thread of its own, fed a band
-/// at a time over a channel. Its Huffman tables are the standard ones: optimized tables need
-/// every block before the first is written, which means holding the whole image (about three
-/// times its 8-bit size); the pixels are the same, the file a few percent larger.
+/// at a time over a channel. With the standard Huffman tables it writes as the rows come;
+/// optimized tables need every block before the first is written, so the encoder holds the
+/// whole image (about three times its 8-bit size). The pixels are the same either way, the
+/// standard tables' file a few percent larger.
 fn write_jpeg(
     path: &Path,
     (width, height): (usize, usize),
     gray: bool,
     meta: &Meta<'_>,
-    quality: u8,
+    jpeg: Jpeg,
     rounding: Rounding8,
     mut bands: Bands<'_>,
 ) -> Result<()> {
     use jpeg_encoder::{Encoder, PixelDensity, SamplingFactor};
     let err = |e: jpeg_encoder::EncodingError| format_err("JPEG", e);
     let mut file = BufWriter::new(std::fs::File::create(path)?);
+    let quality = jpeg.quality;
     let mut enc = Encoder::new(&mut file, quality);
+    enc.set_optimized_huffman_tables(jpeg.optimize);
     // Full color resolution from quality 90 up, as Photoshop does for its top qualities.
     enc.set_sampling_factor(if quality >= 90 {
         SamplingFactor::R_4_4_4
@@ -1462,8 +1480,8 @@ mod tests {
     }
 
     /// JPEG and PNG written a band at a time hold exactly the pixels of the whole image: PNG
-    /// its samples, JPEG what jpeg-encoder makes of the whole 8-bit image in one call (the
-    /// encoder before streaming), for 4:4:4 and 4:2:0, color and gray, dithered.
+    /// its samples, JPEG the file jpeg-encoder makes of the whole 8-bit image in one call, for
+    /// 4:4:4 and 4:2:0, standard and optimized tables, color and gray, dithered.
     #[test]
     fn jpeg_and_png_written_in_bands_hold_the_whole_images_pixels() {
         let d = dir("bands");
@@ -1478,11 +1496,13 @@ mod tests {
         let r = Rounding8::Dither;
         for gray in [false, true] {
             let want = samples8(&img, gray, r, 0);
-            for quality in [95, 80] {
-                let p = d.join(format!("{gray}-{quality}.jpg"));
-                write_jpeg(&p, size, gray, &meta, quality, r, in_bands(&img, 5)).unwrap();
+            for (quality, optimize) in [(95, false), (80, false), (95, true), (80, true)] {
+                let p = d.join(format!("{gray}-{quality}-{optimize}.jpg"));
+                let jpeg = Jpeg { quality, optimize };
+                write_jpeg(&p, size, gray, &meta, jpeg, r, in_bands(&img, 5)).unwrap();
                 let mut whole = Vec::new();
                 let mut enc = jpeg_encoder::Encoder::new(&mut whole, quality);
+                enc.set_optimized_huffman_tables(optimize);
                 enc.set_sampling_factor(if quality >= 90 {
                     jpeg_encoder::SamplingFactor::R_4_4_4
                 } else {
@@ -1494,10 +1514,12 @@ mod tests {
                     jpeg_encoder::ColorType::Rgb
                 };
                 enc.encode(&want, 37, 29, color).unwrap();
-                let q = d.join(format!("{gray}-{quality}-whole.jpg"));
-                std::fs::write(&q, whole).unwrap();
-                let ((a, _), (b, _)) = (decode(&p), decode(&q));
-                assert_eq!(a.as_bytes(), b.as_bytes(), "gray {gray}, quality {quality}");
+                // The same file, byte for byte, either way.
+                assert_eq!(
+                    std::fs::read(&p).unwrap(),
+                    whole,
+                    "gray {gray}, quality {quality}, optimized {optimize}"
+                );
             }
             let p = d.join(format!("{gray}.png"));
             write_png(&p, size, gray, 8, &meta, r, in_bands(&img, 3)).unwrap();

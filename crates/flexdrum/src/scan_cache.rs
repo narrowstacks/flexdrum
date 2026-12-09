@@ -360,7 +360,7 @@ mod tests {
             look,
             &FramePlan::default(),
             DateTime::from_unix(0),
-            crate::render::VIEW_SIDE,
+            crate::performance::Performance::default().working_side(),
         );
         let landed = t.elapsed();
         let t = Instant::now();
@@ -398,7 +398,7 @@ mod tests {
             Arc::new(Cache::new(dir.join("Cache"), 4 << 30)),
         );
         let mb = |b: Option<u64>| b.map_or(-1.0, |b| b as f64 / 1e6);
-        let side = crate::render::VIEW_SIDE;
+        let side = crate::performance::Performance::default().working_side();
 
         let base = crate::platform::resident_memory();
         let t = Instant::now();

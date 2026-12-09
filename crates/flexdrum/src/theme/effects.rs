@@ -164,11 +164,6 @@ pub fn progress_glow(p: &Palette) -> Vec<BoxShadow> {
 /// How long one pulse of the Scan button's glow takes, there and back.
 pub const PULSE_SECONDS: f32 = 2.4;
 
-/// How many times the Scan button's glow pulses when a batch starts; it then holds still at
-/// the pulse's rest (`pulse_glow` at 0) for the rest of the batch, so a long batch draws no
-/// frames for it. The performance profile (#352) is to set 0 (no pulse) under Reduced.
-pub const PULSE_CYCLES: u32 = 3;
-
 /// Whether the Scan button pulses while scanning (reduced motion turns it off as well).
 pub fn scan_pulse(p: &Palette) -> bool {
     match p.style {

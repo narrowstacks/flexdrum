@@ -34,7 +34,6 @@ use super::{Doc, Workspace};
 use crate::clock::{self, Now};
 use crate::doc::OpenDoc;
 use crate::icons::IconName;
-use crate::render::VIEW_SIDE;
 use crate::scan_cache;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
@@ -674,11 +673,12 @@ impl Workspace {
         let task = Task::new("Opening", row.title()).status(format!("Opening {}...", row.title()));
         let path = row.path.clone();
         let store = self.library.scan_store();
+        let side = self.settings.performance.working_side();
         self.run_task(
             task,
             cx,
             move || {
-                let shown = scan_cache::open(&path, store.as_ref(), VIEW_SIDE)?;
+                let shown = scan_cache::open(&path, store.as_ref(), side)?;
                 let history = lib
                     .history(scan)
                     .map_err(|e| flexdrum_imaging::Error::Format(e.to_string()))?;
@@ -720,6 +720,7 @@ impl Workspace {
         self.library.linking.insert(doc);
         // Once the file is hashed, its view and focus map go into the cache.
         let store = self.library.scan_store();
+        let side = self.settings.performance.working_side();
         let shown = self
             .docs
             .iter()
@@ -731,7 +732,7 @@ impl Workspace {
                 .spawn(async move {
                     let id = lib.register_file(&path, now.timestamp(), hashes.as_ref())?;
                     if let (Some(store), Some((view, focus))) = (store, shown) {
-                        store.keep(&path, VIEW_SIDE, &view, focus.as_deref());
+                        store.keep(&path, side, &view, focus.as_deref());
                     }
                     Ok::<_, flexdrum_library::Error>((
                         id,

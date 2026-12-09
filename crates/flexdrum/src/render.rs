@@ -15,10 +15,6 @@ use flexdrum_imaging::settings::{ImageSetting, ToPlist};
 use flexdrum_imaging::sharpness::{FocusMap, Peaks, SoftRegion};
 use gpui_kit::RenderImage;
 
-/// Long side of the on-screen working copy. Big enough for a 5K display, small enough to render
-/// every slider move.
-pub const VIEW_SIDE: usize = 2400;
-
 /// Every image handed to GPUI, so its GPU texture can be freed once the app lets go of it.
 ///
 /// GPUI uploads a `RenderImage` into its texture atlas the first time it is painted and keeps
@@ -812,42 +808,42 @@ pub fn render_view(
     }
 }
 
-/// Longest side of a draft: while a slider is dragged the viewer renders a copy of the
-/// view at half size (4x fewer pixels to develop and upload), drawn scaled up in its place.
-pub const DRAFT_SIDE: usize = VIEW_SIDE / 2;
-
-/// Whether a drag over `view` renders a smaller draft; a view no larger than one renders as is.
-pub fn drafts(view: &Image) -> bool {
-    view.width.max(view.height) > DRAFT_SIDE
+/// Whether a drag over `view` renders a smaller draft, `side` pixels on its long side (while a
+/// slider is dragged the viewer renders a copy of the view at half the working size, 4x fewer
+/// pixels to develop and upload, drawn scaled up in its place: `Performance::draft_side`); a
+/// view no larger than one renders as is.
+pub fn drafts(view: &Image, side: usize) -> bool {
+    view.width.max(view.height) > side
 }
 
-/// The half-size copy of one open document's view that a slider drag renders, made once per
-/// view.
+/// The smaller copy of one open document's view that a slider drag renders, made once per
+/// view and draft size.
 #[derive(Clone, Default)]
 pub struct ViewCache {
-    /// The view the draft was made from, and the draft.
-    draft: Option<(Arc<Image>, Arc<Image>)>,
+    /// The view the draft was made from, the draft's side, and the draft.
+    draft: Option<(Arc<Image>, usize, Arc<Image>)>,
 }
 
 impl ViewCache {
-    /// [`render_view`] of `view` under `input` or, with `draft` (and a view that [`drafts`]),
-    /// of its half-size copy at the matching scale. Returns the render and the cache to keep.
+    /// [`render_view`] of `view` under `input` or, with a `draft` side (and a view that
+    /// [`drafts`] at it), of its copy that size at the matching scale. Returns the render and
+    /// the cache to keep.
     pub fn render(
         mut self,
         view: &Arc<Image>,
-        draft: bool,
+        draft: Option<usize>,
         input: &RenderInput,
         clip: (bool, bool),
         repairs: &RepairCache,
     ) -> (Rendered, ViewCache) {
-        if !(draft && drafts(view)) {
+        let Some(side) = draft.filter(|&side| drafts(view, side)) else {
             return (render_view(view, input, clip, repairs), self);
-        }
+        };
         let small = match &self.draft {
-            Some((of, small)) if Arc::ptr_eq(of, view) => small.clone(),
+            Some((of, s, small)) if Arc::ptr_eq(of, view) && *s == side => small.clone(),
             _ => {
-                let small = Arc::new(view.downscale(DRAFT_SIDE));
-                self.draft = Some((view.clone(), small.clone()));
+                let small = Arc::new(view.downscale(side));
+                self.draft = Some((view.clone(), side, small.clone()));
                 small
             }
         };
@@ -1607,12 +1603,13 @@ mod tests {
     fn drags_render_drafts_at_half_size_and_release_renders_the_same() {
         use flexdrum_imaging::develop::{Adjustments, Dust, EngineKind, Film};
         use flexdrum_imaging::workflow::default_setting;
-        let doc = scan(DRAFT_SIDE + 200, 40, |img| {
+        let draft_side = crate::performance::Performance::default().draft_side();
+        let doc = scan(draft_side + 200, 40, |img| {
             let s = default_setting(Film::ColorNegative);
             develop::fit(s, EngineKind::Print, img, false).unwrap()
         });
         let view = doc.image.load().unwrap();
-        assert!(drafts(&view) && !drafts(&view.downscale(DRAFT_SIDE)));
+        assert!(drafts(&view, draft_side) && !drafts(&view.downscale(draft_side), draft_side));
         let color = ViewColor::unmanaged();
         let mut s = doc.current();
         let dust = Dust {
@@ -1623,7 +1620,13 @@ mod tests {
         let repairs_kept = RepairCache::default();
         let render = |cache: ViewCache, draft: bool, s: &ImageSetting| {
             let input = render_input(s, 2.0, doc.dpi, 1.0, &color);
-            cache.render(&view, draft, &input, (false, false), &repairs_kept)
+            cache.render(
+                &view,
+                draft.then_some(draft_side),
+                &input,
+                (false, false),
+                &repairs_kept,
+            )
         };
         let size = |r: &Rendered| {
             let s = r.image.size(0);
@@ -1655,9 +1658,9 @@ mod tests {
             );
             let (r, c) = render(cache, true, &s);
             cache = c;
-            assert_eq!(size(&r), (DRAFT_SIDE, 40 * DRAFT_SIDE / view.width));
+            assert_eq!(size(&r), (draft_side, 40 * draft_side / view.width));
             assert!(r.dust.is_some(), "the draft repairs dust too");
-            drags.push(cache.draft.as_ref().unwrap().1.clone());
+            drags.push(cache.draft.as_ref().unwrap().2.clone());
         }
         assert!(drags.iter().all(|d| Arc::ptr_eq(d, &drags[0])), "one draft");
         // One repair at full size, one for the drag, none on release.
