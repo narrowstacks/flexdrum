@@ -40,6 +40,7 @@ pub mod calibration;
 pub mod cdb;
 pub mod discovery;
 pub mod firmware;
+pub mod focus;
 pub mod frames;
 pub mod holders;
 pub mod lines;

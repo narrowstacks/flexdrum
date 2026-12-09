@@ -279,6 +279,7 @@ Geometry options, shared with `scan`:
 | `--crop L,T,W,H` | whole frame | Crop in cm from the frame's top-left corner. |
 | `--zoom` | off | Zoom the lens to the crop for more real resolution. The crop must be centered. |
 | `--white-level L` | 1.0624 | Where open light lands, as a fraction of full scale (0 to 2). FlexColor's level clips clear film base; 0.9 keeps it below full scale for programs that invert negatives from the raw scan. |
+| `--autofocus` | off | Sweep the focus before the scan and move both carriages to the sharpest position, as FlexColor's "auto focus on final scan". Not for previews. Unverified on the 848. |
 
 ### scan
 

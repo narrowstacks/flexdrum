@@ -132,6 +132,7 @@ mod tests {
                 taken: 1_700_000_000,
             },
             scan_time: 1_700_000_100,
+            focus: Default::default(),
         }
     }
 
