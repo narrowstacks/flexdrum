@@ -9,6 +9,11 @@
 //! 0..65535 range). The output profile is embedded wherever the format has a place for one: TIFF
 //! tag 34675, JPEG APP2, PNG iCCP, WebP ICCP.
 //!
+//! Each step works a band of rows at a time, keeping only the rows its filter reads across a
+//! band edge, and TIFF, PNG and JPEG write each band as it comes, so an export never holds a
+//! full-size copy of the image. WebP and AVIF do: their encoders take the whole picture, which
+//! they get as 8-bit RGB.
+//!
 //! WebP and AVIF have no gray pixels, so gray documents go out as RGB with three equal channels
 //! on sRGB's tone curve. AVIF is written by ravif, which can only tag sRGB (CICP 1/13/6, no ICC
 //! box), so AVIF exports are always converted to sRGB.
@@ -17,16 +22,19 @@
 //! to the `dng` module, with no output conversion, resize or sharpening; a raw editor does those.
 
 use std::borrow::Cow;
-use std::io::{BufWriter, Write};
+use std::cell::RefCell;
+use std::io::{self, BufWriter, Write};
+use std::ops::Range;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use crate::ScanDocumentExt;
-use crate::develop;
+use crate::develop::{self, BandSink};
 use crate::dng::{DngContent, DngOptions};
 use crate::document::{
-    ExportOptions, PlainTiff, Rounding8, SOFTWARE, ScanDocument, flexcolor16, write_plain_with,
+    Bands, ExportOptions, PlainTiff, Rounding8, SOFTWARE, ScanDocument, flexcolor16,
+    write_plain_with,
 };
 use crate::icc::{self, ColorOptions, Conversion, GrayOutput, OutputSpace, Tone};
 use crate::image::Image;
@@ -38,7 +46,7 @@ use crate::{Error, Result};
 /// The file format of an export.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Format {
-    /// 8 or 16-bit TIFF, lossless; the only format written in bands.
+    /// 8 or 16-bit TIFF, lossless.
     #[default]
     Tiff,
     /// 8-bit baseline JPEG.
@@ -301,8 +309,8 @@ struct Meta<'a> {
 }
 
 /// The current setting exported as `spec` says. A TIFF at full size without output sharpening
-/// is [`ScanDocumentExt::export_tiff_with`] (written in bands); everything else renders the
-/// whole image once.
+/// is [`ScanDocumentExt::export_tiff_with`]; everything else goes through [`output_bands`]. Both
+/// stream the render in bands, except into WebP and AVIF, whose encoders take the whole image.
 pub(crate) fn export(
     doc: &ScanDocument,
     path: &Path,
@@ -388,13 +396,6 @@ pub(crate) fn export_linked(
         .as_ref()
         .map(|c| c.conversion_for(&setting))
         .transpose()?;
-    let mut img = render_converted(doc, &setting, conversion.as_deref())?;
-    let tone = conversion.as_ref().map_or(Tone::Srgb, |c| c.tone());
-    if (out_w, out_h) != (width, height) {
-        img = resize(&img, out_w, out_h, tone);
-    }
-    sharpen(&mut img, spec.sharpening);
-
     // Gray pixels written as RGB carry the sRGB profile, not the gray one.
     let rgb_icc;
     let icc = match &conversion {
@@ -418,6 +419,17 @@ pub(crate) fn export_linked(
         export: export_meta.as_ref(),
     };
     let rounding = opts.rounding;
+    let size = (out_w, out_h);
+    let mut bands: Bands<'_> = Box::new(|sink: &mut BandSink<'_>| {
+        output_bands(
+            doc,
+            &setting,
+            conversion.as_deref(),
+            size,
+            spec.sharpening,
+            sink,
+        )
+    });
     match format {
         Format::Tiff => {
             let plain = PlainTiff {
@@ -428,21 +440,19 @@ pub(crate) fn export_linked(
                 opts: opts.clone(),
                 meta: meta.export,
             };
-            let image = &img;
-            let bands = Box::new(move |sink: &mut develop::BandSink<'_>| sink(image));
-            write_plain_with(path, (out_w, out_h), gray, spec.bits(), &plain, bands)
+            write_plain_with(path, size, gray, spec.bits(), &plain, bands)
         }
-        Format::Png => write_png(path, &img, gray, spec.bits(), &meta, rounding),
-        Format::Jpeg => {
-            std::fs::write(path, jpeg(&img, gray, &meta, spec.quality(), rounding)?)?;
-            Ok(())
-        }
+        Format::Png => write_png(path, size, gray, spec.bits(), &meta, rounding, bands),
+        Format::Jpeg => write_jpeg(path, size, gray, &meta, spec.quality(), rounding, bands),
+        // libwebp and ravif take the whole picture: these two hold it, as 8-bit RGB.
         Format::WebP => {
-            std::fs::write(path, webp(&img, &meta, spec.quality(), rounding)?)?;
+            let rgb = rgb8(&mut bands, size, rounding)?;
+            std::fs::write(path, webp(&rgb, size, &meta, spec.quality())?)?;
             Ok(())
         }
         Format::Avif => {
-            std::fs::write(path, avif(&img, &meta, spec.quality(), rounding)?)?;
+            let rgb = rgb8(&mut bands, size, rounding)?;
+            std::fs::write(path, avif(&rgb, size, &meta, spec.quality())?)?;
             Ok(())
         }
         Format::Dng => unreachable!("written above"),
@@ -459,30 +469,40 @@ fn flat_options(opts: &ExportOptions) -> ExportOptions {
     o
 }
 
-/// The whole render, oriented and converted, built from the banded render so it is never
-/// held twice.
-fn render_converted(
+/// The export's pixels, a band of rows at a time from the top: the converted render (the bands
+/// a full-size TIFF streams), resized to `size` in linear light and sharpened as `sharpening`
+/// says. No stage holds more than a band and the overlap rows its filter reads.
+fn output_bands(
     doc: &ScanDocument,
     setting: &ImageSetting,
     conv: Option<&Conversion>,
-) -> Result<Image> {
-    let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), setting);
-    let mut out = Image::new(w, h);
-    let mut at = 0;
+    size: (usize, usize),
+    sharpening: OutputSharpening,
+    sink: &mut BandSink<'_>,
+) -> io::Result<()> {
+    let full = develop::oriented_size(doc.image.width(), doc.image.height(), setting);
+    let tone = conv.map_or(Tone::Srgb, |c| c.tone());
+    let mut resize = (size != full).then(|| Banded::new(Resize::new(full, size, tone)));
+    let mut sharpen = Sharpen::new(size, sharpening).map(Banded::new);
+    let mut sharpened = |b: &Image| Banded::pass(&mut sharpen, b, sink);
     develop::converted_bands(
         &*doc.image.load()?,
         setting,
         doc.dark_std_dev(),
         doc.dpi,
         conv,
-        &mut |band| {
-            let n = band.data.len();
-            out.data[at..at + n].copy_from_slice(&band.data);
-            at += n;
-            Ok(())
-        },
-    )?;
-    Ok(out)
+        &mut |b| Banded::pass(&mut resize, b, &mut sharpened),
+    )
+}
+
+/// The bands `bands` hands out, as one image.
+fn collect(width: usize, bands: impl FnOnce(&mut BandSink<'_>) -> io::Result<()>) -> Result<Image> {
+    let mut data = Vec::new();
+    bands(&mut |b| {
+        data.extend_from_slice(&b.data);
+        Ok(())
+    })?;
+    Ok(Image::from_interleaved(width.max(1), data))
 }
 
 fn lanczos3(x: f64) -> f64 {
@@ -526,86 +546,273 @@ fn taps(src: usize, dst: usize) -> Vec<Taps> {
         .collect()
 }
 
-/// Resamples a 14-bit image encoded with `tone` to `w` x `h` with Lanczos3, in linear light.
-pub fn resize(img: &Image, w: usize, h: usize, tone: Tone) -> Image {
-    let (w, h) = (w.max(1), h.max(1));
-    let lut: Vec<f32> = (0..16384u32)
-        .map(|v| tone.to_linear(f64::from(v) / 16383.0) as f32)
-        .collect();
-    let (xs, ys) = (taps(img.width, w), taps(img.height, h));
-    // Horizontal pass: every source row to `w` pixels of linear light.
-    let mut mid = vec![0f32; w * img.height * 3];
-    fill_rows(&mut mid, w * 3, |y, row| {
-        let src = img.row(y);
-        for (x, t) in xs.iter().enumerate() {
+/// A filter in two passes, along each row and then down the columns: a resize or an unsharp
+/// mask, run on bands by [`Banded`].
+trait TwoPass: Sync {
+    /// What the row pass makes of a row.
+    type Mid: Copy + Default + Send + Sync;
+    /// Rows in, and width and rows out.
+    fn size(&self) -> (usize, (usize, usize));
+    /// Items in a row the row pass makes.
+    fn mid_len(&self) -> usize;
+    /// The row pass of input row `src` into `mid`.
+    fn along(&self, src: &[u16], mid: &mut [Self::Mid]);
+    /// The input rows output row `y` reads; both ends rise with `y`.
+    fn reads(&self, y: usize) -> Range<usize>;
+    /// Output row `y` from the row pass's rows [`reads`](TwoPass::reads)`(y)`.
+    fn down(&self, y: usize, rows: &MidRows<'_, Self::Mid>, out: &mut [u16]);
+}
+
+/// The row-pass rows a [`Banded`] holds, by input row.
+struct MidRows<'a, T> {
+    data: &'a [T],
+    first: usize,
+    len: usize,
+}
+
+impl<T> MidRows<'_, T> {
+    fn row(&self, y: usize) -> &[T] {
+        &self.data[(y - self.first) * self.len..][..self.len]
+    }
+}
+
+/// A [`TwoPass`] filter fed bands from the top. It keeps the row-pass rows later output rows
+/// still read (the overlap across band edges) and hands each output row on once its rows are
+/// in, so the result is the same however the input is cut into bands.
+struct Banded<F: TwoPass> {
+    filter: F,
+    /// Row-pass rows from input row `first` on.
+    mid: Vec<F::Mid>,
+    first: usize,
+    /// Input rows received.
+    received: usize,
+    /// The next output row.
+    next: usize,
+}
+
+impl<F: TwoPass> Banded<F> {
+    fn new(filter: F) -> Self {
+        Banded {
+            filter,
+            mid: Vec::new(),
+            first: 0,
+            received: 0,
+            next: 0,
+        }
+    }
+
+    /// `band` through `stage`, or straight to `sink` without one.
+    fn pass(stage: &mut Option<Self>, band: &Image, sink: &mut BandSink<'_>) -> io::Result<()> {
+        match stage {
+            Some(s) => s.push(band, sink),
+            None => sink(band),
+        }
+    }
+
+    /// Takes the next input rows and hands `sink` every output row they complete.
+    fn push(&mut self, band: &Image, sink: &mut BandSink<'_>) -> io::Result<()> {
+        let f = &self.filter;
+        let (in_rows, (width, out_rows)) = f.size();
+        let len = f.mid_len();
+        let at = self.mid.len();
+        self.mid.resize(at + band.height * len, F::Mid::default());
+        fill_rows(&mut self.mid[at..], len, |y, row| f.along(band.row(y), row));
+        self.received += band.height;
+        let all_in = self.received >= in_rows;
+        let start = self.next;
+        let mut end = start;
+        while end < out_rows && (all_in || f.reads(end).end <= self.received) {
+            end += 1;
+        }
+        if end > start {
+            let rows = MidRows {
+                data: &self.mid,
+                first: self.first,
+                len,
+            };
+            let mut out = Image::new(width, end - start);
+            fill_rows(&mut out.data, width * 3, |i, row| {
+                f.down(start + i, &rows, row)
+            });
+            self.next = end;
+            sink(&out)?;
+        }
+        // Drop the rows no output row still to come reads.
+        let keep = if end < out_rows {
+            f.reads(end).start.min(self.received)
+        } else {
+            self.received
+        };
+        self.mid.drain(..(keep - self.first) * len);
+        self.first = keep;
+        Ok(())
+    }
+
+    /// The whole of `img` through the filter.
+    fn run(filter: F, img: &Image) -> Image {
+        let mut stage = Banded::new(filter);
+        let width = stage.filter.size().1.0;
+        collect(width, |sink| stage.push(img, sink)).expect("collecting never fails")
+    }
+}
+
+/// Lanczos3 resampling of a 14-bit image encoded with a tone curve, in linear light: each row to
+/// the new width, then each output row from its source rows.
+struct Resize {
+    tone: Tone,
+    /// The tone curve to linear light, by 14-bit code.
+    lut: Vec<f32>,
+    xs: Vec<Taps>,
+    ys: Vec<Taps>,
+    src_rows: usize,
+    width: usize,
+}
+
+impl Resize {
+    fn new((sw, sh): (usize, usize), (w, h): (usize, usize), tone: Tone) -> Self {
+        let (w, h) = (w.max(1), h.max(1));
+        Resize {
+            tone,
+            lut: (0..16384u32)
+                .map(|v| tone.to_linear(f64::from(v) / 16383.0) as f32)
+                .collect(),
+            xs: taps(sw, w),
+            ys: taps(sh, h),
+            src_rows: sh,
+            width: w,
+        }
+    }
+}
+
+impl TwoPass for Resize {
+    type Mid = f32;
+
+    fn size(&self) -> (usize, (usize, usize)) {
+        (self.src_rows, (self.width, self.ys.len()))
+    }
+
+    fn mid_len(&self) -> usize {
+        self.width * 3
+    }
+
+    fn along(&self, src: &[u16], row: &mut [f32]) {
+        for (x, t) in self.xs.iter().enumerate() {
             let mut acc = [0f32; 3];
             for (k, &wt) in t.weights.iter().enumerate() {
                 let i = (t.start + k) * 3;
                 for c in 0..3 {
-                    acc[c] += wt * lut[usize::from(src[i + c].min(16383))];
+                    acc[c] += wt * self.lut[usize::from(src[i + c].min(16383))];
                 }
             }
             row[x * 3..x * 3 + 3].copy_from_slice(&acc);
         }
-    });
-    // Vertical pass, then back to the tone curve.
-    let mut out = Image::new(w, h);
-    fill_rows(&mut out.data, w * 3, |y, row| {
-        let t = &ys[y];
-        let mut acc = vec![0f32; w * 3];
+    }
+
+    fn reads(&self, y: usize) -> Range<usize> {
+        let t = &self.ys[y];
+        t.start..t.start + t.weights.len()
+    }
+
+    fn down(&self, y: usize, rows: &MidRows<'_, f32>, out: &mut [u16]) {
+        let t = &self.ys[y];
+        let mut acc = vec![0f32; self.width * 3];
         for (k, &wt) in t.weights.iter().enumerate() {
-            let r = (t.start + k) * w * 3;
-            for (a, v) in acc.iter_mut().zip(&mid[r..r + w * 3]) {
+            for (a, v) in acc.iter_mut().zip(rows.row(t.start + k)) {
                 *a += wt * v;
             }
         }
-        for (d, l) in row.iter_mut().zip(&acc) {
-            *d = (tone.from_linear(f64::from(*l)) * 16383.0).round() as u16;
+        for (d, l) in out.iter_mut().zip(&acc) {
+            *d = (self.tone.from_linear(f64::from(*l)) * 16383.0).round() as u16;
         }
-    });
-    out
+    }
 }
 
-/// Unsharp mask on a 14-bit image (in its own tone curve) as `s` says.
-pub fn sharpen(img: &mut Image, s: OutputSharpening) {
-    let Some((sigma, amount)) = s.params() else {
-        return;
-    };
-    let r = (3.0 * sigma).ceil() as isize;
-    let kernel: Vec<f32> = (-r..=r)
-        .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
-        .collect();
-    let sum: f32 = kernel.iter().sum();
-    let kernel: Vec<f32> = kernel.iter().map(|k| k / sum).collect();
-    let (w, h) = (img.width as isize, img.height as isize);
-    let clamp = |v: isize, n: isize| v.clamp(0, n - 1) as usize;
-    // Horizontal blur into a copy; the vertical blur then sharpens each row in place, since it
-    // only reads the copy and the row itself.
-    let mut tmp = vec![0u16; img.data.len()];
-    let src = &*img;
-    fill_rows(&mut tmp, img.width * 3, |y, row| {
-        let s = src.row(y);
-        for x in 0..w {
+/// Resamples a 14-bit image encoded with `tone` to `w` x `h` with Lanczos3, in linear light.
+pub fn resize(img: &Image, w: usize, h: usize, tone: Tone) -> Image {
+    Banded::run(Resize::new((img.width, img.height), (w, h), tone), img)
+}
+
+/// An unsharp mask on a 14-bit image (in its own tone curve): a Gaussian blur along the rows,
+/// then down the columns, each sample pushed away from its blur.
+struct Sharpen {
+    kernel: Vec<f32>,
+    /// The kernel's radius: rows read above and below.
+    radius: usize,
+    amount: f32,
+    width: usize,
+    height: usize,
+}
+
+impl Sharpen {
+    /// The mask for a `width` x `height` output, `None` with sharpening off.
+    fn new((width, height): (usize, usize), s: OutputSharpening) -> Option<Self> {
+        let (sigma, amount) = s.params()?;
+        let r = (3.0 * sigma).ceil() as isize;
+        let kernel: Vec<f32> = (-r..=r)
+            .map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp())
+            .collect();
+        let sum: f32 = kernel.iter().sum();
+        Some(Sharpen {
+            kernel: kernel.iter().map(|k| k / sum).collect(),
+            radius: r as usize,
+            amount,
+            width,
+            height,
+        })
+    }
+
+    /// The row or column `i + j - radius` (kernel tap `j` around `i`), held inside `0..n`.
+    fn tap(&self, i: usize, j: usize, n: usize) -> usize {
+        (i + j).saturating_sub(self.radius).min(n - 1)
+    }
+}
+
+impl TwoPass for Sharpen {
+    /// The row itself, then its blur along the row.
+    type Mid = u16;
+
+    fn size(&self) -> (usize, (usize, usize)) {
+        (self.height, (self.width, self.height))
+    }
+
+    fn mid_len(&self) -> usize {
+        self.width * 6
+    }
+
+    fn along(&self, src: &[u16], row: &mut [u16]) {
+        let (own, blur) = row.split_at_mut(self.width * 3);
+        own.copy_from_slice(src);
+        for x in 0..self.width {
             for c in 0..3 {
                 let mut acc = 0f32;
-                for (j, k) in kernel.iter().enumerate() {
-                    acc += k * f32::from(s[clamp(x + j as isize - r, w) * 3 + c]);
+                for (j, k) in self.kernel.iter().enumerate() {
+                    acc += k * f32::from(src[self.tap(x, j, self.width) * 3 + c]);
                 }
-                row[x as usize * 3 + c] = acc.round() as u16;
+                blur[x * 3 + c] = acc.round() as u16;
             }
         }
-    });
-    let row_len = img.width * 3;
-    fill_rows(&mut img.data, row_len, |y, row| {
-        for (i, v) in row.iter_mut().enumerate() {
+    }
+
+    fn reads(&self, y: usize) -> Range<usize> {
+        let last = self.kernel.len() - 1;
+        self.tap(y, 0, self.height)..self.tap(y, last, self.height) + 1
+    }
+
+    fn down(&self, y: usize, rows: &MidRows<'_, u16>, out: &mut [u16]) {
+        let n = self.width * 3;
+        let blurs: Vec<&[u16]> = (0..self.kernel.len())
+            .map(|j| &rows.row(self.tap(y, j, self.height))[n..])
+            .collect();
+        let own = &rows.row(y)[..n];
+        for (i, v) in out.iter_mut().enumerate() {
             let mut blur = 0f32;
-            for (j, k) in kernel.iter().enumerate() {
-                blur += k * f32::from(tmp[clamp(y as isize + j as isize - r, h) * row_len + i]);
+            for (k, b) in self.kernel.iter().zip(&blurs) {
+                blur += k * f32::from(b[i]);
             }
-            let x = f32::from(*v);
-            *v = (x + amount * (x - blur)).round().clamp(0.0, 16383.0) as u16;
+            let x = f32::from(own[i]);
+            *v = (x + self.amount * (x - blur)).round().clamp(0.0, 16383.0) as u16;
         }
-    });
+    }
 }
 
 /// 14-bit to 16-bit over the full range (0 to 0, 16383 to 65535), for formats without
@@ -614,32 +821,59 @@ pub fn full16(v: u16) -> u16 {
     ((u32::from(v.min(16383)) * 65535 + 8191) / 16383) as u16
 }
 
-/// 8-bit samples, one per pixel for gray.
-fn samples8(img: &Image, gray: bool, rounding: Rounding8) -> Vec<u8> {
+/// 8-bit samples of a band whose first row is image row `y0`, one a pixel for gray.
+fn samples8(img: &Image, gray: bool, rounding: Rounding8, y0: usize) -> Vec<u8> {
     let step = if gray { 3 } else { 1 };
     let mut out = Vec::with_capacity(img.data.len() / step);
     for y in 0..img.height {
         for (i, v) in img.row(y).iter().enumerate().step_by(step) {
-            out.push(rounding.to8(*v, i / 3, y));
+            out.push(rounding.to8(*v, i / 3, y0 + y));
         }
     }
     out
+}
+
+/// `bands` as 8-bit samples ([`samples8`]), a band at a time.
+fn bands8(
+    bands: &mut Bands<'_>,
+    gray: bool,
+    rounding: Rounding8,
+    sink: &mut dyn FnMut(Vec<u8>) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut y0 = 0;
+    bands(&mut |b| {
+        let s = samples8(b, gray, rounding, y0);
+        y0 += b.height;
+        sink(s)
+    })
+}
+
+/// The whole image of `bands` as 8-bit RGB, for encoders that take nothing less.
+fn rgb8(bands: &mut Bands<'_>, (w, h): (usize, usize), rounding: Rounding8) -> io::Result<Vec<u8>> {
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    bands8(bands, false, rounding, &mut |s| {
+        rgb.extend_from_slice(&s);
+        Ok(())
+    })?;
+    Ok(rgb)
 }
 
 fn format_err(what: &str, e: impl std::fmt::Display) -> Error {
     Error::Format(format!("{what}: {e}"))
 }
 
+/// A PNG of `size`, written row by row as `bands` hands them out.
 fn write_png(
     path: &Path,
-    img: &Image,
+    (width, height): (usize, usize),
     gray: bool,
     bits: u16,
     meta: &Meta<'_>,
     rounding: Rounding8,
+    mut bands: Bands<'_>,
 ) -> Result<()> {
     let err = |e: png::EncodingError| format_err("PNG", e);
-    let mut info = png::Info::with_size(img.width as u32, img.height as u32);
+    let mut info = png::Info::with_size(width as u32, height as u32);
     info.color_type = if gray {
         png::ColorType::Grayscale
     } else {
@@ -677,42 +911,48 @@ fn write_png(
     }
     let mut writer = enc.write_header().map_err(err)?;
     let mut stream = writer.stream_writer().map_err(err)?;
-    let step = if gray { 3 } else { 1 };
-    let mut buf = Vec::with_capacity(img.width * 6);
-    for y in 0..img.height {
-        buf.clear();
-        for (i, v) in img.row(y).iter().enumerate().step_by(step) {
-            if bits == 16 {
-                buf.extend(full16(*v).to_be_bytes());
-            } else {
-                buf.push(rounding.to8(*v, i / 3, y));
-            }
-        }
-        stream.write_all(&buf)?;
+    if bits == 16 {
+        let step = if gray { 3 } else { 1 };
+        bands(&mut |b| {
+            let bytes: Vec<u8> = b
+                .data
+                .iter()
+                .step_by(step)
+                .flat_map(|v| full16(*v).to_be_bytes())
+                .collect();
+            stream.write_all(&bytes)
+        })?;
+    } else {
+        bands8(&mut bands, gray, rounding, &mut |s| stream.write_all(&s))?;
     }
     stream.finish().map_err(err)?;
     Ok(())
 }
 
-fn jpeg(
-    img: &Image,
+/// A baseline JPEG of `size`, encoded as `bands` hands the rows out. jpeg-encoder asks for rows
+/// one at a time from the top while it encodes, so it runs on a thread of its own, fed a band
+/// at a time over a channel. Its Huffman tables are the standard ones: optimized tables need
+/// every block before the first is written, which means holding the whole image (about three
+/// times its 8-bit size); the pixels are the same, the file a few percent larger.
+fn write_jpeg(
+    path: &Path,
+    (width, height): (usize, usize),
     gray: bool,
     meta: &Meta<'_>,
     quality: u8,
     rounding: Rounding8,
-) -> Result<Vec<u8>> {
-    use jpeg_encoder::{ColorType, Encoder, PixelDensity, SamplingFactor};
+    mut bands: Bands<'_>,
+) -> Result<()> {
+    use jpeg_encoder::{Encoder, PixelDensity, SamplingFactor};
     let err = |e: jpeg_encoder::EncodingError| format_err("JPEG", e);
-    let (w, h) = (img.width as u16, img.height as u16);
-    let mut out = Vec::new();
-    let mut enc = Encoder::new(&mut out, quality);
+    let mut file = BufWriter::new(std::fs::File::create(path)?);
+    let mut enc = Encoder::new(&mut file, quality);
     // Full color resolution from quality 90 up, as Photoshop does for its top qualities.
     enc.set_sampling_factor(if quality >= 90 {
         SamplingFactor::R_4_4_4
     } else {
         SamplingFactor::R_4_2_0
     });
-    enc.set_optimized_huffman_tables(true);
     if meta.dpi > 0.0 {
         enc.set_density(PixelDensity::dpi(
             meta.dpi.round().clamp(1.0, 65535.0) as u16
@@ -738,27 +978,102 @@ fn jpeg(
     if let Some(icc) = meta.icc {
         enc.add_icc_profile(icc).map_err(err)?;
     }
-    let data = samples8(img, gray, rounding);
-    let color = if gray {
-        ColorType::Luma
-    } else {
-        ColorType::Rgb
+    // One band in the channel, one being encoded and one being rendered.
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let feed = JpegFeed {
+        rx,
+        width: width as u16,
+        height: height as u16,
+        gray,
+        band: RefCell::new((Vec::new(), 0..0)),
     };
-    enc.encode(&data, w, h, color).map_err(err)?;
-    Ok(out)
+    let (fed, encoded) = std::thread::scope(|s| {
+        let encoder = s.spawn(move || enc.encode_image(feed));
+        let fed = bands8(&mut bands, gray, rounding, &mut |b| {
+            tx.send(b)
+                .map_err(|_| io::Error::other("the JPEG encoder stopped"))
+        });
+        drop(tx);
+        let encoded = encoder
+            .join()
+            .unwrap_or_else(|p| std::panic::resume_unwind(p));
+        (fed, encoded)
+    });
+    // An encoder failure stops the render too; a render failure leaves the encoder rows of 0.
+    encoded.map_err(err)?;
+    fed?;
+    file.flush()?;
+    Ok(())
 }
 
-fn webp(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Result<Vec<u8>> {
-    let rgb = samples8(img, false, rounding);
+/// The rows of a JPEG for jpeg-encoder, which asks for them one at a time from the top: 8-bit
+/// bands received from the render, converted to YCbCr as jpeg-encoder's own RGB input is.
+struct JpegFeed {
+    rx: std::sync::mpsc::Receiver<Vec<u8>>,
+    width: u16,
+    height: u16,
+    gray: bool,
+    /// The band holding the rows asked for, and those rows.
+    band: RefCell<(Vec<u8>, Range<usize>)>,
+}
+
+impl jpeg_encoder::ImageBuffer for JpegFeed {
+    fn get_jpeg_color_type(&self) -> jpeg_encoder::JpegColorType {
+        if self.gray {
+            jpeg_encoder::JpegColorType::Luma
+        } else {
+            jpeg_encoder::JpegColorType::Ycbcr
+        }
+    }
+
+    fn width(&self) -> u16 {
+        self.width
+    }
+
+    fn height(&self) -> u16 {
+        self.height
+    }
+
+    fn fill_buffers(&self, y: u16, buffers: &mut [Vec<u8>; 4]) {
+        let y = usize::from(y);
+        let line = usize::from(self.width) * if self.gray { 1 } else { 3 };
+        let mut band = self.band.borrow_mut();
+        let (data, rows) = &mut *band;
+        while y >= rows.end {
+            // A closed channel is a failed render, whose error the export returns.
+            *data = self.rx.recv().unwrap_or_else(|_| vec![0; line]);
+            *rows = rows.end..rows.end + data.len() / line;
+        }
+        let row = &data[(y - rows.start) * line..][..line];
+        if self.gray {
+            buffers[0].extend_from_slice(row);
+            return;
+        }
+        for p in row.as_chunks::<3>().0 {
+            let (l, cb, cr) = jpeg_encoder::rgb_to_ycbcr(p[0], p[1], p[2]);
+            buffers[0].push(l);
+            buffers[1].push(cb);
+            buffers[2].push(cr);
+        }
+    }
+}
+
+/// Lossy WebP from 8-bit RGB: libwebp's simple encoder takes the whole picture at once.
+fn webp(
+    rgb: &[u8],
+    (width, height): (usize, usize),
+    meta: &Meta<'_>,
+    quality: u8,
+) -> Result<Vec<u8>> {
     let mut ptr: *mut u8 = std::ptr::null_mut();
     // SAFETY: `rgb` holds width * height RGB pixels with a stride of width * 3 bytes; on success
     // libwebp hands back a buffer of `n` bytes that we copy and free with WebPFree.
     let simple = unsafe {
         let n = libwebp_sys::WebPEncodeRGB(
             rgb.as_ptr(),
-            img.width as i32,
-            img.height as i32,
-            (img.width * 3) as i32,
+            width as i32,
+            height as i32,
+            (width * 3) as i32,
             f32::from(quality),
             &mut ptr,
         );
@@ -778,7 +1093,7 @@ fn webp(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Resul
     }
     extended(
         &simple,
-        (img.width, img.height),
+        (width, height),
         meta.icc,
         exif.as_deref(),
         xmp.as_deref(),
@@ -842,9 +1157,15 @@ fn extended(
     Ok(out)
 }
 
-/// AVIF through ravif, which writes EXIF (an Exif item) but no XMP.
-fn avif(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Result<Vec<u8>> {
-    let rgb: Vec<ravif::RGB8> = samples8(img, false, rounding)
+/// AVIF from 8-bit RGB through ravif, which takes the whole picture at once and writes EXIF
+/// (an Exif item) but no XMP.
+fn avif(
+    rgb: &[u8],
+    (width, height): (usize, usize),
+    meta: &Meta<'_>,
+    quality: u8,
+) -> Result<Vec<u8>> {
+    let rgb: Vec<ravif::RGB8> = rgb
         .as_chunks::<3>()
         .0
         .iter()
@@ -857,7 +1178,7 @@ fn avif(img: &Image, meta: &Meta<'_>, quality: u8, rounding: Rounding8) -> Resul
         enc = enc.with_exif(m.exif_block());
     }
     let encoded = enc
-        .encode_rgb(ravif::Img::new(&rgb[..], img.width, img.height))
+        .encode_rgb(ravif::Img::new(&rgb[..], width, height))
         .map_err(|e| format_err("AVIF", e))?;
     Ok(encoded.avif_file)
 }
@@ -1051,14 +1372,148 @@ mod tests {
                 img.row_mut(y)[x * 3..x * 3 + 3].fill(v);
             }
         }
-        let before = img.clone();
-        sharpen(&mut img, OutputSharpening::Off);
-        assert_eq!(img, before);
-        sharpen(&mut img, OutputSharpening::Standard);
+        assert!(Sharpen::new((20, 10), OutputSharpening::Off).is_none());
+        let sharpen = Sharpen::new((20, 10), OutputSharpening::Standard).unwrap();
+        let img = Banded::run(sharpen, &img);
         assert_eq!(img.pixel(2, 5), [4000; 3]);
         assert_eq!(img.pixel(17, 5), [12000; 3]);
         assert!(img.pixel(9, 5)[0] < 4000, "undershoot on the dark side");
         assert!(img.pixel(10, 5)[0] > 12000, "overshoot on the light side");
+    }
+
+    /// A noisy test image: every sample differs, so a misplaced row shows.
+    fn noise(w: usize, h: usize) -> Image {
+        let mut img = Image::new(w, h);
+        let mut seed = 11u32;
+        for v in &mut img.data {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *v = (seed >> 18) as u16;
+        }
+        img
+    }
+
+    /// `img` handed out in bands of `rows` rows.
+    fn in_bands(img: &Image, rows: usize) -> Bands<'_> {
+        Box::new(move |sink: &mut BandSink<'_>| {
+            for band in img.data.chunks(rows * img.width * 3) {
+                sink(&Image::from_interleaved(img.width, band.to_vec()))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// A resize and every sharpening give the same pixels however the input is cut into
+    /// bands (one row, a few, ragged, all at once): the rows kept across band edges are the
+    /// ones the filter reads.
+    #[test]
+    fn banded_filters_match_the_whole_image_at_any_band_height() {
+        let img = noise(37, 29);
+        let check = |name: &str, whole: Image, banded: &dyn Fn(usize) -> Image| {
+            for rows in [1, 2, 5, 7, 28] {
+                assert_eq!(banded(rows), whole, "{name}, bands of {rows} rows");
+            }
+        };
+        for (w, h) in [(13, 11), (36, 3), (5, 29), (1, 1)] {
+            let resize = || Resize::new((37, 29), (w, h), Tone::Srgb);
+            check(
+                &format!("resize to {w} x {h}"),
+                Banded::run(resize(), &img),
+                &|rows| {
+                    let mut stage = Banded::new(resize());
+                    collect(w, |sink| in_bands(&img, rows)(&mut |b| stage.push(b, sink))).unwrap()
+                },
+            );
+        }
+        for s in &OutputSharpening::ALL[1..] {
+            let sharpen = || Sharpen::new((37, 29), *s).unwrap();
+            check(&format!("{s:?}"), Banded::run(sharpen(), &img), &|rows| {
+                let mut stage = Banded::new(sharpen());
+                collect(37, |sink| {
+                    in_bands(&img, rows)(&mut |b| stage.push(b, sink))
+                })
+                .unwrap()
+            });
+        }
+    }
+
+    /// JPEG and PNG written a band at a time hold exactly the pixels of the whole image: PNG
+    /// its samples, JPEG what jpeg-encoder makes of the whole 8-bit image in one call (the
+    /// encoder before streaming), for 4:4:4 and 4:2:0, color and gray, dithered.
+    #[test]
+    fn jpeg_and_png_written_in_bands_hold_the_whole_images_pixels() {
+        let d = dir("bands");
+        let img = noise(37, 29);
+        let size = (37, 29);
+        let meta = Meta {
+            dpi: 0.0,
+            icc: None,
+            description: None,
+            export: None,
+        };
+        let r = Rounding8::Dither;
+        for gray in [false, true] {
+            let want = samples8(&img, gray, r, 0);
+            for quality in [95, 80] {
+                let p = d.join(format!("{gray}-{quality}.jpg"));
+                write_jpeg(&p, size, gray, &meta, quality, r, in_bands(&img, 5)).unwrap();
+                let mut whole = Vec::new();
+                let mut enc = jpeg_encoder::Encoder::new(&mut whole, quality);
+                enc.set_sampling_factor(if quality >= 90 {
+                    jpeg_encoder::SamplingFactor::R_4_4_4
+                } else {
+                    jpeg_encoder::SamplingFactor::R_4_2_0
+                });
+                let color = if gray {
+                    jpeg_encoder::ColorType::Luma
+                } else {
+                    jpeg_encoder::ColorType::Rgb
+                };
+                enc.encode(&want, 37, 29, color).unwrap();
+                let q = d.join(format!("{gray}-{quality}-whole.jpg"));
+                std::fs::write(&q, whole).unwrap();
+                let ((a, _), (b, _)) = (decode(&p), decode(&q));
+                assert_eq!(a.as_bytes(), b.as_bytes(), "gray {gray}, quality {quality}");
+            }
+            let p = d.join(format!("{gray}.png"));
+            write_png(&p, size, gray, 8, &meta, r, in_bands(&img, 3)).unwrap();
+            assert_eq!(decode(&p).0.as_bytes(), &want[..], "gray {gray}");
+        }
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    /// A resized and sharpened export is the whole render resized, then sharpened.
+    #[test]
+    fn resized_and_sharpened_exports_are_the_render_resized_then_sharpened() {
+        let doc = scan(48, 32, None);
+        let d = dir("processed");
+        let o = opts(OutputSpace::AdobeRgb);
+        let (want, _) = expected(&doc, o.color.as_ref().unwrap());
+        let tone = o
+            .color
+            .as_ref()
+            .unwrap()
+            .conversion_for(&doc.current())
+            .unwrap()
+            .tone();
+        let want = resize(&want, 30, 20, tone);
+        let want = Banded::run(
+            Sharpen::new((30, 20), OutputSharpening::High).unwrap(),
+            &want,
+        );
+        let p = d.join("p.png");
+        let spec = ExportSpec {
+            format: Format::Png,
+            bits: 16,
+            long_edge: Some(30),
+            sharpening: OutputSharpening::High,
+            ..ExportSpec::default()
+        };
+        doc.export(&p, &spec, &o).unwrap();
+        let img = decode(&p).0.into_rgb16();
+        assert_eq!(img.dimensions(), (30, 20));
+        let want16: Vec<u16> = want.data.iter().map(|&v| full16(v)).collect();
+        assert_eq!(img.as_raw(), &want16);
+        std::fs::remove_dir_all(d).ok();
     }
 
     #[test]
@@ -1088,7 +1543,7 @@ mod tests {
         let (img, got_icc) = decode(&p8);
         assert_eq!(got_icc.as_deref(), Some(&icc[..]));
         let img = img.into_rgb8();
-        assert_eq!(img.as_raw(), &samples8(&want, false, Rounding8::Round));
+        assert_eq!(img.as_raw(), &samples8(&want, false, Rounding8::Round, 0));
         std::fs::remove_dir_all(d).ok();
     }
 
@@ -1108,7 +1563,11 @@ mod tests {
             let streamed = d.join(format!("streamed-{gray}.tif"));
             crate::document::export_tiff_meta(&doc, &s, &streamed, 16, &o, None).unwrap();
             let buffered = d.join(format!("buffered-{gray}.tif"));
-            let img = render_converted(&doc, &s, Some(&conv)).unwrap();
+            let size = develop::oriented_size(doc.image.width(), doc.image.height(), &s);
+            let img = collect(size.0, |sink| {
+                output_bands(&doc, &s, Some(&conv), size, OutputSharpening::Off, sink)
+            })
+            .unwrap();
             crate::document::write_plain(&buffered, &img, gray, 16, doc.dpi).unwrap();
             let ((a, _), (b, _)) = (decode(&streamed), decode(&buffered));
             assert_eq!(a.color(), b.color(), "gray {gray}");
@@ -1145,7 +1604,7 @@ mod tests {
             );
             let diff = mean_abs_diff8(
                 img.into_luma8().as_raw(),
-                &samples8(&want, true, Rounding8::Round),
+                &samples8(&want, true, Rounding8::Round, 0),
             );
             assert!(diff < 1.5, "{format:?} gray mean difference {diff}");
         }
@@ -1176,7 +1635,7 @@ mod tests {
         for space in [OutputSpace::Srgb, OutputSpace::ProPhoto] {
             let o = opts(space);
             let (want, icc) = expected(&doc, o.color.as_ref().unwrap());
-            let want8 = samples8(&want, false, Rounding8::Round);
+            let want8 = samples8(&want, false, Rounding8::Round, 0);
             for (format, limit) in [(Format::Jpeg, 1.5), (Format::WebP, 3.0)] {
                 let p = d.join(format!("x.{}", format.extension()));
                 let spec = ExportSpec {
@@ -1464,7 +1923,7 @@ mod tests {
         let (want, _) = expected(&doc, o.color.as_ref().unwrap());
         let diff = mean_abs_diff8(
             img.into_rgb8().as_raw(),
-            &samples8(&want, false, Rounding8::Round),
+            &samples8(&want, false, Rounding8::Round, 0),
         );
         assert!(diff < 4.0, "AVIF mean difference {diff}");
         std::fs::remove_dir_all(d).ok();
