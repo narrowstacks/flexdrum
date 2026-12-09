@@ -48,6 +48,10 @@ class FlextightError(Exception):
     needs_power_cycle: bool
     #: The scanner's sense code (key << 8 | ASC), for errors the scanner reported.
     sense_code: Optional[int]
+    #: Set only by Session.scan: the rows the scan read before it failed (its height is their
+    #: count; info["plan"]["lines"] the rows planned), or None. A remote scan hands rows back
+    #: only when the host lost its scanner, not after a cancel or a network cut.
+    partial: Optional[ScanResult]
 
 class TransientScanError(FlextightError):
     """Retryable: the scanner was busy, or a sense error whose remedy is to scan again."""
@@ -287,4 +291,6 @@ class Session:
         preview: a quick low-resolution pass over the whole frame (window and dpi ignored).
         progress: called with the GIL held, at most once per percent while scanning.
         cancel: polled every 50 ms or so; when set, the scan stops with ScanCanceled.
+
+        A scan that fails after rows arrived raises with them in the error's partial.
         """

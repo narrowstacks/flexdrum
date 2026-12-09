@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 pub use client::HOST_LOST;
 pub use messages::*;
-pub use remote_session::{Error, RemoteSession, link_error};
+pub use remote_session::{Error, RemoteSession, ScanError, link_error};
 
 /// The port a host listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 48848;

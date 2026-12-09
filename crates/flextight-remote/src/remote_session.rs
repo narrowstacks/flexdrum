@@ -6,7 +6,9 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use flextight::api::{Capabilities, Detection, HolderDetection, LinearScan, Observer, ScanSpec};
+use flextight::api::{
+    self, Capabilities, Detection, HolderDetection, LinearScan, Observer, PartialScan, ScanSpec,
+};
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::transport::TransportError;
 
@@ -84,6 +86,49 @@ impl Error {
 
     pub fn needs_power_cycle(&self) -> bool {
         matches!(self, Error::Scanner(e) if e.needs_power_cycle())
+    }
+}
+
+/// Why [`RemoteSession::scan`] failed, and the rows the host's scan read before that: the
+/// remote twin of [`api::ScanError`]. `?` turns it into an [`Error`], dropping the rows.
+#[derive(Debug)]
+pub struct ScanError {
+    pub error: Error,
+    /// The rows the host sent back: only when the host lost its scanner mid-scan. A canceled
+    /// remote scan, or one cut off by the network between here and the host, has none.
+    pub partial: Option<Box<PartialScan>>,
+}
+
+impl ScanError {
+    /// A failure with no rows to hand back.
+    pub fn new(error: impl Into<Error>) -> ScanError {
+        ScanError {
+            error: error.into(),
+            partial: None,
+        }
+    }
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for ScanError {}
+
+impl From<ScanError> for Error {
+    fn from(e: ScanError) -> Error {
+        e.error
+    }
+}
+
+impl From<api::ScanError> for ScanError {
+    fn from(e: api::ScanError) -> ScanError {
+        ScanError {
+            error: e.error.into(),
+            partial: e.partial,
+        }
     }
 }
 
@@ -303,15 +348,22 @@ impl RemoteSession {
     }
 
     /// Scans `spec`, reporting progress to `obs` and canceling the host's scan when
-    /// [`Observer::canceled`] turns true, as [`flextight::api::Session::scan`] does.
-    pub fn scan(&mut self, spec: &ScanSpec, obs: &mut dyn Observer) -> Result<LinearScan, Error> {
+    /// [`Observer::canceled`] turns true, as [`flextight::api::Session::scan`] does. When the
+    /// host loses its scanner mid-scan, the rows it read come back in [`ScanError::partial`];
+    /// a canceled scan, or one cut off by the network between here and the host, has none.
+    pub fn scan(
+        &mut self,
+        spec: &ScanSpec,
+        obs: &mut dyn Observer,
+    ) -> Result<LinearScan, ScanError> {
         let read = match spec.frame {
-            None => Some(self.read_holder(obs)?),
+            None => Some(self.read_holder(obs).map_err(ScanError::new)?),
             Some(_) => None,
         };
-        let (frame, request) =
-            spec.request(|| Ok(read.expect("the holder is read when no frame is named")))?;
-        self.usable()?;
+        let (frame, request) = spec
+            .request(|| Ok(read.expect("the holder is read when no frame is named")))
+            .map_err(ScanError::new)?;
+        self.usable().map_err(ScanError::new)?;
         let id = self.next_job;
         self.next_job += 1;
         self.link.command(Command::Scan(vec![ScanJob {
@@ -322,13 +374,28 @@ impl RemoteSession {
             check_holder: false,
         }]));
         let mut scanned = None;
+        let mut partial = None;
         let mut failure = None;
+        let model = self.capabilities.model.clone();
         self.until_idle(obs, |e, _| match e {
             Event::Progress { fraction, message } => obs_progress(fraction, &message),
             Event::Scanned {
                 job, image, info, ..
             } if job == id => {
                 scanned = Some((image, info));
+                None
+            }
+            Event::Partial {
+                job, image, info, ..
+            } if job == id => {
+                partial = Some(Box::new(PartialScan::from_driver(
+                    image.width as u32,
+                    image.data,
+                    model.clone(),
+                    spec.film,
+                    &frame,
+                    info,
+                )));
                 None
             }
             Event::JobFailed { job, error } if job == id => {
@@ -340,18 +407,25 @@ impl RemoteSession {
                 None
             }
             _ => None,
-        })?;
+        })
+        .map_err(ScanError::new)?;
         match (scanned, failure) {
             (Some((image, info)), _) => Ok(LinearScan::from_driver(
                 image.width as u32,
                 image.data,
-                self.capabilities.model.clone(),
+                model,
                 spec.film,
                 &frame,
                 info,
             )),
-            (None, Some(m)) => Err(host_error(&m)),
-            (None, None) => Err(self.ended()),
+            (None, Some(m)) => Err(ScanError {
+                error: host_error(&m),
+                partial,
+            }),
+            (None, None) => Err(ScanError {
+                error: self.ended(),
+                partial,
+            }),
         }
     }
 

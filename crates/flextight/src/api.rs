@@ -25,6 +25,11 @@
 //! ([`NEGATIVE_WHITE_LEVEL`]) and a clear film base does not clip; positives keep FlexColor's
 //! 106 % ([`FLEXCOLOR_WHITE_LEVEL`]). [`ScanSpec::white_level`] overrides either.
 //!
+//! A scan that fails after rows arrived (a lost cable, a cancel) hands them back with the
+//! error: [`Session::scan`] fails with a [`ScanError`] whose [`ScanError::partial`] holds the
+//! rows received and the rows planned. Keeping or dropping them is the caller's choice; `?`
+//! into [`Result`] drops them.
+//!
 //! What is not here: ejecting the holder (the reverse-engineered protocol in docs/re/ has no
 //! command for it, and FlexColor sends none), downloading scanner OS code (use `flexctl`),
 //! custom holder profiles, and ICC profiles (color management lives in Flexdrum's GPL imaging
@@ -499,6 +504,73 @@ impl LinearScan {
     }
 }
 
+/// The rows a scan read before it failed ([`ScanError::partial`]), with the rows it planned.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct PartialScan {
+    /// The rows received: its `height` is their count, `info` the scan's as planned.
+    pub scan: LinearScan,
+    /// The rows the whole scan would have had (`info.plan.lines`).
+    pub planned_rows: u32,
+}
+
+impl PartialScan {
+    /// The rows a failed scan delivered, as [`LinearScan::from_driver`] takes them; `info` is
+    /// the scan's as planned, so its `plan.lines` is the full height.
+    pub fn from_driver(
+        width: u32,
+        data: Vec<u16>,
+        model: String,
+        film: Film,
+        frame: &Frame,
+        info: ScanInfo,
+    ) -> PartialScan {
+        let planned_rows = info.plan.lines;
+        PartialScan {
+            scan: LinearScan::from_driver(width, data, model, film, frame, info),
+            planned_rows,
+        }
+    }
+}
+
+/// Why [`Session::scan`] failed, and the rows it read before that. The rows come back with any
+/// failure once some had arrived, a cancel included; what to do with them is the caller's
+/// choice. `?` turns it into an [`Error`], dropping the rows.
+#[derive(Debug)]
+pub struct ScanError {
+    pub error: Error,
+    /// None when the scan failed before its first row. Boxed: it is rarely there.
+    pub partial: Option<Box<PartialScan>>,
+}
+
+impl ScanError {
+    /// A failure with no rows to hand back.
+    pub fn new(error: impl Into<Error>) -> ScanError {
+        ScanError {
+            error: error.into(),
+            partial: None,
+        }
+    }
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for ScanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.error.source()
+    }
+}
+
+impl From<ScanError> for Error {
+    fn from(e: ScanError) -> Error {
+        e.error
+    }
+}
+
 /// What reading the holder's code strip found.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -604,9 +676,16 @@ impl Session {
 
     /// Scans `spec`, reporting [`phase`]s to `obs` and stopping with [`Error::Canceled`] when
     /// [`Observer::canceled`] turns true. The scanner is stopped and the session stays usable
-    /// after a cancel or a failure that is not [`Error::connection_lost`].
-    pub fn scan(&mut self, spec: &ScanSpec, obs: &mut dyn Observer) -> Result<LinearScan> {
-        let (frame, req) = spec.request(|| self.read_holder(obs))?;
+    /// after a cancel or a failure that is not [`Error::connection_lost`]. A scan that fails
+    /// after rows arrived hands them back in [`ScanError::partial`].
+    pub fn scan(
+        &mut self,
+        spec: &ScanSpec,
+        obs: &mut dyn Observer,
+    ) -> std::result::Result<LinearScan, ScanError> {
+        let (frame, req) = spec
+            .request(|| self.read_holder(obs))
+            .map_err(ScanError::new)?;
         let obs = RefCell::new(obs);
         let mut shared = Shared(&obs);
         let mut reported = None;
@@ -621,7 +700,19 @@ impl Session {
                     obs.borrow_mut().progress(fraction, phase::SCANNING);
                 }
             })
-            .map_err(|f| f.error)?;
+            .map_err(|f| ScanError {
+                error: f.error,
+                partial: f.partial.map(|a| {
+                    Box::new(PartialScan::from_driver(
+                        a.width,
+                        a.data,
+                        self.device.model.clone(),
+                        spec.film,
+                        &frame,
+                        a.info,
+                    ))
+                }),
+            })?;
         Ok(LinearScan::from_driver(
             acquired.width,
             acquired.data,

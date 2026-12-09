@@ -282,3 +282,57 @@ fn white_level_is_checked_and_scans() {
     assert!(String::from_utf8_lossy(&bad.stderr).contains("white level"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The cable comes out mid-scan: `--keep-partial` writes the rows read to a 3F marked partial
+/// (no exports) and still fails; without it nothing is written.
+#[test]
+fn keep_partial_writes_the_rows_read_and_still_fails() {
+    let dir = folder("partial");
+    let lost = ["--sim-fault", "unplug-after=3", "--export", "k.jpg"];
+    let out = scan(
+        &dir,
+        &[&lost[..], &["-o", "k.fff", "--keep-partial", "--json"]].concat(),
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("error: the scanner disconnected"),
+        "{stderr}"
+    );
+    assert_eq!(files_in(&dir), ["cfg", "k.fff"], "the 3F alone");
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let e = &v["error"];
+    assert!(e["message"].as_str().unwrap().contains("disconnected"));
+    let (rows, planned) = (
+        e["partial"]["rows"].as_u64().unwrap(),
+        e["partial"]["planned_rows"].as_u64().unwrap(),
+    );
+    assert!(rows > 0 && rows < planned, "{rows} of {planned}");
+    let file = &e["partial"]["files"][0];
+    assert_eq!(
+        (&file["kind"], &file["path"]),
+        (&"fff".into(), &"k.fff".into())
+    );
+    assert_eq!(file["height"].as_u64(), Some(rows));
+
+    let inspected = json(
+        &flexctl(&dir, &["inspect", "k.fff", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(inspected["height"].as_u64(), Some(rows));
+    let provenance = inspected["provenance"].to_string();
+    assert!(
+        provenance.contains(&format!("partial scan: {rows} of {planned} rows")),
+        "{provenance}"
+    );
+
+    let out = scan(&dir, &[&lost[..], &["-o", "n.fff"]].concat());
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        files_in(&dir),
+        ["cfg", "k.fff"],
+        "nothing new without --keep-partial"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

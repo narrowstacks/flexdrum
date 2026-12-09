@@ -115,6 +115,11 @@ from the file; null for a LUT), `dpi` (the scan's, scaled for a resized export; 
 scan came from, or null), `film` (as `--film` spells it), and the scan's `width`, `height` and
 `dpi`. A `--name-preset` output skipped because the file exists is not listed.
 
+A `scan --json` whose scan fails prints `{"error": {"message": ..., "partial": ...}}` instead
+(still exit 1, or 130 when stopped by a signal). `partial` is null when no rows arrived; else
+`rows` (received), `planned_rows` and `files` (the 3F `--keep-partial` wrote, in the shape
+above; empty without it).
+
 `inspect`: `file`, `width`, `height` (px), `dpi`, `source` (`device_type`, `scanner_model`,
 `dark_std_dev`, `frame`, `scanned` as `YYYY-MM-DDTHH:MM`, `application`, `scanner`), `settings`
 (one object each: `index`, `current`, `name`, `film`, `mode`, `gray_mix`, `gamma`, `highlight`,
@@ -275,7 +280,7 @@ Geometry options, shared with `scan`:
 ### scan
 
 ```sh
-flexctl scan [--sim] [--device ID] [geometry] [output options] [-o FILE.fff] [--no-serial] [--json]
+flexctl scan [--sim] [--device ID] [geometry] [output options] [-o FILE.fff] [--no-serial] [--keep-partial] [--json]
 ```
 
 Scans to a 3F file and, with the output options below, to TIFF, JPEG, PNG, WebP, AVIF, DNG, LUT
@@ -288,7 +293,8 @@ link to. With no output at all, `scan` is a usage error (exit 2).
 |---|---|
 | `-o, --output FILE` | The `.fff` to write. A folder when `--name-preset` or `--name-template` is used. |
 | `--no-serial` | Leave the scanner serial number out of the file's metadata. |
-| `--json` | Print the files written as one JSON object (see [JSON output](#json-output)). |
+| `--keep-partial` | When the scan fails after rows arrived (a lost cable, say), write those rows to the `-o` 3F: as tall as the rows received, marked partial in its provenance (`inspect` shows it), with no exports. The exit code is still 1. Needs `-o`. A stop by signal keeps nothing. |
+| `--json` | Print the files written as one JSON object (see [JSON output](#json-output)); on a failed scan, the error. |
 | `--sim`, `--device` | See above. |
 
 The scan fits levels (or negative parameters) from the scan itself, so the 3F opens already
@@ -812,6 +818,9 @@ interface:
 - Exit codes: 0 done, 1 failed (`error: ...` on stderr), 2 bad arguments, 130 stopped by a signal.
   Send SIGTERM (or SIGINT) to stop a scan: the scanner stops cleanly and partial files are
   removed. Wait for the process to exit before starting another scan.
+- `--keep-partial`: a scan that fails after rows arrived (a lost cable mid-scan) still writes
+  them to the `-o` 3F, marked partial, and `--json` reports them in the error object. Without
+  it a failed scan writes nothing.
 
 NegPy's Hot Folder loads untagged 16-bit TIFFs as linear scanner data, which is what `--linear`
 writes. To scan a negative into a folder NegPy watches, without a 3F, keeping the film base

@@ -1,6 +1,7 @@
 //! The stable API end to end on the simulated 848: list, open, capabilities, scan, cancel.
 
 use flextight::api::{self, Film, Observer, ScanSpec, Session, Window, phase};
+use flextight::sim::{SimConfig, SimFaults};
 
 /// Records progress; cancels once `cancel_after` calls have been seen.
 #[derive(Default)]
@@ -111,6 +112,8 @@ fn list_open_scan_and_cancel_on_the_simulator() {
         ..Recorder::default()
     };
     let err = session.scan(&named, &mut canceling).unwrap_err();
+    assert!(err.partial.is_none(), "canceled before the first row");
+    let err = err.error;
     assert!(err.is_canceled() && !err.is_retryable(), "{err}");
     assert!(
         !canceling
@@ -144,12 +147,16 @@ fn bad_requests_fail_without_touching_the_connection() {
         Film::Negative,
     );
     let err = session.scan(&outside, &mut ()).unwrap_err();
+    assert!(err.partial.is_none());
+    let err = err.error;
     assert!(matches!(err, flextight::Error::InvalidRequest(_)), "{err}");
     assert!(!err.is_retryable() && !err.connection_lost());
 
     let unknown = ScanSpec::new("70x90", Window::Whole, None, Film::Negative);
     assert!(matches!(
-        session.scan(&unknown, &mut ()),
+        session
+            .scan(&unknown, &mut ())
+            .map_err(flextight::Error::from),
         Err(flextight::Error::InvalidRequest(_))
     ));
 
@@ -225,7 +232,97 @@ fn negatives_keep_clear_base_below_full_scale_and_flexcolors_level_still_clips()
         ..negative
     };
     assert!(matches!(
-        session.scan(&nonsense, &mut ()),
+        session
+            .scan(&nonsense, &mut ())
+            .map_err(flextight::Error::from),
         Err(flextight::Error::InvalidRequest(_))
     ));
+}
+
+/// A simulator session whose faults the test plays, and a small scan of its 60x60 frame.
+fn sim_session() -> (Session, SimFaults, ScanSpec) {
+    let config = SimConfig::default();
+    let faults = config.faults.clone();
+    let window = Window::Mm {
+        left: 20.0,
+        top: 20.0,
+        width: 10.0,
+        height: 8.0,
+    };
+    let spec = ScanSpec::new("60x60", window, Some(800.0), Film::Negative);
+    (Session::open_sim(config).unwrap(), faults, spec)
+}
+
+#[test]
+fn a_scan_that_loses_its_scanner_hands_back_the_rows_read() {
+    let (mut s, faults, spec) = sim_session();
+    let whole = s.scan(&spec, &mut ()).unwrap();
+    faults.unplug_after(3);
+    let err = s.scan(&spec, &mut ()).unwrap_err();
+    assert!(err.error.is_disconnect(), "{err:?}");
+    let partial = err.partial.expect("rows were read");
+    let p = &partial.scan;
+    // Three READs carry a few lines each.
+    assert!(p.height > 0 && p.height < whole.height, "{} rows", p.height);
+    assert_eq!(partial.planned_rows, whole.height);
+    assert_eq!(p.info.plan.lines, whole.height);
+    assert_eq!(
+        (p.width, p.dpi, &p.frame),
+        (whole.width, whole.dpi, &whole.frame)
+    );
+    assert_eq!(p.data.len(), p.width as usize * 3 * p.height as usize);
+    assert_eq!(
+        p.data[..],
+        whole.data[..p.data.len()],
+        "the same rows, shifted alike"
+    );
+    // `?` into the crate's error keeps working.
+    let plain: flextight::Error = err.error;
+    assert!(plain.connection_lost());
+
+    // Lost before the first row: nothing to hand back.
+    faults.replug();
+    let (mut s, faults, spec) = sim_session();
+    faults.unplug_after(0);
+    let err = s.scan(&spec, &mut ()).unwrap_err();
+    assert!(
+        err.error.is_disconnect() && err.partial.is_none(),
+        "{err:?}"
+    );
+}
+
+/// Cancels once 4 of a scan's `rows` have been reported.
+struct CancelAfter {
+    rows: u32,
+    seen: f32,
+}
+
+impl Observer for CancelAfter {
+    fn progress(&mut self, fraction: f32, message: &str) {
+        if message == phase::SCANNING {
+            self.seen = fraction;
+        }
+    }
+
+    fn canceled(&self) -> bool {
+        self.seen * self.rows as f32 >= 4.0
+    }
+}
+
+#[test]
+fn a_canceled_scan_hands_back_the_rows_read() {
+    let (mut s, _faults, spec) = sim_session();
+    let rows = s.scan(&spec, &mut ()).unwrap().height;
+    let mut obs = CancelAfter { rows, seen: 0.0 };
+    let err = s.scan(&spec, &mut obs).unwrap_err();
+    assert!(err.error.is_canceled(), "{err:?}");
+    let partial = err.partial.expect("rows were read before the cancel");
+    assert!(
+        partial.scan.height >= 4 && partial.scan.height < rows,
+        "{}",
+        partial.scan.height
+    );
+    assert_eq!(partial.planned_rows, rows);
+    // The session scans again.
+    assert_eq!(s.scan(&spec, &mut ()).unwrap().height, rows);
 }

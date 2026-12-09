@@ -461,7 +461,7 @@ impl Backend {
         &mut self,
         spec: &ScanSpec,
         obs: &mut dyn Observer,
-    ) -> Result<api::LinearScan, RemoteError> {
+    ) -> Result<api::LinearScan, flextight_remote::ScanError> {
         match self {
             Backend::Local(s) => Ok(s.scan(spec, obs)?),
             Backend::Remote(s) => s.scan(spec, obs),
@@ -804,10 +804,19 @@ impl Session {
             zoom,
             preview,
         };
-        let scan = self.with(py, PyObserver::new(progress, cancel), |s, obs| {
-            s.scan(&spec, obs)
+        // The scan's own failure stays inside `with`, so its rows come back with it.
+        let scanned = self.with(py, PyObserver::new(progress, cancel), |s, obs| {
+            Ok(s.scan(&spec, obs))
         })?;
-        ScanResult::new(py, scan)
+        match scanned {
+            Ok(scan) => ScanResult::new(py, scan),
+            Err(e) => {
+                let partial = e.partial.map(|p| ScanResult::new(py, p.scan)).transpose()?;
+                let err = session_err(py, e.error);
+                err.value(py).setattr("partial", partial)?;
+                Err(err)
+            }
+        }
     }
 
     fn __repr__(&self) -> String {
@@ -920,6 +929,7 @@ fn flextight_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         base.setattr(name, false)?;
     }
     base.setattr("sense_code", py.None())?;
+    base.setattr("partial", py.None())?;
     m.add("FlextightError", base)?;
     m.add("TransientScanError", py.get_type::<TransientScanError>())?;
     m.add("ScanCanceled", py.get_type::<ScanCanceled>())?;
