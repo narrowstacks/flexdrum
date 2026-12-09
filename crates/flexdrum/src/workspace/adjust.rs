@@ -154,7 +154,7 @@ impl Workspace {
         }
         let before = self.film;
         if let Some(i) = self.selected.filter(|&i| self.docs[i].is_preview()) {
-            let g = flexdrum_imaging::film_guess::guess(&self.docs[i].doc().image, self.film);
+            let g = flexdrum_imaging::film_guess::guess(self.docs[i].pixels(), self.film);
             self.take_guess(g);
         }
         if self.film != before {

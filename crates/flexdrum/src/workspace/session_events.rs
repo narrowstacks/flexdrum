@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use flexdrum_acquisition::finish::{fit_for, size_cm};
-use flexdrum_acquisition::{ScanLook, finish_scan, scan_details};
+use flexdrum_acquisition::{ScanLook, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::detect;
 use flexdrum_imaging::develop::FitHints;
@@ -181,6 +181,7 @@ impl Workspace {
                 let start = workflow::default_setting(self.film);
                 let start = self.setups.start_setting(self.film, start);
                 let setting = fit_for(self.engine, start, &image, hints);
+                let view = Arc::new(image.downscale(VIEW_SIDE));
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // Earlier previews stay in the filmstrip with their crops; the newest goes first.
                 let n = self
@@ -197,7 +198,7 @@ impl Workspace {
                 };
                 let id = self.alloc_doc();
                 let display = self.preview_display(frame.id);
-                let mut d = Doc::new(
+                let mut d = Doc::with_view(
                     id,
                     name,
                     Kind::Preview {
@@ -206,6 +207,7 @@ impl Workspace {
                         display,
                     },
                     doc,
+                    view,
                 );
                 // The finished live frame stands in until the real render lands (no blank flash).
                 if let Some(l) = self.live.take().filter(|l| l.received >= l.total) {
@@ -380,39 +382,29 @@ impl Workspace {
         }
         self.status = format!("{what} {job} received, saving...");
         cx.spawn(async move |this, cx| {
-            let (doc, view, focus) = cx
+            let shown = cx
                 .background_executor()
                 .spawn(async move {
-                    let doc = finish_scan(image, &details, look, Some(&plan), stamp);
-                    let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                    // Whether the film lay flat: one side softer than the rest warns.
-                    let focus = Arc::new(crate::render::Focus::measure(&doc.image, &view));
-                    (doc, view, focus)
+                    crate::scan_cache::land(image, &details, look, &plan, stamp, VIEW_SIDE)
                 })
                 .await;
-            let focus_warning = focus
-                .soft
-                .map(|s| s.message(flexdrum_imaging::orient::Orient::of_setting(&doc.current())));
+            // Whether the film lay flat: one side softer than the rest warns.
+            let focus_warning = shown.focus.as_ref().and_then(|f| f.soft).map(|s| {
+                s.message(flexdrum_imaging::orient::Orient::of_setting(
+                    &shown.doc.current(),
+                ))
+            });
             if let Some(w) = &focus_warning {
                 log::warn!("scan {job}: {w}");
             }
-            let to_save = doc.clone();
+            let to_save = shown.doc.clone();
             let doc_name = path
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or(name);
             let _ = this.update(cx, |w, cx| {
-                let mut d = Doc::with_view(
-                    id,
-                    doc_name,
-                    Kind::Scan {
-                        path: Some(path.clone()),
-                    },
-                    doc,
-                    view,
-                );
+                let mut d = Doc::scan(id, doc_name, path.clone(), shown);
                 d.save = SaveState::Saving;
-                d.focus = Some(focus);
                 // Scans develop in parallel and can finish out of order; keep them in
                 // the order they were scanned (ids rise with each scan).
                 let i = w.docs.iter().rposition(|d| d.id < id).map_or(0, |p| p + 1);
@@ -435,7 +427,7 @@ impl Workspace {
                         Err(e) => SaveState::Failed(e.to_string()),
                     };
                     if result.is_ok() {
-                        d.written = Some(Flavor::Flexdrum);
+                        d.wrote(&path, Flavor::Flexdrum);
                     }
                 }
                 if result.is_ok() {

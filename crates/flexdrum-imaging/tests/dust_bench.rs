@@ -37,11 +37,11 @@ fn auto_on_real_scans() {
             }
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let (w, h) = (doc.image.width, doc.image.height);
+        let (w, h) = (doc.image.width(), doc.image.height());
         println!("{name}: {w}x{h} at {:.0} dpi", doc.dpi);
         let cm = 2.54 / doc.dpi as f32;
         let found = flexdrum_imaging::detect::detect(
-            &doc.image,
+            &doc.image.load().unwrap(),
             &flexdrum_imaging::detect::DetectOptions {
                 size_cm: (w as f32 * cm, h as f32 * cm),
                 positive: None,
@@ -56,7 +56,8 @@ fn auto_on_real_scans() {
         }
         for &level in &levels {
             let t = Instant::now();
-            let (mask, report) = dust::detect_report(&doc.image, doc.dpi, level / 100.0);
+            let (mask, report) =
+                dust::detect_report(&doc.image.load().unwrap(), doc.dpi, level / 100.0);
             let secs = t.elapsed().as_secs_f64();
             let pct = |n: usize| 100.0 * n as f64 / (w * h) as f64;
             let scratch = mask.data.iter().filter(|&&s| s == state::SCRATCH).count();
@@ -70,11 +71,11 @@ fn auto_on_real_scans() {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-            let cands = dust::candidates(&doc.image, doc.dpi, level / 100.0);
+            let cands = dust::candidates(&doc.image.load().unwrap(), doc.dpi, level / 100.0);
             write_csv(&dir.join(format!("{stem}.csv")), &cands);
-            write_sheets(&dir, &stem, &doc.image, &cands);
-            let mask = dust::detect(&doc.image, doc.dpi, level / 100.0);
-            let lines = dust::lines(&doc.image, doc.dpi, level / 100.0);
+            write_sheets(&dir, &stem, &doc.image.load().unwrap(), &cands);
+            let mask = dust::detect(&doc.image.load().unwrap(), doc.dpi, level / 100.0);
+            let lines = dust::lines(&doc.image.load().unwrap(), doc.dpi, level / 100.0);
             for l in &lines {
                 let (a, b) = (l.points[0], l.points[l.points.len() - 1]);
                 println!(
@@ -103,13 +104,13 @@ fn auto_on_real_scans() {
             rejected.sort_by(|a, b| b.significance.total_cmp(&a.significance));
             write_line_sheet(
                 &dir.join(format!("{stem}-lines.png")),
-                &doc.image,
+                &doc.image.load().unwrap(),
                 &mask,
                 &kept,
             );
             write_line_sheet(
                 &dir.join(format!("{stem}-lines-rejected.png")),
-                &doc.image,
+                &doc.image.load().unwrap(),
                 &mask,
                 &rejected,
             );

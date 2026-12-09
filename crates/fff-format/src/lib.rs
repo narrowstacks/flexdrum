@@ -17,11 +17,13 @@
 
 pub mod document;
 pub mod image;
+pub mod pixels;
 pub mod settings;
 pub mod tiff;
 
 pub use document::{Flavor, PreviewDeveloper, SaveOptions, ScanDocument, Uncorrected};
 pub use image::Image;
+pub use pixels::ScanPixels;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -31,6 +33,9 @@ pub enum Error {
     Plist(#[from] plist::Error),
     #[error("{0}")]
     Format(String),
+    /// A file the pixels were to be read back from changed (or went away) since they were read.
+    #[error("{} changed on disk since it was opened", .0.display())]
+    Changed(std::path::PathBuf),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

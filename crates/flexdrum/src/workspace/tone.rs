@@ -244,7 +244,7 @@ impl Workspace {
         let Some((i, rect)) = self.pick_area(view) else {
             return cx.notify();
         };
-        let patch = tone::patch(&self.docs[i].doc().image, rect);
+        let patch = tone::patch(self.docs[i].pixels(), rect);
         match t {
             ToneTool::Curve => {
                 let s = self.docs[i].setting();
@@ -299,7 +299,7 @@ impl Workspace {
         rect: (f32, f32, f32, f32),
         cx: &mut Context<Self>,
     ) {
-        let patch = tone::patch(&self.docs[i].doc().image, rect);
+        let patch = tone::patch(self.docs[i].pixels(), rect);
         let changed = self.edit_docs(&[i], Step::New, cx, |s| {
             tone::pick(&mut s.correction, Pick::Neutral, &patch, false)
         });

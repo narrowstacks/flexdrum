@@ -181,10 +181,17 @@ fn gray_weights(mix: GrayMix) -> [f32; 3] {
 }
 
 /// Fitted or stored negative parameters for a setting (fitted Flat when the setting has none).
-fn negative_params(doc: &ScanDocument) -> NegativeParams {
-    develop::negative_params(&doc.current()).unwrap_or_else(|| {
-        NegativeParams::analyze(&doc.image.downscale(1024), None, NegOutput::Flat, 0.1)
-    })
+fn negative_params(doc: &ScanDocument) -> Result<NegativeParams> {
+    if let Some(p) = develop::negative_params(&doc.current()) {
+        return Ok(p);
+    }
+    let preview = doc.image.load()?.downscale(1024);
+    Ok(NegativeParams::analyze(
+        &preview,
+        None,
+        NegOutput::Flat,
+        0.1,
+    ))
 }
 
 /// The open-light level of the scan on the 0..16383 scale.
@@ -244,7 +251,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
             // step of every inversion workflow.
             let neutral = match film {
                 Film::ColorNegative | Film::BwNegative => {
-                    let base = negative_params(doc).base;
+                    let base = negative_params(doc)?.base;
                     let open = base
                         .map(|b| (f64::from(b) * f64::from(CLIP) - f64::from(PEDESTAL)).max(1.0));
                     let max = open.iter().copied().fold(0.0, f64::max);
@@ -265,7 +272,7 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
             }
         }
         DngContent::LinearPositive => {
-            let params = negative_params(doc);
+            let params = negative_params(doc)?;
             if develop::negative_params(&setting).is_none() {
                 notes.push(
                     "the setting uses the classic engine; fitted Flat negative parameters".into(),
@@ -361,7 +368,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     let o = ByteOrder::Little;
     let setting = doc.current();
     let p = plan(doc, opts)?;
-    let (w, h) = develop::oriented_size(doc.image.width, doc.image.height, &setting);
+    let (w, h) = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
 
     // "Imacon Flextight 848" from the scanner's inquiry data: the maker goes in Make. The
     // scanner stays the camera of a DNG (raw editors key profiles on it); the roll's camera goes
@@ -377,7 +384,8 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
         Entry::longs(o, tag::WHITE_LEVEL, &[p.white; 3]),
     ];
     raw_entries.extend(resolution(o, doc.dpi));
-    let image = &doc.image;
+    let pixels = doc.image.load()?;
+    let image: &Image = &pixels;
     let samples = &p.samples;
     let setting_ref = &setting;
     let raw_pixels: tiff::PixelWriter = Box::new(move |wr: &mut dyn Write| {
@@ -423,7 +431,7 @@ pub fn export(doc: &ScanDocument, path: &Path, opts: &DngOptions) -> Result<DngR
     }
 
     // Preview and camera tags in IFD0.
-    let small = develop::orient_image(doc.image.downscale(PREVIEW_SIDE), &setting);
+    let small = develop::orient_image(pixels.downscale(PREVIEW_SIDE), &setting);
     let preview = render_srgb8(&p.samples.image(&small), &p);
     let color_matrix = invert(&p.forward);
     let mut ifd0 = vec![

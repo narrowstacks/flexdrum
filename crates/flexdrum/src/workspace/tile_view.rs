@@ -12,7 +12,6 @@ use crate::render::RenderInput;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::tiles::{self, Overlays, TileId};
 use crate::widgets::dock::INSET;
-use flexdrum_imaging::tile;
 
 /// Longest side of the navigator, points.
 const NAV_SIDE: f32 = 150.0;
@@ -35,7 +34,12 @@ impl Workspace {
     /// None when the scaled view is enough.
     fn tile_plan(&self) -> Option<((usize, usize), Vec<TileId>)> {
         let d = &self.docs[self.selected?];
-        let full = tile::output_size(&d.doc().image, &d.render_setting());
+        let img = &d.doc().image;
+        let full = flexdrum_imaging::develop::oriented_size(
+            img.width(),
+            img.height(),
+            &d.render_setting(),
+        );
         self.plan_for(full, 1.0)
     }
 
@@ -112,6 +116,10 @@ impl Workspace {
         }
         let color = self.view_color();
         let want = self.tile_overlays();
+        // Tiles are cut from the full scan, once it is in memory (`ensure_pixels`).
+        let Some(linear) = d.doc().image.resident().cloned() else {
+            return;
+        };
         if let (Some((full, shown)), true) = (self.tile_plan(), d.rendered.is_some()) {
             let wanted = self.tiles_with_ring(full, shown.clone());
             let d = &mut self.docs[i];
@@ -122,9 +130,8 @@ impl Workspace {
                 crate::perf::add(crate::perf::Work::TileLate, late as u64);
                 d.tiles.busy = true;
                 let n = missing.len();
-                let doc = d.doc().clone();
-                let input = RenderInput::new(&doc, d.render_setting(), color, 1.0);
-                let job = d.tiles.job(doc, input, missing, want, &d.repairs);
+                let input = RenderInput::new(d.doc(), d.render_setting(), color, 1.0);
+                let job = d.tiles.job(linear, input, missing, want, &d.repairs);
                 self.run_tiles(job, false, n, cx);
                 return;
             }
@@ -153,9 +160,8 @@ impl Workspace {
         }
         d.before_tiles.busy = true;
         let n = missing.len();
-        let doc = d.doc().clone();
-        let input = RenderInput::new(&doc, setting, color, 1.0);
-        let job = d.before_tiles.job(doc, input, missing, none, &d.repairs);
+        let input = RenderInput::new(d.doc(), setting, color, 1.0);
+        let job = d.before_tiles.job(linear, input, missing, none, &d.repairs);
         self.run_tiles(job, true, n, cx);
     }
 

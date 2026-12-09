@@ -197,14 +197,14 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
         drop(t);
         let setting = workflow::default_setting(Film::ColorNegative);
         let doc = ScanDocument::import_tiff(path, PixelEncoding::FlexColorGamma2, setting)?;
-        let small = doc.image.downscale(THUMB_SIDE * 2);
-        let dpi_small = doc.dpi * small.width as f64 / doc.image.width.max(1) as f64;
+        let small = doc.image.load()?.downscale(THUMB_SIDE * 2);
+        let dpi_small = doc.dpi * small.width as f64 / doc.image.width().max(1) as f64;
         let cur = doc.current();
         let dev = develop::develop(&small, &cur, doc.dark_std_dev(), dpi_small, true);
         return Ok(ScanInfo {
             kind: "tiff",
-            width: doc.image.width,
-            height: doc.image.height,
+            width: doc.image.width(),
+            height: doc.image.height(),
             dpi: doc.dpi,
             catalog: None,
             scanned: mtime,
@@ -682,6 +682,24 @@ impl Library {
         // Never walk a whole disk: skip the root and top-level folders.
         roots.retain(|r| r.components().count() > 3);
         self.relink(&roots, now)
+    }
+
+    /// The hash of the scan data (the image strips, see archive fixity) of the file at `path`,
+    /// when the library knows the file as it is now: same size and modification time as when
+    /// it was hashed. None for a file it does not know or that changed since: what keys the
+    /// cache of a scan's derived data, so a changed file never reads someone else's.
+    pub fn scan_data_hash(&self, path: &Path) -> Option<String> {
+        let p = std::fs::canonicalize(path).ok()?;
+        let meta = std::fs::metadata(&p).ok()?;
+        self.db()
+            .query_row(
+                "SELECT pixel_hash FROM files WHERE path = ?1 AND size = ?2 AND mtime = ?3
+                    AND missing = 0",
+                params![p.to_string_lossy(), meta.len() as i64, mtime_secs(&meta)],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .ok()
+            .flatten()
     }
 
     /// Updates a known file's size, time and hash after Flexdrum rewrote it (a save), without

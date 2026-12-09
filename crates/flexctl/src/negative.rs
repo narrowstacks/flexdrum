@@ -62,23 +62,23 @@ pub fn run(a: NegativeArgs) -> Result<()> {
     let mut docs = Vec::new();
     for path in &a.inputs {
         let mut doc = crate::open_scan(path)?;
-        let full = doc.image.clone();
+        let full = doc.image.load()?;
         let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
         let size_cm = (cm(full.width), cm(full.height));
-        let small = full.downscale(WORK_SIDE);
+        let small = Arc::new(full.downscale(WORK_SIDE));
         doc.dpi *= small.width as f64 / full.width as f64;
-        doc.image = Arc::new(small);
+        doc.image = small.clone().into();
         let name = path
             .file_stem()
             .map_or("scan".into(), |s| s.to_string_lossy().replace(' ', "-"));
-        docs.push((name, doc, size_cm));
+        docs.push((name, doc, size_cm, small));
     }
     let base = workflow::default_setting(Film::ColorNegative);
     let roll_fit = engine.output().filter(|_| docs.len() > 1).map(|output| {
         let frames: Vec<RollFrame> = docs
             .iter()
-            .map(|(_, d, cm)| RollFrame {
-                image: &d.image,
+            .map(|(_, _, cm, small)| RollFrame {
+                image: small,
                 size_cm: Some(*cm),
                 rect: None,
             })
@@ -86,13 +86,13 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         roll::fit(&frames, output)
     });
     let roll_id = roll::new_id();
-    for (name, doc, size_cm) in &mut docs {
+    for (name, doc, size_cm, small) in &mut docs {
         let hints = FitHints {
             size_cm: Some(*size_cm),
             ..FitHints::default()
         };
-        let plain = develop::fit(base.clone(), engine, &doc.image, false)?;
-        let fitted = develop::fit_with(base.clone(), engine, &doc.image, false, hints)?;
+        let plain = develop::fit(base.clone(), engine, small, false)?;
+        let fitted = develop::fit_with(base.clone(), engine, small, false, hints)?;
         let strength = a
             .crosstalk
             .unwrap_or_else(|| develop::crosstalk(&fitted).unwrap_or(0.0));
@@ -159,14 +159,14 @@ fn pick_neutral(
     s: &mut flexdrum_imaging::settings::ImageSetting,
     pt: (f32, f32),
 ) -> Result<()> {
-    let img = &doc.image;
+    let img = doc.image.load()?;
     let r = 0.005;
     let rect = PixelRect::from_fractions(
         (pt.0 - r, pt.1 - r, 2.0 * r, 2.0 * r),
         img.width,
         img.height,
     );
-    let stats = Densitometer::default().area(img, rect, 100_000);
+    let stats = Densitometer::default().area(&img, rect, 100_000);
     let patch = stats.channels.map(|c| c.mean_linear);
     let balance = develop::neutral_balance(s, patch).ok_or("not a negative engine")?;
     if let Adjustments::Negative {

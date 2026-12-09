@@ -192,6 +192,12 @@ impl OpenDoc {
         &self.view
     }
 
+    /// The full pixels' handle, to keep them in memory once read back or to record where they
+    /// were written (`ScanPixels`). Not an edit: pixels never change.
+    pub fn pixels_mut(&mut self) -> &mut flexdrum_imaging::document::ScanPixels {
+        &mut Arc::make_mut(&mut self.doc).image
+    }
+
     pub fn is_preview(&self) -> bool {
         matches!(self.kind, Kind::Preview { .. })
     }
@@ -238,8 +244,8 @@ impl OpenDoc {
     pub fn size_cm(&self) -> (f32, f32) {
         let dpi = self.doc.dpi.max(1.0) as f32;
         (
-            self.doc.image.width as f32 / dpi * 2.54,
-            self.doc.image.height as f32 / dpi * 2.54,
+            self.doc.image.width() as f32 / dpi * 2.54,
+            self.doc.image.height() as f32 / dpi * 2.54,
         )
     }
 
@@ -949,7 +955,7 @@ mod tests {
 
     fn open(kind: Kind) -> OpenDoc {
         let doc = scan_document();
-        let view = doc.image.clone();
+        let view = doc.image.load().unwrap();
         OpenDoc::new(1, "test".into(), kind, doc, view)
     }
 

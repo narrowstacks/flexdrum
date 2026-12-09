@@ -114,7 +114,10 @@ impl Library {
             match workflow::open_scan_file(&row.path) {
                 Ok(doc) => {
                     let s = setting.clone().unwrap_or_else(|| doc.current());
-                    match render_frame(&doc.image, &s, doc.dark_std_dev(), doc.dpi, color, box_px) {
+                    let frame_px = doc.image.load();
+                    match frame_px.and_then(|px| {
+                        render_frame(&px, &s, doc.dark_std_dev(), doc.dpi, color, box_px)
+                    }) {
                         Ok(img) => return Got::Frame(frame(img)),
                         Err(e) => e.to_string(),
                     }

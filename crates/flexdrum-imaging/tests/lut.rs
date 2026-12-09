@@ -216,9 +216,9 @@ fn real_scan_matches() {
         return;
     };
     let doc = workflow::open_scan_file(&path).unwrap();
-    let view = doc.image.downscale(1024);
+    let view = doc.image.load().unwrap().downscale(1024);
     let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
-    let size_cm = (cm(doc.image.width), cm(doc.image.height));
+    let size_cm = (cm(doc.image.width()), cm(doc.image.height()));
     let film = develop::film(&doc.current());
     let s = fitted(film, EngineKind::Print, &view, size_cm);
     for size in lut::SIZES {

@@ -184,7 +184,7 @@ impl Workspace {
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih);
-        let full = d.doc().image.width as f32 / d.view().width.max(1) as f32;
+        let full = d.doc().image.width() as f32 / d.view().width.max(1) as f32;
         (s > 0.0).then(|| full / s)
     }
 
@@ -219,7 +219,7 @@ impl Workspace {
         let d = &self.docs[self.selected?];
         let (iw, ih) = display_size(d);
         let s = self.fit_scale(iw, ih) * self.view_zoom;
-        Some(s * d.view().width as f32 / d.doc().image.width.max(1) as f32 * 100.0)
+        Some(s * d.view().width as f32 / d.doc().image.width().max(1) as f32 * 100.0)
     }
 
     pub(super) fn toggle_compare(&mut self, cx: &mut Context<Self>) {

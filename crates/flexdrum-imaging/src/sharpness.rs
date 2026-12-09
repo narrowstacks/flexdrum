@@ -107,7 +107,7 @@ impl Tile {
 
 /// Sharpness per tile of an image, in its own (film) orientation. Edge pixels that do not fill a
 /// whole tile are left out.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FocusMap {
     pub cols: usize,
     pub rows: usize,
@@ -148,8 +148,7 @@ impl FocusMap {
         let n = (t / BLOCK).pow(2);
         // Blocks are worked out again in each pass rather than kept: a 400 MP scan has 25
         // million of them.
-        let each_tile = |every: usize, f: &(dyn Fn(usize, &[Block]) + Sync)| {
-            let indices: Vec<usize> = (0..cols * rows).step_by(every.max(1)).collect();
+        let each_tile = |indices: Vec<usize>, f: &(dyn Fn(usize, &[Block]) + Sync)| {
             let per = indices.len().div_ceil(threads()).max(1);
             std::thread::scope(|s| {
                 for chunk in indices.chunks(per) {
@@ -166,7 +165,8 @@ impl FocusMap {
         };
         // Noise and grain: the range of the flattest blocks, from up to about 2000 tiles.
         let ranges = std::sync::Mutex::new(Vec::new());
-        each_tile((cols * rows) / 2000, &|_, b| {
+        let every = ((cols * rows) / 2000).max(1);
+        each_tile((0..cols * rows).step_by(every).collect(), &|_, b| {
             let r: Vec<f32> = b.iter().map(|b| b.range).collect();
             ranges.lock().unwrap_or_else(|e| e.into_inner()).extend(r);
         });
@@ -176,7 +176,7 @@ impl FocusMap {
         let tiles: Vec<std::sync::OnceLock<Tile>> = (0..cols * rows)
             .map(|_| std::sync::OnceLock::new())
             .collect();
-        each_tile(1, &|i, b| {
+        each_tile((0..cols * rows).collect(), &|i, b| {
             let mut r: Vec<f32> = b
                 .iter()
                 .filter(|b| b.range >= floor)
@@ -197,12 +197,12 @@ impl FocusMap {
             let cells: Vec<AtomicBool> = (0..w * h).map(|_| AtomicBool::new(false)).collect();
             let side = t / BLOCK;
             let crisp = (PEAK_SHARE * reference).max(MIN_PEAK);
-            each_tile(1, &|i, blocks| {
-                // Only in tiles that are sharp as a whole: blur keeps some steep steps (the
-                // flat-topped edges of a blurred thin line).
-                if tiles[i].judged().is_none_or(|s| s < crisp) {
-                    return;
-                }
+            // Only in tiles that are sharp as a whole: blur keeps some steep steps (the
+            // flat-topped edges of a blurred thin line). The other tiles are not read again.
+            let sharp = (0..cols * rows)
+                .filter(|&i| tiles[i].judged().is_some_and(|s| s >= crisp))
+                .collect();
+            each_tile(sharp, &|i, blocks| {
                 for (k, b) in blocks.iter().enumerate() {
                     if b.range < floor || b.step < crisp * b.range {
                         continue;
@@ -241,6 +241,39 @@ impl FocusMap {
             },
             peaks,
         )
+    }
+
+    /// The map as bytes for a disk cache (little-endian, see [`FocusMap::from_bytes`]).
+    pub fn to_bytes(&self, out: &mut Vec<u8>) {
+        put_u32(out, self.cols);
+        put_u32(out, self.rows);
+        put_u32(out, self.tile);
+        out.extend(self.reference.to_le_bytes());
+        for t in &self.tiles {
+            out.extend(t.sharpness.to_le_bytes());
+            out.extend(t.texture.to_le_bytes());
+        }
+    }
+
+    /// A map from [`FocusMap::to_bytes`], advancing `b`; None if it does not read back whole.
+    pub fn from_bytes(b: &mut &[u8]) -> Option<FocusMap> {
+        let (cols, rows, tile) = (take_u32(b)?, take_u32(b)?, take_u32(b)?);
+        let reference = take_f32(b)?;
+        let tiles = (0..cols.checked_mul(rows)?)
+            .map(|_| {
+                Some(Tile {
+                    sharpness: take_f32(b)?,
+                    texture: take_f32(b)?,
+                })
+            })
+            .collect::<Option<Vec<Tile>>>()?;
+        Some(FocusMap {
+            cols,
+            rows,
+            tile,
+            tiles,
+            reference,
+        })
     }
 
     pub fn tile(&self, col: usize, row: usize) -> Tile {
@@ -550,7 +583,7 @@ impl SoftRegion {
 /// Focus peaking on a grid (usually the size the image is shown at): a cell is set where a block
 /// of the scan under it is nearly as crisp as the sharpest part of the frame. Measured at the
 /// scan's own resolution, so it shows the scan's sharpness, not the view's.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Peaks {
     pub width: usize,
     pub height: usize,
@@ -561,6 +594,47 @@ impl Peaks {
     pub fn get(&self, x: usize, y: usize) -> bool {
         self.cells[y * self.width + x]
     }
+
+    /// The peaks as bytes for a disk cache: width and height, then the cells as bits.
+    pub fn to_bytes(&self, out: &mut Vec<u8>) {
+        put_u32(out, self.width);
+        put_u32(out, self.height);
+        out.extend(
+            self.cells
+                .chunks(8)
+                .map(|c| c.iter().rev().fold(0u8, |b, &on| b << 1 | u8::from(on))),
+        );
+    }
+
+    /// Peaks from [`Peaks::to_bytes`], advancing `b`; None if they do not read back whole.
+    pub fn from_bytes(b: &mut &[u8]) -> Option<Peaks> {
+        let (width, height) = (take_u32(b)?, take_u32(b)?);
+        let n = width.checked_mul(height)?;
+        let bits = take(b, n.div_ceil(8))?;
+        Some(Peaks {
+            width,
+            height,
+            cells: (0..n).map(|i| bits[i / 8] >> (i % 8) & 1 == 1).collect(),
+        })
+    }
+}
+
+fn put_u32(out: &mut Vec<u8>, v: usize) {
+    out.extend((v as u32).to_le_bytes());
+}
+
+fn take<'a>(b: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+    let (head, rest) = b.split_at_checked(n)?;
+    *b = rest;
+    Some(head)
+}
+
+fn take_u32(b: &mut &[u8]) -> Option<usize> {
+    Some(u32::from_le_bytes(take(b, 4)?.try_into().ok()?) as usize)
+}
+
+fn take_f32(b: &mut &[u8]) -> Option<f32> {
+    Some(f32::from_le_bytes(take(b, 4)?.try_into().ok()?))
 }
 
 #[cfg(test)]
@@ -620,6 +694,25 @@ mod tests {
                     / m.rows as f32
             })
             .collect()
+    }
+
+    #[test]
+    fn map_and_peaks_read_back_from_bytes() {
+        let (w, h) = (384, 256);
+        let img = blur(&blocks(w, h), |x, _| if x < w / 2 { 0 } else { 3 });
+        let (map, peaks) = FocusMap::measure_peaks(&img, 101, 67);
+        assert!(peaks.cells.iter().any(|&c| c) && peaks.cells.iter().any(|&c| !c));
+        let mut b = Vec::new();
+        map.to_bytes(&mut b);
+        peaks.to_bytes(&mut b);
+        let mut r = b.as_slice();
+        assert_eq!(FocusMap::from_bytes(&mut r).as_ref(), Some(&map));
+        assert_eq!(Peaks::from_bytes(&mut r).as_ref(), Some(&peaks));
+        assert!(r.is_empty());
+        // Cut short, nothing reads back.
+        let mut short = &b[..b.len() - 1];
+        assert!(FocusMap::from_bytes(&mut short).is_some());
+        assert!(Peaks::from_bytes(&mut short).is_none());
     }
 
     #[test]

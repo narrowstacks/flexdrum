@@ -1318,7 +1318,7 @@ mod tests {
                 }
 
                 let r = render_view(
-                    &doc.image,
+                    &doc.image.load().unwrap(),
                     &render_input(
                         &doc.current(),
                         doc.dark_std_dev(),
@@ -1357,12 +1357,13 @@ mod tests {
         color.color.rgb = OutputSpace::ProPhoto;
         let s = doc.current();
         let r = render_view(
-            &doc.image,
+            &doc.image.load().unwrap(),
             &render_input(&s, 2.0, doc.dpi, 1.0, &color),
             (false, false),
             &RepairCache::default(),
         );
-        let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        let developed =
+            develop::develop_scaled(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true, 1.0).image;
         assert_eq!(
             r.image.as_bytes(0).unwrap(),
             to_render_image(&developed).as_bytes(0).unwrap()
@@ -1414,10 +1415,11 @@ mod tests {
             eprintln!("{label}: median {:.1} ms, min {:.1} ms", ms[7], ms[0]);
         };
         time("develop only", &|| {
-            develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);
+            develop::develop_scaled(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true, 1.0);
         });
         time("before (develop, upload, histogram, clipping)", &|| {
-            let d = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0);
+            let d =
+                develop::develop_scaled(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true, 1.0);
             let _ = to_render_image(&d.image);
             let _ = Histogram::of(&d.image, d.gray);
             let _ = clipping_masks(&d.image);
@@ -1441,7 +1443,7 @@ mod tests {
         ] {
             time(label, &|| {
                 render_view(
-                    &doc.image,
+                    &doc.image.load().unwrap(),
                     &render_input(&s, 2.0, doc.dpi, 1.0, &c),
                     (false, false),
                     &RepairCache::default(),
@@ -1451,13 +1453,14 @@ mod tests {
         let c = with(Some(p3_display()));
         time("after, P3 display, clipping overlays on", &|| {
             render_view(
-                &doc.image,
+                &doc.image.load().unwrap(),
                 &render_input(&s, 2.0, doc.dpi, 1.0, &c),
                 (true, true),
                 &RepairCache::default(),
             );
         });
-        let developed = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        let developed =
+            develop::develop_scaled(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true, 1.0).image;
         let c = with(Some(p3_display()));
         let conv = c.conversion(develop::color_source(&s), false).unwrap();
         time("  export conversion alone", &|| {
@@ -1490,7 +1493,7 @@ mod tests {
             let s = default_setting(Film::ColorNegative);
             develop::fit(s, EngineKind::Print, img, false).unwrap()
         });
-        let mut img = (*doc.image).clone();
+        let mut img = (*doc.image.load().unwrap()).clone();
         for (x, y) in [(20, 30), (80, 60), (130, 100), (50, 90)] {
             for c in 0..3 {
                 img.data[(y * img.width + x) * 3 + c] /= 4;
@@ -1608,7 +1611,7 @@ mod tests {
             let s = default_setting(Film::ColorNegative);
             develop::fit(s, EngineKind::Print, img, false).unwrap()
         });
-        let view = doc.image.clone();
+        let view = doc.image.load().unwrap();
         assert!(drafts(&view) && !drafts(&view.downscale(DRAFT_SIDE)));
         let color = ViewColor::unmanaged();
         let mut s = doc.current();
@@ -1802,7 +1805,8 @@ mod tests {
     fn the_histogram_sample_follows_the_whole_picture() {
         let doc = scan(480, 320, |_| default_setting(Film::Positive));
         let s = doc.current();
-        let mut out = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
+        let mut out =
+            develop::develop_scaled(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true, 1.0).image;
         ViewColor::unmanaged()
             .conversion(develop::color_source(&s), false)
             .unwrap()

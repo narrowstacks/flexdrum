@@ -24,7 +24,8 @@ pub fn open_scan_file(path: &std::path::Path) -> crate::Result<ScanDocument> {
 pub fn open_film_pixels(path: &std::path::Path) -> crate::Result<(Image, bool)> {
     let doc = open_scan_file(path)?;
     let positive = crate::develop::film(&doc.current()).is_positive();
-    let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|a| (*a).clone());
+    let image = doc.image.load()?;
+    let image = std::sync::Arc::try_unwrap(image).unwrap_or_else(|a| (*a).clone());
     Ok((image, positive))
 }
 

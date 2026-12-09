@@ -98,7 +98,7 @@ impl Densi {
 
     /// Statistics over a film-space rect of `d`, cached per document and pixel rect.
     pub(super) fn stats(&self, d: &Doc, rect: (f32, f32, f32, f32)) -> AreaStats {
-        let img = &d.doc().image;
+        let img = d.pixels();
         let r = PixelRect::from_fractions(rect, img.width, img.height);
         let mut cache = self.cache.borrow_mut();
         if cache.len() > 32 {
@@ -217,7 +217,7 @@ impl Workspace {
         let s = d.setting();
         let gray = develop::is_gray(&s);
         let conv = self.export_color().conversion_for(&s).ok()?;
-        let img = &d.doc().image;
+        let img = d.pixels();
         let (x, y) = pixel_at(img, film);
         let patch = PixelRect::around(x, y, self.dens.radius(), img.width, img.height).pixels(img);
         let mut look = self.dens.look.borrow_mut();
@@ -333,7 +333,7 @@ impl Workspace {
         );
         let o3 = |o: Option<[String; 3]>| o.map_or("-".into(), |o| o.join(" ").trim().to_string());
         for (n, p) in self.dens.pins.iter().enumerate() {
-            let r = point(&m, &d.doc().image, *p, self.dens.radius());
+            let r = point(&m, d.pixels(), *p, self.dens.radius());
             out += &format!(
                 "dens pin {}: {} out={}\n",
                 n + 1,
@@ -350,7 +350,7 @@ impl Workspace {
             );
         }
         if let Some((f, _)) = self.dens.hover {
-            let r = point(&m, &d.doc().image, f, self.dens.radius());
+            let r = point(&m, d.pixels(), f, self.dens.radius());
             out += &format!(
                 "dens hover: {} out={}\n",
                 r3(self.shown(r, &s.base)),
@@ -476,11 +476,11 @@ impl Workspace {
         let (mw, mh) = (w * k, h * k);
         let (sw, _) = self
             .display()
-            .size((d.doc().image.width as f32, d.doc().image.height as f32));
+            .size((d.doc().image.width() as f32, d.doc().image.height() as f32));
         let box_side = ((2 * self.dens.radius() + 1) as f32 * mw / sw.max(1.0)).max(4.0);
         let m = meter(d.doc());
         let base = self.base_now(d);
-        let r = self.shown(point(&m, &d.doc().image, film, self.dens.radius()), &base);
+        let r = self.shown(point(&m, d.pixels(), film, self.dens.radius()), &base);
         let out = self.output_at(d, film);
         let peaks = Self::focus_overlay(d)
             .filter(|_| self.focus_ui.peaking)
@@ -908,7 +908,7 @@ impl Workspace {
         if !self.dens.pins.is_empty() {
             panel = panel.child(head_row("Points".into()));
             for (n, f) in self.dens.pins.iter().enumerate() {
-                let r = self.shown(point(&m, &d.doc().image, *f, self.dens.radius()), &s.base);
+                let r = self.shown(point(&m, d.pixels(), *f, self.dens.radius()), &s.base);
                 let remove = tid(
                     format!("dens-pin-x-{}", n + 1),
                     tool_button(("dens-pin-x", n), IconName::X, "Remove this point")

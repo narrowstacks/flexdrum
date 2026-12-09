@@ -154,16 +154,17 @@ impl Workspace {
     pub(super) fn pick_area(&self, view: (f32, f32)) -> Option<(usize, (f32, f32, f32, f32))> {
         let (i, (x, y)) = (self.selected?, self.film_point(view)?);
         let img = &self.docs[i].doc().image;
-        let side = PICK_SIDE * img.width.min(img.height) as f32;
-        let (w, h) = (side / img.width as f32, side / img.height as f32);
-        let r = PixelRect::from_fractions((x - w / 2.0, y - h / 2.0, w, h), img.width, img.height);
+        let (iw, ih) = (img.width(), img.height());
+        let side = PICK_SIDE * iw.min(ih) as f32;
+        let (w, h) = (side / iw as f32, side / ih as f32);
+        let r = PixelRect::from_fractions((x - w / 2.0, y - h / 2.0, w, h), iw, ih);
         Some((
             i,
             (
-                r.x0 as f32 / img.width as f32,
-                r.y0 as f32 / img.height as f32,
-                (r.x1 - r.x0) as f32 / img.width as f32,
-                (r.y1 - r.y0) as f32 / img.height as f32,
+                r.x0 as f32 / iw as f32,
+                r.y0 as f32 / ih as f32,
+                (r.x1 - r.x0) as f32 / iw as f32,
+                (r.y1 - r.y0) as f32 / ih as f32,
             ),
         ))
     }

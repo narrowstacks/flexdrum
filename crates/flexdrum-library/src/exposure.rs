@@ -27,7 +27,7 @@ fn linear(path: &Path) -> Result<Image> {
         return Ok(lin);
     }
     let doc = workflow::open_scan_file(path)?;
-    Ok(doc.image.downscale(1000))
+    Ok(doc.image.load()?.downscale(1000))
 }
 
 /// Measures one scan file whose full image is `width` x `height` at `dpi`.

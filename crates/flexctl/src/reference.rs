@@ -40,7 +40,7 @@ const WORK_SIDE: usize = 2400;
 
 pub fn run(a: MatchArgs) -> Result<()> {
     let mut doc = crate::open_scan(&a.input)?;
-    let full = doc.image.clone();
+    let full = doc.image.load()?;
     let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
     let size_cm = (cm(full.width), cm(full.height));
     let work = Arc::new(full.downscale(WORK_SIDE));
@@ -101,7 +101,7 @@ pub fn run(a: MatchArgs) -> Result<()> {
             .file_stem()
             .map_or("scan".into(), |s| s.to_string_lossy().replace(' ', "-"));
         let mut view = doc.clone();
-        view.image = work.clone();
+        view.image = work.clone().into();
         for (label, s) in [("before", &setting), ("matched", &matched)] {
             if let Some(cur) = view.settings.current_mut() {
                 *cur = develop::keep_orientation(cur, s.clone());

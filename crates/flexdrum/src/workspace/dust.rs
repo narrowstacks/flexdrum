@@ -145,7 +145,7 @@ impl Workspace {
         let add = self.dust_ui.brush == Brush::Add;
         let size = self.dust_ui.size;
         let img = &self.docs[i].doc().image;
-        let (w, h) = (img.width, img.height);
+        let (w, h) = (img.width(), img.height());
         self.edit_selected(Step::New, cx, |s| {
             let (shown_w, _) = develop::oriented_size(w, h, s);
             let stroke = Stroke {

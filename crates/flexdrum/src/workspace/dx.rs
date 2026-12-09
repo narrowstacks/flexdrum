@@ -41,7 +41,7 @@ impl Workspace {
         let Some(d) = self.docs.iter().find(|d| d.id == doc && d.is_preview()) else {
             return;
         };
-        let image = d.doc().image.clone();
+        let image = d.pixels().clone();
         let size_cm = d.size_cm();
         cx.spawn(async move |this, cx| {
             let reading = cx

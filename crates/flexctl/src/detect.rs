@@ -69,7 +69,7 @@ fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
             .and_then(|m| m.frame_name.clone());
         let positive = develop::film(&doc.current()).is_positive();
         let dpi = a.dpi.unwrap_or(doc.dpi);
-        let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|i| (*i).clone());
+        let image = std::sync::Arc::try_unwrap(doc.image.load()?).unwrap_or_else(|i| (*i).clone());
         return Ok((image, dpi, frame, positive));
     }
     let spec = a

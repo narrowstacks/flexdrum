@@ -251,7 +251,7 @@ impl Workspace {
             .into_iter()
             .map(|i| {
                 let img = &self.docs[i].doc().image;
-                export_bytes(&spec, img.width, img.height)
+                export_bytes(&spec, img.width(), img.height())
             })
             .sum();
         if !self.disk_room_for(super::disk_space::DiskWhat::Export, need, cx) {

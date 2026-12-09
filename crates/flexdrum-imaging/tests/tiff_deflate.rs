@@ -68,7 +68,7 @@ fn decode_with_tiff_crate(path: &PathBuf) -> (u32, u32, Vec<u16>, Vec<u8>) {
 #[test]
 fn rgb16_deflate_round_trips_and_shrinks() {
     let d = doc(213, 157); // odd sizes: partial last strip
-    let (img, _) = d.render();
+    let (img, _) = d.render().unwrap();
     let plain = temp("p16.tif");
     let packed = temp("c16.tif");
     d.export_tiff_with(
@@ -113,7 +113,7 @@ fn predictor_wraps_correctly_for_16_bit_steps_across_byte_boundaries() {
     let c = temp("wrap-c.tif");
     d.export_tiff_with(&c, 16, &unconverted()).unwrap();
     let (_, _, got, _) = decode_with_tiff_crate(&c);
-    let (rendered, _) = d.render();
+    let (rendered, _) = d.render().unwrap();
     let want: Vec<u16> = rendered.data.iter().map(|&v| flexcolor16(v)).collect();
     assert_eq!(got, want);
 }
@@ -123,7 +123,7 @@ fn gray_and_eight_bit_deflate_decode() {
     let mut d = doc(97, 61);
     *d.settings.current_mut().unwrap() =
         workflow::default_setting(flexdrum_imaging::develop::Film::BwPositive);
-    let (img, gray) = d.render();
+    let (img, gray) = d.render().unwrap();
     assert!(gray);
     for bits in [8u16, 16] {
         let p = temp(&format!("g{bits}.tif"));

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_kit::*;
 
-use flexdrum_imaging::{develop, tile};
+use flexdrum_imaging::develop;
 
 use super::{HistKey, Workspace, view_scale};
 use crate::doc::BeforeKind;
@@ -198,7 +198,7 @@ impl Workspace {
         let tiles_of = (
             render::view_key(&setting, &color, false),
             setting.clone(),
-            tile::output_size(&d.doc().image, &setting),
+            develop::oriented_size(d.doc().image.width(), d.doc().image.height(), &setting),
         );
         let input = render::RenderInput::new(d.doc(), setting, color, view_scale(&view, d.doc()));
         cx.spawn(async move |this, cx| {

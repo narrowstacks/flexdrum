@@ -64,7 +64,7 @@ pub fn run(a: BuildProfileArgs) -> Result<()> {
         let g = points(g, 4, "grid")?;
         let gs = points(gs, 2, "gray")?;
         let doc = crate::open_scan(scan)?;
-        let image = std::sync::Arc::try_unwrap(doc.image).unwrap_or_else(|i| (*i).clone());
+        let image = std::sync::Arc::try_unwrap(doc.image.load()?).unwrap_or_else(|i| (*i).clone());
         let grid = Grid {
             a1: g[0],
             a22: g[1],

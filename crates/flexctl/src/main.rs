@@ -913,7 +913,7 @@ fn write_outputs_with(
             path: p,
             kind: "fff",
             format: "fff",
-            size: Some((doc.image.width as u32, doc.image.height as u32)),
+            size: Some((doc.image.width() as u32, doc.image.height() as u32)),
             dpi: Some(doc.dpi),
             bits: Some(16),
         })?;
@@ -942,7 +942,7 @@ fn write_outputs_with(
                 roundtrip::wrote(&p, &exported);
                 let (w, h) = exported.size;
                 let (fw, fh) =
-                    develop::oriented_size(doc.image.width, doc.image.height, &doc.current());
+                    develop::oriented_size(doc.image.width(), doc.image.height(), &doc.current());
                 let full = fw.max(fh).max(1) as f64;
                 let long = f64::from(w.max(h));
                 done.add(Written {
@@ -1056,8 +1056,8 @@ fn result_json(doc: &ScanDocument, files: &[Written], started: Instant) -> serde
             .and_then(|m| m.scanner.as_deref())
             .filter(|m| !m.is_empty()),
         "film": film_name(develop::film(&doc.current())),
-        "width": doc.image.width,
-        "height": doc.image.height,
+        "width": doc.image.width(),
+        "height": doc.image.height(),
         "dpi": num(doc.dpi),
     })
 }
@@ -1412,7 +1412,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let doc = scan_document(scan, &details, &out)?;
             eprintln!(
                 "{} x {} px at {:.0} dpi",
-                doc.image.width, doc.image.height, doc.dpi
+                doc.image.width(),
+                doc.image.height(),
+                doc.dpi
             );
             let files = write_outputs(&doc, &out, output.as_deref(), frame, None)?;
             if json {
@@ -1485,8 +1487,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let c = &src.created;
                 print_json(&serde_json::json!({
                     "file": input.display().to_string(),
-                    "width": doc.image.width,
-                    "height": doc.image.height,
+                    "width": doc.image.width(),
+                    "height": doc.image.height(),
                     "dpi": num(doc.dpi),
                     "source": {
                         "device_type": src.device_type,
@@ -1518,7 +1520,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             println!(
                 "image     {} x {} px, {:.0} dpi",
-                doc.image.width, doc.image.height, doc.dpi
+                doc.image.width(),
+                doc.image.height(),
+                doc.dpi
             );
             println!(
                 "source    device {} model {} dark sd {:.2}, frame {}, scanned {}-{:02}-{:02} {:02}:{:02}",
@@ -1628,13 +1632,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             eprintln!(
                 "{}: {} x {} px at {:.0} dpi",
                 input.display(),
-                doc.image.width,
-                doc.image.height,
+                doc.image.width(),
+                doc.image.height(),
                 doc.dpi
             );
             if !keep_settings {
                 let base = convert_base_setting(&out, &doc, import.is_some())?;
-                let s = fit_setting(base, &out, &doc.image, Some(doc.dpi as f32))?;
+                let s = fit_setting(base, &out, &*doc.image.load()?, Some(doc.dpi as f32))?;
                 doc.settings.settings.push(s);
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }

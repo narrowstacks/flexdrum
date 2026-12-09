@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gpui_kit::*;
 
 use super::{Doc, Workspace};
-use crate::render::{self, FocusOverlay};
+use crate::render::{self, FocusOverlay, VIEW_SIDE};
 use crate::theme::{TextRole, TextRoleExt};
 use flexdrum_imaging::orient::Orient;
 
@@ -40,21 +40,37 @@ impl Workspace {
             return;
         }
         let Some(i) = self.selected else { return };
+        let store = self.library.scan_store();
         let d = &mut self.docs[i];
         let id = d.id;
         if self.focus_ui.map {
             Self::ensure_backdrop(d, cx);
         }
         let Some(focus) = d.focus.clone() else {
+            // Measured on the full scan, once it is in memory (`ensure_pixels`).
+            let Some(scan) = d.doc().image.resident().cloned() else {
+                return;
+            };
             if d.measuring_focus {
                 return;
             }
             d.measuring_focus = true;
-            let (scan, view) = (d.doc().clone(), d.view().clone());
+            let view = d.view().clone();
+            // Kept in the cache with the scan's view, for the next time it opens.
+            let keep = match d.kind() {
+                crate::doc::Kind::Scan { path: Some(p) } => store.map(|s| (s, p.clone())),
+                _ => None,
+            };
             cx.spawn(async move |this, cx| {
                 let focus = cx
                     .background_executor()
-                    .spawn(async move { Arc::new(render::Focus::measure(&scan.image, &view)) })
+                    .spawn(async move {
+                        let focus = render::Focus::measure(&scan, &view);
+                        if let Some((store, path)) = keep {
+                            store.keep(&path, VIEW_SIDE, &view, Some(&focus));
+                        }
+                        Arc::new(focus)
+                    })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {

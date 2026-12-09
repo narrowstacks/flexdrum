@@ -1,16 +1,15 @@
 //! Open documents: selection, filmstrip clicks, closing and opening files.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use flexdrum_imaging::develop;
-use flexdrum_imaging::workflow;
 use gpui_kit::*;
 
 use super::pick::{PickKind, pick_paths};
 use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
+use crate::scan_cache;
 
 impl Workspace {
     pub(super) fn alloc_doc(&mut self) -> u64 {
@@ -164,6 +163,46 @@ impl Workspace {
         }
     }
 
+    // ---- full pixels -----------------------------------------------------------------------
+
+    /// Reads the selected document's full pixels back from its file in the background when
+    /// they are not in memory (a scan opened from the cache), once; they stay when they
+    /// arrive. Tiles, focus, dust and the pickers wait for them; the view shows meanwhile.
+    /// Called on every render.
+    pub(super) fn ensure_pixels(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.selected.and_then(|i| self.docs.get_mut(i)) else {
+            return;
+        };
+        if d.doc().image.resident().is_some() || d.pixels != super::PixelLoad::Idle {
+            return;
+        }
+        d.pixels = super::PixelLoad::Loading;
+        let (id, pixels) = (d.id, d.doc().image.clone());
+        cx.spawn(async move |this, cx| {
+            let got = cx
+                .background_executor()
+                .spawn(async move { pixels.load() })
+                .await;
+            let _ = this.update(cx, |w, cx| {
+                let Some(d) = w.docs.iter_mut().find(|d| d.id == id) else {
+                    return;
+                };
+                match got {
+                    Ok(image) => {
+                        d.pixels = super::PixelLoad::Idle;
+                        d.pixels_mut().keep(image);
+                    }
+                    Err(e) => {
+                        w.status = format!("Could not read the full scan of {}: {e}", d.name);
+                        d.pixels = super::PixelLoad::Failed(e.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     // ---- files ---------------------------------------------------------------------------
 
     pub(super) fn open_files(&mut self, cx: &mut Context<Self>) {
@@ -189,32 +228,22 @@ impl Workspace {
                     continue;
                 }
                 let p = path.clone();
+                let Ok(store) = this.update(cx, |w, _| w.library.scan_store()) else {
+                    return;
+                };
                 let loaded = cx
                     .background_executor()
-                    .spawn(async move {
-                        let doc = workflow::open_scan_file(&p)?;
-                        // Downscaling a full scan takes a while; keep it off the main thread.
-                        let view = Arc::new(doc.image.downscale(VIEW_SIDE));
-                        Ok::<_, flexdrum_imaging::Error>((doc, view))
-                    })
+                    .spawn(async move { scan_cache::open(&p, store.as_ref(), VIEW_SIDE) })
                     .await;
                 let _ = this.update(cx, |w, cx| {
                     match loaded {
-                        Ok((doc, view)) => {
+                        Ok(shown) => {
                             let name = path
                                 .file_stem()
                                 .map(|s| s.to_string_lossy().into_owned())
                                 .unwrap_or_default();
                             let id = w.alloc_doc();
-                            w.docs.push(Doc::with_view(
-                                id,
-                                name,
-                                Kind::Scan {
-                                    path: Some(path.clone()),
-                                },
-                                doc,
-                                view,
-                            ));
+                            w.docs.push(Doc::scan(id, name, path.clone(), shown));
                             let i = w.docs.len() - 1;
                             w.select(Some(i), cx);
                             w.library_attach(id, path.clone(), crate::clock::now(), cx);

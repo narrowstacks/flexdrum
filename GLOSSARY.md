@@ -124,6 +124,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   rating; no pixels are copied.
 - **Content hash**: SHA-256 of a scan file; how the library recognizes a file that was moved or
   renamed (**relinking**).
+- **Cache folder**: one folder of entries rebuilt from scan files on demand (a saved scan's view
+  and focus measurements so far), with one size cap and least-recently-used eviction (Settings >
+  Viewer > Cache). Entries are keyed by the scan data hash, so a settings-only save keeps them.
 - **Fixity check**: re-hashing library files to find ones whose bytes changed without Flexdrum
   writing them. Read-only. Results per file: verified, **possibly damaged** (other bytes, same
   size and modification time), **metadata changed** (other bytes, same scan data, newer time),

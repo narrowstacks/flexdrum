@@ -184,7 +184,7 @@ fn scan_dng_structure_and_pixels() {
     assert_eq!(raw.uints(O, dng::tag::BLACK_LEVEL), Some(vec![35; 3]));
     assert_eq!(raw.uints(O, dng::tag::WHITE_LEVEL), Some(vec![16383; 3]));
     assert_eq!(raw.rational(O, tag::X_RESOLUTION), Some(3200.0));
-    let oriented = develop::orient_image(d.image.as_ref().clone(), &s);
+    let oriented = develop::orient_image((*d.image.load().unwrap()).clone(), &s);
     assert_eq!(size, (80, 120), "turned a quarter");
     assert_eq!(data, oriented.data);
     std::fs::remove_file(&path).ok();
@@ -202,7 +202,7 @@ fn raw_negative_neutral_is_the_film_base() {
         assert!((r.as_shot_neutral[c] - n[c]).abs() < 1e-5);
     }
     // The negative itself, unchanged.
-    assert_eq!(data, d.image.data);
+    assert_eq!(data, d.image.load().unwrap().data);
     std::fs::remove_file(&path).ok();
 }
 
@@ -440,7 +440,7 @@ fn real_scan_exports() {
     eprintln!("{r:?}");
     let (_, _, data, size) = read(&path);
     assert_eq!(size, (r.width, r.height));
-    let oriented = develop::orient_image(d.image.as_ref().clone(), &d.current());
+    let oriented = develop::orient_image((*d.image.load().unwrap()).clone(), &d.current());
     assert!(data == oriented.data, "raw pixels differ from the scan");
     drop(data);
     let half = temp("real-half.tiff");

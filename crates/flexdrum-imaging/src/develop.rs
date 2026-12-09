@@ -1779,8 +1779,14 @@ mod tests {
             ..Default::default()
         });
         let doc = doc_with_dark(2.0, s.clone());
-        let (rendered, gray) = doc.render();
-        let d = develop(&doc.image, &s, doc.dark_std_dev(), doc.dpi, true);
+        let (rendered, gray) = doc.render().unwrap();
+        let d = develop(
+            &doc.image.load().unwrap(),
+            &s,
+            doc.dark_std_dev(),
+            doc.dpi,
+            true,
+        );
         assert_eq!((d.image.width, d.image.height), (30, 40));
         assert_eq!(d.image.data, rendered.data);
         assert_eq!(d.gray, gray);
@@ -1796,10 +1802,17 @@ mod tests {
         let s = ImageSetting::new("x", c);
         let doc = doc_with_dark(6.0, s.clone());
         assert_eq!(doc.dark_std_dev(), 6.0);
-        let (export, _) = doc.render();
-        let on_screen = develop(&doc.image, &s, doc.dark_std_dev(), doc.dpi, true).image;
+        let (export, _) = doc.render().unwrap();
+        let on_screen = develop(
+            &doc.image.load().unwrap(),
+            &s,
+            doc.dark_std_dev(),
+            doc.dpi,
+            true,
+        )
+        .image;
         assert_eq!(on_screen.data, export.data);
-        let old_viewer = develop(&doc.image, &s, 2.0, doc.dpi, true).image;
+        let old_viewer = develop(&doc.image.load().unwrap(), &s, 2.0, doc.dpi, true).image;
         assert_ne!(old_viewer.data, export.data);
     }
 

@@ -94,8 +94,9 @@ Implemented (2026-12-05), first phase:
   background (today a new or changed file is hashed in full when imported); a pixel hash so a
   file that was both moved and re-saved is still found.
 - Watch library folders (`notify`) for adds and renames while the app runs.
-- Live scanner previews in `previews` (preview-cache), one cache folder and LRU eviction;
-  larger rendered previews on disk.
+- Live scanner previews (preview-cache) and larger rendered previews on disk, as kinds of the
+  cache folder (`flexdrum_library::Cache`, done 2026-12-09 with scans' working copies and focus
+  maps: one folder, one size cap, one LRU; thumbnails stay in the `previews` table).
 - Grid: virtualized scrolling past 500 scans, multi-select, keyboard navigation, sort options,
   date-range and engine, camera and holder filters in the app (flexctl has dates), grouping
   into proposed rolls by folder or date for unassigned imports, editing roll and frame fields

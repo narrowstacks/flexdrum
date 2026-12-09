@@ -17,13 +17,13 @@ fn real_scan_has_a_frame() {
     }
     let doc = workflow::open_scan_file(&path).unwrap();
     let cm = |px: usize| (px as f64 * 2.54 / doc.dpi.max(1.0)) as f32;
-    let size_cm = (cm(doc.image.width), cm(doc.image.height));
+    let size_cm = (cm(doc.image.width()), cm(doc.image.height()));
     let opts = DetectOptions {
         size_cm,
         positive: Some(develop::film(&doc.current()).is_positive()),
         nominal_cm: None,
     };
-    let d = detect::detect(&doc.image, &opts);
+    let d = detect::detect(&doc.image.load().unwrap(), &opts);
     for f in &d.frames {
         eprintln!("{f:?} bounds {:?}", f.bounds(0.0));
     }
