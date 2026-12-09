@@ -49,7 +49,7 @@ class FlextightError(Exception):
     #: The scanner's sense code (key << 8 | ASC), for errors the scanner reported.
     sense_code: Optional[int]
     #: Set only by Session.scan: the rows the scan read before it failed (its height is their
-    #: count; info["plan"]["lines"] the rows planned), or None. A remote scan hands rows back
+    #: count, its planned_rows the rows planned), or None. A remote scan hands rows back
     #: only when the host lost its scanner, not after a cancel or a network cut.
     partial: Optional[ScanResult]
 
@@ -159,6 +159,9 @@ class ScanResult:
     white_level: float
     #: Everything the driver recorded: plan, exposure, calibration reuse, serial, firmware.
     info: dict[str, Any]
+    #: For a partial scan (an error's partial), the rows the whole scan would have had; None
+    #: for a finished scan.
+    planned_rows: Optional[int]
 
 @final
 class HostInfo:

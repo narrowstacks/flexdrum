@@ -122,7 +122,7 @@ Every error derives from `FlextightError`, which carries `is_retryable`, `connec
 | `FlextightError` | Anything else; fails this call only. |
 
 A scan that fails after rows arrived (a lost cable, a cancel) keeps them: the error's `partial`
-is a `ScanResult` of the rows received (`partial.height` of `partial.info["plan"]["lines"]`
+is a `ScanResult` of the rows received (`partial.height` of `partial.planned_rows`
 planned), else `None`. Keeping or dropping them is up to you. Through a scanner host, rows come
 back only when the host lost its scanner; a remote cancel or a lost network connection has none.
 

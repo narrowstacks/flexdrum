@@ -229,7 +229,8 @@ def test_a_scan_that_loses_its_scanner_hands_back_the_rows_read():
     partial = e.value.partial
     assert partial is not None
     assert 0 < partial.height < whole.height
-    assert partial.info["plan"]["lines"] == whole.height
+    assert partial.planned_rows == partial.info["plan"]["lines"] == whole.height
+    assert whole.planned_rows is None
     assert partial.rgb.shape == (partial.height, whole.width, 3)
     assert (partial.rgb == whole.rgb[: partial.height]).all()
 

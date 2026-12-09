@@ -400,6 +400,9 @@ struct ScanResult {
     white_level: f64,
     /// Everything the driver recorded (plan, exposure, calibration, serial, firmware), as a dict.
     info: Py<PyAny>,
+    /// For a partial scan (an error's `partial`), the rows the whole scan would have had; None
+    /// for a finished scan.
+    planned_rows: Option<u32>,
 }
 
 #[pymethods]
@@ -413,6 +416,14 @@ impl ScanResult {
 }
 
 impl ScanResult {
+    /// A partial scan's rows, with the rows it planned.
+    fn partial(py: Python<'_>, p: api::PartialScan) -> PyResult<ScanResult> {
+        Ok(ScanResult {
+            planned_rows: Some(p.planned_rows),
+            ..ScanResult::new(py, p.scan)?
+        })
+    }
+
     fn new(py: Python<'_>, s: api::LinearScan) -> PyResult<ScanResult> {
         let (w, h) = (s.width as usize, s.height as usize);
         let info = serde_json::to_string(&s.info)
@@ -432,6 +443,7 @@ impl ScanResult {
             frame: s.frame,
             white_level: float(s.white_level),
             info: info.unbind(),
+            planned_rows: None,
         })
     }
 }
@@ -811,7 +823,7 @@ impl Session {
         match scanned {
             Ok(scan) => ScanResult::new(py, scan),
             Err(e) => {
-                let partial = e.partial.map(|p| ScanResult::new(py, p.scan)).transpose()?;
+                let partial = e.partial.map(|p| ScanResult::partial(py, *p)).transpose()?;
                 let err = session_err(py, e.error);
                 err.value(py).setattr("partial", partial)?;
                 Err(err)
