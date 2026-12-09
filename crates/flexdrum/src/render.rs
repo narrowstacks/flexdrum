@@ -127,11 +127,6 @@ impl ViewColor {
             .ok()
     }
 
-    /// [`conversion`](Self::conversion) for pixels developed with `s`.
-    pub fn conversion_for(&self, s: &ImageSetting) -> Option<Arc<Conversion>> {
-        self.conversion(develop::color_source(s), develop::is_gray(s))
-    }
-
     /// The viewer's transform for developed pixels converted by `conv`; None when the display
     /// is not color managed (or its transform cannot be made).
     fn transform(&self, conv: Option<&Arc<Conversion>>) -> Option<Arc<ViewTransform>> {
@@ -1347,7 +1342,10 @@ mod tests {
             to_render_image(&developed).as_bytes(0).unwrap()
         );
         let mut out = developed.clone();
-        color.conversion_for(&s).unwrap().apply(&mut out);
+        color
+            .conversion(develop::color_source(&s), false)
+            .unwrap()
+            .apply(&mut out);
         assert_eq!(
             r.histogram.channels,
             Histogram::of(&subsample(&out), false).channels
@@ -1780,7 +1778,7 @@ mod tests {
         let s = doc.current();
         let mut out = develop::develop_scaled(&doc.image, &s, 2.0, doc.dpi, true, 1.0).image;
         ViewColor::unmanaged()
-            .conversion_for(&s)
+            .conversion(develop::color_source(&s), false)
             .unwrap()
             .apply(&mut out);
         let (whole, sample) = (
