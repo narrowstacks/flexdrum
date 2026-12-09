@@ -26,6 +26,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
 - [Output options](#output-options-for-scan-and-convert)
+- [Driving flexctl from another program](#driving-flexctl-from-another-program)
 
 ## Scanner or simulator
 
@@ -58,10 +59,13 @@ hardware yet, so treat the hardware path as unverified.
 | 1 | The command failed. A line `error: ...` is printed to stderr. |
 | 2 | A usage error (unknown flag, missing argument), reported by the argument parser. |
 | 3 | The command ran and found a problem: `library verify` found files that changed or are damaged, `focus --fail-on-warning` got a focus warning, a `bringup run` step failed, a `bringup replay` or `fixture` check differed, or `bringup state-diff` found changes. |
+| 130 | `scan` or `convert` was stopped by SIGINT (Ctrl-C) or SIGTERM (on Windows: Ctrl-C, Ctrl-Break or closing the console). The scanner was stopped cleanly, the files the run had written were removed, and `canceled` was printed to stderr. A second signal ends the process at once. |
 
 `flexctl` never uses another code. A pipe closed early (`flexctl ... | head`) ends the process
 quietly with 141, the code a shell reports for SIGPIPE (by the signal on Unix, by a broken-pipe
 check on Windows).
+
+Other commands keep the default signal behaviour: a signal ends them at once.
 
 Streams: results go to stdout, so you can pipe them. Closing the pipe early ends `flexctl` quietly.
 Errors about a file start with its path: `error: PATH: I/O: No such file or directory (os error 2)`.
@@ -69,13 +73,20 @@ Progress, `wrote PATH` lines, notes and warnings go to stderr. Two exceptions: `
 warning to stdout, and every `library` command prints a first line `library PATH` to stderr. Set
 `RUST_LOG=debug` for more log output (the default is `warn`).
 
+Progress: `--progress text` (the default) prints one line on stderr that updates in place.
+`--progress json` prints one JSON object per line instead, `{"fraction": 0.42, "phase":
+"scanning"}`, with `fraction` from 0 to 1 within the phase. The phases are `calibrating`,
+`scanning` (at most one line per percent, ending with 1.0) and, for `load-fpga`,
+`downloading_firmware`; read unknown phases as progress too, since more may be added.
+`--progress` is accepted by every command.
+
 The default output is plain text. The tab-separated and table outputs below are stable enough for
 `awk` and `cut`, but for scripts prefer `--json`.
 
 ## JSON output
 
-`--json` is on `info`, `inspect`, `detect`, `dx`, `focus`, `library list`, `library verify`, `stats` and
-`roll report`. It prints
+`--json` is on `info`, `scan`, `convert`, `inspect`, `detect`, `dx`, `focus`, `library list`,
+`library verify`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -89,6 +100,14 @@ stderr, and the exit code is the same). The shape is the same everywhere:
 `info`: `vendor`, `product`, `model`, `firmware`, `serial` (null when unreadable, with
 `serial_error`), `fpgas` (`main`, `ccd`, or null), `optics` (`factory` or `defaults`),
 `firmware_files` (`os`, `main_fpga`, `ccd_fpga`, `needs`; null without `--firmware`).
+
+`scan` and `convert`: `files` (one object per file written, in the order written: `path` as given
+or named, `kind` (`fff`, `tiff`, `export`, `linear`, `log`, `lut` or `dng`), `format` (`fff`,
+`tiff`, `jpeg`, `png`, `webp`, `avif`, `dng` or `cube`), `width` and `height` (px, as read back
+from the file; null for a LUT), `dpi` (the scan's, scaled for a resized export; null for a LUT),
+`bits` (per sample; null for a LUT)), `elapsed_ms` (the whole command), `model` (the scanner the
+scan came from, or null), `film` (as `--film` spells it), and the scan's `width`, `height` and
+`dpi`. A `--name-preset` output skipped because the file exists is not listed.
 
 `inspect`: `file`, `width`, `height` (px), `dpi`, `source` (`device_type`, `scanner_model`,
 `dark_std_dev`, `frame`, `scanned` as `YYYY-MM-DDTHH:MM`, `application`, `scanner`), `settings`
@@ -149,8 +168,9 @@ flexctl focus scan.fff --json | jq '.warning.message'
 | `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. |
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
-| `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1`, `4x`, `16x`. |
+| `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1` (realistic timing), `4x`, `16x`. |
 | `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
+| `FLEXDRUM_NO_APP_SETTINGS` | `scan`, `convert` | `1` (or `true`, `yes`, `on`) does what `--no-app-settings` does; `0`, `false`, `no`, `off` or unset does not. |
 | `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
 
 ## Scanner commands
@@ -238,17 +258,20 @@ Geometry options, shared with `scan`:
 ### scan
 
 ```sh
-flexctl scan [--sim] [--device ID] [geometry] [output options] -o FILE.fff [--no-serial]
+flexctl scan [--sim] [--device ID] [geometry] [output options] [-o FILE.fff] [--no-serial] [--json]
 ```
 
 Scans to a 3F file and, with the output options below, to TIFF, JPEG, PNG, WebP, AVIF, DNG, LUT
-and other exports in the same run. `-o` is required. The file is the lossless Flexdrum 3F
-variant unless you give `--flexcolor`.
+and other exports in the same run. The file is the lossless Flexdrum 3F variant unless you give
+`--flexcolor`. `-o` may be left out when another output is given (`--linear`, `--tiff`,
+`--export`, `--dng`, `--log` or `--lut`); then no 3F is written, and an export has no scan to
+link to. With no output at all, `scan` is a usage error (exit 2).
 
 | Flag | Meaning |
 |---|---|
 | `-o, --output FILE` | The `.fff` to write. A folder when `--name-preset` or `--name-template` is used. |
 | `--no-serial` | Leave the scanner serial number out of the file's metadata. |
+| `--json` | Print the files written as one JSON object (see [JSON output](#json-output)). |
 | `--sim`, `--device` | See above. |
 
 The scan fits levels (or negative parameters) from the scan itself, so the 3F opens already
@@ -329,7 +352,7 @@ stopped. See `docs/roadmap/network-scanning.md`.
 ### convert
 
 ```sh
-flexctl convert INPUT [output options] [-o OUT.fff] [--keep-settings] [--import flexcolor|linear]
+flexctl convert INPUT [output options] [-o OUT.fff] [--keep-settings] [--import flexcolor|linear] [--json]
 ```
 
 Re-renders or converts a 3F file (from FlexColor or Flexdrum). Every export is optional: with no
@@ -342,6 +365,7 @@ output options it only reads the file and reports its size.
 | `--film F` | The film to develop as. Default: the film type stored in the file. A file that stores none (and a TIFF read with `--import`) is developed as positive, with a warning on stderr. |
 | `--import flexcolor` | Read a plain TIFF whose pixels are scan data: a 3F that Photoshop re-saved. |
 | `--import linear` | Read a TIFF made by `--linear`. |
+| `--json` | Print the files written as one JSON object (see [JSON output](#json-output)). |
 
 Without `--keep-settings`, a negative scan stays a negative: the film comes from the file unless
 you override it with `--film`. Scripts that render existing files as saved usually want
@@ -734,6 +758,19 @@ app's format. `--flexcolor` keeps FlexColor's rounding, compression and color ch
 the app says. A missing, unreadable or partial settings file leaves the defaults for what it does
 not hold. Set `FLEXDRUM_CONFIG_DIR` to read another folder's settings.
 
+`--no-app-settings` (or `FLEXDRUM_NO_APP_SETTINGS=1`) turns all of this off, so a command writes
+the same files on every machine. It goes before or after the command name. `scan` and `convert`
+then:
+
+- use the defaults in the tables above, not `settings.json`;
+- never link an export to its scan (`--link` is an error) and never open or create the library;
+- name files only with the built-in presets, and refuse a template that uses the naming counters
+  (`{seq}` and the like), which live in the config folder.
+
+Nothing in the config folder is read or written by these two commands then. (The scanner's input
+profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE` or a FlexColor install, as
+before; `scan` never records usage statistics.)
+
 **File names**
 
 | Flag | Meaning |
@@ -743,3 +780,29 @@ not hold. Set `FLEXDRUM_CONFIG_DIR` to read another folder's settings.
 | `--conflict P` | When the file exists: `counter` (default), `skip`, `overwrite`. A preset's `overwrite` only applies when given here too. |
 
 With either name option, every output path you give is a folder.
+
+## Driving flexctl from another program
+
+For a program that runs `flexctl` (a hot folder, a script, an adapter), this is the stable
+interface:
+
+- `--no-app-settings`: output that does not depend on the app's saved state, and no writes to its
+  config folder.
+- `--json` on `scan` and `convert`: one object on stdout with every file written (see
+  [JSON output](#json-output)). Notes and `wrote` lines stay on stderr.
+- `--progress json`: progress as JSON lines on stderr.
+- Exit codes: 0 done, 1 failed (`error: ...` on stderr), 2 bad arguments, 130 stopped by a signal.
+  Send SIGTERM (or SIGINT) to stop a scan: the scanner stops cleanly and partial files are
+  removed. Wait for the process to exit before starting another scan.
+
+NegPy's Hot Folder loads untagged 16-bit TIFFs as linear scanner data, which is what `--linear`
+writes. To scan into a folder NegPy watches, without a 3F:
+
+```sh
+flexctl scan --no-app-settings --frame 24x36 --dpi 3200 \
+  --linear ~/NegPy/hot/roll12-01.tif --json --progress json
+```
+
+Write to a temporary name in the same folder and rename when `flexctl` exits 0 if the watcher
+might pick up a file while it is still being written. Add `-o roll12-01.fff` to keep the 3F
+too.

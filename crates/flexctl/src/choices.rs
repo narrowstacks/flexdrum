@@ -106,6 +106,11 @@ static FORMATS: [Choice<Format>; 6] = [
     ch("dng", Format::Dng, "Same as --dng (uses --dng-content)"),
 ];
 
+/// The `--export-format` spelling of `f`, as `--json` reports it.
+pub fn format_name(f: Format) -> &'static str {
+    FORMATS.iter().find(|x| x.value == f).map_or("", |x| x.name)
+}
+
 pub fn export_format() -> impl TypedValueParser<Value = Format> {
     parser(&FORMATS)
 }

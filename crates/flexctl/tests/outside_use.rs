@@ -1,0 +1,221 @@
+//! `flexctl scan` as another program drives it (docs/cli.md, "Driving flexctl from another
+//! program"), against the simulator: the JSON result, scanning without a 3F, leaving the app's
+//! config folder alone, and stopping on a signal.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+const FLEXCTL: &str = env!("CARGO_BIN_EXE_flexctl");
+
+/// A fresh folder for one test, with a `cfg` config folder holding app settings that differ from
+/// the defaults: a 32 px export size, and exports linked to their scan.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("flexctl-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
+    std::fs::write(
+        dir.join("cfg/settings.json"),
+        r#"{"export": {"long_edge": 32}, "link_exports": true}"#,
+    )
+    .unwrap();
+    dir
+}
+
+fn flexctl(dir: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(FLEXCTL);
+    c.current_dir(dir)
+        .args(args)
+        .env("FLEXDRUM_CONFIG_DIR", dir.join("cfg"))
+        .env_remove("FLEXDRUM_NO_APP_SETTINGS")
+        .env_remove("FLEXDRUM_SIM_IMAGE")
+        .env_remove("FLEXDRUM_SIM_STRIP")
+        .env_remove("FLEXDRUM_SIM_SPEED");
+    c
+}
+
+/// A small, quick simulator scan with `args` added.
+fn scan(dir: &Path, args: &[&str]) -> Output {
+    let mut all = vec!["scan", "--sim", "--frame", "24x36", "--dpi", "400"];
+    all.extend_from_slice(args);
+    flexctl(dir, &all).output().unwrap()
+}
+
+fn json(out: &Output) -> serde_json::Value {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+fn files_in(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn scan_json_lists_the_files_written() {
+    let dir = folder("json");
+    let r = json(&scan(
+        &dir,
+        &[
+            "-o", "a.fff", "--linear", "a.tif", "--export", "a.jpg", "--json",
+        ],
+    ));
+    assert!(r["elapsed_ms"].as_u64().is_some());
+    assert_eq!(r["film"], "positive");
+    assert!(r["model"].as_str().unwrap().contains("848"));
+    let files = r["files"].as_array().unwrap();
+    let kinds: Vec<&str> = files.iter().map(|f| f["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["fff", "export", "linear"]);
+    for f in files {
+        assert!(dir.join(f["path"].as_str().unwrap()).is_file(), "{f}");
+        assert!(f["width"].as_u64().unwrap() > 0 && f["height"].as_u64().unwrap() > 0);
+        assert!(f["dpi"].as_f64().unwrap() > 0.0);
+    }
+    let linear = &files[2];
+    assert_eq!(
+        (&linear["format"], &linear["bits"]),
+        (&"tiff".into(), &16.into())
+    );
+    assert_eq!(linear["width"], r["width"]);
+    assert_eq!(
+        (&files[1]["format"], &files[1]["bits"]),
+        (&"jpeg".into(), &8.into())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scan_without_output_writes_only_the_exports() {
+    let dir = folder("no-output");
+    let r = json(&scan(&dir, &["--linear", "lin.tif", "--json"]));
+    assert_eq!(r["files"].as_array().unwrap().len(), 1);
+    assert_eq!(files_in(&dir), ["cfg", "lin.tif"]);
+    // With nothing to write, -o is still required (a usage error).
+    let none = scan(&dir, &[]);
+    assert_eq!(none.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn no_app_settings_uses_the_defaults_and_leaves_the_config_folder_alone() {
+    let dir = folder("no-app");
+    let cfg = dir.join("cfg");
+    let before = std::fs::read(cfg.join("settings.json")).unwrap();
+    // Following the app: its 32 px export size.
+    let follow = json(&scan(&dir, &["--export", "follow.jpg", "--json"]));
+    assert_eq!(follow["files"][0]["width"].as_u64().unwrap().max(32), 32);
+    // Leaving it alone, by flag and by environment: full size, and nothing in the folder
+    // changes, even with a name template (no counters) and a 3F an export could link to.
+    let args = [
+        "-o",
+        ".",
+        "--export",
+        ".",
+        "--export-format",
+        "jpeg",
+        "--name-template",
+        "{name}_x",
+        "--json",
+    ];
+    let mut with_flag = vec!["--no-app-settings"];
+    with_flag.extend_from_slice(&args);
+    let flag = json(&scan(&dir, &with_flag));
+    let mut env = flexctl(&dir, &[]);
+    env.args(["scan", "--sim", "--frame", "24x36", "--dpi", "400"])
+        .args(args)
+        .env("FLEXDRUM_NO_APP_SETTINGS", "1");
+    let by_env = json(&env.output().unwrap());
+    for r in [&flag, &by_env] {
+        let export = &r["files"][1];
+        assert_eq!(export["kind"], "export");
+        assert_eq!(export["width"], r["width"], "{r}");
+    }
+    assert_eq!(files_in(&cfg), ["settings.json"]);
+    assert_eq!(std::fs::read(cfg.join("settings.json")).unwrap(), before);
+    // --link would record the export in the library: refused before scanning.
+    let link = scan(&dir, &["--no-app-settings", "--export", "l.jpg", "--link"]);
+    assert_eq!(link.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&link.stderr).contains("--no-app-settings"));
+    assert!(!dir.join("l.jpg").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn progress_json_is_one_object_per_line() {
+    let dir = folder("progress");
+    let out = scan(&dir, &["--linear", "p.tif", "--progress", "json"]);
+    assert!(out.status.success());
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter(|l| l.starts_with('{'))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines[0]["phase"], "calibrating");
+    let last = lines.last().unwrap();
+    assert_eq!(
+        (&last["phase"], last["fraction"].as_f64()),
+        (&"scanning".into(), Some(1.0))
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|l| (0.0..=1.0).contains(&l["fraction"].as_f64().unwrap()))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SIGINT mid-scan: the driver stops, nothing is left behind, and the exit code is 130.
+#[cfg(unix)]
+#[test]
+fn sigint_stops_the_scan_and_removes_its_files() {
+    use std::io::{BufRead, BufReader};
+
+    let dir = folder("cancel");
+    let mut child = flexctl(
+        &dir,
+        &[
+            "scan",
+            "--sim",
+            "--frame",
+            "24x36",
+            "--dpi",
+            "400",
+            "-o",
+            "c.fff",
+            "--linear",
+            "c.tif",
+            "--progress",
+            "json",
+        ],
+    )
+    // Realistic timing, so the scan is still running when the signal comes.
+    .env("FLEXDRUM_SIM_SPEED", "1")
+    .stderr(Stdio::piped())
+    .stdout(Stdio::null())
+    .spawn()
+    .unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    while stderr.read_line(&mut line).unwrap() > 0 && !line.contains("\"scanning\"") {
+        line.clear();
+    }
+    assert!(line.contains("\"scanning\""), "the scan never started");
+    // SAFETY: signals our own child, which is still running (its stderr is open).
+    unsafe {
+        libc::kill(child.id() as libc::pid_t, libc::SIGINT);
+    }
+    let mut rest = String::new();
+    std::io::Read::read_to_string(&mut stderr, &mut rest).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(130), "{rest}");
+    assert!(rest.contains("canceled"), "{rest}");
+    assert_eq!(files_in(&dir), ["cfg"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
