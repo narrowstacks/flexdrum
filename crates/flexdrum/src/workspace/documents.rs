@@ -9,7 +9,7 @@ use super::pick::{PickKind, pick_paths};
 use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
 use crate::render::VIEW_SIDE;
-use crate::scan_cache;
+use crate::{memory_budget, scan_cache};
 
 impl Workspace {
     pub(super) fn alloc_doc(&mut self) -> u64 {
@@ -32,6 +32,8 @@ impl Workspace {
         self.view_zoom = 1.0;
         self.pan = (0.0, 0.0);
         if let Some(i) = self.selected {
+            self.docs[i].seen = std::time::Instant::now();
+            self.trim_pixels();
             self.marked.insert(self.docs[i].id);
             let s = self.docs[i].setting();
             self.engine = develop::engine(&s);
@@ -191,6 +193,7 @@ impl Workspace {
                     Ok(image) => {
                         d.pixels = super::PixelLoad::Idle;
                         d.pixels_mut().keep(image);
+                        w.trim_pixels();
                     }
                     Err(e) => {
                         w.status = format!("Could not read the full scan of {}: {e}", d.name);
@@ -201,6 +204,25 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Lets the full pixels of saved scans not looked at lately leave memory while open scans
+    /// hold more than the memory budget (`memory_budget`); they read back from the 3F when
+    /// selected.
+    pub(super) fn trim_pixels(&mut self) {
+        let held: Vec<_> = (self.docs.iter().enumerate())
+            .map(|(i, d)| d.held(self.selected == Some(i)))
+            .collect();
+        let budget = memory_budget::pixel_budget(crate::platform::physical_memory());
+        for i in memory_budget::to_unload(&held, budget) {
+            let d = &mut self.docs[i];
+            if d.pixels_mut().unload() {
+                log::info!(
+                    "{}: full pixels left memory; they read back from the file",
+                    d.name
+                );
+            }
+        }
     }
 
     // ---- files ---------------------------------------------------------------------------

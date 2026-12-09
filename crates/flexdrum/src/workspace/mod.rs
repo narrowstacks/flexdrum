@@ -128,6 +128,8 @@ struct Doc {
     measuring_focus: bool,
     /// The full pixels are being read back from the file, or could not be (why).
     pixels: PixelLoad,
+    /// When the document was last shown (or opened): the memory budget keeps recent scans.
+    seen: std::time::Instant,
     /// The focus map and peaking as last drawn; `drawing_focus` while a newer one is drawn.
     focus_overlay: Option<render::FocusOverlay>,
     drawing_focus: bool,
@@ -214,6 +216,7 @@ impl Doc {
             focus: None,
             measuring_focus: false,
             pixels: PixelLoad::Idle,
+            seen: std::time::Instant::now(),
             focus_overlay: None,
             drawing_focus: false,
             focus_backdrop: None,
@@ -241,6 +244,22 @@ impl Doc {
         self.written = Some(flavor);
         if let Err(e) = self.pixels_mut().written(path, flavor) {
             log::warn!("{}: {e}", path.display());
+        }
+    }
+
+    /// What the memory budget needs to know of this document; `selected` always stays.
+    fn held(&self, selected: bool) -> crate::memory_budget::Held {
+        let px = &self.doc().image;
+        let bytes = px.resident().map_or(0, |i| (i.data.len() * 2) as u64);
+        let saved = matches!(self.save, SaveState::Saved | SaveState::None);
+        crate::memory_budget::Held {
+            bytes,
+            may_unload: !selected
+                && bytes > 0
+                && matches!(self.kind(), Kind::Scan { .. })
+                && saved
+                && px.reloadable(),
+            seen: self.seen,
         }
     }
 
@@ -893,5 +912,48 @@ pub(crate) fn film_name(f: Film) -> &'static str {
         Film::ColorNegative => "Color negative",
         Film::BwNegative => "B&W negative",
         Film::BwPositive => "B&W positive",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: the GPUI prelude's `test` attribute would shadow the standard one.
+    use super::{Doc, Film, Flavor, Kind, SaveState};
+    use flexdrum_imaging::ScanDocumentExt;
+    use flexdrum_library::fixtures;
+
+    /// A landed scan as the window holds it, with its 3F at `path` once saved.
+    fn landed(path: &std::path::Path) -> Doc {
+        let doc = fixtures::scan(3, Film::ColorNegative);
+        let view = doc.image.load().unwrap();
+        let kind = Kind::Scan {
+            path: Some(path.to_path_buf()),
+        };
+        Doc::with_view(1, "scan".into(), kind, doc, view)
+    }
+
+    #[test]
+    fn only_a_saved_unselected_scan_may_leave_memory_and_it_reads_back_exactly() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scan.fff");
+        let mut d = landed(&path);
+        let pixels = d.doc().image.load().unwrap();
+        // Landed, not saved yet: no file holds the pixels.
+        d.save = SaveState::Saving;
+        assert!(!d.held(false).may_unload);
+        // The save failed: they stay, whatever the budget.
+        d.save = SaveState::Failed("disk full".into());
+        assert!(!d.held(false).may_unload);
+        // Saved: they may go, unless the scan is selected.
+        d.doc().save(&path, Flavor::Flexdrum).unwrap();
+        d.save = SaveState::Saved;
+        d.wrote(&path, Flavor::Flexdrum);
+        assert!(d.held(false).may_unload && !d.held(true).may_unload);
+        assert_eq!(d.held(false).bytes, (pixels.data.len() * 2) as u64);
+        assert!(d.pixels_mut().unload());
+        assert_eq!(d.held(false).bytes, 0);
+        assert_eq!(*d.doc().image.load().unwrap(), *pixels);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

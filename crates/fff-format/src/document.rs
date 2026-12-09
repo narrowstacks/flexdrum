@@ -1003,6 +1003,40 @@ mod tests {
     }
 
     #[test]
+    fn saved_pixels_unload_and_read_back_exactly_and_others_stay() {
+        let dir = std::env::temp_dir().join(format!("fc-unload-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut d = doc();
+        let pixels = d.image.load().unwrap();
+        // Never written: nothing holds them, so they stay.
+        assert!(!d.image.reloadable() && !d.image.unload());
+        // Written in FlexColor's flavor (rounded): still the only exact copy.
+        let fc = dir.join("fc.fff");
+        save(&d, &fc, Flavor::FlexColor);
+        d.image.written(&fc, Flavor::FlexColor).unwrap();
+        assert!(!d.image.unload());
+        // Written in Flexdrum's: unloads, and reads back identical.
+        let p = dir.join("a.fff");
+        save(&d, &p, Flavor::Flexdrum);
+        d.image.written(&p, Flavor::Flexdrum).unwrap();
+        assert!(d.image.unload());
+        assert!(d.image.resident().is_none());
+        let back = d.image.load().unwrap();
+        assert_eq!(*back, *pixels);
+        d.image.keep(back);
+        // The file changed on disk: the pixels stay, and once gone would not be read.
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&p)
+            .unwrap()
+            .write_all(b"more")
+            .unwrap();
+        assert!(!d.image.unload());
+        assert!(d.image.resident().is_some());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn flexdrum_flavor_round_trips_exactly() {
         let dir = std::env::temp_dir().join(format!("fc-doc-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

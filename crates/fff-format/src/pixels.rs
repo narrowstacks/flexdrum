@@ -73,6 +73,22 @@ impl ScanPixels {
         self.memory = Some(image);
     }
 
+    /// The pixels can leave memory: a file holds them exactly and has not changed since.
+    pub fn reloadable(&self) -> bool {
+        self.file.as_ref().is_some_and(|f| f.unchanged())
+    }
+
+    /// Drops the pixels from memory when [`ScanPixels::reloadable`]; [`ScanPixels::load`] reads
+    /// them back. Whoever still holds the `Arc` from an earlier `load` keeps its copy. Returns
+    /// whether they left memory.
+    pub fn unload(&mut self) -> bool {
+        if self.memory.is_none() || !self.reloadable() {
+            return false;
+        }
+        self.memory = None;
+        true
+    }
+
     /// These pixels were just written to `path` in `flavor`. Flexdrum's flavor stores them
     /// losslessly, so `path` becomes where they are read back from (a save over the file they
     /// came from would otherwise make it count as changed). FlexColor's flavor rounds them: the
