@@ -32,7 +32,7 @@ use super::tasks::Task;
 use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::clock::{self, Now};
-use crate::doc::Kind;
+use crate::doc::{Kind, OpenDoc};
 use crate::icons::IconName;
 use crate::render::VIEW_SIDE;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
@@ -73,6 +73,8 @@ pub(super) struct LibraryUi {
     pub(super) busy: Option<String>,
     /// The library history of each linked document, by document id.
     linked: HashMap<u64, ScanHistory>,
+    /// Documents being added to the library: their events stay queued until the link is made.
+    linking: HashSet<u64>,
     snapshots: HashMap<i64, Vec<Snapshot>>,
     /// Archive health: counts, files with something wrong, the backup folders.
     fixity: FixitySummary,
@@ -135,6 +137,7 @@ impl LibraryUi {
             snap_name: None,
             busy: None,
             linked: HashMap::new(),
+            linking: HashSet::new(),
             snapshots: HashMap::new(),
             fixity: FixitySummary::default(),
             problems: Vec::new(),
@@ -167,6 +170,26 @@ impl LibraryUi {
         self.thumbs.remove(&scan);
         self.requested.remove(&scan);
     }
+}
+
+/// One frame's events of document `d`: kept queued while its library link is pending
+/// (`linking`), written to `history` when it is linked, dropped otherwise (not in the library, a
+/// preview, a failed link). The scan, when its thumbnail needs redoing.
+fn drain_events(
+    d: &mut OpenDoc,
+    linking: bool,
+    history: Option<&mut ScanHistory>,
+    lib: Option<&Library>,
+    now: i64,
+) -> Option<i64> {
+    if linking {
+        return None;
+    }
+    let events = d.take_events();
+    let (Some(h), Some(lib)) = (history, lib) else {
+        return None;
+    };
+    (!events.is_empty() && h.apply(lib, events, now)).then(|| h.scan())
 }
 
 /// A thumbnail as a GPUI image (BGRA).
@@ -689,6 +712,7 @@ impl Workspace {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
+        self.library.linking.insert(doc);
         cx.spawn(async move |this, cx| {
             let got = cx
                 .background_executor()
@@ -705,6 +729,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |w, cx| match got {
                 Ok((scan, history, row)) => {
+                    w.library.linking.remove(&doc);
                     if let Some(i) = w.docs.iter().position(|d| d.id == doc)
                         && !w.library.is_linked(doc)
                     {
@@ -719,7 +744,11 @@ impl Workspace {
                     }
                     cx.notify();
                 }
-                Err(e) => log::info!("not added to the library: {e}"),
+                Err(e) => {
+                    // Its queued events are dropped on the next frame.
+                    w.library.linking.remove(&doc);
+                    log::info!("not added to the library: {e}");
+                }
             });
         })
         .detach();
@@ -742,7 +771,8 @@ impl Workspace {
 
     /// Links document `i` to library scan `scan`. A document without edits of its own takes
     /// the library's current setting and its steps as undo and redo history; one with edits
-    /// gives the library its setting and catalog.
+    /// keeps them: its queued events (edits made while the link was pending) are written on the
+    /// next frame.
     fn link_doc(&mut self, i: usize, scan: i64, h: History, row: &ScanRow) {
         let d = &mut self.docs[i];
         if d.history_len() == (0, 0)
@@ -758,8 +788,6 @@ impl Workspace {
                 .collect();
             d.seed_history(past, cur.setting.clone(), future);
         }
-        // Edits from before the link are matched below (sync_library), not replayed.
-        d.take_events();
         let mut history = ScanHistory::new(scan, h, row.roll_id.clone(), row.frame_no.clone());
         if let Some(lib) = &self.library.lib {
             self.library
@@ -776,27 +804,21 @@ impl Workspace {
     }
 
     /// Writes what happened to linked documents to the library (their recorded events: edits,
-    /// undo and redo, roll changes) and redraws the thumbnails that changed. Other documents'
-    /// events are dropped. Called on every frame; cheap when nothing happened.
+    /// undo and redo, roll changes) and redraws the thumbnails that changed. Called on every
+    /// frame; cheap when nothing happened.
     pub(super) fn sync_library(&mut self, cx: &mut Context<Self>) {
         let lib = self.library.lib.clone();
         let now = clock::now().timestamp();
         let mut changed = Vec::new();
+        let ui = &mut self.library;
         for d in &mut self.docs {
-            let events = d.take_events();
-            let (Some(lib), Some(history)) = (&lib, self.library.linked.get_mut(&d.id)) else {
-                continue;
-            };
-            let mut redraw = !events.is_empty() && history.apply(lib, events, now);
-            // A setting the library does not have yet (edited before the link).
-            if !d.in_gesture() {
-                redraw |= history.match_setting(lib, &d.setting(), now);
-            }
-            if redraw {
+            let linking = ui.linking.contains(&d.id);
+            let history = ui.linked.get_mut(&d.id);
+            if let Some(scan) = drain_events(d, linking, history, lib.as_deref(), now) {
                 let doc = d.doc();
                 let view = d.view().clone();
                 let dpi = doc.dpi * view.width as f64 / doc.image.width.max(1) as f64;
-                changed.push((history.scan(), view, doc.dark_std_dev(), dpi, d.setting()));
+                changed.push((scan, view, doc.dark_std_dev(), dpi, d.setting()));
             }
         }
         let Some(lib) = lib else { return };
@@ -1862,5 +1884,70 @@ impl Workspace {
             );
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: GPUI's `test` attribute would come with it.
+    use std::sync::Arc;
+
+    use flexdrum_imaging::settings::ImageSetting;
+    use flexdrum_imaging::workflow;
+    use flexdrum_library::{Library, ScanHistory};
+
+    use super::drain_events;
+    use crate::doc::{Kind, OpenDoc, Step};
+    use flexdrum_library::fixtures;
+
+    const NOW: i64 = 1_800_000_000;
+
+    fn brightness(d: &OpenDoc, v: i64) -> ImageSetting {
+        let mut s = d.setting();
+        s.correction.brightness = Some(v);
+        s
+    }
+
+    #[test]
+    fn edits_made_while_the_link_is_pending_reach_the_library() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = fixtures::write_folder(&dir).unwrap();
+        let lib = Library::open_in_memory().unwrap();
+        let doc = workflow::open_scan_file(&files[0]).unwrap();
+        let view = Arc::new(doc.image.downscale(64));
+        let kind = Kind::Scan {
+            path: Some(files[0].clone()),
+        };
+        let mut d = OpenDoc::new(1, "a".into(), kind, doc, view);
+
+        // Frames go by while the scan is being added: the edits stay queued.
+        let (b3, b6) = (brightness(&d, 3), brightness(&d, 6));
+        d.set_setting(b3, Step::New);
+        assert_eq!(drain_events(&mut d, true, None, Some(&lib), NOW), None);
+        d.set_setting(b6.clone(), Step::New);
+        assert!(d.undo() && d.redo());
+        assert_eq!(drain_events(&mut d, true, None, Some(&lib), NOW), None);
+
+        // The link resolves; the next frame writes them in order.
+        let scan = lib.register_file(&files[0], NOW).unwrap();
+        let row = lib.scan(scan).unwrap().unwrap();
+        let mut h = ScanHistory::new(scan, lib.history(scan).unwrap(), row.roll_id, row.frame_no);
+        assert_eq!(
+            drain_events(&mut d, false, Some(&mut h), Some(&lib), NOW),
+            Some(scan)
+        );
+        let stored = lib.history(scan).unwrap();
+        let labels: Vec<_> = stored.steps.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, ["As scanned", "Brightness +3", "Brightness +6"]);
+        assert_eq!(stored.current, 2);
+        assert_eq!(lib.current_setting(scan).unwrap(), Some(b6));
+        assert_eq!(h.current(), 2);
+
+        // A document that is not linked has its events dropped.
+        d.set_setting(brightness(&d, 9), Step::New);
+        assert_eq!(drain_events(&mut d, false, None, Some(&lib), NOW), None);
+        assert!(d.take_events().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

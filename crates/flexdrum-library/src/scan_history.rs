@@ -165,16 +165,6 @@ impl ScanHistory {
         self.roll = new;
     }
 
-    /// The document shows `setting`: when the current step is not that (an edit made before
-    /// the document was linked), it becomes a new step. True when the current setting changed.
-    pub fn match_setting(&mut self, lib: &Library, setting: &ImageSetting, now: i64) -> bool {
-        if self.current_step().map(|s| &s.setting) == Some(setting) {
-            return false;
-        }
-        self.commit(lib, setting.clone(), None, now);
-        self.current_step().map(|s| &s.setting) == Some(setting)
-    }
-
     fn current_setting(&self) -> Option<ImageSetting> {
         self.current_step().map(|s| s.setting.clone())
     }
@@ -342,16 +332,6 @@ mod tests {
         lib.db().execute_batch("DROP TRIGGER no_steps").unwrap();
         assert!(h.apply(&lib, [HistoryEvent::Undone], NOW));
         assert_eq!(h.current(), 0);
-        same_as_library(&lib, &h);
-    }
-
-    #[test]
-    fn a_setting_from_before_the_link_becomes_a_step() {
-        let (lib, mut h) = linked();
-        let b3 = brightness(&h, 3);
-        assert!(h.match_setting(&lib, &b3, NOW));
-        assert!(!h.match_setting(&lib, &b3, NOW));
-        assert_eq!(labels(&h), ["As scanned", "Brightness +3"]);
         same_as_library(&lib, &h);
     }
 }
