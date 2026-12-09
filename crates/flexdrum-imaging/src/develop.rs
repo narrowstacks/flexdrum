@@ -120,6 +120,16 @@ pub fn fade(s: &ImageSetting) -> Option<Fade> {
     slide_params(s).filter(|_| !is_gray(s)).map(|p| p.fade)
 }
 
+/// Sets how much of the faded-dye restoration applies (0 to 1) without refitting; false when `s`
+/// has no restoration (see [`fade`]). Refit with [`auto_correct`] after, as [`restore_fade`] does.
+pub fn set_fade_restore(s: &mut ImageSetting, restore: f32) -> bool {
+    let Some(mut p) = slide_params(s).filter(|_| !is_gray(s)) else {
+        return false;
+    };
+    p.fade.restore = restore.clamp(0.0, 1.0);
+    set_choice(s, &EngineChoice::Slide(p)).is_ok()
+}
+
 /// `s` with `restore` (0 to 1) of the faded-dye restoration, refitted to `image` as
 /// [`auto_correct`] does (the restoration moves the fit's white balance); None when `s` does not
 /// use the slide engine or is gray.
@@ -130,11 +140,8 @@ pub fn restore_fade(
     region: Option<(f32, f32, f32, f32)>,
     hints: FitHints<'_>,
 ) -> Option<ImageSetting> {
-    let mut p = slide_params(s).filter(|_| !is_gray(s))?;
-    p.fade.restore = restore.clamp(0.0, 1.0);
     let mut out = s.clone();
-    set_choice(&mut out, &EngineChoice::Slide(p)).ok()?;
-    Some(auto_correct(&out, image, region, hints))
+    set_fade_restore(&mut out, restore).then(|| auto_correct(&out, image, region, hints))
 }
 
 /// Which profile describes a setting's developed RGB: the scanner's input profile for the

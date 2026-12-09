@@ -1,7 +1,7 @@
 //! Develop: film, conversion and the adjustment sliders.
 
 use flexdrum_imaging::develop::{self, GrayMix};
-use flexdrum_imaging::knobs::{KNOBS, Section};
+use flexdrum_imaging::knobs::{KNOBS, KnobId, Section};
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
@@ -117,25 +117,18 @@ impl Workspace {
         panel
     }
 
-    /// Faded-dye restoration, for color slides on Print or Flat: the toggle, and which dye the
+    /// Faded-dye restoration, for color slides on Print or Flat: the strength, and which dye the
     /// fit finds faded.
     fn fade_row(&self, mut panel: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let Some(fade) = self
-            .selected
-            .and_then(|i| develop::fade(&self.docs[i].setting()))
-        else {
+        let Some(setting) = self.selected.map(|i| self.docs[i].setting()) else {
             return panel;
         };
-        let on = fade.restore > 0.0;
-        panel = panel.child(
-            div().pt_1p5().child(tid(
-                "fade-restore",
-                checkbox("fade-restore")
-                    .label("Restore faded dyes")
-                    .checked(on)
-                    .on_click(cx.listener(|this, on: &bool, _, cx| this.set_fade_restore(*on, cx))),
-            )),
-        );
+        let Some(fade) = develop::fade(&setting) else {
+            return panel;
+        };
+        if let Some(row) = self.knob_row(KnobId::FadeRestore, &setting, cx) {
+            panel = panel.child(div().pt_1p5().child(row));
+        }
         let p = palette(cx);
         panel.child(tid(
             "fade-note",

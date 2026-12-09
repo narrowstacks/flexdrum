@@ -46,7 +46,7 @@ clip. For grading elsewhere, like the negatives' Flat positive.
    scene statistics: a highlight white patch blended with a midtone log gray-world estimate,
    capped), Print and Flat for positives, auto corrections, neutral picker, flexctl.
 2. Faded-dye restoration: per-channel gamma in log space fitted so the faded channels' shadow
-   depth matches the deepest one, above one black for all channels. A toggle that refits.
+   depth matches the deepest one, above one black for all channels. A strength slider that refits.
 3. Dense-shadow recovery: noise-aware shadow toe (lift only above the dark noise floor),
    better flare estimate, and blending of a second, longer exposure pass where
    `multi-pass-and-oversampling` provides one.
@@ -81,12 +81,11 @@ its white; the fit reads each channel's density at its 2nd percentile above a fl
 as the deepest channel's (capped at 2.5). Restoring moves the black to one level for all
 channels (a faded dye's lifted Dmax is not black) and refits the white balance on the restored
 pixels; the fit runs always, the restoration is the user's choice (`develop::restore_fade`, the
-Conversion section's "Restore faded dyes" with a note naming the faded dye, `flexctl
---restore-fade 1`). Auto and a change of engine keep it. On a synthetic slide whose cyan dye kept
+Conversion section's "Restore faded dyes" strength slider, 0 to 100 %, with a note naming the
+faded dye, the knob `FadeRestore` refitting on change as Auto % does; `flexctl --restore-fade`). Auto and a change of engine keep it. On a synthetic slide whose cyan dye kept
 60 % and yellow 80 % of their density, the restored Print render matches the unfaded one closely;
 scene color moves the fit by up to about 0.2 (a warm sunset reads as a slightly faded slide), so
-it is not automatic. Left: a strength slider (restoration in between 0 and 1 works and is
-stored), and a check on real faded slides.
+it is not automatic. Left: a check on real faded slides.
 
 Left for phase 1: a saturation slider (the parameter exists), the Flat positive export preset for
 slides (`develop::flat_positive` still skips positives), and a check on the owner's slide scans.

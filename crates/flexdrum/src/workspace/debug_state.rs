@@ -30,8 +30,11 @@ impl Workspace {
             .and_then(|i| develop::fade(&self.docs[i].setting()))
         {
             out += &format!(
-                "fade: restore={} gamma=[{:.2}, {:.2}, {:.2}]\n",
-                f.restore, f.gamma[0], f.gamma[1], f.gamma[2]
+                "fade: restore={:.0}% gamma=[{:.2}, {:.2}, {:.2}]\n",
+                f.restore * 100.0,
+                f.gamma[0],
+                f.gamma[1],
+                f.gamma[2]
             );
         }
         let readout = self.resolution_readout();

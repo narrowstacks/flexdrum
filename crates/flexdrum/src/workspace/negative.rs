@@ -139,37 +139,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Turns faded-dye restoration on or off for the selected slide, refitted as Auto does, as one
-    /// undo step.
-    pub(super) fn set_fade_restore(&mut self, on: bool, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let sample = self.film_sample(i);
-        let hints = FitHints {
-            sample: Some(&sample),
-            ..FitHints::default()
-        };
-        let Some(s) = develop::restore_fade(
-            &self.docs[i].setting(),
-            if on { 1.0 } else { 0.0 },
-            self.docs[i].view(),
-            self.auto_region(i),
-            hints,
-        ) else {
-            return;
-        };
-        self.edit_selected(Step::New, cx, |cur| {
-            *cur = s;
-            true
-        });
-        self.status = if on {
-            "Faded dyes restored.".into()
-        } else {
-            "Faded-dye restoration off.".into()
-        };
-        self.pending_slider_sync = true;
-        cx.notify();
-    }
-
     pub(super) fn toggle_wb_pick(&mut self, cx: &mut Context<Self>) {
         self.neg_ui.picking = !self.neg_ui.picking;
         if self.neg_ui.picking {
