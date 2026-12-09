@@ -89,46 +89,15 @@ impl Error {
     }
 }
 
-/// Why [`RemoteSession::scan`] failed, and the rows the host's scan read before that: the
-/// remote twin of [`api::ScanError`]. `?` turns it into an [`Error`], dropping the rows.
-#[derive(Debug)]
-pub struct ScanError {
-    pub error: Error,
-    /// The rows the host sent back: only when the host lost its scanner mid-scan. A canceled
-    /// remote scan, or one cut off by the network between here and the host, has none.
-    pub partial: Option<Box<PartialScan>>,
-}
-
-impl ScanError {
-    /// A failure with no rows to hand back.
-    pub fn new(error: impl Into<Error>) -> ScanError {
-        ScanError {
-            error: error.into(),
-            partial: None,
-        }
-    }
-}
-
-impl std::fmt::Display for ScanError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.error.fmt(f)
-    }
-}
-
-impl std::error::Error for ScanError {}
+/// Why [`RemoteSession::scan`] failed, and the rows the host's scan read before that. The rows
+/// come back only when the host lost its scanner mid-scan; a canceled remote scan, or one cut
+/// off by the network between here and the host, has none. `?` turns it into an [`Error`],
+/// dropping the rows; [`api::ScanError::map`] turns a local session's into one.
+pub type ScanError = api::ScanError<Error>;
 
 impl From<ScanError> for Error {
     fn from(e: ScanError) -> Error {
         e.error
-    }
-}
-
-impl From<api::ScanError> for ScanError {
-    fn from(e: api::ScanError) -> ScanError {
-        ScanError {
-            error: e.error.into(),
-            partial: e.partial,
-        }
     }
 }
 

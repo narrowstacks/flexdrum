@@ -534,33 +534,42 @@ impl PartialScan {
     }
 }
 
-/// Why [`Session::scan`] failed, and the rows it read before that. The rows come back with any
-/// failure once some had arrived, a cancel included; what to do with them is the caller's
-/// choice. `?` turns it into an [`Error`], dropping the rows.
+/// Why a scan failed, and the rows it read before that: [`Session::scan`]'s with the driver's
+/// [`Error`], a remote session's with its own error type. The rows come back with any failure
+/// once some had arrived, a cancel included; what to do with them is the caller's choice. `?`
+/// turns it into an [`Error`], dropping the rows.
 #[derive(Debug)]
-pub struct ScanError {
-    pub error: Error,
+pub struct ScanError<E = Error> {
+    pub error: E,
     /// None when the scan failed before its first row. Boxed: it is rarely there.
     pub partial: Option<Box<PartialScan>>,
 }
 
-impl ScanError {
+impl<E> ScanError<E> {
     /// A failure with no rows to hand back.
-    pub fn new(error: impl Into<Error>) -> ScanError {
+    pub fn new(error: impl Into<E>) -> ScanError<E> {
         ScanError {
             error: error.into(),
             partial: None,
         }
     }
+
+    /// The same failure, rows included, with its error converted by `f`.
+    pub fn map<F>(self, f: impl FnOnce(E) -> F) -> ScanError<F> {
+        ScanError {
+            error: f(self.error),
+            partial: self.partial,
+        }
+    }
 }
 
-impl std::fmt::Display for ScanError {
+impl<E: std::fmt::Display> std::fmt::Display for ScanError<E> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.error.fmt(f)
     }
 }
 
-impl std::error::Error for ScanError {
+impl<E: std::error::Error> std::error::Error for ScanError<E> {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.error.source()
     }
@@ -689,7 +698,7 @@ impl Session {
     ) -> std::result::Result<LinearScan, ScanError> {
         let (frame, req) = spec
             .request(|| self.read_holder(obs))
-            .map_err(ScanError::new)?;
+            .map_err(<ScanError>::new)?;
         let obs = RefCell::new(obs);
         let mut shared = Shared(&obs);
         let mut reported = None;
