@@ -77,7 +77,7 @@ pub enum Error {
     #[error("bad data from scanner: {0}")]
     Protocol(String),
     /// The request cannot be scanned as given (a window outside the frame, an unknown frame, no
-    /// holder to scan); the message says what to change.
+    /// holder to scan, an image too large to hold in memory); the message says what to change.
     #[error("invalid scan request: {0}")]
     InvalidRequest(String),
     #[error("canceled")]

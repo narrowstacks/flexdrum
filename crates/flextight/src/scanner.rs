@@ -285,7 +285,7 @@ impl Scanner {
         let plan = self.plan(req).map_err(fail)?;
         let (width, total) = (plan.width, plan.lines);
         let row = width as usize * 3;
-        let mut data = Vec::new();
+        let mut data = scan_buffer(width, total).map_err(fail)?;
         let mut index = 0u32;
         let mut started = None;
         let result = self.scan_reporting(req, obs, &mut started, |line| {
@@ -299,9 +299,11 @@ impl Scanner {
             Ok(info) => Ok(Acquired { width, data, info }),
             Err(error) => Err(ScanFailure {
                 error,
-                partial: started
-                    .filter(|_| index > 0)
-                    .map(|info| Box::new(Acquired { width, data, info })),
+                partial: started.filter(|_| index > 0).map(|info| {
+                    // The rows read, without the rest of the reservation.
+                    data.shrink_to_fit();
+                    Box::new(Acquired { width, data, info })
+                }),
             }),
         }
     }
@@ -1281,6 +1283,24 @@ fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// An empty buffer that holds a `width` by `lines` RGB image exactly, so filling it never
+/// reallocates and leaves no slack. A scan whose image cannot be held is refused here, before
+/// it starts, instead of swapping the machine as it grows.
+pub fn scan_buffer(width: u32, lines: u32) -> Result<Vec<u16>> {
+    let samples = (width as usize)
+        .checked_mul(lines as usize)
+        .and_then(|n| n.checked_mul(3));
+    let mut data = Vec::new();
+    match samples {
+        Some(n) if data.try_reserve_exact(n).is_ok() => Ok(data),
+        _ => Err(Error::InvalidRequest(format!(
+            "this scan needs {} MB of memory, which is not available; scan a smaller area or \
+             at a lower resolution",
+            u128::from(width) * u128::from(lines) * 6 / 1_000_000
+        ))),
+    }
 }
 
 /// Scan geometry, separated from I/O for testing.
