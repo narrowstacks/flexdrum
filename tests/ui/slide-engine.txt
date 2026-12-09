@@ -1,0 +1,31 @@
+# The slide engine: positives can take Print and Flat, keep them apart from negatives' engine,
+# and the balance sliders and neutral picker work on them (docs/roadmap/modern-slide-engine.md).
+open tests/ui/fixtures/imported.tif
+idle 30
+click-id tab-develop
+click-id film-pos
+idle 30
+expect film: Positive
+expect engine: Classic
+click-id eng-print
+idle 30
+expect engine: Print
+expect film=Positive engine=Print
+expect badges=[unsaved engine=Print]
+expect-not Negative section
+shot slide-print.png
+click-id eng-flat
+idle 30
+expect engine: Flat
+# Negatives get back their own engine; positives return to Flat.
+click-id film-neg
+idle 30
+expect film: ColorNegative
+click-id eng-classic
+idle 30
+click-id film-pos
+idle 30
+expect engine: Flat
+click-id film-neg
+idle 30
+expect engine: Classic
