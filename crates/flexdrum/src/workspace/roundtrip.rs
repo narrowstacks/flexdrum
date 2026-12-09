@@ -360,7 +360,7 @@ impl Workspace {
             let p = path.clone();
             let scan = cx
                 .background_executor()
-                .spawn(async move { lib.register_file(&p, at) })
+                .spawn(async move { lib.register_file(&p, at, None) })
                 .await;
             let _ = this.update(cx, |w, cx| match scan {
                 Ok(id) => w.library_open_with(id, Some(link), cx),

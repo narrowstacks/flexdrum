@@ -11,6 +11,7 @@ pub use fff_format::document::*;
 use crate::catalog::Catalog;
 use crate::develop;
 use crate::export::ExportSpec;
+use crate::hash::FileHashes;
 use crate::icc::ColorOptions;
 use crate::image::{Image, to16};
 use crate::metadata::ExportMeta;
@@ -42,11 +43,12 @@ pub trait ScanDocumentExt {
     /// Full-resolution render of the current setting, oriented.
     fn render(&self) -> Result<(Image, bool)>;
 
-    /// Saves a 3F with the developed preview and default options.
-    fn save(&self, path: &Path, flavor: Flavor) -> Result<()>;
+    /// Saves a 3F with the developed preview and default options. Returns the file's hashes,
+    /// made while writing ([`ScanDocument::write_3f`]).
+    fn save(&self, path: &Path, flavor: Flavor) -> Result<FileHashes>;
 
-    /// Saves a 3F with the developed preview.
-    fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<()>;
+    /// Saves a 3F with the developed preview. Returns the file's hashes.
+    fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<FileHashes>;
 
     /// Linear 16-bit RGB TIFF (scene-referred scanner data, no correction), oriented. Written in
     /// bands, like [`ScanDocumentExt::export_tiff_with`].
@@ -100,11 +102,11 @@ impl ScanDocumentExt for ScanDocument {
         Ok((d.image, d.gray))
     }
 
-    fn save(&self, path: &Path, flavor: Flavor) -> Result<()> {
+    fn save(&self, path: &Path, flavor: Flavor) -> Result<FileHashes> {
         self.save_with(path, flavor, SaveOptions::default())
     }
 
-    fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<()> {
+    fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<FileHashes> {
         self.write_3f(path, flavor, opts, &Developed)
     }
 

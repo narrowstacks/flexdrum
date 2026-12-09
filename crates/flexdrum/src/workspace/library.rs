@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use flexdrum_imaging::catalog::RollStore;
 use flexdrum_imaging::develop;
+use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_library::{
     Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, Library, Rolls,
@@ -707,11 +708,13 @@ impl Workspace {
 
     /// Puts a document that was opened or scanned into the library (in the background) and
     /// links it, bringing back the library's settings and history when it has some.
+    /// `hashes`: the file's hashes when the save that wrote it made them.
     pub(super) fn library_attach(
         &mut self,
         doc: u64,
         path: PathBuf,
         now: Now,
+        hashes: Option<FileHashes>,
         cx: &mut Context<Self>,
     ) {
         let Some(lib) = self.library.lib.clone() else {
@@ -729,7 +732,7 @@ impl Workspace {
             let got = cx
                 .background_executor()
                 .spawn(async move {
-                    let id = lib.register_file(&path, now.timestamp())?;
+                    let id = lib.register_file(&path, now.timestamp(), hashes.as_ref())?;
                     if let (Some(store), Some((view, focus))) = (store, shown) {
                         store.keep(&path, VIEW_SIDE, &view, focus.as_deref());
                     }
@@ -770,14 +773,20 @@ impl Workspace {
     }
 
     /// A library file was rewritten in place (a save): its size and hash follow, so it can
-    /// still be found by content after a move.
-    pub(super) fn library_file_saved(&mut self, path: PathBuf, now: Now, cx: &mut Context<Self>) {
+    /// still be found by content after a move. `hashes`: those the save made.
+    pub(super) fn library_file_saved(
+        &mut self,
+        path: PathBuf,
+        now: Now,
+        hashes: FileHashes,
+        cx: &mut Context<Self>,
+    ) {
         let Some(lib) = self.library.lib.clone() else {
             return;
         };
         cx.background_executor()
             .spawn(async move {
-                if let Err(e) = lib.refresh_file(&path, now.timestamp()) {
+                if let Err(e) = lib.refresh_file(&path, now.timestamp(), Some(&hashes)) {
                     log::warn!("library: {e}");
                 }
             })

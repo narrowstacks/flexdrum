@@ -2043,6 +2043,7 @@ dependencies = [
  "flexdrum-pool",
  "log",
  "plist",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
  "tiff",
 ]

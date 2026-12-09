@@ -268,7 +268,7 @@ impl Workspace {
                             w.docs.push(Doc::scan(id, name, path.clone(), shown));
                             let i = w.docs.len() - 1;
                             w.select(Some(i), cx);
-                            w.library_attach(id, path.clone(), crate::clock::now(), cx);
+                            w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
                         }
                         Err(e) => w.status = format!("Could not open {}: {e}", path.display()),
                     }

@@ -232,7 +232,7 @@ mod tests {
             std::fs::read_dir(path.with_file_name("Cache")).map_or(0, |d| d.count()),
             0
         );
-        lib.register_file(&path, 0).unwrap();
+        lib.register_file(&path, 0, None).unwrap();
         store.keep(&path, SIDE, &cold.view, Some(&focus));
         let key = store.key(&path, SIDE).unwrap();
         assert!(cache.contains(VIEW, &key) && cache.contains(FOCUS, &key));
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn a_changed_file_misses_and_its_old_pixels_are_not_read() {
         let (path, lib, _cache, store) = setup("changed");
-        lib.register_file(&path, 0).unwrap();
+        lib.register_file(&path, 0, None).unwrap();
         let cold = open(&path, Some(&store), SIDE).unwrap();
         store.keep(&path, SIDE, &cold.view, None);
         let warm = open(&path, Some(&store), SIDE).unwrap();
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn a_bad_entry_is_a_miss_and_goes_away() {
         let (path, lib, cache, store) = setup("bad");
-        lib.register_file(&path, 0).unwrap();
+        lib.register_file(&path, 0, None).unwrap();
         let cold = open(&path, Some(&store), SIDE).unwrap();
         store.keep(&path, SIDE, &cold.view, None);
         let key = store.key(&path, SIDE).unwrap();
@@ -324,6 +324,59 @@ mod tests {
         assert!(!cache.contains(VIEW, &key));
     }
 
+    /// A 6x17 scan's pixels at 6400 ppi (7992 x 22299, 1069 MB), for the benches.
+    fn six_by_seventeen() -> Image {
+        let (w, h) = (7992usize, 22299usize);
+        let mut img = Image::new(w, h);
+        for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+            let (x, y) = (i % w, i / w);
+            let v = 2000 + ((x * 7 + y * 3) % 12000) as u16;
+            px.copy_from_slice(&[v, v - 500, v - 1000]);
+        }
+        img
+    }
+
+    /// A 6x17 scan landing as the app lands one: land, save the 3F, add it to the library.
+    /// `cargo test -p flexdrum --lib scan_cache::tests::land_a_6x17 -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn land_a_6x17() {
+        use std::time::Instant;
+        let dir = temp_dir("land");
+        let path = dir.join("6x17.fff");
+        let lib = Library::open(&dir.join("library.sqlite")).unwrap();
+        let details = ScanDetails {
+            dpi: 6400.0,
+            ..Default::default()
+        };
+        let look = ScanLook::Own {
+            film: Film::ColorNegative,
+            engine: flexdrum_imaging::develop::EngineKind::Print,
+        };
+        let t = Instant::now();
+        let shown = land(
+            six_by_seventeen(),
+            &details,
+            look,
+            &FramePlan::default(),
+            DateTime::from_unix(0),
+            crate::render::VIEW_SIDE,
+        );
+        let landed = t.elapsed();
+        let t = Instant::now();
+        let hashes = shown.doc.save(&path, Flavor::Flexdrum).unwrap();
+        let saved = t.elapsed();
+        let t = Instant::now();
+        lib.register_file(&path, 0, Some(&hashes)).unwrap();
+        let registered = t.elapsed();
+        println!(
+            "6x17 landing: land {landed:?}, save {saved:?}, library {registered:?}, \
+             save + library {:?}",
+            saved + registered
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Cold against cached reopen of a 6x17 scan (7992 x 22299, 1069 MB of pixels):
     /// `cargo test -p flexdrum scan_cache::tests::reopen_a_6x17 -- --ignored --nocapture`.
     #[test]
@@ -332,13 +385,7 @@ mod tests {
         use std::time::Instant;
         let dir = temp_dir("bench");
         let path = dir.join("6x17.fff");
-        let (w, h) = (7992usize, 22299usize);
-        let mut img = Image::new(w, h);
-        for (i, px) in img.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
-            let (x, y) = (i % w, i / w);
-            let v = 2000 + ((x * 7 + y * 3) % 12000) as u16;
-            px.copy_from_slice(&[v, v - 500, v - 1000]);
-        }
+        let img = six_by_seventeen();
         let meta = flexdrum_imaging::document::flexdrum_metadata(6400.0);
         let source = flexdrum_imaging::document::SourceInfo::scanner_848(6400.0, 3, 2.0, "SIM");
         let setting = workflow::default_setting(Film::ColorNegative);
@@ -358,7 +405,7 @@ mod tests {
         let cold = open(&path, Some(&store), side).unwrap();
         let cold_time = t.elapsed();
         let cold_mem = crate::platform::resident_memory();
-        lib.register_file(&path, 0).unwrap();
+        lib.register_file(&path, 0, None).unwrap();
         let focus = Focus::measure(cold.doc.image.resident().unwrap(), &cold.view);
         store.keep(&path, side, &cold.view, Some(&focus));
         let cold_view = cold.view.clone();

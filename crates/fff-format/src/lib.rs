@@ -9,6 +9,7 @@
 //!   stored previews, and write in two flavors ([`Flavor::FlexColor`], strict, for FlexColor
 //!   itself; [`Flavor::Flexdrum`], lossless, with Flexdrum's metadata).
 //! * [`image`]: the 14-bit RGB image the documents hold.
+//! * [`hash`]: a file's content and scan data hashes, made while a 3F is written or read back.
 //!
 //! The crate does not develop images. Writing a 3F needs a corrected preview, which the caller
 //! renders through [`PreviewDeveloper`] ([`Uncorrected`] stores the scan as is).
@@ -16,6 +17,7 @@
 //! Part of Flexdrum. Not affiliated with, made by or endorsed by Hasselblad.
 
 pub mod document;
+pub mod hash;
 pub mod image;
 pub mod pixels;
 pub mod settings;
