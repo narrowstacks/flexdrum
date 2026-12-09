@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "flextight"
-description = "Drive Hasselblad/Imacon Flextight film scanners from Python: linear 16-bit RGB as numpy arrays"
+description = "Drive Hasselblad/Imacon Flextight film scanners from Python, attached here or to a Flexdrum scanner host: linear 16-bit RGB as numpy arrays"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

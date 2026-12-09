@@ -1,6 +1,6 @@
-//! Python bindings for [`flextight::api`], the driver's stable entry point: the `flextight`
-//! module. Built with maturin (see `pyproject.toml`); the types are described in
-//! `flextight.pyi` and the README.
+//! Python bindings for [`flextight::api`], the driver's stable entry point, and for scanning
+//! through a scanner host with [`flextight_remote`]: the `flextight` module. Built with maturin
+//! (see `pyproject.toml`); the types are described in `flextight.pyi` and the README.
 //!
 //! Every call that talks to a scanner runs with the GIL released. Progress callbacks and the
 //! cancel object are called with it held again, so a host's UI thread keeps running during a
@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 use flextight::Error;
 use flextight::api::{self, Film, Observer, ScanSpec, Window};
 use flextight::sim::{SimConfig, SimSpeed};
+use flextight_remote::discovery::Browser;
+use flextight_remote::pairing::{self, PairingCode};
+use flextight_remote::{Error as RemoteError, RemoteSession, Secret};
 use numpy::ndarray::Array3;
 use numpy::{IntoPyArray, PyArray3};
 use pyo3::create_exception;
@@ -58,6 +61,31 @@ create_exception!(
     FlextightError,
     "The firmware files could not be read or loaded."
 );
+create_exception!(
+    flextight,
+    HostRefused,
+    FlextightError,
+    "The scanner host refused: a wrong secret or pairing code, another protocol version, or not a scanner host."
+);
+
+/// A session's error, local or through a scanner host, as the matching Python exception with
+/// its classification as attributes.
+fn session_err(py: Python<'_>, e: flextight_remote::Error) -> PyErr {
+    use flextight_remote::Error as R;
+    let msg = e.to_string();
+    let (retryable, lost) = (e.is_retryable(), e.connection_lost());
+    let err = match e {
+        R::Scanner(e) => return py_err(py, e),
+        R::Busy(_) => TransientScanError::new_err(msg),
+        R::Connection(_) => ScannerDisconnected::new_err(msg),
+        R::Refused(_) => HostRefused::new_err(msg),
+        R::Host(_) => FlextightError::new_err(msg),
+    };
+    let value = err.value(py);
+    let _ = value.setattr("is_retryable", retryable);
+    let _ = value.setattr("connection_lost", lost);
+    err
+}
 
 /// The driver's error as the matching Python exception, with its classification as attributes.
 fn py_err(py: Python<'_>, e: Error) -> PyErr {
@@ -155,11 +183,11 @@ impl PyObserver {
     }
 
     /// The driver's result, or the callback's exception when one was raised.
-    fn finish<T>(self, py: Python<'_>, r: Result<T, Error>) -> PyResult<T> {
+    fn finish<T>(self, py: Python<'_>, r: Result<T, RemoteError>) -> PyResult<T> {
         if let Some(e) = self.error.into_inner() {
             return Err(e);
         }
-        r.map_err(|e| py_err(py, e))
+        r.map_err(|e| session_err(py, e))
     }
 }
 
@@ -412,9 +440,48 @@ fn relock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// What a session talks to: a scanner on this machine, or one on a scanner host.
+enum Backend {
+    Local(api::Session),
+    Remote(RemoteSession),
+}
+
+impl Backend {
+    fn detect_holder(
+        &mut self,
+        obs: &mut dyn Observer,
+    ) -> Result<api::HolderDetection, RemoteError> {
+        match self {
+            Backend::Local(s) => Ok(s.detect_holder(obs)?),
+            Backend::Remote(s) => s.detect_holder(obs),
+        }
+    }
+
+    fn scan(
+        &mut self,
+        spec: &ScanSpec,
+        obs: &mut dyn Observer,
+    ) -> Result<api::LinearScan, RemoteError> {
+        match self {
+            Backend::Local(s) => Ok(s.scan(spec, obs)?),
+            Backend::Remote(s) => s.scan(spec, obs),
+        }
+    }
+
+    /// The local session, for what only it does (firmware, which a scanner host loads itself).
+    fn local(&mut self) -> Result<&mut api::Session, Error> {
+        match self {
+            Backend::Local(s) => Ok(s),
+            Backend::Remote(_) => Err(Error::Firmware(
+                "the scanner host loads its scanner's firmware; use flexctl on the host".into(),
+            )),
+        }
+    }
+}
+
 /// A session held for one call; clears [`Session::busy`] when dropped.
 struct Entered<'a> {
-    session: MutexGuard<'a, Option<api::Session>>,
+    session: MutexGuard<'a, Option<Backend>>,
     busy: &'a Mutex<Option<ThreadId>>,
 }
 
@@ -434,12 +501,13 @@ fn list_devices(py: Python<'_>, include_sim: bool) -> PyResult<Vec<DeviceInfo>> 
     Ok(found.iter().map(DeviceInfo::from).collect())
 }
 
-/// An open connection to one scanner, held for as many scans as the host wants.
+/// An open connection to one scanner, on this machine or on a scanner host, held for as many
+/// scans as the host program wants.
 #[pyclass(module = "flextight", frozen)]
 struct Session {
     /// None once closed. Locked only with the GIL released: a scan holds it while it calls
     /// back into Python.
-    inner: Mutex<Option<api::Session>>,
+    inner: Mutex<Option<Backend>>,
     /// The thread inside a call, so a callback that calls back into the session fails instead
     /// of deadlocking.
     busy: Mutex<Option<ThreadId>>,
@@ -452,6 +520,9 @@ struct Session {
     serial: String,
     #[pyo3(get)]
     firmware_revision: String,
+    /// The scanner host's address for a session through one; None for a local scanner.
+    #[pyo3(get)]
+    host: Option<String>,
 }
 
 impl Session {
@@ -461,7 +532,35 @@ impl Session {
             capabilities: Py::new(py, Capabilities::from(&s.capabilities()))?,
             serial: s.serial().to_owned(),
             firmware_revision: s.firmware_revision(),
-            inner: Mutex::new(Some(s)),
+            host: None,
+            inner: Mutex::new(Some(Backend::Local(s))),
+            busy: Mutex::new(None),
+            closed: AtomicBool::new(false),
+        })
+    }
+
+    /// A session through a scanner host. Its device is the host's scanner, its id the
+    /// address connected to.
+    fn wrap_remote(py: Python<'_>, s: RemoteSession) -> PyResult<Session> {
+        let caps = Capabilities::from(s.capabilities());
+        let name = s.scanner_name();
+        let (vendor, product) = name.split_once(' ').unwrap_or(("", name));
+        let device = DeviceInfo {
+            id: s.address().to_owned(),
+            vendor: vendor.to_owned(),
+            product: product.to_owned(),
+            model: caps.model.clone(),
+            is_sim: s.simulated(),
+            supported: true,
+            capabilities: Some(caps.clone()),
+        };
+        Ok(Session {
+            device: Py::new(py, device)?,
+            capabilities: Py::new(py, caps)?,
+            serial: s.serial().to_owned(),
+            firmware_revision: s.firmware_revision().to_owned(),
+            host: Some(s.address().to_owned()),
+            inner: Mutex::new(Some(Backend::Remote(s))),
             busy: Mutex::new(None),
             closed: AtomicBool::new(false),
         })
@@ -489,7 +588,7 @@ impl Session {
         &self,
         py: Python<'_>,
         mut obs: PyObserver,
-        f: impl FnOnce(&mut api::Session, &mut PyObserver) -> Result<T, Error> + Send,
+        f: impl FnOnce(&mut Backend, &mut PyObserver) -> Result<T, RemoteError> + Send,
     ) -> PyResult<T> {
         let r = py.detach(|| {
             let mut entered = self.enter()?;
@@ -540,6 +639,30 @@ impl Session {
             faults.unplug_after(n);
         }
         Session::wrap(py, s)
+    }
+
+    /// Connects to the scanner on the scanner host at `address` (`flexctl serve` on the
+    /// machine the scanner is attached to) with the host's secret, as `pair` or the host's
+    /// console gave it.
+    #[staticmethod]
+    #[pyo3(signature = (address, secret, *, port = None))]
+    fn connect(
+        py: Python<'_>,
+        address: &str,
+        secret: &str,
+        port: Option<u16>,
+    ) -> PyResult<Session> {
+        let secret = Secret::parse(secret).ok_or_else(|| {
+            invalid(format!(
+                "not a scanner host secret: it has at least {} letters and digits",
+                flextight_remote::MIN_SECRET
+            ))
+        })?;
+        let address = host_port(address, port);
+        let s = py
+            .detach(|| RemoteSession::connect(&address, &secret))
+            .map_err(|e| session_err(py, e))?;
+        Session::wrap_remote(py, s)
     }
 
     /// The device id this session was opened with.
@@ -604,7 +727,9 @@ impl Session {
     /// Compares the scanner's firmware against the files in `dir`.
     fn firmware_state(&self, py: Python<'_>, dir: PathBuf) -> PyResult<FirmwareState> {
         let state = self.with(py, PyObserver::new(None, None), |s, _| {
-            s.firmware_state(&dir).map_err(|e| firmware_io(e, &dir))
+            Ok(s.local()?
+                .firmware_state(&dir)
+                .map_err(|e| firmware_io(e, &dir))?)
         })?;
         Ok(state.into())
     }
@@ -618,7 +743,9 @@ impl Session {
         progress: Option<Py<PyAny>>,
     ) -> PyResult<FirmwareState> {
         let state = self.with(py, PyObserver::new(progress, None), |s, obs| {
-            s.load_firmware(&dir, obs).map_err(|e| firmware_io(e, &dir))
+            Ok(s.local()?
+                .load_firmware(&dir, obs)
+                .map_err(|e| firmware_io(e, &dir))?)
         })?;
         Ok(state.into())
     }
@@ -685,8 +812,89 @@ impl Session {
 
     fn __repr__(&self) -> String {
         let d = self.device.get();
-        format!("Session(id={:?}, model={:?})", d.id, d.model)
+        match &self.host {
+            Some(h) => format!("Session(host={h:?}, model={:?})", d.model),
+            None => format!("Session(id={:?}, model={:?})", d.id, d.model),
+        }
     }
+}
+
+/// `address` with `port` added when given (IPv6 in brackets).
+fn host_port(address: &str, port: Option<u16>) -> String {
+    match port {
+        None => address.to_owned(),
+        Some(p) if address.contains(':') && !address.starts_with('[') => {
+            format!("[{address}]:{p}")
+        }
+        Some(p) => format!("{address}:{p}"),
+    }
+}
+
+/// A scanner host found on the local network.
+#[pyclass(module = "flextight", frozen, get_all)]
+struct HostInfo {
+    /// The name the host gave (`flexctl serve --name`, else the computer's name).
+    name: String,
+    /// Its IP address; pass with `port` to `Session.connect` or `pair`.
+    address: String,
+    port: u16,
+    /// It is in pairing mode now (`flexctl serve --lan --pair`).
+    pairing: bool,
+    /// It speaks this module's network protocol.
+    compatible: bool,
+}
+
+#[pymethods]
+impl HostInfo {
+    fn __repr__(&self) -> String {
+        format!(
+            "HostInfo(name={:?}, address={:?}, port={})",
+            self.name, self.address, self.port
+        )
+    }
+}
+
+/// Scanner hosts on the local network, listening for `timeout` seconds (mDNS).
+#[pyfunction]
+#[pyo3(signature = (timeout = 2.0))]
+fn list_hosts(py: Python<'_>, timeout: f64) -> PyResult<Vec<HostInfo>> {
+    if !(timeout.is_finite() && timeout >= 0.0) {
+        return Err(invalid(format!("timeout {timeout} is not a duration")));
+    }
+    let hosts = py
+        .detach(|| {
+            let browser = Browser::start()?;
+            std::thread::sleep(Duration::from_secs_f64(timeout));
+            Ok::<_, String>(browser.hosts())
+        })
+        .map_err(|e| FlextightError::new_err(format!("searching the network: {e}")))?;
+    Ok(hosts
+        .into_iter()
+        .filter_map(|h| {
+            let (ip, port) = h.address.rsplit_once(':')?;
+            Some(HostInfo {
+                compatible: h.compatible(),
+                name: h.name,
+                address: ip.trim_start_matches('[').trim_end_matches(']').to_owned(),
+                port: port.parse().ok()?,
+                pairing: h.pairing,
+            })
+        })
+        .collect())
+}
+
+/// Pairs with the scanner host at `address` by the code its console shows; returns the
+/// secret to connect with from now on (keep it).
+#[pyfunction]
+#[pyo3(signature = (address, code, *, port = None))]
+fn pair(py: Python<'_>, address: &str, code: &str, port: Option<u16>) -> PyResult<String> {
+    let code = PairingCode::parse(code)
+        .ok_or_else(|| invalid(format!("a pairing code is {} digits", pairing::CODE_DIGITS)))?;
+    let address = host_port(address, port);
+    let paired = py
+        .detach(|| pairing::pair(&address, &code))
+        .map_err(|e| session_err(py, flextight_remote::link_error(e)))?;
+    Ok(paired.secret.display())
 }
 
 #[pymodule]
@@ -718,7 +926,12 @@ fn flextight_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ScannerDisconnected", py.get_type::<ScannerDisconnected>())?;
     m.add("InvalidRequest", py.get_type::<InvalidRequest>())?;
     m.add("FirmwareError", py.get_type::<FirmwareError>())?;
+    m.add("HostRefused", py.get_type::<HostRefused>())?;
+    m.add("DEFAULT_PORT", flextight_remote::DEFAULT_PORT)?;
     m.add_function(wrap_pyfunction!(list_devices, m)?)?;
+    m.add_function(wrap_pyfunction!(list_hosts, m)?)?;
+    m.add_function(wrap_pyfunction!(pair, m)?)?;
+    m.add_class::<HostInfo>()?;
     m.add_class::<Session>()?;
     m.add_class::<DeviceInfo>()?;
     m.add_class::<Capabilities>()?;

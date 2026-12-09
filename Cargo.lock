@@ -2238,6 +2238,7 @@ name = "flextight-py"
 version = "0.1.0"
 dependencies = [
  "flextight",
+ "flextight-remote",
  "numpy",
  "pyo3",
  "serde_json",
