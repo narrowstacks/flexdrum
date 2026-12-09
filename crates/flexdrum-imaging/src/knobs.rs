@@ -45,6 +45,8 @@ pub enum KnobId {
     Blue,
     PrintContrast,
     Crosstalk,
+    /// The slide engine's faded-dye restoration, percent; setting it refits the white balance.
+    FadeRestore,
     DustLevel,
     /// Selective color correction: ColorCorr entry `hue * 6 + added`, both indices into
     /// [`crate::color::HUES`] (the hue region corrected, the color added to it).
@@ -54,6 +56,8 @@ pub enum KnobId {
 /// The inspector section a knob's row sits in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
+    /// Under the engine choice.
+    Conversion,
     Adjust,
     Levels,
     Sharpening,
@@ -728,6 +732,26 @@ pub const KNOBS: &[Knob] = &[
             },
         ),
     )),
+    // The slide engine's faded-dye restoration (color slides on Print and Flat). The app refits
+    // the white balance after setting it, as for Auto %.
+    color(row(
+        KnobId::FadeRestore,
+        "fade-restore",
+        "Restore faded dyes",
+        Section::Conversion,
+        (0.0, 100.0, 5.0, 0.0),
+        Format::Percent,
+        (
+            |s| develop::fade(s).map(|f| f.restore * 100.0),
+            |s, v| {
+                let v = (v / 100.0).clamp(0.0, 1.0);
+                if develop::fade(s).is_none_or(|f| (f.restore - v).abs() < 1e-4) {
+                    return false;
+                }
+                develop::set_fade_restore(s, v)
+            },
+        ),
+    )),
     // Dust repair, any engine.
     row(
         KnobId::DustLevel,
@@ -780,6 +804,7 @@ mod tests {
             (Film::ColorNegative, EngineKind::Print),
             (Film::ColorNegative, EngineKind::Flat),
             (Film::BwNegative, EngineKind::Print),
+            (Film::Positive, EngineKind::Print),
         ]
         .into_iter()
         .map(|(f, e)| (e, fit(default_setting(f), e, &scan, false).unwrap()))
@@ -933,6 +958,22 @@ mod tests {
                 "dust-level"
             ]
         );
+    }
+
+    #[test]
+    fn fade_restore_is_a_color_slide_knob() {
+        let slide = settings().remove(4).1;
+        let k = knob(KnobId::FadeRestore);
+        assert!(k.shows(&slide));
+        assert_eq!(k.get(&slide), Some(0.0));
+        let mut t = slide.clone();
+        assert!(k.set(&mut t, 60.0));
+        assert!((develop::fade(&t).unwrap().restore - 0.6).abs() < 1e-6);
+        assert!(!k.set(&mut t, 60.0), "already 60 %");
+        // Not on negatives, the classic engine or B&W.
+        for (_, s) in settings().into_iter().take(4) {
+            assert!(!k.shows(&s));
+        }
     }
 
     #[test]

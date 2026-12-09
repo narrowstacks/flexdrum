@@ -139,6 +139,10 @@ struct Output {
     /// Rendering engine for the setting stored in the file and for TIFF exports.
     #[arg(long, value_enum, default_value = "classic")]
     engine: EngineArg,
+    /// Restore faded dyes on a color slide (positive film, Print or Flat engine): 0 to 1, how much
+    /// of the fitted restoration applies (1 for all of it).
+    #[arg(long, value_name = "AMOUNT")]
+    restore_fade: Option<f32>,
     /// How the Flat and Print engines make gray for B&W film: luminance or one channel.
     #[arg(long, value_enum, default_value = "luminance")]
     gray_mix: GrayMixArg,
@@ -534,6 +538,14 @@ fn fit_setting(s: ImageSetting, out: &Output, image: &Image) -> Result<ImageSett
         );
     }
     let mut s = develop::fit(s, engine, image, out.preset.is_none())?;
+    if let Some(r) = out.restore_fade {
+        match develop::restore_fade(&s, r, image, None, develop::FitHints::default()) {
+            Some(t) => s = t,
+            None => eprintln!(
+                "note: --restore-fade applies to color slides on the Print or Flat engine"
+            ),
+        }
+    }
     develop::set_gray_mix(
         &mut s,
         match out.gray_mix {

@@ -29,3 +29,17 @@ expect engine: Flat
 click-id film-neg
 idle 30
 expect engine: Classic
+# Faded-dye restoration: a strength slider for color slides on Print or Flat, refitted, undoable.
+click-id film-pos
+idle 30
+expect engine: Flat
+expect-visible slider-fade-restore
+expect fade: restore=0%
+drag-id slider-fade-restore 60 0
+idle 30
+expect-not fade: restore=0%
+expect-visible fade-note
+shot slide-fade.png
+keys secondary-z
+idle 30
+expect fade: restore=0%

@@ -102,7 +102,7 @@ pub(super) struct ToneUi {
 
 impl Workspace {
     /// The area Auto fits: the selected crop of a preview, else the whole image.
-    fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
+    pub(super) fn auto_region(&self, i: usize) -> Option<(f32, f32, f32, f32)> {
         let d = &self.docs[i];
         if !d.is_preview() {
             return None;
@@ -161,8 +161,8 @@ impl Workspace {
         cx.notify();
     }
 
-    /// An Auto % knob or a cast choice changed: the levels are fitted again with it, in the same
-    /// undo step.
+    /// An Auto % knob, a cast choice or the faded-dye restoration changed: the levels (or the
+    /// slide's white balance) are fitted again with it, in the same undo step.
     pub(super) fn apply_auto_knob(&mut self, id: KnobId, step: Step, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         let v = self.sliders[&id].read(cx).value().start();

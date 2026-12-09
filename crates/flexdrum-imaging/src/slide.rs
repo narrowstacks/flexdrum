@@ -4,15 +4,17 @@
 //! Per pixel, on the scanner's linear data:
 //!
 //! 1. subtract a per-channel black (flare and the film's Dmax);
-//! 2. divide by a per-channel white (the fit's white point and balance), then the user's balance
+//! 2. faded-dye restoration, when asked for: a per-channel power about the channel's white,
+//!    which in density is a factor, so a dye that lost part of its density gets it back;
+//! 3. divide by a per-channel white (the fit's white point and balance), then the user's balance
 //!    and exposure: white balance in the scanner's own linear RGB, as raw converters do it in
 //!    camera RGB;
-//! 3. saturation about a luminance estimate, in linear light;
-//! 4. the tone curve, applied to the largest channel with the channels' ratios kept: scaling the
+//! 4. saturation about a luminance estimate, in linear light;
+//! 5. the tone curve, applied to the largest channel with the channels' ratios kept: scaling the
 //!    three channels by one factor keeps chromaticity in any linear space, and since the largest
 //!    channel lands under white, no channel clips. Only the last tenth below white moves toward
 //!    neutral (a path to white);
-//! 5. encoding as the classic engine's output (gamma 2.0, scanner RGB), so the scanner's input
+//! 6. encoding as the classic engine's output (gamma 2.0, scanner RGB), so the scanner's input
 //!    profile describes it like a classic develop.
 
 use std::sync::Arc;
@@ -47,6 +49,86 @@ pub struct SlideParams {
     /// Saturation factor in linear light: 1 keeps the film's colors.
     #[serde(rename = "Saturation", default = "one")]
     pub saturation: f32,
+    /// Faded-dye restoration: the fit's per-channel correction and how much of it applies.
+    #[serde(rename = "Fade", default)]
+    pub fade: Fade,
+}
+
+/// Faded-dye restoration (docs/roadmap/modern-slide-engine.md, phase 2). A dye that fades loses
+/// a share of its density everywhere, so in transmission the channel becomes a power of what it
+/// was: `t_faded = t^k` about the channel's white. Raising it to `1/k` gives the density back.
+/// The fit finds `k` per channel from how deep its shadows reach: in most scenes the darkest
+/// areas are near neutral, so a channel whose shadows are much thinner than the deepest
+/// channel's has faded. Scene color still moves the fit by up to about 0.15, so the
+/// restoration is the user's choice, not automatic.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fade {
+    /// How much of the restoration applies: 0 none, 1 all of it.
+    #[serde(rename = "Restore", default)]
+    pub restore: f32,
+    /// The full restoration per channel, as a power (1 = the channel did not fade).
+    #[serde(rename = "Gamma")]
+    pub gamma: [f32; 3],
+    /// Black-subtracted linear level per channel the power pivots about (the channel's white).
+    #[serde(rename = "Pivot")]
+    pub pivot: [f32; 3],
+}
+
+impl Default for Fade {
+    fn default() -> Fade {
+        Fade {
+            restore: 0.0,
+            gamma: [1.0; 3],
+            pivot: [1.0; 3],
+        }
+    }
+}
+
+impl Fade {
+    /// Fits the restoration to linear pixels above a black common to all channels, applying
+    /// `restore` of it. A channel's depth is its density at its darkest few percent, about its
+    /// white; the deepest channel is the reference, and each other channel gets the power that
+    /// takes its shadows as deep.
+    fn analyze(x: &[[f32; 3]], restore: f32) -> Fade {
+        let pivot: [f32; 3] = std::array::from_fn(|c| {
+            let mut v: Vec<f32> = x.iter().map(|p| p[c]).collect();
+            percentile(&mut v, 0.997).unwrap_or(1.0).max(1e-6)
+        });
+        let depth: [f32; 3] = std::array::from_fn(|c| {
+            let mut v: Vec<f32> = x.iter().map(|p| p[c]).collect();
+            let dark = percentile(&mut v, FADE_SHADOW)
+                .unwrap_or(pivot[c])
+                .max(1e-6);
+            (pivot[c] / dark).log10().max(MIN_FADE_DEPTH)
+        });
+        let deepest = depth.iter().copied().fold(0.0, f32::max);
+        Fade {
+            restore: restore.clamp(0.0, 1.0),
+            gamma: depth.map(|d| (deepest / d).clamp(1.0, MAX_FADE_GAMMA)),
+            pivot,
+        }
+    }
+
+    /// The power applied to channel `c`: the full restoration scaled by `restore`.
+    fn power(&self, c: usize) -> f32 {
+        1.0 + self.restore * (self.gamma[c] - 1.0)
+    }
+
+    /// Restores one black-subtracted linear value of channel `c`.
+    fn apply(&self, c: usize, v: f32) -> f32 {
+        let g = self.power(c);
+        if g == 1.0 || v <= 0.0 {
+            return v.max(0.0);
+        }
+        let p = self.pivot[c];
+        p * (v / p).powf(g)
+    }
+
+    /// The strongest restoration of any channel at full strength: above about 1.15 the slide
+    /// looks faded.
+    pub fn strongest(&self) -> f32 {
+        self.gamma.iter().copied().fold(1.0, f32::max)
+    }
 }
 
 fn one() -> f32 {
@@ -70,14 +152,28 @@ const MAX_AUTO_BALANCE_STOPS: f32 = 0.75;
 const CLIPPED: u16 = 16300;
 /// Share of samples the Flat output lets clip.
 const FLAT_CLIP_SHARE: f64 = 1e-4;
+/// The percentile each channel's shadow depth is read at for the fade fit: in the shadows, above
+/// the noise at the very bottom.
+const FADE_SHADOW: f32 = 0.02;
+/// Share of the common black level the fade fit takes as flare.
+const FADE_FLARE: f32 = 0.5;
+/// Least shadow depth (density) the fade fit divides by.
+const MIN_FADE_DEPTH: f32 = 0.2;
+/// Strongest faded-dye restoration: a channel that kept 40 % of its density.
+const MAX_FADE_GAMMA: f32 = 2.5;
 
 impl SlideParams {
     /// Fits black, white and balance to a slide's pixels (`negative::pixels` of a downscaled scan,
-    /// or of the pictures on it).
-    /// `gray` films are not balanced. Print puts the white at the 99.5th percentile of the
+    /// or of the pictures on it), with `restore` of the faded-dye restoration (0 for none).
+    /// `gray` films are not balanced or restored. Print puts the white at the 99.5th percentile of the
     /// balanced maximum channel, so the brightest half percent rolls into the shoulder; Flat raises
     /// it until at most 0.01 % of samples clip.
-    pub fn analyze(pixels: &[[u16; 3]], output: NegOutput, gray: bool) -> SlideParams {
+    pub fn analyze(
+        pixels: &[[u16; 3]],
+        output: NegOutput,
+        gray: bool,
+        restore: f32,
+    ) -> SlideParams {
         let px: Vec<[f32; 3]> = pixels
             .iter()
             .filter(|p| p.iter().all(|&v| v < CLIPPED))
@@ -86,13 +182,35 @@ impl SlideParams {
         if px.len() < 16 {
             return SlideParams::identity(output);
         }
-        let black: [f32; 3] = std::array::from_fn(|c| {
+        let mut black: [f32; 3] = std::array::from_fn(|c| {
             let mut v: Vec<f32> = px.iter().map(|p| p[c]).collect();
             0.8 * percentile(&mut v, 0.001).unwrap_or(0.0)
         });
+        let fade = if gray {
+            Fade::default()
+        } else {
+            // A faded dye lifts its channel's Dmax: the restoration works above one black for
+            // all channels, not each channel's own darkest value. The fit reads shadow depths
+            // above a share of it, a flare estimate: the rest of the deepest channel's black is
+            // its own Dmax, which counts.
+            let common = black.iter().copied().fold(f32::MAX, f32::min);
+            let flare = FADE_FLARE * common;
+            let x: Vec<[f32; 3]> = px
+                .iter()
+                .map(|p| p.map(|v| (v - flare).max(1e-6)))
+                .collect();
+            let fade = Fade::analyze(&x, restore);
+            let r = fade.restore;
+            black = black.map(|b| b + r * (common - b));
+            fade
+        };
         let x: Vec<[f32; 3]> = px
             .iter()
             .map(|p| std::array::from_fn(|c| (p[c] - black[c]).max(1e-6)))
+            .collect();
+        let x: Vec<[f32; 3]> = x
+            .iter()
+            .map(|p| std::array::from_fn(|c| fade.apply(c, p[c]).max(1e-6)))
             .collect();
         let ratio = if gray { [1.0; 3] } else { balance_estimate(&x) };
         let mut m: Vec<f32> = x
@@ -111,6 +229,7 @@ impl SlideParams {
             exposure: 0.0,
             balance: [0.0; 3],
             saturation: 1.0,
+            fade,
         }
     }
 
@@ -123,6 +242,7 @@ impl SlideParams {
             exposure: 0.0,
             balance: [0.0; 3],
             saturation: 1.0,
+            fade: Fade::default(),
         }
     }
 
@@ -140,9 +260,9 @@ impl SlideParams {
         })
     }
 
-    /// A linear sample after black and white, before balance and exposure.
+    /// A linear sample after black, restoration and white, before balance and exposure.
     fn normalized_unbalanced(&self, l: [f32; 3]) -> [f32; 3] {
-        std::array::from_fn(|c| (l[c] - self.black[c]).max(0.0) / self.white[c].max(1e-6))
+        std::array::from_fn(|c| self.fade.apply(c, l[c] - self.black[c]) / self.white[c].max(1e-6))
     }
 
     /// Per channel: the gain from black-subtracted linear (0..1 of full scale) to normalized
@@ -211,7 +331,12 @@ impl SlideEngine {
         let g = params.gains();
         let norm = Arc::new(std::array::from_fn(|c| {
             (0..16384u16)
-                .map(|v| (f32::from(v) / 16383.0 - params.black[c]).max(0.0) * g[c])
+                .map(|v| {
+                    params
+                        .fade
+                        .apply(c, f32::from(v) / 16383.0 - params.black[c])
+                        * g[c]
+                })
                 .collect()
         }));
         let gain = Arc::new(
@@ -357,7 +482,7 @@ mod tests {
     #[test]
     fn neutral_ramp_stays_neutral_and_monotonic() {
         let img = ramp([1.0; 3], 0.002);
-        let p = SlideParams::analyze(&pixels(&img), PRINT, false);
+        let p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
         let out = render(&p, &img);
         let mut last = u16::MAX;
         for px in out.data.as_chunks::<3>().0 {
@@ -373,13 +498,13 @@ mod tests {
     #[test]
     fn auto_balance_removes_a_moderate_cast() {
         let img = ramp([1.0, 0.85, 0.7], 0.0);
-        let p = SlideParams::analyze(&pixels(&img), PRINT, false);
+        let p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
         let out = render(&p, &img);
         for px in out.data.as_chunks::<3>().0.iter().step_by(50) {
             assert!(spread(px) <= 40, "{px:?}");
         }
         // B&W films are left unbalanced.
-        let g = SlideParams::analyze(&pixels(&img), PRINT, true);
+        let g = SlideParams::analyze(&pixels(&img), PRINT, true, 0.0);
         assert_eq!(g.white[0], g.white[1]);
     }
 
@@ -387,7 +512,7 @@ mod tests {
     fn auto_balance_is_capped() {
         // Two stops of blue cast: only MAX_AUTO_BALANCE_STOPS of it is taken out.
         let img = ramp([0.25, 0.5, 1.0], 0.0);
-        let p = SlideParams::analyze(&pixels(&img), PRINT, false);
+        let p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
         let stops = (p.white[2] / p.white[1]).log2();
         assert!((stops - MAX_AUTO_BALANCE_STOPS).abs() < 0.01, "{stops}");
     }
@@ -411,7 +536,7 @@ mod tests {
     #[test]
     fn flat_clips_at_most_its_share() {
         let img = ramp([1.0, 0.9, 0.8], 0.001);
-        let p = SlideParams::analyze(&pixels(&img), NegOutput::Flat, false);
+        let p = SlideParams::analyze(&pixels(&img), NegOutput::Flat, false, 0.0);
         let out = render(&p, &img);
         let clipped = out.data.iter().filter(|&&v| v >= 16383).count();
         assert!(clipped as f64 <= out.data.len() as f64 * FLAT_CLIP_SHARE + 3.0);
@@ -421,7 +546,7 @@ mod tests {
     #[test]
     fn neutral_balance_neutralizes_the_patch() {
         let img = ramp([1.0, 0.9, 0.8], 0.0);
-        let mut p = SlideParams::analyze(&pixels(&img), PRINT, false);
+        let mut p = SlideParams::analyze(&pixels(&img), PRINT, false, 0.0);
         let patch = [6000.0, 4000.0, 5000.0];
         p.balance = p.neutral_balance(patch);
         let out = render(&p, &image(&[patch.map(|v| v as u16)]));
@@ -439,9 +564,69 @@ mod tests {
         assert!(spread(&out.data[3..]) > spread(&plain.data[3..]));
     }
 
+    /// A neutral ramp over 10 stops (Dmax 3) whose channels faded to `kept` of their density,
+    /// plus a flare floor.
+    fn faded(kept: [f32; 3]) -> Image {
+        let px: Vec<[u16; 3]> = (0..2000)
+            .map(|i| {
+                let d = i as f32 / 1999.0 * 10.0 * std::f32::consts::LOG10_2;
+                std::array::from_fn(|c| ((0.001 + 0.9 * 10f32.powf(-d * kept[c])) * 16383.0) as u16)
+            })
+            .collect();
+        image(&px)
+    }
+
+    #[test]
+    fn restoration_gives_a_faded_dye_its_density_back() {
+        // Cyan dye kept 60 % of its density: the red channel's shadows are far too light.
+        let img = faded([0.6, 1.0, 0.95]);
+        let p = SlideParams::analyze(&pixels(&img), PRINT, false, 1.0);
+        assert!(
+            (p.fade.gamma[0] - 1.0 / 0.6).abs() < 0.15,
+            "{:?}",
+            p.fade.gamma
+        );
+        assert!(p.fade.gamma[1] < 1.05, "{:?}", p.fade.gamma);
+        assert!(p.fade.strongest() > 1.5);
+        let out = render(&p, &img);
+        let plain = render(
+            &SlideParams::analyze(&pixels(&img), PRINT, false, 0.0),
+            &img,
+        );
+        // Restored, the ramp is near neutral from highlights to shadows; unrestored, the
+        // shadows go red.
+        let worst = |o: &Image| {
+            o.data
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| spread(p))
+                .max()
+                .unwrap()
+        };
+        assert!(worst(&out) < 400, "{}", worst(&out));
+        assert!(
+            worst(&plain) > 5 * worst(&out),
+            "{} {}",
+            worst(&plain),
+            worst(&out)
+        );
+    }
+
+    #[test]
+    fn an_unfaded_slide_needs_no_restoration() {
+        let p = SlideParams::analyze(&pixels(&faded([1.0; 3])), PRINT, false, 1.0);
+        assert!(p.fade.strongest() < 1.05, "{:?}", p.fade.gamma);
+        // Off by default, and never for B&W.
+        let q = SlideParams::analyze(&pixels(&faded([0.6, 1.0, 1.0])), PRINT, false, 0.0);
+        assert_eq!(q.fade.restore, 0.0);
+        let g = SlideParams::analyze(&pixels(&faded([0.6, 1.0, 1.0])), PRINT, true, 1.0);
+        assert_eq!(g.fade, Fade::default());
+    }
+
     #[test]
     fn params_round_trip_and_old_settings_default() {
-        let p = SlideParams::analyze(&pixels(&ramp([1.0; 3], 0.0)), PRINT, false);
+        let p = SlideParams::analyze(&pixels(&ramp([1.0; 3], 0.0)), PRINT, false, 1.0);
         let v = plist::to_value(&p).unwrap();
         let back: SlideParams = plist::from_value(&v).unwrap();
         assert_eq!(back, p);
