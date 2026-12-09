@@ -59,7 +59,7 @@ struct Shared {
 }
 
 /// A connection to a scanner host, made in the background.
-pub(crate) struct Link {
+pub struct Link {
     shared: Arc<Shared>,
     requests: mpsc::Sender<ToHost>,
 }
@@ -181,7 +181,7 @@ impl Drop for Link {
 }
 
 /// A TCP connection to `address` (host or host:port), ready for the handshake.
-pub(super) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
+pub(crate) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
     let addrs: Vec<_> = super::socket_address(address).to_socket_addrs()?.collect();
     let mut last = None;
     for a in addrs {

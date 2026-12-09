@@ -120,7 +120,7 @@ pub enum PairingStatus {
 
 /// Pairing mode on a host: one code, one attempt at a time, open until an app pairs,
 /// [`MAX_FAILURES`] wrong codes, or the window ends.
-pub(super) struct PairingMode {
+pub struct PairingMode {
     code: PairingCode,
     until: Instant,
     failures: u32,
@@ -129,7 +129,7 @@ pub(super) struct PairingMode {
 }
 
 impl PairingMode {
-    pub(super) fn new(code: PairingCode, now: Instant, window: Duration) -> PairingMode {
+    pub fn new(code: PairingCode, now: Instant, window: Duration) -> PairingMode {
         PairingMode {
             code,
             until: now + window,
@@ -139,7 +139,7 @@ impl PairingMode {
         }
     }
 
-    pub(super) fn status(&mut self, now: Instant) -> PairingStatus {
+    pub fn status(&mut self, now: Instant) -> PairingStatus {
         if self.end.is_none() && !self.busy && now >= self.until {
             self.end = Some(PairingEnd::TimedOut);
         }
@@ -152,7 +152,7 @@ impl PairingMode {
     }
 
     /// Takes the attempt slot: the code to check against, or the hello status that refuses.
-    pub(super) fn begin(&mut self, now: Instant) -> Result<PairingCode, u16> {
+    pub fn begin(&mut self, now: Instant) -> Result<PairingCode, u16> {
         if !matches!(self.status(now), PairingStatus::Open { .. }) {
             return Err(wire::HELLO_NOT_PAIRING);
         }
@@ -165,12 +165,12 @@ impl PairingMode {
 
     /// The host is about to send its SPAKE2 message: from here the attempt counts as a wrong
     /// code unless it succeeds, so dropping the connection does not avoid the limit.
-    pub(super) fn charge(&mut self) {
+    pub fn charge(&mut self) {
         self.failures += 1;
     }
 
     /// Ends the attempt: `paired` names the app when the code matched.
-    pub(super) fn finish(&mut self, paired: Option<SocketAddr>) {
+    pub fn finish(&mut self, paired: Option<SocketAddr>) {
         self.busy = false;
         if let Some(peer) = paired {
             self.end = Some(PairingEnd::Paired(peer));
@@ -239,7 +239,7 @@ pub fn pair(address: &str, code: &PairingCode) -> Result<Paired, LinkError> {
 /// The host's side after a hello that asks to pair, with the attempt slot taken: answers the
 /// hello, runs SPAKE2 with `code`, and sends `secret` when the codes match. `charge` runs just
 /// before the host's SPAKE2 message goes out. A wrong code is [`LinkError::WrongCode`].
-pub(super) fn host_pair(
+pub fn host_pair(
     s: &TcpStream,
     code: &PairingCode,
     until: Instant,

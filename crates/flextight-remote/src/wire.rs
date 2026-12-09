@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use flexdrum_imaging::image::Image;
+use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
@@ -31,11 +31,11 @@ pub const VERSION: u16 = 2;
 const MAGIC: [u8; 4] = *b"FXDR";
 /// Hello statuses. A client sends OK to connect or PAIR to pair by code; a host answers OK, or
 /// VERSION, NOT_PAIRING or PAIR_BUSY and closes.
-pub(super) const HELLO_OK: u16 = 0;
+pub(crate) const HELLO_OK: u16 = 0;
 const HELLO_VERSION: u16 = 1;
-pub(super) const HELLO_PAIR: u16 = 2;
-pub(super) const HELLO_NOT_PAIRING: u16 = 3;
-pub(super) const HELLO_PAIR_BUSY: u16 = 4;
+pub(crate) const HELLO_PAIR: u16 = 2;
+pub const HELLO_NOT_PAIRING: u16 = 3;
+pub const HELLO_PAIR_BUSY: u16 = 4;
 
 /// What a client's hello asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ const MAX_FRAME: usize = 65535;
 const TAG: usize = 16;
 const MAX_PLAIN: usize = MAX_FRAME - TAG;
 /// The handshake messages are tiny; anything bigger is not a Flexdrum peer.
-pub(super) const MAX_HANDSHAKE: usize = 1024;
+pub(crate) const MAX_HANDSHAKE: usize = 1024;
 
 /// How often an end with nothing to send says it is still there, and how long without hearing
 /// anything (not even a partial message) the other end counts as gone.
@@ -185,7 +185,7 @@ fn read_full(mut s: &TcpStream, buf: &mut [u8], until: Option<Instant>) -> io::R
 }
 
 /// One frame: a 2-byte big-endian length and that many bytes, at most `max`.
-pub(super) fn read_frame(
+pub(crate) fn read_frame(
     s: &TcpStream,
     max: usize,
     until: Option<Instant>,
@@ -201,12 +201,12 @@ pub(super) fn read_frame(
     Ok(buf)
 }
 
-pub(super) fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn frame(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u16).to_be_bytes());
     out.extend_from_slice(bytes);
 }
 
-pub(super) fn hello(status: u16) -> [u8; 8] {
+pub fn hello(status: u16) -> [u8; 8] {
     let mut h = [0u8; 8];
     h[..4].copy_from_slice(&MAGIC);
     h[4..6].copy_from_slice(&VERSION.to_be_bytes());
@@ -227,7 +227,7 @@ fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkE
     ))
 }
 
-pub(super) fn builder<'a>(
+pub(crate) fn builder<'a>(
     psk: &'a [u8; 32],
     prologue: &'a [u8],
 ) -> Result<snow::Builder<'a>, LinkError> {
@@ -247,7 +247,7 @@ const ACCEPT: u8 = 0;
 const REFUSE: u8 = 1;
 
 /// The client's hello for `intent`, and the host's answer: Ok when the host goes on.
-pub(super) fn client_hello(
+pub(crate) fn client_hello(
     s: &TcpStream,
     intent: Intent,
     until: Option<Instant>,
@@ -280,7 +280,7 @@ pub fn client_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opene
 }
 
 /// The client's half of the Noise handshake: proves it holds `psk` and checks the host does.
-pub(super) fn noise_initiator(
+pub(crate) fn noise_initiator(
     s: &TcpStream,
     psk: &[u8; 32],
     prologue: &[u8],
@@ -350,7 +350,7 @@ pub fn host_connect(
 
 /// The host's half of the Noise handshake: a client that does not hold `psk` is refused after
 /// a pause ([`LinkError::Refused`]).
-pub(super) fn noise_responder(
+pub(crate) fn noise_responder(
     s: &TcpStream,
     psk: &[u8; 32],
     prologue: &[u8],

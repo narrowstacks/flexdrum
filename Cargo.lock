@@ -2211,13 +2211,8 @@ dependencies = [
  "async-channel",
  "flexdrum-imaging",
  "flextight",
- "getrandom 0.4.3",
+ "flextight-remote",
  "log",
- "mdns-sd",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "snow",
  "spake2",
 ]
 
@@ -2246,6 +2241,23 @@ dependencies = [
  "numpy",
  "pyo3",
  "serde_json",
+]
+
+[[package]]
+name = "flextight-remote"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "fff-format",
+ "flextight",
+ "getrandom 0.4.3",
+ "log",
+ "mdns-sd",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "snow",
+ "spake2",
 ]
 
 [[package]]
