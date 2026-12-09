@@ -2,8 +2,10 @@
 //! like FlexColor's progressive display.
 //!
 //! The scanner thread sends throttled row bands. The window only queues them; a background task
-//! folds them into a small linear buffer, develops the rows received so far with the scan's
-//! setting (without sharpening or the color noise filter) and uploads the result. The finished
+//! folds them into a small linear buffer, develops the rows that are new with the scan's setting
+//! (its per-pixel stages: no sharpening, color noise filter or dust repair) and uploads the
+//! result, redrawing the live view alone. A preview's setting is fitted to the rows received,
+//! refitted as they double and frozen once half the frame is in ([`LiveDevelop`]). The finished
 //! scan then goes through the normal render path, unchanged.
 //!
 //! Scanner rows reach the screen through [`Orientation`]: it turns the developed rows into
@@ -16,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use flexdrum_imaging::develop::{self, EngineKind, Film};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::pipeline::Engine;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use gpui_kit::*;
@@ -28,6 +31,10 @@ use crate::theme::palette;
 
 /// Long side of the live buffer. The viewer stretches it; the final render replaces it.
 pub const LIVE_SIDE: usize = 1024;
+/// Shortest time between two live frames (developed and uploaded). Bands arrive at most every
+/// `LIVE_INTERVAL`, so this shows each one; the performance profile (#352) is to lengthen it on
+/// small machines (about 4 frames a second on 4 or fewer cores).
+const LIVE_REFRESH: Duration = crate::session::LIVE_INTERVAL;
 /// Frame interval of the light effects (about 30 fps), only while a scan runs.
 const TICK: Duration = Duration::from_millis(33);
 /// Frame interval of the full effects (about 60 fps).
@@ -369,13 +376,13 @@ impl LiveBuffer {
         }
     }
 
-    /// The rows filled so far.
-    pub fn filled(&self) -> Image {
-        let n = self.view.width * 3 * self.rows;
+    /// The rows filled so far from buffer row `first` on.
+    fn filled_from(&self, first: usize) -> Image {
+        let row = self.view.width * 3;
         Image {
             width: self.view.width,
-            height: self.rows,
-            data: self.view.data[..n].to_vec(),
+            height: self.rows.saturating_sub(first),
+            data: self.view.data[(first * row).min(self.rows * row)..self.rows * row].to_vec(),
         }
     }
 
@@ -408,39 +415,88 @@ fn row_tint(img: &Image, n: usize) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// The developed rows so far (14-bit display-encoded, in viewer space), a one-row smear of
-/// the newest rows for the Blur effect (turned the same way) and the newest row's colors for
-/// the Shimmer effect (scanner order).
-pub fn develop_live(
-    filled: &Image,
-    look: &LiveLook,
-    orient: Orientation,
-) -> (Image, Image, Vec<[f32; 3]>) {
-    let base = match &look.setting {
-        Some(s) => s.clone(),
-        None => develop::fit(
-            workflow::default_setting(look.film),
-            look.engine,
-            filled,
-            true,
-        )
-        .unwrap_or_else(|_| workflow::default_setting(look.film)),
-    };
-    let mut s = base;
-    // Sharpening and the color noise filter are the slow stages; the live view skips them, and
-    // the dust repair (no resolution given).
-    s.correction.apply_usm = Some(false);
-    s.correction.apply_color_noise = Some(false);
-    let out = develop::develop_scaled(filled, &s, LIVE_DARK, 0.0, false, 1.0).image;
-    let last = out.height.saturating_sub(1);
-    let smear = Image {
-        width: out.width,
-        height: 1,
-        data: out.row(last).to_vec(),
+/// Whether a preview's live fit is due again, `fitted` buffer rows having been fitted and
+/// `rows` of `height` received: it is fitted afresh each time the rows have doubled since, until
+/// a fit has seen half the frame, and is frozen from then on. Each fit develops the rows so far
+/// again, so a whole scan develops about twice its rows in all, not all of them for every band.
+fn refit_due(fitted: usize, rows: usize, height: usize) -> bool {
+    fitted == 0 || (2 * fitted < height && rows >= 2 * fitted)
+}
+
+/// The live scan's development, kept from one frame to the next: the rows received, the setting
+/// they are developed with and the rows developed so far, so a frame develops only the rows that
+/// are new. A preview's fit is redone (and every row developed again) only when [`refit_due`].
+struct LiveDevelop {
+    buffer: LiveBuffer,
+    look: LiveLook,
+    /// The setting the developed rows used, its per-pixel engine, and the buffer rows it was
+    /// fitted on.
+    fit: Option<(ImageSetting, Box<dyn Engine>, usize)>,
+    /// The developed rows, 14-bit display-encoded, in scanner order.
+    developed: Image,
+}
+
+impl LiveDevelop {
+    fn new(buffer: LiveBuffer, look: LiveLook) -> LiveDevelop {
+        let width = buffer.size().0;
+        LiveDevelop {
+            buffer,
+            look,
+            fit: None,
+            developed: Image::new(width, 0),
+        }
     }
-    .downscale(48);
-    let tint = row_tint(&out, SHIMMER_COLS);
-    (orient.to_view(out), orient.to_view(smear), tint)
+
+    fn push(&mut self, band: &RowBand) {
+        self.buffer.push(band);
+    }
+
+    /// The developed rows so far (14-bit display-encoded, in viewer space), a one-row smear of
+    /// the newest rows for the Blur effect (turned the same way) and the newest row's colors
+    /// for the Shimmer effect (scanner order). Only rows new since the last frame are developed.
+    fn frame(&mut self, orient: Orientation) -> (Image, Image, Vec<[f32; 3]>) {
+        let (rows, height) = (self.buffer.rows, self.buffer.size().1);
+        let refit = match (&self.fit, &self.look.setting) {
+            (None, _) => true,
+            (Some((_, _, fitted)), None) => refit_due(*fitted, rows, height),
+            (Some(_), Some(_)) => false,
+        };
+        if refit {
+            let default = || workflow::default_setting(self.look.film);
+            let s = match &self.look.setting {
+                Some(s) => s.clone(),
+                None => develop::fit(
+                    default(),
+                    self.look.engine,
+                    &self.buffer.filled_from(0),
+                    true,
+                )
+                .unwrap_or_else(|_| default()),
+            };
+            // The per-pixel stages only: sharpening, the color noise filter and the dust repair
+            // look at neighbors (and are the slow ones), so rows develop alone as in the whole.
+            let engine = develop::look_engine(&s, LIVE_DARK);
+            self.fit = Some((s, engine, rows));
+            self.developed = Image::new(self.developed.width, 0);
+        }
+        if let Some((_, engine, _)) = &self.fit
+            && self.developed.height < rows
+        {
+            let new = engine.render(&self.buffer.filled_from(self.developed.height));
+            self.developed.data.extend_from_slice(&new.data);
+            self.developed.height += new.height;
+        }
+        let out = &self.developed;
+        let last = out.height.saturating_sub(1);
+        let smear = Image {
+            width: out.width,
+            height: 1,
+            data: out.row(last).to_vec(),
+        }
+        .downscale(48);
+        let tint = row_tint(out, SHIMMER_COLS);
+        (orient.to_view(out.clone()), orient.to_view(smear), tint)
+    }
 }
 
 /// Which profile a live frame's developed pixels are in, and whether they are gray (as
@@ -470,13 +526,14 @@ pub struct LiveScan {
     pub bands: u32,
     /// Live buffer size (width, height), for the viewer's aspect.
     pub size: (usize, usize),
-    buffer: Arc<Mutex<LiveBuffer>>,
+    develop: Arc<Mutex<LiveDevelop>>,
     pending: Vec<RowBand>,
     pub frame: Option<LiveFrame>,
     /// Scanner rows the current frame shows.
     pub shown: u32,
     rendering: bool,
-    look: LiveLook,
+    /// When the last frame began developing, for [`LIVE_REFRESH`].
+    rendered_at: Option<Instant>,
     pub orientation: Orientation,
     /// Tiny render of the frame's previous preview (of the crop, for a batch job), for the Blur
     /// effect.
@@ -582,12 +639,12 @@ impl Workspace {
             received: 0,
             bands: 0,
             size,
-            buffer: Arc::new(Mutex::new(buffer)),
+            develop: Arc::new(Mutex::new(LiveDevelop::new(buffer, look))),
             pending: Vec::new(),
             frame: None,
             shown: 0,
             rendering: false,
-            look,
+            rendered_at: None,
             orientation,
             backdrop: None,
             started: Instant::now(),
@@ -649,32 +706,41 @@ impl Workspace {
         .detach();
     }
 
-    /// Develops what has arrived, one render at a time; bands that come in meanwhile wait for
-    /// the next one.
+    /// Develops what has arrived, one render at a time and at most one every [`LIVE_REFRESH`];
+    /// bands that come in meanwhile wait for the next one. A frame redraws the live view alone,
+    /// not the regions around it.
     fn ensure_live_render(&mut self, cx: &mut Context<Self>) {
         let Some(l) = self.live.as_mut() else { return };
         if l.rendering || l.pending.is_empty() {
             return;
         }
         l.rendering = true;
-        let bands = std::mem::take(&mut l.pending);
-        let rows = l.received;
-        let (buffer, look, orient, target) =
-            (l.buffer.clone(), l.look.clone(), l.orientation, l.target);
-        let color = self.view_color();
+        let wait = l
+            .rendered_at
+            .map_or(Duration::ZERO, |t| LIVE_REFRESH.saturating_sub(t.elapsed()));
+        let target = l.target;
         cx.spawn(async move |this, cx| {
+            if !wait.is_zero() {
+                cx.background_executor().timer(wait).await;
+            }
+            let Ok(Some((bands, rows, develop, orient, color))) = this.update(cx, |w, _| {
+                let color = w.view_color();
+                let l = w.live.as_mut().filter(|l| l.target == target)?;
+                l.rendered_at = Some(Instant::now());
+                let bands = std::mem::take(&mut l.pending);
+                Some((bands, l.received, l.develop.clone(), l.orientation, color))
+            }) else {
+                return;
+            };
             let (image, smear, tint) = cx
                 .background_executor()
                 .spawn(async move {
-                    let filled = {
-                        let mut b = buffer.lock().unwrap();
-                        for band in &bands {
-                            b.push(band);
-                        }
-                        b.filled()
-                    };
-                    let (img, smear, tint) = develop_live(&filled, &look, orient);
-                    let (source, gray) = live_color(&look);
+                    let mut d = develop.lock().unwrap();
+                    for band in &bands {
+                        d.push(band);
+                    }
+                    let (img, smear, tint) = d.frame(orient);
+                    let (source, gray) = live_color(&d.look);
                     (
                         color.to_screen(img, source, gray),
                         color.to_screen(smear, source, gray),
@@ -694,12 +760,21 @@ impl Workspace {
                         at,
                         jump: l.fraction() - at,
                     });
+                    w.notify_live(cx);
                     w.ensure_live_render(cx);
                 }
-                cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Draws the live view again, not the regions around it (as `notify_viewer` does for a
+    /// pan): for changes only the live scan shows.
+    fn notify_live(&self, cx: &mut Context<Self>) {
+        match &self.live_view {
+            Some(view) => view.update(cx, |_, cx| cx.notify()),
+            None => cx.notify(),
+        }
     }
 
     /// Full effects are on: allowed by the setting, the machine and reduced motion.
@@ -767,9 +842,7 @@ impl Workspace {
                         }
                         let on = w.live_frame_interval(cx).is_some();
                         if on {
-                            if let Some(view) = w.live_view.clone() {
-                                view.update(cx, |_, cx| cx.notify());
-                            }
+                            w.notify_live(cx);
                         } else {
                             w.live_ticking = false;
                         }
@@ -1143,8 +1216,8 @@ fn glow_canvas(
 #[cfg(test)]
 mod tests {
     use super::{
-        EffectsRate, LAG_FRAMES, LAG_LIMIT, LiveBuffer, LiveLook, LiveOrient, NRect, Orientation,
-        TICK, TICK_FULL, develop_live, lag_step,
+        EffectsRate, LAG_FRAMES, LAG_LIMIT, LIVE_DARK, LiveBuffer, LiveDevelop, LiveLook,
+        LiveOrient, NRect, Orientation, TICK, TICK_FULL, lag_step, refit_due,
     };
     use std::time::Duration;
 
@@ -1216,12 +1289,16 @@ mod tests {
         assert_eq!(b.k, 3);
         assert_eq!(b.size(), (1000, 667));
         b.push(&band(0, 16, 3000, 2000));
-        assert_eq!(b.filled().height, 6); // rows 0, 3, .. 15
+        assert_eq!(b.filled_from(0).height, 6); // rows 0, 3, .. 15
         b.push(&band(16, 10, 3000, 2000));
-        let f = b.filled();
+        let f = b.filled_from(0);
         assert_eq!(f.height, 9); // through row 24
         // Row 24 lands in buffer row 8; pixel 1 averages source x 3..6.
         assert_eq!(f.pixel(1, 8), [240, 4, 7]);
+        let tail = b.filled_from(6);
+        assert_eq!(tail.height, 3);
+        assert_eq!(tail.pixel(1, 2), [240, 4, 7]);
+        assert_eq!(b.filled_from(20).height, 0);
     }
 
     #[test]
@@ -1354,16 +1431,19 @@ mod tests {
         assert!(fall > 3 * rise.max(1), "rise {rise} fall {fall}");
     }
 
+    fn preview_look() -> LiveLook {
+        LiveLook {
+            setting: None,
+            film: Film::ColorNegative,
+            engine: EngineKind::Print,
+        }
+    }
+
     #[test]
     fn live_develop_skips_sharpening_and_keeps_the_rows() {
         let mut b = LiveBuffer::new(200, 100);
         b.push(&band(0, 40, 200, 100));
-        let look = LiveLook {
-            setting: None,
-            film: Film::ColorNegative,
-            engine: EngineKind::Print,
-        };
-        let (img, smear, tint) = develop_live(&b.filled(), &look, Orientation::default());
+        let (img, smear, tint) = LiveDevelop::new(b, preview_look()).frame(Orientation::default());
         assert_eq!((img.width, img.height), (200, 40));
         assert_eq!((smear.width, smear.height), (48, 1));
         assert_eq!(tint.len(), super::SHIMMER_COLS);
@@ -1373,8 +1453,97 @@ mod tests {
             turns: 1,
             mirror: false,
         };
-        let (img, smear, _) = develop_live(&b.filled(), &look, q);
+        let mut b = LiveBuffer::new(200, 100);
+        b.push(&band(0, 40, 200, 100));
+        let (img, smear, _) = LiveDevelop::new(b, preview_look()).frame(q);
         assert_eq!((img.width, img.height), (40, 200));
         assert_eq!((smear.width, smear.height), (1, 48));
+    }
+
+    #[test]
+    fn the_fit_is_redone_as_rows_double_then_frozen_at_half() {
+        let height = 700;
+        let fits: Vec<usize> = (1..=height)
+            .scan(0, |fitted, rows| {
+                let due = refit_due(*fitted, rows, height);
+                if due {
+                    *fitted = rows;
+                }
+                Some(due.then_some(rows))
+            })
+            .flatten()
+            .collect();
+        assert_eq!(fits, [1, 2, 4, 8, 16, 32, 64, 128, 256, 512]);
+        // Each fit develops every row so far again: about twice the frame in all.
+        assert!(fits.iter().sum::<usize>() + height < 3 * height);
+    }
+
+    /// Bands of a simulated scan with a gradient, so a fit on the first rows differs from one on
+    /// the whole.
+    fn gradient_band(first: u32, rows: u32, width: u32, total: u32) -> RowBand {
+        let mut data = Vec::new();
+        for y in first..first + rows {
+            for x in 0..width {
+                let v = (2000 + y * 40 + x * 3) as u16;
+                data.extend_from_slice(&[v, v / 2 + 800, v / 3 + 600]);
+            }
+        }
+        RowBand {
+            target: LiveTarget::Preview,
+            width,
+            total,
+            first,
+            data,
+        }
+    }
+
+    #[test]
+    fn the_last_live_frame_equals_a_whole_develop_with_the_frozen_fit() {
+        use flexdrum_imaging::develop;
+        let (width, total) = (300, 400);
+        for o in [
+            Orientation::default(),
+            Orientation {
+                turns: 1,
+                mirror: true,
+            },
+        ] {
+            let mut live = LiveDevelop::new(LiveBuffer::new(width, total), preview_look());
+            let mut first = 0;
+            while first < total {
+                let rows = 23.min(total - first);
+                live.push(&gradient_band(first, rows, width, total));
+                live.frame(o);
+                first += rows;
+            }
+            let (img, _, _) = live.frame(o);
+            let (frozen, _, fitted) = live.fit.as_ref().unwrap();
+            assert!(*fitted < total as usize, "frozen before the last band");
+            let mut whole = frozen.clone();
+            whole.correction.apply_usm = Some(false);
+            whole.correction.apply_color_noise = Some(false);
+            let want = develop::develop(&live.buffer.filled_from(0), &whole, LIVE_DARK, 0.0, false);
+            assert_eq!(img.data, o.to_view(want.image).data, "{o:?}");
+        }
+    }
+
+    #[test]
+    fn a_batch_setting_develops_each_row_once() {
+        let look = LiveLook {
+            setting: Some(flexdrum_imaging::workflow::default_setting(
+                Film::ColorNegative,
+            )),
+            ..preview_look()
+        };
+        let mut live = LiveDevelop::new(LiveBuffer::new(100, 100), look);
+        live.push(&gradient_band(0, 50, 100, 100));
+        live.frame(Orientation::default());
+        let before = live.developed.data.clone();
+        live.push(&gradient_band(50, 50, 100, 100));
+        let (img, _, _) = live.frame(Orientation::default());
+        assert_eq!(img.height, 100);
+        // The rows developed first are kept, not developed again.
+        assert_eq!(&live.developed.data[..before.len()], &before[..]);
+        assert_eq!(live.fit.as_ref().unwrap().2, 50);
     }
 }
