@@ -56,102 +56,7 @@ impl Overrides {
     }
 }
 
-/// Every action that can have a shortcut: (menu, action, label), in menu order.
-pub const ACTIONS: &[(&str, &str, &str)] = &[
-    ("Flexdrum", "About", "About Flexdrum"),
-    ("Flexdrum", "Preferences", "Settings"),
-    ("Flexdrum", "ToggleHelp", "Flexdrum Help"),
-    ("Flexdrum", "ShowShortcuts", "Keyboard Shortcuts"),
-    ("Flexdrum", "HideApp", "Hide Flexdrum"),
-    ("Flexdrum", "HideOthers", "Hide Others"),
-    ("Flexdrum", "ShowAll", "Show All"),
-    ("Flexdrum", "Quit", "Quit Flexdrum"),
-    ("File", "Open", "Open"),
-    ("File", "Save", "Save"),
-    ("File", "SaveAs", "Save As 3F"),
-    ("File", "SaveForFlexColor", "Save for FlexColor 4.8"),
-    ("File", "ExportTiff", "Export"),
-    ("File", "ExportToOutput", "Export to Output Folder"),
-    ("File", "ExportMarked", "Export Marked"),
-    ("File", "OpenInApp", "Open in App"),
-    ("File", "UpdateExport", "Update Export"),
-    ("File", "ExportLut", "Export Look as LUT"),
-    ("File", "ChooseOutput", "Choose Output Folder"),
-    ("File", "RevealOutput", "Show Output Folder"),
-    ("File", "CloseDocument", "Close"),
-    ("Edit", "Undo", "Undo"),
-    ("Edit", "Redo", "Redo"),
-    ("Edit", "CopySettings", "Copy Adjustments"),
-    ("Edit", "PasteSettings", "Paste Adjustments"),
-    (
-        "Edit",
-        "PasteSettingsSelectively",
-        "Paste Adjustments Selectively",
-    ),
-    ("Edit", "SyncSettings", "Apply Adjustments to Selected"),
-    ("Edit", "SelectAllDocs", "Select All Documents"),
-    ("Edit", "DeleteCrop", "Delete Crop"),
-    ("Edit", "ClearCrops", "Remove All Crops"),
-    ("Edit", "DetectFrames", "Detect Frames"),
-    ("Edit", "AddDetectedFrames", "Add Detected Frames"),
-    ("Edit", "NudgeLeft", "Move Crop Left"),
-    ("Edit", "NudgeRight", "Move Crop Right"),
-    ("Edit", "NudgeUp", "Move Crop Up"),
-    ("Edit", "NudgeDown", "Move Crop Down"),
-    ("Edit", "NudgeLeftBig", "Move Crop Left x10"),
-    ("Edit", "NudgeRightBig", "Move Crop Right x10"),
-    ("Edit", "NudgeUpBig", "Move Crop Up x10"),
-    ("Edit", "NudgeDownBig", "Move Crop Down x10"),
-    ("Edit", "CycleAspect", "Next Crop Aspect"),
-    ("Edit", "SwapCropOrientation", "Swap Crop Orientation"),
-    ("Scanner", "UseSimulator", "Use Simulator"),
-    ("Scanner", "FindScanners", "Find Scanners"),
-    ("Scanner", "Disconnect", "Disconnect"),
-    ("Scanner", "Preview", "Preview"),
-    ("Scanner", "Scan", "Scan"),
-    ("Scanner", "PreviewAndScan", "Preview and Scan"),
-    ("Scanner", "Cancel", "Cancel"),
-    ("Scanner", "ToggleAutoDetect", "Detect Holder Automatically"),
-    ("Scanner", "ResolutionUp", "Higher Resolution"),
-    ("Scanner", "ResolutionDown", "Lower Resolution"),
-    ("Scanner", "NewHolder", "New Holder from Selected Frame"),
-    ("Scanner", "ImportHolders", "Import FlexColor Holders"),
-    ("Image", "FilmPositive", "Positive"),
-    ("Image", "FilmColorNeg", "Color Negative"),
-    ("Image", "FilmBw", "B&W Negative"),
-    ("Image", "FilmBwPositive", "B&W Positive"),
-    ("Image", "FilmAuto", "Film Type Auto"),
-    ("Image", "EngineClassic", "FlexColor Conversion"),
-    ("Image", "EnginePrint", "Print Conversion"),
-    ("Image", "EngineFlat", "Flat Conversion"),
-    ("Image", "AutoAdjust", "Auto Adjust"),
-    ("Image", "RotateLeft", "Rotate Left"),
-    ("Image", "RotateRight", "Rotate Right"),
-    ("Image", "RotateAllLeft", "Rotate All Crops Left"),
-    ("Image", "RotateAllRight", "Rotate All Crops Right"),
-    ("Image", "FlipHorizontal", "Flip Horizontal"),
-    ("View", "ZoomIn", "Zoom In"),
-    ("View", "ZoomOut", "Zoom Out"),
-    ("View", "ZoomFit", "Fit in Window"),
-    ("View", "ZoomActual", "Actual Pixels"),
-    ("View", "ToggleCompare", "Before / After"),
-    ("View", "ToggleHistogram", "Histogram"),
-    ("View", "ToggleClipping", "Clipping Overlays"),
-    ("View", "ToggleClipShadows", "Clipped Shadows"),
-    ("View", "ToggleClipHighlights", "Clipped Highlights"),
-    ("View", "ToggleFocusMap", "Focus Map"),
-    ("View", "ToggleFocusPeaking", "Focus Peaking in the Loupe"),
-    ("View", "ToggleCropLabels", "Crop Details"),
-    ("View", "ToggleGrid", "Grid"),
-    ("View", "ToggleLeftPanel", "Frames Panel"),
-    ("View", "ToggleRightPanel", "Adjustments Panel"),
-    ("View", "ToggleFilmstrip", "Filmstrip"),
-    ("View", "NextDocument", "Next Document"),
-    ("View", "PreviousDocument", "Previous Document"),
-    ("Window", "Minimize", "Minimize"),
-    ("Window", "ZoomWindow", "Zoom"),
-    ("Window", "ToggleFullScreen", "Enter Full Screen"),
-];
+pub use super::menus::ACTIONS;
 
 /// Menus in the order the editor lists them.
 pub const GROUPS: &[&str] = &[
@@ -728,13 +633,7 @@ fn label_in(binds: &[Bind], label: &str, action: &str) -> String {
 pub fn shortcut_hint(action: &str, cx: &App) -> String {
     cx.try_global::<Hints>()
         .and_then(|h| hint_in(&h.0, action))
-        .unwrap_or_else(|| {
-            ACTIONS
-                .iter()
-                .find(|(_, a, _)| *a == action)
-                .map_or(action, |(_, _, label)| label)
-                .to_string()
-        })
+        .unwrap_or_else(|| label(action).to_string())
 }
 
 /// A tooltip: `label` plus the action's current shortcut, e.g. "Save 3F (\u{2318}S)".
@@ -758,23 +657,18 @@ mod tests {
     }
 
     #[test]
-    fn every_action_is_listed_once_and_every_default_names_one() {
-        let src = include_str!("menus.rs");
-        let start = src.find("actions!(").unwrap();
-        let block = &src[start..start + src[start..].find(");").unwrap()];
-        let list = &block[block.find('[').unwrap() + 1..block.find(']').unwrap()];
-        let declared: Vec<&str> = list
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .collect();
-        assert_eq!(declared.len(), ACTIONS.len());
-        for a in &declared {
-            assert!(is_action(a), "{a} missing from ACTIONS");
+    fn every_action_has_a_group_and_a_unique_name() {
+        let mut names: Vec<&str> = ACTIONS.iter().map(|(_, a, _)| *a).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), ACTIONS.len());
+        for (g, a, _) in ACTIONS {
+            assert!(GROUPS.contains(g), "{a} is in unknown menu {g}");
         }
-        for (g, _, _) in ACTIONS {
-            assert!(GROUPS.contains(g));
-        }
+    }
+
+    #[test]
+    fn every_default_names_an_action() {
         for b in defaults() {
             assert!(is_action(&b.action), "{}", b.action);
             assert_eq!(normalize(&b.keys).as_deref(), Some(b.keys.as_str()));
