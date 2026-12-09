@@ -27,7 +27,6 @@ use super::wire::{
     WireEvent,
 };
 use super::{ClientId, Secret};
-use crate::spill::remove_stale;
 use crate::{Command, Event, LiveTarget, RowBand, Session, Source, Step, StepError};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
@@ -119,7 +118,7 @@ impl Host {
     pub fn start(config: HostConfig) -> std::io::Result<Host> {
         let listener = TcpListener::bind(config.bind)?;
         let addr = listener.local_addr()?;
-        remove_stale(&config.hold.dir, config.hold.keep_for);
+        config.hold.spill.remove_stale();
         let (session, events) = Session::start_with(config.sim_speed.clone());
         let pairing = config
             .pairing

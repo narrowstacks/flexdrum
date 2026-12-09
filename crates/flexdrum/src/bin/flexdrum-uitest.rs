@@ -202,6 +202,7 @@ use flexdrum_app::platform::uitest::*;
 use flexdrum_app::session::remote::Secret;
 use flexdrum_app::session::remote::host::{HoldConfig, Host, HostConfig, HostSource};
 use flexdrum_app::session::remote::pairing::PairingCode;
+use flexdrum_app::session::spill::{self, Spill};
 use flexdrum_app::session::{HoldState, ScanHold};
 use flexdrum_app::workspace::Workspace;
 use flexdrum_app::workspace::pick;
@@ -1337,7 +1338,10 @@ impl Harness {
                     name: "test host".into(),
                     sim_speed: flextight::sim::SimSpeed::new(speed),
                     pairing,
-                    hold: HoldConfig::default(),
+                    hold: HoldConfig::new(Spill::new(
+                        flexdrum_library::ConfigDir::resolve().spill(),
+                        spill::MEMORY_BOUND,
+                    )),
                 })
                 .map_err(|e| format!("host-start: {e}"))?;
                 let address = host.addr().to_string();

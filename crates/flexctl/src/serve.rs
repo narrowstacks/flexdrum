@@ -12,6 +12,7 @@ use flexdrum_session::remote::pairing::{
     MAX_FAILURES, PAIR_WINDOW, PairingCode, PairingEnd, PairingStatus,
 };
 use flexdrum_session::remote::{DEFAULT_PORT, Secret};
+use flexdrum_session::spill::{self, Spill};
 use flextight::sim::SimSpeed;
 
 use crate::Result;
@@ -44,9 +45,10 @@ pub struct ServeArgs {
 }
 
 pub fn run(a: ServeArgs) -> Result<()> {
+    let config = ConfigDir::resolve();
     let path = a
         .secret_file
-        .unwrap_or_else(|| ConfigDir::resolve().root().join("host-secret"));
+        .unwrap_or_else(|| config.root().join("host-secret"));
     let (secret, new) = Secret::load_or_create(&path, a.new_secret)
         .map_err(|e| format!("secret {}: {e}", path.display()))?;
     let ip = if a.lan {
@@ -71,7 +73,7 @@ pub fn run(a: ServeArgs) -> Result<()> {
         name: name.clone(),
         sim_speed: SimSpeed::from_env(SimSpeed::REALISTIC),
         pairing: code.clone(),
-        hold: HoldConfig::default(),
+        hold: HoldConfig::new(Spill::new(config.spill(), spill::MEMORY_BOUND)),
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
     let what = if a.sim {

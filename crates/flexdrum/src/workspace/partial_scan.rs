@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use flexdrum_acquisition::{ScanLook, partial_details};
 use flexdrum_imaging::image::Image;
@@ -16,11 +15,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::job_plan::JobPlan;
 use crate::joblog::{self, Record, Status};
-use crate::session::spill::{self, HeldImage};
-
-/// Spill files older than this are left by an app that did not end cleanly; younger ones may
-/// belong to another running app.
-const STALE: Duration = Duration::from_secs(24 * 3600);
+use crate::session::spill::{self, HeldImage, Spill};
 
 /// A scan on its way to becoming a 3F: what [`Workspace::save_received`] needs.
 pub(super) struct Received {
@@ -59,23 +54,22 @@ pub(super) enum PartialState {
 /// Failed jobs' partial scans, by job, and where their rows go past the memory bound.
 pub(super) struct Partials {
     states: HashMap<u64, PartialState>,
-    dir: PathBuf,
-    memory: usize,
+    spill: Spill,
 }
 
 impl Partials {
-    /// The app's partial scans, spilled to its own folder; spill files an app left there are
-    /// deleted.
+    /// The app's partial scans, spilled to the cache folder's spill folder; stale spill files
+    /// there are deleted.
     pub(super) fn new() -> Partials {
-        Partials::spilling_to(spill::folder("app"), spill::MEMORY_BOUND)
+        let dir = flexdrum_library::ConfigDir::resolve().spill();
+        Partials::spilling_to(Spill::new(dir, spill::MEMORY_BOUND))
     }
 
-    fn spilling_to(dir: PathBuf, memory: usize) -> Partials {
-        spill::remove_stale(&dir, STALE);
+    fn spilling_to(spill: Spill) -> Partials {
+        spill.remove_stale();
         Partials {
             states: HashMap::new(),
-            dir,
-            memory,
+            spill,
         }
     }
 
@@ -91,16 +85,11 @@ impl Partials {
     /// Keeps job `job`'s rows until saved: in a file when, with the others held, they pass the
     /// memory bound.
     fn hold(&mut self, job: u64, image: Image, lost: Lost) {
-        let in_memory: usize = self
-            .states
-            .values()
-            .filter_map(|p| match p {
-                PartialState::Held(h) => Some(h.image.in_memory()),
-                _ => None,
-            })
-            .sum();
-        let over = in_memory + image.data.len() * 2 > self.memory;
-        let image = HeldImage::hold(image, over.then_some(self.dir.as_path()));
+        let held = self.states.values().filter_map(|p| match p {
+            PartialState::Held(h) => Some(&h.image),
+            _ => None,
+        });
+        let image = self.spill.hold(image, held);
         let held = Held { image, lost };
         self.states.insert(job, PartialState::Held(Box::new(held)));
     }
@@ -297,9 +286,8 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::File;
     use std::path::Path;
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
 
     use flexdrum_acquisition::{ScanLook, finish_scan};
     use flexdrum_imaging::ScanDocumentExt;
@@ -310,6 +298,7 @@ mod tests {
     use flextight::scanner::{CalibrationUse, CropCm, ScanInfo, ScanPlan};
 
     use super::{Lost, PartialState, Partials, kept_note};
+    use crate::session::spill::Spill;
 
     fn info() -> ScanInfo {
         ScanInfo {
@@ -387,8 +376,8 @@ mod tests {
     fn a_partial_past_the_memory_bound_waits_in_a_file_and_saves_the_same() {
         let dir = std::env::temp_dir().join(format!("flexdrum-partials-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut memory = Partials::spilling_to(dir.join("none"), usize::MAX);
-        let mut file = Partials::spilling_to(dir.clone(), 2000);
+        let mut memory = Partials::spilling_to(Spill::new(dir.join("none"), usize::MAX));
+        let mut file = Partials::spilling_to(Spill::new(dir.clone(), 2000));
         memory.hold(1, rows(), lost());
         file.hold(1, rows(), lost());
         let Some(PartialState::Held(h)) = memory.get(1) else {
@@ -403,7 +392,6 @@ mod tests {
             .file()
             .expect("past the bound: in a file")
             .to_path_buf();
-        assert_eq!(h.image.in_memory(), 0);
 
         let a = saved(&mut memory, &dir.join("memory.3f"));
         let b = saved(&mut file, &dir.join("file.3f"));
@@ -414,28 +402,11 @@ mod tests {
     }
 
     #[test]
-    fn partials_count_together_against_the_bound_and_stale_files_go_at_start() {
+    fn partials_count_together_against_the_bound() {
         let dir = std::env::temp_dir().join(format!("flexdrum-partials-b-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (stale, fresh) = (
-            dir.join("flexdrum-held-1-0.rows"),
-            dir.join("flexdrum-held-1-1.rows"),
-        );
-        for f in [&stale, &fresh] {
-            std::fs::write(f, b"rows").unwrap();
-        }
-        let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
-        File::options()
-            .write(true)
-            .open(&stale)
-            .unwrap()
-            .set_modified(two_days_ago)
-            .unwrap();
         // Room for one partial (2880 bytes) in memory, not two.
-        let mut partials = Partials::spilling_to(dir.clone(), 4000);
-        assert!(!stale.exists(), "left by an app that did not end cleanly");
-        assert!(fresh.exists(), "may be another running app's");
+        let mut partials = Partials::spilling_to(Spill::new(dir.clone(), 4000));
         partials.hold(1, rows(), lost());
         partials.hold(2, rows(), lost());
         let file = |job| match partials.get(job) {
@@ -447,6 +418,31 @@ mod tests {
         partials.keep_only(|job| job == 1);
         assert!(!spilled.exists(), "let go: the file goes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spill_files_outlive_the_cache_eviction() {
+        let root = std::env::temp_dir().join(format!("flexdrum-partials-c-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = flexdrum_library::ConfigDir::at(&root);
+        let mut partials = Partials::spilling_to(Spill::new(config.spill(), 0));
+        partials.hold(1, rows(), lost());
+        let Some(PartialState::Held(h)) = partials.get(1) else {
+            panic!("held");
+        };
+        let spilled = h.image.file().expect("past the bound").to_path_buf();
+        let cache = flexdrum_library::Cache::new(config.cache(), 1 << 20);
+        cache.put("scan", "a", &[0; 100]).unwrap();
+        // Nothing fits under a cap of 0: everything the cache evicts goes.
+        cache.set_cap(0);
+        assert!(!cache.contains("scan", "a"), "evicted");
+        assert!(
+            spilled.exists(),
+            "a live spill file is not the cache's to evict"
+        );
+        let r = partials.take(1).unwrap().into_received(1, true).unwrap();
+        assert_eq!(r.image.data, rows().data);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
