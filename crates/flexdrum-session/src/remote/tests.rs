@@ -765,3 +765,120 @@ fn recording_proxy(to: SocketAddr) -> (SocketAddr, std::sync::Arc<std::sync::Mut
     });
     (addr, log)
 }
+
+/// Cancels once a scan's rows are arriving.
+#[derive(Default)]
+struct CancelWhenScanning {
+    scanning: std::cell::Cell<bool>,
+    phases: Vec<String>,
+}
+
+impl flextight::api::Observer for CancelWhenScanning {
+    fn progress(&mut self, _: f32, message: &str) {
+        if self.phases.last().is_none_or(|p| p != message) {
+            self.phases.push(message.to_owned());
+        }
+        if message == flextight::api::phase::SCANNING {
+            self.scanning.set(true);
+        }
+    }
+
+    fn canceled(&self) -> bool {
+        self.scanning.get()
+    }
+}
+
+fn small_spec() -> flextight::api::ScanSpec {
+    use flextight::api::{Film, ScanSpec, Window};
+    let window = Window::Normalized {
+        left: 0.2,
+        top: 0.2,
+        right: 0.6,
+        bottom: 0.4,
+    };
+    ScanSpec::new("60x60", window, Some(800.0), Film::Negative)
+}
+
+#[test]
+fn a_remote_session_scans_as_a_local_one_does() {
+    use flextight_remote::RemoteSession;
+    let host = host(0.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    let mut local = flextight::api::Session::open_sim(flextight::sim::SimConfig {
+        speed: SimSpeed::new(0.0),
+        ..flextight::sim::SimConfig::from_env()
+    })
+    .unwrap();
+    assert!(remote.simulated());
+    assert_eq!(remote.capabilities(), &local.capabilities());
+    assert_eq!(remote.serial(), local.serial());
+
+    let found = remote.detect_holder(&mut ()).unwrap();
+    assert_eq!(found, local.detect_holder(&mut ()).unwrap());
+
+    let spec = small_spec();
+    let (a, b) = (
+        remote.scan(&spec, &mut ()).unwrap(),
+        local.scan(&spec, &mut ()).unwrap(),
+    );
+    assert_eq!((a.width, a.height, a.dpi), (b.width, b.height, b.dpi));
+    assert_eq!(
+        (&a.model, &a.frame, a.white_level),
+        (&b.model, &b.frame, b.white_level)
+    );
+    assert_eq!(a.data, b.data, "the same pixels");
+
+    // No frame named: the holder's, read first, as a local session does.
+    let whole = flextight::api::ScanSpec {
+        preview: true,
+        ..Default::default()
+    };
+    let (a, b) = (
+        remote.scan(&whole, &mut ()).unwrap(),
+        local.scan(&whole, &mut ()).unwrap(),
+    );
+    assert_eq!((a.frame, a.width, a.height), (b.frame, b.width, b.height));
+    drop(remote);
+    wait_until("the host lets its client go", || host.client().is_none());
+}
+
+#[test]
+fn a_remote_scan_is_canceled_by_its_observer_and_the_session_scans_again() {
+    use flextight_remote::RemoteSession;
+    let host = host(1.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    let mut obs = CancelWhenScanning::default();
+    let err = remote.scan(&small_spec(), &mut obs).unwrap_err();
+    assert!(err.is_canceled(), "{err:?}");
+    assert!(!err.connection_lost() && !err.is_retryable());
+    assert!(
+        obs.phases
+            .iter()
+            .any(|p| p == flextight::api::phase::SCANNING)
+    );
+    host.session().sim_speed().set(0.0);
+    let scan = remote.scan(&small_spec(), &mut ()).unwrap();
+    assert!(scan.width > 0);
+}
+
+#[test]
+fn a_remote_session_with_a_wrong_secret_is_refused_clearly() {
+    use flextight_remote::{Error, RemoteSession};
+    let host = host(0.0);
+    let wrong = Secret::parse("WRONG-SECRT-FOR22-THE33-HOST4").unwrap();
+    let err = RemoteSession::connect(&host.addr().to_string(), &wrong)
+        .err()
+        .unwrap();
+    assert!(matches!(err, Error::Refused(_)), "{err:?}");
+    assert!(err.to_string().contains("refused the secret"), "{err}");
+    assert!(!err.is_retryable());
+
+    let nobody = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let err = RemoteSession::connect(&nobody.to_string(), &secret())
+        .err()
+        .unwrap();
+    assert!(err.connection_lost(), "{err:?}");
+}

@@ -56,6 +56,8 @@ struct Shared {
     track: Mutex<Track>,
     /// To the host, for confirming results as they arrive.
     requests: mpsc::Sender<ToHost>,
+    /// Why the connection could not be made, for a caller that wants more than the message.
+    dial_error: Mutex<Option<LinkError>>,
 }
 
 /// A connection to a scanner host, made in the background.
@@ -79,6 +81,7 @@ impl Link {
             id,
             events,
             requests: tx.clone(),
+            dial_error: Mutex::new(None),
             track: Mutex::new(Track {
                 phase: Phase::Open,
                 queued: Vec::new(),
@@ -164,6 +167,12 @@ impl Link {
         if let Some(s) = t.stream.take() {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }
+    }
+
+    /// Why the connection could not be made, once: set when it was not (the session gets an
+    /// [`Event::Error`] saying so).
+    pub fn take_dial_error(&self) -> Option<LinkError> {
+        self.shared.dial_error.lock().unwrap().take()
     }
 
     /// Test hook: cuts the connection as a network failure would.
@@ -295,6 +304,7 @@ impl Shared {
         };
         drop(t);
         log::warn!("{what}");
+        *self.dial_error.lock().unwrap() = Some(e);
         self.emit(Event::Error(what));
     }
 
