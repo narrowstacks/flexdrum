@@ -13,7 +13,7 @@ use flextight::discovery::{Discovery, ScsiSource};
 use flextight::holders::Detection;
 use gpui_kit::*;
 
-use super::job_failure::{Failure, job_failed, lost_on_network};
+use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
 use super::partial_scan::{COLLECTED, Received, collected_note};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
@@ -275,11 +275,11 @@ impl Workspace {
             } => self.on_partial(job, name, image, info, rows),
             Event::JobFailed { job, error } => {
                 self.end_live(LiveTarget::Job(job));
+                let (state, status) = job_failed(job, error);
                 // The host may still hand over a scan the network cut short.
-                if !lost_on_network(&error) {
+                if !matches!(&state, JobState::Failed(f) if f.lost_on_network()) {
                     self.job_plans.clear(job);
                 }
-                let (state, status) = job_failed(job, error);
                 if let Some(s) = status {
                     self.status = s;
                 }

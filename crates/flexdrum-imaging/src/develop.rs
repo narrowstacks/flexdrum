@@ -1188,7 +1188,7 @@ fn band_rows(width: usize) -> usize {
 /// the engine's [`margin`](pipeline::Engine::margin) of context rows. Quarter turns need the
 /// whole output before its first row is known, so those build one full-size output (still fewer
 /// copies than [`develop`]).
-pub fn develop_bands(
+fn develop_bands(
     linear: &Image,
     s: &ImageSetting,
     dark_std_dev: f32,
@@ -1198,8 +1198,9 @@ pub fn develop_bands(
     develop_bands_of(linear, s, dark_std_dev, dpi, band_rows(linear.width), sink)
 }
 
-/// [`develop_bands`] converted by `conv` (skipped when it is the identity): the export's
-/// pixels, streamed to a TIFF or collected into an image.
+/// [`develop`] at full resolution, oriented and converted by `conv` (skipped when it is the
+/// identity), handed to `sink` in bands of rows from the top: the export's pixels, streamed to a
+/// TIFF or collected into an image. The bands are identical to [`develop`] (see `develop_bands`).
 pub fn converted_bands(
     linear: &Image,
     s: &ImageSetting,
@@ -1252,7 +1253,7 @@ fn develop_bands_of(
     }
 }
 
-/// The linear scan oriented as the setting asks, in bands like [`develop_bands`].
+/// The linear scan oriented as the setting asks, in bands like `develop_bands`.
 pub fn orient_bands(linear: &Image, s: &ImageSetting, sink: &mut BandSink<'_>) -> io::Result<()> {
     bands(
         linear,

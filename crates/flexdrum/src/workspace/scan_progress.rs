@@ -62,6 +62,30 @@ impl ScanRun {
             .map_or(self.order.len(), |p| p + usize::from(from < to));
         self.order.insert(at, job);
     }
+
+    /// The run as a whole, from the queue's jobs (id and state) and the scanner's report of
+    /// the run (`fraction`, 0..1) at `now`; None once none of its jobs waits or scans.
+    pub(super) fn progress<'a>(
+        &self,
+        queue: impl IntoIterator<Item = (u64, &'a JobState)>,
+        fraction: f32,
+        now: Instant,
+    ) -> Option<BatchProgress> {
+        let jobs: Vec<&JobState> = queue
+            .into_iter()
+            .filter(|(id, s)| self.jobs.contains(id) && !matches!(s, JobState::Removed))
+            .map(|(_, s)| s)
+            .collect();
+        let open = |s: &&JobState| matches!(s, JobState::Waiting | JobState::Scanning);
+        let index = jobs.iter().position(open)? + 1;
+        let fraction = fraction.clamp(0.0, 1.0);
+        Some(BatchProgress {
+            index,
+            total: jobs.len(),
+            fraction,
+            left: estimate_left(now.saturating_duration_since(self.started), fraction),
+        })
+    }
 }
 
 /// Where one job of a batch is, for its filmstrip ring and a queue row.
@@ -178,28 +202,11 @@ impl Workspace {
     /// The running batch, while one scans; None while idle or previewing.
     pub(super) fn batch_progress(&self, cx: &App) -> Option<BatchProgress> {
         let run = self.scan_run.as_ref().filter(|_| self.busy)?;
-        let jobs: Vec<&super::QueueItem> = self
-            .queue
-            .iter()
-            .filter(|q| run.jobs.contains(&q.id) && q.state != JobState::Removed)
-            .collect();
-        if !jobs
-            .iter()
-            .any(|q| matches!(q.state, JobState::Waiting | JobState::Scanning))
-        {
-            return None;
-        }
-        let index = jobs
-            .iter()
-            .position(|q| matches!(q.state, JobState::Scanning | JobState::Waiting))
-            .map_or(jobs.len(), |i| i + 1);
-        let fraction = self.progress(cx).map_or(0.0, |(f, _)| f.clamp(0.0, 1.0));
-        Some(BatchProgress {
-            index,
-            total: jobs.len(),
-            fraction,
-            left: estimate_left(run.started.elapsed(), fraction),
-        })
+        run.progress(
+            self.queue.iter().map(|q| (q.id, &q.state)),
+            self.progress(cx).map_or(0.0, |(f, _)| *f),
+            Instant::now(),
+        )
     }
 
     /// A batch is scanning: the Scan button shows its progress instead of starting another.
@@ -382,7 +389,7 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{BatchProgress, Duration, estimate_left, time_left};
+    use super::{BatchProgress, Duration, JobState, ScanRun, estimate_left, time_left};
 
     #[test]
     fn no_estimate_until_enough_is_done() {
@@ -401,6 +408,36 @@ mod tests {
         assert_eq!(time_left(Duration::from_secs(61)), "2 min left");
         assert_eq!(time_left(Duration::from_secs(180)), "3 min left");
         assert_eq!(time_left(Duration::from_secs(3900)), "1 h 5 min left");
+    }
+
+    #[test]
+    fn a_run_counts_its_jobs_left_in_the_queue_and_ends_when_none_is_open() {
+        let run = ScanRun::new(10..14);
+        let later = run.started + Duration::from_secs(60);
+        let (done, removed) = (JobState::Done("a.tif".into()), JobState::Removed);
+        let (scanning, waiting) = (JobState::Scanning, JobState::Waiting);
+        let other = JobState::Waiting;
+        // Job 11 was removed and job 99 is not this run's.
+        let queue = [
+            (10, &done),
+            (11, &removed),
+            (12, &scanning),
+            (99, &other),
+            (13, &waiting),
+        ];
+        assert_eq!(
+            run.progress(queue, 0.25, later),
+            Some(BatchProgress {
+                index: 2,
+                total: 3,
+                fraction: 0.25,
+                left: Some(Duration::from_secs(180)),
+            })
+        );
+        // A report past the end reads as the whole run.
+        assert_eq!(run.progress(queue, 1.5, later).unwrap().fraction, 1.0);
+        let finished = [(10, &done), (12, &done)];
+        assert_eq!(run.progress(finished, 1.0, later), None);
     }
 
     #[test]

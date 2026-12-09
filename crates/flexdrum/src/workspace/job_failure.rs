@@ -31,24 +31,12 @@ impl fmt::Debug for Failure {
     }
 }
 
-/// The same failure: the same text (a driver error cannot be compared otherwise).
-impl PartialEq for Failure {
-    fn eq(&self, other: &Failure) -> bool {
-        self.to_string() == other.to_string()
-    }
-}
-
 impl Failure {
     /// The network to the scanner host dropped while the job ran: the host finishes it and
     /// hands it over when the app reconnects, so its plan is kept.
     pub(super) fn lost_on_network(&self) -> bool {
-        matches!(self, Failure::Session(f) if lost_on_network(f))
+        matches!(self, Failure::Session(f) if matches!(**f, JobFailure::HostLost { .. }))
     }
-}
-
-/// Whether a job failed because the network to the scanner host dropped.
-pub(super) fn lost_on_network(f: &JobFailure) -> bool {
-    matches!(f, JobFailure::HostLost { .. })
 }
 
 /// What the session's failure of job `job` makes of it, and the status line it shows: None
@@ -130,7 +118,9 @@ mod tests {
         ];
         for (failure, state, status) in cases {
             let what = format!("{failure:?}");
-            assert_eq!(job_failed(3, failure), (state, status), "{what}");
+            let (got, got_status) = job_failed(3, failure);
+            assert_eq!(format!("{got:?}"), format!("{state:?}"), "{what}");
+            assert_eq!(got_status, status, "{what}");
         }
     }
 
@@ -162,15 +152,15 @@ mod tests {
 
     #[test]
     fn only_a_dropped_network_keeps_the_plan() {
-        let host = JobFailure::HostLost { why: "x".into() };
-        assert!(lost_on_network(&host));
-        assert!(Failure::Session(Arc::new(host)).lost_on_network());
+        let lost = |f: JobFailure| Failure::Session(Arc::new(f)).lost_on_network();
+        assert!(lost(JobFailure::HostLost { why: "x".into() }));
         for f in [
             JobFailure::NotScanned,
             JobFailure::Scanner(E::Disconnected("x".into())),
             JobFailure::Incomplete,
         ] {
-            assert!(!lost_on_network(&f), "{f:?}");
+            let what = format!("{f:?}");
+            assert!(!lost(f), "{what}");
         }
         assert!(!Failure::NotSaved("x".into()).lost_on_network());
     }

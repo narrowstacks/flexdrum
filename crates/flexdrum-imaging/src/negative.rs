@@ -33,7 +33,7 @@ impl NegOutput {
     /// Percentage of image pixels a fit lets past each end of the density range (see
     /// [`NegativeParams::analyze`]), for one frame or a roll (`roll::fit`): 0.1 for Flat, 0.5
     /// for Print.
-    pub fn fit_clip(self) -> f32 {
+    pub(crate) fn fit_clip(self) -> f32 {
         match self {
             NegOutput::Flat => 0.1,
             NegOutput::Print { .. } => 0.5,

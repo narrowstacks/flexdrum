@@ -18,8 +18,8 @@ use flexdrum_imaging::develop;
 use flexdrum_imaging::hash::FileHashes;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_library::{
-    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, Library, Rolls,
-    ScanHistory, ScanRow, Snapshot, Thumb,
+    Filter, FixityOptions, FixityProblem, FixityStatus, FixitySummary, History, HistoryEvent,
+    Library, Rolls, ScanHistory, ScanRow, Snapshot, Thumb,
 };
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
@@ -98,8 +98,8 @@ impl LibraryUi {
     }
 
     /// Opens the library in the config folder and moves the JSON rolls in; without it, rolls
-    /// stay in the JSON files.
-    pub fn open() -> LibraryUi {
+    /// stay in the JSON files. The cache folder holds up to `cache_cap` bytes.
+    pub fn open(cache_cap: u64) -> LibraryUi {
         let config = config_dir();
         // FLEXDRUM_NO_LIBRARY: the offscreen tests of what the library would otherwise keep.
         let opened = if std::env::var_os("FLEXDRUM_NO_LIBRARY").is_some() {
@@ -131,10 +131,7 @@ impl LibraryUi {
         };
         LibraryUi {
             lib,
-            cache: Arc::new(flexdrum_library::Cache::new(
-                config.cache(),
-                flexdrum_library::cache::DEFAULT_CAP_BYTES,
-            )),
+            cache: Arc::new(flexdrum_library::Cache::new(config.cache(), cache_cap)),
             error,
             open: false,
             filter: Filter::default(),
@@ -818,11 +815,11 @@ impl Workspace {
                 .snapshots
                 .insert(scan, lib.snapshots(scan).unwrap_or_default());
             let catalog = d.doc().catalog();
-            history.set_roll(
-                lib,
-                catalog.as_ref().map(|c| c.roll.id.clone()),
-                catalog.and_then(|c| c.frame.frame_no),
-            );
+            let roll = HistoryEvent::CatalogChanged {
+                roll: catalog.as_ref().map(|c| c.roll.id.clone()),
+                frame_no: catalog.and_then(|c| c.frame.frame_no),
+            };
+            history.apply(lib, [roll], clock::now().timestamp());
         }
         self.library.linked.insert(d.id, history);
     }
@@ -962,10 +959,11 @@ impl Workspace {
             return panel;
         }
         let mut list = div().v_flex().gap(px(1.));
-        let n = link.steps().len();
-        for (k, step) in link.steps().iter().enumerate().rev().take(STEPS_SHOWN) {
-            let current = k == link.current();
-            let undone = k > link.current();
+        let h = link.history();
+        let n = h.steps.len();
+        for (k, step) in h.steps.iter().enumerate().rev().take(STEPS_SHOWN) {
+            let current = k == h.current;
+            let undone = k > h.current;
             let doc_id = self.docs[i].id;
             list = list.child(tid(
                 format_args!("hist-step-{k}"),
@@ -1003,7 +1001,7 @@ impl Workspace {
                             .library
                             .linked
                             .get(&doc_id)
-                            .and_then(|l| l.steps().get(k))
+                            .and_then(|l| l.history().steps.get(k))
                         else {
                             return;
                         };
@@ -1902,9 +1900,9 @@ impl Workspace {
             out += &format!(
                 "linked doc {doc}: scan={} steps={} current={} step=\"{}\" snapshots=[{snaps}]\n",
                 l.scan(),
-                l.steps().len(),
-                l.current(),
-                l.current_step().map_or("", |s| s.label.as_str()),
+                l.history().steps.len(),
+                l.history().current,
+                l.history().current_step().map_or("", |s| s.label.as_str()),
             );
         }
         out
@@ -1966,7 +1964,7 @@ mod tests {
         assert_eq!(labels, ["As scanned", "Brightness +3", "Brightness +6"]);
         assert_eq!(stored.current, 2);
         assert_eq!(lib.current_setting(scan).unwrap(), Some(b6));
-        assert_eq!(h.current(), 2);
+        assert_eq!(h.history().current, 2);
 
         // A document that is not linked has its events dropped.
         d.set_setting(brightness(&d, 9), Step::New);

@@ -343,7 +343,7 @@ impl std::ops::DerefMut for Doc {
 }
 
 /// Where a batch job is.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 enum JobState {
     Waiting,
     Scanning,
@@ -754,8 +754,7 @@ impl Workspace {
         Self::discover_devices(cx);
         let (film, engine) = (settings.default_film, settings.default_engine);
         let collapsed = settings.collapsed.iter().cloned().collect();
-        let library = library::LibraryUi::open();
-        library.cache.set_cap(settings.cache_bytes());
+        let library = library::LibraryUi::open(settings.cache_bytes());
         let roll_ui = roll::RollUi::new(settings.current_roll.as_deref(), library.rolls_store());
         let mut ws = Workspace {
             session,
