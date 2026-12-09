@@ -820,7 +820,7 @@ fn a_remote_session_scans_as_a_local_one_does() {
     let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
     let mut local = flextight::api::Session::open_sim(flextight::sim::SimConfig {
         speed: SimSpeed::new(0.0),
-        ..flextight::sim::SimConfig::from_env()
+        ..flextight::sim::SimConfig::from_env(SimSpeed::INSTANT, Some(crate::load_sim_image))
     })
     .unwrap();
     assert!(remote.simulated());

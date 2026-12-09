@@ -860,8 +860,8 @@ impl SimFaults {
 /// needs to build a fresh [`Sim848`] for each connection.
 #[derive(Clone, Debug)]
 pub struct SimConfig {
-    /// A real image on the film in place of the test chart (see [`Sim848::with_image`]). The
-    /// caller decodes it; [`SimConfig::image_path_from_env`] names the file.
+    /// A real image on the film in place of the test chart (see [`Sim848::with_image`]),
+    /// `FLEXDRUM_SIM_IMAGE` in [`SimConfig::from_env`].
     pub image: Option<SimImage>,
     /// A synthetic strip in place of the film model.
     pub strip: Option<SimStrip>,
@@ -887,18 +887,27 @@ impl Default for SimConfig {
     }
 }
 
+/// Decodes the scan file `FLEXDRUM_SIM_IMAGE` names into a [`SimImage`], for
+/// [`SimConfig::from_env`]. This crate has no 3F or TIFF decoder, so the caller supplies one.
+pub type ImageLoader = fn(&std::path::Path) -> std::result::Result<SimImage, String>;
+
 impl SimConfig {
-    /// The default config changed by the simulator's environment variables:
+    /// The simulator as the environment sets it up, the one reader of its variables:
     /// - `FLEXDRUM_SIM_STRIP=35mm,skew=1.5` scans a synthetic strip in its own holder
     ///   ([`SimStrip::parse`]).
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
     /// - `FLEXDRUM_SIM_FOCUS_TILT=0.3` tilts the film: sharp at the left edge of the field,
     ///   blurred by 0.3 mm at the right.
-    ///
-    /// Speed (`FLEXDRUM_SIM_SPEED`, [`SimSpeed::from_env`]) and the image
-    /// ([`SimConfig::image_path_from_env`]) are left to the caller.
-    pub fn from_env() -> SimConfig {
-        let mut c = SimConfig::default();
+    /// - `FLEXDRUM_SIM_SPEED` ("instant", "1", "4x", "16x", ...) sets the speed, `default_speed`
+    ///   when unset or unreadable ([`SimSpeed::from_env`]).
+    /// - `FLEXDRUM_SIM_IMAGE` names a scan file (3F or TIFF) to scan in place of the test chart,
+    ///   decoded by `load_image`. Without a loader, or when it fails, one warning is logged and
+    ///   the test chart stays.
+    pub fn from_env(default_speed: f32, load_image: Option<ImageLoader>) -> SimConfig {
+        let mut c = SimConfig {
+            speed: SimSpeed::from_env(default_speed),
+            ..SimConfig::default()
+        };
         if let Some((strip, holder)) = std::env::var("FLEXDRUM_SIM_STRIP")
             .ok()
             .and_then(|v| SimStrip::parse(&v))
@@ -916,13 +925,21 @@ impl SimConfig {
         {
             c.focus_tilt_mm = mm;
         }
+        if let Some(path) = std::env::var_os("FLEXDRUM_SIM_IMAGE") {
+            let path = std::path::Path::new(&path);
+            let loaded = match load_image {
+                Some(load) => load(path),
+                None => Err("this program cannot read scan files".into()),
+            };
+            match loaded {
+                Ok(image) => c.image = Some(image),
+                Err(e) => log::warn!(
+                    "FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
+                    path.display()
+                ),
+            }
+        }
         c
-    }
-
-    /// `FLEXDRUM_SIM_IMAGE`: a scan file (3F or TIFF) for the simulator to scan instead of its
-    /// test chart. Decoding it is up to the caller.
-    pub fn image_path_from_env() -> Option<std::path::PathBuf> {
-        std::env::var_os("FLEXDRUM_SIM_IMAGE").map(Into::into)
     }
 
     /// A simulator in this state, as it is after power-on.

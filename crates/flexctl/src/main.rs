@@ -55,7 +55,7 @@ use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
 use flextight::scanner::{Observer, ScanRequest, Scanner, plan_scan};
-use flextight::sim::{SimConfig, SimImage, SimSpeed};
+use flextight::sim::{SimConfig, SimSpeed};
 use flextight::{ScsiSource, SimSource};
 
 /// Exit code of a command that ran fine and found a problem: `library verify` found damaged or
@@ -490,25 +490,13 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
     Ok(req)
 }
 
-/// The simulator as the environment sets it up, scanning the image `FLEXDRUM_SIM_IMAGE` names
-/// (a 3F or TIFF) when set (a warning and the test chart when that is unreadable), at the speed
-/// `FLEXDRUM_SIM_SPEED` gives (instant by default).
+/// The simulator as the environment sets it up ([`SimConfig::from_env`]), instant unless
+/// `FLEXDRUM_SIM_SPEED` says otherwise.
 fn sim_source() -> SimSource {
-    let mut config = SimConfig::from_env();
-    config.speed = SimSpeed::from_env(SimSpeed::INSTANT);
-    if let Some(path) = SimConfig::image_path_from_env() {
-        match workflow::open_film_pixels(&path) {
-            Ok((image, positive)) => {
-                config.image = SimImage::new(image.width, image.height, Arc::new(image.data))
-                    .map(|i| i.with_positive(positive));
-            }
-            Err(e) => eprintln!(
-                "warning: FLEXDRUM_SIM_IMAGE {}: {e}; using the test chart",
-                path.display()
-            ),
-        }
-    }
-    SimSource::new(config)
+    SimSource::new(SimConfig::from_env(
+        SimSpeed::INSTANT,
+        Some(flexdrum_session::load_sim_image),
+    ))
 }
 
 /// `scan`'s request: the frame and crop of `geo`, at FlexColor's white level unless
@@ -1301,7 +1289,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
     match cli.cmd {
         Cmd::List { sim } => {
             if sim {
-                let c = sim_source().candidate();
+                // Only its name; the environment's image is not decoded for a listing.
+                let c = SimSource::new(SimConfig::default()).candidate();
                 println!("{}\t{}\tsimulated", c.id, c.name);
                 return Ok(ExitCode::SUCCESS);
             }

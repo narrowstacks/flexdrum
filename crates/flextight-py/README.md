@@ -44,7 +44,9 @@ with flextight.Session.open(devices[0].id) as s:
     rgb = scan.rgb                           # (height, width, 3) uint16
 ```
 
-`Session.open_sim()` opens a simulated 848, which is how the tests run without hardware.
+`Session.open_sim()` opens a simulated 848, which is how the tests run without hardware. It reads
+the same `FLEXDRUM_SIM_*` variables as `flexctl` except `FLEXDRUM_SIM_IMAGE`: the package cannot
+read scan files, so the simulator scans its test chart.
 
 ## A scanner on another machine
 

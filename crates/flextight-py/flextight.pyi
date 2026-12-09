@@ -243,6 +243,10 @@ class Session:
 
         speed: 0 is instant, 1 realistic. sense_errors: (SCSI opcode or None, sense code)
         pairs the scanner answers with, one per matching command after connecting.
+
+        FLEXDRUM_SIM_STRIP, FLEXDRUM_SIM_HOLDER and FLEXDRUM_SIM_FOCUS_TILT apply as in
+        flexctl. FLEXDRUM_SIM_IMAGE does not: this package cannot read scan files, so the
+        simulator scans its test chart.
         """
 
     def close(self) -> None:

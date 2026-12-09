@@ -1237,11 +1237,8 @@ mod tests {
 
     #[test]
     fn events_with_images_encode_as_before() {
-        let mut sim = flextight::api::Session::open_sim(flextight::sim::SimConfig {
-            speed: flextight::sim::SimSpeed::new(0.0),
-            ..flextight::sim::SimConfig::from_env()
-        })
-        .unwrap();
+        let mut sim =
+            flextight::api::Session::open_sim(flextight::sim::SimConfig::default()).unwrap();
         let spec = flextight::api::ScanSpec {
             preview: true,
             ..flextight::api::ScanSpec::new("60x60", Default::default(), None, Default::default())
