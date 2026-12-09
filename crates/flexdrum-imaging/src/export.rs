@@ -486,7 +486,7 @@ fn output_bands(
     let mut sharpen = Sharpen::new(size, sharpening).map(Banded::new);
     let mut sharpened = |b: &Image| Banded::pass(&mut sharpen, b, sink);
     develop::converted_bands(
-        &*doc.image.load()?,
+        &*doc.image.load().map_err(io::Error::other)?,
         setting,
         doc.dark_std_dev(),
         doc.dpi,

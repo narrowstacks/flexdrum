@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, Dust, DustDetector, set_dust};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument, SourceInfo};
-use flexdrum_imaging::export::{self, OutputSharpening};
+use flexdrum_imaging::export;
 use flexdrum_imaging::icc::Tone;
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::settings::{ImageCorrection, ImageSetting, ScanMetadata};
@@ -82,8 +82,7 @@ fn outputs(img: &Image) -> Vec<Vec<u8>> {
         .unwrap();
     out.push(std::fs::read(&path).unwrap());
     std::fs::remove_file(&path).ok();
-    let mut small = export::resize(img, 700, 520, Tone::Srgb);
-    export::sharpen(&mut small, OutputSharpening::ALL[3]);
+    let small = export::resize(img, 700, 520, Tone::Srgb);
     out.push(u16s(&small.data));
     out.push(u16s(&img.downscale(400).data));
     out.push(u16s(&straighten::straighten(img, 1.3).data));
