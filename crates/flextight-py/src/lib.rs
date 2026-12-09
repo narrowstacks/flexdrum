@@ -400,6 +400,9 @@ struct ScanResult {
     white_level: f64,
     /// Everything the driver recorded (plan, exposure, calibration, serial, firmware), as a dict.
     info: Py<PyAny>,
+    /// For a partial scan (an error's `partial`), the rows the whole scan would have had; None
+    /// for a finished scan.
+    planned_rows: Option<u32>,
 }
 
 #[pymethods]
@@ -413,6 +416,14 @@ impl ScanResult {
 }
 
 impl ScanResult {
+    /// A partial scan's rows, with the rows it planned.
+    fn partial(py: Python<'_>, p: api::PartialScan) -> PyResult<ScanResult> {
+        Ok(ScanResult {
+            planned_rows: Some(p.planned_rows),
+            ..ScanResult::new(py, p.scan)?
+        })
+    }
+
     fn new(py: Python<'_>, s: api::LinearScan) -> PyResult<ScanResult> {
         let (w, h) = (s.width as usize, s.height as usize);
         let info = serde_json::to_string(&s.info)
@@ -432,6 +443,7 @@ impl ScanResult {
             frame: s.frame,
             white_level: float(s.white_level),
             info: info.unbind(),
+            planned_rows: None,
         })
     }
 }
@@ -461,7 +473,7 @@ impl Backend {
         &mut self,
         spec: &ScanSpec,
         obs: &mut dyn Observer,
-    ) -> Result<api::LinearScan, RemoteError> {
+    ) -> Result<api::LinearScan, flextight_remote::ScanError> {
         match self {
             Backend::Local(s) => Ok(s.scan(spec, obs)?),
             Backend::Remote(s) => s.scan(spec, obs),
@@ -804,10 +816,19 @@ impl Session {
             zoom,
             preview,
         };
-        let scan = self.with(py, PyObserver::new(progress, cancel), |s, obs| {
-            s.scan(&spec, obs)
+        // The scan's own failure stays inside `with`, so its rows come back with it.
+        let scanned = self.with(py, PyObserver::new(progress, cancel), |s, obs| {
+            Ok(s.scan(&spec, obs))
         })?;
-        ScanResult::new(py, scan)
+        match scanned {
+            Ok(scan) => ScanResult::new(py, scan),
+            Err(e) => {
+                let partial = e.partial.map(|p| ScanResult::partial(py, *p)).transpose()?;
+                let err = session_err(py, e.error);
+                err.value(py).setattr("partial", partial)?;
+                Err(err)
+            }
+        }
     }
 
     fn __repr__(&self) -> String {
@@ -920,6 +941,7 @@ fn flextight_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
         base.setattr(name, false)?;
     }
     base.setattr("sense_code", py.None())?;
+    base.setattr("partial", py.None())?;
     m.add("FlextightError", base)?;
     m.add("TransientScanError", py.get_type::<TransientScanError>())?;
     m.add("ScanCanceled", py.get_type::<ScanCanceled>())?;

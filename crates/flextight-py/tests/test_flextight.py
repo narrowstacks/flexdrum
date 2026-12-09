@@ -220,6 +220,31 @@ def test_unplug_maps_to_disconnected():
         flextight.Session.open("no-such-scanner")
 
 
+def test_a_scan_that_loses_its_scanner_hands_back_the_rows_read():
+    with flextight.Session.open_sim() as s:
+        whole = s.scan(frame="60x60", window_mm=WINDOW_MM, dpi=lowest_dpi(s))
+    with flextight.Session.open_sim(unplug_after_reads=2) as s:
+        with pytest.raises(flextight.ScannerDisconnected) as e:
+            s.scan(frame="60x60", window_mm=WINDOW_MM, dpi=lowest_dpi(s))
+    partial = e.value.partial
+    assert partial is not None
+    assert 0 < partial.height < whole.height
+    assert partial.planned_rows == partial.info["plan"]["lines"] == whole.height
+    assert whole.planned_rows is None
+    assert partial.rgb.shape == (partial.height, whole.width, 3)
+    assert (partial.rgb == whole.rgb[: partial.height]).all()
+
+
+def test_errors_without_rows_have_no_partial(session):
+    with pytest.raises(flextight.InvalidRequest) as e:
+        session.scan(frame="no-such-frame")
+    assert e.value.partial is None
+    with flextight.Session.open_sim(unplug_after_reads=0) as s:
+        with pytest.raises(flextight.ScannerDisconnected) as e:
+            s.scan(frame="60x60", window_mm=WINDOW_MM, dpi=lowest_dpi(s))
+    assert e.value.partial is None
+
+
 def test_firmware_folder_without_files_raises_firmware_error(session, tmp_path):
     with pytest.raises(flextight.FirmwareError):
         session.firmware_state(tmp_path)

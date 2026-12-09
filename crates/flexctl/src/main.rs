@@ -47,8 +47,10 @@ use flexdrum_imaging::lut::{self, LutOptions};
 use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
+use flexdrum_imaging::workflow::ScanDetails;
 use flexdrum_library::export::{self, ExportJob, Source, Write};
 use flexdrum_library::settings::ExportSettings;
+use flextight::api::{self, LinearScan, ScanSpec, Window};
 use flextight::firmware::FirmwareSet;
 use flextight::frames::{FRAMES_848, Frame};
 use flextight::optics::Calibration;
@@ -355,7 +357,16 @@ enum Cmd {
         /// Leave the scanner serial number out of the file's metadata.
         #[arg(long)]
         no_serial: bool,
-        /// Print one JSON object with the files written instead of text.
+        /// When the scan fails after rows arrived (a lost cable, say), write those rows to the
+        /// 3F, marked partial and with no exports. The exit code is still 1. Not on a stop by
+        /// signal.
+        #[arg(long, requires = "output")]
+        keep_partial: bool,
+        /// A fault for `--sim` to play, such as `unplug-after=READS`. A test aid; repeatable.
+        #[arg(long, hide = true, requires = "sim", value_name = "FAULT")]
+        sim_fault: Vec<String>,
+        /// Print one JSON object with the files written instead of text; on a failed scan, the
+        /// error.
         #[arg(long)]
         json: bool,
     },
@@ -500,6 +511,111 @@ fn sim_source() -> SimSource {
     SimSource::new(config)
 }
 
+/// `scan`'s request: the frame and crop of `geo`, at FlexColor's white level unless
+/// `--white-level` says otherwise.
+fn scan_spec(geo: &Geometry, film: api::Film) -> ScanSpec {
+    let window = match geo.crop {
+        Some([left, top, width, height]) => Window::Mm {
+            left: left * 10.0,
+            top: top * 10.0,
+            width: width * 10.0,
+            height: height * 10.0,
+        },
+        None => Window::Whole,
+    };
+    ScanSpec {
+        frame: Some(geo.frame.clone()),
+        window,
+        dpi: geo.dpi,
+        film,
+        white_level: Some(geo.white_level.unwrap_or(api::FLEXCOLOR_WHITE_LEVEL)),
+        zoom: geo.zoom,
+        preview: false,
+    }
+}
+
+/// The scanner `dev` names as an [`api::Session`]; the simulator plays `sim_faults`
+/// (`SimFaults::apply` spellings).
+fn open_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session> {
+    if dev.sim {
+        let config = sim_source().config;
+        for f in sim_faults {
+            config.faults.apply(f)?;
+        }
+        return Ok(api::Session::open_sim(config)?);
+    }
+    let (device, _) = capabilities::find(false, dev.device.as_deref())?;
+    Ok(api::Session::open(&device.id)?)
+}
+
+/// A scan's document, its setting fitted from `out`.
+fn scan_document(scan: LinearScan, details: &ScanDetails, out: &Output) -> Result<ScanDocument> {
+    let mut data = scan.data;
+    // The API hands 14-bit samples shifted to 16; the 3F keeps them as the scanner sent them.
+    data.iter_mut().for_each(|v| *v >>= 2);
+    let image = Image::from_interleaved(scan.width as usize, data);
+    let setting = fit_setting(base_setting(out)?, out, &image, Some(scan.dpi))?;
+    Ok(flexdrum_acquisition::finish_scan(
+        image,
+        details,
+        flexdrum_acquisition::ScanLook::Fitted(setting),
+        None,
+        flexdrum_imaging::document::DateTime::now(),
+    ))
+}
+
+/// A failed `scan`: with `keep`, its rows written to the 3F (marked partial, no exports), and
+/// with `json`, the error printed. Still a failure: returns the scan's error.
+fn scan_failed(
+    e: api::ScanError,
+    keep: bool,
+    out: &Output,
+    output: Option<&Path>,
+    no_serial: bool,
+    json: bool,
+) -> Result<ExitCode> {
+    let api::ScanError { error, partial } = e;
+    let counts = partial.as_ref().map(|p| (p.scan.height, p.planned_rows));
+    let mut files = Vec::new();
+    // A stop by signal removes what the run wrote, so it keeps nothing.
+    if let Some(p) = partial.filter(|_| keep && !cancel::requested()) {
+        let (rows, planned) = (p.scan.height, p.planned_rows);
+        let details = flexdrum_acquisition::partial_details(&p.scan.info, rows, !no_serial);
+        let frame = p.scan.info.frame.name;
+        let only_3f = Output {
+            tiff: None,
+            export: None,
+            linear: None,
+            lut: None,
+            log: None,
+            dng: None,
+            ..out.clone()
+        };
+        let written = scan_document(p.scan, &details, out)
+            .and_then(|doc| write_outputs(&doc, &only_3f, output, frame, None));
+        match written {
+            Ok(w) => {
+                eprintln!("kept {rows} of {planned} rows");
+                files = w;
+            }
+            Err(we) => eprintln!("warning: the partial scan was not saved: {we}"),
+        }
+    }
+    if json {
+        let partial = counts.map(|(rows, planned)| {
+            serde_json::json!({
+                "rows": rows,
+                "planned_rows": planned,
+                "files": files.iter().map(Written::json).collect::<Vec<_>>(),
+            })
+        });
+        print_json(&serde_json::json!({
+            "error": { "message": error.to_string(), "partial": partial },
+        }))?;
+    }
+    Err(error.into())
+}
+
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
     if dev.sim {
         return Ok(sim_source().candidate().open()?);
@@ -605,6 +721,15 @@ fn base_setting(out: &Output) -> Result<ImageSetting> {
 }
 
 impl Film {
+    fn api(self) -> api::Film {
+        match self {
+            Film::Positive => api::Film::Positive,
+            Film::Negative => api::Film::Negative,
+            Film::Bw => api::Film::BwNegative,
+            Film::BwPositive => api::Film::BwPositive,
+        }
+    }
+
     fn develop(self) -> develop::Film {
         match self {
             Film::Positive => develop::Film::Positive,
@@ -1254,6 +1379,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             out,
             output,
             no_serial,
+            keep_partial,
+            sim_fault,
             json,
         } => {
             let started = Instant::now();
@@ -1261,40 +1388,33 @@ fn run(cli: Cli) -> Result<ExitCode> {
             // What would fail only after scanning.
             names::check(&out.naming)?;
             app::link_exports(out.link, out.no_link, &ExportSettings::default())?;
-            let req = request(&geo)?;
-            let mut s = open_scanner(&dev)?;
-            let acq = s
-                .acquire_streaming(&req, &mut &progress, |row, rows, _| {
-                    // The driver reports calibration and the end; the rows give the rest.
-                    progress.report("scanning", (row + 1) as f32 / rows.max(1) as f32);
-                })
-                .map_err(|f| f.error)?;
+            let spec = scan_spec(&geo, out.film.map_or(api::Film::Positive, Film::api));
+            let mut session = open_session(&dev, &sim_fault)?;
+            let scanned = session.scan(&spec, &mut &progress);
             progress.finish();
+            let scan = match scanned {
+                Ok(scan) => scan,
+                Err(e) => {
+                    return scan_failed(e, keep_partial, &out, output.as_deref(), no_serial, json);
+                }
+            };
             cancel::check()?;
-            let info = &acq.info;
             if let Some(want) = geo.dpi
-                && (info.plan.dpi - want).abs() > 0.5
+                && (scan.dpi - want).abs() > 0.5
             {
                 eprintln!(
                     "note: the optics cannot deliver {want:.0} dpi here; scanned at {:.0} dpi",
-                    info.plan.dpi
+                    scan.dpi
                 );
             }
-            let details = flexdrum_acquisition::scan_details(info, !no_serial);
-            let image = Image::from_interleaved(acq.width as usize, acq.data);
-            let setting = fit_setting(base_setting(&out)?, &out, &image, Some(info.plan.dpi))?;
-            let doc = flexdrum_acquisition::finish_scan(
-                image,
-                &details,
-                flexdrum_acquisition::ScanLook::Fitted(setting),
-                None,
-                flexdrum_imaging::document::DateTime::now(),
-            );
+            let details = flexdrum_acquisition::scan_details(&scan.info, !no_serial);
+            let frame = scan.info.frame.name;
+            let doc = scan_document(scan, &details, &out)?;
             eprintln!(
                 "{} x {} px at {:.0} dpi",
                 doc.image.width, doc.image.height, doc.dpi
             );
-            let files = write_outputs(&doc, &out, output.as_deref(), info.frame.name, None)?;
+            let files = write_outputs(&doc, &out, output.as_deref(), frame, None)?;
             if json {
                 print_json(&result_json(&doc, &files, started))?;
             }

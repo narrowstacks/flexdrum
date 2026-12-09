@@ -849,6 +849,9 @@ fn a_remote_scan_is_canceled_by_its_observer_and_the_session_scans_again() {
     let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
     let mut obs = CancelWhenScanning::default();
     let err = remote.scan(&small_spec(), &mut obs).unwrap_err();
+    // A remote cancel hands back no rows.
+    assert!(err.partial.is_none());
+    let err = err.error;
     assert!(err.is_canceled(), "{err:?}");
     assert!(!err.connection_lost() && !err.is_retryable());
     assert!(
@@ -859,6 +862,27 @@ fn a_remote_scan_is_canceled_by_its_observer_and_the_session_scans_again() {
     host.session().sim_speed().set(0.0);
     let scan = remote.scan(&small_spec(), &mut ()).unwrap();
     assert!(scan.width > 0);
+}
+
+#[test]
+fn a_remote_scan_whose_host_loses_its_scanner_hands_back_the_rows_read() {
+    use flextight_remote::RemoteSession;
+    let host = host(0.0);
+    let mut remote = RemoteSession::connect(&host.addr().to_string(), &secret()).unwrap();
+    let spec = small_spec();
+    let whole = remote.scan(&spec, &mut ()).unwrap();
+    host.session().sim_faults().unplug_after(3);
+    let err = remote.scan(&spec, &mut ()).unwrap_err();
+    assert!(err.error.connection_lost(), "{err:?}");
+    let partial = err.partial.expect("the host sent the rows it read");
+    let p = &partial.scan;
+    assert!(p.height > 0 && p.height < whole.height, "{} rows", p.height);
+    assert_eq!(partial.planned_rows, whole.height);
+    assert_eq!(
+        (p.width, p.dpi, &p.frame),
+        (whole.width, whole.dpi, &whole.frame)
+    );
+    assert_eq!(p.data[..], whole.data[..p.data.len()], "the same rows");
 }
 
 #[test]
@@ -891,7 +915,7 @@ fn a_remote_session_whose_connection_dropped_between_calls_says_so() {
     host.drop_client();
     wait_until("the host lets the client go", || host.client().is_none());
     let start = Instant::now();
-    let err = remote.scan(&small_spec(), &mut ()).unwrap_err();
+    let err = remote.scan(&small_spec(), &mut ()).unwrap_err().error;
     assert!(err.connection_lost(), "{err:?}");
     assert!(start.elapsed() < Duration::from_secs(15), "no hang");
     let again = remote.detect_holder(&mut ()).unwrap_err();

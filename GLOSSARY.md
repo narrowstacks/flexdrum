@@ -206,9 +206,12 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Lost connection**: the scanner went away (cable, power) or stopped answering mid-command.
   Flexdrum closes the connection, fails the running job with the reason and the queued jobs as
   "not scanned", so Retry picks them up after reconnecting.
-- **Partial scan**: the rows a scan read before its connection was lost. The failed job keeps
-  them and offers Save partial scan; the 3F is named like the scan, as tall as the rows received,
-  and marked partial in its provenance and the batch log. Nothing is saved unless asked.
+- **Partial scan**: the rows a scan read before it failed, with the rows it planned. The scan
+  interface (`flextight::api`, remote sessions, Python) hands them back with any failure and
+  leaves the choice to the caller. The app keeps them only when the connection was lost: the
+  failed job offers Save partial scan; the 3F is named like the scan, as tall as the rows
+  received, and marked partial in its provenance and the batch log. Nothing is saved unless
+  asked (`flexctl scan --keep-partial`).
 - **Reconnect**: connecting again to the scanner of a lost connection. After it went away, or
   after a sense error that needs a power cycle, Flexdrum waits for it to come back and reconnects
   by itself; after it stopped answering, the toolbar's Reconnect does it once it has been turned

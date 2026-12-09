@@ -167,6 +167,12 @@ impl Provenance {
                 c.left, c.top, c.width, c.height
             ));
         }
+        if let Some(p) = &self.partial {
+            out.push(format!(
+                "partial scan: {} of {} rows (the scan stopped early)",
+                p.rows, p.planned_rows
+            ));
+        }
         out
     }
 }
