@@ -2,7 +2,6 @@
 //! a 3F), content hashes, folder import, and finding moved files again by hash.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -15,7 +14,6 @@ use flexdrum_imaging::settings::{ImageSetting, SettingsList};
 use flexdrum_imaging::tiff::{TiffFile, tag};
 use flexdrum_imaging::workflow;
 use rusqlite::{Connection, OptionalExtension, params};
-use sha2::{Digest, Sha256};
 
 use crate::history::encode_setting;
 use crate::scans::{frame_sort, refresh_search};
@@ -130,19 +128,11 @@ pub fn is_scan_file(p: &Path) -> bool {
     !hidden && matches!(ext.as_deref(), Some("fff" | "3f" | "tif" | "tiff"))
 }
 
-/// SHA-256 of the whole file, as hex.
+/// SHA-256 of the whole file, as hex (the [`FileHashes::content`] a scan's save records).
 pub fn content_hash(path: &Path) -> Result<String> {
-    let mut f = std::fs::File::open(path)?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    crate::fixity::hash_file(path, false, &|| false)?
+        .map(|h| h.content)
+        .ok_or_else(|| Error::Other("cancelled".into()))
 }
 
 /// Unix seconds of a FlexColor date dictionary (`Year`, `Month`, ... in UTC).
@@ -482,7 +472,7 @@ impl Library {
         let info = scan_info(path)?;
         let FileHashes {
             content: hash,
-            scan_data: pixel,
+            scan_data,
             ..
         } = crate::fixity::hashes(path, meta.len(), hashes)?;
         let t = now;
@@ -494,9 +484,9 @@ impl Library {
         let outcome = if let Some((file, _, _)) = known {
             tx.execute(
                 "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, kind = ?5,
-                    missing = 0, last_seen = ?6, pixel_hash = ?7, verified_at = ?6,
+                    missing = 0, last_seen = ?6, scan_data_hash = ?7, verified_at = ?6,
                     fixity = 'ok' WHERE id = ?1",
-                params![file, size, mtime, hash, info.kind, t, pixel],
+                params![file, size, mtime, hash, info.kind, t, scan_data],
             )?;
             match master_of(&tx, file)? {
                 Some(scan) => {
@@ -523,9 +513,9 @@ impl Library {
         } else {
             tx.execute(
                 "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen,
-                    pixel_hash, verified_at, fixity)
+                    scan_data_hash, verified_at, fixity)
                  VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?6, 'ok')",
-                params![path_s, size, mtime, hash, info.kind, t, pixel],
+                params![path_s, size, mtime, hash, info.kind, t, scan_data],
             )?;
             let file = tx.last_insert_rowid();
             Outcome::Added(insert_scan(&tx, file, path, &info, now)?)
@@ -699,7 +689,7 @@ impl Library {
         let meta = std::fs::metadata(&p).ok()?;
         self.db()
             .query_row(
-                "SELECT pixel_hash FROM files WHERE path = ?1 AND size = ?2 AND mtime = ?3
+                "SELECT scan_data_hash FROM files WHERE path = ?1 AND size = ?2 AND mtime = ?3
                     AND missing = 0",
                 params![p.to_string_lossy(), meta.len() as i64, mtime_secs(&meta)],
                 |r| r.get::<_, Option<String>>(0),
@@ -717,12 +707,12 @@ impl Library {
         let meta = std::fs::metadata(&p)?;
         let FileHashes {
             content: hash,
-            scan_data: pixel,
+            scan_data,
             ..
         } = crate::fixity::hashes(&p, meta.len(), hashes)?;
         self.db().execute(
             "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, missing = 0,
-                last_seen = ?5, pixel_hash = ?6, verified_at = ?5, fixity = 'ok'
+                last_seen = ?5, scan_data_hash = ?6, verified_at = ?5, fixity = 'ok'
              WHERE path = ?1",
             params![
                 p.to_string_lossy(),
@@ -730,7 +720,7 @@ impl Library {
                 mtime_secs(&meta),
                 hash,
                 now,
-                pixel
+                scan_data
             ],
         )?;
         Ok(())

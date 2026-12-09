@@ -145,6 +145,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX exports_scan ON exports(scan_id);
     "#,
+    // 4: files.pixel_hash held the scan data hash (fixity's digest over IFD0's strip digests),
+    // not the round-trip pixel hash that exports.pixel_hash holds. Renamed; the values stay.
+    r#"
+    ALTER TABLE files RENAME COLUMN pixel_hash TO scan_data_hash;
+    "#,
 ];
 
 /// The schema version this build writes.
@@ -254,7 +259,7 @@ mod tests {
         let db = lib.db();
         let (hash, verified, fixity, pixel): (String, Option<i64>, Option<String>, Option<String>) =
             db.query_row(
-                "SELECT content_hash, verified_at, fixity, pixel_hash FROM files",
+                "SELECT content_hash, verified_at, fixity, scan_data_hash FROM files",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
@@ -268,5 +273,28 @@ mod tests {
             .query_row("SELECT count(*) FROM backup_files", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn a_version_3_library_keeps_its_scan_data_and_export_hashes() {
+        let mut c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().enumerate().take(3) {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", i as i64 + 1).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen,
+                pixel_hash) VALUES ('/scans/a.fff', 10, 20, 'abc', '3f', 0, 30, 'strips');
+             INSERT INTO exports(path, pixel_hash, exported) VALUES ('/out/a.tif', 'pixels', 40);",
+        )
+        .unwrap();
+        migrate(&mut c, None).unwrap();
+        let scan_data: String = c
+            .query_row("SELECT scan_data_hash FROM files", [], |r| r.get(0))
+            .unwrap();
+        let export: String = c
+            .query_row("SELECT pixel_hash FROM exports", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((scan_data.as_str(), export.as_str()), ("strips", "pixels"));
     }
 }

@@ -133,6 +133,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   **changed outside Flexdrum** (other scan data, newer time), or missing.
 - **Scan data hash**: SHA-256 over the strips of a file's first image (IFD0, the scan itself),
   kept next to the content hash; the stored preview and settings tags are metadata.
+- **Pixel hash**: SHA-256 of an export's encoded image data (a TIFF's strips in order, a JPEG's
+  scan, PNG or WebP image chunks), kept for round-trip editing to tell a retouch from a metadata
+  edit. Not the scan data hash, which digests each strip on its own.
 - **Backup folder**: a folder with copies of scans. A file in it whose hash equals a library
   file's recorded content hash is a **verified backup copy** of it.
 - **Acquisition**: one finished scan's pixels plus everything known about how it was made.

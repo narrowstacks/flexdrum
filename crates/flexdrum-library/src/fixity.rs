@@ -165,13 +165,20 @@ fn strip_ranges(path: &Path) -> Option<Vec<(u64, u64)>> {
     (offs.len() == lens.len()).then(|| offs.into_iter().zip(lens).collect())
 }
 
-/// SHA-256 of the whole file and, for a TIFF, of its scan data alone (see
-/// [`flexdrum_imaging::hash`]). One pass over the file. `None` when `cancelled` turned true before the
-/// end.
-pub(crate) fn hash_file(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Option<FileHashes>> {
+/// SHA-256 of the whole file and, with `scan_data` for a TIFF, of its scan data alone (see
+/// [`flexdrum_imaging::hash`]). One pass over the file. `None` when `cancelled` turned true before
+/// the end.
+pub(crate) fn hash_file(
+    path: &Path,
+    scan_data: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Option<FileHashes>> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
-    let strips = strip_ranges(path).filter(|r| r.iter().all(|s| s.0.saturating_add(s.1) <= len));
+    let strips = scan_data
+        .then(|| strip_ranges(path))
+        .flatten()
+        .filter(|r| r.iter().all(|s| s.0.saturating_add(s.1) <= len));
     let mut h = FileHasher::new(strips);
     let mut buf = vec![0u8; 1 << 20];
     loop {
@@ -192,7 +199,7 @@ pub(crate) fn hash_file(path: &Path, cancelled: &dyn Fn() -> bool) -> Result<Opt
 pub(crate) fn hashes(path: &Path, size: u64, known: Option<&FileHashes>) -> Result<FileHashes> {
     match known {
         Some(h) if h.size == size => Ok(h.clone()),
-        _ => hash_file(path, &|| false)?.ok_or_else(|| Error::Other("cancelled".into())),
+        _ => hash_file(path, true, &|| false)?.ok_or_else(|| Error::Other("cancelled".into())),
     }
 }
 
@@ -214,7 +221,7 @@ struct Row {
     size: i64,
     mtime: i64,
     hash: String,
-    pixel: Option<String>,
+    scan_data: Option<String>,
 }
 
 impl Library {
@@ -244,7 +251,7 @@ impl Library {
         let due: Vec<Row> = {
             let db = self.db();
             let mut st = db.prepare(
-                "SELECT id, path, size, mtime, content_hash, pixel_hash FROM files
+                "SELECT id, path, size, mtime, content_hash, scan_data_hash FROM files
                  WHERE verified_at IS NULL OR verified_at < ?1
                  ORDER BY verified_at IS NOT NULL, verified_at, id",
             )?;
@@ -255,7 +262,7 @@ impl Library {
                     size: r.get(2)?,
                     mtime: r.get(3)?,
                     hash: r.get(4)?,
-                    pixel: r.get(5)?,
+                    scan_data: r.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?
@@ -324,7 +331,7 @@ impl Library {
             rep.skipped_busy += 1;
             return Ok(Checked::Done);
         }
-        let hashed = match hash_file(path, &|| cancel.load(Ordering::Relaxed)) {
+        let hashed = match hash_file(path, true, &|| cancel.load(Ordering::Relaxed)) {
             Ok(Some(h)) => h,
             Ok(None) => return Ok(Checked::Cancelled),
             Err(_) => {
@@ -344,7 +351,7 @@ impl Library {
         }
         let FileHashes {
             content: hash,
-            scan_data: pixel,
+            scan_data,
             ..
         } = hashed;
         rep.checked += 1;
@@ -352,7 +359,7 @@ impl Library {
             FixityStatus::Ok
         } else if size == row.size && mtime == row.mtime {
             FixityStatus::Damaged
-        } else if pixel.is_some() && pixel == row.pixel {
+        } else if scan_data.is_some() && scan_data == row.scan_data {
             FixityStatus::MetadataChanged
         } else {
             FixityStatus::ChangedOutside
@@ -361,9 +368,9 @@ impl Library {
         let n = if status == FixityStatus::Ok {
             self.db().execute(
                 "UPDATE files SET verified_at = ?2, fixity = 'ok', missing = 0, mtime = ?3,
-                    pixel_hash = COALESCE(?4, pixel_hash)
+                    scan_data_hash = COALESCE(?4, scan_data_hash)
                  WHERE id = ?1 AND content_hash = ?5 AND mtime = ?6",
-                params![row.id, now(), mtime, pixel, row.hash, row.mtime],
+                params![row.id, now(), mtime, scan_data, row.hash, row.mtime],
             )?
         } else {
             self.db().execute(
@@ -499,7 +506,7 @@ impl Library {
         let meta = std::fs::metadata(p)?;
         let h = hashes(p, meta.len(), None)?;
         self.db().execute(
-            "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, pixel_hash = ?5,
+            "UPDATE files SET size = ?2, mtime = ?3, content_hash = ?4, scan_data_hash = ?5,
                 missing = 0, verified_at = ?6, fixity = 'ok' WHERE id = ?1",
             params![
                 file,
@@ -611,7 +618,7 @@ impl Library {
                 rep.cached += 1;
                 continue;
             }
-            match hash_file(p, &|| cancel.load(Ordering::Relaxed)) {
+            match hash_file(p, false, &|| cancel.load(Ordering::Relaxed)) {
                 Ok(Some(FileHashes { content: hash, .. })) => {
                     self.db().execute(
                         "INSERT INTO backup_files(path, size, mtime, hash) VALUES (?1, ?2, ?3, ?4)
@@ -675,7 +682,7 @@ mod tests {
             for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
                 let path = dir.join(format!("{seed}-{flavor:?}.fff"));
                 let saved = fixtures::scan(seed, film).save(&path, flavor).unwrap();
-                let read = hash_file(&path, &|| false).unwrap().unwrap();
+                let read = hash_file(&path, true, &|| false).unwrap().unwrap();
                 assert_eq!(saved, read, "{seed} {flavor:?}");
                 assert!(saved.scan_data.is_some());
                 assert_eq!(saved.content, crate::content_hash(&path).unwrap());
@@ -696,7 +703,7 @@ mod tests {
         let size = std::fs::metadata(&path).unwrap().len();
         assert_eq!(
             hashes(&path, size, Some(&other)).unwrap(),
-            hash_file(&path, &|| false).unwrap().unwrap()
+            hash_file(&path, true, &|| false).unwrap().unwrap()
         );
         // The library records the save's hashes as its own.
         let saved = fixtures::scan(2, Film::ColorNegative)
