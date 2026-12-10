@@ -8,9 +8,11 @@
 
 use flexdrum_imaging::catalog::Roll;
 use flexdrum_imaging::develop::Film;
+use flexdrum_imaging::stocks::{Stock, StockDb};
 use serde::{Deserialize, Serialize};
 
 use super::film_name;
+use super::roll::successor;
 
 /// The film size a crop must be on, from its shorter side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +112,72 @@ pub fn clear_unshared(
         roll.lens = None;
         roll.format = None;
     }
+}
+
+/// What a batch about to scan does to the current roll.
+#[derive(Debug)]
+pub struct BatchStart {
+    /// The roll it opens instead of `current` (a [`successor`] with [`clear_unshared`] applied),
+    /// when it cannot be on the current roll's film.
+    pub new_roll: Option<Roll>,
+    /// For the status line: the break, and a roll stock that does not suit the batch's film type.
+    pub note: Option<String>,
+}
+
+/// Whether the batch `next` stays on `current` (the batch before it on that roll was `last`),
+/// and what the status line says about it. `stocks` names the film types of the rolls' stocks.
+pub fn start_batch(
+    current: &Roll,
+    last: Option<&RollBatch>,
+    next: &RollBatch,
+    stocks: &StockDb,
+) -> BatchStart {
+    let stock = |r: &Roll| -> Option<&Stock> { stocks.find(r.stock.as_deref()?) };
+    let mut new_roll = None;
+    let mut note = None;
+    if let Some(change) = roll_break(last, next)
+        && let Some(last) = last
+    {
+        let mut roll = successor(current);
+        clear_unshared(&mut roll, last, next, stock(current).map(Stock::film));
+        log::info!(
+            "roll {} -> {}: {:?} ({:?} -> {:?})",
+            current.id,
+            roll.id,
+            change,
+            last,
+            next
+        );
+        note = Some(format!(
+            "{} ({}).",
+            break_note(change, last, next),
+            roll.title()
+        ));
+        new_roll = Some(roll);
+    }
+    // A stock for another film type (a slide stock on a negative setting) is not stamped
+    // silently.
+    if let Some(stock) = stock(new_roll.as_ref().unwrap_or(current))
+        && stock.film() != next.film
+    {
+        log::warn!(
+            "roll stock {} is {:?}, batch is {:?}",
+            stock.name,
+            stock.film(),
+            next.film
+        );
+        let warn = format!(
+            "The roll's film {} is {}, the scans are set to {}.",
+            stock.name,
+            stock.kind.label().to_lowercase(),
+            film_name(next.film).to_lowercase()
+        );
+        note = Some(match note {
+            Some(n) => format!("{n} {warn}"),
+            None => warn,
+        });
+    }
+    BatchStart { new_roll, note }
 }
 
 /// The status line's note on a break.
@@ -215,6 +283,59 @@ mod tests {
             Some(Gauge::Medium)
         );
         assert_eq!(Gauge::of_crops([]), None);
+    }
+
+    fn roll(stock: &str) -> Roll {
+        let mut r = Roll::new("2026-040");
+        r.id = "R1".into();
+        r.stock = Some(stock.into());
+        r.camera = Some("Nikon F3".into());
+        r
+    }
+
+    #[test]
+    fn a_batch_on_the_same_film_keeps_the_roll_without_a_note() {
+        let db = StockDb::built_in();
+        let a = batch("135 strip", Film::ColorNegative, Gauge::Small);
+        let start = start_batch(&roll("Portra 400"), Some(&a), &a.clone(), &db);
+        assert!(start.new_roll.is_none());
+        assert_eq!(start.note, None);
+    }
+
+    #[test]
+    fn a_break_opens_the_next_roll_and_says_why() {
+        let db = StockDb::built_in();
+        let slides = batch("Custom holder 1-1", Film::Positive, Gauge::Small);
+        let neg = batch("60x60x3", Film::ColorNegative, Gauge::Medium);
+        let start = start_batch(&roll("Portra 400"), Some(&slides), &neg, &db);
+        let new = start.new_roll.expect("a new roll");
+        assert_ne!(new.id, "R1");
+        assert_eq!(new.label, "2026-041");
+        // The stock suits the new film type; the camera went with the film size.
+        assert_eq!(new.stock.as_deref(), Some("Portra 400"));
+        assert_eq!(new.camera, None);
+        assert_eq!(
+            start.note.as_deref(),
+            Some("New roll: film type changed from Positive to Color negative (2026-041).")
+        );
+    }
+
+    #[test]
+    fn a_stock_of_another_film_type_is_noted() {
+        let db = StockDb::built_in();
+        let stock = db.find("Portra 400").unwrap();
+        let bw = batch("135 strip", Film::BwNegative, Gauge::Small);
+        // No last batch: the roll stays, the stock does not suit the scans.
+        let start = start_batch(&roll("Portra 400"), None, &bw, &db);
+        assert!(start.new_roll.is_none());
+        assert_eq!(
+            start.note,
+            Some(format!(
+                "The roll's film {} is {}, the scans are set to b&w negative.",
+                stock.name,
+                stock.kind.label().to_lowercase()
+            ))
+        );
     }
 
     #[test]
