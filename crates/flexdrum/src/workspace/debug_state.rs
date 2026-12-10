@@ -234,6 +234,14 @@ impl Workspace {
         if let Some(line) = self.crop_entry_state() {
             out += &line;
         }
+        if let Some(c) = self.selected.and_then(|i| self.docs[i].clipping.as_ref()) {
+            out += &format!(
+                "clip overlays: shadows={} highlights={} pixels_gone={}\n",
+                c.shadows.is_some(),
+                c.highlights.is_some(),
+                c.map.forgotten(),
+            );
+        }
         out += &format!(
             "layout: tab={:?} holder={} drawer={}\nclipping: shadows={} highlights={}\ncrop_sel: {:?}\naspect: {:?} portrait={}\nview_zoom: {:.2}\ncompare: {:?}\nsheet: {:?}\nsettings pane: {:?}\npanels: left={} right={} filmstrip={} histogram={}\nlook: {:?} {:?} {:?} theme={:?} surround={:?}\ntemplate: {}\noutput: {}\n",
             self.settings.inspector_tab,
