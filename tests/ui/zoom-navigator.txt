@@ -9,6 +9,10 @@ idle 300
 click-id doc-1
 idle 60
 expect selected: Some(1)
+# Push the exposure up so the scan clips: the highlight overlay below then has something to show.
+click-id tab-develop
+drag-id slider-exp 60 0
+idle 120
 click-id drawer-toggle
 expect tiles: none
 expect navigator: hidden
@@ -30,7 +34,7 @@ work-mark
 keys j
 idle 60
 expect tiles: all
-expect tile overlays: shadows=0 highlights=3 dust=0
+expect tile overlays: shadows=0 highlights=6 dust=0
 expect-work tile-develops 0
 keys j
 # Before/after: the "before" left of the split has tiles of its own.
