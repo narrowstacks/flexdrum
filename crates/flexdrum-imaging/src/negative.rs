@@ -259,10 +259,10 @@ impl NegativeParams {
         })
     }
 
-    /// Makes this frame part of a roll the user fitted ([`Roll::explicit`]): takes the roll's
-    /// base and ranges (when `follow`) and remembers them. Adjustments (exposure, balance,
-    /// contrast, crosstalk) stay the frame's own.
-    pub fn join_roll(&mut self, id: &str, frames: u32, fit: &NegativeParams) {
+    /// Makes this frame part of a roll: takes the roll's base and ranges (when `follow`) and
+    /// remembers them, `explicit` when the user fitted it ([`Roll::explicit`]). Adjustments
+    /// (exposure, balance, contrast, crosstalk) stay the frame's own.
+    pub fn join_roll(&mut self, id: &str, frames: u32, fit: &NegativeParams, explicit: bool) {
         self.base = fit.base;
         self.d_min = fit.d_min;
         self.d_max = fit.d_max;
@@ -275,7 +275,7 @@ impl NegativeParams {
             d_max: fit.d_max,
             rebate_base: fit.rebate_base,
             follow: true,
-            explicit: true,
+            explicit,
         });
     }
 
@@ -1061,7 +1061,7 @@ mod tests {
         // Settings that do not feed the tables share them. A private cache, so tests running in
         // parallel cannot evict the entry between the two lookups.
         let mut on_roll = fit.clone();
-        on_roll.join_roll("roll", 3, &fit);
+        on_roll.join_roll("roll", 3, &fit, true);
         on_roll.rebate_base = true;
         let cache = PathCache::new();
         assert!(Arc::ptr_eq(&cache.get(&fit), &cache.get(&on_roll)));
@@ -1138,7 +1138,7 @@ mod tests {
         // ranges move with its own.
         let mut frame = fit.clone();
         frame.exposure = -0.5;
-        frame.join_roll("R1", 3, &fit);
+        frame.join_roll("R1", 3, &fit, true);
         frame.take_look(&fit, &matched, 1.0);
         assert_eq!(frame.exposure, 0.4);
         assert_eq!(frame.balance, matched.balance);

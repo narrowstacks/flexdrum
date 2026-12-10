@@ -165,7 +165,7 @@ mod tests {
         let own = NegativeParams::analyze(&img, Some(BASE), out, 0.1);
         let mut p = own.clone();
         p.exposure = 0.5;
-        p.join_roll("R1", 6, &roll);
+        p.join_roll("R1", 6, &roll, true);
         assert_eq!((p.d_min, p.d_max), (roll.d_min, roll.d_max));
         assert_eq!(p.exposure, 0.5, "adjustments stay the frame's");
         p.follow_roll(false, &own);

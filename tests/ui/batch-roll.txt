@@ -1,0 +1,34 @@
+# A batch of negative frames shares one roll fit over its own scans (#319): the preview's fit is
+# an automatic roll, so the scans do not follow it; once the batch is done all its frames join
+# one roll fitted over their scans, saved in their 3Fs, and each can opt out of it.
+# env: FLEXDRUM_SIM_STRIP=35mm
+sim
+idle 60
+expect engine: Print
+expect negative: crosstalk=0.70 base=rebate roll=R
+expect roll fits: 1
+click-id tab-scan
+click-id detect-frames
+expect Found 6 frames
+click-id crop-row-0
+keys secondary-r
+idle 600
+expect log 6: saved
+# Six frames on one roll over the six scans, not the preview's: two roll fits in all. Each frame
+# took it as one undo step and was saved again.
+expect roll fits: 2
+click-id doc-1
+idle 30
+expect selected: Some(1)
+expect x6 picking
+expect save=Saved dirty=false undo=1
+# The frame can opt out of the batch's roll and back in.
+click-id tab-develop
+scroll-to roll-follow
+click-id roll-follow
+idle 30
+expect own picking
+click-id roll-follow
+idle 30
+expect-not own picking
+expect x6 picking

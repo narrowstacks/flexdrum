@@ -155,6 +155,22 @@ impl Workspace {
                 d.child(Self::pref_group("Simulator", cx))
                     .child(Self::pref_row("Speed", sim_speed, None, cx))
             })
+            .child(Self::pref_group("Negatives", cx))
+            .child(Self::pref_row(
+                "Batch fit",
+                Self::pref_check(
+                    "pref-fit-each-scan-alone",
+                    "Fit each scan on its own",
+                    s.batch.fit_each_scan_alone,
+                    |s| s.batch.fit_each_scan_alone = !s.batch.fit_each_scan_alone,
+                    cx,
+                ),
+                Some(Self::note(
+                    "Off: the frames of a batch on Print or Flat share one roll fit over their scans once the batch is done. A roll you fitted on the preview is followed either way.",
+                    cx,
+                )),
+                cx,
+            ))
             .child(Self::pref_group("Frame detection", cx))
             .child(Self::pref_row(
                 "After preview",

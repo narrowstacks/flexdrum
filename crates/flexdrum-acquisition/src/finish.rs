@@ -6,7 +6,9 @@ use flexdrum_imaging::catalog::Catalog;
 use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints};
 use flexdrum_imaging::document::{DateTime, ScanDocument};
 use flexdrum_imaging::image::Image;
+use flexdrum_imaging::negative::NegativeParams;
 use flexdrum_imaging::orient::Orient;
+use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::{self, ScanDetails};
 
@@ -84,6 +86,46 @@ pub fn finish_scan(
         doc.set_catalog(p.catalog.as_ref());
     }
     doc
+}
+
+/// One frame of a finished batch, for [`batch_roll`]: its setting, its pixels (the scan or a
+/// working copy of it) and its size on the film, cm.
+pub struct BatchFrame<'a> {
+    pub setting: &'a ImageSetting,
+    pub image: &'a Image,
+    pub size_cm: (f32, f32),
+}
+
+/// The roll fit a finished batch's frames share (#319): one film base and set of density ranges
+/// over the batch's own scans, with [`roll::fit`] as Fit roll over marked scans uses it. Each
+/// frame then joins it with [`develop::join_roll`] (not explicit), keeping its adjustments and
+/// the "Use roll fit" choice. `look` is the preview's look the frames started from. None when
+/// there is nothing to share: fewer than two Print or Flat frames, "Fit each scan on its own"
+/// (`alone`), or a look on a roll the user fitted, which the scans already follow.
+pub fn batch_roll(
+    look: &ImageSetting,
+    frames: &[BatchFrame<'_>],
+    alone: bool,
+) -> Option<NegativeParams> {
+    let explicit = develop::negative_params(look)?
+        .roll
+        .is_some_and(|r| r.explicit);
+    let frames: Vec<(&BatchFrame, NegativeParams)> = frames
+        .iter()
+        .filter_map(|f| Some((f, develop::negative_params(f.setting)?)))
+        .collect();
+    if alone || explicit || frames.len() < 2 {
+        return None;
+    }
+    let roll: Vec<RollFrame> = frames
+        .iter()
+        .map(|(f, _)| RollFrame {
+            image: f.image,
+            size_cm: Some(f.size_cm),
+            rect: None,
+        })
+        .collect();
+    Some(roll::fit(&roll, frames[0].1.output))
 }
 
 /// `s` fitted to `image` with auto levels (positives get the classic engine), or `s` unchanged
@@ -292,7 +334,7 @@ mod tests {
             preview.base = [0.9, 0.5, 0.3];
             preview.d_min = [0.4, 0.5, 0.6];
             preview.d_max = [2.0, 2.1, 2.2];
-            assert!(develop::join_roll(&mut base, "R1", 3, &preview));
+            assert!(develop::join_roll(&mut base, "R1", 3, &preview, true));
             let print_contrast = (engine == EngineKind::Print).then_some(1.6);
             develop::set_adjustments(
                 &mut base,
@@ -337,6 +379,124 @@ mod tests {
         }
     }
 
+    /// A preview look on an automatic roll, with adjustments of its own, and two frames scanned
+    /// from it (the second a stop thinner), each landed with its per-scan fit.
+    fn batch_of_two() -> (ImageSetting, [ScanDocument; 2]) {
+        let mut look = negative(EngineKind::Print);
+        let fit = develop::negative_params(&look).unwrap();
+        assert!(develop::join_roll(&mut look, "R0", 3, &fit, false));
+        develop::set_adjustments(
+            &mut look,
+            &Adjustments::Negative {
+                exposure: 0.3,
+                balance: [0.02, 0.0, -0.04],
+                print_contrast: Some(1.4),
+            },
+        );
+        let mut thin = image();
+        thin.data.iter_mut().for_each(|v| *v /= 2);
+        let land = |img: Image| {
+            finish_scan(
+                img,
+                &details(),
+                ScanLook::Shared(look.clone()),
+                None,
+                DateTime::from_unix(NOW),
+            )
+        };
+        let docs = [land(image()), land(thin)];
+        (look, docs)
+    }
+
+    fn frames(docs: &[ScanDocument]) -> Vec<(ImageSetting, Image)> {
+        docs.iter()
+            .map(|d| (d.current(), (*d.image.load().unwrap()).clone()))
+            .collect()
+    }
+
+    fn batch(frames: &[(ImageSetting, Image)]) -> Vec<BatchFrame<'_>> {
+        frames
+            .iter()
+            .map(|(s, img)| BatchFrame {
+                setting: s,
+                image: img,
+                size_cm: size_cm(img, details().dpi as f32),
+            })
+            .collect()
+    }
+
+    /// A finished batch of two or more frames shares one roll fit over its own scans: every frame
+    /// gets the same base and ranges, keeps the look's adjustments and follows the roll, which it
+    /// can opt out of (#319).
+    #[test]
+    fn a_batch_shares_one_roll_fit_over_its_scans() {
+        let (look, docs) = batch_of_two();
+        let frames = frames(&docs);
+        let a = develop::negative_params(&frames[0].0).unwrap();
+        let b = develop::negative_params(&frames[1].0).unwrap();
+        assert_ne!(a.d_max, b.d_max, "each frame landed with its own fit");
+
+        let fit = batch_roll(&look, &batch(&frames), false).expect("a batch roll");
+        let roll_frames: Vec<RollFrame> = frames
+            .iter()
+            .map(|(_, img)| RollFrame {
+                image: img,
+                size_cm: Some(size_cm(img, details().dpi as f32)),
+                rect: None,
+            })
+            .collect();
+        assert_eq!(fit, roll::fit(&roll_frames, a.output), "the Fit roll fit");
+        let wanted = develop::negative_params(&look).unwrap();
+        for (mut s, img) in frames {
+            assert!(develop::join_roll(&mut s, "R9", 2, &fit, false));
+            let p = develop::negative_params(&s).unwrap();
+            assert_eq!((p.base, p.d_min, p.d_max), (fit.base, fit.d_min, fit.d_max));
+            assert_eq!(
+                (p.exposure, p.balance, p.output),
+                (wanted.exposure, wanted.balance, wanted.output)
+            );
+            let r = p.roll.clone().unwrap();
+            assert_eq!(
+                (r.id.as_str(), r.frames, r.follow, r.explicit),
+                ("R9", 2, true, false)
+            );
+            let own = develop::fit_own(&s, &img, FitHints::default()).unwrap();
+            develop::follow_roll(&mut s, false, &own);
+            assert_eq!(develop::negative_params(&s).unwrap().d_max, own.d_max);
+        }
+    }
+
+    /// A batch of one frame keeps its per-scan fit.
+    #[test]
+    fn a_single_frame_batch_keeps_its_own_fit() {
+        let (look, docs) = batch_of_two();
+        let frames = frames(&docs[..1]);
+        assert_eq!(batch_roll(&look, &batch(&frames), false), None);
+    }
+
+    /// "Fit each scan on its own" leaves every frame with its per-scan fit.
+    #[test]
+    fn fit_each_scan_alone_skips_the_batch_roll() {
+        let (look, docs) = batch_of_two();
+        let frames = frames(&docs);
+        assert_eq!(batch_roll(&look, &batch(&frames), true), None);
+    }
+
+    /// A batch from a look on a roll the user fitted keeps following that roll: no batch roll.
+    #[test]
+    fn a_batch_from_an_explicit_roll_keeps_it() {
+        let (mut look, _) = batch_of_two();
+        let fit = develop::negative_params(&look).unwrap();
+        assert!(develop::join_roll(&mut look, "R1", 3, &fit, true));
+        let docs = [
+            finish(ScanLook::Shared(look.clone()), None),
+            finish(ScanLook::Shared(look.clone()), None),
+        ];
+        assert!(docs.iter().all(|d| stored(d) == look));
+        let frames = frames(&docs);
+        assert_eq!(batch_roll(&look, &batch(&frames), false), None);
+    }
+
     /// A roll the user fitted on the preview's crops is kept: each scan follows it as it is, and
     /// can still opt out and back in (#319).
     #[test]
@@ -346,7 +506,7 @@ mod tests {
         fit.base = [0.9, 0.5, 0.3];
         fit.d_min = [0.4, 0.5, 0.6];
         fit.d_max = [2.0, 2.1, 2.2];
-        assert!(develop::join_roll(&mut base, "R1", 3, &fit));
+        assert!(develop::join_roll(&mut base, "R1", 3, &fit, true));
         let doc = finish(ScanLook::Shared(base.clone()), None);
         assert_eq!(stored(&doc), base);
 
@@ -368,7 +528,7 @@ mod tests {
     fn a_shared_roll_look_renders_the_same_from_the_saved_3f() {
         let mut base = negative(EngineKind::Print);
         let fit = develop::negative_params(&base).unwrap();
-        assert!(develop::join_roll(&mut base, "R1", 3, &fit));
+        assert!(develop::join_roll(&mut base, "R1", 3, &fit, true));
         let doc = finish(ScanLook::Shared(base), None);
         let p = std::env::temp_dir().join(format!("finish-{}-roll.fff", std::process::id()));
         doc.save(&p, Flavor::Flexdrum).unwrap();

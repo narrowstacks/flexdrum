@@ -369,6 +369,9 @@ impl Workspace {
         let stamp = header_time(now);
         let side = self.settings.performance.working_side();
         let id = self.alloc_doc();
+        if partial.is_none() && matches!(look, ScanLook::Shared(_)) {
+            self.batch_scan_landed(job, id);
+        }
         let dir = self.output_dir();
         let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
             Ok(p) => p,

@@ -367,10 +367,7 @@ fn fit_negative(
     // A strip: the fit covers all its frames. Nobody asked for it, so scans refit (#319).
     if base.is_none() && sample.pictures.len() >= 2 {
         let fit = p.clone();
-        p.join_roll(&roll::new_id(), sample.pictures.len() as u32, &fit);
-        if let Some(r) = p.roll.as_mut() {
-            r.explicit = false;
-        }
+        p.join_roll(&roll::new_id(), sample.pictures.len() as u32, &fit, false);
     }
     p
 }
@@ -459,13 +456,20 @@ pub fn fit_own(s: &ImageSetting, image: &Image, hints: FitHints<'_>) -> Option<N
     ))
 }
 
-/// Puts a setting on a roll: the roll's base and ranges, its id and frame count. Classic
-/// settings are left alone (false).
-pub fn join_roll(s: &mut ImageSetting, id: &str, frames: u32, fit: &NegativeParams) -> bool {
+/// Puts a setting on a roll: the roll's base and ranges, its id and frame count, and whether the
+/// user fitted it (`explicit`, see [`negative::Roll::explicit`]). Classic settings are left
+/// alone (false).
+pub fn join_roll(
+    s: &mut ImageSetting,
+    id: &str,
+    frames: u32,
+    fit: &NegativeParams,
+    explicit: bool,
+) -> bool {
     let Some(mut p) = negative_params(s) else {
         return false;
     };
-    p.join_roll(id, frames, fit);
+    p.join_roll(id, frames, fit, explicit);
     set_choice(s, &EngineChoice::Modern(p)).is_ok()
 }
 

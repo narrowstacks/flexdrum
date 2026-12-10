@@ -159,7 +159,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         let mut last = s;
         if let Some(fit) = &roll_fit {
             let mut s = last.clone();
-            develop::join_roll(&mut s, &roll_id, docs_len(&a), fit);
+            develop::join_roll(&mut s, &roll_id, docs_len(&a), fit, true);
             variants.push(("roll", s.clone()));
             last = s;
         }
@@ -249,7 +249,7 @@ mod tests {
             roll: None,
         };
         let fit = p.clone();
-        p.join_roll("R1", 3, &fit);
+        p.join_roll("R1", 3, &fit, true);
         let line = fit_line(&p);
         assert!(line.starts_with("base [0.590, 0.250, 0.190] (rebate), dmin [0.200"));
         assert!(

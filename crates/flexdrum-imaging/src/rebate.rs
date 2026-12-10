@@ -453,7 +453,7 @@ mod tests {
         assert_eq!((roll.frames, roll.explicit), (2, false));
         assert!(!format!("{:?}", s.extra).contains("Explicit"));
 
-        assert!(develop::join_roll(&mut s, "R1", 2, &p));
+        assert!(develop::join_roll(&mut s, "R1", 2, &p, true));
         let roll = develop::negative_params(&s).unwrap().roll.unwrap();
         assert!(roll.explicit);
         // The flag survives the plist the 3F stores.

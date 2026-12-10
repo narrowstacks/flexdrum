@@ -334,6 +334,8 @@ pub struct NeutralPreset {
 pub struct BatchSettings {
     /// Run Detect Frames on every new preview (Settings > Scanning).
     pub detect_after_preview: bool,
+    /// Fit each negative scan on its own instead of one roll fit over a batch's scans (#319).
+    pub fit_each_scan_alone: bool,
     /// Largest 3F a scan may write, MB (decimal); None for no limit.
     pub size_limit_mb: Option<u32>,
     /// What a batch export writes.
