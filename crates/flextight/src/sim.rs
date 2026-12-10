@@ -2101,6 +2101,30 @@ mod tests {
     }
 
     #[test]
+    fn check_focus_sweeps_without_scanning() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut sim = Sim848::new(test_chart);
+        sim.focus_error = -1500;
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.1, 2.0, 0.5);
+        let sweep = scanner.check_focus(&req, &mut ()).unwrap();
+        assert_eq!((sweep.range, sweep.scores.len()), (20000, 400));
+        let by = sweep.offset.unwrap();
+        assert!((by + 1500).abs() <= 25, "{by}");
+        // The best line sits where the lens is `offset` from the plan.
+        let best = crate::focus::best_line(&sweep.scores).unwrap();
+        assert!((sweep.line_offset(best) - by).abs() <= 50);
+        assert_eq!(
+            (sweep.line_offset(0), sweep.line_offset(399)),
+            (10000, -9950)
+        );
+        req.preview = true;
+        assert!(scanner.check_focus(&req, &mut ()).is_err());
+    }
+
+    #[test]
     fn previews_never_focus() {
         let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
         let mut sim = Sim848::new(test_chart);

@@ -123,6 +123,7 @@ impl Link {
                 Command::Preview { .. } => Some(Step::Preview),
                 Command::Scan(_) => Some(Step::Scan),
                 Command::ReadUsage => Some(Step::ReadUsage),
+                Command::CheckFocus(_) => Some(Step::CheckFocus),
                 _ => None,
             };
             if let Some(during) = during {
@@ -147,7 +148,7 @@ impl Link {
                 t.queued.extend(jobs.iter().map(|j| j.id));
                 t.busy = true;
             }
-            Command::Preview { .. } => t.busy = true,
+            Command::Preview { .. } | Command::CheckFocus(_) => t.busy = true,
             _ => {}
         }
         drop(t);

@@ -1,0 +1,16 @@
+# Check focus: sweep the focus for a crop without scanning it, and show the sharpness of each
+# lens position in a popover under the Scan section's button. The film lies 2000 steps off.
+# env: FLEXDRUM_SIM_FOCUS_ERROR=2000
+sim
+idle 60
+expect preview 60x60
+expect focus check: none
+click-id tab-scan
+drag 400 120 650 370
+idle 30
+click-id check-focus
+idle 300
+expect focus check: done crop=1 offset=Some(2000)
+shot check-focus.png
+click-id focus-check-close
+expect focus check: none

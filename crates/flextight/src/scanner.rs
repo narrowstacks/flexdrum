@@ -881,64 +881,12 @@ impl Scanner {
         let special = f848::special_pixels(take);
         let gap = f848::line_gap(take);
 
-        // Black offset (`UpdateBlackOffset`): the firmware recalibrates the ADC when the offsets
-        // are unset, on the first scan and on FlexColor's back-off timer. That invalidates the
-        // cached dark and white (`+0x6c8`).
-        let now = self.clock.now();
-        let mb = self.mainboard()?;
-        if mb.offsets_uncalibrated() || self.black_offset.due(now) {
-            self.scan_mode(0, 1, obs)?;
-            self.black_offset.refreshed(now);
-            self.cal_cache.invalidate();
-        }
-
-        // Calibration over the full CCD width at this take (`StartScanCalibrate`), skipped when
-        // the cache matches (`ReuseBlackAndWhite`).
-        obs.progress(0.0, "Calibrating");
-        let full = f848::CCD_PIXELS / u32::from(take);
-        let cal_samples = ((full + special) * 3) as usize;
-        let mut win = Window {
-            resolution: (plan.dpi * 10000.0) as u32,
-            x: 0,
-            y: plan.y,
-            width: full,
-            lines: plan.lines + 1 + 2 * gap + 1,
-            transmissive: !req.frame.reflective,
-            take,
-            integration: 0,
-            ccd_pos: plan.ccd_pos,
-            optic_pos: plan.optic_pos,
-            drum_pos: plan.drum_pos,
-        };
-        let key = CalKey {
-            take,
-            resolution: win.resolution,
-            transmissive: win.transmissive,
-            adaptive: 0,
-        };
-        let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
-        let scan_time = unix_now();
-        let reused = cached.is_some();
-        let cal = match cached {
-            Some(c) => {
-                info!("reusing dark/white calibration");
-                win.integration = c.integration;
-                self.set_shutter(c.shutter, c.integration, take)?;
-                c
-            }
-            None => {
-                let mut c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
-                c.taken = now;
-                self.cal_cache.store(c.clone(), now);
-                c
-            }
-        };
-        let age = now.saturating_sub(cal.taken);
-        let calibration = CalibrationUse {
-            reused,
-            age,
-            taken: scan_time - age.as_secs() as i64,
-        };
+        let Calibrated {
+            mut win,
+            cal,
+            calibration,
+            scan_time,
+        } = self.calibrated(req, &plan, obs)?;
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
 
@@ -1015,6 +963,113 @@ impl Scanner {
         Ok(info)
     }
 
+    /// The black offset when due, then dark and white over the full CCD width at the plan's
+    /// take (`StartScanCalibrate`), or the cached ones (`ReuseBlackAndWhite`). Leaves the
+    /// window set for the calibration, its exposure filled in.
+    fn calibrated(
+        &mut self,
+        req: &ScanRequest,
+        plan: &ScanPlan,
+        obs: &mut dyn Observer,
+    ) -> Result<Calibrated> {
+        let take = plan.take;
+        let special = f848::special_pixels(take);
+        let gap = f848::line_gap(take);
+
+        // Black offset (`UpdateBlackOffset`): the firmware recalibrates the ADC when the offsets
+        // are unset, on the first scan and on FlexColor's back-off timer. That invalidates the
+        // cached dark and white (`+0x6c8`).
+        let now = self.clock.now();
+        let mb = self.mainboard()?;
+        if mb.offsets_uncalibrated() || self.black_offset.due(now) {
+            self.scan_mode(0, 1, obs)?;
+            self.black_offset.refreshed(now);
+            self.cal_cache.invalidate();
+        }
+
+        // Calibration over the full CCD width at this take (`StartScanCalibrate`), skipped when
+        // the cache matches (`ReuseBlackAndWhite`).
+        obs.progress(0.0, "Calibrating");
+        let full = f848::CCD_PIXELS / u32::from(take);
+        let cal_samples = ((full + special) * 3) as usize;
+        let mut win = Window {
+            resolution: (plan.dpi * 10000.0) as u32,
+            x: 0,
+            y: plan.y,
+            width: full,
+            lines: plan.lines + 1 + 2 * gap + 1,
+            transmissive: !req.frame.reflective,
+            take,
+            integration: 0,
+            ccd_pos: plan.ccd_pos,
+            optic_pos: plan.optic_pos,
+            drum_pos: plan.drum_pos,
+        };
+        let key = CalKey {
+            take,
+            resolution: win.resolution,
+            transmissive: win.transmissive,
+            adaptive: 0,
+        };
+        let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
+        let scan_time = unix_now();
+        let reused = cached.is_some();
+        let cal = match cached {
+            Some(c) => {
+                info!("reusing dark/white calibration");
+                win.integration = c.integration;
+                self.set_shutter(c.shutter, c.integration, take)?;
+                c
+            }
+            None => {
+                let mut c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                c.taken = now;
+                self.cal_cache.store(c.clone(), now);
+                c
+            }
+        };
+        let age = now.saturating_sub(cal.taken);
+        let calibration = CalibrationUse {
+            reused,
+            age,
+            taken: scan_time - age.as_secs() as i64,
+        };
+        Ok(Calibrated {
+            win,
+            cal,
+            calibration,
+            scan_time,
+        })
+    }
+
+    /// Calibrates and sweeps the focus for `req` as a scan would, then stops without scanning:
+    /// the "Check focus" of the app. The sweep's scores and the correction a scan would apply.
+    /// Final transmissive scans only, as autofocus.
+    pub fn check_focus(
+        &mut self,
+        req: &ScanRequest,
+        obs: &mut dyn Observer,
+    ) -> Result<focus::Sweep> {
+        if req.preview || req.frame.reflective {
+            return Err(Error::InvalidRequest(
+                "focus is checked for film scans, not previews or prints".into(),
+            ));
+        }
+        if self.calibration.is_none() {
+            self.load_calibration()?;
+        }
+        let plan = self.plan(req)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        let result = self
+            .calibrated(req, &plan, obs)
+            .and_then(|c| self.focus_sweep(&plan, req, c.cal.integration, obs));
+        let settled = self.settle(result.as_ref().err());
+        let sweep = result?;
+        settled?;
+        obs.progress(1.0, "Done");
+        Ok(sweep)
+    }
+
     /// The focus sweep (`FocusCorrection` 0x3a1cce): `n` lines of the crop's width at the scan's
     /// take, both carriages starting `R/2` steps past the plan and stepped back 50 steps a line
     /// by the firmware, on the drum line through [`ScanRequest::focus_line_cm`] or the crop's
@@ -1078,7 +1133,11 @@ impl Scanner {
         self.wait_ready(obs, Duration::from_secs(30))?;
         let offset = focus::best_offset(&scores);
         debug!("focus sweep of {lines} lines over {range} steps: offset {offset:?}");
-        Ok(focus::Sweep { scores, offset })
+        Ok(focus::Sweep {
+            scores,
+            offset,
+            range,
+        })
     }
 
     /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).
@@ -1336,6 +1395,15 @@ impl Scanner {
             }
         }
     }
+}
+
+/// A scan's calibration: the window it was measured in, its data, and how it was used.
+struct Calibrated {
+    win: Window,
+    cal: CalData,
+    calibration: CalibrationUse,
+    /// Wall-clock time the scan started, seconds since the Unix epoch.
+    scan_time: i64,
 }
 
 /// What the Mainboard page's buffer lines say about the next image READ.
