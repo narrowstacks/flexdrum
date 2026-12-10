@@ -11,7 +11,7 @@ use flexdrum_imaging::icc::{
     ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
 };
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::repair::{Marks, Mask, state};
+use flexdrum_imaging::repair::{FillCache, Marks, Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
 use flexdrum_imaging::sharpness::{FocusMap, Peaks, SoftRegion};
 use flexdrum_imaging::tile::{self, SharedRepair};
@@ -340,9 +340,17 @@ impl RenderInput {
 /// the [`RepairKey`]. Clones share one cache; it is locked only to look up and keep, never
 /// while a repair runs. A repair being made is shared too: a second caller asking for it waits
 /// for the first one's instead of making it again (the whole scan's takes seconds and hundreds
-/// of megabytes). Only the viewer uses it: batch and export renders repair dust themselves.
+/// of megabytes). Each image also keeps its fills ([`FillCache`]), so a dust edit refills only
+/// the defects it touched. Only the viewer uses it: batch and export renders repair dust
+/// themselves.
 #[derive(Clone, Default)]
-pub struct RepairCache(Arc<Mutex<Vec<Repair>>>);
+pub struct RepairCache {
+    kept: Arc<Mutex<Vec<Repair>>>,
+    fills: Arc<Mutex<Vec<KeptFills>>>,
+}
+
+/// An image and the fills kept for its repairs.
+type KeptFills = (Arc<Image>, Arc<FillCache>);
 
 /// A repair, made or being made: None in the cell when the setting repaired nothing.
 type Made = Arc<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>;
@@ -359,12 +367,14 @@ struct Repair {
 
 /// Repairs kept per image: the picture's and its "before"'s, and the detections they came from.
 const REPAIRS_PER_IMAGE: usize = 4;
-/// Repairs kept in all: the working copy, its draft and the scan.
-const REPAIRS: usize = 3 * REPAIRS_PER_IMAGE;
+/// Images repaired: the working copy, its draft and the scan.
+const IMAGES: usize = 3;
+/// Repairs kept in all.
+const REPAIRS: usize = IMAGES * REPAIRS_PER_IMAGE;
 
 impl RepairCache {
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Repair>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.kept.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The kept repair `key` asks of `image`, when it is made (not one still being made).
@@ -445,8 +455,22 @@ impl RepairCache {
         })
     }
 
+    /// The fills kept for repairs of `image`, made when there are none.
+    pub(crate) fn fills(&self, image: &Arc<Image>) -> Arc<FillCache> {
+        let mut fills = self.fills.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, f)) = fills.iter().find(|(i, _)| Arc::ptr_eq(i, image)) {
+            return f.clone();
+        }
+        let f = Arc::new(FillCache::default());
+        fills.push((image.clone(), f.clone()));
+        if fills.len() > IMAGES {
+            fills.remove(0);
+        }
+        f
+    }
+
     /// The repair of a working copy `view` under `setting` (`key` its [`RenderInput::repair_key`]),
-    /// from its kept detection.
+    /// from its kept detection and fills.
     pub fn view_repair(
         &self,
         view: &Arc<Image>,
@@ -457,12 +481,12 @@ impl RepairCache {
             #[cfg(test)]
             DUST_REPAIRS.with(|n| n.set(n.get() + 1));
             let detected = self.detection(view, setting, key.dpi)?;
-            develop::repair_detected(view, setting, key.dpi, &detected)
+            develop::repair_detected(view, setting, key.dpi, &detected, Some(&self.fills(view)))
         })
     }
 
     /// The whole scan's repair under `setting` at `dpi` that its tiles share, from its kept
-    /// detection.
+    /// detection and fills.
     pub fn scan_repair(
         &self,
         linear: &Arc<Image>,
@@ -472,7 +496,8 @@ impl RepairCache {
         let key = develop::repair_key(setting, dpi)?;
         self.get_or_make(linear, &key, || {
             let detected = self.detection(linear, setting, dpi)?;
-            tile::shared_repair_detected(linear, setting, dpi, &detected)
+            let fills = self.fills(linear);
+            tile::shared_repair_detected(linear, setting, dpi, &detected, Some(&fills))
         })
     }
 
@@ -1654,7 +1679,7 @@ mod tests {
     /// A brush stroke repairs again from the kept detection, without detecting again, and
     /// renders what a render with nothing kept does; a level change detects again.
     #[test]
-    fn a_brush_stroke_keeps_the_detection() {
+    fn a_brush_stroke_keeps_the_detection_and_fills() {
         use flexdrum_imaging::develop::{Dust, DustDetector, Film};
         use flexdrum_imaging::dust_edits::{DustEdits, Mode, Stroke};
         use flexdrum_imaging::workflow::default_setting;
@@ -1705,6 +1730,9 @@ mod tests {
             let stroked = render(&s, &cache);
             assert_eq!(count(&DETECTIONS), detected, "{detector:?}: detected again");
             assert_eq!(count(&DUST_REPAIRS), repaired + 1, "{detector:?}");
+            // Only the stroke is filled: the specks' fills were kept.
+            let refilled = cache.fills(&view).refilled();
+            assert!(refilled <= 2, "{detector:?}: refilled {refilled}");
             let fresh = render(&s, &RepairCache::default());
             assert_eq!(stroked.image.as_bytes(0), fresh.image.as_bytes(0));
             assert_eq!(

@@ -34,7 +34,10 @@ use crate::helpers::Pages;
 use crate::image::Image;
 use crate::pipeline::{band_rows, par_fill, par_rows};
 
+mod fill_cache;
 mod texture;
+
+pub use fill_cache::{FillCache, Rect};
 
 /// Pixel states, FlexColor's `ePixStateType` values.
 pub mod state {
@@ -328,7 +331,8 @@ pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
         }),
         done: vec![false; w * h],
     };
-    repair(&mut work, &marks, run_limit(radius(p.dpi)));
+    let all: Vec<usize> = (0..marks.at.len()).collect();
+    repair(&mut work, &marks, &all, run_limit(radius(p.dpi)));
     let Dense { mut buf, done } = work;
     if p.grain {
         grain_filter(&mut buf, w, h);
@@ -382,44 +386,44 @@ impl Patch {
     /// mask either). Rejected marks show but are left as they are. Returns the patch and the
     /// marks used.
     pub fn find(linear: &Image, p: &Params, marks: Option<Marks>) -> (Patch, Marks) {
+        Patch::find_kept(linear, p, marks, None)
+    }
+
+    /// [`Patch::find`], reusing the fills `cache` kept from an earlier repair of `linear` where
+    /// the marks they read are unchanged, and keeping this one's there: a dust edit refills
+    /// only what it touched. The patch is the same as without the cache.
+    pub fn find_kept(
+        linear: &Image,
+        p: &Params,
+        marks: Option<Marks>,
+        cache: Option<&FillCache>,
+    ) -> (Patch, Marks) {
         let marks = marks.unwrap_or_else(|| detect_marks(linear, p));
-        match marks.to_fill() {
-            Some(fill) => (Patch::fill(linear, p, &fill), marks),
-            None => (Patch::fill(linear, p, &marks), marks),
-        }
+        let patch = match marks.to_fill() {
+            Some(fill) => Patch::fill(linear, p, &fill, cache),
+            None => Patch::fill(linear, p, &marks, cache),
+        };
+        (patch, marks)
     }
 
     /// The repair of `marks` on `linear`.
-    fn fill(linear: &Image, p: &Params, marks: &Marks) -> Patch {
-        if p.fill == Fill::Texture {
-            let (at, px) = texture::fill(linear, marks);
-            return Patch {
-                width: linear.width,
-                at,
-                px,
-            };
-        }
-        let marked = &marks.at;
-        let rows = (0..=linear.height)
-            .map(|y| marked.partition_point(|&i| i < y * linear.width))
-            .collect();
-        let mut work = Sparse {
-            linear,
-            marks,
-            rows,
-            px: vec![None; marked.len()],
+    fn fill(linear: &Image, p: &Params, marks: &Marks, cache: Option<&FillCache>) -> Patch {
+        let (at, px) = if p.fill == Fill::Texture {
+            texture::fill(linear, marks, cache)
+        } else {
+            fill_cache::flexcolor(linear, marks, run_limit(radius(p.dpi)), cache)
         };
-        repair(&mut work, marks, run_limit(radius(p.dpi)));
-        let (at, px) = marked
-            .iter()
-            .zip(work.px)
-            .filter_map(|(&i, px)| Some((i, px?)))
-            .unzip();
         Patch {
             width: linear.width,
             at,
             px,
         }
+    }
+
+    /// Boxes of scan pixels this patch writes differently from `before` (a patch of the same
+    /// scan): what an edit changed. The grain filter spreads a change by a pixel.
+    pub fn changed(&self, before: &Patch) -> Vec<Rect> {
+        fill_cache::changed(self.width, (&self.at, &self.px), (&before.at, &before.px))
     }
 
     /// Number of pixels the patch writes.
@@ -744,27 +748,32 @@ struct Sparse<'a> {
     linear: &'a Image,
     marks: &'a Marks,
     /// Where each row's marked pixels start in `marks.at`, and the end.
-    rows: Vec<usize>,
-    /// Each marked pixel's value once filled.
+    rows: &'a [usize],
+    /// The group of marks filled, by number: each slot's group and its place in that group.
+    /// Marks of other groups read as the scan.
+    group: (u32, &'a [u32], &'a [u32]),
+    /// Each of the group's values once filled.
     px: Vec<Option<[u16; 3]>>,
 }
 
 impl Sparse<'_> {
-    /// The fill of pixel `i`, None when it is clean or not filled yet.
-    fn filled(&self, i: usize) -> Option<[u16; 3]> {
+    /// Where pixel `i` is in the group, None when it is clean or of another group.
+    fn local(&self, i: usize) -> Option<usize> {
         if self.marks.clean(i) {
-            None
-        } else {
-            self.px[self.slot(i)]
+            return None;
         }
-    }
-
-    fn slot(&self, i: usize) -> usize {
         let y = i / self.linear.width;
         let (a, b) = (self.rows[y], self.rows[y + 1]);
-        a + self.marks.at[a..b]
+        let k = a + self.marks.at[a..b]
             .binary_search(&i)
-            .expect("only marked pixels are filled")
+            .expect("a marked pixel is in marks.at");
+        let (g, owner, local) = self.group;
+        (owner[k] == g).then(|| local[k] as usize)
+    }
+
+    /// The fill of pixel `i`, None when it is clean or not filled yet.
+    fn filled(&self, i: usize) -> Option<[u16; 3]> {
+        self.local(i).and_then(|l| self.px[l])
     }
 }
 
@@ -781,23 +790,26 @@ impl Work for Sparse<'_> {
     }
 
     fn set(&mut self, i: usize, px: [u16; 3]) {
-        let k = self.slot(i);
-        self.px[k] = Some(px);
+        let l = self.local(i).expect("only the slots filled are set");
+        self.px[l] = Some(px);
     }
 }
 
-/// `CFilmRepairDust2::Repair` over the whole image. Each pass visits the marked pixels (found on
-/// every core) in raster order, on one core: a fill reads pixels filled before it.
-fn repair(work: &mut impl Work, marks: &Marks, limit: usize) {
+/// `CFilmRepairDust2::Repair` of the marked pixels at `slots` (in `marks.at`, in raster order).
+/// Each pass visits them in raster order, on one core: a fill reads pixels filled before it.
+/// A fill reads no farther than [`fill_cache::REACH`] from its marks, so marks farther apart
+/// than that fill alike whether they are repaired together or apart.
+fn repair(work: &mut impl Work, marks: &Marks, slots: &[usize], limit: usize) {
     let (w, h) = (marks.width, marks.height);
-    let marked = &marks.at;
-    if marked.is_empty() {
+    if slots.is_empty() {
         return;
     }
+    let at = |k: usize| marks.at[k];
 
     // Pass 1: specks and the edges of larger marks, from their clean neighbors.
     let mut left = false;
-    for (&i, &s) in marked.iter().zip(&marks.states) {
+    for &k in slots {
+        let (i, s) = (at(k), marks.states[k]);
         let (x, y) = (i % w, i / w);
         match s {
             state::DUST | state::GROWN | 1 => {
@@ -813,7 +825,8 @@ fn repair(work: &mut impl Work, marks: &Marks, limit: usize) {
     // Pass 2: interpolate across the shorter run of marked pixels, adding grain.
     let mut stuck = false;
     if left {
-        for &i in marked {
+        for &k in slots {
+            let i = at(k);
             let (x, y) = (i % w, i / w);
             if work.done(i) {
                 continue;
@@ -877,7 +890,8 @@ fn repair(work: &mut impl Work, marks: &Marks, limit: usize) {
             break;
         }
         stuck = false;
-        for &i in marked {
+        for &k in slots {
+            let i = at(k);
             let (x, y) = (i % w, i / w);
             if work.done(i) {
                 continue;

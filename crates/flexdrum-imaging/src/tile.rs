@@ -153,20 +153,22 @@ impl SharedRepair {
 /// the whole scan once, keeping only the pixels it writes and marks. Brush edits are in scan
 /// pixels, so they apply to the whole scan's mask as they are.
 pub fn shared_repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<SharedRepair> {
-    shared_repair_detected(linear, s, dpi, &develop::detection(linear, s, dpi)?)
+    shared_repair_detected(linear, s, dpi, &develop::detection(linear, s, dpi)?, None)
 }
 
 /// [`shared_repair`] from `detected`, what [`develop::detection`] found on `linear` under `s` at
-/// `dpi`: the brush edits applied to it, then the fill, so a brush stroke does not detect again.
+/// `dpi`: the brush edits applied to it, then the fill, so a brush stroke does not detect again
+/// (and, with `fills` kept from earlier repairs of `linear`, refills only what it changed).
 pub fn shared_repair_detected(
     linear: &Image,
     s: &ImageSetting,
     dpi: f64,
     detected: &crate::repair::Marks,
+    fills: Option<&crate::repair::FillCache>,
 ) -> Option<SharedRepair> {
     let plan = develop::repair_params(s, dpi)?;
     let marks = develop::plan_marks(detected, &plan);
-    let (patch, marks) = Patch::find(linear, &plan.p, Some(marks));
+    let (patch, marks) = Patch::find_kept(linear, &plan.p, Some(marks), fills);
     let (at, states) = marks.into_marked();
     Some(SharedRepair {
         patch,
@@ -523,12 +525,12 @@ mod tests {
                     develop::set_dust_edits(&mut s, Some(&edits));
                     assert_eq!(develop::detect_key(&s, 2400.0).unwrap(), key, "{what}");
                     let fresh = develop::repair(&scan, &s, 2400.0).unwrap();
-                    let from = develop::repair_detected(&scan, &s, 2400.0, &kept).unwrap();
+                    let from = develop::repair_detected(&scan, &s, 2400.0, &kept, None).unwrap();
                     assert!(fresh.image == from.image, "{what}, {n} strokes: pixels");
                     assert_eq!(fresh.mask, from.mask, "{what}, {n} strokes: mask");
                     assert_eq!(fresh.key, from.key);
                     let a = shared_repair(&scan, &s, 2400.0).unwrap();
-                    let b = shared_repair_detected(&scan, &s, 2400.0, &kept).unwrap();
+                    let b = shared_repair_detected(&scan, &s, 2400.0, &kept, None).unwrap();
                     assert_eq!(
                         (a.at, a.states),
                         (b.at, b.states),
