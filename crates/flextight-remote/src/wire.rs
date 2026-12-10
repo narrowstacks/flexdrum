@@ -30,7 +30,8 @@ use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, Step
 /// text the client parses back (#334).
 /// 4: Check focus (`CheckFocus`, `FocusChecked`) and the autofocus fields on scan requests
 /// and results (#389).
-pub const VERSION: u16 = 4;
+/// 5: Detail view (`Detail`, its live target and step).
+pub const VERSION: u16 = 5;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
@@ -523,6 +524,7 @@ pub enum ToHost {
     SetCalPolicy(CalPolicy),
     ReadUsage,
     CheckFocus(ScanRequest),
+    Detail(ScanRequest),
     Cancel,
     Skip(u64),
     Reorder(Vec<u64>),
@@ -540,6 +542,7 @@ impl ToHost {
             Command::SetCalPolicy(p) => ToHost::SetCalPolicy(p),
             Command::ReadUsage => ToHost::ReadUsage,
             Command::CheckFocus(r) => ToHost::CheckFocus(r),
+            Command::Detail(r) => ToHost::Detail(r),
         }
     }
 }
@@ -631,6 +634,11 @@ pub enum WireEvent {
     },
     Usage(Result<Usage, String>),
     FocusChecked(Sweep),
+    Detail {
+        width: u32,
+        height: u32,
+        info: ScanInfo,
+    },
     Idle,
     Error {
         during: Step,
@@ -808,6 +816,18 @@ pub fn outgoing(e: Event) -> Outgoing {
         }),
         Event::Usage(u) => Outgoing::Event(WireEvent::Usage(u)),
         Event::FocusChecked(s) => Outgoing::Event(WireEvent::FocusChecked(s)),
+        Event::Detail { image, info } => {
+            let (width, height) = dims(&image);
+            Outgoing::Image {
+                target: LiveTarget::Detail,
+                image,
+                event: WireEvent::Detail {
+                    width,
+                    height,
+                    info,
+                },
+            }
+        }
         Event::Idle => Outgoing::Event(WireEvent::Idle),
         Event::Error { during, error } => Outgoing::Event(WireEvent::Error {
             during,
@@ -889,6 +909,17 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
         },
         WireEvent::Usage(u) => Event::Usage(u),
         WireEvent::FocusChecked(s) => Event::FocusChecked(s),
+        WireEvent::Detail {
+            width,
+            height,
+            info,
+        } => match rows.finish(LiveTarget::Detail, width, height) {
+            Some(image) => Event::Detail { image, info },
+            None => Event::Error {
+                during: Step::Detail,
+                error: StepError::Incomplete,
+            },
+        },
         WireEvent::Idle => Event::Idle,
         WireEvent::Error { during, error } => Event::Error {
             during,

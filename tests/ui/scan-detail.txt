@@ -1,0 +1,21 @@
+# Detail view: scan a small area of the selected crop at its final dpi and show it developed in
+# place over the preview. Not zoomed in, the detail is the crop's middle; Esc removes it.
+sim
+idle 60
+expect preview 60x60
+expect detail: none
+click-id tab-scan
+drag 400 120 650 370
+idle 30
+click-id scan-detail
+idle 300
+expect detail: 1200x1200 shown=true
+shot scan-detail.png
+click-id detail-close
+expect detail: none
+# Esc removes it too.
+click-id scan-detail
+idle 300
+expect detail: 1200x1200 shown=true
+keys escape
+expect detail: none

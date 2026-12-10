@@ -57,6 +57,10 @@ pub enum Command {
     /// Check focus). Answered by [`Event::FocusChecked`] or a [`Step::CheckFocus`] error, then
     /// [`Event::Idle`].
     CheckFocus(ScanRequest),
+    /// Scan a small area for the app's Detail view: an ordinary scan of `request` (its crop the
+    /// area, at the final dpi) that goes back to the app instead of into a document. Answered
+    /// by [`Event::Detail`] or a [`Step::Detail`] error, then [`Event::Idle`].
+    Detail(ScanRequest),
 }
 
 /// What a band of live rows belongs to.
@@ -64,6 +68,8 @@ pub enum Command {
 pub enum LiveTarget {
     Preview,
     Job(u64),
+    /// The scan of [`Command::Detail`].
+    Detail,
 }
 
 /// Rows of a running scan, sent while it runs so the window can show it filling in.
@@ -158,6 +164,11 @@ pub enum Event {
     Usage(Result<Usage, String>),
     /// The focus sweep of [`Command::CheckFocus`].
     FocusChecked(Sweep),
+    /// The scan of [`Command::Detail`].
+    Detail {
+        image: Image,
+        info: ScanInfo,
+    },
     Idle,
     /// A step that is not a batch job failed: what the session was doing, and why.
     /// [`StepError::describe`] is the text the user reads.
@@ -257,6 +268,8 @@ pub enum Step {
     ReadUsage,
     /// Checking the focus.
     CheckFocus,
+    /// Scanning a detail.
+    Detail,
 }
 
 impl Step {
@@ -270,6 +283,7 @@ impl Step {
             Step::Scan => "Scan failed",
             Step::ReadUsage => "Reading the usage log failed",
             Step::CheckFocus => "Checking the focus failed",
+            Step::Detail => "Scanning the detail failed",
         }
     }
 }

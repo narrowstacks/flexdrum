@@ -13,6 +13,7 @@ mod contact_sheet;
 mod crop_entry;
 mod debug_state;
 mod densitometer;
+mod detail;
 mod disk_space;
 mod documents;
 mod drawer;
@@ -592,6 +593,8 @@ pub struct Workspace {
     crop_sel: Option<usize>,
     /// The Check focus popover's state; None when closed.
     focus_check: Option<focus_check::FocusCheck>,
+    /// The Detail view's scan over a preview; None when there is none.
+    detail: Option<detail::Detail>,
     aspect: Aspect,
     portrait: bool,
     /// Viewer magnification relative to fitting the whole image.
@@ -853,6 +856,7 @@ impl Workspace {
             gesture: None,
             crop_sel: None,
             focus_check: None,
+            detail: None,
             aspect: Aspect::Free,
             portrait: false,
             view_zoom: 1.0,

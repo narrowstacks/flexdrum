@@ -526,6 +526,7 @@ impl Inner {
             ToHost::SetCalPolicy(p) => s.send(Command::SetCalPolicy(p)),
             ToHost::ReadUsage => s.send(Command::ReadUsage),
             ToHost::CheckFocus(r) => s.send(Command::CheckFocus(r)),
+            ToHost::Detail(r) => s.send(Command::Detail(r)),
             ToHost::Cancel => s.cancel(),
             ToHost::Skip(job) => s.skip(job),
             ToHost::Reorder(ids) => s.reorder(&ids),

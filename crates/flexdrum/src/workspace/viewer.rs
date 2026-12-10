@@ -777,6 +777,9 @@ impl Workspace {
         v = self.tile_layer(v, (x, y, w, h));
         v = self.tile_bounds_layer(v, (x, y, w, h), cx);
         v = self.focus_layer(v, d, (x, y, w, h), cx);
+        if d.is_preview() {
+            v = self.detail_layer(v, d.id, d.orientation(), (x, y, w, h), cx);
+        }
         v = self.grid_layer(v, d, (x, y, w, h));
         if let Some(split) = self.compare {
             if let Some(before) = d.before.clone() {

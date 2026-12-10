@@ -659,6 +659,40 @@ impl Worker {
                 self.check_focus(&req);
                 self.links.send(Event::Idle);
             }
+            Command::Detail(_) if self.scanner.is_none() => self.no_scanner(Step::Detail),
+            Command::Detail(req) => {
+                self.detail(&req);
+                self.links.send(Event::Idle);
+            }
+        }
+    }
+
+    /// Scans `req` for the Detail view and hands the pixels back instead of making a document.
+    /// The caller checks for a connection first and sends Idle after.
+    fn detail(&mut self, req: &ScanRequest) {
+        let Some(s) = self.scanner.as_mut() else {
+            return;
+        };
+        let mut obs = self.links.progress(0.0, 1.0);
+        let links = &self.links;
+        match acquire_live(
+            s,
+            req,
+            &mut obs,
+            LiveTarget::Detail,
+            &links.events,
+            &links.hold,
+        )
+        .map_err(|f| f.error)
+        {
+            Ok(a) => {
+                let image = Image::from_interleaved(a.width as usize, a.data);
+                self.links.send(Event::Detail {
+                    image,
+                    info: a.info,
+                });
+            }
+            Err(e) => self.fail(Step::Detail, e),
         }
     }
 
@@ -1128,6 +1162,7 @@ mod tests {
             Event::HolderDetected { .. } => "HolderDetected",
             Event::Usage(_) => "Usage",
             Event::FocusChecked(_) => "FocusChecked",
+            Event::Detail { .. } => "Detail",
         }
     }
 
@@ -1374,6 +1409,7 @@ mod tests {
                 Event::Error { during, error } => format!("error {}", error.describe(during)),
                 Event::HolderChanged { message, .. } => format!("holder {message}"),
                 Event::FocusChecked(s) => format!("focus {:?}", s.offset),
+                Event::Detail { image, .. } => format!("detail {}x{}", image.width, image.height),
                 Event::Idle => "idle".into(),
                 Event::Rows(_)
                 | Event::Progress { .. }

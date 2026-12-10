@@ -585,6 +585,10 @@ impl Workspace {
 
     /// Queues a band of a running scan for display, starting the live view on the first one.
     pub(super) fn on_rows(&mut self, band: RowBand, cx: &mut Context<Self>) {
+        // A detail is small and quick: its progress shows, the preview stays in view.
+        if band.target == LiveTarget::Detail {
+            return;
+        }
         if self.live.as_ref().is_none_or(|l| l.target != band.target) {
             self.start_live(&band, cx);
             // The viewer shows the live scan from now on; later bands redraw only the live view.
@@ -603,7 +607,8 @@ impl Workspace {
         let buffer = LiveBuffer::new(band.width, band.total);
         let size = buffer.size();
         let (look, on_preview, orientation) = match band.target {
-            LiveTarget::Preview => (
+            // A detail is never shown live (`on_rows`).
+            LiveTarget::Preview | LiveTarget::Detail => (
                 LiveLook {
                     setting: None,
                     film: self.film,
