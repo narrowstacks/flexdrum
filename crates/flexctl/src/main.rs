@@ -390,6 +390,21 @@ enum Cmd {
     Dx(detect::DetectArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
+    /// Sweep the focus over a crop without scanning, as the app's Check focus, and print each
+    /// sweep line's lens position and score and the correction autofocus would apply.
+    CheckFocus {
+        #[command(flatten)]
+        dev: DeviceArgs,
+        #[command(flatten)]
+        geo: Geometry,
+        /// Lens position of the sweep's first line, in carriage steps from the planned focus
+        /// (default: half the sweep range, as FlexColor). A diagnostic for hardware bring-up.
+        #[arg(long, allow_hyphen_values = true)]
+        start: Option<i32>,
+        /// Print one JSON object instead of text.
+        #[arg(long)]
+        json: bool,
+    },
     /// Hardware bring-up kit: record a guided first-connect session (trace, pages, state
     /// backup, usage log, holders, previews) into one folder, add usage samples, replay a
     /// session against the driver, make redacted fixtures. See docs/hardware/bringup-session.md.
@@ -1399,6 +1414,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
         Cmd::Focus(args) => return focus::run(args),
+        Cmd::CheckFocus {
+            dev,
+            geo,
+            start,
+            json,
+        } => {
+            let req = request(&geo)?;
+            let mut scanner = open_scanner(&dev)?;
+            let sweep = scanner.check_focus_from(&req, start, &mut &progress);
+            progress.finish();
+            focus::print_sweep(&sweep?, start, json)?;
+        }
         Cmd::BuildProfile(args) => it8::run(args)?,
         Cmd::Firmware(cmd) => firmware::run(cmd)?,
         Cmd::Bringup(cmd) => return bringup::run(cmd),

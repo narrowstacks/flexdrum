@@ -1,5 +1,5 @@
 //! `flexctl focus`: the focus map of a scan as a grid of tiles, and whether one side of the frame
-//! is softer than the rest (`flexdrum_imaging::sharpness`).
+//! is softer than the rest (`flexdrum_imaging::sharpness`). Also prints `flexctl check-focus`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -9,6 +9,7 @@ use flexdrum_imaging::image::Image;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::sharpness::FocusMap;
 use flextight::SimSource;
+use flextight::focus::{self, Sweep};
 use flextight::scanner::ScanRequest;
 use flextight::sim::SimConfig;
 
@@ -50,6 +51,46 @@ fn load(a: &FocusArgs) -> Result<Image> {
     req.preview = true;
     let acq = scanner.acquire(&req, &mut ())?;
     Ok(Image::from_interleaved(acq.width as usize, acq.data))
+}
+
+/// Prints a `check-focus` sweep: each line's lens position (carriage steps from the planned
+/// focus, the first line at `start` or half the range) and score, then the correction.
+pub fn print_sweep(sweep: &Sweep, start: Option<i32>, json: bool) -> Result<()> {
+    let first = start.unwrap_or((sweep.range / 2) as i32);
+    let at = |i: usize| first - focus::STEP * i as i32;
+    // The sweep's offset counts from a first line at half the range.
+    let offset = sweep.offset.map(|by| by + first - (sweep.range / 2) as i32);
+    if json {
+        return crate::print_json(&serde_json::json!({
+            "range_steps": sweep.range,
+            "first_line_steps": first,
+            "step": focus::STEP,
+            "offset_steps": offset,
+            "lines": sweep.scores.iter().enumerate().map(|(i, s)| serde_json::json!({
+                "steps": at(i),
+                "score": crate::num(*s),
+            })).collect::<Vec<_>>(),
+        }));
+    }
+    if sweep.scores.is_empty() {
+        println!("not swept: the crop is too narrow or the carriages have no room");
+        return Ok(());
+    }
+    let max = sweep
+        .scores
+        .iter()
+        .copied()
+        .fold(0.0, f64::max)
+        .max(f64::MIN_POSITIVE);
+    for (i, s) in sweep.scores.iter().enumerate() {
+        let bar = "#".repeat((s / max * 40.0).round() as usize);
+        println!("{:+7} {s:10.1} {bar}", at(i));
+    }
+    match offset {
+        Some(by) => println!("sharpest {by:+} steps from the planned focus"),
+        None => println!("no clear peak: a scan keeps its planned focus"),
+    }
+    Ok(())
 }
 
 pub fn run(a: FocusArgs) -> Result<ExitCode> {

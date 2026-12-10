@@ -892,7 +892,7 @@ impl Scanner {
 
         // Autofocus after calibration, final transmissive scans only (`StartScanCorrection`).
         let focus = if req.autofocus && !req.preview && !req.frame.reflective {
-            match self.focus_sweep(&plan, req, integration, obs)?.offset {
+            match self.focus_sweep(&plan, req, integration, None, obs)?.offset {
                 Some(by) => {
                     info!("autofocus: moving both carriages {by} steps");
                     win.ccd_pos = focus::shift(plan.ccd_pos, by);
@@ -1050,6 +1050,18 @@ impl Scanner {
         req: &ScanRequest,
         obs: &mut dyn Observer,
     ) -> Result<focus::Sweep> {
+        self.check_focus_from(req, None, obs)
+    }
+
+    /// [`Scanner::check_focus`] with the sweep's first line `start` carriage steps from the
+    /// planned focus instead of `R/2` (`flexctl check-focus --start`): a diagnostic, to see on
+    /// hardware whether and how the lens moves during a sweep.
+    pub fn check_focus_from(
+        &mut self,
+        req: &ScanRequest,
+        start: Option<i32>,
+        obs: &mut dyn Observer,
+    ) -> Result<focus::Sweep> {
         if req.preview || req.frame.reflective {
             return Err(Error::InvalidRequest(
                 "focus is checked for film scans, not previews or prints".into(),
@@ -1062,7 +1074,7 @@ impl Scanner {
         self.wait_ready(obs, Duration::from_secs(30))?;
         let result = self
             .calibrated(req, &plan, obs)
-            .and_then(|c| self.focus_sweep(&plan, req, c.cal.integration, obs));
+            .and_then(|c| self.focus_sweep(&plan, req, c.cal.integration, start, obs));
         let settled = self.settle(result.as_ref().err());
         let sweep = result?;
         settled?;
@@ -1072,17 +1084,20 @@ impl Scanner {
 
     /// The focus sweep (`FocusCorrection` 0x3a1cce): `n` lines of the crop's width at the scan's
     /// take, both carriages starting `R/2` steps past the plan and stepped back 50 steps a line
-    /// by the firmware, on the drum line through [`ScanRequest::focus_line_cm`] or the crop's
-    /// center (inferred). The scanner is stopped afterwards. A window narrower than
-    /// [`focus::MIN_WIDTH`] or a zero range is not swept and gives no offset.
+    /// by the firmware, with the drum parked on the film line through
+    /// [`ScanRequest::focus_line_cm`] or the crop's center ([`focus::sweep_drum_pos`]). The
+    /// scanner is stopped afterwards. A window narrower than [`focus::MIN_WIDTH`] or a zero range
+    /// is not swept and gives no offset.
     fn focus_sweep(
         &mut self,
         plan: &ScanPlan,
         req: &ScanRequest,
         integration: u32,
+        start: Option<i32>,
         obs: &mut dyn Observer,
     ) -> Result<focus::Sweep> {
         let range = focus::sweep_range(plan.dpi, plan.ccd_pos, plan.optic_pos);
+        let start = start.unwrap_or((range / 2) as i32);
         let lines = focus::sweep_lines(range);
         if plan.width < focus::MIN_WIDTH || lines < 5 {
             return Ok(focus::Sweep::default());
@@ -1095,18 +1110,27 @@ impl Scanner {
             .filter(|y| (req.crop_top..=req.crop_top + req.crop_height).contains(y))
             .unwrap_or(req.crop_top + req.crop_height / 2.0);
         let y_cm = req.frame.aux[1] + line_cm;
+        let steps_per_mm = match self.read_page(pages::MOTOR_CONV, Select::Live) {
+            Ok(b) => pages::drum_steps_per_mm(&b),
+            Err(e) => {
+                warn!("MotorConv page: {e}");
+                None
+            }
+        }
+        .unwrap_or(f848::DRUM_STEPS_PER_MM);
+        // The drum stays put during a sweep: it looks where the drum field puts it, not at `y`.
         let win = Window {
             resolution: (focus::SWEEP_DPI * 10000.0).round() as u32,
             x: plan.x,
-            y: (y_cm / 2.54 * focus::SWEEP_DPI).round().max(0.0) as u32,
+            y: 0,
             width: plan.width,
             lines,
             transmissive: true,
             take,
             integration: integration.max(focus::MIN_INTEGRATION),
-            ccd_pos: plan.ccd_pos + range / 2,
-            optic_pos: plan.optic_pos + range / 2,
-            drum_pos: plan.drum_pos,
+            ccd_pos: focus::shift(plan.ccd_pos, start),
+            optic_pos: focus::shift(plan.optic_pos, start),
+            drum_pos: focus::sweep_drum_pos(plan.drum_pos, y_cm, steps_per_mm),
         };
         self.set_window(&win)?;
         self.wait_ready(obs, Duration::from_secs(30))?;
@@ -1115,13 +1139,16 @@ impl Scanner {
         let samples = ((plan.width + special) * 3) as usize;
         let ppc = focus::px_per_cm(plan.take_one_dpi, take);
         let mut scores = Vec::with_capacity(lines as usize);
+        // The sweep's lines are read as image lines (READ flag 0), one per READ, as FlexColor
+        // does (`ReadData(buf, width * 3, 0, 1, 1, 1)` in `FocusCorrection`, FlexColor.dll
+        // 4.8.9.1 0x70355001).
         self.read_raw(
             lines,
             samples,
-            f848::MAX_LINES_PER_READ,
             1,
+            0,
             line_us(win.integration, take),
-            None,
+            Some(win.lines),
             obs,
             |_, raw| {
                 scores.push(focus::focus_score(&raw[special as usize * 3..], ppc));
@@ -1132,7 +1159,15 @@ impl Scanner {
         self.exec(&cdb::stop(), None, TIMEOUT)?;
         self.wait_ready(obs, Duration::from_secs(30))?;
         let offset = focus::best_offset(&scores);
-        debug!("focus sweep of {lines} lines over {range} steps: offset {offset:?}");
+        debug!(
+            "focus sweep of {lines} lines over {range} steps from {start:+}: offset {offset:?}; \
+             scores {}",
+            scores
+                .iter()
+                .map(|s| format!("{s:.1}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
         Ok(focus::Sweep {
             scores,
             offset,

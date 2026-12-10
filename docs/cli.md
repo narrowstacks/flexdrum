@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `firmware`, `bringup`, `serve`
+- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `check-focus`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
@@ -279,7 +279,7 @@ Geometry options, shared with `scan`:
 | `--crop L,T,W,H` | whole frame | Crop in cm from the frame's top-left corner. |
 | `--zoom` | off | Zoom the lens to the crop for more real resolution. The crop must be centered. |
 | `--white-level L` | 1.0624 | Where open light lands, as a fraction of full scale (0 to 2). FlexColor's level clips clear film base; 0.9 keeps it below full scale for programs that invert negatives from the raw scan. |
-| `--autofocus` | off | Sweep the focus before the scan and move both carriages to the sharpest position, as FlexColor's "auto focus on final scan". Not for previews. Unverified on the 848. |
+| `--autofocus` | off | Sweep the focus before the scan and move both carriages to the sharpest position, as FlexColor's "auto focus on final scan". Not for previews. Try `check-focus` first to see the sweep. |
 
 ### scan
 
@@ -309,6 +309,23 @@ color negatives.
 flexctl scan --sim --frame 60x60 --dpi 800 --film negative --engine print \
   -o neg.fff --export neg.jpg --long-edge 2000
 ```
+
+### check-focus
+
+```sh
+flexctl check-focus [--sim] [--device ID] [geometry] [--start STEPS] [--json]
+```
+
+Runs the focus sweep that `scan --autofocus` runs, without scanning: 400 lines of the crop's
+middle line, the lens 50 steps further back on each. Prints each line's lens position (carriage
+steps from the planned focus) and sharpness as a bar chart, then the correction autofocus would
+apply, or `no clear peak` when the crop has too little detail. A clear sweep rises to one peak
+and falls off on both sides.
+
+| Flag | Meaning |
+|---|---|
+| `--start STEPS` | Start the sweep this many steps from the planned focus instead of +10000 (half the range). The peak should stay at the same lens position: a check that the sweep follows the lens. |
+| `--json` | `range_steps`, `first_line_steps`, `step`, `offset_steps` (null with no peak) and `lines` (`steps`, `score`). |
 
 ### firmware
 

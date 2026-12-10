@@ -130,6 +130,9 @@ pub mod f848 {
     pub const WHITE_LINES: u16 = 50;
     pub const DARK_LINES: u16 = 180;
     pub const MAX_LINES_PER_READ: u16 = 20;
+    /// Drum motor steps per mm of film when the MotorConv page cannot be read: what an 848
+    /// reports (2026-12-09).
+    pub const DRUM_STEPS_PER_MM: u32 = 1134;
     /// Drum home fallback when the Drum page is unset.
     pub const DRUM_HOME_FALLBACK: u32 = 26500;
 
