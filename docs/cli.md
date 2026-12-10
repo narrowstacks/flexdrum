@@ -185,7 +185,7 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
 | `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1` (realistic timing), `4x`, `16x`. |
 | `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats`, `serve`, `export-info`, `update-export` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
-| `FLEXDRUM_NO_APP_SETTINGS` | `scan`, `convert` | `1` (or `true`, `yes`, `on`) does what `--no-app-settings` does; `0`, `false`, `no`, `off` or unset does not. |
+| `FLEXDRUM_NO_APP_SETTINGS` | `scan`, `preview`, `convert`, `names` | `1` (or `true`, `yes`, `on`) does what `--no-app-settings` does; `0`, `false`, `no`, `off` or unset does not. |
 | `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
 
 ## Scanner commands
@@ -973,15 +973,16 @@ the app says. A missing, unreadable or partial settings file leaves the defaults
 not hold. Set `FLEXDRUM_CONFIG_DIR` to read another folder's settings.
 
 `--no-app-settings` (or `FLEXDRUM_NO_APP_SETTINGS=1`) turns all of this off, so a command writes
-the same files on every machine. It goes before or after the command name. `scan` and `convert`
-then:
+the same files on every machine. It goes before or after the command name. `scan`, `preview`
+and `convert` then:
 
 - use the defaults in the tables above, not `settings.json`;
 - never link an export to its scan (`--link` is an error) and never open or create the library;
 - name files only with the built-in presets, and refuse a template that uses the naming counters
   (`{seq}` and the like), which live in the config folder.
 
-Nothing in the config folder is read or written by these two commands then. (The scanner's input
+`names` lists and previews with the built-in presets only and no counters. Every other command ignores the flag.
+Nothing in the config folder is read or written by these commands then. (The scanner's input
 profile still comes from `--input-profile`, `FLEXDRUM_INPUT_PROFILE` or a FlexColor install, as
 before; `scan` never records usage statistics.)
 
