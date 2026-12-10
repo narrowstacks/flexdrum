@@ -41,7 +41,7 @@ fn main() {
             }),
             ..TitleBar::window_options()
         };
-        gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| {
                 let mut w = workspace::Workspace::new(window, cx);
                 if !files.is_empty() {
@@ -53,7 +53,7 @@ fn main() {
                 w
             })
         })
-        .expect("open main window");
+        .detach_and_log_err(cx);
         cx.activate(true);
     });
 }

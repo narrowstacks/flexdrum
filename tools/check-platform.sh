@@ -40,7 +40,7 @@ async-channel = "2"
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Security_Credentials",

@@ -13,7 +13,7 @@ plist.workspace = true
 # Deflate strips in TIFF writing and reading.
 flate2 = "1"
 # The file and scan data hashes a scan library keeps, made while a 3F is written.
-sha2 = "0.10"
+sha2 = "0.11"
 
 [dev-dependencies]
 # Independent TIFF decoder for the BigTIFF round trips.
