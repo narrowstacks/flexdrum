@@ -388,7 +388,7 @@ impl Library {
     ) -> Result<ImportReport> {
         let mut files = Vec::new();
         for p in paths {
-            let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+            let p = crate::paths::canonical(p);
             if p.is_dir() {
                 walk(&p, 32, &mut files);
                 self.add_folder(&p)?;
@@ -431,7 +431,7 @@ impl Library {
     /// ([`flexdrum_imaging::document::ScanDocument::write_3f`]), so the file is not read again
     /// to hash it.
     pub fn register_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<i64> {
-        let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let p = crate::paths::canonical(path);
         match self.import_file(&p, now, hashes)? {
             Outcome::Added(id)
             | Outcome::Updated(id)
@@ -685,7 +685,7 @@ impl Library {
     /// it was hashed. None for a file it does not know or that changed since: what keys the
     /// cache of a scan's derived data, so a changed file never reads someone else's.
     pub fn scan_data_hash(&self, path: &Path) -> Option<String> {
-        let p = std::fs::canonicalize(path).ok()?;
+        let p = crate::paths::try_canonical(path).ok()?;
         let meta = std::fs::metadata(&p).ok()?;
         self.db()
             .query_row(
@@ -703,7 +703,7 @@ impl Library {
     /// fixity check never takes Flexdrum's own write for damage. `hashes`: as for
     /// [`Library::register_file`].
     pub fn refresh_file(&self, path: &Path, now: i64, hashes: Option<&FileHashes>) -> Result<()> {
-        let p = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let p = crate::paths::canonical(path);
         let meta = std::fs::metadata(&p)?;
         let FileHashes {
             content: hash,

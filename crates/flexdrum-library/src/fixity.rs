@@ -528,7 +528,7 @@ impl Library {
     }
 
     pub fn add_backup_folder(&self, dir: &Path) -> Result<()> {
-        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let dir = crate::paths::canonical(dir);
         let mut all = self.backup_folders();
         if !all.contains(&dir) {
             all.push(dir);
@@ -538,7 +538,7 @@ impl Library {
     }
 
     pub fn remove_backup_folder(&self, dir: &Path) -> Result<()> {
-        let dir = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let dir = crate::paths::canonical(dir);
         let mut all = self.backup_folders();
         all.retain(|d| *d != dir);
         self.save_backup_folders(&all)?;

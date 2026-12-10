@@ -150,6 +150,21 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE files RENAME COLUMN pixel_hash TO scan_data_hash;
     "#,
+    // 5: Windows paths were stored verbatim (`\\?\C:\...`, `\\?\UNC\server\...`); they are
+    // plain now (paths::canonical, #448). Rewrite the stored ones so lookups still find them.
+    // A row whose plain path is already taken keeps its old path (OR IGNORE). Paths in JSON
+    // (the folder lists) have their backslashes escaped.
+    r#"
+    UPDATE OR IGNORE files SET path = '\\' || substr(path, 9) WHERE path LIKE '\\?\UNC\%';
+    UPDATE OR IGNORE files SET path = substr(path, 5) WHERE path LIKE '\\?\_:\%';
+    UPDATE OR IGNORE backup_files SET path = '\\' || substr(path, 9)
+        WHERE path LIKE '\\?\UNC\%';
+    UPDATE OR IGNORE backup_files SET path = substr(path, 5) WHERE path LIKE '\\?\_:\%';
+    UPDATE OR IGNORE exports SET path = '\\' || substr(path, 9) WHERE path LIKE '\\?\UNC\%';
+    UPDATE OR IGNORE exports SET path = substr(path, 5) WHERE path LIKE '\\?\_:\%';
+    UPDATE meta SET value = replace(replace(value, '"\\\\?\\UNC\\', '"\\\\'), '"\\\\?\\', '"')
+        WHERE key IN ('folders', 'backup_folders');
+    "#,
 ];
 
 /// The schema version this build writes.
@@ -296,5 +311,50 @@ mod tests {
             .query_row("SELECT pixel_hash FROM exports", [], |r| r.get(0))
             .unwrap();
         assert_eq!((scan_data.as_str(), export.as_str()), ("strips", "pixels"));
+    }
+
+    #[test]
+    fn a_version_4_library_gets_plain_windows_paths() {
+        let mut c = Connection::open_in_memory().unwrap();
+        for (i, sql) in MIGRATIONS.iter().enumerate().take(4) {
+            c.execute_batch(sql).unwrap();
+            c.pragma_update(None, "user_version", i as i64 + 1).unwrap();
+        }
+        c.execute_batch(
+            r#"INSERT INTO files(path, size, mtime, content_hash, kind, missing, last_seen)
+                VALUES ('\\?\C:\scans\a.fff', 1, 2, 'a', '3f', 0, 3),
+                       ('\\?\UNC\nas\share\b.fff', 1, 2, 'b', '3f', 0, 3),
+                       ('/scans/c.fff', 1, 2, 'c', '3f', 0, 3);
+             INSERT INTO exports(path, pixel_hash, exported) VALUES ('\\?\D:\out\a.tif', 'p', 4);
+             INSERT INTO backup_files(path, size, mtime, hash) VALUES ('\\?\E:\bk\a.fff', 1, 2, 'a');
+             INSERT INTO meta(key, value) VALUES
+                ('folders', '["\\\\?\\C:\\scans","\\\\?\\UNC\\nas\\share","/scans"]'),
+                ('backup_folders', '["\\\\?\\E:\\bk"]');"#,
+        )
+        .unwrap();
+        migrate(&mut c, None).unwrap();
+        let col = |sql: &str| -> Vec<String> {
+            let mut st = c.prepare(sql).unwrap();
+            st.query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        assert_eq!(
+            col("SELECT path FROM files ORDER BY id"),
+            [r"C:\scans\a.fff", r"\\nas\share\b.fff", "/scans/c.fff"]
+        );
+        assert_eq!(col("SELECT path FROM exports"), [r"D:\out\a.tif"]);
+        assert_eq!(col("SELECT path FROM backup_files"), [r"E:\bk\a.fff"]);
+        let folders: Vec<std::path::PathBuf> =
+            serde_json::from_str(&col("SELECT value FROM meta WHERE key = 'folders'")[0]).unwrap();
+        assert_eq!(
+            folders,
+            [r"C:\scans", r"\\nas\share", "/scans"].map(std::path::PathBuf::from)
+        );
+        let backups: Vec<std::path::PathBuf> =
+            serde_json::from_str(&col("SELECT value FROM meta WHERE key = 'backup_folders'")[0])
+                .unwrap();
+        assert_eq!(backups, [std::path::PathBuf::from(r"E:\bk")]);
     }
 }
