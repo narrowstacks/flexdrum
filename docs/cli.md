@@ -21,8 +21,9 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
 - [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`
-- [File commands](#file-commands): `convert`, `inspect`, `profile`
-- [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
+- [File commands](#file-commands): `convert`, `inspect`, `profile`, `build-profile`
+- [Analysis commands](#analysis-commands): `detect`, `dx`, `focus`, `negative`, `match`
+- [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
 - [Output options](#output-options-for-scan-and-convert)
@@ -30,12 +31,12 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 
 ## Scanner or simulator
 
-Only a few commands touch a scanner: `list`, `info`, `load-fpga`, `scan`, `bringup run` and
-`bringup usage`. Everything else reads files, the library or tables built into the program, and
-works on any machine.
+Only a few commands touch a scanner: `list`, `info`, `capabilities`, `load-fpga`, `scan`,
+`preview`, `check-focus`, `serve`, `bringup run` and `bringup usage`. Everything else reads
+files, the library or tables built into the program, and works on any machine.
 
-The built-in Flextight 848 simulator stands in for hardware. Give `--sim` to `info`, `load-fpga`
-and `scan`:
+The built-in Flextight 848 simulator stands in for hardware. Give `--sim` to any of those
+commands:
 
 ```sh
 flexctl info --sim
@@ -85,8 +86,8 @@ The default output is plain text. The tab-separated and table outputs below are 
 
 ## JSON output
 
-`--json` is on `info`, `capabilities`, `scan`, `convert`, `inspect`, `detect`, `dx`, `focus`, `library list`,
-`library verify`, `stats` and `roll report`. It prints
+`--json` is on `info`, `capabilities`, `scan`, `preview`, `convert`, `inspect`, `detect`, `dx`,
+`focus`, `check-focus`, `library list`, `library verify`, `stats` and `roll report`. It prints
 one JSON document on stdout, pretty-printed, instead of the text (progress and notes still go to
 stderr, and the exit code is the same). The shape is the same everywhere:
 
@@ -179,11 +180,11 @@ The app, `flexctl` and the Python package read the `FLEXDRUM_SIM_*` variables th
 | Variable | Used by | Effect |
 |---|---|---|
 | `FLEXDRUM_SIM_IMAGE` | `scan --sim` | A 3F or TIFF file the simulator scans instead of its test chart. A warning and the chart are used if it cannot be read, and always from the Python package, which cannot read scan files. |
-| `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. |
+| `FLEXDRUM_SIM_STRIP` | `scan --sim` | A synthetic strip in its own holder: `35mm`, `120` or `single`, then options: `positive`, `bw`, `bwpos`, `skew=DEGREES`, `blank=INDEX`, `pitch=CM`. Example: `35mm,positive,skew=1.5,blank=2`. `35mm-rebate` is four 35 mm frames in the 60x170 holder with the whole film width showing; add `dx=PART1-PART2` for a DX edge code and `dxframe=N` for the first picture's edge number (default 1). |
 | `FLEXDRUM_SIM_HOLDER` | `scan --sim` | The inserted holder by hex code, or `none`. |
 | `FLEXDRUM_SIM_FOCUS_TILT` | `scan --sim` | Film tilt: blur in mm at the right edge of the field, for example `0.3`. |
 | `FLEXDRUM_SIM_SPEED` | `scan --sim` | `instant` (the default in `flexctl`), `1` (realistic timing), `4x`, `16x`. |
-| `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
+| `FLEXDRUM_CONFIG_DIR` | `library`, `roll`, `names`, `firmware`, `contact-sheet`, `stats`, `serve`, `export-info`, `update-export` | Use this folder instead of the app's config folder (`~/Library/Application Support/Flexdrum` on macOS). It holds `library.sqlite`, `stats.sqlite`, `stocks.toml` and the firmware. Point it at a temporary folder to keep scripts away from your real library. |
 | `FLEXDRUM_NO_APP_SETTINGS` | `scan`, `convert` | `1` (or `true`, `yes`, `on`) does what `--no-app-settings` does; `0`, `false`, `no`, `off` or unset does not. |
 | `FLEXDRUM_INPUT_PROFILE` | exports, `contact-sheet` | The scanner's ICC input profile. Otherwise a FlexColor install is searched, then an approximate profile is used (a note says so). |
 
@@ -395,15 +396,18 @@ The session plan for the first hardware run is
 ### serve
 
 ```sh
-flexctl serve [--sim] [--lan] [--port N] [--secret-file FILE] [--new-secret] [--name NAME]
+flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME]
 ```
 
 Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
 Flexdrum app on another machine, which connects in Settings > Scanning > Network scanner. One app
 at a time. It listens on 127.0.0.1 only unless `--lan` is given, on port 48848 by default (open
-it in the firewall for `--lan`). Apps must give the host's secret: a random one is created on the
-first run, kept in `host-secret` in the config folder (or `--secret-file`), and printed at start;
-`--new-secret` replaces it. The link is encrypted. Scans are written on the app's machine, never
+it in the firewall for `--lan`); with `--lan` it also announces itself on the local network
+(mDNS) so apps list it, under `--name` (default: the computer's name). Apps must give the host's
+secret: a random one is created on the first run, kept in `host-secret` in the config folder (or
+`--secret-file`), and printed at start; `--new-secret` replaces it. `--pair` also shows a short
+code to type in the app's Settings, so the app receives the secret without copying it; pairing ends when an app
+pairs, after a few wrong codes, or after five minutes. The link is encrypted. Scans are written on the app's machine, never
 on the host. If the network drops mid-scan, the host finishes that scan and keeps it (in a temp
 file when large) for up to 12 hours, until the app reconnects and collects it. Runs until
 stopped. See `docs/roadmap/network-scanning.md`.
@@ -455,13 +459,41 @@ flexctl profile FILE.tif
 
 Prints the description and size of the ICC profile embedded in a TIFF, or `no embedded profile`.
 
+### build-profile
+
+```sh
+flexctl build-profile SCAN --target REF.txt --grid "x,y x,y x,y x,y" --gray "x,y x,y" -o OUT.icc [--name NAME]
+flexctl build-profile --synthetic -o OUT.icc
+```
+
+Builds an ICC input profile for your own scanner from a scan (3F or TIFF) of an IT8.7/1
+transparency target. `--target` is the CGATS reference file that ships with the target's batch.
+`--grid` gives the pixel centers of patches A1, A22, L1 and L22 in the scan, and `--gray` those
+of gray scale patches GS0 and GS23. One color patch in four is held out of the fit, and the report
+gives Delta E for both sets, read back through the written profile. `--name` sets the profile's
+description (default `Flextight 848 (TARGET NAME)`). `--synthetic` runs the same steps on a
+built-in target, to try the command without one:
+
+```
+$ flexctl build-profile --synthetic -o synth.icc
+target: Flexdrum synthetic IT8.7/1 (288 of 288 patches on the grid)
+curves: gamma 2.080 1.970 2.120 on the gamma-2.0 device values
+fitted patches:   dE76 mean 0.04, median 0.04, p95 0.07, max 0.16 (222 patches)
+                  dE2000 mean 0.03, median 0.02, p95 0.06, max 0.22 (222 patches)
+held-out patches: dE76 mean 0.04, median 0.04, p95 0.06, max 0.07 (66 patches)
+                  dE2000 mean 0.02, median 0.02, p95 0.04, max 0.04 (66 patches)
+wrote synth.icc (Flextight 848 (Flexdrum synthetic IT8.7/1))
+```
+
+Use the profile with `--input-profile` or `FLEXDRUM_INPUT_PROFILE`.
+
 ## Analysis commands
 
 ### detect
 
 ```sh
 flexctl detect [INPUT] [--sim-strip SPEC] [--margin MM] [--nominal WxH | --no-nominal]
-               [--positive true|false] [--dpi N] [--overlay OUT.tif] [--json]
+               [--positive true|false] [--dpi N] [--overlay OUT.tif] [--dx | --json]
 ```
 
 Finds the frames on a preview or scan (3F or TIFF) and prints a crop for each, with skew. Crops
@@ -484,7 +516,37 @@ are in cm from the top-left and can be passed straight to `scan --crop`.
 | `--positive true\|false` | Slide film (dense rebate). Default: from the file's setting. |
 | `--dpi N` | Resolution of the input when its own is missing or wrong. |
 | `--overlay FILE` | Write an 8-bit TIFF with pictures (green) and crops (yellow) drawn on. |
+| `--dx` | Also read the DX edge code and print it after the crops, as `dx` does. Not with `--json`. |
 | `--json` | Print JSON instead of the table (see [JSON output](#json-output)). |
+
+### dx
+
+```sh
+flexctl dx [INPUT] [detect options] [--json]
+```
+
+Reads the DX edge code on a 35 mm preview or scan whose rebate shows: the film stock (DX
+number) and the edge number of each picture. It takes the same arguments as `detect`, and finds
+the pictures the same way to number them. Each code is listed with its position, DX number, edge
+number, quality and how many lines read it, then the vote and the stock it names:
+
+```
+$ flexctl dx --sim-strip 35mm-rebate,dx=95-13,dxframe=7
+DX edge code: 9 codes read in 8 ms at 10.5 px/mm
+  at   1.56,   1.25 cm  95-13    frame 6A    quality 0.75, 5 reads
+  at   1.56,   3.15 cm  95-13    frame 7     quality 0.75, 5 reads
+  ...
+product 95-13 (9 agree, 0 disagree, confident): Kodak Portra 400 (DX number not confirmed)
+  picture 1: edge number 7
+  picture 2: edge number 8
+  ...
+```
+
+The stock is trusted (`confident`) only when at least two codes agree and few disagree. `DX
+number not confirmed` marks a number that comes only from community lists. Stocks and their DX
+numbers come from `stocks.toml` (see `roll stocks`). Codes need about 4.5 px per mm or more: on a
+coarser image `dx` says `the image is too coarse to read DX codes`. The 3-of-9 frame codes on
+the film's other edge, when read, are listed as `frame code` lines.
 
 ### focus
 
@@ -519,6 +581,89 @@ several inputs treats them as one roll. It prints the film base and density rang
 each fit. `--wb X,Y` picks a white-balance point as fractions of the image and adds the `-wb`
 render. `--long-edge` defaults to 1000. `--out-dir` must exist. The `-rebate` fit works best on scans with some
 unexposed film base (rebate) in them.
+
+### match
+
+```sh
+flexctl match INPUT -r REFERENCE [--flat] [--amount A] [--out-dir DIR] [--save OUT.fff]
+```
+
+Fits a negative's Print or Flat develop to a reference picture of the same frame: a lab scan, an
+earlier scan or a photo of a print, as JPEG, PNG or TIFF (its embedded color profile is used;
+none is read as sRGB). The reference may be turned, mirrored, cropped or scaled; `match` finds
+how it lines up first and refuses one that does not fit. It fits exposure, color balance,
+contrast (or the density ranges on Flat) and crosstalk, and prints the Delta E before and after:
+
+```
+$ flexctl match neg.fff --reference lab.jpg
+reference: turned 270 degrees, covers 100 % of the scan (score 0.971, center 0.502,0.498)
+Delta E over 3570 px: before mean 7.34, p90 12.21, matched mean 3.34, p90 5.84
+matched: exposure +0.007, balance [-0.0047, +0.0000, -0.0015], contrast 0.400, crosstalk 0.649, density ranges [0.922, 0.888, 0.850] (were [0.918, 0.888, 0.853])
+warning: Contrast reached the end of its range.
+```
+
+A scan on neither engine yet is first fitted with Print, or Flat with `--flat`; positives are
+refused. `--amount` takes the match part of the way (0 to 1, default 1). `--out-dir` writes
+`NAME-before.jpg` and `NAME-matched.jpg` to compare, and `--save` writes the scan with the
+matched setting as a Flexdrum 3F. Without either, nothing is written.
+
+## Round-trip editing
+
+An export (TIFF, JPEG, PNG, WebP or AVIF) linked to its scan records the source 3F, its library
+id and hash, the setting and the export choices. Exports are linked when the app's "Link exports
+to their scan" setting is on, or with `--link` on `scan`, `preview` and `convert`. These two
+commands use that record. Both take `--library DB`; neither creates a library.
+
+### export-info
+
+```sh
+flexctl export-info FILE [--library DB]
+```
+
+Prints where an export came from, whether the library can find the source, and whether the file
+is still as Flexdrum wrote it (metadata edits made by other programs do not count):
+
+```
+$ flexctl export-info web.jpg
+web.jpg
+source path   /Users/me/scans/neg.fff
+source scan   1 (in the library that made it)
+source hash   21823f69be560a2134693a509077726d1caf2783b28ccce2f6b3ca5b0247ef55
+setting       kept in the file (Color negative)
+export        JPEG 8-bit, quality 90, 1200 px long edge, output AdobeRgb
+size          976 x 1200 px
+exported      2026-12-10T06:21:11Z
+found source  neg (/Users/me/scans/neg.fff)
+export state  as Flexdrum wrote it (metadata edits do not count)
+```
+
+Without a library the last two lines are replaced by `no library found; source lookup and export
+state skipped`. A file with no record exits 1 with `not a Flexdrum export`.
+
+### update-export
+
+```sh
+flexctl update-export FILE [--library DB] [--source SCAN.fff] [--setting library|export] [--force]
+```
+
+Re-renders an export in place from its source scan, with the same format, size and color
+choices, and keeps the keywords, ratings and other metadata other programs added to it. This is
+the command line side of "Edit in Flexdrum" from Lightroom or Capture One.
+
+| Flag | Meaning |
+|---|---|
+| `--setting library` | Render the scan's current setting in the library, its latest edits (default). |
+| `--setting export` | Render the setting stored in the export, the same picture again. |
+| `--source FILE` | The source 3F, when neither the library nor the recorded path finds it (a moved archive). |
+| `--force` | Rewrite the file even when its image data was edited in another program, the library has no record of writing it, or there is no library to check against. |
+
+```
+$ flexctl update-export web.jpg
+updated web.jpg (976 x 1200 px) from /Users/me/scans/neg.fff
+```
+
+When the source cannot be found it exits 1 and suggests connecting the drive, `library relink`
+or `--source`.
 
 ## Rolls and names
 
@@ -743,16 +888,17 @@ Portra 400	3	2	1 min 55 s	240
 
 ## Output options for scan and convert
 
-These options belong to `scan` and `convert`. Every export is written from the same corrected
-image, and each one is optional.
+These options belong to `scan` and `convert`, and to `preview`. Every export is written from the
+same corrected image, and each one is optional.
 
 **Film and development**
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `--film` | `positive` for `scan`; the file's own for `convert` | `positive`, `negative` (color), `bw` (B&W negative, alias `bw-negative`), `bw-positive`. Picks default settings. |
-| `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). Positives always use classic. |
+| `--engine` | `classic` | `classic` (FlexColor 4.8's pipeline), `flat` (density-based, low contrast, unclipped), `print` (density-based with a print-like curve). On positives, `flat` and `print` use the slide engine. |
 | `--gray-mix` | `luminance` | How Flat and Print make gray for B&W film: `luminance`, `red`, `green`, `blue`. |
+| `--restore-fade AMOUNT` | | Restore faded dyes on a color slide (positive film on the Print or Flat engine): how much of the fitted restoration applies, 0 to 1. Other scans get a note and no change. |
 | `--preset FILE` | | Start from a FlexColor preset `.xml` instead of the defaults. |
 
 **The 3F file**
@@ -780,6 +926,10 @@ settings" below for the list.
 | `--long-edge PX` | app | Longest side of `--export`; never enlarges. Replaces the app's size setting (pixels or percent). |
 | `--ppi N` | app, else the scan's | Pixels per inch written in `--export` (a print size). Without it, the app's print size, else the scan's resolution scaled with any resize. |
 | `--output-sharpening` | app (`off`) | `off`, `low`, `standard`, `high`, applied after resizing. |
+| `--flat` | off | Make `--export` a flat positive for grading elsewhere: negatives through the Flat engine with their ranges widened until nothing clips, no curves or sharpening, in ProPhoto RGB (positives as developed). Use a 16-bit TIFF. |
+| `--link`, `--no-link` | app | Link `--export` to its source scan for [round-trip editing](#round-trip-editing), or not. |
+| `--byline`, `--copyright` | app | Written into exports whose roll has none. |
+| `--keywords` | app | Added to every export, comma separated. |
 | `--linear FILE` | | The uncorrected linear scan as a 16-bit TIFF. |
 | `--log FILE` | | The uncorrected scan in the log encoding a LUT takes, 16-bit TIFF. |
 | `--lut FILE` | | The color and tone as a 3D LUT (`.cube`) for Resolve, Photoshop, darktable. Sharpening and dust repair are not in it. |
@@ -797,6 +947,8 @@ say. Exports are written in addition to `--tiff`, so one run can make several fi
 |---|---|---|
 | `--output-space` | app (`adobe-rgb`); `none` with `--flexcolor` | RGB export space: `srgb`, `adobe-rgb`, `prophoto`, `display-p3`, `none`. |
 | `--gray-output` | app (`gamma22`); `none` with `--flexcolor` | Gray export space: `gamma22`, `gamma18`, `none`. |
+| `--output-profile FILE` | | An RGB `.icc` to convert to and embed, instead of `--output-space`. |
+| `--gray-profile FILE` | | A gray `.icc` to convert to and embed, instead of `--gray-output`. |
 | `--input-profile FILE` | auto | Scanner ICC profile. |
 | `--rounding` | app (`round`); `truncate` with `--flexcolor` | How 8-bit samples are made from 14-bit: `truncate`, `round`, `dither`. |
 | `--no-compress`, `--compress` | app (compressed) | TIFF without Deflate, or with it (uncompressed with `--flexcolor`). |

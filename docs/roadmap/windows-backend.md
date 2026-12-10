@@ -1,6 +1,6 @@
 # Windows backend and app
 
-Status: in progress (scans on Windows 10 x86_64; protocol gaps closed in the simulator, awaiting hardware) | Size: L | Group: Platform and distribution
+Status: in progress (`flexctl` scans on Windows 10 x86_64; the page 0x20 wait checked on the 848, #310) | Size: L | Group: Platform and distribution
 Depends on: hardware-bring-up-848 (protocol confirmed on one OS first)
 
 ## Goal

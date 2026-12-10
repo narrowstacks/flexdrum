@@ -1,6 +1,6 @@
 # Focus map and focus peaking
 
-Status: done-partly (hardware check and autofocus sweep pending) | Size: M | Group: Scanning and hardware
+Status: done-partly (hardware check and the three-point sweep pending) | Size: M | Group: Scanning and hardware
 Depends on: zoom-and-pan (loupe), autofocus (for the sweep data; the map works without it)
 
 Implemented (2026-12-06), from image data alone (no autofocus yet):

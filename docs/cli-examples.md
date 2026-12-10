@@ -249,6 +249,60 @@ ids=$(flexctl library list --rating 4 2>/dev/null | cut -f1 | paste -sd, -)
 flexctl contact-sheet --scans "$ids" --no-captions -o best.pdf
 ```
 
+## Read the film stock from the DX code
+
+A 35 mm scan that shows the whole film width (the 60x170 holder, say) carries the DX edge code.
+`flexctl dx` reads the stock and the pictures' edge numbers. The simulator has a strip with a
+code on it:
+
+```sh
+FLEXDRUM_SIM_STRIP=35mm-rebate,dx=95-13,dxframe=7 \
+  flexctl scan --sim --frame 60x170 --dpi 800 --film negative -o strip.fff
+```
+
+Set the roll's stock only when the reading is confident, and list the edge numbers:
+
+```sh
+stock=$(flexctl dx strip.fff --json | jq -r 'select(.product.confident) | .product.stock // empty')
+[ -n "$stock" ] && flexctl roll set strip.fff --stock "$stock"
+
+flexctl dx strip.fff --json | jq -r '.pictures[] | "\(.index) \(.edge_number)"'
+# 1 7
+# 2 8
+# ...
+```
+
+## Match a negative to a lab scan
+
+`flexctl match` fits a negative's Print or Flat develop to a picture of the same frame, even
+when it is turned or cropped. Look at the result before keeping it:
+
+```sh
+flexctl match neg.fff --reference lab.jpg --out-dir compare
+# reference: turned 270 degrees, covers 100 % of the scan (score 0.971, ...)
+# Delta E over 3570 px: before mean 7.34, p90 12.21, matched mean 3.34, p90 5.84
+# ...
+flexctl match neg.fff --reference lab.jpg --amount 0.7 --save neg-matched.fff
+```
+
+`compare/neg-before.jpg` and `compare/neg-matched.jpg` show the two side by side.
+
+## Update exports after editing the scans
+
+Exports linked to their scan (the app's "Link exports to their scan", or `--link`) can be
+re-rendered in place after you change the scan's setting in the app. Keywords and ratings added
+in Lightroom or another program stay:
+
+```sh
+flexctl convert roll/frame-01.fff --keep-settings --export web/frame-01.jpg --link
+# ... edit the scan in Flexdrum ...
+for f in web/*.jpg; do flexctl update-export "$f" || echo "skipped: $f" >&2; done
+# updated web/frame-01.jpg (1489 x 2232 px) from /full/path/to/roll/frame-01.fff
+```
+
+`flexctl export-info FILE` shows what an export was made from and whether it changed since.
+`update-export` refuses a file whose pixels were edited elsewhere unless you give `--force`.
+
 ## A shell loop over a folder
 
 A plain loop with a failure count is enough for many jobs. This adds a roll label to every scan

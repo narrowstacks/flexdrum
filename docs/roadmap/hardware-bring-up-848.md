@@ -1,6 +1,6 @@
 # Flextight 848 hardware bring-up
 
-Status: in progress (bring-up kit ready, first session planned) | Size: L | Group: Scanning and hardware
+Status: in progress (the 848 scans on the Windows PC; full session and the Mac path open) | Size: L | Group: Scanning and hardware
 Depends on: nothing (blocks most hardware verification items)
 
 ## Goal
@@ -74,6 +74,13 @@ every "inferred" protocol detail into "confirmed" or fix it.
   their raw lines, previews), refusing any command that writes scanner state. `bringup replay`
   runs the driver against a bundle; `bringup fixture` redacts one for tests. The session plan for
   the Windows PC is [docs/hardware/bringup-session.md](../hardware/bringup-session.md).
+- On the Windows PC (`scsiscan` backend, firmware R185): `flexctl scan` made a correct 800 dpi
+  scan of a 120 negative (2026-12-05, [windows-backend.md](windows-backend.md)); the
+  buffer-lines counter was checked (2026-12-08, #310); `flexctl preview` read a 60x60 holder and
+  previewed it (#395); the autofocus sweep, Check focus and autofocus scans work (#393, #396,
+  [autofocus.md](autofocus.md)); a detail scan at 3200 dpi lined up with its preview (#397).
+  Still open: the acceptance criteria above, every holder, calibration reuse, reconnect after a
+  power cycle, and the Mac FireWire path.
 
 ## Decisions
 
