@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 use crate::calib_cache::{
     BlackOffsetTimer, CalCache, CalData, CalKey, CalPolicy, Clock, SystemClock,
 };
-use crate::calibration::{self, Gains};
+use crate::calibration::{self, DarkRange, DarkVerdict, Gains};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
 use crate::focus::{self, FocusUse};
@@ -170,6 +170,10 @@ pub struct ScanInfo {
     /// What autofocus did. `plan` keeps the carriage positions before its correction.
     #[serde(default)]
     pub focus: FocusUse,
+    /// What the driver noticed and scanned past, for the user: a dark calibration out of range,
+    /// a dim holder read that forced a fresh calibration.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -240,6 +244,11 @@ pub struct Scanner {
     /// The Mainboard page's buffer-lines counter did not behave as lines scanned since SCAN, so
     /// image READs no longer wait on it (for the rest of this connection).
     pub(crate) line_counter_ignored: bool,
+    /// Open-light level of the last holder read that was not suspect, what the next one is
+    /// judged against ([`calibration::holder_white_low`]).
+    holder_white: Option<u16>,
+    /// Warnings for the next scan's [`ScanInfo::warnings`], from a holder read before it.
+    pending_warnings: Vec<String>,
 }
 
 impl Scanner {
@@ -278,6 +287,8 @@ impl Scanner {
             scanner_name,
             serial: String::new(),
             line_counter_ignored: false,
+            holder_white: None,
+            pending_warnings: Vec::new(),
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
         s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
@@ -925,7 +936,9 @@ impl Scanner {
             cal,
             calibration,
             scan_time,
+            mut warnings,
         } = self.calibrated(req, &plan, obs)?;
+        warnings.splice(0..0, std::mem::take(&mut self.pending_warnings));
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
 
@@ -967,6 +980,7 @@ impl Scanner {
             calibration,
             scan_time,
             focus,
+            warnings,
         };
         *started = Some(info.clone());
 
@@ -1070,6 +1084,7 @@ impl Scanner {
         let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
         let scan_time = unix_now();
         let reused = cached.is_some();
+        let mut warnings = Vec::new();
         let cal = match cached {
             Some(c) => {
                 info!("reusing dark/white calibration");
@@ -1078,9 +1093,14 @@ impl Scanner {
                 c
             }
             None => {
-                let mut c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                let (mut c, dark_warning) =
+                    self.calibrate(&mut win, key, cal_samples, special, obs)?;
                 c.taken = now;
-                self.cal_cache.store(c.clone(), now);
+                match dark_warning {
+                    // Not cached: the next scan measures again rather than inherit a suspect dark.
+                    Some(w) => warnings.push(w),
+                    None => self.cal_cache.store(c.clone(), now),
+                }
                 c
             }
         };
@@ -1095,6 +1115,7 @@ impl Scanner {
             cal,
             calibration,
             scan_time,
+            warnings,
         })
     }
 
@@ -1247,7 +1268,8 @@ impl Scanner {
         })
     }
 
-    /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).
+    /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`), and a
+    /// warning when the dark stayed out of range after the retry ([`calibration::dark_verdict`]).
     fn calibrate(
         &mut self,
         win: &mut Window,
@@ -1255,7 +1277,7 @@ impl Scanner {
         cal_samples: usize,
         special: u32,
         obs: &mut dyn Observer,
-    ) -> Result<CalData> {
+    ) -> Result<(CalData, Option<String>)> {
         let take = key.take;
         self.set_shutter(0, 0, take)?;
         self.set_window(win)?;
@@ -1297,9 +1319,10 @@ impl Scanner {
             },
         )?;
         let mut dark = calibration::dark_average(&dark_lines);
-        let dark_flag = calibration::dark_status(&dark, special as usize * 3);
+        let range = DarkRange::of(&dark, special as usize * 3);
+        let dark_flag = range.status();
+        let mut warning = None;
         if dark_flag != 0 {
-            let tail = &dark[(special as usize * 3).min(dark.len())..];
             warn!(
                 "dark calibration out of range ({}: min {} max {}, want 3..=800), retrying",
                 if dark_flag == 2 {
@@ -1307,8 +1330,8 @@ impl Scanner {
                 } else {
                     "too dark"
                 },
-                tail.iter().min().unwrap_or(&0),
-                tail.iter().max().unwrap_or(&0)
+                range.min,
+                range.max
             );
             if dark_flag == 2 {
                 // Too bright: FlexColor first moves the drum home, `MoveMotor(1, 0, 5)` (motor
@@ -1336,20 +1359,25 @@ impl Scanner {
                 },
             )?;
             dark = calibration::dark_average(&dark_lines);
-            if calibration::dark_status(&dark, special as usize * 3) != 0 {
-                return Err(Error::Protocol(
-                    "dark calibration values out of range".into(),
-                ));
+            // FlexColor only warns here (#246); a grossly broken dark still fails.
+            match calibration::dark_verdict(DarkRange::of(&dark, special as usize * 3)) {
+                DarkVerdict::Ok => {}
+                DarkVerdict::Warn(w) => {
+                    warn!("{w}; scanning with it");
+                    warning = Some(w);
+                }
+                DarkVerdict::Fail(e) => return Err(Error::Protocol(e)),
             }
         }
-        Ok(CalData {
+        let cal = CalData {
             key,
             dark,
             white,
             integration,
             shutter,
             taken: Duration::ZERO,
-        })
+        };
+        Ok((cal, warning))
     }
 
     /// Reads the holder's code strip (`CScannerSCSI::ScanFrameID` 0x3a50ac): one full-width line
@@ -1385,6 +1413,20 @@ impl Scanner {
         let full = f848::CCD_PIXELS / u32::from(take);
         let samples = ((full + special) * 3) as usize;
         self.wait_ready(obs, Duration::from_secs(30))?;
+        let win = Window {
+            resolution: (plan.take_one_dpi / f32::from(take) * 10000.0) as u32,
+            x: 0,
+            y: 0,
+            width: full,
+            lines: 1,
+            transmissive: true,
+            take,
+            integration: 0,
+            ccd_pos: plan.ccd_pos,
+            optic_pos: plan.optic_pos,
+            drum_pos: plan.drum_pos,
+        };
+        let mut detection = Detection::Unreadable;
         for attempt in 0..4u32 {
             if attempt > 0 {
                 let target = cal.drum_start + 2500 * attempt;
@@ -1395,55 +1437,88 @@ impl Scanner {
                 )?;
                 self.wait_ready(obs, Duration::from_secs(30))?;
             }
-            let win = Window {
-                resolution: (plan.take_one_dpi / f32::from(take) * 10000.0) as u32,
-                x: 0,
-                y: 0,
-                width: full,
-                lines: 1,
-                transmissive: true,
-                take,
-                integration: 0,
-                ccd_pos: plan.ccd_pos,
-                optic_pos: plan.optic_pos,
-                drum_pos: plan.drum_pos,
-            };
-            self.set_window(&win)?;
-            self.set_shutter(0, 0, take)?;
-            self.scan_mode(2, 0, obs)?;
-            self.wait_ready(obs, Duration::from_secs(30))?;
-            let mut line = Vec::new();
-            self.read_raw(1, samples, 1, 1, line_us(0, take), None, obs, |_, l| {
-                line = l;
-                Ok(())
-            })?;
-            let green: Vec<u16> = line
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .skip(special as usize)
-                .map(|p| p[1])
-                .collect();
-            // Open light level: the brightest pixels (bright cells or an empty drum).
-            let mut sorted = green.clone();
-            sorted.sort_unstable();
-            let white = sorted
-                .get(sorted.len() * 99 / 100)
-                .copied()
-                .unwrap_or(8000)
-                .max(4000);
-            let d = decode_strip(&green, white);
-            debug!("holder read {attempt}: {d:?} (white {white})");
-            reads.push(HolderRead {
-                green,
-                white,
-                detection: d,
-            });
-            if d != Detection::Unreadable {
-                return Ok((d, reads));
+            let read = self.read_holder_line(&win, samples, special, obs)?;
+            debug!(
+                "holder read {attempt}: {:?} (white {})",
+                read.detection, read.white
+            );
+            detection = read.detection;
+            reads.push(read);
+            if detection != Detection::Unreadable {
+                break;
             }
         }
-        Ok((Detection::Unreadable, reads))
+        let white = reads.last().map_or(0, |r| r.white);
+        if calibration::holder_white_low(white, self.holder_white) {
+            // A dim open light (#321): read once more where the drum is.
+            let reference = self.holder_white.unwrap_or(0);
+            warn!(
+                "holder read white {white}, under half the last good read's {reference}; reading again"
+            );
+            let read = self.read_holder_line(&win, samples, special, obs)?;
+            debug!("holder reread: {:?} (white {})", read.detection, read.white);
+            if read.detection != Detection::Unreadable {
+                detection = read.detection;
+            }
+            let again = read.white;
+            reads.push(read);
+            if calibration::holder_white_low(again, self.holder_white) {
+                let w = format!(
+                    "holder read white {again} (first {white}), under half the last good read's \
+                     {reference}: not reusing the dark/white calibration"
+                );
+                warn!("{w}");
+                self.cal_cache.invalidate();
+                self.pending_warnings.push(w);
+                return Ok((detection, reads));
+            }
+            self.holder_white = Some(again);
+        } else {
+            self.holder_white = Some(white);
+        }
+        Ok((detection, reads))
+    }
+
+    /// One full-width line in frame-id mode at the window `win` of [`Scanner::detect_holder_reads`],
+    /// its green channel and open-light level, decoded.
+    fn read_holder_line(
+        &mut self,
+        win: &Window,
+        samples: usize,
+        special: u32,
+        obs: &dyn Observer,
+    ) -> Result<HolderRead> {
+        let take = win.take;
+        self.set_window(win)?;
+        self.set_shutter(0, 0, take)?;
+        self.scan_mode(2, 0, obs)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        let mut line = Vec::new();
+        self.read_raw(1, samples, 1, 1, line_us(0, take), None, obs, |_, l| {
+            line = l;
+            Ok(())
+        })?;
+        let green: Vec<u16> = line
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .skip(special as usize)
+            .map(|p| p[1])
+            .collect();
+        // Open light level: the brightest pixels (bright cells or an empty drum).
+        let mut sorted = green.clone();
+        sorted.sort_unstable();
+        let white = sorted
+            .get(sorted.len() * 99 / 100)
+            .copied()
+            .unwrap_or(8000)
+            .max(4000);
+        let detection = decode_strip(&green, white);
+        Ok(HolderRead {
+            green,
+            white,
+            detection,
+        })
     }
 
     /// Integration time via firmware auto-exposure, falling back to the electronic shutter loop
@@ -1511,6 +1586,8 @@ struct Calibrated {
     calibration: CalibrationUse,
     /// Wall-clock time the scan started, seconds since the Unix epoch.
     scan_time: i64,
+    /// For [`ScanInfo::warnings`].
+    warnings: Vec<String>,
 }
 
 /// What the Mainboard page's buffer lines say about the next image READ.

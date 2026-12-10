@@ -138,6 +138,7 @@ mod tests {
             },
             scan_time: 1_700_000_100,
             focus: Default::default(),
+            warnings: Vec::new(),
         }
     }
 
