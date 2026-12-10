@@ -630,7 +630,7 @@ source path   /Users/me/scans/neg.fff
 source scan   1 (in the library that made it)
 source hash   21823f69be560a2134693a509077726d1caf2783b28ccce2f6b3ca5b0247ef55
 setting       kept in the file (Color negative)
-export        JPEG 8-bit, quality 90, 1200 px long edge, output AdobeRgb
+export        JPEG 8-bit, quality 90, 1200 px long edge, output adobe-rgb
 size          976 x 1200 px
 exported      2026-12-10T06:21:11Z
 found source  neg (/Users/me/scans/neg.fff)
