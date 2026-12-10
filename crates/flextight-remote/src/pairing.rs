@@ -238,7 +238,10 @@ pub fn pair(address: &str, code: &PairingCode) -> Result<Paired, LinkError> {
 
 /// The host's side after a hello that asks to pair, with the attempt slot taken: answers the
 /// hello, runs SPAKE2 with `code`, and sends `secret` when the codes match. `charge` runs just
-/// before the host's SPAKE2 message goes out. A wrong code is [`LinkError::WrongCode`].
+/// before the host's SPAKE2 message goes out. `settle` runs once the codes are known to match
+/// (true) or not (false), before the app hears which, so the host's record of the attempt is
+/// never behind the app; it does not run when the attempt fails some other way. A wrong code is
+/// [`LinkError::WrongCode`].
 pub fn host_pair(
     s: &TcpStream,
     code: &PairingCode,
@@ -246,7 +249,9 @@ pub fn host_pair(
     name: &str,
     secret: &Secret,
     charge: impl FnOnce(),
+    settle: impl FnOnce(bool),
 ) -> Result<(), LinkError> {
+    let mut settle = Some(settle);
     let until = Some(until);
     (&*s).write_all(&wire::hello(wire::HELLO_OK))?;
     let theirs = wire::read_frame(s, SPAKE_MSG, until)?;
@@ -258,13 +263,21 @@ pub fn host_pair(
     charge();
     send_frame(s, &mine)?;
     let key = spake.finish(&theirs).map_err(|_| LinkError::NotFlexdrum)?;
+    let refusing = || {
+        if let Some(settle) = settle.take() {
+            settle(false);
+        }
+    };
     let (mut sealer, _opener) =
-        wire::noise_responder(s, &psk(&key), &prologue(&theirs, &mine), until).map_err(
+        wire::noise_responder(s, &psk(&key), &prologue(&theirs, &mine), until, refusing).map_err(
             |e| match e {
                 LinkError::Refused => LinkError::WrongCode,
                 e => e,
             },
         )?;
+    if let Some(settle) = settle.take() {
+        settle(true);
+    }
     sealer.send(
         &PairedMsg {
             host: name.to_string(),
