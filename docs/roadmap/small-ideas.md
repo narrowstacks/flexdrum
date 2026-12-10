@@ -39,7 +39,8 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 10. **Defect columns only fixed at take 1.** `RemoveCCDImprint` runs only when take == 1
     (`docs/re/scan-flow.md` §4.4, C). At takes 2 to 4 a defective column is binned into an output
     column and stays uncorrected (I: may show as a faint line). Map defect columns to binned
-    columns and interpolate at every take.
+    columns and interpolate at every take. (Done: `window_bad_columns` in
+    `crates/flextight/src/lines.rs`, FC-CAL-05.)
 11. **Higher-resolution previews at no extra scan cost.** FlexColor downsamples the take-4
     1998 px line to 666 px (`scan-flow.md` §1.3, C). Keep 1998 px for crop precision and
     detection (see `preview-cache.md`).

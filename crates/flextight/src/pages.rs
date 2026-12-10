@@ -194,13 +194,28 @@ pub fn parse_focus(b: &[u8]) -> crate::Result<Vec<FocusPoint>> {
         .collect())
 }
 
-/// CCD page: optical center and the per-channel bad-pixel ("imprint") spans.
+/// CCD page: optical center and the per-channel defective CCD columns (the "imprint").
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct CcdPage {
     pub x_center: u16,
     pub y_center: u16,
-    /// Per channel: (a, b) header then (start, end) spans. Span meaning inferred.
+    /// Per channel (R, G, B): (column, level) pairs. The column indexes a full take-1 line,
+    /// counting its dark reference pixels; the level is a signed value FlexColor stores with
+    /// it (its flash format writes `"%4i\t%+3i"`) but never uses to repair. An 848 lists
+    /// levels near +5700 and -150.
     pub bad: [Vec<(i16, i16)>; 3],
+}
+
+impl CcdPage {
+    /// The defective columns per channel, for [`crate::lines::window_bad_columns`].
+    pub fn bad_columns(&self) -> [Vec<u16>; 3] {
+        self.bad.each_ref().map(|pairs| {
+            pairs
+                .iter()
+                .filter_map(|&(col, _)| u16::try_from(col).ok())
+                .collect()
+        })
+    }
 }
 
 pub fn parse_ccd(b: &[u8]) -> crate::Result<CcdPage> {
@@ -240,4 +255,48 @@ pub fn drum_home(b: &[u8]) -> Option<u32> {
     (b.len() >= 0x0F)
         .then(|| u32le(b, 0x0B))
         .filter(|&v| v != u32::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn reads_the_defective_columns_of_an_848() {
+        // The user CCD page (select 1) of an 848, read 2026-12-08.
+        let b = unhex(concat!(
+            "6b00000000000000216000b80f00000600070005006c010000f1053eff530759167a0a6416",
+            "480ea51685103e164114a2166f010000a70061ffd30878ff15098716f60c73ffd20f5cff01",
+            "1467ffe61973ffdc020000fc0183ff951eab16a11e8615aa1e53ffb11e8fff00000116210a",
+            "aa16f60ca8",
+        ));
+        let page = parse_ccd(&b).unwrap();
+        assert_eq!(page.x_center, 4024);
+        assert_eq!(page.bad[0][0], (1521, -194));
+        assert_eq!(page.bad[0][1], (1875, 5721));
+        assert_eq!(
+            page.bad_columns(),
+            [
+                vec![1521, 1875, 2682, 3656, 4229, 5185],
+                vec![167, 2259, 2325, 3318, 4050, 5121, 6630],
+                vec![508, 7829, 7841, 7850, 7857],
+            ]
+        );
+    }
+
+    #[test]
+    fn negative_columns_are_not_columns() {
+        let page = CcdPage {
+            bad: [vec![(-3, 0), (12, 5)], vec![], vec![]],
+            ..Default::default()
+        };
+        assert_eq!(page.bad_columns(), [vec![12], vec![], vec![]]);
+    }
 }

@@ -70,15 +70,15 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 89 |
-| partial | 11 |
+| done | 90 |
+| partial | 10 |
 | planned | 1 |
 | not started | 9 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 55 | 3 | 0 | 0 | 0 |
+| Must | 58 | 56 | 2 | 0 | 0 | 0 |
 | Should | 51 | 33 | 8 | 1 | 9 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
@@ -91,9 +91,8 @@ every scanner row marked "(sim)".
 1. **Autofocus on final scans** (FC-CAL-04). Depth of field at 3200 to 8000 dpi is tiny and
    film curls; FlexColor focused every non-reflective final scan. Done and verified on the 848
    (the app, a batch, `flexctl check-focus`, `flexctl scan --autofocus`); still off by default.
-2. **Defective CCD column repair** (FC-CAL-05). The CCD page spans are parsed and
-   `LineAssembler::set_bad_columns` exists, but nothing calls it, so known bad columns would show
-   as colored lines. Do it at every take (FlexColor only did take 1).
+2. **Defective CCD column repair** (FC-CAL-05). Done (sim): the CCD page's columns are repaired
+   at every take (FlexColor only did take 1); not yet seen on a scan from the 848.
 3. **Batch render and export of many scans** (FC-OUT-09). The app exports the selected document
    only; the raw-first workflow needs "render this roll" in one step.
 4. **Per-crop settings in batch scans** (FC-SCN-07) and the rest of the Scan 3F flow
@@ -174,7 +173,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-CAL-02 | Calibration reuse and black offset refresh | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.1 | partial | `ft/calib_cache.rs`; Settings "Calibrate before every scan", "Recalibrate after idle" (`app/workspace/prefs/scanning.rs:107-127`) | Must | Faster batches without quality loss | Hardware verification pending | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
 | FC-CAL-03 | Automatic exposure (integration time, CCD shutter) | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.4 | done | `ft/calibration.rs:98-108` (sim) | Must | Correct exposure per take | Fundamental | [hardware-bring-up-848](roadmap/hardware-bring-up-848.md) |
 | FC-CAL-04 | Autofocus on final scans | rsrc STR# 2300 "Enable auto focus on final scan", "Auto focus indicator"; `TAutoFocusIndicator`; `FocusCorrection` 0x3a1cce; msg ScannerProgress "Optimizing focus" | done (sim) | Sweep, scoring and correction after calibration (`ft/focus.rs`, `Scanner::focus_sweep` in `ft/scanner.rs`); FlexColor's peak rule refined by a parabola fit, flat sweeps keep the planned focus; Scan section "Autofocus before each scan" (`AppSettings.autofocus`), every batch crop sweeps its own most detailed preview line (`batch::autofocus_jobs`, `sharpness::most_detailed_row`); the 3F's `AutoFocus` flag and the provenance focus offset (Info section) record it, a sweep with no peak warns on its job; `flexctl scan --autofocus`, `ScanSpec.autofocus`; the Check focus popover sweeps a crop without scanning (`Scanner::check_focus`, `workspace/focus_check.rs`, also over the network); defocus model in `ft/sim.rs`, `tests/ui/autofocus.txt`, `tests/ui/check-focus.txt`. On the 848 (2026-12-10) the sweep peaks clearly and follows the lens (`flexctl check-focus`, which also takes `--start`), and an autofocus scan moved the lens -482 steps and came out slightly sharper; Check focus, the Scan section toggle and a batch work in the app on it | Must | Sharp scans of curled film at 3200 to 8000 dpi | Depth of field is tiny at these resolutions | [autofocus](roadmap/autofocus.md) |
-| FC-CAL-05 | Defective CCD column repair | [re/scan-flow.md](re/scan-flow.md) §4.4 `RemoveCCDImprint` | partial | Spans parsed (`ft/pages.rs:197-220`); repair in `ft/lines.rs:50-98`, but `set_bad_columns` has no caller | Must | No colored vertical lines | Visible defect; FlexColor fixed it at take 1 only, Flexdrum should at every take | [small-ideas](roadmap/small-ideas.md) item 10 |
+| FC-CAL-05 | Defective CCD column repair | [re/scan-flow.md](re/scan-flow.md) §4.4 `RemoveCCDImprint` | done (sim) | The CCD page's (column, level) pairs (`ft/pages.rs` `CcdPage::bad_columns`), read with the calibration (`Scanner::load_calibration`), mapped to window columns at every take (`ft/lines.rs` `window_bad_columns`: take-1 line indices counting the 24 dark pixels, as FlexColor.dll 0x703518e0) and bridged from the nearest good columns (`LineAssembler::set_bad_columns`); simulator defects (`Sim848::bad_columns`) scan flat at takes 1 and 4. The 848's user page lists 18 columns and parses; they do not stand out in its take-1 white or dark calibration lines, so the repair is not yet seen on a scan | Must | No colored vertical lines | Visible defect; FlexColor fixed it at take 1 only, Flexdrum should at every take | [small-ideas](roadmap/small-ideas.md) item 10 |
 | FC-CAL-06 | Flare compensation (None, Normal, Medium, Large) | rsrc CMNU 1035; STR# 1014 "Flaring adjustment:"; MotorTable page 0x2C byte 0x0B | not started | none | Should | Less veiling flare in dense slides | FlexColor reads the page for model 9 only ([re/scsi-commands.md](re/scsi-commands.md) §3.2); may not apply to the 848, see Open questions | none |
 
 ### Holders and frames (FC-HLD)
@@ -486,3 +485,6 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-10: FC-CAL-04 done (sim) to done: the focus sweep works on the 848 once its window
   parks the drum on the line (the drum field, not `y`); Check focus, the Scan section toggle and
   a batch work in the app on it, and `flexctl check-focus` shows the sweep. No count changed.
+- 2026-12-09: FC-CAL-05 partial to done (sim): the CCD page's defective columns are read with the
+  calibration and repaired at every take; the pairs are (column, level), columns counting the dark
+  pixels (FlexColor.dll `RemoveCCDImprint` 0x703518e0). Summary adjusted by that row.
