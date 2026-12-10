@@ -85,15 +85,6 @@ mod recording {
         child: E,
     }
 
-    // GPUI Fast already implements IntoElement for every Element.
-    #[cfg(not(feature = "gpui-fast"))]
-    impl<E: Element> IntoElement for Tagged<E> {
-        type Element = Self;
-        fn into_element(self) -> Self {
-            self
-        }
-    }
-
     impl<E: Styled> Styled for Tagged<E> {
         fn style(&mut self) -> &mut StyleRefinement {
             self.child.style()

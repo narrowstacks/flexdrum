@@ -119,16 +119,6 @@ struct FixedRem {
     child: AnyElement,
 }
 
-// GPUI Fast implements IntoElement for every Element itself.
-#[cfg(not(feature = "gpui-fast"))]
-impl IntoElement for FixedRem {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for FixedRem {
     type RequestLayoutState = ();
     type PrepaintState = ();
