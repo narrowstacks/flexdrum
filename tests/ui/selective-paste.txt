@@ -10,6 +10,7 @@ keys secondary-r
 idle 300
 expect badges=[flavor=Flexdrum engine=Print]
 expect-visible badge-engine-1
+# The two scans share the batch's roll fit (#319): one undo step each, saved.
 # Scan 1 gets the classic engine and a quarter turn; its badges show it is unsaved.
 click-id doc-1
 keys alt-secondary-1
@@ -32,11 +33,11 @@ shot paste-2-sheet.png
 click-id paste-apply
 expect sheet: None
 expect Pasted tone, color, sharpening, dust and grain, orientation onto 2 document(s)
-expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=1 redo=0 orient=r1
+expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=2 redo=0 orient=r1
 # The paste is one undo step on scan 2: it goes back to unturned.
 click-id doc-2
 keys secondary-z
-expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=0 redo=1 orient=r0
+expect film=ColorNegative engine=Print gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=1 redo=1 orient=r0
 keys secondary-shift-z
 expect orient=r1
 # Only the engine, from the sheet's button in the Develop tab.
@@ -54,7 +55,7 @@ click-id paste-group-engine
 expect paste: groups=[engine]
 click-id paste-apply
 expect Pasted film and engine onto 1 document(s)
-expect film=ColorNegative engine=Classic gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=2 redo=0 orient=r1 shown=
+expect film=ColorNegative engine=Classic gray=false mix=Luminance histogram=rgb save=Saved dirty=true undo=3 redo=0 orient=r1 shown=
 # Nothing checked, nothing to paste.
 click-id paste-some
 click-id paste-group-engine

@@ -9,6 +9,7 @@
 mod adjust;
 mod appearance;
 mod batch_export;
+mod batch_roll;
 mod contact_sheet;
 mod crop_entry;
 mod debug_state;
@@ -581,6 +582,8 @@ pub struct Workspace {
     batch_setting: Option<ImageSetting>,
     batch_film: Film,
     batch_engine: EngineKind,
+    /// The running batch's roll fit, applied once the batch is over.
+    batch_roll: batch_roll::BatchRoll,
     queue: Vec<QueueItem>,
     /// Batch exports (beside the scanner queue).
     bx: batch_export::BatchExport,
@@ -853,6 +856,7 @@ impl Workspace {
             batch_setting: None,
             batch_film: film,
             batch_engine: engine,
+            batch_roll: Default::default(),
             queue: Vec::new(),
             bx: Default::default(),
             disk: Default::default(),

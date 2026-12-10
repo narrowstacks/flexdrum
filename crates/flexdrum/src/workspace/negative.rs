@@ -245,7 +245,7 @@ impl Workspace {
             members.len()
         } as u32;
         self.edit_docs(&members, Step::New, cx, |s| {
-            develop::join_roll(s, &id, n, &fit)
+            develop::join_roll(s, &id, n, &fit, true)
         });
         self.status = format!(
             "Roll {id}: {n} frames share one fit (film base {}).",
@@ -515,6 +515,23 @@ impl Workspace {
 
     /// Lines for the UI test harness's `state`.
     pub(super) fn negative_state(&self) -> String {
+        // Distinct roll fits over every open document, the preview's included.
+        let mut rolls: Vec<String> = self
+            .docs
+            .iter()
+            .filter_map(|d| develop::negative_params(&d.setting())?.roll)
+            .map(|r| format!("{}x{}", r.id, r.frames))
+            .collect();
+        rolls.sort();
+        rolls.dedup();
+        format!(
+            "roll fits: {}\n{}",
+            rolls.len(),
+            self.selected_negative_state()
+        )
+    }
+
+    fn selected_negative_state(&self) -> String {
         let p = self
             .selected
             .and_then(|i| develop::negative_params(&self.docs[i].setting()));

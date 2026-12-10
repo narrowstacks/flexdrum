@@ -121,10 +121,17 @@ impl Workspace {
     /// asks for a location so an original 3F is never overwritten in our format.
     pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
+        if !self.save_in_place(i, cx) {
+            self.save_selected(Flavor::Flexdrum, cx);
+        }
+    }
+
+    /// Rewrites document `i` where this session saved it; false (nothing done) for anything else.
+    pub(super) fn save_in_place(&mut self, i: usize, cx: &mut Context<Self>) -> bool {
         let d = &mut self.docs[i];
         let path = match (d.kind(), &d.save) {
             (Kind::Scan { path: Some(p) }, SaveState::Saved | SaveState::Failed(_)) => p.clone(),
-            _ => return self.save_selected(Flavor::Flexdrum, cx),
+            _ => return false,
         };
         let (doc, id) = (d.doc().clone(), d.id);
         d.save = SaveState::Saving;
@@ -160,6 +167,7 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+        true
     }
 
     pub(super) fn save_selected(&mut self, flavor: Flavor, cx: &mut Context<Self>) {

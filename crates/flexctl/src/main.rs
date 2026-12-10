@@ -1598,6 +1598,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                             "shadow": c.shadow4(),
                             "saturation": c.saturation.unwrap_or(0),
                             "engine": format!("{:?}", develop::engine(s)),
+                            "negative": develop::negative_params(s).as_ref().map(negative::fit_json),
                         })
                     })
                     .collect();
@@ -1677,6 +1678,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     develop::engine(s),
                     develop::adjustments(s)
                 );
+                if let Some(p) = develop::negative_params(s) {
+                    println!("          fit {}", negative::fit_line(&p));
+                }
             }
             if let Some(m) = &doc.settings.metadata {
                 let mut m = m.clone();

@@ -246,6 +246,7 @@ impl Workspace {
             })
             .collect();
         let status = format!("Scanning {} frame(s)...", jobs.len());
+        self.begin_batch_roll(jobs.iter().map(|j| j.id));
         self.launch_batch(first_job, jobs, cx);
         self.status = status;
         if skipped > 0 {

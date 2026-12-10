@@ -434,4 +434,31 @@ mod tests {
             "open light should move the whole-image fit"
         );
     }
+
+    /// A fit that finds a strip's pictures puts them on an automatic roll; Fit roll makes an
+    /// explicit one; a roll stored without the flag reads as automatic (#319).
+    #[test]
+    fn automatic_and_explicit_rolls_are_told_apart() {
+        use crate::develop::{self, EngineKind, FitHints};
+        use crate::workflow::default_setting;
+        let (img, _) = strip();
+        let hints = FitHints {
+            size_cm: Some((3.0, 9.0)),
+            ..Default::default()
+        };
+        let base = default_setting(crate::develop::Film::ColorNegative);
+        let mut s = develop::fit_with(base, EngineKind::Print, &img, true, hints).unwrap();
+        let p = develop::negative_params(&s).unwrap();
+        let roll = p.roll.clone().expect("a strip fit is a roll");
+        assert_eq!((roll.frames, roll.explicit), (2, false));
+        assert!(!format!("{:?}", s.extra).contains("Explicit"));
+
+        assert!(develop::join_roll(&mut s, "R1", 2, &p, true));
+        let roll = develop::negative_params(&s).unwrap().roll.unwrap();
+        assert!(roll.explicit);
+        // The flag survives the plist the 3F stores.
+        let back: crate::negative::Roll =
+            plist::from_value(&plist::to_value(&roll).unwrap()).unwrap();
+        assert!(back.explicit);
+    }
 }

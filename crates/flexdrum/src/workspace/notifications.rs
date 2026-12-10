@@ -165,6 +165,7 @@ impl Workspace {
     /// Hands the queue's state changes since the last call to the tracker and shows what it asks
     /// for.
     pub(super) fn drain_notifications(&mut self, cx: &mut Context<Self>) {
+        self.finish_batch_roll(cx);
         let events = std::mem::take(&mut self.notify.pending);
         if events.is_empty() {
             return;

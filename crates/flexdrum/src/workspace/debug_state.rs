@@ -379,6 +379,10 @@ impl Workspace {
             self.settings.batch.detect_after_preview
         );
         out += &format!(
+            "batch fit: each_scan_alone={}\n",
+            self.settings.batch.fit_each_scan_alone
+        );
+        out += &format!(
             "color: rgb={:?} gray={:?} input={:?} approximate={}\n",
             self.settings.output_space,
             self.settings.gray_output,

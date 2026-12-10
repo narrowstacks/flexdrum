@@ -11,11 +11,61 @@ use flexdrum_imaging::density::{Densitometer, PixelRect};
 use flexdrum_imaging::develop::{self, Adjustments, EngineKind, FitHints};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
 use flexdrum_imaging::export::{ExportSpec, Format};
+use flexdrum_imaging::negative::{NegOutput, NegativeParams};
 use flexdrum_imaging::roll::{self, RollFrame};
 use flexdrum_imaging::workflow::{self, Film};
 
 use crate::Result;
 use flexdrum_imaging::ScanDocumentExt;
+
+/// A Print or Flat fit in one line: film base and where it came from, density ranges, crosstalk,
+/// balance, and the roll it follows. `negative` prints it per fit, `inspect` per stored setting.
+pub fn fit_line(p: &NegativeParams) -> String {
+    let mut line = format!(
+        "base {:.3?} ({}), dmin {:.3?}, dmax {:.3?}, crosstalk {:.2}, balance {:+.3?}",
+        p.base,
+        if p.rebate_base { "rebate" } else { "estimate" },
+        p.d_min,
+        p.d_max,
+        p.crosstalk,
+        p.balance
+    );
+    if let Some(r) = &p.roll {
+        line += &format!(
+            ", {}roll {} of {} frames ({})",
+            if r.explicit { "" } else { "automatic " },
+            r.id,
+            r.frames,
+            if r.follow { "follows it" } else { "own fit" }
+        );
+    }
+    line
+}
+
+/// [`fit_line`] as JSON, for `inspect --json`.
+pub fn fit_json(p: &NegativeParams) -> serde_json::Value {
+    use crate::num;
+    let nums = |v: [f32; 3]| v.map(num);
+    serde_json::json!({
+        "output": match p.output {
+            NegOutput::Flat => "Flat".to_string(),
+            NegOutput::Print { contrast } => format!("Print (contrast {contrast})"),
+        },
+        "base": nums(p.base),
+        "base_from_rebate": p.rebate_base,
+        "density_min": nums(p.d_min),
+        "density_max": nums(p.d_max),
+        "exposure": num(p.exposure),
+        "balance": nums(p.balance),
+        "crosstalk": num(p.crosstalk),
+        "roll": p.roll.as_ref().map(|r| serde_json::json!({
+            "id": r.id,
+            "frames": r.frames,
+            "follow": r.follow,
+            "explicit": r.explicit,
+        })),
+    })
+}
 
 #[derive(Args)]
 pub struct NegativeArgs {
@@ -109,7 +159,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         let mut last = s;
         if let Some(fit) = &roll_fit {
             let mut s = last.clone();
-            develop::join_roll(&mut s, &roll_id, docs_len(&a), fit);
+            develop::join_roll(&mut s, &roll_id, docs_len(&a), fit, true);
             variants.push(("roll", s.clone()));
             last = s;
         }
@@ -120,15 +170,7 @@ pub fn run(a: NegativeArgs) -> Result<()> {
         }
         for (label, s) in variants {
             if let Some(p) = develop::negative_params(&s) {
-                eprintln!(
-                    "{name} {label}: base {:.3?} ({}), dmin {:.3?}, dmax {:.3?}, crosstalk {:.2}, balance {:+.3?}",
-                    p.base,
-                    if p.rebate_base { "rebate" } else { "estimate" },
-                    p.d_min,
-                    p.d_max,
-                    p.crosstalk,
-                    p.balance
-                );
+                eprintln!("{name} {label}: {}", fit_line(&p));
             }
             if let Some(cur) = doc.settings.current_mut() {
                 let from = cur.clone();
@@ -185,4 +227,40 @@ fn pick_neutral(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `inspect` shows the fit a stored Print or Flat setting renders with, roll included, so a
+    /// look that differs from a fresh fit can be told apart (#319).
+    #[test]
+    fn the_fit_line_and_json_name_the_base_ranges_and_roll() {
+        let mut p = NegativeParams {
+            base: [0.59, 0.25, 0.19],
+            d_min: [0.2, 0.3, 0.4],
+            d_max: [1.4, 1.4, 1.5],
+            output: NegOutput::Print { contrast: 1.0 },
+            exposure: 0.0,
+            balance: [0.0; 3],
+            crosstalk: 0.7,
+            rebate_base: true,
+            roll: None,
+        };
+        let fit = p.clone();
+        p.join_roll("R1", 3, &fit, true);
+        let line = fit_line(&p);
+        assert!(line.starts_with("base [0.590, 0.250, 0.190] (rebate), dmin [0.200"));
+        assert!(
+            line.ends_with(", roll R1 of 3 frames (follows it)"),
+            "{line}"
+        );
+        let j = fit_json(&p);
+        assert_eq!(j["density_max"][2], 1.5);
+        assert_eq!(j["base_from_rebate"], true);
+        assert_eq!(j["roll"]["frames"], 3);
+        assert_eq!(j["roll"]["explicit"], true);
+        assert_eq!(j["output"], "Print (contrast 1)");
+    }
 }
