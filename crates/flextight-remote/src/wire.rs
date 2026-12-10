@@ -351,22 +351,25 @@ pub fn host_connect(
 ) -> Result<(Sealer, Opener), LinkError> {
     (&*s).write_all(&hello(HELLO_OK))?;
     let pro = prologue(hello(HELLO_OK), hello(HELLO_OK));
-    noise_responder(s, &secret.psk(), &pro, Some(until))
+    noise_responder(s, &secret.psk(), &pro, Some(until), || {})
 }
 
 /// The host's half of the Noise handshake: a client that does not hold `psk` is refused after
-/// a pause ([`LinkError::Refused`]).
+/// a pause ([`LinkError::Refused`]). `refusing` runs just before the refusal goes out, so what
+/// the host records about it is in place by the time the client hears.
 pub(crate) fn noise_responder(
     s: &TcpStream,
     psk: &[u8; 32],
     prologue: &[u8],
     until: Option<Instant>,
+    refusing: impl FnOnce(),
 ) -> Result<(Sealer, Opener), LinkError> {
     let mut hs = builder(psk, prologue)?.build_responder()?;
     let msg = read_frame(s, MAX_HANDSHAKE, until)?;
     let mut buf = [0u8; MAX_HANDSHAKE];
     if hs.read_message(&msg, &mut buf).is_err() {
         std::thread::sleep(Duration::from_millis(500));
+        refusing();
         let mut out = Vec::new();
         frame(&mut out, &[REFUSE]);
         let _ = (&*s).write_all(&out);
