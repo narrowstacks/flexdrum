@@ -313,9 +313,25 @@ ImageCorrection, ImageDescription and each profile `FileSpecification` dict do (
 AdaptiveLight, Zoom (percent, default 100), CropLeft, CropTop, CropRight, CropBottom (doubles),
 Rotation (0..3; a value of 1 read from old files is mapped to 0 by `DecodeFrom` 0x2f77cc),
 CaptureType, Exposure, Aperture, ResizeLevel, ISO, AutoFocus, FeederPosition.
-Crop units: `GetFileSize` 0x2f6f54 computes pixels as `crop_extent * resolution * zoom / 254`
-with zoom in percent, so crop coordinates are in millimeters (**inferred**: `mm * ppi/25.4 *
-zoom/100` matches the formula). Zero crop on all four sides means "whole frame".
+Crop units and meaning (**confirmed** from the decompile):
+
+- Centimeters, measured from the top-left of the stored 3F image (not film or holder
+  coordinates). `ScanPixWidth` 0x2f7e28 is `(CropRight - CropLeft) * resolution * zoom/100 / 2.54`
+  and `GetFileSize` 0x2f6f54 is `extent * resolution * zoom / 254` (zoom in percent);
+  `CTaskServerSaveFrom3f::CalcCropRect` 0x3ea034 uses `resolution / 2.54`. `UnitScaling` returns
+  1 when the binary-only `UnitCm` flag is set (the default) and 2.54 otherwise.
+- `GetCropValid` 0x2f7df4: a crop with zero or negative width or height (all four 0 included)
+  means "whole image". FlexColor writes 0 after a crop scan because the stored pixels already
+  are the crop.
+- A valid crop re-crops a saved 3F. `CTaskServerSaveFrom3f::SaveTIFF` keeps it when saving one
+  source file and calls `CImageData::SetCropFull` (ignores it) when saving several.
+  `CalcCropRect` rounds the four edges to pixels (`cm * resolution / 2.54`, +1 on right and bottom
+  when inside the image) and crops only if the rectangle covers less than 90% of the image;
+  then it resets the description to `(0, 0, width, height)`. Otherwise the whole frame is saved.
+- Also read by `CRawImageFile::CroppedSize` 0x3881b6 (size estimate) and
+  `CThumbnailHandler::Save` 0x3f1b0e (crop as a fraction of the scanner's frame size).
+- Flexdrum writes 0 (#122): its own crop (`Crop::to_mm`) is film millimeters relative to the
+  preview, which FlexColor would misread.
 
 `ImageCorrection` keys are emitted by `EncodePartTo` 0x2eb514 in 13 groups (0 sliders, 1 curves,
 2 histogram, 3 color, 4 USM, 5 dust, 6 noise, 7 lens, 8 color temp, 9 EV, 10 mode, 11 color sync,

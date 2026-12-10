@@ -408,7 +408,7 @@ impl ImageCorrection {
 }
 
 plist_struct! {
-    /// Scan geometry and capture settings. Crop values are millimeters (docs/re/3f-format.md §7.2).
+    /// Scan geometry and capture settings. Crop values are centimeters within the stored image (docs/re/3f-format.md §7.2).
     ImageDescription {
         req {
 
