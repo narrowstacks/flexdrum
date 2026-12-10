@@ -109,6 +109,14 @@ impl Workspace {
                 d.tiles.reset(0, (0, 0));
                 d.before_tiles.reset(0, (0, 0));
             }
+            // The view's developed pixels wait for a clipping overlay, a working copy's size
+            // (26 MB at 2400 px); another document's go, and it renders again if shown with an
+            // overlay its map was not made for (#124).
+            if j != i
+                && let Some(c) = &d.clipping
+            {
+                c.map.forget();
+            }
         }
         let d = &self.docs[i];
         // Tiles follow a finished render of the current setting, not a draft or one on the way.

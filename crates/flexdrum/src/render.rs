@@ -633,7 +633,8 @@ pub struct Clipping {
 impl Clipping {
     /// The overlays `want` (shadows, highlights) asks for, made from `map`.
     pub fn new(map: Arc<LazyClipMap>, want: (bool, bool)) -> Clipping {
-        let made = (want.0 || want.1).then(|| map.get());
+        // None when the pixels were forgotten meanwhile: still missing, the view renders again.
+        let made = (want.0 || want.1).then(|| map.try_get()).flatten();
         let overlay = |on: bool, hi: bool| made.as_ref().filter(|_| on).map(|m| m.overlay(hi));
         Clipping {
             shadows: overlay(want.0, false),
@@ -692,6 +693,16 @@ impl LazyClipMap {
         if self.map.get().is_none() {
             *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
+    }
+
+    /// Whether the map can no longer be made: [`LazyClipMap::forget`] let go of the pixels first.
+    pub fn forgotten(&self) -> bool {
+        self.map.get().is_none()
+            && self
+                .pending
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_none()
     }
 }
 

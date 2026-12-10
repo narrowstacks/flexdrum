@@ -159,6 +159,15 @@ impl Workspace {
         if self.making_clip_overlays || !c.missing(want) {
             return;
         }
+        // Its pixels went while another document was shown: render it again, which makes the
+        // overlays switched on.
+        if c.map.forgotten() {
+            let d = &mut self.docs[i];
+            d.clipping = None;
+            d.rendered_key = 0;
+            self.ensure_render(i, cx);
+            return;
+        }
         self.making_clip_overlays = true;
         let (map, doc_id) = (c.map.clone(), d.id);
         cx.spawn(async move |this, cx| {
