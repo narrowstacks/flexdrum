@@ -576,7 +576,9 @@ This applies to the 848's reflective frames (4"x6" Reflective, A4: mask includes
 - Requires window width > 80 px.
 - Range `R` = `GetAutoFocusRange()`: 20000 steps at 800 dpi or more, else `2*min(CCD-5000, optic-5000, 20000)`.
 - `n = R/50` lines.
-- Set the window at dpi 2167.4666 with both carriages offset by +R/2 and integration time at least 2600. Then `ScanCommand(6, 8)` (0x1B). **inferred**: the firmware steps both carriages 50 steps per line on one drum line.
+- Set the window at dpi 2167.4666 with both carriages offset by +R/2 and integration time at least 2600. Then `ScanCommand(6, 8)` (0x1B): the firmware steps both carriages 50 steps back per line on one drum line. **confirmed** on an 848 (2026-12-10): the sweep's sharpness curve has one peak, and moving the sweep's start by 5000 steps moves the peak line by the same 5000 steps.
+- The window's `y` is 0 and its drum field is `drumStart + line * 25.4 / dpi * steps_per_mm` (FlexColor.dll 4.8.9.1 0x70354e81 to 0x70354ef7), where steps per mm is the MotorConv page (0x24) u16 at 0x0D divided by the u16 at 0x0B (an 848 reads 1 and 1134). The drum does not move in a sweep, so the drum field picks the film line. **confirmed**: with `y` set to the line and the drum at `drumStart`, an 848 returned dark lines (raw about 30 to 45, the dark level) and no focus curve.
+- Each line is one `ReadData(buf, width * 3, 0, 1, 1, 1)`: READ with flag 0 (image data), one line per READ.
 - `CalcFocus` per line; best index b. If `1 < b < n-2`, `corr = (n/2 - b) * 50`, else -1.
 - End with 0xDB (**inferred**: end scan).
 - `corr` (`+0x448`) is added to both carriage targets in `SetCurrentPositions` (0x39f446).

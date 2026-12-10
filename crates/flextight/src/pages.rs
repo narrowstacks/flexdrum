@@ -224,6 +224,18 @@ pub fn parse_ccd(b: &[u8]) -> crate::Result<CcdPage> {
     Ok(page)
 }
 
+/// Drum motor steps per mm of film, from the MotorConv page (0x24): the u16 at 0x0D divided by
+/// the u16 at 0x0B, in integers, as FlexColor's `FocusCorrection` turns the focus line into a
+/// drum position (FlexColor.dll 4.8.9.1 0x70354e81). An 848 reads `01 00 6e 04`: 1134.
+pub fn drum_steps_per_mm(b: &[u8]) -> Option<u32> {
+    if b.len() < 0x0F {
+        return None;
+    }
+    let (per, steps) = (u16le(b, 0x0B), u16le(b, 0x0D));
+    (per != 0 && per != u16::MAX && steps != u16::MAX && steps >= per)
+        .then(|| u32::from(steps / per))
+}
+
 pub fn drum_home(b: &[u8]) -> Option<u32> {
     (b.len() >= 0x0F)
         .then(|| u32le(b, 0x0B))

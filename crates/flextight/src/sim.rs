@@ -1253,6 +1253,11 @@ impl Sim848 {
                     b[0x1F..0x21].copy_from_slice(&(self.scanned as u16).to_le_bytes());
                 }
             }
+            pages::MOTOR_CONV => {
+                // As an 848 reports it: 1 mm per 1134 drum steps.
+                b[0x0B..0x0D].copy_from_slice(&1u16.to_le_bytes());
+                b[0x0D..0x0F].copy_from_slice(&(f848::DRUM_STEPS_PER_MM as u16).to_le_bytes());
+            }
             pages::EXT_CONF => {
                 b[0x0F] = 10;
                 b[0x10] = 3;
@@ -1347,8 +1352,9 @@ impl Sim848 {
         (off.abs() - 25).max(0) as f32 / 200.0
     }
 
-    /// Line `self.line` of a focus sweep, channel `c`: the film line the window's `y`
-    /// addresses, with the carriages 50 steps back per line from the window's positions.
+    /// Line `self.line` of a focus sweep, channel `c`: the film line under the drum position of
+    /// the window (its `y` does not move the drum in a sweep), with the carriages 50 steps back
+    /// per line from the window's positions.
     fn sweep_line(&mut self, c: usize) -> Vec<f32> {
         let w = self.window;
         let take = w.take.max(1);
@@ -1362,7 +1368,12 @@ impl Sim848 {
             let dpi =
                 nominal_focus(w.ccd_pos, w.optic_pos).map_or(3200.0, |(d, _)| d) / f32::from(take);
             let pitch = 2.54 / dpi;
-            let y_cm = w.y as f32 * 2.54 / (w.resolution as f32 / 10000.0);
+            let y_cm = w
+                .drum_pos
+                .saturating_sub(crate::optics::Calibration::DEFAULT.drum_start)
+                as f32
+                / f848::DRUM_STEPS_PER_MM as f32
+                / 10.0;
             let lo = i64::from(w.x) - MAX_BLUR_PX - 1;
             let hi = i64::from(w.x + w.width) + MAX_BLUR_PX + 1;
             let rows = (0..3)
