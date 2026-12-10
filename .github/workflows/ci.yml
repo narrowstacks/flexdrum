@@ -143,8 +143,6 @@ jobs:
       # Windows-only code is linted nowhere else (Lint runs on Linux; macOS x86_64 covers macOS).
       - name: Clippy
         if: runner.os == 'Windows'
-        # Pre-existing warnings in platform/windows.rs (#439); drop this line once they are fixed.
-        continue-on-error: true
         run: cargo clippy --locked --all-targets ${{ matrix.packages }} -- -D warnings
       - name: Test
         run: cargo test --locked ${{ matrix.packages }}
