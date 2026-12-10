@@ -69,6 +69,14 @@ pub fn output_space() -> impl TypedValueParser<Value = OutputSpace> {
     parser(&SPACES)
 }
 
+/// The `--output-space` spelling of `space`; a custom profile has none, so it reads "custom".
+pub fn output_space_name(space: OutputSpace) -> &'static str {
+    SPACES
+        .iter()
+        .find(|x| x.value == space)
+        .map_or("custom", |x| x.name)
+}
+
 /// The spaces a contact sheet can be drawn in (everything but "none").
 pub fn sheet_space() -> impl TypedValueParser<Value = OutputSpace> {
     parser(&SPACES[..4])
@@ -203,6 +211,23 @@ mod tests {
                 .unwrap();
             assert_eq!(m.get_one::<EngineKind>("e"), Some(&e));
         }
+    }
+
+    #[test]
+    fn output_space_names_round_trip() {
+        let cmd = clap::Command::new("t").arg(
+            clap::Arg::new("s")
+                .long("output-space")
+                .value_parser(output_space()),
+        );
+        for s in OutputSpace::ALL {
+            let m = cmd
+                .clone()
+                .try_get_matches_from(["t", "--output-space", output_space_name(s)])
+                .unwrap();
+            assert_eq!(m.get_one::<OutputSpace>("s"), Some(&s));
+        }
+        assert_eq!(output_space_name(OutputSpace::Custom(7)), "custom");
     }
 
     #[test]

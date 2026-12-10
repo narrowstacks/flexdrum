@@ -83,14 +83,14 @@ fn describe(o: &Origin) {
     );
     let r = &o.render;
     println!(
-        "export        {} {}-bit, quality {}, {} px long edge, output {:?}",
+        "export        {} {}-bit, quality {}, {} px long edge, output {}",
         r.spec.format.label(),
         r.spec.bits(),
         r.spec.quality(),
         r.spec
             .long_edge
             .map_or("full".to_string(), |e| e.to_string()),
-        r.rgb
+        crate::choices::output_space_name(r.rgb)
     );
     if let Some((w, h)) = o.size {
         println!("size          {w} x {h} px");
