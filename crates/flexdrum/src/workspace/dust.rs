@@ -80,7 +80,7 @@ impl Workspace {
         let strokes = develop::dust_edits(&setting).map_or(0, |e| e.strokes.len());
         format!(
             "dust: on={} level={} grain={} detector={:?} show={} marked={} strokes={} brush={:?} \
-             size={} fill={:?}\n",
+             size={} fill={:?} fit={}\n",
             d.on,
             d.level,
             d.grain,
@@ -91,6 +91,7 @@ impl Workspace {
             self.dust_ui.brush,
             self.dust_ui.size,
             d.fill(),
+            self.fit_repair(i),
         )
     }
 

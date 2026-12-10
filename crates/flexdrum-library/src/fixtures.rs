@@ -202,6 +202,42 @@ pub fn write_checker(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Writes a positive scan to `path`, larger than the viewer's working copy: a smooth gradient
+/// with dark specks one to four pixels across, which the working copy's own repair, at its
+/// lower resolution, sees differently from the full scan's.
+pub fn write_dusty(path: &Path) -> Result<()> {
+    let (w, h) = (3001usize, 2203usize);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let v = (4000 + 6000 * x / w + 2000 * y / h) as u16;
+            img.data[(y * w + x) * 3..][..3].fill(v);
+        }
+    }
+    for i in 0..60usize {
+        let (cx, cy, r) = (
+            50 + (i * 487) % (w - 100),
+            50 + (i * 331) % (h - 100),
+            1 + i % 4,
+        );
+        for y in cy..cy + r {
+            for x in cx..cx + r {
+                img.data[(y * w + x) * 3..][..3].fill(600);
+            }
+        }
+    }
+    let dpi = 3200.0;
+    ScanDocument::new(
+        img,
+        dpi,
+        workflow::default_setting(Film::Positive),
+        flexdrum_metadata(dpi),
+        SourceInfo::scanner_848(dpi, 3, 2.0, "SIM"),
+    )
+    .save(path, Flavor::Flexdrum)?;
+    Ok(())
+}
+
 impl crate::Library {
     /// Fills the library with `scans` made-up rows on `rolls` rolls (no files on disk), for
     /// the benchmark. Each scan gets one history step.

@@ -193,6 +193,9 @@ impl Workspace {
                         d.pixels = super::PixelLoad::Idle;
                         d.pixels_mut().keep(image);
                         w.trim_pixels();
+                        if let Some(i) = w.docs.iter().position(|d| d.id == id) {
+                            w.ensure_full_dust(i, cx);
+                        }
                     }
                     Err(e) => {
                         w.status = format!("Could not read the full scan of {}: {e}", d.name);

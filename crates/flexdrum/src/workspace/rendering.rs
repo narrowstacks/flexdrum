@@ -122,8 +122,10 @@ impl Workspace {
                     d.dust = r.dust;
                     d.view_cache = cache;
                     d.rendered_key = key;
+                    d.full_dust.rendered(&mut d.rendered_key);
                     // Settings may have moved on while this rendered, or the drag ended.
                     w.ensure_render(i, cx);
+                    w.ensure_full_dust(i, cx);
                     // A film type change moves the defaults a "before" shows.
                     if w.compare.is_some() && w.selected == Some(i) {
                         w.ensure_before(i, cx);

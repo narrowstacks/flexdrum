@@ -25,6 +25,7 @@ mod firmware;
 mod focus;
 mod focus_check;
 mod frames;
+mod full_dust;
 mod fx;
 mod grid;
 mod help_panel;
@@ -142,6 +143,8 @@ struct Doc {
     view_cache: render::ViewCache,
     /// The dust repairs renders of the view, its draft and its tiles keep for the next.
     repairs: render::RepairCache,
+    /// The working copy's dust repair made from the whole scan's.
+    full_dust: full_dust::FullDust,
     /// The render key of `rendered`: its setting, view color, and whether it is a draft.
     rendered_key: u64,
     rendering: bool,
@@ -225,6 +228,7 @@ impl Doc {
             drawing_backdrop: false,
             view_cache: render::ViewCache::default(),
             repairs: render::RepairCache::default(),
+            full_dust: full_dust::FullDust::default(),
             rendered_key: 0,
             rendering: false,
             before: None,
@@ -672,6 +676,7 @@ impl Workspace {
                     && d.save != SaveState::Saving
                     && !d.tiles.busy
                     && !d.before_tiles.busy
+                    && !d.full_dust.busy()
             })
     }
 

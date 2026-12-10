@@ -8,7 +8,8 @@
 //! is the app as it always ran. Reduced, setting by setting:
 //!
 //! - working size: the view's working copy at 1600 px instead of 2400, drafts half that;
-//! - tile cache: 32 full-resolution tiles kept instead of 96, and no prefetch ring;
+//! - tile cache: 32 full-resolution tiles kept instead of 96, no prefetch ring, and no
+//!   whole-scan dust repair ahead of a zoom (the fit view keeps its own repair);
 //! - scan memory: a sixteenth of RAM for full pixels kept resident instead of an eighth;
 //! - threads: half the cores in the worker pool, all at background priority, and long jobs
 //!   the user need not wait for (the contact sheet) at background priority too;
@@ -136,6 +137,12 @@ impl Performance {
 
     /// Tiles in a ring around the view are rendered ahead, in the background.
     pub(crate) fn prefetch_tiles(&self) -> bool {
+        self.tile_cache == Level::Full
+    }
+
+    /// The whole scan's dust repair is made in the background once a dust setting renders, so
+    /// zooming in does not wait for it and the fit view shows that repair (`full_dust`).
+    pub(crate) fn prepare_full_dust(&self) -> bool {
         self.tile_cache == Level::Full
     }
 
