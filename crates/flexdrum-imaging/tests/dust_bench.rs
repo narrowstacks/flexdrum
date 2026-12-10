@@ -154,6 +154,96 @@ fn auto_on_a_large_simulated_scan() {
     println!("{w}x{h} at 3200 dpi: Auto detection {best:.2} s (best of 3)");
 }
 
+/// A brush stroke on a simulated 10000 x 8000 px scan with 3000 specks: the whole scan's repair
+/// made afresh against the one reusing the fills kept from the repair before the stroke:
+///
+///   cargo test --release -p flexdrum-imaging --test dust_bench stroke -- --ignored --nocapture
+#[test]
+#[ignore = "allocates about 1 GB and runs for seconds"]
+fn a_stroke_on_a_large_simulated_scan() {
+    use flexdrum_imaging::develop::{self, Dust, DustDetector, Film};
+    use flexdrum_imaging::dust_edits::{DustEdits, Mode, Stroke};
+    use flexdrum_imaging::repair::{Fill, FillCache};
+    use flexdrum_imaging::tile;
+    use flexdrum_imaging::workflow::default_setting;
+    let (w, h) = (10_000, 8_000);
+    let mut img = flexdrum_imaging::image::Image::new(w, h);
+    let mut s = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 40) as f64 / (1u64 << 24) as f64
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let base = 5000.0 + 4000.0 * x as f64 / w as f64 + 1500.0 * y as f64 / h as f64;
+            let g = (next() + next() + next() - 1.5) * 120.0;
+            let i = (y * w + x) * 3;
+            for (c, k) in [1.0, 0.8, 0.6].into_iter().enumerate() {
+                img.data[i + c] = ((base + g) * k) as u16;
+            }
+        }
+    }
+    for _ in 0..3000 {
+        let (cx, cy) = (
+            8 + (next() * (w - 16) as f64) as usize,
+            8 + (next() * (h - 16) as f64) as usize,
+        );
+        let r = (next() * 4.0) as usize;
+        for y in cy - r..=cy + r {
+            for x in cx - r..=cx + r {
+                let i = (y * w + x) * 3;
+                img.data[i..i + 3].iter_mut().for_each(|v| *v /= 5);
+            }
+        }
+    }
+    let dpi = 3200.0;
+    for (detector, fill) in [
+        (DustDetector::Classic, Fill::FlexColor),
+        (DustDetector::Auto, Fill::FlexColor),
+        (DustDetector::Auto, Fill::Texture),
+    ] {
+        let mut st = default_setting(Film::Positive);
+        let dust = Dust {
+            on: true,
+            level: 50,
+            grain: false,
+            detector,
+            fill: Some(fill),
+        };
+        develop::set_dust(&mut st, &dust);
+        let detected = develop::detection(&img, &st, dpi).unwrap();
+        let fills = FillCache::default();
+        let t = Instant::now();
+        tile::shared_repair_detected(&img, &st, dpi, &detected, Some(&fills)).unwrap();
+        let cold = t.elapsed().as_secs_f64();
+        let parts = fills.refilled();
+        let edits = DustEdits {
+            width: w,
+            height: h,
+            strokes: vec![Stroke {
+                mode: Mode::Add,
+                radius: 6.0,
+                points: vec![(5000.0, 4000.0), (5040.0, 4010.0)],
+            }],
+        };
+        develop::set_dust_edits(&mut st, Some(&edits));
+        let t = Instant::now();
+        let kept = tile::shared_repair_detected(&img, &st, dpi, &detected, Some(&fills)).unwrap();
+        let warm = t.elapsed().as_secs_f64();
+        let refilled = fills.refilled();
+        let t = Instant::now();
+        let fresh = tile::shared_repair_detected(&img, &st, dpi, &detected, None).unwrap();
+        let afresh = t.elapsed().as_secs_f64();
+        assert_eq!(kept.patch, fresh.patch);
+        println!(
+            "{w}x{h} {fill:?}: first repair {cold:.3} s ({parts} parts); after a stroke \
+             {warm:.3} s ({refilled} refilled), afresh {afresh:.3} s"
+        );
+    }
+}
+
 fn write_csv(path: &std::path::Path, cands: &[dust::Candidate]) {
     use std::fmt::Write as _;
     let mut out = String::from(

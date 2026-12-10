@@ -100,7 +100,12 @@ Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the
    rejections are Reject and Restore strokes (`dust_edits::Mode`) that flag whole spots
    `state::REJECTED`; the fill skips flagged marks (`Marks::to_fill`), the overlay outlines them.
 3. Per-piece fill cache and dirty boxes in the imaging crate, with tests that the incremental
-   patch equals the whole-scan patch after any sequence of edits.
+   patch equals the whole-scan patch after any sequence of edits. Done (#417): `repair::FillCache`
+   keeps FlexColor clusters (marks within `REACH` = 12 px share one, found on a 12 px grid; they
+   now fill on every core) and texture pieces (with the box their search read), and
+   `Patch::changed` gives the dirty boxes. On a simulated 10000 x 8000 scan with 3000 specks the
+   texture fill after a stroke takes 12 ms instead of 120 ms; FlexColor's fill of Auto's marks
+   was already 6 ms. The app keeps a `FillCache` per image in `RepairCache`.
 4. Dirty-box rendering in the viewer: fit view and tiles.
 
 ## Decided (2026-12-10)

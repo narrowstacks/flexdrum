@@ -17,6 +17,7 @@
 
 use std::borrow::Cow;
 
+use super::fill_cache::{self, FillCache, Healed, Rect};
 use super::{Marks, to_work};
 use crate::helpers::Pages;
 use crate::image::Image;
@@ -41,15 +42,56 @@ struct Piece {
 
 /// The pixels the fill writes, in raster order, and their values in the 16-bit working scale:
 /// every marked pixel of `marks`, and the pixels around a scratch (see [`widen`]).
-pub(super) fn fill(linear: &Image, marks: &Marks) -> (Vec<usize>, Vec<[u16; 3]>) {
+/// Heals kept in `cache` are reused where what their search read is unchanged.
+pub(super) fn fill(
+    linear: &Image,
+    marks: &Marks,
+    cache: Option<&FillCache>,
+) -> (Vec<usize>, Vec<[u16; 3]>) {
+    if let Some(c) = cache {
+        c.begin_texture((marks.width, marks.height));
+    }
     if marks.at.is_empty() {
+        if let Some(c) = cache {
+            c.keep_pieces(Default::default(), Vec::new());
+        }
         return (Vec::new(), Vec::new());
     }
     let wide = widen(marks);
     let marks = &*wide;
     let at = &marks.at;
     let pieces = pieces(marks);
-    let healed = flexdrum_pool::map(&pieces, |piece| heal(linear, marks, &piece.slots));
+    let healed = flexdrum_pool::map(&pieces, |piece| {
+        let pos: Vec<usize> = piece.slots.iter().map(|&k| at[k]).collect();
+        if let Some(px) = cache.and_then(|c| c.healed(&pos, marks)) {
+            return (px, Err(fill_cache::hash(&pos, &[])));
+        }
+        let (px, reads) = heal(linear, marks, &piece.slots);
+        let made = Healed {
+            seen: fill_cache::seen(marks, reads),
+            at: pos,
+            reads,
+            px: px.clone(),
+        };
+        (px, Ok(made))
+    });
+    let mut used = std::collections::HashSet::new();
+    let mut made = Vec::new();
+    let healed: Vec<_> = healed
+        .into_iter()
+        .map(|(px, kept)| {
+            match kept {
+                Ok(m) => made.push(m),
+                Err(key) => {
+                    used.insert(key);
+                }
+            }
+            px
+        })
+        .collect();
+    if let Some(c) = cache {
+        c.keep_pieces(used, made);
+    }
     // In pages of its own, so its memory goes back to the system once used (#186).
     let mut sum = Pages::<[f32; 4]>::zeroed(at.len());
     for (piece, px) in pieces.iter().zip(healed) {
@@ -116,14 +158,14 @@ fn widen(marks: &Marks) -> Cow<'_, Marks> {
 }
 
 /// Disjoint-set forest over `n` items.
-struct Sets(Vec<u32>);
+pub(super) struct Sets(Vec<u32>);
 
 impl Sets {
-    fn new(n: usize) -> Sets {
+    pub(super) fn new(n: usize) -> Sets {
         Sets((0..n as u32).collect())
     }
 
-    fn find(&mut self, mut a: usize) -> usize {
+    pub(super) fn find(&mut self, mut a: usize) -> usize {
         while self.0[a] as usize != a {
             let up = self.0[self.0[a] as usize];
             self.0[a] = up;
@@ -132,7 +174,7 @@ impl Sets {
         a
     }
 
-    fn union(&mut self, a: usize, b: usize) {
+    pub(super) fn union(&mut self, a: usize, b: usize) {
         let (a, b) = (self.find(a), self.find(b));
         // The smaller root wins, so a group's root is its first item.
         if a < b {
@@ -143,7 +185,7 @@ impl Sets {
     }
 
     /// Groups of items joined, each in item order, ordered by first item.
-    fn groups(mut self) -> Vec<Vec<usize>> {
+    pub(super) fn groups(mut self) -> Vec<Vec<usize>> {
         let n = self.0.len();
         let mut id = vec![u32::MAX; n];
         let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -159,9 +201,9 @@ impl Sets {
     }
 }
 
-/// The pieces healed one at a time: groups of 8-connected marked pixels (slots in `marks.at`),
-/// those longer than [`PIECE`] cut across their main axis.
-fn pieces(marks: &Marks) -> Vec<Piece> {
+/// The 8-connected groups of marked pixels: slots in `marks.at`, each group in raster order,
+/// ordered by first pixel.
+fn components(marks: &Marks) -> Vec<Vec<usize>> {
     let (w, at) = (marks.width, &marks.at);
     let slot = |i: usize| at.binary_search(&i).ok();
     let mut sets = Sets::new(at.len());
@@ -178,8 +220,14 @@ fn pieces(marks: &Marks) -> Vec<Piece> {
             }
         }
     }
+    sets.groups()
+}
+
+/// The pieces healed one at a time: groups of 8-connected marked pixels (slots in `marks.at`),
+/// those longer than [`PIECE`] cut across their main axis.
+fn pieces(marks: &Marks) -> Vec<Piece> {
     let mut out = Vec::new();
-    for group in sets.groups() {
+    for group in components(marks) {
         split(marks, group, &mut out);
     }
     out
@@ -308,8 +356,9 @@ const RINGED: u8 = 1;
 const PIECE_PX: u8 = 2;
 const OTHER: u8 = 3;
 
-/// The fill of one piece (slots `piece`), None when no source fits.
-fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>> {
+/// The fill of one piece (slots `piece`), None when no source fits, and the box of the scan
+/// whose marks it read (where the search looked): the fill is the same while they are.
+fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> (Option<Vec<[u16; 3]>>, Rect) {
     let (w, h) = (linear.width as isize, linear.height as isize);
     let pos = |k: usize| {
         let i = marks.at[k];
@@ -355,8 +404,18 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>>
             }
         }
     }
+    // The box around the piece, `d` pixels more each way, within the scan.
+    let boxed = |d: isize| -> Rect {
+        let clamp = |v: isize, hi: isize| v.clamp(0, hi) as usize;
+        (
+            clamp(bx0 - d, w),
+            clamp(by0 - d, h),
+            clamp(bx1 + d + 1, w),
+            clamp(by1 + d + 1, h),
+        )
+    };
     if ring.is_empty() {
-        return None;
+        return (None, boxed(r));
     }
     ring.sort_unstable_by_key(|&(x, y)| (y, x));
 
@@ -409,6 +468,8 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>>
     // Coarse on a grid over half the ring, then every offset around the best on all of it.
     let mut found = None;
     let mut reach = (3 * ext).clamp(12, 1024);
+    // The farthest offset tried: the search reads the marks of the piece and its ring moved by it.
+    let mut tried = 0;
     for _ in 0..2 {
         let step = (reach / STEPS).max(1) as isize;
         let reach_i = reach as isize / step * step;
@@ -418,8 +479,10 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>>
                 try_at(dx, dy, 2, &mut coarse);
             }
         }
+        tried = tried.max(reach_i);
         if let Some((_, cx, cy)) = coarse {
             let fine = step.max(2);
+            tried = tried.max(reach_i + fine);
             for dy in cy - fine + 1..cy + fine {
                 for dx in cx - fine + 1..cx + fine {
                     try_at(dx, dy, 1, &mut found);
@@ -429,7 +492,10 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>>
         }
         reach *= 4;
     }
-    let (_, dx, dy) = found?;
+    let reads = boxed(tried + r);
+    let Some((_, dx, dy)) = found else {
+        return (None, reads);
+    };
 
     // The ring's difference to the source, in the working scale.
     let work = |x: isize, y: isize| [0, 1, 2].map(|c| f32::from(to_work(lin(x, y, c))));
@@ -522,15 +588,15 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> Option<Vec<[u16; 3]>>
             break;
         }
     }
-    Some(
-        px.iter()
-            .zip(&cells)
-            .map(|(&(x, y), &g)| {
-                let s = work(x + dx, y + dy);
-                [0, 1, 2].map(|c| (s[c] + corr[g][c]).round().clamp(0.0, 65535.0) as u16)
-            })
-            .collect(),
-    )
+    let healed = px
+        .iter()
+        .zip(&cells)
+        .map(|(&(x, y), &g)| {
+            let s = work(x + dx, y + dy);
+            [0, 1, 2].map(|c| (s[c] + corr[g][c]).round().clamp(0.0, 65535.0) as u16)
+        })
+        .collect();
+    (Some(healed), reads)
 }
 
 /// Square roots of the 14-bit values, the scale sources are matched on.

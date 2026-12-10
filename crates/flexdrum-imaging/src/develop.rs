@@ -912,16 +912,25 @@ pub fn detection(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Marks> {
 
 /// [`repair`] from `detected`, what [`detection`] found on `linear` under `s` at `dpi`: the brush
 /// edits applied to it, then the fill. Equal to [`repair`]; the detection is kept apart so a
-/// brush stroke does not detect again.
+/// brush stroke does not detect again, and the fills in `fills` (kept from earlier repairs of
+/// `linear`) so it refills only what the stroke changed.
 pub fn repair_detected(
     linear: &Image,
     s: &ImageSetting,
     dpi: f64,
     detected: &Marks,
+    fills: Option<&repair::FillCache>,
 ) -> Option<Repaired> {
     let plan = repair_params(s, dpi)?;
-    let mask = plan_marks(detected, &plan).to_mask();
-    let (image, mask) = repair::apply(linear, &plan.p, Some(mask));
+    let marks = plan_marks(detected, &plan);
+    let (image, mask) = match fills {
+        // Kept fills: refill only what changed since the last repair of `linear`.
+        Some(f) => {
+            let (patch, marks) = repair::Patch::find_kept(linear, &plan.p, Some(marks), Some(f));
+            (patch.apply(linear, 0, &plan.p), marks.to_mask())
+        }
+        None => repair::apply(linear, &plan.p, Some(marks.to_mask())),
+    };
     Some(Repaired {
         key: RepairKey::of(s, &plan),
         image,
@@ -964,7 +973,7 @@ pub struct Repaired {
 /// The dust repair a setting asks for on linear data at `dpi`; None when it changes nothing.
 /// The first stage of [`develop_scaled`]: nothing runs before it.
 pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
-    repair_detected(linear, s, dpi, &detection(linear, s, dpi)?)
+    repair_detected(linear, s, dpi, &detection(linear, s, dpi)?, None)
 }
 
 /// The dust mask a setting finds on linear data at `dpi`, brush edits applied (unrepaired, not
