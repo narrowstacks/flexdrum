@@ -117,6 +117,12 @@ recording):
 Expect "the driver sent exactly the recorded commands". `bringup-1-replay\previews\` then holds a
 3F of each preview.
 
+A redacted session from the 848 is committed as `crates/flextight/tests/fixtures/848-r185-holder`
+(connect, usage, state pages and a 60x60x3 holder read; no preview, to keep it small) and replayed
+by `crates/flextight/tests/real_848.rs`. If a driver change makes that test fail on purpose,
+re-record it with the scanner: `flexctl bringup run --holders 60x60x3 --no-preview --out b`, then
+`flexctl bringup fixture b crates/flextight/tests/fixtures/848-r185-holder`.
+
 ## 3. FlexColor reference trace (about 15 min)
 
 The same steps in FlexColor, recorded with `tools/scsiscan-trace`, so the two command sequences

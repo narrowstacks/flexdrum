@@ -1,0 +1,87 @@
+{
+  "answers": [
+    {
+      "answer": "60x60x3",
+      "question": "Insert a holder and type a label for it (Enter alone when done)"
+    },
+    {
+      "answer": "",
+      "question": "Insert a holder and type a label for it (Enter alone when done)"
+    }
+  ],
+  "arch": "x86_64",
+  "device": "\\\\.\\Scanner0",
+  "finished": 1796946675.6587384,
+  "firmware": "R185",
+  "format": 1,
+  "options": {
+    "extra_probes": false,
+    "firmware_files": {
+      "ccd_fpga": 3,
+      "main_fpga": 10,
+      "os": 185
+    },
+    "ignore_firmware": false,
+    "previews": false
+  },
+  "os": "windows",
+  "scanner": "Imacon Flextight 848",
+  "serial": "FAKESN0000",
+  "simulated": false,
+  "started": 1796946669.2563355,
+  "steps": [
+    {
+      "at": 0.0020909,
+      "files": [
+        "inquiry.json"
+      ],
+      "name": "connect",
+      "ok": true,
+      "seconds": 0.007788,
+      "summary": "Imacon Flextight 848 firmware R185 status 0000"
+    },
+    {
+      "at": 0.010478,
+      "files": [
+        "usage.jsonl"
+      ],
+      "name": "usage-start",
+      "ok": true,
+      "seconds": 0.6215930000000001,
+      "summary": "power-on time 4278471512, power-ups 299, film scans 5920"
+    },
+    {
+      "at": 0.6324302,
+      "files": [
+        "state.json"
+      ],
+      "name": "state",
+      "ok": true,
+      "seconds": 0.04869849999999998,
+      "summary": "11 pages read, 0 failed, optics: factory calibration"
+    },
+    {
+      "at": 0.6814942,
+      "files": [
+        "holders/01-60x60x3.json",
+        "holders/01-60x60x3-read1.csv"
+      ],
+      "name": "holder 01-60x60x3",
+      "ok": true,
+      "seconds": 5.0967991999999995,
+      "summary": "code 770b: 60x60x3 after 1 read(s)"
+    },
+    {
+      "at": 5.7786463999999995,
+      "files": [
+        "usage.jsonl"
+      ],
+      "name": "usage-end",
+      "ok": true,
+      "seconds": 0.6210401000000001,
+      "summary": "power-on time 4278471512, power-ups 299, film scans 5920"
+    }
+  ],
+  "tool": "flexctl 0.1.0",
+  "trace_lines": 188
+}
