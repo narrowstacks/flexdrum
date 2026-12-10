@@ -12,7 +12,10 @@ one-item-appcast-per-release model.
 | Windows 10 1809+ (x64, arm64) | `Flexdrum-<v>-windows-<arch>-setup.exe` (Inno Setup 7, per-user by default) | WinSparkle, from `appcast-windows.xml` |
 | Linux x86_64, aarch64 | `Flexdrum-<v>-linux-<arch>.AppImage` and `flexdrum_<v>_<arch>.deb` | the app checks `appcast-linux.xml` and links to the release; it installs nothing |
 
-Every release also carries `SHA256SUMS`. The `.deb` installs the udev rule
+| macOS 10.13+, Windows, Linux | `flexctl-<v>-<platform>.zip`: `flexctl` alone, for machines without the app (platform `macos`, `windows-x64`, `windows-arm64`, `linux-x86_64`, `linux-aarch64`) | `flexctl self-update`, from `flexctl.json` |
+
+Every release also carries `SHA256SUMS`, and the install scripts `install.sh` and `install.ps1`
+(from `packaging/install/`) that the README's one-line commands run. The `.deb` installs the udev rule
 (`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; AppImage users
 copy it by hand (instructions in the file).
 
@@ -29,7 +32,7 @@ copy it by hand (instructions in the file).
   `packaging/update.env`; the private half is only in the `SPARKLE_ED_PRIVATE_KEY` secret and the
   release manager's keychain.
 - The feed base and public key are compiled in by the release scripts (`option_env!` in
-  `crates/flexdrum/src/updates.rs`) and, on macOS, also written to `Info.plist` (`SUFeedURL`,
+  `crates/flexdrum-update`, shared by the app and `flexctl`) and, on macOS, also written to `Info.plist` (`SUFeedURL`,
   `SUPublicEDKey`), where Sparkle reads them. A plain `cargo build` has neither, so development
   builds never offer to replace themselves.
 - Sparkle and WinSparkle are loaded at run time (`platform/macos.rs`, `platform/windows.rs`) from
@@ -109,6 +112,34 @@ key: `FLEXDRUM_UPDATE_KEY=<base64 public key> tools/release/macos.sh` (the envir
 Pinned third-party downloads (Sparkle, WinSparkle, appimagetool) are in `tools/release/pins.env`
 with their SHA-256 and cached in `target/release-deps`.
 
+## flexctl on its own
+
+Each build script also zips `flexctl` alone: the Mac's is the signed, universal copy from the app
+(x86_64 part for 10.13), notarised as a zip. In the publish job `tools/release/flexctl.py` adds
+`flexctl.sig` to each zip (the binary's Ed25519 signature, same key and `sign_update` as the
+appcasts) and writes `flexctl.json`, one line per platform with the zip's name, size and SHA-256.
+
+- `install.sh` / `install.ps1` read `flexctl.json`, download this machine's zip, check its
+  SHA-256, run the binary once and install it (see `docs/cli.md`, "Installing and updating").
+- `flexctl self-update` (`crates/flexctl/src/self_update.rs`) checks the zip's signature against
+  the compiled-in key, which is what makes `--from` (a zip from a USB stick or a mirror) safe, then
+  runs the new binary and swaps it in. It refuses copies the app, Homebrew, the `.deb` or the
+  Windows installer own.
+
+## Homebrew
+
+The tap is `narrowstacks/homebrew-flexdrum` (create it, public, with an empty `Casks/`). Its casks
+come from the templates in `packaging/homebrew/`: `flexdrum` (the DMG; `auto_updates`, since
+Sparkle updates the app, and it links `flexctl`) and `flexctl` (the macOS zip alone). They conflict
+with each other, as both provide `flexctl`.
+
+`.github/workflows/homebrew.yml` runs when a release is published (not on the tag, since releases
+start as drafts), skips prereleases, fills in the version and the hashes from `SHA256SUMS` with
+`tools/release/homebrew.sh`, and pushes to the tap. It needs `HOMEBREW_TAP_TOKEN`, a fine-grained
+token with Contents read and write on the tap only; without it the job only leaves a notice. Run it
+by hand (Actions > Homebrew, with a tag) to redo one. The official `homebrew/cask` needs notability
+(75 stars, or 225 when the owner submits), so it comes later.
+
 ## Icon
 
 `packaging/icons/flexdrum.svg` is a temporary icon: Lucide's `scan-line` (ISC license, the icon set
@@ -123,5 +154,8 @@ and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
 - Sparkle quits the app through `NSApplication terminate:` when installing, which skips Flexdrum's
   quit guard (unsaved documents, running batch). A Sparkle delegate that postpones installation
   while work is open would fix it.
+- `flexctl self-update` and the install scripts were tested on macOS only (a throwaway key,
+  `--from` with good, tampered and unsigned zips, `install.sh` from a local folder); `install.ps1`
+  has not run.
 - No beta channel: stenobar's `sparkle:channel` approach would add one.
 - The AppImage relies on the host's Vulkan, Wayland/X11 and fontconfig libraries.

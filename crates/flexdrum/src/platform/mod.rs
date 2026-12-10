@@ -254,28 +254,3 @@ pub fn updater_set_auto(on: bool) {
 pub fn updater_stop() {
     imp::updater_stop()
 }
-
-/// Fetches `url` with the system's `curl` (in macOS, Windows 10 1803 and later, and every
-/// desktop Linux), so the app carries no HTTP or TLS stack of its own. Blocking.
-pub fn http_get(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
-    let out = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--max-time",
-        ])
-        .arg(timeout.as_secs().max(1).to_string())
-        .args(["--proto", "=https", "--user-agent"])
-        .arg(format!("Flexdrum/{}", env!("CARGO_PKG_VERSION")))
-        .arg(url)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("could not run curl: {e}"))?;
-    if out.status.success() {
-        Ok(out.stdout)
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
-}

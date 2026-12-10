@@ -3,26 +3,18 @@
 //! (both through `platform::updater_*`). Linux has no updater: the app reads its appcast itself,
 //! here, and links to the release page.
 //!
-//! The feed address and the EdDSA public key are baked in at build time from
-//! `packaging/update.env` by the release scripts. A build without them (any `cargo build`) has
-//! no updates at all, so a development build never offers to replace itself.
+//! The feed address, the EdDSA public key and the version rules are shared with `flexctl`
+//! (`flexdrum-update`). A build without the feed and key (any `cargo build`) has no updates at
+//! all, so a development build never offers to replace itself.
 
 use std::cmp::Ordering;
 use std::time::Duration;
 
-/// Where the appcasts are, when this build was made by the release scripts.
-const FEED_BASE: Option<&str> = option_env!("FLEXDRUM_UPDATE_BASE");
+pub use flexdrum_update::{PUBLIC_KEY, compare_versions};
 
-/// The base64 Ed25519 public key update downloads are signed with (Sparkle's `SUPublicEDKey`).
-pub const PUBLIC_KEY: Option<&str> = option_env!("FLEXDRUM_UPDATE_KEY");
-
-/// This OS's appcast (each OS has its own file under the feed base), when this build has one.
+/// This OS's appcast (each OS has its own file in the release feed), when this build has one.
 pub fn feed_url() -> Option<String> {
-    Some(format!(
-        "{}/{}",
-        FEED_BASE?.trim_end_matches('/'),
-        crate::platform::APPCAST
-    ))
+    flexdrum_update::feed_url(crate::platform::APPCAST)
 }
 
 /// How often automatic checks run (Sparkle's and WinSparkle's default too).
@@ -103,58 +95,6 @@ pub fn newest_after(releases: &[Release], current: &str) -> Option<Release> {
         .cloned()
 }
 
-/// Compares dotted versions the way Sparkle does for plain numbers: component by component,
-/// numbers as numbers, a missing component as 0. A pre-release suffix (`1.0.0-beta.2`) sorts
-/// before the release it leads to.
-pub fn compare_versions(a: &str, b: &str) -> Ordering {
-    let split = |v: &str| {
-        let v = v.trim().trim_start_matches('v');
-        match v.split_once('-') {
-            Some((main, pre)) => (main.to_string(), Some(pre.to_string())),
-            None => (v.to_string(), None),
-        }
-    };
-    let (am, ap) = split(a);
-    let (bm, bp) = split(b);
-    let nums = |s: &str| -> Vec<u64> { s.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    let (an, bn) = (nums(&am), nums(&bm));
-    for i in 0..an.len().max(bn.len()) {
-        let o = an
-            .get(i)
-            .copied()
-            .unwrap_or(0)
-            .cmp(&bn.get(i).copied().unwrap_or(0));
-        if o != Ordering::Equal {
-            return o;
-        }
-    }
-    match (ap, bp) {
-        (None, None) => Ordering::Equal,
-        (None, Some(_)) => Ordering::Greater,
-        (Some(_), None) => Ordering::Less,
-        (Some(x), Some(y)) => compare_pre(&x, &y),
-    }
-}
-
-/// Pre-release tags (`beta.2`, `rc.1`) by part: numbers as numbers, words as text.
-fn compare_pre(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.split('.'), b.split('.'));
-    loop {
-        let o = match (a.next(), b.next()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => Ordering::Less,
-            (Some(_), None) => Ordering::Greater,
-            (Some(x), Some(y)) => match (x.parse::<u64>(), y.parse::<u64>()) {
-                (Ok(x), Ok(y)) => x.cmp(&y),
-                _ => x.cmp(y),
-            },
-        };
-        if o != Ordering::Equal {
-            return o;
-        }
-    }
-}
-
 /// This machine's `sparkle:os` value on Linux (`linux-x86_64`, `linux-aarch64`).
 pub fn linux_os() -> String {
     format!("linux-{}", std::env::consts::ARCH)
@@ -162,7 +102,11 @@ pub fn linux_os() -> String {
 
 /// Checks the feed for a newer release for `os`, blocking: run it off the main thread.
 pub fn check(feed: &str, os: &str) -> Outcome {
-    match crate::platform::http_get(feed, Duration::from_secs(30)) {
+    match flexdrum_update::http_get(
+        feed,
+        Duration::from_secs(30),
+        &format!("Flexdrum/{VERSION}"),
+    ) {
         Ok(body) => match String::from_utf8(body)
             .map_err(|e| format!("appcast: {e}"))
             .and_then(|xml| parse_appcast(&xml, os))
@@ -237,17 +181,6 @@ mod tests {
         assert_eq!(newest_after(&r, "0.1.0").unwrap().version, "0.3.0");
         assert_eq!(newest_after(&r, "0.3.0"), None);
         assert_eq!(newest_after(&r, "0.4.0"), None);
-    }
-
-    #[test]
-    fn versions_compare_by_number() {
-        use Ordering::*;
-        assert_eq!(compare_versions("0.10.0", "0.9.9"), Greater);
-        assert_eq!(compare_versions("1.0", "1.0.0"), Equal);
-        assert_eq!(compare_versions("v1.2.0", "1.2.0"), Equal);
-        assert_eq!(compare_versions("1.0.0-beta.2", "1.0.0"), Less);
-        assert_eq!(compare_versions("1.0.0-beta.10", "1.0.0-beta.9"), Greater);
-        assert_eq!(compare_versions("1.0.0-rc.1", "1.0.0-beta.3"), Greater);
     }
 
     #[test]

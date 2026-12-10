@@ -12,10 +12,15 @@ flexdrum-imaging.workspace = true
 flexdrum-library.workspace = true
 flexdrum-acquisition.workspace = true
 flexdrum-session.workspace = true
+# self-update: the release feed, versions and signatures, shared with the app.
+flexdrum-update.workspace = true
 log.workspace = true
 clap = { version = "4", features = ["derive", "env"] }
 env_logger = "0.11"
 serde_json = "1"
+# self-update: reading a release zip (the same build flextight uses) and checking its hash.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+sha2 = "0.11"
 # Local dates for `stats` periods; already used by the library.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The app's config folder, for its name presets (names.rs).

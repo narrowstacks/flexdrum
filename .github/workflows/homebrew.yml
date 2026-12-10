@@ -1,0 +1,66 @@
+# When a release is published (not when it is tagged: releases start as drafts), updates the
+# casks in the tap, narrowstacks/homebrew-flexdrum, so `brew install --cask
+# narrowstacks/flexdrum/flexdrum` (or .../flexctl) installs it. Prereleases are skipped.
+#
+# Secret: HOMEBREW_TAP_TOKEN, a fine-grained token with Contents read and write on the tap
+# repository only. Without it the job does nothing. See docs/releasing.md.
+name: Homebrew
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to the tap (v0.2.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  tap:
+    name: Update the tap
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    env:
+      HAS_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: No tap token
+        if: env.HAS_TAP_TOKEN != 'true'
+        run: echo "::notice::HOMEBREW_TAP_TOKEN is not set; the tap was not updated"
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TAP_TOKEN == 'true'
+
+      - name: Write the casks
+        if: env.HAS_TAP_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP"
+          tools/release/homebrew.sh "${TAG#v}" "$RUNNER_TEMP/SHA256SUMS" "$RUNNER_TEMP/casks"
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TAP_TOKEN == 'true'
+        with:
+          repository: narrowstacks/homebrew-flexdrum
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Push
+        if: env.HAS_TAP_TOKEN == 'true'
+        working-directory: tap
+        run: |
+          mkdir -p Casks
+          cp "$RUNNER_TEMP"/casks/Casks/*.rb Casks/
+          git add Casks
+          if git diff --cached --quiet; then
+            echo "The tap already has $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "flexdrum, flexctl ${TAG#v}"
+          git push

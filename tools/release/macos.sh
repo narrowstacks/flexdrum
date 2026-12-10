@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the macOS release: universal Flexdrum.app with Sparkle and flexctl inside, signed,
-# notarised and stapled, in dist/Flexdrum-<version>-macos.dmg. See docs/releasing.md.
+# notarised and stapled, in dist/Flexdrum-<version>-macos.dmg, and flexctl alone in
+# dist/flexctl-<version>-macos.zip. See docs/releasing.md.
 #
 # Signing and notarisation are optional, so the script also runs before the certificates exist:
 #   CODESIGN_IDENTITY  "Developer ID Application: ..." (unset: ad-hoc signature, no notarisation)
@@ -77,6 +78,18 @@ if $can_notarize; then
     xcrun stapler validate "$app"
 fi
 
+# flexctl on its own, for `flexctl self-update` and packaging/install/install.sh: the signed copy
+# from the app, zipped; tools/release/flexctl.py adds the update signature when publishing.
+cli_zip="dist/flexctl-$version-macos.zip"
+cli=$(mktemp -d "${TMPDIR:-/tmp}/flexctl-zip.XXXXXX")
+cp "$app/Contents/MacOS/flexctl" "$cli/flexctl"
+rm -f "$cli_zip"
+ditto -c -k --norsrc --noextattr --noacl "$cli/flexctl" "$cli_zip"
+rm -rf "$cli"
+if $can_notarize; then
+    notarize "$cli_zip"
+fi
+
 dmg="dist/Flexdrum-$version-macos.dmg"
 stage=$(mktemp -d "${TMPDIR:-/tmp}/flexdrum-dmg.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -96,3 +109,4 @@ else
     echo "note: not notarised (set CODESIGN_IDENTITY and NOTARY_PROFILE or NOTARY_KEY_PATH)" >&2
 fi
 echo "$dmg"
+echo "$cli_zip"

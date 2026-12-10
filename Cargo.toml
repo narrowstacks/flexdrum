@@ -17,6 +17,7 @@ flexdrum-library = { path = "crates/flexdrum-library" }
 flexdrum-acquisition = { path = "crates/flexdrum-acquisition" }
 flexdrum-session = { path = "crates/flexdrum-session" }
 flextight-remote = { path = "crates/flextight-remote" }
+flexdrum-update = { path = "crates/flexdrum-update" }
 thiserror = "2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }

@@ -1,6 +1,7 @@
 # Builds the Windows release for one architecture: flexdrum.exe and flexctl.exe (signed when a
 # certificate is set up) with WinSparkle.dll, in dist\Flexdrum-<version>-windows-<arch>-setup.exe
-# (Inno Setup 7). See docs/releasing.md.
+# (Inno Setup 7), and flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip. See
+# docs/releasing.md.
 #
 #   pwsh tools\release\windows.ps1 -Arch x64      (or arm64)
 #
@@ -132,6 +133,12 @@ Copy-Item "$target\$triple\release\flexdrum.exe", "$target\$triple\release\flexc
 Copy-Item "$ws\$wsArch\Release\WinSparkle.dll" $stage
 Copy-Item "$ws\COPYING" (Join-Path $stage 'WinSparkle-LICENSE.txt')
 Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'))
+
+# flexctl on its own, for `flexctl self-update` and packaging/install/install.ps1;
+# tools/release/flexctl.py adds the update signature when publishing.
+$cliZip = "dist\flexctl-$version-windows-$Arch.zip"
+Remove-Item $cliZip -ErrorAction SilentlyContinue
+Compress-Archive (Join-Path $stage 'flexctl.exe') $cliZip
 
 Step 'Building the installer'
 Invoke-Checked (Find-Iscc) @('/Q', "/DAppVersion=$version", "/DArch=$Arch", "/DSourceDir=$(Resolve-Path $stage)", 'packaging\windows\flexdrum.iss')

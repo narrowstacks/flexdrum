@@ -82,6 +82,33 @@ does the same.
 
 Flexdrum never writes to scanner flash.
 
+## Installing
+
+Downloads are on the [releases page](https://github.com/narrowstacks/flexdrum/releases) once the
+first release is out: a DMG for macOS 11 and later, an installer for Windows 10 and 11 (x64 and
+ARM64), and an AppImage and `.deb` for Linux. The app updates itself.
+
+With Homebrew on macOS:
+
+```sh
+brew install --cask narrowstacks/flexdrum/flexdrum
+```
+
+Only the command line tool, `flexctl` (macOS 10.13 and later, Linux):
+
+```sh
+curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex
+```
+
+`flexctl self-update` keeps that copy current; see
+[docs/cli.md](docs/cli.md#installing-and-updating).
+
 ## Building
 
 Requirements: Rust (the version is pinned in `rust-toolchain.toml` and installed by `rustup`
