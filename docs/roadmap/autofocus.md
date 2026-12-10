@@ -47,7 +47,7 @@ batches (one focus per crop) and to the preview (an optional focus check).
   over the network too (`Command::CheckFocus`, `Event::FocusChecked`, wire version 4).
   `tests/ui/check-focus.txt`.
 
-Verified on the 848 (2026-12-10): Check focus, autofocus scans and a batch in the app, and
+Verified on the 848 (2026-12-09): Check focus, autofocus scans and a batch in the app, and
 `flexctl check-focus` and `scan --autofocus`. Left: switching autofocus on by default.
 
 ## Implementation ideas
