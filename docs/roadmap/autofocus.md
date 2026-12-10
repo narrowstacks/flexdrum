@@ -41,8 +41,13 @@ batches (one focus per crop) and to the preview (an optional focus check).
   it moved the lens (Info section), and a sweep with no clear peak warns on its job.
 - `tests/ui/autofocus.txt` scans 2000 steps out of focus and checks the correction.
 
-Left: the "Check focus" popover with the score curve, and the hardware check (then on by
-default).
+- Check focus: the Scan section's "Check focus" button sweeps the selected crop (or the first)
+  without scanning it and shows each lens position's sharpness in a popover, with where
+  autofocus would move the lens (`Scanner::check_focus`, `workspace/focus_check.rs`). It works
+  over the network too (`Command::CheckFocus`, `Event::FocusChecked`, wire version 4).
+  `tests/ui/check-focus.txt`.
+
+Left: the hardware check on the 848 (then autofocus on by default).
 
 ## Implementation ideas
 

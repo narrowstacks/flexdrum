@@ -22,6 +22,7 @@ mod empty_states;
 mod filmstrip;
 mod firmware;
 mod focus;
+mod focus_check;
 mod frames;
 mod fx;
 mod grid;
@@ -589,6 +590,8 @@ pub struct Workspace {
     // Viewer.
     gesture: Option<Gesture>,
     crop_sel: Option<usize>,
+    /// The Check focus popover's state; None when closed.
+    focus_check: Option<focus_check::FocusCheck>,
     aspect: Aspect,
     portrait: bool,
     /// Viewer magnification relative to fitting the whole image.
@@ -849,6 +852,7 @@ impl Workspace {
             focus,
             gesture: None,
             crop_sel: None,
+            focus_check: None,
             aspect: Aspect::Free,
             portrait: false,
             view_zoom: 1.0,

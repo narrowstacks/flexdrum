@@ -37,11 +37,21 @@ pub enum FocusUse {
 }
 
 /// A focus sweep's scores, one per line, and the correction they give.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sweep {
     pub scores: Vec<f64>,
     /// Steps to add to both carriages; None when no clear peak (see [`best_offset`]).
     pub offset: Option<i32>,
+    /// Carriage steps the sweep covered, centered on the planned focus.
+    pub range: u32,
+}
+
+impl Sweep {
+    /// Lens position of line `i` against the planned focus, in carriage steps: the sweep starts
+    /// `range / 2` past it and steps back [`STEP`] a line.
+    pub fn line_offset(&self, i: usize) -> i32 {
+        (self.range / 2) as i32 - STEP * i as i32
+    }
 }
 
 /// Sweep range in carriage steps (`GetAutoFocusRange`): 20000 at 800 dpi or more, else twice

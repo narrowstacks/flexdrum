@@ -66,6 +66,22 @@ impl Workspace {
             })
             .collect();
         out += &format!("autofocus: {} lines={focus:?}\n", self.settings.autofocus);
+        out += &format!(
+            "focus check: {}\n",
+            match &self.focus_check {
+                None => "none".to_string(),
+                Some(super::focus_check::FocusCheck::Running { crop }) => {
+                    format!("running crop={}", crop + 1)
+                }
+                Some(super::focus_check::FocusCheck::Done { crop, sweep }) => format!(
+                    "done crop={} offset={:?} lines={}",
+                    crop + 1,
+                    sweep.offset,
+                    sweep.scores.len()
+                ),
+                Some(super::focus_check::FocusCheck::Failed(e)) => format!("failed {e}"),
+            }
+        );
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
             "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",

@@ -6,6 +6,7 @@
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::discovery::Candidate;
+use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
 use flextight::scanner::{ScanInfo, ScanRequest};
@@ -52,6 +53,10 @@ pub enum Command {
     SetCalPolicy(CalPolicy),
     /// Read the scanner's usage log and service record (read-only). Also done on connecting.
     ReadUsage,
+    /// Calibrate and sweep the focus for a scan of `request` without scanning it (the app's
+    /// Check focus). Answered by [`Event::FocusChecked`] or a [`Step::CheckFocus`] error, then
+    /// [`Event::Idle`].
+    CheckFocus(ScanRequest),
 }
 
 /// What a band of live rows belongs to.
@@ -151,6 +156,8 @@ pub enum Event {
     },
     /// The scanner's own usage counters and service record, or why they could not be read.
     Usage(Result<Usage, String>),
+    /// The focus sweep of [`Command::CheckFocus`].
+    FocusChecked(Sweep),
     Idle,
     /// A step that is not a batch job failed: what the session was doing, and why.
     /// [`StepError::describe`] is the text the user reads.
@@ -248,6 +255,8 @@ pub enum Step {
     Scan,
     /// The usage log asked for without a scanner.
     ReadUsage,
+    /// Checking the focus.
+    CheckFocus,
 }
 
 impl Step {
@@ -260,6 +269,7 @@ impl Step {
             Step::Preview => "Preview failed",
             Step::Scan => "Scan failed",
             Step::ReadUsage => "Reading the usage log failed",
+            Step::CheckFocus => "Checking the focus failed",
         }
     }
 }

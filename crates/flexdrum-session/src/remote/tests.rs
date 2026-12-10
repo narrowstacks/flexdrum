@@ -19,6 +19,7 @@ use super::wire::{self, LinkError};
 use super::{RemoteHost, Secret};
 use crate::spill::{MEMORY_BOUND, Spill};
 use crate::{Command, Event, LiveTarget, ScanJob, Session, Source, Step, StepError};
+use flextight::focus::FocusUse;
 
 const SECRET: &str = "TEST1-SECRT-FOR22-THE33-HOST4";
 
@@ -213,6 +214,94 @@ fn preview(session: &Session) {
         frame,
         detect: None,
     });
+}
+
+/// A crop of `job(1)` with autofocus on, the sweep reading a line with detail.
+fn focus_job(id: u64) -> ScanJob {
+    let mut j = job(id);
+    let r = &mut j.request;
+    (r.crop_left, r.crop_top, r.crop_width, r.crop_height) = (2.0, 2.0, 2.0, 0.5);
+    r.autofocus = true;
+    r.focus_line_cm = Some(2.1);
+    j
+}
+
+/// What a session answers to a focus check, up to Idle: the sweep, or the error's text.
+fn checked(events: &async_channel::Receiver<Event>) -> Result<flextight::focus::Sweep, String> {
+    let mut got = Err("no answer".to_string());
+    loop {
+        match recv(events) {
+            Event::FocusChecked(s) => got = Ok(s),
+            Event::Error { during, error } => got = Err(error.describe(during)),
+            Event::Idle => return got,
+            _ => {}
+        }
+    }
+}
+
+/// The `ScanInfo` of each scan up to Idle.
+fn scanned_infos(events: &async_channel::Receiver<Event>) -> Vec<flextight::scanner::ScanInfo> {
+    let mut infos = Vec::new();
+    loop {
+        match recv(events) {
+            Event::Scanned { info, .. } => infos.push(info),
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
+            Event::Idle => return infos,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn focus_check_and_autofocus_scans_work_over_the_network_as_locally() {
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&local_session, &local_events, Source::Simulator);
+
+    // Check focus: the same sweep comes back from the host as from a local scanner.
+    let req = focus_job(1).request;
+    session.send(Command::CheckFocus(req.clone()));
+    local_session.send(Command::CheckFocus(req));
+    let (remote_sweep, local_sweep) = (checked(&events).unwrap(), checked(&local_events).unwrap());
+    assert_eq!(
+        (remote_sweep.range, remote_sweep.scores.len()),
+        (20000, 400)
+    );
+    assert!(remote_sweep.offset.is_some_and(|by| by.abs() <= 25));
+    // JSON carries the scores to within the last bit; the correction is the same.
+    assert_eq!(
+        (remote_sweep.offset, remote_sweep.range),
+        (local_sweep.offset, local_sweep.range)
+    );
+    assert_eq!(remote_sweep.scores.len(), local_sweep.scores.len());
+    for (r, l) in remote_sweep.scores.iter().zip(&local_sweep.scores) {
+        assert!((r - l).abs() <= 1e-12 * l.abs().max(1.0), "{r} vs {l}");
+    }
+
+    // A batch with autofocus on: each scan says what autofocus did, as it would locally.
+    let jobs = || vec![focus_job(2), job(3)];
+    session.send(Command::Scan(jobs()));
+    local_session.send(Command::Scan(jobs()));
+    let (remote_infos, local_infos) = (scanned_infos(&events), scanned_infos(&local_events));
+    let focus: Vec<_> = remote_infos.iter().map(|i| i.focus).collect();
+    assert!(
+        matches!(focus[0], FocusUse::Corrected(by) if by.abs() <= 25),
+        "{focus:?}"
+    );
+    assert_eq!(focus[1], FocusUse::Off);
+    assert_eq!(
+        focus,
+        local_infos.iter().map(|i| i.focus).collect::<Vec<_>>()
+    );
+
+    // A preview cannot be checked: the host says why, as a local session does.
+    let mut preview_req = job(4).request;
+    preview_req.preview = true;
+    session.send(Command::CheckFocus(preview_req));
+    let e = checked(&events).unwrap_err();
+    assert!(e.starts_with("Checking the focus failed"), "{e}");
 }
 
 #[test]

@@ -123,6 +123,7 @@ impl Workspace {
                 }
             }
             Event::Usage(u) => self.stats.usage = Some(u),
+            Event::FocusChecked(sweep) => self.focus_checked(sweep),
             Event::Progress { fraction, message } => {
                 self.set_progress(Some((fraction, message)), cx)
             }
@@ -314,6 +315,9 @@ impl Workspace {
                 self.live = None;
                 self.busy = false;
                 self.set_progress(None, cx);
+                if during == crate::session::Step::CheckFocus {
+                    self.focus_check = Some(super::focus_check::FocusCheck::Failed(e.clone()));
+                }
                 self.status = e;
                 self.refresh_menus(cx);
             }

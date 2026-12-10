@@ -104,9 +104,8 @@ impl Workspace {
 
     /// [`Workspace::jobs`], named at `now`.
     pub(super) fn jobs_at(&self, now: crate::clock::Now) -> Vec<batch::PlannedJob> {
-        let preview = self.target_preview().map(|i| &self.docs[i]);
-        let (crops, size) = match (self.batch_crops(), preview) {
-            (Some((_, crops)), Some(d)) => (crops, Some(d.size_cm())),
+        let (crops, size) = match (self.batch_crops(), self.target_preview()) {
+            (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
             _ => (Vec::new(), None),
         };
         let opts = self.scan_options();
@@ -119,10 +118,17 @@ impl Workspace {
             |_, _, _| String::new(),
         );
         if self.settings.autofocus {
-            batch::autofocus_jobs(&mut jobs, preview.map(|d| (&**d.view(), d.size_cm())));
+            batch::autofocus_jobs(&mut jobs, self.focus_preview());
         }
         self.name_jobs(&mut jobs, None, now);
         jobs
+    }
+
+    /// The target preview's view image and size in cm, which autofocus picks each crop's
+    /// sweep line from.
+    pub(super) fn focus_preview(&self) -> Option<(&flexdrum_imaging::image::Image, (f32, f32))> {
+        let d = &self.docs[self.target_preview()?];
+        Some((&**d.view(), d.size_cm()))
     }
 
     pub(super) fn start_preview(&mut self, cx: &mut Context<Self>) {
@@ -242,7 +248,10 @@ impl Workspace {
 
     pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
         // An open sheet goes first: Esc in Settings during a scan must not cancel the scan.
-        if self.gesture.take().is_some() || self.sheet.take().is_some() {
+        if self.gesture.take().is_some()
+            || self.sheet.take().is_some()
+            || (!self.busy && self.focus_check.take().is_some())
+        {
         } else if self.busy {
             self.session.cancel();
             self.status = "Canceling...".into();

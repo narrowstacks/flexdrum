@@ -84,8 +84,9 @@ impl Workspace {
                             })),
                     )),
                 );
+            panel = panel.child(div().pt_1p5().child(self.check_focus_button(cx)));
             panel = panel.child(
-                div().pt_1p5().child(tid(
+                div().pt_1().child(tid(
                     "preview-and-scan",
                     button("preview-and-scan", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(IconName::ScanLine))

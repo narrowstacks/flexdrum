@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
+use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
-use flextight::scanner::ScanInfo;
+use flextight::scanner::{ScanInfo, ScanRequest};
 use flextight::usage::Usage;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -27,7 +28,9 @@ use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, Step
 /// whether it connects or pairs by code (#286).
 /// 3: failures travel typed ([`WireJobFailure`], [`WireStepError`], [`WireError`]), not as
 /// text the client parses back (#334).
-pub const VERSION: u16 = 3;
+/// 4: Check focus (`CheckFocus`, `FocusChecked`) and the autofocus fields on scan requests
+/// and results (#389).
+pub const VERSION: u16 = 4;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
@@ -519,6 +522,7 @@ pub enum ToHost {
     Scan(Vec<ScanJob>),
     SetCalPolicy(CalPolicy),
     ReadUsage,
+    CheckFocus(ScanRequest),
     Cancel,
     Skip(u64),
     Reorder(Vec<u64>),
@@ -535,6 +539,7 @@ impl ToHost {
             Command::Scan(jobs) => ToHost::Scan(jobs),
             Command::SetCalPolicy(p) => ToHost::SetCalPolicy(p),
             Command::ReadUsage => ToHost::ReadUsage,
+            Command::CheckFocus(r) => ToHost::CheckFocus(r),
         }
     }
 }
@@ -625,6 +630,7 @@ pub enum WireEvent {
         rows: u32,
     },
     Usage(Result<Usage, String>),
+    FocusChecked(Sweep),
     Idle,
     Error {
         during: Step,
@@ -801,6 +807,7 @@ pub fn outgoing(e: Event) -> Outgoing {
             error: error.map(|e| (&e).into()),
         }),
         Event::Usage(u) => Outgoing::Event(WireEvent::Usage(u)),
+        Event::FocusChecked(s) => Outgoing::Event(WireEvent::FocusChecked(s)),
         Event::Idle => Outgoing::Event(WireEvent::Idle),
         Event::Error { during, error } => Outgoing::Event(WireEvent::Error {
             during,
@@ -881,6 +888,7 @@ pub fn incoming(e: WireEvent, rows: &mut Assembly) -> Option<Event> {
             error: error.map(Into::into),
         },
         WireEvent::Usage(u) => Event::Usage(u),
+        WireEvent::FocusChecked(s) => Event::FocusChecked(s),
         WireEvent::Idle => Event::Idle,
         WireEvent::Error { during, error } => Event::Error {
             during,
@@ -1038,15 +1046,15 @@ mod tests {
 
     #[test]
     fn hellos_and_keys_are_unchanged() {
-        assert_eq!(VERSION, 3);
-        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x03\0\0");
-        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x03\0\x02");
-        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x03\0\x01");
-        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x03\0\x03");
-        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x03\0\x04");
+        assert_eq!(VERSION, 4);
+        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x04\0\0");
+        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x04\0\x02");
+        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x04\0\x01");
+        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x04\0\x03");
+        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x04\0\x04");
         assert_eq!(
             prologue(hello(HELLO_OK), hello(HELLO_OK)),
-            b"flexdrumFXDR\0\x03\0\0FXDR\0\x03\0\0"
+            b"flexdrumFXDR\0\x04\0\0FXDR\0\x04\0\0"
         );
         let psk = Secret::parse("TEST1-SECRT-FOR22-THE33-HOST4")
             .unwrap()

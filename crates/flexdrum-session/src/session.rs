@@ -654,6 +654,24 @@ impl Worker {
                 self.links.send(Event::Idle);
             }
             Command::Scan(_) => self.scan(),
+            Command::CheckFocus(_) if self.scanner.is_none() => self.no_scanner(Step::CheckFocus),
+            Command::CheckFocus(req) => {
+                self.check_focus(&req);
+                self.links.send(Event::Idle);
+            }
+        }
+    }
+
+    /// Sweeps the focus for `req` without scanning. The caller checks for a connection first
+    /// and sends Idle after.
+    fn check_focus(&mut self, req: &ScanRequest) {
+        let Some(s) = self.scanner.as_mut() else {
+            return;
+        };
+        let mut obs = self.links.progress(0.0, 1.0);
+        match s.check_focus(req, &mut obs) {
+            Ok(sweep) => self.links.send(Event::FocusChecked(sweep)),
+            Err(e) => self.fail(Step::CheckFocus, e),
         }
     }
 
@@ -1109,6 +1127,7 @@ mod tests {
             Event::Progress { .. } => "Progress",
             Event::HolderDetected { .. } => "HolderDetected",
             Event::Usage(_) => "Usage",
+            Event::FocusChecked(_) => "FocusChecked",
         }
     }
 
@@ -1354,6 +1373,7 @@ mod tests {
                 Event::Preview { .. } => "preview".into(),
                 Event::Error { during, error } => format!("error {}", error.describe(during)),
                 Event::HolderChanged { message, .. } => format!("holder {message}"),
+                Event::FocusChecked(s) => format!("focus {:?}", s.offset),
                 Event::Idle => "idle".into(),
                 Event::Rows(_)
                 | Event::Progress { .. }
