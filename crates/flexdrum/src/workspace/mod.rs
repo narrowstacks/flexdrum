@@ -56,6 +56,7 @@ mod prefs;
 mod regions;
 mod rendering;
 mod roll;
+mod roll_break;
 mod roundtrip;
 mod save_export;
 mod scan_jobs;

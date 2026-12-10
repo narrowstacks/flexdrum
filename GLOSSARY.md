@@ -160,7 +160,9 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
   development, dates, place, photographer and notes, with an id like the roll fit's. Kept in the
   library (the config folder's `Rolls` JSON files when it cannot be opened) and copied into each
   scan's Flexdrum metadata (`Roll`).
-- **Current roll**: the roll new scans join; each crop scanned gets its next frame number.
+- **Current roll**: the roll new scans join; each crop scanned gets its next frame number. A batch
+  of another film type or film size than the roll's last batch starts a new roll; a holder
+  change alone does not.
 - **Frame number**: a scan's number on its roll (text, e.g. "12" or "12A"), with the frame's own
   caption and overrides (`Frame` in the Flexdrum metadata). Not the holder **Frame** above.
 - **Film stock**: an entry of the stock list (`data/stocks.toml` plus the user's `stocks.toml`):

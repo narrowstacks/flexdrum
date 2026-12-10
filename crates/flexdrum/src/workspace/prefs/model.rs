@@ -264,6 +264,9 @@ pub struct AppSettings {
     pub neutral_presets: Vec<NeutralPreset>,
     /// The roll new scans join (its id in the config folder's Rolls), if any.
     pub current_roll: Option<String>,
+    /// The last batch scanned onto the current roll: a batch that differs starts a new roll.
+    #[serde(default)]
+    pub roll_batch: Option<crate::workspace::roll_break::RollBatch>,
     /// The inspector tab shown last.
     #[serde(default)]
     pub inspector_tab: crate::workspace::inspector::InspectorTab,
@@ -595,6 +598,7 @@ impl Default for AppSettings {
             auto_on_new_crop: false,
             neutral_presets: Vec::new(),
             current_roll: None,
+            roll_batch: None,
             inspector_tab: Default::default(),
             section_defaults_v2: false,
             notify: NotifySettings::default(),
