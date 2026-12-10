@@ -140,6 +140,9 @@ pub struct AppSettings {
     /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
     /// not re-identify the holder between batch items.
     pub check_holder: bool,
+    /// Sweep the focus before each scan (FlexColor's "Enable auto focus on final scan"). Off
+    /// until checked on a real 848.
+    pub autofocus: bool,
     pub brightness: Brightness,
     pub accent: Accent,
     pub text_size: TextSize,
@@ -521,6 +524,7 @@ impl Default for AppSettings {
         AppSettings {
             auto_detect_holder: true,
             check_holder: false,
+            autofocus: false,
             brightness: Brightness::Dark,
             accent: Accent::Amber,
             text_size: TextSize::Normal,

@@ -66,6 +66,23 @@ impl Workspace {
                                 this.set_zoom(*checked, cx)
                             })),
                     )),
+                )
+                .child(
+                    div().pt_1().child(tid(
+                        "autofocus",
+                        checkbox("autofocus")
+                            .label("Autofocus before each scan")
+                            .checked(self.settings.autofocus)
+                            .tooltip(
+                                "Sweeps the focus on the crop's most detailed line, as FlexColor's \
+                                 auto focus on final scan. Adds a few seconds per scan. Not yet \
+                                 checked on a real 848.",
+                            )
+                            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.autofocus = *checked;
+                                this.save_settings(cx)
+                            })),
+                    )),
                 );
             panel = panel.child(
                 div().pt_1p5().child(tid(

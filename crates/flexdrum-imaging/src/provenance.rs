@@ -70,7 +70,8 @@ pub struct Provenance {
     pub calibration_taken: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crop_cm: Option<CropCm>,
-    /// Focus position offset. Needs hardware to read; empty until bring-up.
+    /// Carriage steps autofocus moved both carriages by (`flextight::focus`); absent when it
+    /// did not run or found no clear peak.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focus_offset: Option<f64>,
     /// The scan stopped early (the connection was lost) and holds only the rows received.

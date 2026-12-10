@@ -58,6 +58,14 @@ impl Workspace {
             self.film_guess.map(|g| (g.film, g.why, g.sure)),
         );
         let jobs = self.jobs();
+        let focus: Vec<String> = jobs
+            .iter()
+            .map(|j| match j.request.focus_line_cm {
+                Some(y) => format!("{y:.2}"),
+                None => "middle".into(),
+            })
+            .collect();
+        out += &format!("autofocus: {} lines={focus:?}\n", self.settings.autofocus);
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
             "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",

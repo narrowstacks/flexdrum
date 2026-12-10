@@ -104,8 +104,9 @@ impl Workspace {
 
     /// [`Workspace::jobs`], named at `now`.
     pub(super) fn jobs_at(&self, now: crate::clock::Now) -> Vec<batch::PlannedJob> {
-        let (crops, size) = match (self.batch_crops(), self.target_preview()) {
-            (Some((_, crops)), Some(i)) => (crops, Some(self.docs[i].size_cm())),
+        let preview = self.target_preview().map(|i| &self.docs[i]);
+        let (crops, size) = match (self.batch_crops(), preview) {
+            (Some((_, crops)), Some(d)) => (crops, Some(d.size_cm())),
             _ => (Vec::new(), None),
         };
         let opts = self.scan_options();
@@ -117,6 +118,9 @@ impl Workspace {
             &Calibration::DEFAULT,
             |_, _, _| String::new(),
         );
+        if self.settings.autofocus {
+            batch::autofocus_jobs(&mut jobs, preview.map(|d| (&**d.view(), d.size_cm())));
+        }
         self.name_jobs(&mut jobs, None, now);
         jobs
     }

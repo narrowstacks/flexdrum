@@ -182,11 +182,16 @@ mod tests {
         doc
     }
 
-    /// The document's setting without what storing it adds (dates, info, flags).
+    /// The document's setting without what storing it adds (dates, info, flags, whether
+    /// autofocus ran).
     fn stored(doc: &ScanDocument) -> ImageSetting {
         let mut s = doc.current();
         s.info = None;
         s.flags = None;
+        if let Some(d) = s.description.as_mut() {
+            d.auto_focus = None;
+        }
+        s.description = s.description.filter(|d| *d != ImageDescription::default());
         s.extra.remove("Created");
         s.extra.remove("Modified");
         s
@@ -288,6 +293,25 @@ mod tests {
         assert_eq!(doc.catalog(), p.catalog);
         // The image stays as scanned: turn and skew are stored, not applied.
         assert_eq!((doc.image.width(), doc.image.height()), (96, 64));
+    }
+
+    #[test]
+    fn the_3f_says_whether_autofocus_ran() {
+        let doc = finish(
+            ScanLook::Fitted(workflow::default_setting(Film::Positive)),
+            None,
+        );
+        let flag = |d: &ScanDocument| d.current().description.and_then(|d| d.auto_focus);
+        assert_eq!(flag(&doc), Some(false));
+        let mut info = crate::tests::info();
+        info.focus = flextight::focus::FocusUse::Corrected(120);
+        let doc = workflow::document_from_scan(
+            image(),
+            &crate::scan_details(&info, false),
+            workflow::default_setting(Film::Positive),
+            DateTime::from_unix(NOW),
+        );
+        assert_eq!(flag(&doc), Some(true));
     }
 
     #[test]
