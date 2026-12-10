@@ -20,6 +20,7 @@ use crate::density::DensityScale;
 use crate::helpers::percentile_sorted_pct;
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
+use crate::rebate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum NegOutput {
@@ -228,8 +229,19 @@ impl NegativeParams {
     }
 
     /// Film base estimated from pixels: the clearest part of the negative, per channel. The
-    /// 99.9th percentile ignores dust holes.
+    /// 99.9th percentile ignores dust holes; clipped and open light around the film are left out
+    /// (as for the rebate) unless there is next to nothing else.
     pub fn estimate_base(pixels: &[[u16; 3]]) -> [f32; 3] {
+        let film: Vec<[u16; 3]> = pixels
+            .iter()
+            .copied()
+            .filter(|&p| rebate::is_film(p))
+            .collect();
+        let pixels = if film.len() * 100 >= pixels.len() {
+            &film[..]
+        } else {
+            pixels
+        };
         std::array::from_fn(|c| {
             let mut v: Vec<u16> = pixels.iter().map(|p| p[c]).collect();
             v.sort_unstable();
@@ -714,6 +726,24 @@ impl Engine for Modern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Open light around the film (clipped, a fifth of the scan) must not become the base: the
+    /// estimate comes from the film, where a patch of clear base shows.
+    #[test]
+    fn estimate_base_skips_clipped_open_light() {
+        let base = [0.60f32, 0.26, 0.19];
+        let px = |t: [f32; 3]| t.map(|v| (v * 16383.0).round() as u16);
+        let mut pixels = vec![[16383u16; 3]; 2000];
+        pixels.extend(std::iter::repeat_n(px(base), 200));
+        for i in 0..7800 {
+            let k = 10f32.powf(-(0.2 + 1.3 * i as f32 / 7800.0));
+            pixels.push(px(base.map(|b| b * k)));
+        }
+        let est = NegativeParams::estimate_base(&pixels);
+        for c in 0..3 {
+            assert!((est[c] - base[c]).abs() < 0.005, "{est:?}");
+        }
+    }
 
     /// A synthetic color negative: orange base, scene luminance s in 0..1 recorded as density.
     fn negative() -> Image {
