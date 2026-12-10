@@ -32,6 +32,7 @@ ui-test = ["gpui-kit/test-support", "image/png"]
 gpui-fast = ["gpui-kit/gpui-fast"]
 
 [dependencies]
+flexdrum-update.workspace = true
 flextight.workspace = true
 flexdrum-imaging.workspace = true
 flexdrum-pool.workspace = true

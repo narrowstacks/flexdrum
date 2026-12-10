@@ -26,6 +26,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Round-trip editing](#round-trip-editing): `export-info`, `update-export`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
 - [Library commands](#library-commands): `library`, `contact-sheet`, `stats`
+- [Installing and updating](#installing-and-updating): `self-update`
 - [Output options](#output-options-for-scan-and-convert)
 - [Driving flexctl from another program](#driving-flexctl-from-another-program)
 
@@ -885,6 +886,52 @@ last cleaned	never
 stock	scans	frames	per frame	MB/frame
 Portra 400	3	2	1 min 55 s	240
 ```
+
+## Installing and updating
+
+The app installs `flexctl` too (inside `Flexdrum.app`, with the Windows installer, and in the
+Linux `.deb`). For a machine that needs only the command line, such as a High Sierra iMac hosting
+a scanner with `serve`, install it alone:
+
+```sh
+curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex
+```
+
+The script installs to `/usr/local/bin` when it can write there, else `~/.local/bin`
+(`%LOCALAPPDATA%\Programs\flexctl` on Windows); `FLEXCTL_INSTALL_DIR` picks another folder. With
+Homebrew: `brew install --cask narrowstacks/flexdrum/flexctl`.
+
+### self-update
+
+Replaces this `flexctl` with the latest release.
+
+```sh
+flexctl self-update                  # install the latest release
+flexctl self-update --check          # only say whether one is newer
+flexctl self-update --from flexctl-0.2.0-macos.zip   # a release zip copied from elsewhere
+flexctl self-update --from https://mirror.example/flexctl-0.2.0-macos.zip
+```
+
+- The zip's `flexctl.sig` must match the release key built into this `flexctl`, so a zip from a
+  USB stick or a mirror is installed only if it is a real release. `--no-verify` skips that for
+  a zip you built yourself; a build without a release key (any `cargo build`) needs it.
+- The new binary runs once (`--version`) before it replaces this one, so a zip for another
+  system is refused. An older or equal version is refused unless `--allow-downgrade`.
+- On macOS and Linux the file is replaced in one step, and a running `serve` keeps going on the
+  old copy until it is restarted. On Windows the running `flexctl.exe` is renamed to
+  `flexctl.exe.old` and deleted on the next run.
+- Copies that something else installed are left to it: inside `Flexdrum.app` and from the
+  Windows installer (the app's Check for Updates), Homebrew (`brew upgrade`), and `/usr/bin`
+  from the `.deb` (your package manager).
+- Downloads use the system `curl`. If it cannot reach GitHub (an old machine, no internet),
+  download the zip on another computer from the releases page and use `--from`.
+- When the folder is not writable, run it with `sudo` (or from an administrator prompt).
 
 ## Output options for scan and convert
 

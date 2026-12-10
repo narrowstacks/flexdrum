@@ -1,0 +1,13 @@
+[package]
+name = "flexdrum-update"
+description = "Flexdrum's update rules shared by the app and flexctl: versions, the release feed, signatures"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# Verifying update signatures (Sparkle's EdDSA, the same key as the appcasts). Pure Rust, so it
+# builds for the 10.13 flexctl too; 3.x shares curve25519-dalek 5 with the pairing code.
+ed25519-dalek = { version = "3", default-features = false }
+base64 = "0.22"

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds the Linux release for this machine's architecture (x86_64 or aarch64):
-#   dist/Flexdrum-<version>-linux-<arch>.AppImage and dist/flexdrum_<version>_<debarch>.deb
+#   dist/Flexdrum-<version>-linux-<arch>.AppImage, dist/flexdrum_<version>_<debarch>.deb and
+#   dist/flexctl-<version>-linux-<arch>.zip (flexctl alone)
 # Build on the oldest distribution the release supports (CI: Ubuntu 22.04), since the binaries
 # need that glibc or newer. See docs/releasing.md.
 set -eu
@@ -76,5 +77,11 @@ POSTINST
 chmod 755 "$deb/DEBIAN/postinst"
 debfile="dist/flexdrum_${version}_$debarch.deb"
 dpkg-deb --root-owner-group --build "$deb" "$debfile"
+# flexctl on its own, for `flexctl self-update` and packaging/install/install.sh;
+# tools/release/flexctl.py adds the update signature when publishing.
+cli_zip="$root/dist/flexctl-$version-linux-$arch.zip"
+rm -f "$cli_zip"
+(cd "$bin" && python3 -m zipfile -c "$cli_zip" flexctl)
 echo "$appimage"
 echo "$debfile"
+echo "$cli_zip"

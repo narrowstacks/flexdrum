@@ -123,6 +123,7 @@ jobs:
           name: macos
           path: |
             dist/Flexdrum-*-macos.dmg
+            dist/flexctl-*-macos.zip
             dist/appcast.xml
           if-no-files-found: error
 
@@ -178,7 +179,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
-          path: dist/Flexdrum-*-setup.exe
+          path: |
+            dist/Flexdrum-*-setup.exe
+            dist/flexctl-*-windows-*.zip
           if-no-files-found: error
 
   linux:
@@ -211,6 +214,7 @@ jobs:
           path: |
             dist/Flexdrum-*.AppImage
             dist/flexdrum_*.deb
+            dist/flexctl-*-linux-*.zip
           if-no-files-found: error
 
   # Signs the Windows and Linux appcasts with the same key and sign_update as the Mac's, then
@@ -258,8 +262,19 @@ jobs:
             python3 tools/release/appcast.py linux --version "$VERSION" "${linux[@]}"
           fi
 
+      # The standalone flexctl zips: adds each binary's update signature and writes flexctl.json,
+      # which flexctl self-update and the install scripts read.
+      - name: flexctl zips
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: python3 tools/release/flexctl.py --version "$VERSION" dist/flexctl-"$VERSION"-*.zip
+
+      - name: Install scripts
+        run: cp packaging/install/install.sh packaging/install/install.ps1 dist/
+
       - name: Checksums
-        run: cd dist && shasum -a 256 Flexdrum-* flexdrum_* > SHA256SUMS
+        run: cd dist && shasum -a 256 Flexdrum-* flexdrum_* flexctl-* install.* > SHA256SUMS
 
       # Free for public repositories only (private ones need GitHub Enterprise Cloud).
       - name: Attest build provenance
@@ -269,6 +284,7 @@ jobs:
           subject-path: |
             dist/Flexdrum-*
             dist/flexdrum_*
+            dist/flexctl-*
 
       - name: Keep the dry run's files
         if: github.event_name == 'workflow_dispatch'
@@ -286,8 +302,8 @@ jobs:
           tools/release/notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
           flags=(--draft --title "Flexdrum $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          files=(dist/Flexdrum-* dist/flexdrum_* dist/SHA256SUMS)
-          for f in dist/appcast.xml dist/appcast-windows.xml dist/appcast-linux.xml; do
+          files=(dist/Flexdrum-* dist/flexdrum_* dist/flexctl-*.zip dist/install.sh dist/install.ps1 dist/SHA256SUMS)
+          for f in dist/appcast.xml dist/appcast-windows.xml dist/appcast-linux.xml dist/flexctl.json; do
             [ -f "$f" ] && files+=("$f")
           done
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" "${files[@]}"

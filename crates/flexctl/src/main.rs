@@ -22,6 +22,7 @@ mod negative;
 mod reference;
 mod roll;
 mod roundtrip;
+mod self_update;
 mod serve;
 mod stats;
 
@@ -469,6 +470,9 @@ enum Cmd {
     /// A roll (or other library scans) as a contact sheet: a PDF or JPEG pages of frames with
     /// their numbers and the roll's details.
     ContactSheet(contact_sheet::ContactSheetArgs),
+    /// Replace this flexctl with the latest release, or with a release zip (--from). For copies
+    /// installed by hand; the app, Homebrew and the system packages update their own.
+    SelfUpdate(self_update::SelfUpdateArgs),
     /// Re-render or convert a 3F file (from FlexColor or from us).
     Convert {
         input: PathBuf,
@@ -1547,6 +1551,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Stats(args) => stats::run(args)?,
         Cmd::Serve(args) => serve::run(args)?,
         Cmd::ContactSheet(args) => contact_sheet::run(args)?,
+        Cmd::SelfUpdate(args) => return self_update::run(args),
         Cmd::ExportInfo(args) => roundtrip::info(args)?,
         Cmd::UpdateExport(args) => roundtrip::update(args)?,
         Cmd::Profile { input } => {
@@ -1783,6 +1788,7 @@ fn restore_sigpipe() {
 
 fn main() -> ExitCode {
     restore_sigpipe();
+    self_update::clean_old();
     let mut cli = Cli::parse();
     let mut logger =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"));
