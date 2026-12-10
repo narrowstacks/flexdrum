@@ -10,7 +10,6 @@
 use gpui_kit::*;
 
 use flexdrum_imaging::develop::{self, RepairKey};
-use flexdrum_imaging::tile;
 
 use super::{Workspace, view_scale};
 
@@ -93,9 +92,6 @@ impl Workspace {
         let d = &mut self.docs[i];
         let setting = d.render_setting();
         let dpi = d.doc().dpi;
-        let Some(full_key) = develop::repair_key(&setting, dpi) else {
-            return;
-        };
         d.full_dust.busy = true;
         let (repairs, id) = (d.repairs.clone(), d.id);
         let made_for = view_key.clone();
@@ -103,9 +99,7 @@ impl Workspace {
             let made = cx
                 .background_executor()
                 .spawn(async move {
-                    let shared = repairs.get_or_make(&linear, &full_key, || {
-                        tile::shared_repair(&linear, &setting, dpi)
-                    })?;
+                    let shared = repairs.scan_repair(&linear, &setting, dpi)?;
                     let size = (view.width, view.height);
                     let r = shared.view_repair(&linear, size, view_key.clone());
                     repairs.put(&view, &view_key, r);

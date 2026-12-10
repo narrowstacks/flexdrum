@@ -146,8 +146,19 @@ impl SharedRepair {
 /// the whole scan once, keeping only the pixels it writes and marks. Brush edits are in scan
 /// pixels, so they apply to the whole scan's mask as they are.
 pub fn shared_repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<SharedRepair> {
+    shared_repair_detected(linear, s, dpi, &develop::detection(linear, s, dpi)?)
+}
+
+/// [`shared_repair`] from `detected`, what [`develop::detection`] found on `linear` under `s` at
+/// `dpi`: the brush edits applied to it, then the fill, so a brush stroke does not detect again.
+pub fn shared_repair_detected(
+    linear: &Image,
+    s: &ImageSetting,
+    dpi: f64,
+    detected: &crate::repair::Marks,
+) -> Option<SharedRepair> {
     let plan = develop::repair_params(s, dpi)?;
-    let marks = develop::plan_marks(linear, &plan);
+    let marks = develop::plan_marks(detected, &plan);
     let (patch, marks) = Patch::find(linear, &plan.p, Some(marks));
     let (at, states) = marks.into_marked();
     Some(SharedRepair {
@@ -464,6 +475,80 @@ mod tests {
                         &format!("{what} skew {deg} r{rotation}"),
                     );
                 }
+            }
+        }
+    }
+
+    /// The detection kept from before a brush stroke repairs exactly what a fresh run does, for
+    /// the working copy and the whole scan alike; the detection key ignores the edits, the fill
+    /// and the grain filter, and follows the level and the detector.
+    #[test]
+    fn a_kept_detection_repairs_as_a_fresh_one() {
+        use crate::dust_edits::{DustEdits, Stroke};
+        let (w, h) = (96, 120);
+        let mut scan = grainy(w, h, 7);
+        add_specks(&mut scan, &[(30, 40, 2), (70, 90, 2), (20, 100, 1)]);
+        let strokes = [
+            Stroke {
+                add: true,
+                radius: 5.0,
+                points: vec![(45.0, 60.0), (50.0, 62.0)],
+            },
+            Stroke {
+                add: false,
+                radius: 4.0,
+                points: vec![(30.5, 40.5)],
+            },
+        ];
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for grain in [false, true] {
+                let what = format!("{detector:?} grain {grain}");
+                let plain = dusty(sharp(), detector, grain);
+                let kept = develop::detection(&scan, &plain, 2400.0).unwrap();
+                let key = develop::detect_key(&plain, 2400.0).unwrap();
+                for n in 0..=strokes.len() {
+                    let mut s = plain.clone();
+                    let edits = DustEdits {
+                        width: w,
+                        height: h,
+                        strokes: strokes[..n].to_vec(),
+                    };
+                    develop::set_dust_edits(&mut s, Some(&edits));
+                    assert_eq!(develop::detect_key(&s, 2400.0).unwrap(), key, "{what}");
+                    let fresh = develop::repair(&scan, &s, 2400.0).unwrap();
+                    let from = develop::repair_detected(&scan, &s, 2400.0, &kept).unwrap();
+                    assert!(fresh.image == from.image, "{what}, {n} strokes: pixels");
+                    assert_eq!(fresh.mask, from.mask, "{what}, {n} strokes: mask");
+                    assert_eq!(fresh.key, from.key);
+                    let a = shared_repair(&scan, &s, 2400.0).unwrap();
+                    let b = shared_repair_detected(&scan, &s, 2400.0, &kept).unwrap();
+                    assert_eq!(
+                        (a.at, a.states),
+                        (b.at, b.states),
+                        "{what}, {n} strokes: marks"
+                    );
+                    assert_eq!(a.patch.len(), b.patch.len(), "{what}, {n} strokes: patch");
+                }
+                // Another fill and grain filter keep the detection.
+                let mut s = plain.clone();
+                develop::set_dust(
+                    &mut s,
+                    &Dust {
+                        fill: Some(crate::repair::Fill::Texture),
+                        grain: !grain,
+                        ..develop::dust(&plain)
+                    },
+                );
+                assert_eq!(develop::detect_key(&s, 2400.0).unwrap(), key, "{what}");
+                let mut s = plain.clone();
+                develop::set_dust(
+                    &mut s,
+                    &Dust {
+                        level: 30,
+                        ..develop::dust(&plain)
+                    },
+                );
+                assert_ne!(develop::detect_key(&s, 2400.0).unwrap(), key, "{what}");
             }
         }
     }

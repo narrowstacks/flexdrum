@@ -867,36 +867,66 @@ pub(crate) fn repair_params(s: &ImageSetting, dpi: f64) -> Option<RepairPlan> {
     })
 }
 
-/// Finds and repairs dust (and filters grain) as the setting asks, on linear data at `dpi`.
-fn run_repair(linear: &Image, plan: &RepairPlan) -> (Image, Mask) {
-    repair::apply(linear, &plan.p, plan_mask(linear, plan))
-}
-
-/// The mask the repair gets: what the detector finds with the brush edits applied, or None to
-/// let the repair run FlexColor's test itself (FlexColor's detector, no edits).
-pub(crate) fn plan_mask(linear: &Image, plan: &RepairPlan) -> Option<Mask> {
-    let mut m = match (plan.detector, &plan.edits) {
-        (DustDetector::Classic, None) => return None,
-        (DustDetector::Classic, Some(_)) => repair::detect(linear, &plan.p),
-        (DustDetector::Auto, _) => crate::dust::detect(linear, plan.p.dpi, plan.p.level),
-    };
-    if let Some(e) = &plan.edits {
-        e.apply(&mut m);
-    }
-    Some(m)
-}
-
-/// [`plan_mask`] for a whole-scan [`repair::Patch`], held as [`Marks`]: neither detector makes a
-/// full-size mask.
-pub(crate) fn plan_marks(linear: &Image, plan: &RepairPlan) -> Marks {
-    let mut m = match plan.detector {
+/// What the plan's detector finds, before the brush edits: neither detector makes a full-size
+/// mask.
+fn plan_detection(linear: &Image, plan: &RepairPlan) -> Marks {
+    match plan.detector {
         DustDetector::Classic => repair::detect_marks(linear, &plan.p),
         DustDetector::Auto => crate::dust::detect_marks(linear, plan.p.dpi, plan.p.level),
-    };
+    }
+}
+
+/// `detected` with the plan's brush edits applied: the marks the repair fills.
+pub(crate) fn plan_marks(detected: &Marks, plan: &RepairPlan) -> Marks {
+    let mut m = detected.clone();
     if let Some(e) = &plan.edits {
         e.apply_marks(&mut m);
     }
     m
+}
+
+/// The key of what a setting's detector finds on an image of `dpi`: the detector, the level and
+/// the resolution, not the brush edits, the fill or the grain filter, which do not change it.
+/// A brush stroke keeps the detection; None when the setting repairs nothing.
+pub fn detect_key(s: &ImageSetting, dpi: f64) -> Option<RepairKey> {
+    let plan = repair_params(s, dpi)?;
+    let d = dust(s);
+    Some(RepairKey {
+        dust: Dust {
+            on: true,
+            level: d.level,
+            grain: false,
+            detector: d.detector,
+            fill: None,
+        },
+        edits: None,
+        dpi: plan.p.dpi,
+    })
+}
+
+/// What a setting's detector finds on linear data at `dpi`, before the brush edits (see
+/// [`detect_key`]); None when the setting repairs nothing.
+pub fn detection(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Marks> {
+    repair_params(s, dpi).map(|plan| plan_detection(linear, &plan))
+}
+
+/// [`repair`] from `detected`, what [`detection`] found on `linear` under `s` at `dpi`: the brush
+/// edits applied to it, then the fill. Equal to [`repair`]; the detection is kept apart so a
+/// brush stroke does not detect again.
+pub fn repair_detected(
+    linear: &Image,
+    s: &ImageSetting,
+    dpi: f64,
+    detected: &Marks,
+) -> Option<Repaired> {
+    let plan = repair_params(s, dpi)?;
+    let mask = plan_marks(detected, &plan).to_mask();
+    let (image, mask) = repair::apply(linear, &plan.p, Some(mask));
+    Some(Repaired {
+        key: RepairKey::of(s, &plan),
+        image,
+        mask,
+    })
 }
 
 /// Everything a dust repair reads besides the pixels: the setting's dust settings, its brush
@@ -934,20 +964,14 @@ pub struct Repaired {
 /// The dust repair a setting asks for on linear data at `dpi`; None when it changes nothing.
 /// The first stage of [`develop_scaled`]: nothing runs before it.
 pub fn repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Repaired> {
-    let plan = repair_params(s, dpi)?;
-    let (image, mask) = run_repair(linear, &plan);
-    Some(Repaired {
-        key: RepairKey::of(s, &plan),
-        image,
-        mask,
-    })
+    repair_detected(linear, s, dpi, &detection(linear, s, dpi)?)
 }
 
 /// The dust mask a setting finds on linear data at `dpi`, brush edits applied (unrepaired, not
 /// oriented); None when the setting's dust removal is off.
 pub fn dust_mask(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Mask> {
     let plan = repair_params(s, dpi)?;
-    Some(plan_mask(linear, &plan).unwrap_or_else(|| repair::detect(linear, &plan.p)))
+    Some(plan_marks(&plan_detection(linear, &plan), &plan).to_mask())
 }
 
 /// Whether a setting develops to gray (its Mode is a gray one).
@@ -1232,7 +1256,11 @@ fn develop_bands_of(
     match repair_params(s, dpi) {
         Some(plan) => {
             let p = plan.p;
-            let (patch, _) = repair::Patch::find(linear, &p, Some(plan_marks(linear, &plan)));
+            let (patch, _) = repair::Patch::find(
+                linear,
+                &p,
+                Some(plan_marks(&plan_detection(linear, &plan), &plan)),
+            );
             bands(
                 linear,
                 s,
