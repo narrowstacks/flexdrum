@@ -76,6 +76,8 @@ impl Workspace {
     }
 
     pub(super) fn ensure_render(&mut self, i: usize, cx: &mut Context<Self>) {
+        // A detail over the preview follows its setting.
+        self.ensure_detail_render(cx);
         // A render in flight calls this again when it lands, so the key (a serialization of the
         // whole setting) is only worked out once per render, not for every slider event.
         if self.docs[i].rendering {

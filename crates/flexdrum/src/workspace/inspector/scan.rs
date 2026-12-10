@@ -85,6 +85,7 @@ impl Workspace {
                     )),
                 );
             panel = panel.child(div().pt_1p5().child(self.check_focus_button(cx)));
+            panel = panel.child(div().pt_1().child(self.scan_detail_button(cx)));
             panel = panel.child(
                 div().pt_1().child(tid(
                     "preview-and-scan",

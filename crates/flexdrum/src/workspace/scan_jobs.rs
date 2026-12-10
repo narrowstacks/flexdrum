@@ -251,6 +251,7 @@ impl Workspace {
         if self.gesture.take().is_some()
             || self.sheet.take().is_some()
             || (!self.busy && self.focus_check.take().is_some())
+            || (!self.busy && self.detail.take().is_some())
         {
         } else if self.busy {
             self.session.cancel();

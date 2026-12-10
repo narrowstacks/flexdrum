@@ -82,6 +82,26 @@ impl Workspace {
                 Some(super::focus_check::FocusCheck::Failed(e)) => format!("failed {e}"),
             }
         );
+        out += &format!(
+            "detail: {}
+",
+            match &self.detail {
+                None => "none".to_string(),
+                Some(d) => {
+                    let state = match &d.state {
+                        super::detail::DetailState::Scanning => "scanning".to_string(),
+                        super::detail::DetailState::Failed(e) => format!("failed {e}"),
+                        super::detail::DetailState::Scanned { image, shown, .. } => {
+                            format!("{}x{} shown={}", image.width, image.height, shown.is_some())
+                        }
+                    };
+                    format!(
+                        "{state} dpi={:.0} area=({:.3}, {:.3}, {:.3}, {:.3})",
+                        d.dpi, d.area.x, d.area.y, d.area.w, d.area.h
+                    )
+                }
+            }
+        );
         let total = batch::estimate_batch(&jobs, self.output_format());
         out += &format!(
             "estimate: {} jobs, 3F {} bytes, {:.0} s{}\n",

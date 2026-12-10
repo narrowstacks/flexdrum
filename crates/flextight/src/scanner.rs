@@ -88,6 +88,11 @@ pub struct ScanRequest {
     /// encode as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus_line_cm: Option<f32>,
+    /// The optical field's width in cm, instead of the frame's (or the crop's when zooming): a
+    /// Detail view scans a small part of a crop with the optics of the crop's own scan, so it
+    /// shows that scan's dpi and focus. Left out of the wire when None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field_cm: Option<f32>,
 }
 
 impl ScanRequest {
@@ -104,7 +109,22 @@ impl ScanRequest {
             white_target: f848::WHITE_TARGET,
             autofocus: false,
             focus_line_cm: None,
+            field_cm: None,
         }
+    }
+
+    /// A small area of this scan, `(left, top, width, height)` in cm on the frame, scanned with
+    /// the same optics, dpi and focus choice: what the Detail view scans. No focus line is
+    /// carried over: the sweep, if on, reads the area's own middle line.
+    pub fn detail(&self, area: (f32, f32, f32, f32), cal: &Calibration) -> Result<ScanRequest> {
+        let plan = plan_scan(self, cal)?;
+        let mut req = self.clone();
+        (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = area;
+        req.field_cm = Some(plan.field_width_cm);
+        req.dpi = Some(plan.dpi);
+        req.preview = false;
+        req.focus_line_cm = None;
+        Ok(req)
     }
 }
 
@@ -1566,10 +1586,12 @@ pub fn plan_scan(req: &ScanRequest, cal: &Calibration) -> Result<ScanPlan> {
             frame.name
         )));
     }
-    let field_w = if req.zoom_to_crop && !req.preview {
-        optics::clamp_field_width(req.crop_width.min(frame_w))
-    } else {
-        frame_w
+    let field_w = match req.field_cm {
+        Some(f) if !req.preview => optics::clamp_field_width(f.min(frame_w)),
+        _ if req.zoom_to_crop && !req.preview => {
+            optics::clamp_field_width(req.crop_width.min(frame_w))
+        }
+        _ => frame_w,
     };
     let dpi1 = optics::take_one_dpi(field_w);
     let take = if req.preview {
@@ -1669,6 +1691,43 @@ mod tests {
         let p = plan_scan(&r, &Calibration::DEFAULT).unwrap();
         assert!((p.dpi - 3561.0).abs() < 2.0, "{}", p.dpi);
         assert!(p.width >= 7980);
+    }
+
+    #[test]
+    fn a_detail_keeps_its_scans_optics_and_lines_up_with_it() {
+        let f = frame("60x60");
+        let mut r = ScanRequest::whole_frame(f);
+        r.zoom_to_crop = true;
+        r.crop_width = 5.7;
+        r.crop_left = (f.width_mode1 - 5.7) / 2.0;
+        r.crop_height = 5.7;
+        r.autofocus = true;
+        r.focus_line_cm = Some(3.0);
+        let cal = Calibration::DEFAULT;
+        let job = plan_scan(&r, &cal).unwrap();
+        // A small area off the optical axis: zoomed to itself it would be refused or zoom further.
+        let area = (r.crop_left + 0.2, 1.0, 0.4, 0.3);
+        let d = r.detail(area, &cal).unwrap();
+        let p = plan_scan(&d, &cal).unwrap();
+        assert_eq!(
+            (p.field_width_cm, p.take, p.dpi, p.optic_pos, p.ccd_pos),
+            (
+                job.field_width_cm,
+                job.take,
+                job.dpi,
+                job.optic_pos,
+                job.ccd_pos
+            )
+        );
+        // Its pixels are the scan's pixels: 0.2 cm in from the crop's left edge.
+        let px_per_cm = job.dpi / 2.54;
+        assert_eq!(p.x, job.x + (0.2 * px_per_cm).round() as u32);
+        assert_eq!(p.width, (0.4 * px_per_cm).round() as u32);
+        assert!(d.autofocus && d.focus_line_cm.is_none());
+        // A preview of a frame ignores the field it is given.
+        let mut pre = d.clone();
+        pre.preview = true;
+        assert_eq!(plan_scan(&pre, &cal).unwrap().field_width_cm, f.width_mode1);
     }
 
     #[test]

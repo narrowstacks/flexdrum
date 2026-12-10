@@ -304,6 +304,41 @@ fn focus_check_and_autofocus_scans_work_over_the_network_as_locally() {
     assert!(e.starts_with("Checking the focus failed"), "{e}");
 }
 
+/// What a session answers to a detail scan, up to Idle: the image, or the error's text.
+fn detailed(
+    events: &async_channel::Receiver<Event>,
+) -> Result<flexdrum_imaging::image::Image, String> {
+    let mut got = Err("no answer".to_string());
+    loop {
+        match recv(events) {
+            Event::Detail { image, .. } => got = Ok(image),
+            Event::Error { during, error } => got = Err(error.describe(during)),
+            Event::Idle => return got,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_detail_scans_over_the_network_as_locally() {
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    let (local_session, local_events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&local_session, &local_events, Source::Simulator);
+
+    let mut req = job(1).request;
+    (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.0, 0.3, 0.2);
+    session.send(Command::Detail(req.clone()));
+    local_session.send(Command::Detail(req));
+    let (remote, local) = (detailed(&events).unwrap(), detailed(&local_events).unwrap());
+    assert!(remote.width > 0 && remote.height > 0);
+    assert_eq!(
+        (remote.width, remote.height, &remote.data),
+        (local.width, local.height, &local.data)
+    );
+}
+
 #[test]
 fn a_wrong_secret_is_refused_and_says_so() {
     let host = host(0.0);
