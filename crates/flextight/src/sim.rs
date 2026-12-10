@@ -1086,6 +1086,10 @@ pub struct Sim848 {
     pub focus_error: i32,
     /// Film rows around the focus sweep's line, per channel, read once per sweep.
     focus_rows: Option<FocusRows>,
+    /// Defective CCD columns per channel, as the CCD page lists them (take-1 line indices that
+    /// count the dark reference pixels). Image reads see them [`Sim848::DEFECT`] too bright;
+    /// the page reports them. None by default.
+    pub bad_columns: [Vec<u16>; 3],
     /// Faults to play (none unless set).
     pub faults: SimFaults,
     /// When the modeled scanner finishes its current work, in wall-clock time.
@@ -1097,6 +1101,10 @@ pub struct Sim848 {
 }
 
 impl Sim848 {
+    /// How much brighter (14-bit raw) a defective CCD pixel reads film than its neighbours.
+    /// White calibration does not hide it: the white rail reads it normally.
+    pub const DEFECT: f32 = 3000.0;
+
     /// The holder a new simulator has inserted: the 60x60 / 60x45 holder.
     pub const DEFAULT_HOLDER: Option<u16> = Some(0x760a);
 
@@ -1149,6 +1157,7 @@ impl Sim848 {
             focus_tilt: 0.0,
             focus_error: 0,
             focus_rows: None,
+            bad_columns: Default::default(),
             faults: SimFaults::default(),
             busy_until: None,
             usage_log: Self::USAGE_LOG,
@@ -1234,7 +1243,7 @@ impl Sim848 {
             .map(usize::from)
             .unwrap_or(match page {
                 pages::FOCUS => 12 * 4 + 12,
-                pages::CCD => 0x23,
+                pages::CCD => 0x23 + 4 * self.bad_columns.iter().map(Vec::len).sum::<usize>(),
                 _ => 0x10,
             });
         let mut b = vec![0u8; len + (len & 1)];
@@ -1279,6 +1288,19 @@ impl Sim848 {
             }
             pages::CCD => {
                 b[0x0B..0x0D].copy_from_slice(&4000u16.to_le_bytes());
+                // Per channel a count at 0x0F, then from 0x15 a 4-byte header and the
+                // (column, level) pairs, as an 848 writes them.
+                let mut o = 0x15;
+                for (c, cols) in self.bad_columns.iter().enumerate() {
+                    b[0x0F + 2 * c..0x11 + 2 * c]
+                        .copy_from_slice(&(cols.len() as u16).to_le_bytes());
+                    o += 4;
+                    for &col in cols {
+                        b[o..o + 2].copy_from_slice(&col.to_le_bytes());
+                        b[o + 2..o + 4].copy_from_slice(&(Self::DEFECT as i16).to_le_bytes());
+                        o += 4;
+                    }
+                }
             }
             _ => {}
         }
@@ -1406,6 +1428,19 @@ impl Sim848 {
         self.faults.0.lock().unwrap().lit_dark && !self.drum_homed
     }
 
+    /// The extra brightness of channel `c` in the binned pixel made of the `take` CCD pixels from
+    /// `first` (counted after the dark reference pixels): [`Sim848::DEFECT`] for each
+    /// defective one, averaged over the bin.
+    fn defect(&self, c: usize, first: u32, take: u32) -> f32 {
+        let dark = f848::special_pixels(1);
+        let n = self.bad_columns[c]
+            .iter()
+            .filter_map(|&col| u32::from(col).checked_sub(dark))
+            .filter(|px| (first..first + take).contains(px))
+            .count();
+        Self::DEFECT * n as f32 / take as f32
+    }
+
     fn raw_line(&mut self, out: &mut Vec<u8>) {
         let w = self.window;
         let take = u32::from(w.take.max(1));
@@ -1450,6 +1485,11 @@ impl Sim848 {
                         (w.x + px - special) as f32 * take as f32 / f848::CCD_PIXELS as f32 - 0.5;
                     let white = f32::from(self.white_level) * (1.0 - 0.3 * pos * pos);
                     f32::from(self.dark_level) + (white - f32::from(self.dark_level)) * trans
+                };
+                let v = if self.mode == Mode::Image && px >= special && !dark {
+                    v + self.defect(c, (w.x + px - special) * take, take)
+                } else {
+                    v
                 };
                 let sample = ((v.clamp(0.0, 16383.0) as u16) << 2).to_le_bytes();
                 out.extend_from_slice(&sample);
@@ -1705,6 +1745,38 @@ mod tests {
         let mut other = Sim848::new(test_chart);
         other.vendor = *b"Acme    ";
         assert!(Scanner::open(Box::new(other)).is_err());
+    }
+
+    /// Defective CCD columns the CCD page lists come out repaired at take 1 and take 4: a
+    /// uniform film scans flat, where the defects alone would leave bright lines (a lone
+    /// column, two adjacent ones, and one in each other channel).
+    #[test]
+    fn repairs_the_defective_columns_the_ccd_page_lists() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        for dpi in [800.0, 3200.0] {
+            let mut sim = Sim848::new(|_, _, _| 0.5);
+            sim.bad_columns = [vec![1521], vec![3000, 3001], vec![7829]];
+            let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+            let mut req = ScanRequest::whole_frame(frame);
+            req.dpi = Some(dpi);
+            req.crop_top = 1.0;
+            req.crop_height = 0.03;
+            let acq = scanner.acquire(&req, &mut ()).unwrap();
+            let plan = &acq.info.plan;
+            assert_eq!(plan.take, if dpi == 800.0 { 4 } else { 1 });
+            let width = plan.width as usize;
+            let want = 17406.0 * 0.5 + 35.0;
+            for (y, row) in acq.data.chunks(width * 3).enumerate() {
+                for (i, &v) in row.iter().enumerate() {
+                    assert!(
+                        (f32::from(v) - want).abs() < 60.0,
+                        "{dpi} dpi, row {y}, column {} channel {}: {v}, want {want}",
+                        i / 3,
+                        i % 3
+                    );
+                }
+            }
+        }
     }
 
     /// Scans 60x60 at 800 dpi with a crop and checks pixels against the chart at the film

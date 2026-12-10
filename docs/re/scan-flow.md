@@ -307,6 +307,15 @@ Debug keys `SkipWhite` (no gain, no pedestal) and `SkipDark` exist. (**confirmed
 (**confirmed**). The imprint is three lists (R, G, B) of absolute CCD column indices; for each column inside the
 window `out[x][c] = (out[x-1][c] + out[x+1][c]) >> 1`. This is the scanner's only column correction.
 
+In FlexColor.dll 4.8.9.1 (`RemoveCCDImprint` 0x703518e0, called from `NextLine` 0x7034f760 when `this+0xa8` is
+set and the take `this+0x48` is 1) the window column is `x = col - (this+0x47c + this+0x40)`, repaired when
+`0 < x < width - 1` (`this+0x38`). `this+0x40` is the SET WINDOW x and `this+0x47c` is where `NextLine` starts
+reading each raw line, the dark reference pixels, so a listed column indexes the full take-1 line **counting its
+24 dark pixels**. Only the first value of each CCD page pair is used (see scsi-commands.md, page 0x21).
+`this+0xa8` comes from a saved preference (`+0x936`) set in the CCD imprint calibration dialog (0x700f8680), not
+from the list being non-empty. (**confirmed**) Flexdrum repairs every listed column at every take
+(`window_bad_columns` in `crates/flextight/src/lines.rs`).
+
 ### 4.5 Resampling and vertical scaling
 - Optional vertical pre-resize `this+0x484` (only with film repair or raw mode after a y-scale change):
   `CResize(width, linesIn, width, linesIn / yScale)`. (**confirmed**)
