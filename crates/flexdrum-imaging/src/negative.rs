@@ -259,6 +259,11 @@ impl NegativeParams {
         })
     }
 
+    /// Whether this frame is on a roll the user fitted ([`Roll::explicit`]).
+    pub fn on_explicit_roll(&self) -> bool {
+        self.roll.as_ref().is_some_and(|r| r.explicit)
+    }
+
     /// Makes this frame part of a roll: takes the roll's base and ranges (when `follow`) and
     /// remembers them, `explicit` when the user fitted it ([`Roll::explicit`]). Adjustments
     /// (exposure, balance, contrast, crosstalk) stay the frame's own.

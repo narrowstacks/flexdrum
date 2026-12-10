@@ -42,8 +42,7 @@ impl ScanLook {
             // The preview's base and ranges fit the preview, not this frame, unless the user
             // fitted them as a roll on purpose (#319).
             ScanLook::Shared(b)
-                if develop::negative_params(&b)
-                    .is_some_and(|p| !p.roll.is_some_and(|r| r.explicit)) =>
+                if develop::negative_params(&b).is_some_and(|p| !p.on_explicit_roll()) =>
             {
                 develop::auto_correct(&b, image, None, hints)
             }
@@ -107,9 +106,7 @@ pub fn batch_roll(
     frames: &[BatchFrame<'_>],
     alone: bool,
 ) -> Option<NegativeParams> {
-    let explicit = develop::negative_params(look)?
-        .roll
-        .is_some_and(|r| r.explicit);
+    let explicit = develop::negative_params(look)?.on_explicit_roll();
     let frames: Vec<(&BatchFrame, NegativeParams)> = frames
         .iter()
         .filter_map(|f| Some((f, develop::negative_params(f.setting)?)))
