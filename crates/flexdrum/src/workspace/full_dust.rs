@@ -7,9 +7,12 @@
 //! (`SharedRepair::view_repair`); the view renders again with it. Only for the selected
 //! document, and not under the Reduced tile cache (`Performance::prepare_full_dust`).
 
+use std::sync::Arc;
+
 use gpui_kit::*;
 
-use flexdrum_imaging::develop::{self, RepairKey};
+use flexdrum_imaging::develop::{self, RepairKey, Repaired};
+use flexdrum_imaging::tile::SharedRepair;
 
 use super::{Workspace, view_scale};
 
@@ -21,11 +24,20 @@ pub(super) struct FullDust {
     busy: bool,
     /// One landed while a render of the view was running, which used the working copy's own.
     rerender: bool,
+    /// The last one made and the whole scan's repair it came from: the next is made from it,
+    /// only where an edit changed the scan's repair.
+    last: Option<(Arc<SharedRepair>, Arc<Repaired>)>,
 }
 
 impl FullDust {
     pub(super) fn busy(&self) -> bool {
         self.busy
+    }
+
+    /// Lets go of the last repair (a working copy's size, and the whole scan's marks) when the
+    /// document is not shown; the next is then made whole.
+    pub(super) fn forget(&mut self) {
+        self.last = None;
     }
 
     /// A render of the view landed with `key`: forgets the key when a repair made from the whole
@@ -95,15 +107,18 @@ impl Workspace {
         d.full_dust.busy = true;
         let (repairs, id) = (d.repairs.clone(), d.id);
         let made_for = view_key.clone();
+        let last = d.full_dust.last.clone();
         cx.spawn(async move |this, cx| {
             let made = cx
                 .background_executor()
                 .spawn(async move {
                     let shared = repairs.scan_repair(&linear, &setting, dpi)?;
                     let size = (view.width, view.height);
-                    let r = shared.view_repair(&linear, size, view_key.clone());
+                    let before = last.as_ref().map(|(s, v)| (&**s, &**v));
+                    let r = shared.view_repair_since(&linear, size, view_key.clone(), before);
                     repairs.put(&view, &view_key, r);
-                    Some(())
+                    let r = repairs.get::<Repaired>(&view, &view_key)?;
+                    Some((shared, r))
                 })
                 .await;
             let _ = this.update(cx, |w, cx| {
@@ -112,7 +127,8 @@ impl Workspace {
                 };
                 let d = &mut w.docs[i];
                 d.full_dust.busy = false;
-                if made.is_some() {
+                if let Some(made) = made {
+                    d.full_dust.last = Some(made);
                     d.full_dust.made = Some(made_for);
                     // Render the view again: its key is the setting's, which did not change.
                     if d.rendering {

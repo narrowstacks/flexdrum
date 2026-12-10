@@ -234,24 +234,44 @@ impl Stroke {
 
 /// The detected spots of `mask` (8-connected detected pixels) and the rejected ones.
 pub fn count_spots(mask: &Mask) -> (usize, usize) {
-    let size = (mask.width, mask.height);
+    let (w, h) = (mask.width, mask.height);
     let mut seen = vec![false; mask.data.len()];
     let (mut live, mut rejected) = (0, 0);
-    for (i, &s) in mask.data.iter().enumerate() {
-        if seen[i] {
+    let mut todo = Vec::new();
+    // Marks are sparse: skip clean words of 8 pixels at a time.
+    for (n, word) in mask.data.chunks(8).enumerate() {
+        if word.iter().all(|&v| v == state::CLEAN) {
             continue;
         }
-        let class: fn(u8) -> bool = if state::detected(s) {
-            live += 1;
-            state::detected
-        } else if state::rejected(s) {
-            rejected += 1;
-            state::rejected
-        } else {
-            continue;
-        };
-        for j in spots(size, vec![i], |j| class(mask.data[j])) {
-            seen[j] = true;
+        for k in 0..word.len() {
+            let i = n * 8 + k;
+            let s = mask.data[i];
+            if seen[i] {
+                continue;
+            }
+            let class: fn(u8) -> bool = if state::detected(s) {
+                live += 1;
+                state::detected
+            } else if state::rejected(s) {
+                rejected += 1;
+                state::rejected
+            } else {
+                continue;
+            };
+            seen[i] = true;
+            todo.push(i);
+            while let Some(j) = todo.pop() {
+                let (x, y) = (j % w, j / w);
+                for ny in y.saturating_sub(1)..(y + 2).min(h) {
+                    for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                        let q = ny * w + nx;
+                        if !seen[q] && class(mask.data[q]) {
+                            seen[q] = true;
+                            todo.push(q);
+                        }
+                    }
+                }
+            }
         }
     }
     (live, rejected)

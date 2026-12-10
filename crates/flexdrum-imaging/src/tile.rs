@@ -51,6 +51,126 @@ impl SharedRepair {
     }
 }
 
+impl SharedRepair {
+    /// The rects of the full render of the scan (oriented as [`develop_rect`]'s, a pixel more
+    /// each way for a tile's apron and the dust overlay's growing) whose pixels or dust marks
+    /// can differ between this repair and `before`, under settings `s` that differ only in
+    /// their dust edits. None when the two cannot be compared (another scan, or other repair
+    /// parameters): everything may differ.
+    pub fn changed_output(
+        &self,
+        before: &SharedRepair,
+        s: &ImageSetting,
+        dark_std_dev: f32,
+        dpi: f64,
+    ) -> Option<Vec<Rect>> {
+        if before.size != self.size || before.p != self.p {
+            return None;
+        }
+        let (sw, _) = self.size;
+        let mut scan = self.patch.changed(&before.patch);
+        scan.extend(crate::repair::boxes(sw, self.marks_changed(before)));
+        let engine = develop::render_engine(s, dark_std_dev, dpi, 1.0);
+        // How far a changed scan pixel reaches in the render: the engine's filters and the
+        // grain filter.
+        let reach = engine.margin() + self.p.margin();
+        let out = develop::oriented_size(self.size.0, self.size.1, s);
+        Some(
+            scan.into_iter()
+                .map(|(x0, y0, x1, y1)| {
+                    let r = grow((x0, y0, x1 - x0, y1 - y0), reach, self.size);
+                    grow(scan_to_output(self.size, s, r), 1, out)
+                })
+                .collect(),
+        )
+    }
+
+    /// Scan pixels whose mark differs from `before`'s.
+    fn marks_changed(&self, before: &SharedRepair) -> Vec<usize> {
+        let (a, b) = (
+            self.at.iter().zip(&self.states),
+            before.at.iter().zip(&before.states),
+        );
+        let (mut a, mut b) = (a.peekable(), b.peekable());
+        let mut out = Vec::new();
+        loop {
+            match (a.peek(), b.peek()) {
+                (Some(&(i, s)), Some(&(j, t))) if i == j => {
+                    if s != t {
+                        out.push(*i);
+                    }
+                    a.next();
+                    b.next();
+                }
+                (Some(&(i, _)), Some(&(j, _))) if i < j => {
+                    out.push(*i);
+                    a.next();
+                }
+                (Some(&(i, _)), None) => {
+                    out.push(*i);
+                    a.next();
+                }
+                (_, Some(&(j, _))) => {
+                    out.push(*j);
+                    b.next();
+                }
+                (None, None) => return out,
+            }
+        }
+    }
+}
+
+/// The rect of the full render (oriented) that scan pixels `r` reach, a little generously: the
+/// straightening's taps and rounding are covered.
+fn scan_to_output(full: (usize, usize), s: &ImageSetting, r: Rect) -> Rect {
+    let deg = develop::skew(s);
+    let film_size = straighten::straightened_size(full.0, full.1, deg);
+    let film = if straighten::is_skewed(deg) {
+        let deg = deg.clamp(-straighten::MAX_SKEW_DEG, straighten::MAX_SKEW_DEG);
+        let (sn, cs) = deg.to_radians().sin_cos();
+        let (cx, cy) = (full.0 as f32 / 2.0, full.1 as f32 / 2.0);
+        let (ocx, ocy) = (film_size.0 as f32 / 2.0, film_size.1 as f32 / 2.0);
+        let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
+        let (x0, y0, w, h) = r;
+        for (px, py) in [(x0, y0), (x0 + w, y0), (x0, y0 + h), (x0 + w, y0 + h)] {
+            // The inverse of `straighten::source_rect`'s mapping.
+            let (dx, dy) = (px as f32 - cx, py as f32 - cy);
+            let (u, v) = (dx * cs + dy * sn, -dx * sn + dy * cs);
+            lo = (lo.0.min(u + ocx), lo.1.min(v + ocy));
+            hi = (hi.0.max(u + ocx), hi.1.max(v + ocy));
+        }
+        let clamp = |v: f32, n: usize| (v.max(0.0) as usize).min(n);
+        let (l, t) = (
+            clamp(lo.0.floor() - 3.0, film_size.0),
+            clamp(lo.1.floor() - 3.0, film_size.1),
+        );
+        let (rr, b) = (
+            clamp(hi.0.ceil() + 3.0, film_size.0),
+            clamp(hi.1.ceil() + 3.0, film_size.1),
+        );
+        (l, t, rr - l, b - t)
+    } else {
+        r
+    };
+    let o = Orient::of_setting(s);
+    let (ow, oh) = o.size(film_size);
+    let norm = |x: usize, y: usize| {
+        o.point((
+            (x as f64 / film_size.0 as f64) as f32,
+            (y as f64 / film_size.1 as f64) as f32,
+        ))
+    };
+    let (x0, y0, w, h) = film;
+    let (a, b) = (norm(x0, y0), norm(x0 + w, y0 + h));
+    // One more pixel each way absorbs the rounding of the normalized corners.
+    let px = |v: f32, n: usize| (f64::from(v) * n as f64).round() as isize;
+    let (l, rr) = (px(a.0.min(b.0), ow) - 1, px(a.0.max(b.0), ow) + 1);
+    let (t, btm) = (px(a.1.min(b.1), oh) - 1, px(a.1.max(b.1), oh) + 1);
+    let c = |v: isize, n: usize| v.clamp(0, n as isize) as usize;
+    let (l, t, rr, btm) = (c(l, ow), c(t, oh), c(rr, ow), c(btm, oh));
+    (l, t, rr - l, btm - t)
+}
+
 /// Output rows [`SharedRepair::view_repair`] makes per worker job: a few megabytes of scan
 /// rows each, never a full-size copy.
 const VIEW_BAND_ROWS: usize = 16;
@@ -66,8 +186,21 @@ impl SharedRepair {
     pub fn view_repair(
         &self,
         linear: &Image,
+        size: (usize, usize),
+        key: develop::RepairKey,
+    ) -> develop::Repaired {
+        self.view_repair_since(linear, size, key, None)
+    }
+
+    /// [`SharedRepair::view_repair`], given `before`: an earlier repair of the same scan and
+    /// its view repair at the same size. Only the bands of rows where the two patches differ
+    /// are made again; the rest are copied from `before`'s. The result is the same.
+    pub fn view_repair_since(
+        &self,
+        linear: &Image,
         (w, h): (usize, usize),
         key: develop::RepairKey,
+        before: Option<(&SharedRepair, &develop::Repaired)>,
     ) -> develop::Repaired {
         let (sw, sh) = self.size;
         assert_eq!(
@@ -82,10 +215,30 @@ impl SharedRepair {
             (a, ((o + 1) * src / dst).max(a + 1))
         };
         let xs: Vec<(usize, usize)> = (0..w).map(|ox| span(ox, sw, w)).collect();
+        // The scan rows each edit since `before` changed, the grain filter's reach included.
+        let margin = self.p.margin();
+        let reuse = before
+            .filter(|(r, v)| {
+                r.p == self.p && r.size == self.size && (v.image.width, v.image.height) == (w, h)
+            })
+            .map(|(r, v)| {
+                let rows: Vec<(usize, usize)> = self
+                    .patch
+                    .changed(&r.patch)
+                    .into_iter()
+                    .map(|(_, y0, _, y1)| (y0.saturating_sub(margin), y1 + margin))
+                    .collect();
+                (rows, v)
+            });
         let bands: Vec<usize> = (0..h).step_by(VIEW_BAND_ROWS).collect();
         let parts = flexdrum_pool::map(bands, |oy0| {
             let oy1 = (oy0 + VIEW_BAND_ROWS).min(h);
             let (y0, y1) = (span(oy0, sh, h).0, span(oy1 - 1, sh, h).1);
+            if let Some((rows, v)) = &reuse
+                && !rows.iter().any(|&(a, b)| a < y1 && y0 < b)
+            {
+                return v.image.data[oy0 * w * 3..oy1 * w * 3].to_vec();
+            }
             let ctx = grow((0, y0, sw, y1 - y0), self.p.margin(), (sw, sh));
             let part = self
                 .patch
@@ -599,6 +752,126 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// After a stroke, the view repair made from the one before it (only the bands the stroke
+    /// changed made again) is the view repair made afresh.
+    #[test]
+    fn a_view_repair_since_an_edit_is_made_afresh() {
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
+        let (sw, sh) = (150, 400);
+        let mut scan = grainy(sw, sh, 5);
+        let specks: Vec<_> = (0..20)
+            .map(|i| (8 + (i * 23) % 130, 8 + i * 19, 1 + i % 3))
+            .collect();
+        add_specks(&mut scan, &specks);
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for grain in [false, true] {
+                let what = format!("{detector:?} grain {grain}");
+                let mut s = dusty(sharp(), detector, grain);
+                let (w, h) = (61, 160);
+                let key = develop::repair_key(&s, 2400.0 * w as f64 / sw as f64).unwrap();
+                let a = shared_repair(&scan, &s, 2400.0).unwrap();
+                let va = a.view_repair(&scan, (w, h), key.clone());
+                let edits = DustEdits {
+                    width: sw,
+                    height: sh,
+                    strokes: vec![Stroke {
+                        mode: Mode::Add,
+                        radius: 4.0,
+                        points: vec![(60.0, 200.0), (70.0, 204.0)],
+                    }],
+                };
+                develop::set_dust_edits(&mut s, Some(&edits));
+                let b = shared_repair(&scan, &s, 2400.0).unwrap();
+                let fresh = b.view_repair(&scan, (w, h), key.clone());
+                let since = b.view_repair_since(&scan, (w, h), key.clone(), Some((&a, &va)));
+                assert!(since.image == fresh.image, "{what}: pixels differ");
+                assert_eq!(since.mask, fresh.mask, "{what}");
+                assert!(
+                    fresh.image != va.image,
+                    "{what}: the stroke changed nothing"
+                );
+                // Another size than `before`'s is made whole.
+                let other = b.view_repair_since(&scan, (40, 107), key.clone(), Some((&a, &va)));
+                assert!(other.image == b.view_repair(&scan, (40, 107), key).image);
+            }
+        }
+    }
+
+    /// An edit changes the full render (pixels and dust marks) only inside the rects
+    /// [`SharedRepair::changed_output`] gives, however the picture is turned or straightened.
+    #[test]
+    fn an_edit_changes_the_render_only_where_it_says() {
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
+        use crate::settings::ImageDescription;
+        let (sw, sh) = (140, 110);
+        let mut scan = grainy(sw, sh, 3);
+        let specks: Vec<_> = (0..12)
+            .map(|i| (10 + (i * 29) % 120, 10 + i * 8, 1 + i % 2))
+            .collect();
+        add_specks(&mut scan, &specks);
+        let stroke = |mode, points: Vec<(f32, f32)>| Stroke {
+            mode,
+            radius: 3.0,
+            points,
+        };
+        for (rotation, mirror, deg) in [
+            (0, false, 0.0),
+            (1, false, 0.0),
+            (3, true, 0.0),
+            (2, false, 3.0),
+        ] {
+            for (detector, grain) in [(DustDetector::Classic, true), (DustDetector::Auto, false)] {
+                let what = format!("r{rotation} m{mirror} {deg} {detector:?} grain {grain}");
+                let mut s = dusty(sharp(), detector, grain);
+                s.description = Some(ImageDescription {
+                    rotation: Some(rotation),
+                    mirror: Some(mirror),
+                    ..Default::default()
+                });
+                develop::set_skew(&mut s, deg);
+                let a = shared_repair(&scan, &s, 2400.0).unwrap();
+                let before = develop::develop(&scan, &s, 2.0, 2400.0, true);
+                let edits = DustEdits {
+                    width: sw,
+                    height: sh,
+                    strokes: vec![
+                        stroke(Mode::Add, vec![(70.0, 30.0), (76.0, 33.0)]),
+                        stroke(
+                            Mode::Reject,
+                            vec![(specks[5].0 as f32 + 0.5, specks[5].1 as f32 + 0.5)],
+                        ),
+                    ],
+                };
+                develop::set_dust_edits(&mut s, Some(&edits));
+                let b = shared_repair(&scan, &s, 2400.0).unwrap();
+                let after = develop::develop(&scan, &s, 2.0, 2400.0, true);
+                let rects = b.changed_output(&a, &s, 2.0, 2400.0).unwrap();
+                let (w, h) = (after.image.width, after.image.height);
+                let inside = |x: usize, y: usize| {
+                    rects.iter().any(|&(rx, ry, rw, rh)| {
+                        (rx..rx + rw).contains(&x) && (ry..ry + rh).contains(&y)
+                    })
+                };
+                let (ma, mb) = (before.dust.unwrap(), after.dust.unwrap());
+                let mut changed = 0;
+                for y in 0..h {
+                    for x in 0..w {
+                        let i = (y * w + x) * 3;
+                        let differs = before.image.data[i..i + 3] != after.image.data[i..i + 3]
+                            || ma.get(x, y) != mb.get(x, y);
+                        if differs {
+                            changed += 1;
+                            assert!(inside(x, y), "{what}: {x},{y} changed outside {rects:?}");
+                        }
+                    }
+                }
+                assert!(changed > 0, "{what}: the edit changed nothing");
+                let area: usize = rects.iter().map(|r| r.2 * r.3).sum();
+                assert!(area < w * h / 3, "{what}: {area} of {}", w * h);
             }
         }
     }

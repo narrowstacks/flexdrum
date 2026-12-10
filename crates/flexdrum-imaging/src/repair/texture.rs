@@ -17,7 +17,7 @@
 
 use std::borrow::Cow;
 
-use super::fill_cache::{self, FillCache, Healed, Rect};
+use super::fill_cache::{self, FillCache, Healed, PixelBox};
 use super::{Marks, to_work};
 use crate::helpers::Pages;
 use crate::image::Image;
@@ -358,7 +358,7 @@ const OTHER: u8 = 3;
 
 /// The fill of one piece (slots `piece`), None when no source fits, and the box of the scan
 /// whose marks it read (where the search looked): the fill is the same while they are.
-fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> (Option<Vec<[u16; 3]>>, Rect) {
+fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> (Option<Vec<[u16; 3]>>, PixelBox) {
     let (w, h) = (linear.width as isize, linear.height as isize);
     let pos = |k: usize| {
         let i = marks.at[k];
@@ -405,7 +405,7 @@ fn heal(linear: &Image, marks: &Marks, piece: &[usize]) -> (Option<Vec<[u16; 3]>
         }
     }
     // The box around the piece, `d` pixels more each way, within the scan.
-    let boxed = |d: isize| -> Rect {
+    let boxed = |d: isize| -> PixelBox {
         let clamp = |v: isize, hi: isize| v.clamp(0, hi) as usize;
         (
             clamp(bx0 - d, w),

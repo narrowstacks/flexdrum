@@ -106,7 +106,14 @@ Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the
    `Patch::changed` gives the dirty boxes. On a simulated 10000 x 8000 scan with 3000 specks the
    texture fill after a stroke takes 12 ms instead of 120 ms; FlexColor's fill of Auto's marks
    was already 6 ms. The app keeps a `FillCache` per image in `RepairCache`.
-4. Dirty-box rendering in the viewer: fit view and tiles.
+4. Dirty-box rendering in the viewer: fit view and tiles. Done (#418): at 100 % a dust edit drops
+   only the tiles its changed boxes reach (`SharedRepair::changed_output` maps them through skew
+   and orientation, grown by both margins); the rest carry over without developing again (a
+   stroke inside one tile of six re-develops that one). At fit, the working copy's repair is
+   redone only in the bands a change reaches (`tile::view_repair_since`, 15 ms to 2.7 ms on a
+   6000 x 8000 scan), and the dust overlay skips clean pixels a word at a time (55 ms to 3 ms). A
+   stroke at fit renders in about 20 ms instead of 72 ms, so the fit view still develops whole:
+   splicing a developed box into the picture was not worth its complexity at that speed.
 
 ## Decided (2026-12-10)
 

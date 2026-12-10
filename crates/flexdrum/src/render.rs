@@ -551,33 +551,53 @@ pub fn dust_overlay(m: Mask) -> DustOverlay {
     }
 }
 
-/// The picture of [`dust_overlay`].
+/// The picture of [`dust_overlay`]. Only the marked pixels are visited: each colors itself and
+/// its 8 neighbors, dust over brushed marks over scratches over rejected outlines.
 pub fn dust_rgba(m: &Mask) -> image::RgbaImage {
+    const COLORS: [[u8; 4]; 5] = [[0; 4], DIM_RED, YELLOW, MAGENTA, GREEN];
     let (w, h) = (m.width, m.height);
+    let rank_of = |v: u8| match v {
+        v if state::rejected(v) => 1,
+        state::DUST | state::GROWN => 4,
+        state::BRUSH => 3,
+        _ => 2,
+    };
+    let mut rank = vec![0u8; w * h];
+    let mut rejected = Vec::new();
+    // Marks are sparse: skip clean words of 8 pixels at a time.
+    for (n, word) in m.data.chunks(8).enumerate() {
+        if word.iter().all(|&v| v == state::CLEAN) {
+            continue;
+        }
+        for (k, &v) in word.iter().enumerate() {
+            if v == state::CLEAN {
+                continue;
+            }
+            let i = n * 8 + k;
+            let r = rank_of(v);
+            if r == 1 {
+                rejected.push(i);
+            }
+            let (x, y) = (i % w, i / w);
+            for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                for o in &mut rank[yy * w + x.saturating_sub(1)..yy * w + (x + 2).min(w)] {
+                    *o = (*o).max(r);
+                }
+            }
+        }
+    }
+    // A rejected spot shows by its outline only, the film inside it left in view.
+    for i in rejected {
+        if rank[i] == 1 {
+            rank[i] = 0;
+        }
+    }
     let mut buf = image::RgbaImage::new(w as u32, h as u32);
     {
         let raw: &mut [u8] = &mut buf;
-        for y in 0..h {
-            for x in 0..w {
-                let mut color = None;
-                let mut near_rejected = false;
-                for yy in y.saturating_sub(1)..(y + 2).min(h) {
-                    for xx in x.saturating_sub(1)..(x + 2).min(w) {
-                        match m.get(xx, yy) {
-                            state::CLEAN => {}
-                            v if state::rejected(v) => near_rejected = true,
-                            state::DUST | state::GROWN => color = Some(GREEN),
-                            state::BRUSH => color = color.or(Some(MAGENTA)),
-                            _ => color = color.or(Some(YELLOW)),
-                        }
-                    }
-                }
-                // A rejected spot shows by its outline only, the film inside it left in view.
-                let outline = near_rejected && !state::rejected(m.get(x, y));
-                if let Some(c) = color.or(outline.then_some(DIM_RED)) {
-                    let i = (y * w + x) * 4;
-                    raw[i..i + 4].copy_from_slice(&c);
-                }
+        for (px, &r) in raw.as_chunks_mut::<4>().0.iter_mut().zip(&rank) {
+            if r > 0 {
+                *px = COLORS[usize::from(r)];
             }
         }
     }

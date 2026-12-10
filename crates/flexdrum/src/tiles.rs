@@ -66,6 +66,14 @@ pub struct Tile {
 pub struct Tiles {
     /// The render key the tiles are of (see `Doc::rendered_key`).
     key: u64,
+    /// The render key without the dust edits: tiles outlive a change of the edits alone, but
+    /// for those the edit reaches.
+    base: u64,
+    /// The whole-scan dust repair the tiles were made with.
+    made_with: Option<Arc<SharedRepair>>,
+    /// The tiles are of an earlier dust edit, made with this repair: the next job drops those
+    /// the edits since reach.
+    since: Option<Arc<SharedRepair>>,
     /// The full render's size, pixels (oriented as shown).
     size: (usize, usize),
     tiles: HashMap<TileId, Tile>,
@@ -90,8 +98,31 @@ impl Tiles {
         if self.key != key || self.size != size {
             self.key = key;
             self.size = size;
+            self.base = 0;
+            self.made_with = None;
+            self.since = None;
             self.tiles.clear();
         }
+    }
+
+    /// [`Tiles::reset`], except that a new `key` whose `base` (the key without the dust edits,
+    /// worked out only when the key changed) is the tiles' keeps them: the next job drops only
+    /// those the edits reach.
+    pub fn reset_keeping(&mut self, key: u64, size: (usize, usize), base: impl FnOnce() -> u64) {
+        if self.key == key && self.size == size {
+            return;
+        }
+        let base = base();
+        let keep = self.size == size && self.base == base && !self.tiles.is_empty();
+        match self.made_with.clone().filter(|_| keep) {
+            Some(r) => {
+                self.key = key;
+                // Still the repair the tiles were made with when an earlier change is pending.
+                self.since = self.since.take().or(Some(r));
+            }
+            None => self.reset(key, size),
+        }
+        self.base = base;
     }
 
     pub fn key(&self) -> u64 {
@@ -112,10 +143,12 @@ impl Tiles {
 
     /// Of `wanted`, the tiles not yet rendered or lacking an overlay `want` asks for, at most a
     /// batch.
+    /// While tiles of an earlier dust edit wait for their check, every wanted tile is.
     pub fn missing(&self, wanted: &[TileId], want: Overlays) -> Vec<TileId> {
+        let check = self.since.is_some();
         wanted
             .iter()
-            .filter(|t| self.tiles.get(t).is_none_or(|t| !t.made.covers(want)))
+            .filter(|t| check || self.tiles.get(t).is_none_or(|t| !t.made.covers(want)))
             .take(BATCH)
             .copied()
             .collect()
@@ -128,6 +161,15 @@ impl Tiles {
         self.busy = false;
         if done.key != self.key {
             return;
+        }
+        if done.checked {
+            for id in &done.dropped {
+                self.tiles.remove(id);
+            }
+            self.since = None;
+        }
+        if done.repair.is_some() {
+            self.made_with = done.repair;
         }
         self.tiles.extend(done.tiles);
         if self.tiles.len() > most {
@@ -164,6 +206,10 @@ impl Tiles {
             want,
             bare: self.bare,
             repairs: repairs.clone(),
+            since: self
+                .since
+                .clone()
+                .map(|r| (r, self.tiles.keys().copied().collect())),
         }
     }
 }
@@ -179,12 +225,20 @@ pub struct TileJob {
     want: Overlays,
     bare: bool,
     repairs: RepairCache,
+    /// The repair the kept tiles were made with, when an edit since may reach them, and the
+    /// ids of all the kept tiles.
+    since: Option<(Arc<SharedRepair>, Vec<TileId>)>,
 }
 
 /// What a [`TileJob`] made.
 pub struct TileJobDone {
     key: u64,
     tiles: Vec<(TileId, Tile)>,
+    /// The whole-scan repair the tiles were made with.
+    repair: Option<Arc<SharedRepair>>,
+    /// The kept tiles were checked against an edit: these it reaches go.
+    checked: bool,
+    dropped: Vec<TileId>,
 }
 
 impl TileJob {
@@ -192,8 +246,10 @@ impl TileJob {
     /// conversion.
     pub fn run(self) -> TileJobDone {
         let linear = &self.linear;
-        // The whole-scan repair, found once, when a tile is rendered or gets the dust overlay.
-        let needs = self.want.dust || self.have.iter().any(|(_, t)| t.is_none());
+        // The whole-scan repair, found once, when a tile is rendered, gets the dust overlay or
+        // is checked against an edit.
+        let needs =
+            self.want.dust || self.since.is_some() || self.have.iter().any(|(_, t)| t.is_none());
         let shared = self.input.repair_key().and_then(|k| {
             if needs {
                 self.repairs
@@ -202,6 +258,27 @@ impl TileJob {
                 self.repairs.get(linear, &k)
             }
         });
+        // The kept tiles a dust edit since they were made reaches: all of them when the
+        // repairs cannot be compared.
+        let checked = self.since.is_some();
+        let dropped: Vec<TileId> = match &self.since {
+            None => Vec::new(),
+            Some((before, kept)) => {
+                let rects = shared.as_ref().and_then(|now| {
+                    let i = &self.input;
+                    now.changed_output(before, &i.setting, i.dark, i.dpi)
+                });
+                kept.iter()
+                    .copied()
+                    .filter(|&id| {
+                        let t = tile_rect(self.size, id);
+                        rects
+                            .as_ref()
+                            .is_none_or(|rs| rs.iter().any(|&r| meet(r, t)))
+                    })
+                    .collect()
+            }
+        };
         let maker = TileMaker {
             linear,
             input: &self.input,
@@ -210,14 +287,27 @@ impl TileJob {
             keep_clip: !self.bare,
         };
         let want = self.want;
-        let tiles = flexdrum_pool::map(self.have, |(id, have)| {
+        let have: Vec<_> = self
+            .have
+            .into_iter()
+            .map(|(id, t)| (id, t.filter(|_| !dropped.contains(&id))))
+            .collect();
+        let tiles = flexdrum_pool::map(have, |(id, have)| {
             (id, maker.make(tile_rect(maker.size, id), have, want))
         });
         TileJobDone {
             key: self.key,
             tiles,
+            repair: shared,
+            checked,
+            dropped,
         }
     }
+}
+
+/// Whether two rects share a pixel.
+fn meet(a: Rect, b: Rect) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
 }
 
 /// The rect a tile's pictures cover: `rect` with a pixel more of the picture on every side,
@@ -873,11 +963,81 @@ mod tests {
             key: 1,
             size: (160, 120),
             tiles: HashMap::from([((2, 0), right)]),
-            busy: false,
-            bare: false,
+            ..Tiles::default()
         };
         assert!(tiles.missing(&[(2, 0)], lo).is_empty());
         assert_eq!(tiles.missing(&[(2, 0)], dust), [(2, 0)]);
+    }
+
+    /// A dust edit keeps the tiles it does not reach: only those near a stroke are made again,
+    /// and every tile is then the one a fresh render makes. A change besides the edits
+    /// starts over.
+    #[test]
+    fn a_dust_edit_keeps_the_tiles_it_does_not_reach() {
+        use flexdrum_imaging::dust_edits::{DustEdits, Mode, Stroke};
+        let (w, h) = (1300, 1100);
+        let linear = Arc::new(scan(w, h));
+        let color = ViewColor::unmanaged();
+        let none = Overlays::default();
+        let ids: Vec<TileId> = (0..3).flat_map(|y| (0..3).map(move |x| (x, y))).collect();
+        let render = |tiles: &mut Tiles, s: &ImageSetting, repairs: &RepairCache| {
+            let mut dropped = Vec::new();
+            loop {
+                let missing = tiles.missing(&ids, none);
+                if missing.is_empty() {
+                    return dropped;
+                }
+                let done = tiles
+                    .job(
+                        linear.clone(),
+                        render_input(s, &color),
+                        missing,
+                        none,
+                        repairs,
+                    )
+                    .run();
+                dropped.extend(done.dropped.iter().copied());
+                tiles.land(done, &ids, 100);
+            }
+        };
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            let mut s = setting(detector, 0, false, 0.0);
+            let repairs = RepairCache::default();
+            let mut tiles = Tiles::default();
+            tiles.reset_keeping(1, (w, h), || 7);
+            render(&mut tiles, &s, &repairs);
+            let first = tiles.get((2, 2)).unwrap().image.clone();
+            let edits = DustEdits {
+                width: w,
+                height: h,
+                strokes: vec![Stroke {
+                    mode: Mode::Add,
+                    radius: 5.0,
+                    points: vec![(100.0, 100.0), (130.0, 110.0)],
+                }],
+            };
+            develop::set_dust_edits(&mut s, Some(&edits));
+            tiles.reset_keeping(2, (w, h), || 7);
+            assert_eq!(tiles.tiles.len(), 9, "{detector:?}: kept while checked");
+            // The tile under the stroke, and those its fill reaches through crowded marks.
+            let dropped = render(&mut tiles, &s, &repairs);
+            assert!(dropped.contains(&(0, 0)), "{detector:?}: {dropped:?}");
+            assert!(dropped.len() <= 4, "{detector:?}: {dropped:?}");
+            assert!(Arc::ptr_eq(&tiles.get((2, 2)).unwrap().image, &first));
+            let mut fresh = Tiles::default();
+            fresh.reset_keeping(2, (w, h), || 7);
+            render(&mut fresh, &s, &RepairCache::default());
+            for &id in &ids {
+                let (a, b) = (tiles.get(id).unwrap(), fresh.get(id).unwrap());
+                assert!(
+                    bytes(&a.image) == bytes(&b.image),
+                    "{detector:?}: tile {id:?}"
+                );
+            }
+            // Another change (its base key differs) starts over.
+            tiles.reset_keeping(3, (w, h), || 8);
+            assert!(tiles.is_empty());
+        }
     }
 
     /// Tiles placed over an image at any zoom, pan and screen scale meet edge to edge on

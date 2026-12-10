@@ -1,0 +1,26 @@
+# At 100 % a dust stroke re-develops only the tiles it reaches (here 1 of 6); the others carry
+# over without developing again.
+sim
+idle 60
+drag 530 80 830 330
+keys secondary-r
+idle 300
+click-id doc-1
+idle 60
+click-id tab-develop
+click-id dust-on
+idle 60
+double-click 510 350
+idle 60
+expect view_percent: 100
+expect tiles: all
+click-id dust-brush-add
+idle 60
+expect tiles: all
+work-mark
+drag 300 250 310 250
+idle 60
+expect strokes=1
+expect tiles: all
+expect-work tile-develops 1
+shot dust-tiles-edit.png
