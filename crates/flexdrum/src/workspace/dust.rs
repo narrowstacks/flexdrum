@@ -1,12 +1,15 @@
 //! The Dust section of the adjustments panel: FlexColor's dust and scratch repair (`ApplyDust`,
 //! `DustLevel`), its grain filter, the choice of detector and of fill, a viewer overlay of what
 //! the repair marked, and a brush that adds marks or clears them on top of what the detector
-//! found (one undo step per stroke, stored with the setting in scan pixels).
+//! found (one undo step per stroke, stored with the setting in scan pixels). With the overlay
+//! shown and the brush away, a click on a detected spot rejects it whole (another click restores
+//! it) and a shift-drag rejects every spot under the stroke.
 
 use flexdrum_imaging::develop::{self, Dust, DustDetector};
-use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
+use flexdrum_imaging::dust_edits::{self, DustEdits, Mode, Stroke};
 use flexdrum_imaging::knobs::KnobId;
-use flexdrum_imaging::repair::Fill;
+use flexdrum_imaging::repair::{self, Fill};
+use flexdrum_imaging::settings::ImageSetting;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
@@ -26,6 +29,9 @@ pub(super) enum Brush {
     Remove,
 }
 
+/// How far from a click, in screen points, a spot is found.
+const SPOT_REACH: f32 = 6.0;
+
 /// Brush diameters offered, in screen points: finer marks need a closer zoom.
 const BRUSH_SIZES: [(&str, &str, f32); 3] = [
     ("dust-size-s", "Small", 8.0),
@@ -43,6 +49,8 @@ pub(super) struct DustUi {
     pub stroke: Vec<(f32, f32)>,
     /// The pointer over the viewer (viewer-relative points), for the brush outline.
     pub hover: Option<(f32, f32)>,
+    /// The stroke being drawn rejects spots (a shift-drag over the shown mask).
+    pub rejecting: bool,
 }
 
 impl Default for DustUi {
@@ -53,6 +61,7 @@ impl Default for DustUi {
             size: BRUSH_SIZES[1].2,
             stroke: Vec::new(),
             hover: None,
+            rejecting: false,
         }
     }
 }
@@ -78,15 +87,18 @@ impl Workspace {
         let setting = self.docs[i].setting();
         let d = develop::dust(&setting);
         let strokes = develop::dust_edits(&setting).map_or(0, |e| e.strokes.len());
+        let spots = self.docs[i].dust.as_ref().map_or((0, 0), |o| o.spots);
         format!(
-            "dust: on={} level={} grain={} detector={:?} show={} marked={} strokes={} brush={:?} \
-             size={} fill={:?} fit={}\n",
+            "dust: on={} level={} grain={} detector={:?} show={} marked={} spots={} rejected={} \
+             strokes={} brush={:?} size={} fill={:?} fit={}\n",
             d.on,
             d.level,
             d.grain,
             d.detector,
             self.dust_ui.show,
             self.docs[i].dust.as_ref().map_or(0, |o| o.marked),
+            spots.0,
+            spots.1,
             strokes,
             self.dust_ui.brush,
             self.dust_ui.size,
@@ -135,28 +147,107 @@ impl Workspace {
         }
     }
 
+    /// Whether a click in the viewer finds a spot to reject or restore: the mask shows, the
+    /// brush is away and the selected document is a scan that removes dust.
+    pub(super) fn spotting(&self) -> bool {
+        self.dust_ui.show
+            && self.dust_ui.brush == Brush::Off
+            && self.selected.is_some_and(|i| {
+                let d = &self.docs[i];
+                d.dust.is_some() && !d.is_preview() && develop::dust(&d.setting()).on
+            })
+    }
+
+    /// Whether a stroke is being drawn or the brush is out: the viewer draws [`Self::brush_layer`].
+    pub(super) fn stroking(&self) -> bool {
+        self.brushing() || self.dust_ui.rejecting
+    }
+
+    /// A shift-drag over the shown mask starts at `view`: its stroke rejects every spot under it.
+    pub(super) fn reject_down(&mut self, view: (f32, f32)) {
+        self.dust_ui.rejecting = true;
+        self.brush_down(view);
+    }
+
     /// Ends the stroke: it joins the setting's dust edits as one undo step. `rect_w` is the
     /// width of the shown image in points, which sizes the brush in scan pixels.
     pub(super) fn brush_up(&mut self, rect_w: f32, cx: &mut Context<Self>) {
         let points = std::mem::take(&mut self.dust_ui.stroke);
-        let Some(i) = self.selected else { return };
-        if points.is_empty() || rect_w <= 0.0 || self.dust_ui.brush == Brush::Off {
+        let rejecting = std::mem::take(&mut self.dust_ui.rejecting);
+        let mode = match self.dust_ui.brush {
+            _ if rejecting => Mode::Reject,
+            Brush::Off => return,
+            b => Mode::brush(b == Brush::Add),
+        };
+        if points.is_empty() || rect_w <= 0.0 {
             return;
         }
-        let add = self.dust_ui.brush == Brush::Add;
         let size = self.dust_ui.size;
-        let img = &self.docs[i].doc().image;
-        let (w, h) = (img.width(), img.height());
-        self.edit_selected(Step::New, cx, |s| {
+        self.push_dust_stroke(cx, |s, (w, h)| {
             let (shown_w, _) = develop::oriented_size(w, h, s);
-            let stroke = Stroke {
-                add,
+            Stroke {
+                mode,
                 radius: size / 2.0 * shown_w as f32 / rect_w,
                 points: points
                     .iter()
                     .map(|&v| develop::scan_point(w, h, s, v))
                     .collect(),
-            };
+            }
+        });
+    }
+
+    /// A click at `view` (0..1 of the shown image, `rect_w` points wide) on or near a spot of
+    /// the shown mask rejects it whole, or restores it when it is rejected: one undo step.
+    /// False when there is no spot there.
+    pub(super) fn spot_click(
+        &mut self,
+        view: (f32, f32),
+        rect_w: f32,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(o) = self.selected.and_then(|i| self.docs[i].dust.clone()) else {
+            return false;
+        };
+        let m = &o.mask;
+        if rect_w <= 0.0 || m.width == 0 || m.height == 0 {
+            return false;
+        }
+        let (mw, mh) = (m.width as f32, m.height as f32);
+        let reach = (SPOT_REACH * mw / rect_w).max(1.0);
+        let Some(((x, y), rejected)) = dust_edits::spot_near(m, (view.0 * mw, view.1 * mh), reach)
+        else {
+            return false;
+        };
+        // The mask's pixel, as a disk just wider than it: whatever the scan's size, it touches
+        // the spot the pixel shows.
+        let at = ((x as f32 + 0.5) / mw, (y as f32 + 0.5) / mh);
+        self.push_dust_stroke(cx, |s, (w, h)| {
+            let (shown_w, _) = develop::oriented_size(w, h, s);
+            Stroke {
+                mode: if rejected {
+                    Mode::Restore
+                } else {
+                    Mode::Reject
+                },
+                radius: 0.75 * shown_w as f32 / mw,
+                points: vec![develop::scan_point(w, h, s, at)],
+            }
+        });
+        true
+    }
+
+    /// Adds the stroke `make` gives (from the setting and the scan's size) to the selected
+    /// scan's dust edits, as one undo step.
+    fn push_dust_stroke(
+        &mut self,
+        cx: &mut Context<Self>,
+        make: impl FnOnce(&ImageSetting, (usize, usize)) -> Stroke,
+    ) {
+        let Some(i) = self.selected else { return };
+        let img = &self.docs[i].doc().image;
+        let (w, h) = (img.width(), img.height());
+        self.edit_selected(Step::New, cx, |s| {
+            let stroke = make(s, (w, h));
             let mut e = develop::dust_edits(s)
                 .filter(|e| (e.width, e.height) == (w, h))
                 .unwrap_or_else(|| DustEdits::new(w, h));
@@ -181,13 +272,15 @@ impl Workspace {
         rect: (f32, f32, f32, f32),
         cx: &App,
     ) -> Stateful<Div> {
-        if !self.brushing() {
+        if !self.stroking() {
             return v;
         }
         let p = palette(cx);
         let (x, y, w, h) = rect;
         let d = self.dust_ui.size;
-        let ink = if self.dust_ui.brush == Brush::Add {
+        let ink = if self.dust_ui.rejecting {
+            Hsla::from(gpui_kit::rgb(0xa83030))
+        } else if self.dust_ui.brush == Brush::Add {
             Hsla::from(gpui_kit::rgb(0xf030ff))
         } else {
             gpui_kit::white()
@@ -228,15 +321,37 @@ impl Workspace {
             return v;
         };
         let (x, y, w, h) = rect;
-        v.child(
-            div()
-                .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(w))
-                .h(px(h))
-                .child(img(ImageSource::Render(o.image.clone())).size_full()),
-        )
+        let mut layer = div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w))
+            .h(px(h))
+            .child(img(ImageSource::Render(o.image.clone())).size_full());
+        if cfg!(feature = "ui-test") {
+            // Where the UI tests click a spot: the first detected one and the first rejected.
+            let m = &o.mask;
+            let first = |class: fn(u8) -> bool| m.data.iter().position(|&s| class(s));
+            for (id, at) in [
+                ("dust-spot", first(repair::state::detected)),
+                ("dust-spot-rejected", first(repair::state::rejected)),
+            ] {
+                if let Some(i) = at {
+                    let (sx, sy) = (w / m.width as f32, h / m.height as f32);
+                    let (mx, my) = ((i % m.width) as f32, (i / m.width) as f32);
+                    layer = layer.child(tid(
+                        id,
+                        div()
+                            .absolute()
+                            .left(px(mx * sx))
+                            .top(px(my * sy))
+                            .w(px(sx))
+                            .h(px(sy)),
+                    ));
+                }
+            }
+        }
+        v.child(layer)
     }
 
     pub(super) fn dust_section(
@@ -289,7 +404,7 @@ impl Workspace {
                 )),
             );
         }
-        let marked = self.docs[i].dust.as_ref().map(|o| o.marked);
+        let spots = self.docs[i].dust.as_ref().map(|o| o.spots);
         let can_brush = on && !self.docs[i].is_preview();
         let strokes = develop::dust_edits(&setting).map_or(0, |e| e.strokes.len());
         let mut brush = segmented(cx);
@@ -361,11 +476,12 @@ impl Workspace {
                 )),
             )
             .child(caption(
-                match (on, marked) {
+                match (on, spots) {
                     (false, _) => "Off.".to_string(),
                     (true, Some(n)) => format!(
-                        "{n} pixels marked in this view: dust green, scratches yellow, brushed \
-                     magenta."
+                        "{} in this view: dust green, scratches yellow, brushed magenta. Click a \
+                         spot to reject or restore it; shift-drag to reject several.",
+                        spot_count(n)
                     ),
                     (true, None) => "Marks show once the view renders.".to_string(),
                 },
@@ -408,6 +524,18 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.clear_dust_edits(cx))),
                     )),
             )
+    }
+}
+
+/// "214 spots, 3 rejected".
+fn spot_count((live, rejected): (usize, usize)) -> String {
+    let n = match live {
+        1 => "1 spot".to_string(),
+        n => format!("{n} spots"),
+    };
+    match rejected {
+        0 => n,
+        r => format!("{n}, {r} rejected"),
     }
 }
 

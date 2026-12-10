@@ -503,7 +503,7 @@ mod tests {
     use crate::render::ViewColor;
     use flexdrum_imaging::develop::{self, Dust, DustDetector, Film, develop};
     use flexdrum_imaging::document::ScanDocument;
-    use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
+    use flexdrum_imaging::dust_edits::{DustEdits, Mode, Stroke};
     use flexdrum_imaging::settings::ImageDescription;
     use flexdrum_imaging::workflow::default_setting;
 
@@ -553,7 +553,7 @@ mod tests {
                 width: 160,
                 height: 120,
                 strokes: vec![Stroke {
-                    add: true,
+                    mode: Mode::Add,
                     radius: 3.0,
                     points: vec![(20.0, 60.0), (90.0, 70.0)],
                 }],

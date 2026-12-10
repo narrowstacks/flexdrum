@@ -249,7 +249,7 @@ one of their settings; the gaps below are mostly missing UI.
 
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
-| FC-DST-01 | FlexTouch dust and scratch removal | Texture window; `CFilmRepairDust2`, `CFilmRepairDamage`; rsrc STR# 2300 "Apply FlexTouch dust and scratch filter" | done | Port `img/repair.rs`; Auto detector `img/dust.rs:49`; Dust section with mask overlay and a brush to add or clear marks (`app/workspace/dust.rs:239-387`, `img/dust_edits.rs`) | Must | Fewer hours of spotting | The 848 has no infrared channel; better than FlexColor through the Auto detector (specks, and scratches at any angle, denser or lighter than the film), a texture fill that heals from nearby film instead of FlexColor's row and column interpolation (FlexColor's fill kept), mask view and editable masks. Classic scratch tracer not ported | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
+| FC-DST-01 | FlexTouch dust and scratch removal | Texture window; `CFilmRepairDust2`, `CFilmRepairDamage`; rsrc STR# 2300 "Apply FlexTouch dust and scratch filter" | done | Port `img/repair.rs`; Auto detector `img/dust.rs:49`; Dust section with mask overlay, a brush to add or clear marks, and click (or shift-drag) to reject detected spots whole (`app/workspace/dust.rs`, `img/dust_edits.rs`) | Must | Fewer hours of spotting | The 848 has no infrared channel; better than FlexColor through the Auto detector (specks, and scratches at any angle, denser or lighter than the film), a texture fill that heals from nearby film instead of FlexColor's row and column interpolation (FlexColor's fill kept), mask view and editable masks, spots rejected with a click. Classic scratch tracer not ported | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
 | FC-DST-02 | Grain filter | `CFilmRepair::GrainFilterAndLookup` | done | "Grain filter" (`app/workspace/dust.rs:317`) | Should | Tame grain before sharpening | Parity | [dust-and-scratch-removal](roadmap/dust-and-scratch-removal.md) |
 
 ### File output and naming (FC-OUT)
@@ -362,8 +362,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   ([crop-aware-optical-zoom](roadmap/crop-aware-optical-zoom.md)).
 - **Automatic frame detection and deskew** on previews (`img/detect.rs`, `img/straighten.rs`;
   Edit > Detect Frames).
-- **Auto dust and scratch detector** with a mask overlay and a brush to edit the mask, saved in
-  the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
+- **Auto dust and scratch detector** with a mask overlay, a brush to edit the mask and
+  click-to-reject for false detections, saved in the Flexdrum flavor (`img/dust.rs`, `img/dust_edits.rs`).
 - **Densitometer** with film base, Dmin, Dmax, range and gray balance (`img/density.rs`).
 - **Library**: SQLite catalog, search, filters, ratings, snapshots, virtual copies, relinking by
   content hash (`lib/`, [library-management](roadmap/library-management.md)).

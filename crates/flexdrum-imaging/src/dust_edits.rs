@@ -3,14 +3,48 @@
 //! dropped from the FlexColor flavor) in the pixel coordinates of the stored scan, film
 //! orientation, so one set of edits applies to the view, the stored preview and the full-size
 //! export alike: each rasterizes the strokes at its own size.
+//!
+//! Rejections are strokes too: they clear whole detected spots, not pixels, so a rejection
+//! holds whatever the level makes of the spot it touches.
+
+use std::collections::HashSet;
 
 use crate::repair::{Marks, Mask, state};
+
+/// What a stroke does to the pixels it covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Marks them [`state::BRUSH`].
+    Add,
+    /// Clears their marks.
+    Remove,
+    /// Rejects every detected spot it touches, whole: the spot shows as rejected
+    /// ([`state::REJECTED`]) and is not repaired.
+    Reject,
+    /// Restores every rejected spot it touches, whole.
+    Restore,
+}
+
+impl Mode {
+    /// The brush's mode: [`Mode::Add`] or [`Mode::Remove`].
+    pub fn brush(add: bool) -> Mode {
+        if add { Mode::Add } else { Mode::Remove }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Mode::Add => "Add",
+            Mode::Remove => "Remove",
+            Mode::Reject => "Reject",
+            Mode::Restore => "Restore",
+        }
+    }
+}
 
 /// One brush stroke: a disk of `radius` dragged through `points`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
-    /// Marks pixels when true, clears marks when false.
-    pub add: bool,
+    pub mode: Mode,
     /// Brush radius in scan pixels.
     pub radius: f32,
     /// The path in scan pixels (x across a row, y down the rows), film orientation.
@@ -39,43 +73,52 @@ impl DustEdits {
         self.strokes.is_empty()
     }
 
-    /// Applies the strokes to `mask`, a mask of the whole scan at any size: added pixels become
-    /// [`state::BRUSH`], removed ones [`state::CLEAN`]. A pixel is covered when its center lies
-    /// within the brush; a brush finer than a pixel still covers the pixels it passes over.
+    /// Applies the strokes to `mask`, a mask of the whole scan at any size, in order (see
+    /// [`Mode`]). A pixel is covered when its center lies within the brush; a brush finer than a
+    /// pixel still covers the pixels it passes over.
     pub fn apply(&self, mask: &mut Mask) {
-        let w = mask.width;
-        self.rasterize((mask.width, mask.height), |x, y, to| {
-            mask.data[y * w + x] = to;
-        });
+        let size = (mask.width, mask.height);
+        for s in self.scaled(size) {
+            let changes = s.changes(size, |i| mask.data[i]);
+            for (i, to) in changes {
+                mask.data[i] = to;
+            }
+        }
     }
 
     /// [`DustEdits::apply`] on [`Marks`].
     pub fn apply_marks(&self, marks: &mut Marks) {
-        let mut changes = Vec::new();
-        let w = marks.width;
-        self.rasterize((marks.width, marks.height), |x, y, to| {
-            changes.push((y * w + x, to));
-        });
-        marks.set(changes);
+        let size = (marks.width, marks.height);
+        let mut pending = Vec::new();
+        for s in self.scaled(size) {
+            if s.spots() {
+                // A spot is found on the marks as earlier strokes left them.
+                marks.set(std::mem::take(&mut pending));
+                let changes = s.changes(size, |i| marks.state(i));
+                marks.set(changes);
+            } else {
+                pending.extend(s.changes(size, |_| state::CLEAN));
+            }
+        }
+        marks.set(pending);
     }
 
-    /// Calls `set(x, y, state)` for each pixel the strokes cover on a mask of `size`, in order.
-    fn rasterize(&self, size: (usize, usize), mut set: impl FnMut(usize, usize, u8)) {
+    /// The strokes in the pixels of a mask of `size`, the radius at least a pixel's half
+    /// diagonal; none when either size is empty.
+    fn scaled(&self, size: (usize, usize)) -> Vec<Stroke> {
         if self.width == 0 || self.height == 0 || size.0 == 0 || size.1 == 0 {
-            return;
+            return Vec::new();
         }
         let sx = size.0 as f32 / self.width as f32;
         let sy = size.1 as f32 / self.height as f32;
-        for s in &self.strokes {
-            let to = if s.add { state::BRUSH } else { state::CLEAN };
-            let r = (s.radius * (sx + sy) / 2.0).max(std::f32::consts::FRAC_1_SQRT_2);
-            let pts: Vec<(f32, f32)> = s.points.iter().map(|&(x, y)| (x * sx, y * sy)).collect();
-            let segments = pts.windows(2).map(|w| (w[0], w[1]));
-            let single = (pts.len() == 1).then(|| (pts[0], pts[0]));
-            for (a, b) in segments.chain(single) {
-                stamp(size, a, b, r, |x, y| set(x, y, to));
-            }
-        }
+        self.strokes
+            .iter()
+            .map(|s| Stroke {
+                mode: s.mode,
+                radius: (s.radius * (sx + sy) / 2.0).max(std::f32::consts::FRAC_1_SQRT_2),
+                points: s.points.iter().map(|&(x, y)| (x * sx, y * sy)).collect(),
+            })
+            .collect()
     }
 
     /// The edits as stored in a setting.
@@ -85,10 +128,7 @@ impl DustEdits {
             .iter()
             .map(|s| {
                 let mut d = plist::Dictionary::new();
-                d.insert(
-                    "Mode".into(),
-                    plist::Value::String(if s.add { "Add" } else { "Remove" }.into()),
-                );
+                d.insert("Mode".into(), plist::Value::String(s.mode.name().into()));
                 d.insert("Radius".into(), plist::Value::Real(f64::from(s.radius)));
                 let data = s
                     .points
@@ -123,9 +163,11 @@ impl DustEdits {
             .iter()
             .map(|s| {
                 let s = s.as_dictionary()?;
-                let add = match s.get("Mode")?.as_string()? {
-                    "Add" => true,
-                    "Remove" => false,
+                let mode = match s.get("Mode")?.as_string()? {
+                    "Add" => Mode::Add,
+                    "Remove" => Mode::Remove,
+                    "Reject" => Mode::Reject,
+                    "Restore" => Mode::Restore,
                     _ => return None,
                 };
                 let bytes = s.get("Points")?.as_data()?;
@@ -136,7 +178,7 @@ impl DustEdits {
                     .map(|b| f32::from_le_bytes(*b))
                     .collect();
                 Some(Stroke {
-                    add,
+                    mode,
                     radius: s.get("Radius")?.as_real()? as f32,
                     points: f.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect(),
                 })
@@ -148,6 +190,119 @@ impl DustEdits {
             strokes,
         })
     }
+}
+
+impl Stroke {
+    /// Whether the stroke acts on whole spots rather than pixels.
+    fn spots(&self) -> bool {
+        matches!(self.mode, Mode::Reject | Mode::Restore)
+    }
+
+    /// Calls `set(x, y)` for each pixel the stroke (in the mask's pixels) covers on a mask of
+    /// `size`.
+    fn cover(&self, size: (usize, usize), mut set: impl FnMut(usize, usize)) {
+        let pts = &self.points;
+        let segments = pts.windows(2).map(|w| (w[0], w[1]));
+        let single = (pts.len() == 1).then(|| (pts[0], pts[0]));
+        for (a, b) in segments.chain(single) {
+            stamp(size, a, b, self.radius, &mut set);
+        }
+    }
+
+    /// The pixels the stroke (in the mask's pixels) changes on a mask of `size` whose pixel `i`
+    /// (in raster order) has state `get(i)`, each with its new state, in order.
+    fn changes(&self, size: (usize, usize), get: impl Fn(usize) -> u8) -> Vec<(usize, u8)> {
+        let w = size.0;
+        let mut covered = Vec::new();
+        self.cover(size, |x, y| covered.push(y * w + x));
+        // Rejecting sets the flag on a detected spot, restoring clears it on a rejected one.
+        let (takes, flag): (fn(u8) -> bool, bool) = match self.mode {
+            Mode::Add => return covered.into_iter().map(|i| (i, state::BRUSH)).collect(),
+            Mode::Remove => return covered.into_iter().map(|i| (i, state::CLEAN)).collect(),
+            Mode::Reject => (state::detected, true),
+            Mode::Restore => (state::rejected, false),
+        };
+        spots(size, covered, |i| takes(get(i)))
+            .into_iter()
+            .map(|i| {
+                let s = get(i) & !state::REJECTED;
+                (i, if flag { s | state::REJECTED } else { s })
+            })
+            .collect()
+    }
+}
+
+/// The detected spots of `mask` (8-connected detected pixels) and the rejected ones.
+pub fn count_spots(mask: &Mask) -> (usize, usize) {
+    let size = (mask.width, mask.height);
+    let mut seen = vec![false; mask.data.len()];
+    let (mut live, mut rejected) = (0, 0);
+    for (i, &s) in mask.data.iter().enumerate() {
+        if seen[i] {
+            continue;
+        }
+        let class: fn(u8) -> bool = if state::detected(s) {
+            live += 1;
+            state::detected
+        } else if state::rejected(s) {
+            rejected += 1;
+            state::rejected
+        } else {
+            continue;
+        };
+        for j in spots(size, vec![i], |j| class(mask.data[j])) {
+            seen[j] = true;
+        }
+    }
+    (live, rejected)
+}
+
+/// The pixel of a spot (detected or rejected) of `mask` nearest `at` (in the mask's pixels,
+/// x across), within `r` pixels of it, and whether its spot is rejected.
+pub fn spot_near(mask: &Mask, at: (f32, f32), r: f32) -> Option<((usize, usize), bool)> {
+    let (w, h) = (mask.width as f32, mask.height as f32);
+    let x0 = (at.0 - r).floor().clamp(0.0, w) as usize;
+    let x1 = (at.0 + r).ceil().clamp(0.0, w) as usize;
+    let y0 = (at.1 - r).floor().clamp(0.0, h) as usize;
+    let y1 = (at.1 + r).ceil().clamp(0.0, h) as usize;
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let s = mask.get(x, y);
+            state::detected(s) || state::rejected(s)
+        })
+        .map(|(x, y)| {
+            let (dx, dy) = (x as f32 + 0.5 - at.0, y as f32 + 0.5 - at.1);
+            ((x, y), dx * dx + dy * dy)
+        })
+        .filter(|&(_, d)| d <= r * r)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|((x, y), _)| ((x, y), state::rejected(mask.get(x, y))))
+}
+
+/// The pixels of every spot (8-connected pixels for which `takes` holds) holding one of
+/// `seeds`, on a mask of `size`.
+fn spots(size: (usize, usize), seeds: Vec<usize>, takes: impl Fn(usize) -> bool) -> Vec<usize> {
+    let (w, h) = size;
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut todo: Vec<usize> = seeds.into_iter().filter(|&i| takes(i)).collect();
+    while let Some(i) = todo.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        out.push(i);
+        let (x, y) = (i % w, i / w);
+        for ny in y.saturating_sub(1)..(y + 2).min(h) {
+            for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                let j = ny * w + nx;
+                if !seen.contains(&j) && takes(j) {
+                    todo.push(j);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Calls `set(x, y)` for every pixel of a mask of `size` whose center lies within `r` of the
@@ -188,7 +343,7 @@ mod tests {
 
     fn stroke(add: bool, radius: f32, points: &[(f32, f32)]) -> Stroke {
         Stroke {
-            add,
+            mode: Mode::brush(add),
             radius,
             points: points.to_vec(),
         }
@@ -227,6 +382,80 @@ mod tests {
     }
 
     #[test]
+    fn rejections_take_whole_spots() {
+        let mut m = Mask::new(20, 10);
+        // A spot of dust and growth, a scratch beside it, and a separate speck.
+        for (x, y, s) in [
+            (3, 3, state::DUST),
+            (4, 3, state::DUST),
+            (5, 4, state::GROWN),
+            (6, 5, state::SCRATCH),
+            (15, 5, state::DUST),
+            (9, 8, state::BRUSH),
+        ] {
+            m.data[y * 20 + x] = s;
+        }
+        let at = |mode, p| DustEdits {
+            width: 40,
+            height: 20,
+            strokes: vec![Stroke {
+                mode,
+                radius: 0.5,
+                points: vec![p],
+            }],
+        };
+        let check = |e: &DustEdits, before: &Mask| {
+            let mut dense = before.clone();
+            let mut marks = Marks::of(before);
+            e.apply(&mut dense);
+            e.apply_marks(&mut marks);
+            assert_eq!(marks.to_mask(), dense);
+            dense
+        };
+        // Touching one pixel (scan pixel (12, 10) is mask pixel (6, 5)) rejects the spot.
+        let rejected = check(&at(Mode::Reject, (12.5, 10.5)), &m);
+        for i in [3 * 20 + 3, 3 * 20 + 4, 4 * 20 + 5, 5 * 20 + 6] {
+            assert_eq!(rejected.data[i], m.data[i] | state::REJECTED, "{i}");
+        }
+        assert_eq!(rejected.data[5 * 20 + 15], state::DUST);
+        assert_eq!(
+            rejected.data[8 * 20 + 9],
+            state::BRUSH,
+            "a brush mark is not a spot"
+        );
+        // A clean pixel rejects nothing; a rejected spot rejects no further.
+        assert_eq!(check(&at(Mode::Reject, (20.5, 2.5)), &m), m);
+        assert_eq!(check(&at(Mode::Reject, (7.5, 7.5)), &rejected), rejected);
+        // Restoring anywhere on it brings the whole spot back as it was.
+        assert_eq!(check(&at(Mode::Restore, (6.5, 6.5)), &rejected), m);
+        assert_eq!(check(&at(Mode::Restore, (30.5, 10.5)), &rejected), rejected);
+    }
+
+    #[test]
+    fn spots_are_counted_and_found_near_a_click() {
+        let mut m = Mask::new(20, 10);
+        for (x, y, s) in [
+            (3, 3, state::DUST),
+            (4, 4, state::GROWN),
+            (10, 3, state::SCRATCH),
+            (15, 5, state::DUST | state::REJECTED),
+            (16, 6, state::GROWN | state::REJECTED),
+            (9, 8, state::BRUSH),
+        ] {
+            m.data[y * 20 + x] = s;
+        }
+        assert_eq!(count_spots(&m), (2, 1));
+        assert_eq!(spot_near(&m, (3.4, 3.6), 1.0), Some(((3, 3), false)));
+        assert_eq!(spot_near(&m, (17.5, 7.5), 2.0), Some(((16, 6), true)));
+        assert_eq!(spot_near(&m, (7.0, 3.5), 2.0), None, "too far");
+        assert_eq!(
+            spot_near(&m, (9.5, 8.5), 1.0),
+            None,
+            "brushed marks are not spots"
+        );
+    }
+
+    #[test]
     fn edits_scale_to_any_size_of_the_scan() {
         let e = DustEdits {
             width: 400,
@@ -261,6 +490,16 @@ mod tests {
             strokes: vec![
                 stroke(true, 12.5, &[(1.25, 2.5), (100.0, 4000.75)]),
                 stroke(false, 3.0, &[(7.0, 8.0)]),
+                Stroke {
+                    mode: Mode::Reject,
+                    radius: 1.5,
+                    points: vec![(20.0, 30.0)],
+                },
+                Stroke {
+                    mode: Mode::Restore,
+                    radius: 1.5,
+                    points: vec![(20.0, 30.0)],
+                },
             ],
         };
         let v = e.to_plist();

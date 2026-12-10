@@ -47,6 +47,19 @@ pub mod state {
     pub const GROWN: u8 = 9;
     /// Marked with the brush (`dust_edits`); repaired like scratches, across runs.
     pub const BRUSH: u8 = 16;
+    /// A flag on a detected state: the user rejected the spot (`dust_edits`), so it shows but
+    /// is not repaired.
+    pub const REJECTED: u8 = 32;
+
+    /// Whether `s` is a mark the detector made and the user has not rejected.
+    pub fn detected(s: u8) -> bool {
+        s != CLEAN && s != BRUSH && !rejected(s)
+    }
+
+    /// Whether `s` is a rejected mark.
+    pub fn rejected(s: u8) -> bool {
+        s & REJECTED != 0
+    }
 }
 
 /// Which pixels the repair treats as damaged, one state per pixel (see [`state`]).
@@ -144,6 +157,29 @@ impl Marks {
     /// Whether pixel `i` (in raster order) is unmarked.
     pub fn clean(&self, i: usize) -> bool {
         self.bits[i / 64] >> (i % 64) & 1 == 0
+    }
+
+    /// The state of pixel `i` (in raster order).
+    pub fn state(&self, i: usize) -> u8 {
+        if self.clean(i) {
+            return state::CLEAN;
+        }
+        self.states[self.at.partition_point(|&j| j < i)]
+    }
+
+    /// The marks the repair fills: these without the rejected ones; None when none is rejected.
+    pub fn to_fill(&self) -> Option<Marks> {
+        if !self.states.iter().any(|&s| state::rejected(s)) {
+            return None;
+        }
+        let (at, states) = self
+            .at
+            .iter()
+            .zip(&self.states)
+            .filter(|&(_, &s)| !state::rejected(s))
+            .map(|(&i, &s)| (i, s))
+            .unzip();
+        Some(Marks::from_sorted(self.width, self.height, at, states))
     }
 
     fn mark(&mut self, i: usize) {
@@ -278,8 +314,10 @@ fn from_work(v: u16) -> u16 {
 pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
     let (w, h) = (linear.width, linear.height);
     let mask = find_mask(linear, p, mask);
+    let marks = Marks::of(&mask);
+    let marks = marks.to_fill().unwrap_or(marks);
     if p.fill == Fill::Texture {
-        let (patch, _) = Patch::find(linear, p, Some(Marks::of(&mask)));
+        let (patch, _) = Patch::find(linear, p, Some(marks));
         return (patch.apply(linear, 0, p), mask);
     }
     let mut work = Dense {
@@ -290,7 +328,7 @@ pub fn apply(linear: &Image, p: &Params, mask: Option<Mask>) -> (Image, Mask) {
         }),
         done: vec![false; w * h],
     };
-    repair(&mut work, &Marks::of(&mask), run_limit(radius(p.dpi)));
+    repair(&mut work, &marks, run_limit(radius(p.dpi)));
     let Dense { mut buf, done } = work;
     if p.grain {
         grain_filter(&mut buf, w, h);
@@ -341,17 +379,25 @@ pub struct Patch {
 impl Patch {
     /// [`apply`]'s repair on the whole of `linear`, keeping only the pixels written (no
     /// full-size copy): `marks` are the damaged pixels, or None to [`detect`] them (no full-size
-    /// mask either). Returns the patch and the marks used.
+    /// mask either). Rejected marks show but are left as they are. Returns the patch and the
+    /// marks used.
     pub fn find(linear: &Image, p: &Params, marks: Option<Marks>) -> (Patch, Marks) {
         let marks = marks.unwrap_or_else(|| detect_marks(linear, p));
+        match marks.to_fill() {
+            Some(fill) => (Patch::fill(linear, p, &fill), marks),
+            None => (Patch::fill(linear, p, &marks), marks),
+        }
+    }
+
+    /// The repair of `marks` on `linear`.
+    fn fill(linear: &Image, p: &Params, marks: &Marks) -> Patch {
         if p.fill == Fill::Texture {
-            let (at, px) = texture::fill(linear, &marks);
-            let patch = Patch {
+            let (at, px) = texture::fill(linear, marks);
+            return Patch {
                 width: linear.width,
                 at,
                 px,
             };
-            return (patch, marks);
         }
         let marked = &marks.at;
         let rows = (0..=linear.height)
@@ -359,22 +405,21 @@ impl Patch {
             .collect();
         let mut work = Sparse {
             linear,
-            marks: &marks,
+            marks,
             rows,
             px: vec![None; marked.len()],
         };
-        repair(&mut work, &marks, run_limit(radius(p.dpi)));
+        repair(&mut work, marks, run_limit(radius(p.dpi)));
         let (at, px) = marked
             .iter()
             .zip(work.px)
             .filter_map(|(&i, px)| Some((i, px?)))
             .unzip();
-        let patch = Patch {
+        Patch {
             width: linear.width,
             at,
             px,
-        };
-        (patch, marks)
+        }
     }
 
     /// Number of pixels the patch writes.

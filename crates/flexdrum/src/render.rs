@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
+use flexdrum_imaging::dust_edits;
 use flexdrum_imaging::export::Format;
 use flexdrum_imaging::icc::{
     ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
@@ -494,22 +495,34 @@ thread_local! {
 }
 
 /// What the dust repair marked, drawn as FlexColor's `ShowDamage` did: dust green, scratches
-/// yellow (and brushed marks magenta), transparent elsewhere. Marks are grown by a pixel so single-pixel specks show.
+/// yellow (and brushed marks magenta), transparent elsewhere; rejected spots get a dim red
+/// outline. Marks are grown by a pixel so single-pixel specks show.
 #[derive(Clone)]
 pub struct DustOverlay {
     pub image: Arc<RenderImage>,
-    /// Pixels the repair marked (before the growing).
+    /// The marks drawn, oriented as shown: what a click on a spot finds.
+    pub mask: Arc<Mask>,
+    /// Pixels the repair marked (before the growing), rejected spots left out.
     pub marked: usize,
+    /// Detected spots, and the rejected ones.
+    pub spots: (usize, usize),
 }
 
 const GREEN: [u8; 4] = [0x20, 0xff, 0x20, 0xff]; // BGRA
 const YELLOW: [u8; 4] = [0x00, 0xe6, 0xff, 0xff];
 const MAGENTA: [u8; 4] = [0xff, 0x30, 0xf0, 0xff];
+const DIM_RED: [u8; 4] = [0x30, 0x30, 0xa8, 0xff];
 
-pub fn dust_overlay(m: &Mask) -> DustOverlay {
+pub fn dust_overlay(m: Mask) -> DustOverlay {
     DustOverlay {
-        image: new_image(dust_rgba(m)),
-        marked: m.marked(),
+        image: new_image(dust_rgba(&m)),
+        marked: m
+            .data
+            .iter()
+            .filter(|&&s| s != state::CLEAN && !state::rejected(s))
+            .count(),
+        spots: dust_edits::count_spots(&m),
+        mask: Arc::new(m),
     }
 }
 
@@ -522,17 +535,21 @@ pub fn dust_rgba(m: &Mask) -> image::RgbaImage {
         for y in 0..h {
             for x in 0..w {
                 let mut color = None;
+                let mut near_rejected = false;
                 for yy in y.saturating_sub(1)..(y + 2).min(h) {
                     for xx in x.saturating_sub(1)..(x + 2).min(w) {
                         match m.get(xx, yy) {
                             state::CLEAN => {}
+                            v if state::rejected(v) => near_rejected = true,
                             state::DUST | state::GROWN => color = Some(GREEN),
                             state::BRUSH => color = color.or(Some(MAGENTA)),
                             _ => color = color.or(Some(YELLOW)),
                         }
                     }
                 }
-                if let Some(c) = color {
+                // A rejected spot shows by its outline only, the film inside it left in view.
+                let outline = near_rejected && !state::rejected(m.get(x, y));
+                if let Some(c) = color.or(outline.then_some(DIM_RED)) {
                     let i = (y * w + x) * 4;
                     raw[i..i + 4].copy_from_slice(&c);
                 }
@@ -902,7 +919,7 @@ pub fn render_view(
         histogram: Arc::new(Histogram::of(&sample, d.gray)),
         clipping: Clipping::new(out.clip(), clip),
         output: Arc::new(sample),
-        dust: d.dust.as_ref().map(dust_overlay),
+        dust: d.dust.map(dust_overlay),
     }
 }
 
@@ -1130,7 +1147,7 @@ mod tests {
         m.data[12] = state::DUST;
         m.data[0] = state::SCRATCH;
         m.data[24] = state::BRUSH;
-        let o = dust_overlay(&m);
+        let o = dust_overlay(m);
         assert_eq!(o.marked, 3);
         let px = o.image.as_bytes(0).unwrap();
         let at = |x: usize, y: usize| &px[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
@@ -1141,6 +1158,22 @@ mod tests {
         assert_eq!(at(0, 0), &YELLOW[..]);
         assert_eq!(at(4, 4), &MAGENTA[..]);
         assert_eq!(at(4, 0)[3], 0);
+        assert_eq!(o.spots, (2, 0));
+    }
+
+    #[test]
+    fn dust_overlay_outlines_rejected_spots() {
+        let mut m = Mask::new(7, 7);
+        m.data[3 * 7 + 3] = state::DUST | state::REJECTED;
+        m.data[3 * 7 + 4] = state::GROWN | state::REJECTED;
+        let o = dust_overlay(m);
+        assert_eq!((o.marked, o.spots), (0, (0, 1)));
+        let px = o.image.as_bytes(0).unwrap();
+        let at = |x: usize, y: usize| &px[(y * 7 + x) * 4..(y * 7 + x) * 4 + 4];
+        assert_eq!(at(3, 3)[3], 0, "the film inside shows");
+        assert_eq!(at(2, 2), &DIM_RED[..]);
+        assert_eq!(at(5, 4), &DIM_RED[..]);
+        assert_eq!(at(0, 0)[3], 0);
     }
 
     /// Random 6-pixel blocks, the right half blurred.
@@ -1623,7 +1656,7 @@ mod tests {
     #[test]
     fn a_brush_stroke_keeps_the_detection() {
         use flexdrum_imaging::develop::{Dust, DustDetector, Film};
-        use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
+        use flexdrum_imaging::dust_edits::{DustEdits, Mode, Stroke};
         use flexdrum_imaging::workflow::default_setting;
         let doc = scan(160, 120, |img| {
             let _ = img;
@@ -1663,7 +1696,7 @@ mod tests {
                 width: view.width,
                 height: view.height,
                 strokes: vec![Stroke {
-                    add: true,
+                    mode: Mode::Add,
                     radius: 4.0,
                     points: vec![(60.0, 40.0), (70.0, 44.0)],
                 }],

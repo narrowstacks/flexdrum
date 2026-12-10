@@ -1,0 +1,54 @@
+# Rejecting detected spots (#416): with the mask shown and the brush away, a click on a spot
+# rejects it whole (a dim red outline, left unrepaired), another click restores it, one undo
+# step each; a shift-drag rejects every spot under the stroke. Saved with the scan.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id tab-develop
+click-id film-pos
+idle 30
+click-id dust-on
+idle 30
+click-id dust-show
+idle 30
+expect show=true marked=209 spots=
+expect rejected=0 strokes=0 brush=Off
+expect undo=2 redo=0
+shot dust-reject-before.png
+click-id dust-spot
+idle 30
+expect rejected=1 strokes=1
+expect-not marked=209
+expect undo=3 redo=0
+shot dust-reject-one.png
+# Clicking the rejected spot restores it.
+click-id dust-spot-rejected
+idle 30
+expect marked=209 spots=
+expect rejected=0 strokes=2
+expect undo=4 redo=0
+keys secondary-z
+idle 30
+expect rejected=1 strokes=1
+# A shift-drag rejects the spots under it, as one step.
+click-id dust-size-l
+drag-id viewer-image 150 90 shift
+idle 30
+expect strokes=2
+expect-not rejected=1 strokes
+expect undo=4 redo=0
+shot dust-reject-drag.png
+# A drag without shift still pans; the brush still paints.
+drag-id viewer-image 40 0
+idle 30
+expect strokes=2
+# Saved in the Flexdrum flavor, the rejections come back with the scan.
+answer out:rejected.fff
+keys secondary-s
+idle 30
+expect status: Saved
+open out:rejected.fff
+idle 30
+click-id dust-show
+idle 30
+expect strokes=2
+expect-not rejected=0
