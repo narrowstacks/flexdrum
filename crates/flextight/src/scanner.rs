@@ -82,6 +82,12 @@ pub struct ScanRequest {
     /// Sweep the focus before a final transmissive scan ([`crate::focus`]). Unverified on
     /// hardware, so off unless asked for.
     pub autofocus: bool,
+    /// The film line the focus sweep reads, in cm from the frame's top like `crop_top`: one
+    /// with detail, chosen from the preview. None, or a line outside the crop, reads the crop's
+    /// middle line, as FlexColor does. Left out of the wire when None, so requests without it
+    /// encode as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_line_cm: Option<f32>,
 }
 
 impl ScanRequest {
@@ -97,6 +103,7 @@ impl ScanRequest {
             preview: false,
             white_target: f848::WHITE_TARGET,
             autofocus: false,
+            focus_line_cm: None,
         }
     }
 }
@@ -1010,9 +1017,9 @@ impl Scanner {
 
     /// The focus sweep (`FocusCorrection` 0x3a1cce): `n` lines of the crop's width at the scan's
     /// take, both carriages starting `R/2` steps past the plan and stepped back 50 steps a line
-    /// by the firmware, on the drum line through the crop's center (inferred). The scanner is
-    /// stopped afterwards. A window narrower than [`focus::MIN_WIDTH`] or a zero range is not
-    /// swept and gives no offset.
+    /// by the firmware, on the drum line through [`ScanRequest::focus_line_cm`] or the crop's
+    /// center (inferred). The scanner is stopped afterwards. A window narrower than
+    /// [`focus::MIN_WIDTH`] or a zero range is not swept and gives no offset.
     fn focus_sweep(
         &mut self,
         plan: &ScanPlan,
@@ -1028,11 +1035,15 @@ impl Scanner {
         obs.progress(0.0, "Optimizing focus");
         let take = plan.take;
         let special = f848::special_pixels(take);
-        let center_cm = req.frame.aux[1] + req.crop_top + req.crop_height / 2.0;
+        let line_cm = req
+            .focus_line_cm
+            .filter(|y| (req.crop_top..=req.crop_top + req.crop_height).contains(y))
+            .unwrap_or(req.crop_top + req.crop_height / 2.0);
+        let y_cm = req.frame.aux[1] + line_cm;
         let win = Window {
             resolution: (focus::SWEEP_DPI * 10000.0).round() as u32,
             x: plan.x,
-            y: (center_cm / 2.54 * focus::SWEEP_DPI).round().max(0.0) as u32,
+            y: (y_cm / 2.54 * focus::SWEEP_DPI).round().max(0.0) as u32,
             width: plan.width,
             lines,
             transmissive: true,

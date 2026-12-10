@@ -8,8 +8,8 @@ the Flexdrum metadata under `extra["Provenance"]`, like `FlexdrumGrayMix`. The s
 drops the whole Flexdrum block, so strict files are byte-identical with or without it. Recorded:
 optical dpi, take, take-1 dpi, field width, integration time, shutter, white target, frame name and
 code, scanner name, serial, firmware revision (inquiry, e.g. R185), calibration reused/age/taken,
-crop in cm, scan time, software name and version. `focus_offset` exists but stays empty until the
-driver can read it. `ScanInfo` carries the driver facts; `flexctl inspect` prints the block.
+crop in cm, scan time, software name and version. `focus_offset` holds the steps autofocus moved
+the lens (empty when it did not run). `ScanInfo` carries the driver facts; `flexctl inspect` prints the block.
 TIFF exports write Software and the block as JSON in ImageDescription (standard tag, no XMP
 packet needed, readable by exiftool). The serial is left out of exports.
 

@@ -247,10 +247,14 @@ impl Workspace {
                 let collected = matches!(state, Some(JobState::Failed(f)) if f.lost_on_network());
                 self.end_live(LiveTarget::Job(job));
                 self.stats_scanned(&info, now);
-                if let Some(q) = self.queue.iter_mut().find(|q| q.id == job)
-                    && !info.calibration.reused
-                {
-                    q.warnings.push("recalibrated".into());
+                if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
+                    if !info.calibration.reused {
+                        q.warnings.push("recalibrated".into());
+                    }
+                    if info.focus == flextight::focus::FocusUse::NoPeak {
+                        q.warnings
+                            .push("autofocus found no detail: planned focus".into());
+                    }
                 }
                 let received = Received {
                     job,

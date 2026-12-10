@@ -627,9 +627,60 @@ fn take_f32(b: &mut &[u8]) -> Option<f32> {
     Some(f32::from_le_bytes(take(b, 4)?.try_into().ok()?))
 }
 
+/// The row of `img` between rows `y0..y1` with the most fine detail across columns `x0..x1`:
+/// the mean squared step between neighbors, in square-root levels. A line scan focused on it
+/// has edges to judge, where one through sky or film base has none. None for an empty range or
+/// rows with no detail at all.
+pub fn most_detailed_row(
+    img: &Image,
+    (x0, x1): (usize, usize),
+    (y0, y1): (usize, usize),
+) -> Option<usize> {
+    let (x1, y1) = (x1.min(img.width), y1.min(img.height));
+    if x1 < x0 + 2 {
+        return None;
+    }
+    (y0..y1)
+        .map(|y| {
+            let row = &img.data[(y * img.width + x0) * 3..(y * img.width + x1) * 3];
+            let luma: Vec<f32> = row
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|p| SQRT[usize::from(luma_fast(p))])
+                .collect();
+            let detail = luma.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>()
+                / (luma.len() - 1) as f32;
+            (y, detail)
+        })
+        .filter(|&(_, d)| d > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(y, _)| y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_most_detailed_row_is_found_inside_the_range() {
+        // Flat but for rows 10 (texture) and 30 (more texture, outside the range asked).
+        let mut img = Image::new(40, 40);
+        img.data.fill(6000);
+        for x in 0..40 {
+            let v = if x % 2 == 0 { 3000 } else { 9000 };
+            img.data[(10 * 40 + x) * 3..(10 * 40 + x) * 3 + 3].fill(v);
+            img.data[(30 * 40 + x) * 3..(30 * 40 + x) * 3 + 3].fill(if v == 3000 {
+                0
+            } else {
+                16000
+            });
+        }
+        assert_eq!(most_detailed_row(&img, (0, 40), (0, 20)), Some(10));
+        assert_eq!(most_detailed_row(&img, (0, 40), (0, 40)), Some(30));
+        assert_eq!(most_detailed_row(&img, (0, 40), (12, 20)), None);
+        assert_eq!(most_detailed_row(&img, (5, 6), (0, 40)), None);
+    }
 
     /// Random 6-pixel blocks of strong contrast: texture with crisp edges everywhere.
     fn blocks(w: usize, h: usize) -> Image {

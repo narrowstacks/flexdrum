@@ -97,6 +97,11 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
         }),
     );
     add(
+        "Autofocus",
+        v.focus_offset
+            .map(|n| format!("moved the lens {n:+.0} steps")),
+    );
+    add(
         "Partial",
         v.partial.map(|p| {
             format!(

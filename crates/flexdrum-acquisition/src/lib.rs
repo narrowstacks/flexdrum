@@ -11,6 +11,7 @@ pub use finish::{FramePlan, ScanLook, finish_scan};
 
 use flexdrum_imaging::provenance::{CropCm, PartialScan};
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
+use flextight::focus::FocusUse;
 use flextight::scanner::ScanInfo;
 use flextight::usage::Date;
 
@@ -56,7 +57,11 @@ pub fn scan_details(info: &ScanInfo, include_serial: bool) -> ScanDetails {
                 height: f64::from(info.crop_cm.height),
             }),
             scan_time: Some(info.scan_time),
-            focus_offset: None,
+            focus_offset: match info.focus {
+                FocusUse::Corrected(by) => Some(f64::from(by)),
+                FocusUse::Off | FocusUse::NoPeak => None,
+            },
+            autofocus: Some(info.focus != FocusUse::Off),
             partial: None,
         },
     }
@@ -160,6 +165,14 @@ mod tests {
         assert_eq!((c.left, c.top, c.width, c.height), (0.5, 1.5, 2.5, 3.5));
         assert_eq!(f.scan_time, Some(1_700_000_100));
         assert_eq!(f.focus_offset, None);
+        assert_eq!(f.autofocus, Some(false));
+        let mut focused = info();
+        focused.focus = flextight::focus::FocusUse::Corrected(-350);
+        let f = scan_details(&focused, false).driver;
+        assert_eq!((f.focus_offset, f.autofocus), (Some(-350.0), Some(true)));
+        focused.focus = flextight::focus::FocusUse::NoPeak;
+        let f = scan_details(&focused, false).driver;
+        assert_eq!((f.focus_offset, f.autofocus), (None, Some(true)));
     }
 
     #[test]

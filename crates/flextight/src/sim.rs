@@ -2079,6 +2079,28 @@ mod tests {
     }
 
     #[test]
+    fn the_sweep_reads_the_line_it_is_given_inside_the_crop() {
+        // Detail only above 2.2 cm: the crop's middle line (2.25 cm) is plain.
+        let film: Film = |x, y, c| if y < 2.2 { test_chart(x, y, c) } else { 0.5 };
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let scan = |line: Option<f32>| {
+            let mut sim = Sim848::new(film);
+            sim.focus_error = 2000;
+            let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+            let mut req = ScanRequest::whole_frame(frame);
+            req.dpi = Some(800.0);
+            (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.0, 2.0, 0.5);
+            req.autofocus = true;
+            req.focus_line_cm = line;
+            scanner.acquire(&req, &mut ()).unwrap().info.focus
+        };
+        assert_eq!(scan(None), FocusUse::NoPeak);
+        // Outside the crop: ignored, the middle line again.
+        assert_eq!(scan(Some(1.0)), FocusUse::NoPeak);
+        assert!(matches!(scan(Some(2.1)), FocusUse::Corrected(by) if (by - 2000).abs() <= 25));
+    }
+
+    #[test]
     fn previews_never_focus() {
         let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
         let mut sim = Sim848::new(test_chart);

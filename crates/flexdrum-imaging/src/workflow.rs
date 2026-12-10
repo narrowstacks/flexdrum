@@ -70,7 +70,10 @@ pub struct DriverFacts {
     pub calibration_taken: Option<i64>,
     pub crop_cm: Option<CropCm>,
     pub scan_time: Option<i64>,
+    /// Carriage steps autofocus moved both carriages by; None when it did not move them.
     pub focus_offset: Option<f64>,
+    /// Whether autofocus ran, for the 3F's `AutoFocus` flag; None when unknown.
+    pub autofocus: Option<bool>,
     pub partial: Option<PartialScan>,
 }
 
@@ -78,9 +81,12 @@ pub struct DriverFacts {
 pub fn document_from_scan(
     image: Image,
     d: &ScanDetails,
-    setting: ImageSetting,
+    mut setting: ImageSetting,
     now: DateTime,
 ) -> ScanDocument {
+    if let Some(on) = d.driver.autofocus {
+        setting.description.get_or_insert_default().auto_focus = Some(on);
+    }
     let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     let mut meta = ScanMetadata {
         format_version: 1,

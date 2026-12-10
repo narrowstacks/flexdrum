@@ -32,10 +32,17 @@ batches (one focus per crop) and to the preview (an optional focus check).
 - Simulator: `Sim848::focus_error` (`FLEXDRUM_SIM_FOCUS_ERROR`) blurs every line by one pixel per
   200 steps off sharp focus; SCAN (6, 8) runs a sweep. Tests find the error within 25 steps.
 - `flexctl scan --autofocus`, `api::ScanSpec::autofocus`.
+- App: "Autofocus before each scan" in the Scan section (`AppSettings.autofocus`, off by
+  default). Every job of a batch sweeps its own crop, so a holder of frames lying at different
+  heights is focused frame by frame (FlexColor precomputes the same per crop in
+  `AutoFocusCropList`). Each sweep reads the crop's most detailed preview line
+  (`ScanRequest.focus_line_cm` from `batch::autofocus_jobs`), kept 5 % inside the crop's edges.
+- Recorded: the 3F's `AutoFocus` flag says whether it ran, the provenance `focus_offset` how far
+  it moved the lens (Info section), and a sweep with no clear peak warns on its job.
+- `tests/ui/autofocus.txt` scans 2000 steps out of focus and checks the correction.
 
-Left: the scan panel toggle and "Check focus" popover, per-crop focus in batches
-(`AutoFocusCropList`), choosing the most textured line, the 3F `AutoFocus` flag and provenance
-metadata, and the hardware check.
+Left: the "Check focus" popover with the score curve, and the hardware check (then on by
+default).
 
 ## Implementation ideas
 

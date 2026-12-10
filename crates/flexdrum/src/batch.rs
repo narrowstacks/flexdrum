@@ -4,6 +4,7 @@
 //! on the preview always agree. No UI types here.
 
 pub use flexdrum_imaging::develop::{EngineKind, Film};
+use flexdrum_imaging::image::Image;
 pub use flexdrum_imaging::orient::Orient;
 use flextight::frames::Frame;
 use flextight::model::f848;
@@ -408,6 +409,39 @@ pub fn plan_crop(
     }
 }
 
+/// Turns on autofocus for every job, each sweeping its own crop. With the preview (its view
+/// image, in film orientation, and its size in cm), each sweep reads the crop's most detailed
+/// line instead of its middle one, which may run through sky or film base.
+pub fn autofocus_jobs(jobs: &mut [PlannedJob], preview: Option<(&Image, (f32, f32))>) {
+    for job in jobs {
+        let req = &mut job.request;
+        req.autofocus = true;
+        req.focus_line_cm = preview.and_then(|(img, size)| focus_line(img, size, req));
+    }
+}
+
+/// The line of `req`'s crop with the most detail on a preview `size_cm` across, in cm from the
+/// frame's top (as `crop_top`), away from the crop's top and bottom edges.
+fn focus_line(img: &Image, size_cm: (f32, f32), req: &ScanRequest) -> Option<f32> {
+    let (sx, sy) = (
+        img.width as f32 / size_cm.0.max(0.01),
+        img.height as f32 / size_cm.1.max(0.01),
+    );
+    let px = |cm: f32, s: f32| (cm * s).round().max(0.0) as usize;
+    let cols = (
+        px(req.crop_left, sx),
+        px(req.crop_left + req.crop_width, sx),
+    );
+    // Not the crop's edge rows: the preview and the scan may not line up to the pixel.
+    let inset = req.crop_height * 0.05;
+    let rows = (
+        px(req.crop_top + inset, sy),
+        px(req.crop_top + req.crop_height - inset, sy),
+    );
+    let y = flexdrum_imaging::sharpness::most_detailed_row(img, cols, rows)?;
+    Some((y as f32 + 0.5) / sy)
+}
+
 /// About how many bytes a 3F of `width` x `lines` scanner pixels takes on disk.
 pub fn bytes_3f(width: u32, lines: u32) -> u64 {
     u64::from(width) * u64::from(lines) * BYTES_3F_PER_PIXEL + BYTES_3F_OVERHEAD
@@ -751,6 +785,48 @@ mod tests {
             zoom,
             max_bytes: None,
         }
+    }
+
+    #[test]
+    fn autofocus_reads_each_crops_most_detailed_preview_line() {
+        // A preview 100 px per cm, flat but for a textured row at 1.0 cm and one at 4.0 cm.
+        let (w, h) = (634, 645);
+        let mut img = Image::new(w, h);
+        img.data.fill(6000);
+        for y in [100, 400] {
+            for x in 0..w {
+                let v = if x % 2 == 0 { 2000 } else { 10000 };
+                img.data[(y * w + x) * 3..(y * w + x) * 3 + 3].fill(v);
+            }
+        }
+        let size = (w as f32 / 100.0, h as f32 / 100.0);
+        let crop = |top: f32| Crop {
+            y: top / size.1,
+            h: 2.0 / size.1,
+            ..Crop::WHOLE
+        };
+        let mut jobs = plan_batch(
+            frame(),
+            Some(size),
+            &[crop(0.5), crop(3.0), crop(1.5)],
+            &opts(false),
+            &Calibration::DEFAULT,
+            |_, _, _| String::new(),
+        );
+        assert!(jobs.iter().all(|j| !j.request.autofocus));
+        autofocus_jobs(&mut jobs, Some((&img, size)));
+        let lines: Vec<_> = jobs.iter().map(|j| j.request.focus_line_cm).collect();
+        assert!(jobs.iter().all(|j| j.request.autofocus));
+        assert!((lines[0].unwrap() - 1.005).abs() < 0.01, "{lines:?}");
+        assert!((lines[1].unwrap() - 4.005).abs() < 0.01, "{lines:?}");
+        // No detail inside the crop: the sweep reads its middle line.
+        assert_eq!(lines[2], None);
+        // Without a preview every crop is still focused, on its middle line.
+        autofocus_jobs(&mut jobs, None);
+        assert!(
+            jobs.iter()
+                .all(|j| j.request.autofocus && j.request.focus_line_cm.is_none())
+        );
     }
 
     #[test]
