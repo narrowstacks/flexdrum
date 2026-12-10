@@ -168,11 +168,16 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 /// The source an export is linked to: none when the batch moves that 3F to the Trash, so no
 /// export is ever recorded against a file that is gone from where the library knows it (a
 /// restored 3F is found again by its hash through Relink).
+fn unlinked_note() -> String {
+    format!(
+        "exported without a link (its source is going to the {})",
+        crate::platform::trash_label()
+    )
+}
+
 fn linked_source<T>(source: Option<T>, trash: Option<&Path>) -> Option<T> {
     source.filter(|_| trash.is_none())
 }
-
-const UNLINKED_NOTE: &str = "exported without a link (its source is going to the Trash)";
 
 /// Writes one export through the one export path (linked and recorded when `job` has a source,
 /// always read back), then moves `trash` to the Trash when it checked out. The export result,
@@ -186,7 +191,11 @@ fn export_one(
     let note = trash.map(|src| match &checked {
         Err(_) => format!("source kept: {}", src.display()),
         Ok(_) => match move_to_trash(src) {
-            Ok(()) => format!("source moved to the Trash: {}", src.display()),
+            Ok(()) => format!(
+                "source moved to the {}: {}",
+                crate::platform::trash_label(),
+                src.display()
+            ),
             Err(e) => format!("source kept ({e}): {}", src.display()),
         },
     });
@@ -370,7 +379,7 @@ impl Workspace {
                     })
                     .await;
                 let note = match (note, unlinked) {
-                    (Some(n), true) => Some(format!("{n}; {UNLINKED_NOTE}")),
+                    (Some(n), true) => Some(format!("{n}; {}", unlinked_note())),
                     (n, _) => n,
                 };
                 let _ = this.update(cx, |w, cx| {
@@ -520,8 +529,9 @@ impl Workspace {
         let link_exports = self.settings.link_exports;
         let start_label = if trash && sources > 0 {
             format!(
-                "Export {n}, then move {sources} 3F file{} to the Trash",
-                plural(sources)
+                "Export {n}, then move {sources} 3F file{} to the {}",
+                plural(sources),
+                crate::platform::trash_label()
             )
         } else {
             format!("Export {n}")
@@ -550,7 +560,10 @@ impl Workspace {
             .child(tid(
                 "bx-trash",
                 checkbox("bx-trash")
-                    .label("Move each source 3F to the Trash once its export is checked")
+                    .label(format!(
+                        "Move each source 3F to the {} once its export is checked",
+                        crate::platform::trash_label()
+                    ))
                     .checked(trash)
                     .disabled(sources == 0)
                     .on_click(cx.listener(|this, on: &bool, _, cx| {
@@ -563,8 +576,9 @@ impl Workspace {
             } else if trash {
                 format!(
                     "A 3F goes only after its export is written and reads back whole; a failed \
-                     export keeps it. The Trash keeps them until you empty it ({sources} of {n} \
+                     export keeps it. The {} keeps them until you empty it ({sources} of {n} \
                      have a 3F).{}",
+                    crate::platform::trash_label(),
                     if link_exports {
                         " Those exports are written without a link to their 3F."
                     } else {
