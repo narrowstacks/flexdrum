@@ -71,14 +71,14 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 | Status | Rows |
 |---|---|
 | done | 88 |
-| partial | 11 |
-| planned | 2 |
+| partial | 12 |
+| planned | 1 |
 | not started | 9 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
-| Must | 58 | 54 | 3 | 1 | 0 | 0 |
+| Must | 58 | 54 | 4 | 0 | 0 | 0 |
 | Should | 51 | 33 | 8 | 1 | 9 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
@@ -89,8 +89,8 @@ every scanner row marked "(sim)".
 ### Top must-implement gaps, in priority order
 
 1. **Autofocus on final scans** (FC-CAL-04). Depth of field at 3200 to 8000 dpi is tiny and
-   film curls; FlexColor focused every non-reflective final scan. `ScanRequest.autofocus` exists
-   but nothing reads it.
+   film curls; FlexColor focused every non-reflective final scan. The sweep works against the
+   simulator (`flexctl scan --autofocus`); it needs the app toggle and a hardware check.
 2. **Defective CCD column repair** (FC-CAL-05). The CCD page spans are parsed and
    `LineAssembler::set_bad_columns` exists, but nothing calls it, so known bad columns would show
    as colored lines. Do it at every take (FlexColor only did take 1).
@@ -173,7 +173,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-CAL-01 | Dark and white calibration before scanning | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.1-4.5; msg ScannerProgress "CCD calibration…", "White calibration" | done | `ft/scanner.rs:561`, `ft/calibration.rs` (sim) | Must | Even illumination, correct black level | Fundamental to every scan | [hardware-bring-up-848](roadmap/hardware-bring-up-848.md) |
 | FC-CAL-02 | Calibration reuse and black offset refresh | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.1 | partial | `ft/calib_cache.rs`; Settings "Calibrate before every scan", "Recalibrate after idle" (`app/workspace/prefs/scanning.rs:107-127`) | Must | Faster batches without quality loss | Hardware verification pending | [calibration-reuse-and-black-offset](roadmap/calibration-reuse-and-black-offset.md) |
 | FC-CAL-03 | Automatic exposure (integration time, CCD shutter) | [re/scanner-lifecycle.md](re/scanner-lifecycle.md) §4.4 | done | `ft/calibration.rs:98-108` (sim) | Must | Correct exposure per take | Fundamental | [hardware-bring-up-848](roadmap/hardware-bring-up-848.md) |
-| FC-CAL-04 | Autofocus on final scans | rsrc STR# 2300 "Enable auto focus on final scan", "Auto focus indicator"; `TAutoFocusIndicator`; `FocusCorrection` 0x3a1cce; msg ScannerProgress "Optimizing focus" | planned | `ScanRequest.autofocus` exists but is never read (`ft/scanner.rs:70-89`) | Must | Sharp scans of curled film at 3200 to 8000 dpi | Depth of field is tiny at these resolutions | [autofocus](roadmap/autofocus.md) |
+| FC-CAL-04 | Autofocus on final scans | rsrc STR# 2300 "Enable auto focus on final scan", "Auto focus indicator"; `TAutoFocusIndicator`; `FocusCorrection` 0x3a1cce; msg ScannerProgress "Optimizing focus" | partial | Sweep, scoring and correction run after calibration when `ScanRequest.autofocus` is set (`ft/focus.rs`, `Scanner::focus_sweep` in `ft/scanner.rs`); FlexColor's peak rule refined by a parabola fit, flat sweeps keep the planned focus; `ScanInfo.focus` records it; `flexctl scan --autofocus`, `ScanSpec.autofocus` (sim, with a defocus model in `ft/sim.rs`). No app toggle yet; SCAN (6, 8) unverified on the 848 | Must | Sharp scans of curled film at 3200 to 8000 dpi | Depth of field is tiny at these resolutions | [autofocus](roadmap/autofocus.md) |
 | FC-CAL-05 | Defective CCD column repair | [re/scan-flow.md](re/scan-flow.md) §4.4 `RemoveCCDImprint` | partial | Spans parsed (`ft/pages.rs:197-220`); repair in `ft/lines.rs:50-98`, but `set_bad_columns` has no caller | Must | No colored vertical lines | Visible defect; FlexColor fixed it at take 1 only, Flexdrum should at every take | [small-ideas](roadmap/small-ideas.md) item 10 |
 | FC-CAL-06 | Flare compensation (None, Normal, Medium, Large) | rsrc CMNU 1035; STR# 1014 "Flaring adjustment:"; MotorTable page 0x2C byte 0x0B | not started | none | Should | Less veiling flare in dense slides | FlexColor reads the page for model 9 only ([re/scsi-commands.md](re/scsi-commands.md) §3.2); may not apply to the 848, see Open questions | none |
 
@@ -477,3 +477,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   selective color with the dominant color picker, Color Info output values, unsharp mask grain and
   dark limits. Summary not recounted here.
 - 2026-12-09: Beyond FlexColor: the performance profile (#352). No row changed.
+- 2026-12-09: FC-CAL-04 planned to partial: the focus sweep with a simulator defocus model,
+  reachable from `flexctl scan --autofocus`; Summary adjusted by that row.

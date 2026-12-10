@@ -23,6 +23,8 @@ enum Mode {
     Image,
     /// Frame-id read: the CCD sees the holder's code strip (`ScanMode(2,0,1)`).
     FrameId,
+    /// Focus sweep (SCAN 6, 8): one film line, both carriages 50 steps back per line read.
+    Focus,
 }
 
 /// Transmission of the simulated film at a point (cm) for channel c, 0..1.
@@ -871,6 +873,9 @@ pub struct SimConfig {
     /// Film tilted against the focal plane (see [`Sim848::focus_tilt`]), blur radius in mm at
     /// the right edge of the field.
     pub focus_tilt_mm: f32,
+    /// Sharp focus this many carriage steps from the calibrated position (see
+    /// [`Sim848::focus_error`]).
+    pub focus_error: i32,
     pub faults: SimFaults,
 }
 
@@ -882,6 +887,7 @@ impl Default for SimConfig {
             holder: Sim848::DEFAULT_HOLDER,
             speed: SimSpeed::default(),
             focus_tilt_mm: 0.0,
+            focus_error: 0,
             faults: SimFaults::default(),
         }
     }
@@ -898,6 +904,8 @@ impl SimConfig {
     /// - `FLEXDRUM_SIM_HOLDER=7707` (hex code) or `none` picks the inserted holder.
     /// - `FLEXDRUM_SIM_FOCUS_TILT=0.3` tilts the film: sharp at the left edge of the field,
     ///   blurred by 0.3 mm at the right.
+    /// - `FLEXDRUM_SIM_FOCUS_ERROR=2000` puts sharp focus 2000 carriage steps past where the
+    ///   calibration puts it, so scans are soft unless autofocus corrects it.
     /// - `FLEXDRUM_SIM_SPEED` ("instant", "1", "4x", "16x", ...) sets the speed, `default_speed`
     ///   when unset or unreadable ([`SimSpeed::from_env`]).
     /// - `FLEXDRUM_SIM_IMAGE` names a scan file (3F or TIFF) to scan in place of the test chart,
@@ -924,6 +932,12 @@ impl SimConfig {
             .filter(|mm| mm.is_finite() && *mm >= 0.0)
         {
             c.focus_tilt_mm = mm;
+        }
+        if let Some(steps) = std::env::var("FLEXDRUM_SIM_FOCUS_ERROR")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+        {
+            c.focus_error = steps;
         }
         if let Some(path) = std::env::var_os("FLEXDRUM_SIM_IMAGE") {
             let path = std::path::Path::new(&path);
@@ -954,6 +968,7 @@ impl SimConfig {
         sim.holder = self.holder;
         sim.speed = self.speed.clone();
         sim.focus_tilt = self.focus_tilt_mm / 10.0;
+        sim.focus_error = self.focus_error;
         sim.faults = self.faults.clone();
         sim
     }
@@ -966,6 +981,76 @@ fn parse_holder(v: &str) -> Option<u16> {
     } else {
         u16::from_str_radix(v.trim_start_matches("0x"), 16).ok()
     }
+}
+
+/// Most blur the simulated lens shows, in pixels either side.
+const MAX_BLUR_PX: i64 = 16;
+
+/// Film rows around a focus sweep's line: `rows[c][j + MAX_BLUR_PX + 1][px - lo]`.
+struct FocusRows {
+    lo: i64,
+    rows: Vec<Vec<Vec<f32>>>,
+}
+
+/// The magnification (take-one dpi) and the CCD position of sharp focus the factory
+/// calibration gives for carriages at `ccd` and `optic`. Moving both carriages together keeps
+/// their difference, which fixes the magnification even off focus. None outside the zoom range.
+fn nominal_focus(ccd: u32, optic: u32) -> Option<(f32, u32)> {
+    let k = crate::optics::Calibration::DEFAULT.constants();
+    let gap = |dpi: f32| i64::from(k.ccd_pos(dpi)) - i64::from(k.optic_pos(dpi));
+    let want = i64::from(ccd) - i64::from(optic);
+    let (mut lo, mut hi) = (f848::MIN_DPI, f848::MAX_DPI);
+    let (g_lo, g_hi) = (gap(lo), gap(hi));
+    if want < g_lo.min(g_hi) || want > g_lo.max(g_hi) {
+        return None;
+    }
+    let rising = g_hi > g_lo;
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if (gap(mid) < want) == rising {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let dpi = (lo + hi) / 2.0;
+    Some((dpi, k.ccd_pos(dpi)))
+}
+
+/// A line of `n` pixels from `x0`, each the average of `sample(px, j)` (column `px`, `j` rows
+/// from the line) over a box of `radius(px)` pixels either side, at most [`MAX_BLUR_PX`]. The
+/// radius's fraction weighs the box's outer ring, so blur grows smoothly with it.
+fn blur_line(
+    x0: u32,
+    n: u32,
+    radius: impl Fn(i64) -> f32,
+    sample: impl Fn(i64, i64) -> f32,
+) -> Vec<f32> {
+    let (x0, n) = (i64::from(x0), i64::from(n));
+    let r = |px: i64| {
+        let r = radius(px).clamp(0.0, MAX_BLUR_PX as f32);
+        (r.floor() as i64, r.fract())
+    };
+    let box_avg = |whole: i64, frac: f32, at: &dyn Fn(i64) -> f32| {
+        let mut sum: f32 = (-whole..=whole).map(at).sum();
+        if frac > 0.0 {
+            sum += frac * (at(-whole - 1) + at(whole + 1));
+        }
+        sum / ((2 * whole + 1) as f32 + 2.0 * frac)
+    };
+    let lo = x0 - MAX_BLUR_PX - 1;
+    let cols: Vec<f32> = (lo..x0 + n + MAX_BLUR_PX + 1)
+        .map(|px| {
+            let (whole, frac) = r(px);
+            box_avg(whole, frac, &|j| sample(px, j))
+        })
+        .collect();
+    (x0..x0 + n)
+        .map(|px| {
+            let (whole, frac) = r(px);
+            box_avg(whole, frac, &|d| cols[(px + d - lo) as usize])
+        })
+        .collect()
 }
 
 pub struct Sim848 {
@@ -995,6 +1080,12 @@ pub struct Sim848 {
     /// Film tilted against the focal plane: in focus at the left edge of the field, blurred
     /// more and more toward the right, by this radius (cm) at the right edge. 0 = flat film.
     pub focus_tilt: f32,
+    /// Film off the calibrated focal plane: sharp with both carriages this many steps past the
+    /// positions the calibration gives (0 = in focus as planned). The farther the carriages are
+    /// from sharp focus, the more every line blurs ([`Sim848::defocus_px`]).
+    pub focus_error: i32,
+    /// Film rows around the focus sweep's line, per channel, read once per sweep.
+    focus_rows: Option<FocusRows>,
     /// Faults to play (none unless set).
     pub faults: SimFaults,
     /// When the modeled scanner finishes its current work, in wall-clock time.
@@ -1056,6 +1147,8 @@ impl Sim848 {
             vendor: *b"Imacon  ",
             speed: SimSpeed::default(),
             focus_tilt: 0.0,
+            focus_error: 0,
+            focus_rows: None,
             faults: SimFaults::default(),
             busy_until: None,
             usage_log: Self::USAGE_LOG,
@@ -1214,39 +1307,87 @@ impl Sim848 {
     }
 
     /// Film transmission of channel `c` along `n` pixels of a CCD line from pixel `x0`, at
-    /// `y_cm`, as the lens sees it: with a tilt, each pixel is a box average over the blur
-    /// there (columns averaged down, then across), a pixel apart so no stepping shows.
-    fn focused_line(&self, x0: u32, n: u32, y_cm: f32, c: usize, take: u32, dpi: f32) -> Vec<f32> {
-        const MAX_BLUR_PX: i64 = 16;
+    /// `y_cm`, as the lens sees it: blurred by `defocus` pixels everywhere plus the tilt's blur,
+    /// each pixel a box average over the blur there (columns averaged down, then across).
+    #[allow(clippy::too_many_arguments)] // the line's geometry, as `raw_line` has it
+    fn focused_line(
+        &self,
+        x0: u32,
+        n: u32,
+        y_cm: f32,
+        c: usize,
+        take: u32,
+        dpi: f32,
+        defocus: f32,
+    ) -> Vec<f32> {
         let pitch = 2.54 / dpi;
         let x_cm = |px: i64| px as f32 * pitch;
-        let (x0, n) = (i64::from(x0), i64::from(n));
-        if self.focus_tilt <= 0.0 {
-            return (x0..x0 + n)
+        if self.focus_tilt <= 0.0 && defocus <= 0.0 {
+            return (i64::from(x0)..i64::from(x0 + n))
                 .map(|px| self.film_at(x_cm(px), y_cm, c))
                 .collect();
         }
         let field = (f848::CCD_PIXELS / take) as f32 * pitch;
+        // The tilt's blur in whole pixels, so the near edge stays perfectly sharp.
         let radius = |px: i64| {
-            let r = self.focus_tilt * (x_cm(px) / field).clamp(0.0, 1.0) / pitch;
-            (r.round() as i64).min(MAX_BLUR_PX)
+            defocus + (self.focus_tilt * (x_cm(px) / field).clamp(0.0, 1.0) / pitch).round()
         };
-        let lo = x0 - MAX_BLUR_PX;
-        let mut prefix = vec![0.0f64];
-        for px in lo..x0 + n + MAX_BLUR_PX {
-            let r = radius(px);
-            let col: f32 = (-r..=r)
-                .map(|j| self.film_at(x_cm(px), y_cm + j as f32 * pitch, c))
-                .sum();
-            prefix.push(prefix[prefix.len() - 1] + f64::from(col / (2 * r + 1) as f32));
+        blur_line(x0, n, radius, |px, j| {
+            self.film_at(x_cm(px), y_cm + j as f32 * pitch, c)
+        })
+    }
+
+    /// Blur in CCD pixels with the carriages at `ccd` and `optic`: none within 25 steps of
+    /// sharp focus, then a pixel more for every 200 steps.
+    fn defocus_px(&self, ccd: u32, optic: u32) -> f32 {
+        let Some((_, nominal)) = nominal_focus(ccd, optic) else {
+            return 0.0;
+        };
+        let off = i64::from(ccd) - i64::from(nominal) - i64::from(self.focus_error);
+        (off.abs() - 25).max(0) as f32 / 200.0
+    }
+
+    /// Line `self.line` of a focus sweep, channel `c`: the film line the window's `y`
+    /// addresses, with the carriages 50 steps back per line from the window's positions.
+    fn sweep_line(&mut self, c: usize) -> Vec<f32> {
+        let w = self.window;
+        let take = w.take.max(1);
+        let back = self.line.saturating_mul(crate::focus::STEP as u32);
+        let defocus = self.defocus_px(
+            w.ccd_pos.saturating_sub(back),
+            w.optic_pos.saturating_sub(back),
+        );
+        if self.focus_rows.is_none() {
+            // The pixels lie at the optics' magnification, not the window's resolution.
+            let dpi =
+                nominal_focus(w.ccd_pos, w.optic_pos).map_or(3200.0, |(d, _)| d) / f32::from(take);
+            let pitch = 2.54 / dpi;
+            let y_cm = w.y as f32 * 2.54 / (w.resolution as f32 / 10000.0);
+            let lo = i64::from(w.x) - MAX_BLUR_PX - 1;
+            let hi = i64::from(w.x + w.width) + MAX_BLUR_PX + 1;
+            let rows = (0..3)
+                .map(|c| {
+                    (-MAX_BLUR_PX - 1..=MAX_BLUR_PX + 1)
+                        .map(|j| {
+                            (lo..hi)
+                                .map(|px| {
+                                    self.film_at(px as f32 * pitch, y_cm + j as f32 * pitch, c)
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
+                .collect();
+            self.focus_rows = Some(FocusRows { lo, rows });
         }
-        (x0..x0 + n)
-            .map(|px| {
-                let r = radius(px);
-                let (a, b) = ((px - r - lo) as usize, (px + r + 1 - lo) as usize);
-                ((prefix[b] - prefix[a]) / (2 * r + 1) as f64) as f32
-            })
-            .collect()
+        let cache = self.focus_rows.as_ref().expect("filled above");
+        let rows = &cache.rows[c];
+        blur_line(
+            w.x,
+            w.width,
+            |_| defocus,
+            |px, j| rows[(j + MAX_BLUR_PX + 1) as usize][(px - cache.lo) as usize],
+        )
     }
 
     /// Dark reads see light: the `lit_dark` fault before the drum has been moved home.
@@ -1254,23 +1395,27 @@ impl Sim848 {
         self.faults.0.lock().unwrap().lit_dark && !self.drum_homed
     }
 
-    fn raw_line(&self, out: &mut Vec<u8>) {
-        let w = &self.window;
+    fn raw_line(&mut self, out: &mut Vec<u8>) {
+        let w = self.window;
         let take = u32::from(w.take.max(1));
         let special = f848::special_pixels(w.take.max(1));
         let gap = f848::line_gap(w.take.max(1));
         let dpi = w.resolution as f32 / 10000.0;
         // The film under each channel's row: B row sees film line i, G line i - g, R line i - 2g.
-        let film: Vec<Vec<f32>> = if self.mode == Mode::Image {
-            (0..3)
-                .map(|c| {
-                    let film_line = (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
-                    let y_cm = film_line.max(0.0) * 2.54 / dpi;
-                    self.focused_line(w.x, w.width, y_cm, c, take, dpi)
-                })
-                .collect()
-        } else {
-            Vec::new()
+        let film: Vec<Vec<f32>> = match self.mode {
+            Mode::Image => {
+                let defocus = self.defocus_px(w.ccd_pos, w.optic_pos);
+                (0..3)
+                    .map(|c| {
+                        let film_line =
+                            (w.y + self.line) as f32 - (2 - c as u32) as f32 * gap as f32;
+                        let y_cm = film_line.max(0.0) * 2.54 / dpi;
+                        self.focused_line(w.x, w.width, y_cm, c, take, dpi, defocus)
+                    })
+                    .collect()
+            }
+            Mode::Focus => (0..3).map(|c| self.sweep_line(c)).collect(),
+            _ => Vec::new(),
         };
         for px in 0..(w.width + special) {
             for c in 0..3 {
@@ -1284,7 +1429,9 @@ impl Sim848 {
                             take,
                             dpi,
                         ),
-                        Mode::Image => film.get(c).map_or(1.0, |f| f[(px - special) as usize]),
+                        Mode::Image | Mode::Focus => {
+                            film.get(c).map_or(1.0, |f| f[(px - special) as usize])
+                        }
                         _ => 1.0,
                     };
                     // Mild vignetting so flat-field correction matters.
@@ -1425,6 +1572,14 @@ impl Sim848 {
                 };
                 Ok(0)
             }
+            // SCAN (6, 8): the focus sweep.
+            (0x1B, DataPhase::In(buf)) if cdb[3] == 6 => {
+                self.mode = Mode::Focus;
+                self.line = 0;
+                self.focus_rows = None;
+                buf.fill(0);
+                Ok(buf.len())
+            }
             (0x1B, DataPhase::In(buf)) => {
                 self.mode = Mode::Image;
                 self.line = 0;
@@ -1450,7 +1605,7 @@ impl Sim848 {
                 let mut out = Vec::with_capacity(buf.len());
                 for _ in 0..lines {
                     self.raw_line(&mut out);
-                    if self.mode == Mode::Image {
+                    if matches!(self.mode, Mode::Image | Mode::Focus) {
                         self.line += 1;
                     }
                 }
@@ -1460,6 +1615,7 @@ impl Sim848 {
             }
             (0xDB, _) => {
                 self.mode = Mode::Idle;
+                self.focus_rows = None;
                 Ok(0)
             }
             // MoveMotor with option 5 takes the drum home (`MoveMotor(1, 0, 5)`).
@@ -1484,8 +1640,9 @@ impl Sim848 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::focus::FocusUse;
     use crate::frames::FRAMES_848;
-    use crate::scanner::{CropCm, ScanRequest, Scanner};
+    use crate::scanner::{CropCm, ScanInfo, ScanRequest, Scanner};
     use std::time::Duration;
 
     #[test]
@@ -1844,13 +2001,96 @@ mod tests {
         let dpi = 1000.0;
         let n = f848::CCD_PIXELS;
         let between = |line: &[f32]| line.iter().filter(|v| **v > 0.05 && **v < 0.95).count();
-        let flat = sim.focused_line(0, n, 0.0, 0, 1, dpi);
+        let flat = sim.focused_line(0, n, 0.0, 0, 1, dpi, 0.0);
         assert_eq!(between(&flat), 0);
         sim.focus_tilt = 0.03;
-        let tilted = sim.focused_line(0, n, 0.0, 0, 1, dpi);
+        let tilted = sim.focused_line(0, n, 0.0, 0, 1, dpi, 0.0);
         let third = n as usize / 3;
         let (left, right) = (between(&tilted[..third]), between(&tilted[2 * third..]));
         assert!(right > 4 * left.max(1), "left {left}, right {right}");
+    }
+
+    #[test]
+    fn nominal_focus_reads_the_magnification_through_a_shared_carriage_offset() {
+        let k = crate::optics::Calibration::DEFAULT.constants();
+        for dpi in [1000.0f32, 1575.0, 3200.0, 6300.0, 7900.0] {
+            let (ccd, optic) = (k.ccd_pos(dpi), k.optic_pos(dpi));
+            for shift in [0u32, 4000, 10000] {
+                let (d, nominal) = nominal_focus(ccd + shift, optic + shift).unwrap();
+                assert!((d - dpi).abs() < 2.0, "{dpi}: {d}");
+                assert!((i64::from(nominal) - i64::from(ccd)).abs() <= 10, "{dpi}");
+            }
+        }
+    }
+
+    /// A 2 x 0.5 cm crop of the 60x60 frame at 800 dpi (take 4), the film's sharp focus
+    /// `focus_error` steps off the calibration: the scan's info and its middle row. The crop's
+    /// center line (where the sweep looks) runs between the chart's grid lines, not along one.
+    fn focus_scan(film: Film, focus_error: i32, autofocus: bool) -> (ScanInfo, Vec<u16>) {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut sim = Sim848::new(film);
+        sim.focus_error = focus_error;
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.1, 2.0, 0.5);
+        req.autofocus = autofocus;
+        let a = scanner.acquire(&req, &mut ()).unwrap();
+        let mid = a.height() / 2 * a.width as usize * 3;
+        let row = a.data[mid..mid + a.width as usize * 3].to_vec();
+        (a.info, row)
+    }
+
+    #[test]
+    fn autofocus_finds_the_films_focus_and_sharpens_the_scan() {
+        let sharpness = |row: &[u16]| crate::focus::focus_score(row, 1000.0);
+        let (_, planned_sharp) = focus_scan(test_chart, 0, false);
+        for error in [2000, -3500, 9000] {
+            let (info, soft) = focus_scan(test_chart, error, false);
+            assert_eq!(info.focus, FocusUse::Off);
+            let (info, focused) = focus_scan(test_chart, error, true);
+            let FocusUse::Corrected(by) = info.focus else {
+                panic!("{error}: {:?}", info.focus);
+            };
+            assert!((by - error).abs() <= 25, "error {error}, corrected {by}");
+            let (s_soft, s_focused) = (sharpness(&soft), sharpness(&focused));
+            assert!(s_focused > 2.0 * s_soft, "{error}: {s_focused} vs {s_soft}");
+            assert!(
+                (s_focused - sharpness(&planned_sharp)).abs() < 0.05 * s_focused,
+                "{error}: {s_focused}"
+            );
+        }
+        // In focus as planned: the sweep leaves the carriages where they are.
+        let (info, _) = focus_scan(test_chart, 0, true);
+        assert!(
+            matches!(info.focus, FocusUse::Corrected(by) if by.abs() <= 25),
+            "{:?}",
+            info.focus
+        );
+    }
+
+    #[test]
+    fn autofocus_keeps_the_plan_without_detail_or_beyond_the_sweep() {
+        let (info, _) = focus_scan(|_, _, _| 0.5, 0, true);
+        assert_eq!(info.focus, FocusUse::NoPeak);
+        // Sharp focus 12000 steps off: the sweep's best line is at its edge.
+        let (info, _) = focus_scan(test_chart, 12000, true);
+        assert_eq!(info.focus, FocusUse::NoPeak);
+    }
+
+    #[test]
+    fn previews_never_focus() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let mut sim = Sim848::new(test_chart);
+        sim.focus_error = 2000;
+        let mut scanner = Scanner::open(Box::new(sim)).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.preview = true;
+        req.autofocus = true;
+        assert_eq!(
+            scanner.acquire(&req, &mut ()).unwrap().info.focus,
+            FocusUse::Off
+        );
     }
 
     #[test]

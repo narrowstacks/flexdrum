@@ -340,6 +340,9 @@ pub struct ScanSpec {
     pub zoom: bool,
     /// A quick low-resolution pass over the whole frame (the window and dpi are ignored).
     pub preview: bool,
+    /// Sweep the focus before scanning ([`crate::focus`]); ignored for previews. Unverified on
+    /// hardware.
+    pub autofocus: bool,
 }
 
 impl ScanSpec {
@@ -380,6 +383,7 @@ impl ScanSpec {
         req.dpi = self.dpi;
         req.zoom_to_crop = self.zoom;
         req.preview = self.preview;
+        req.autofocus = self.autofocus && !self.preview;
         req.white_target = white_target(self.white_level.unwrap_or(self.film.white_level()))?;
         if !self.preview {
             let [left, top, width, height] = window_cm(self.window, &frame)?;

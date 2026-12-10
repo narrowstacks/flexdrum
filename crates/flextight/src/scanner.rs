@@ -15,6 +15,7 @@ use crate::calib_cache::{
 use crate::calibration::{self, Gains};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
+use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
 use crate::lines::{LineAssembler, decode_samples};
@@ -78,6 +79,8 @@ pub struct ScanRequest {
     pub preview: bool,
     /// Value open film base maps to on the 0..16383 scale. FlexColor: 17406 (clips highlights).
     pub white_target: f32,
+    /// Sweep the focus before a final transmissive scan ([`crate::focus`]). Unverified on
+    /// hardware, so off unless asked for.
     pub autofocus: bool,
 }
 
@@ -137,6 +140,9 @@ pub struct ScanInfo {
     pub calibration: CalibrationUse,
     /// Wall-clock time the scan started, seconds since the Unix epoch.
     pub scan_time: i64,
+    /// What autofocus did. `plan` keeps the carriage positions before its correction.
+    #[serde(default)]
+    pub focus: FocusUse,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -929,6 +935,24 @@ impl Scanner {
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
 
+        // Autofocus after calibration, final transmissive scans only (`StartScanCorrection`).
+        let focus = if req.autofocus && !req.preview && !req.frame.reflective {
+            match self.focus_sweep(&plan, req, integration, obs)?.offset {
+                Some(by) => {
+                    info!("autofocus: moving both carriages {by} steps");
+                    win.ccd_pos = focus::shift(plan.ccd_pos, by);
+                    win.optic_pos = focus::shift(plan.optic_pos, by);
+                    FocusUse::Corrected(by)
+                }
+                None => {
+                    warn!("autofocus found no clear peak; keeping the planned focus");
+                    FocusUse::NoPeak
+                }
+            }
+        } else {
+            FocusUse::Off
+        };
+
         // The real window.
         win.x = plan.x;
         win.width = plan.width;
@@ -954,6 +978,7 @@ impl Scanner {
             },
             calibration,
             scan_time,
+            focus,
         };
         *started = Some(info.clone());
 
@@ -981,6 +1006,68 @@ impl Scanner {
             },
         )?;
         Ok(info)
+    }
+
+    /// The focus sweep (`FocusCorrection` 0x3a1cce): `n` lines of the crop's width at the scan's
+    /// take, both carriages starting `R/2` steps past the plan and stepped back 50 steps a line
+    /// by the firmware, on the drum line through the crop's center (inferred). The scanner is
+    /// stopped afterwards. A window narrower than [`focus::MIN_WIDTH`] or a zero range is not
+    /// swept and gives no offset.
+    fn focus_sweep(
+        &mut self,
+        plan: &ScanPlan,
+        req: &ScanRequest,
+        integration: u32,
+        obs: &mut dyn Observer,
+    ) -> Result<focus::Sweep> {
+        let range = focus::sweep_range(plan.dpi, plan.ccd_pos, plan.optic_pos);
+        let lines = focus::sweep_lines(range);
+        if plan.width < focus::MIN_WIDTH || lines < 5 {
+            return Ok(focus::Sweep::default());
+        }
+        obs.progress(0.0, "Optimizing focus");
+        let take = plan.take;
+        let special = f848::special_pixels(take);
+        let center_cm = req.frame.aux[1] + req.crop_top + req.crop_height / 2.0;
+        let win = Window {
+            resolution: (focus::SWEEP_DPI * 10000.0).round() as u32,
+            x: plan.x,
+            y: (center_cm / 2.54 * focus::SWEEP_DPI).round().max(0.0) as u32,
+            width: plan.width,
+            lines,
+            transmissive: true,
+            take,
+            integration: integration.max(focus::MIN_INTEGRATION),
+            ccd_pos: plan.ccd_pos + range / 2,
+            optic_pos: plan.optic_pos + range / 2,
+            drum_pos: plan.drum_pos,
+        };
+        self.set_window(&win)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        self.exec(&cdb::scan(6, 8), None, TIMEOUT)?;
+        self.wait_ready(obs, Duration::from_secs(60))?;
+        let samples = ((plan.width + special) * 3) as usize;
+        let ppc = focus::px_per_cm(plan.take_one_dpi, take);
+        let mut scores = Vec::with_capacity(lines as usize);
+        self.read_raw(
+            lines,
+            samples,
+            f848::MAX_LINES_PER_READ,
+            1,
+            line_us(win.integration, take),
+            None,
+            obs,
+            |_, raw| {
+                scores.push(focus::focus_score(&raw[special as usize * 3..], ppc));
+                Ok(())
+            },
+        )?;
+        // End of the sweep (0xDB, inferred), before the image window is set.
+        self.exec(&cdb::stop(), None, TIMEOUT)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        let offset = focus::best_offset(&scores);
+        debug!("focus sweep of {lines} lines over {range} steps: offset {offset:?}");
+        Ok(focus::Sweep { scores, offset })
     }
 
     /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).

@@ -813,6 +813,7 @@ impl Session {
             white_level,
             zoom,
             preview,
+            autofocus: false,
         };
         // The scan's own failure stays inside `with`, so its rows come back with it.
         let scanned = self.with(py, PyObserver::new(progress, cancel), |s, obs| {

@@ -1,6 +1,6 @@
 # Autofocus
 
-Status: planned | Size: M | Group: Scanning and hardware
+Status: in progress | Size: M | Group: Scanning and hardware
 Depends on: hardware-bring-up-848 (to enable by default)
 
 ## Goal
@@ -20,6 +20,22 @@ batches (one focus per crop) and to the preview (an optional focus check).
 - The correction is added to both carriage targets in `SetCurrentPositions`.
 - Batch: `AutoFocusCropList` 0x3b2aba pre-computes focus per crop (`SetPreFocusCorrection`).
 - `ScanRequest.autofocus` exists in `crates/flextight/src/scanner.rs` but nothing implements it yet.
+
+## Done (sim)
+
+- `crates/flextight/src/focus.rs`: `focus_score` (CalcFocus), `best_offset` (FlexColor's rule plus
+  a parabola fit and a flat-sweep guard, `MIN_PEAK_RATIO`), `sweep_range`, `FocusUse`.
+- `Scanner::focus_sweep` runs after calibration for final transmissive scans with
+  `ScanRequest.autofocus`; the sweep uses the scan's take, the crop's x and width, and the drum
+  line through the crop's center (inferred; FlexColor's window placement is not decoded).
+  `ScanInfo.focus` records Off, Corrected(steps) or NoPeak.
+- Simulator: `Sim848::focus_error` (`FLEXDRUM_SIM_FOCUS_ERROR`) blurs every line by one pixel per
+  200 steps off sharp focus; SCAN (6, 8) runs a sweep. Tests find the error within 25 steps.
+- `flexctl scan --autofocus`, `api::ScanSpec::autofocus`.
+
+Left: the scan panel toggle and "Check focus" popover, per-crop focus in batches
+(`AutoFocusCropList`), choosing the most textured line, the 3F `AutoFocus` flag and provenance
+metadata, and the hardware check.
 
 ## Implementation ideas
 
