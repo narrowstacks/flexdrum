@@ -200,12 +200,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config cmake clang \
-            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
-            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libasound2-dev \
-            libssl-dev libzstd-dev
+        run: tools/release/linux-deps.sh
       - name: Build and package
         run: tools/release/linux.sh
       - uses: actions/upload-artifact@v7

@@ -1,0 +1,209 @@
+# Lint, tests on every OS the app ships on, the macOS x86_64 slice and the offscreen UI suite,
+# for pull requests and pushes to main. The repository is public, so forks' pull requests run
+# this too: it reads the repository only and uses no secrets. Keep it on `pull_request`, never
+# `pull_request_target`.
+#
+# The Changes job decides which jobs a change needs (see its filters); the rest report
+# "skipped", which branch protection counts as passing, so the job names stay stable as required
+# checks. (Workflow-level `paths` filters would leave a required check pending forever instead.)
+# Lint gates everything else, so a fmt or clippy failure spends no time on tests.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Line numbers in panics without full debug info: smaller target dirs and caches, faster links.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    outputs:
+      lint: ${{ steps.f.outputs.lint }}
+      linux: ${{ steps.f.outputs.linux }}
+      native: ${{ steps.f.outputs.native }}
+      x86_64: ${{ steps.f.outputs.x86_64 }}
+      ui: ${{ steps.f.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: f
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # What the Rust build reads: the crates, the workspace files, and the docs, themes and
+          # icons the app compiles in (help.rs, user_themes.rs, build.rs).
+          rust='^(crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|docs/help/|docs/themes/|packaging/icons/)'
+          # Crates the macOS and Windows jobs never build (the Python bindings: python-wheels.yml).
+          not_native='^crates/flextight-py/'
+          # Crates the app does not depend on.
+          not_app='^crates/(flexctl|flexdrum-quicklook|flextight-py)/'
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
+          else
+            # No usable base (manual run, new branch, force push): run everything.
+            git ls-files > "$RUNNER_TEMP/changed"
+          fi
+          has() { grep -qE "$1" "$RUNNER_TEMP/changed"; }
+          rust_except() { grep -E "$rust" "$RUNNER_TEMP/changed" | grep -vE "$1" | grep -c . >/dev/null; }
+          linux=false native=false x86_64=false ui=false lint=false
+          if has "$rust|^tools/release/linux-deps\.sh$"; then linux=true; fi
+          if rust_except "$not_native"; then native=true; fi
+          if [ "$native" = true ] || has '^tools/check-macos-min\.sh$'; then x86_64=true; fi
+          if rust_except "$not_app" || has '^(tests/ui/|tools/ui-test\.sh$)'; then ui=true; fi
+          if [ "$linux$native$x86_64$ui" != falsefalsefalsefalse ] \
+            || has '^(\.github/workflows/ci\.yml|tools/check-platform\.sh)$'; then
+            lint=true
+          fi
+          tee -a "$GITHUB_OUTPUT" <<OUT
+          lint=$lint
+          linux=$linux
+          native=$native
+          x86_64=$x86_64
+          ui=$ui
+          OUT
+
+  lint:
+    name: Lint
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Format
+        run: cargo fmt --check
+      - name: Install build dependencies
+        run: tools/release/linux-deps.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The app's platform/ and imaging's host/ type-checked for Windows and Linux on their own.
+      - name: Platform code
+        run: tools/check-platform.sh
+
+  # Every crate's tests. The other OSes rerun only the crates whose code or behaviour differs
+  # by OS; the rest is pure logic this job already covers.
+  test-linux:
+    name: Test Linux
+    needs: [changes, lint]
+    if: needs.changes.outputs.linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: tools/release/linux-deps.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test
+        run: cargo test --locked --workspace
+
+  # The crates with per-OS code: the app (platform/), flexctl, imaging (host/ and the aarch64
+  # kernels), the transport and remote (sockets, discovery); plus the Quick Look library on macOS
+  # and the library (Windows paths) on Windows.
+  test-native:
+    name: Test ${{ matrix.name }}
+    needs: [changes, lint]
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+            packages: -p flexdrum -p flexctl -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-quicklook
+          - name: Windows
+            os: windows-2025
+            packages: -p flexdrum -p flexctl -p flexdrum-imaging -p flextight-transport -p flextight-remote -p flexdrum-library
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Windows-only code is linted nowhere else (Lint runs on Linux; macOS x86_64 covers macOS).
+      - name: Clippy
+        if: runner.os == 'Windows'
+        # Pre-existing warnings in platform/windows.rs (#439); drop this line once they are fixed.
+        continue-on-error: true
+        run: cargo clippy --locked --all-targets ${{ matrix.packages }} -- -D warnings
+      - name: Test
+        run: cargo test --locked ${{ matrix.packages }}
+      - name: flexctl minimum macOS (arm64)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --locked -p flexctl
+          tools/check-macos-min.sh target/debug/flexctl arm64 11.0
+
+  # The Intel half of the universal build: lints every crate for x86_64 macOS (the macOS-only
+  # code on the other architecture; its tests' logic runs on Linux x86_64), and checks
+  # flexctl's x86_64 slice still targets macOS 10.13, as tools/build-universal.sh builds it.
+  macos-x86_64:
+    name: macOS x86_64
+    needs: [changes, lint]
+    if: needs.changes.outputs.x86_64 == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude flextight-py --all-targets --target x86_64-apple-darwin -- -D warnings
+      - name: flexctl minimum macOS (x86_64)
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "10.13"
+        run: |
+          # Own target dir, as in build-universal.sh: cargo does not track the deployment target.
+          cargo build --locked -p flexctl --target x86_64-apple-darwin --target-dir target/min-10.13
+          tools/check-macos-min.sh target/min-10.13/x86_64-apple-darwin/debug/flexctl x86_64 10.13
+
+  ui:
+    name: macOS UI suite
+    needs: [changes, lint]
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The runner's screen is 1024x768, and macOS shrinks the harness's 1440x900 window to fit,
+      # which moves everything the scripts click. 1920x1080 is one of its modes.
+      - name: Screen large enough for the test window
+        run: |
+          brew install displayplacer
+          list=$(displayplacer list 2>&1)
+          id=$(sed -n 's/^Persistent screen id: *//p' <<<"$list" | head -1)
+          [ -n "$id" ] || { echo "$list"; echo "error: no screen id" >&2; exit 1; }
+          displayplacer "id:$id res:1920x1080 hz:60 color_depth:7 scaling:off origin:(0,0) degree:0"
+          displayplacer list 2>&1 | grep 'res:1920x1080 .*current mode'
+      - name: Offscreen UI scripts
+        run: tools/ui-test.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: ui-shots
+          path: out/ui-shots/
+          if-no-files-found: ignore
