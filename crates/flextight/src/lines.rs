@@ -29,7 +29,7 @@ pub struct LineAssembler {
     cal_offset: usize,
     width: usize,
     gains: Gains,
-    /// Bad CCD columns (window-relative pixel indices), repaired at take 1 only.
+    /// Bad CCD columns per channel (window columns, sorted), repaired at every take.
     bad_columns: [Vec<usize>; 3],
 }
 
@@ -49,7 +49,12 @@ impl LineAssembler {
         }
     }
 
-    pub fn set_bad_columns(&mut self, cols: [Vec<usize>; 3]) {
+    /// Window columns to repair per channel, as [`window_bad_columns`] gives them.
+    pub fn set_bad_columns(&mut self, mut cols: [Vec<usize>; 3]) {
+        for c in &mut cols {
+            c.sort_unstable();
+            c.dedup();
+        }
         self.bad_columns = cols;
     }
 
@@ -97,16 +102,54 @@ impl LineAssembler {
                 out[x * 3 + c] = v.clamp(0, 0x3FFF) as u16;
             }
         }
-        for (c, cols) in self.bad_columns.iter().enumerate() {
-            for &x in cols {
-                if x > 0 && x + 1 < self.width {
-                    out[x * 3 + c] = ((u32::from(out[(x - 1) * 3 + c])
-                        + u32::from(out[(x + 1) * 3 + c]))
-                        >> 1) as u16;
-                }
+        repair_columns(&mut out, self.width, &self.bad_columns);
+        Some(out)
+    }
+}
+
+/// Window columns that hold a defective CCD pixel, per channel, for a window of `width` columns
+/// starting at take-binned pixel `x0`.
+///
+/// `ccd` are the CCD page's columns ([`crate::pages::CcdPage::bad_columns`]): indices into a
+/// full take-1 line that count its dark reference pixels, since FlexColor's repair
+/// (`RemoveCCDImprint`, FlexColor.dll 4.8.9.1 0x703518e0) subtracts both the window x
+/// (`this+0x40`) and the line's dark pixels (`this+0x47c`). At take `t` a window column bins
+/// `t` CCD pixels, so a defect marks the column that holds it. FlexColor repairs at take 1
+/// only, where a defect is a whole column; binned, it still shows as a fainter line.
+pub fn window_bad_columns(ccd: &[Vec<u16>; 3], take: u8, x0: u32, width: u32) -> [Vec<usize>; 3] {
+    let dark = crate::model::f848::special_pixels(1);
+    let take = u32::from(take.max(1));
+    ccd.each_ref().map(|cols| {
+        let mut out: Vec<usize> = cols
+            .iter()
+            .filter_map(|&col| u32::from(col).checked_sub(dark))
+            .filter_map(|px| (px / take).checked_sub(x0))
+            .filter(|&x| x < width)
+            .map(|x| x as usize)
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    })
+}
+
+/// Replaces each bad column of an RGB line with a straight line between the nearest good
+/// columns on either side, per channel. For a lone column that is FlexColor's average of its
+/// two neighbours; runs of adjacent bad columns are bridged instead of averaged with each other.
+/// The first and last columns have no neighbour on one side and are left alone, as FlexColor.
+/// `bad` must be sorted.
+fn repair_columns(out: &mut [u16], width: usize, bad: &[Vec<usize>; 3]) {
+    for (c, cols) in bad.iter().enumerate() {
+        let good = |x: &usize| cols.binary_search(x).is_err();
+        for &x in cols {
+            let left = (0..x).rev().find(good);
+            let right = (x + 1..width).find(good);
+            if let (Some(l), Some(r)) = (left, right) {
+                let (a, b) = (i64::from(out[l * 3 + c]), i64::from(out[r * 3 + c]));
+                let v = a + (b - a) * (x - l) as i64 / (r - l) as i64;
+                out[x * 3 + c] = v as u16;
             }
         }
-        Some(out)
     }
 }
 
@@ -127,6 +170,53 @@ mod tests {
         // Output 0: R from raw 2, G from raw 1, B from raw 0.
         assert_eq!(outs[0], vec![2, 11, 20]);
         assert_eq!(outs.len(), 3);
+    }
+
+    #[test]
+    fn maps_ccd_columns_to_window_columns() {
+        // Column 1521 counts the 24 dark pixels: CCD pixel 1497.
+        let ccd = [vec![1521, 20, 9000], vec![1521, 1522], vec![]];
+        // Take 1, window from pixel 1000: column 497. 20 is a dark pixel, 9000 off the CCD.
+        assert_eq!(
+            window_bad_columns(&ccd, 1, 1000, 2000),
+            [vec![497], vec![497, 498], vec![]]
+        );
+        // Take 4: pixel 1497 is in binned pixel 374, pixels 1497 and 1498 share it.
+        assert_eq!(
+            window_bad_columns(&ccd, 4, 300, 500),
+            [vec![74], vec![74], vec![]]
+        );
+        // Left of the window, or past its right edge.
+        assert_eq!(
+            window_bad_columns(&ccd, 1, 1500, 100)[0],
+            Vec::<usize>::new()
+        );
+        assert_eq!(window_bad_columns(&ccd, 1, 0, 1497)[0], Vec::<usize>::new());
+        assert_eq!(window_bad_columns(&ccd, 1, 0, 1498)[0], vec![1497]);
+    }
+
+    #[test]
+    fn repairs_bad_columns_from_good_neighbours() {
+        // 7 columns, flat 100 in G and B; R is a ramp with a stuck column 2 and a run 4..5.
+        let mut a = LineAssembler::new(0, 7, 0, 0, Gains::unity(21));
+        a.set_bad_columns([vec![5, 2, 4], vec![0, 3, 6], vec![]]);
+        let raw: Vec<u16> = (0..7u16)
+            .flat_map(|x| {
+                let r = if [2, 4, 5].contains(&x) {
+                    9000
+                } else {
+                    x * 100
+                };
+                [r, if x == 3 { 0 } else { 100 }, 100]
+            })
+            .collect();
+        let out = a.push(&raw).unwrap();
+        let red: Vec<u16> = out.iter().step_by(3).copied().collect();
+        // Column 2 is the mean of 1 and 3; 4 and 5 are bridged from 3 to 6.
+        assert_eq!(red, vec![0, 100, 200, 300, 400, 500, 600]);
+        let green: Vec<u16> = out.iter().skip(1).step_by(3).copied().collect();
+        // The edge columns 0 and 6 stay, as FlexColor; 3 is repaired.
+        assert_eq!(green, vec![100; 7]);
     }
 
     #[test]

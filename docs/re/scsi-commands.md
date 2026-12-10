@@ -176,7 +176,12 @@ Types: `u8/u16/s16` read native (LE) unless marked; `LE32` = explicit LSB-first 
 - 15.. per channel c: `s16 a_c, s16 b_c`, then `count_c` pairs `(s16, s16)`. After the third channel, one trailing s16.
 - Size = `4*sum(counts) + 0x23`. Written LSB-first.
 - Read from select 1 or 2 by `GetCCDImprint` 003a9c46.
-- Pair meaning (defect spans): **I**.
+- Pairs are (column, level), not spans: FlexColor.dll 4.8.9.1 writes its flash copy of the list as
+  `"%4i\t%+3i"` per pair, the level clamped to +-999 (0x70350170), and `RemoveCCDImprint` (0x703518e0) uses only
+  the column, an index into the full take-1 line counting its dark pixels (scan-flow.md §4.4). The level's meaning
+  is unknown. **C**. An 848 (2026-12-08) lists 6, 7 and 5 columns in its user page (levels near +5700 and -150)
+  and 1, 1 and 3 in its factory page (levels near +4000 and -61); its listed columns do not stand out in a take-1
+  white or dark calibration line.
 
 **0x22 Drum**: len 0x5B, buffer 0x63. All fields LE32 drum motor positions; defaults 0xFFFFFFFF. **C** (0033496c-0033516c)
 

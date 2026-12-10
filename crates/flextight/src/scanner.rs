@@ -18,7 +18,7 @@ use crate::firmware::{self, FirmwareSet, Target};
 use crate::focus::{self, FocusUse};
 use crate::frames::Frame;
 use crate::holders::{Detection, decode_strip};
-use crate::lines::{LineAssembler, decode_samples};
+use crate::lines::{LineAssembler, decode_samples, window_bad_columns};
 use crate::model::{Inquiry, Model, f848};
 use crate::optics::{self, Calibration};
 use crate::pages::{self, Select};
@@ -207,6 +207,9 @@ pub struct Scanner {
     pub inquiry: Inquiry,
     pub model: Model,
     calibration: Option<Calibration>,
+    /// Defective CCD columns per channel from the CCD page ([`pages::CcdPage::bad_columns`]),
+    /// repaired in every scan. Boxed: `Scanner` sits in enums beside smaller variants.
+    bad_columns: Box<[Vec<u16>; 3]>,
     /// Dark/white reuse policy. Defaults to FlexColor's behavior (reuse).
     pub cal_policy: CalPolicy,
     cal_cache: CalCache,
@@ -247,6 +250,7 @@ impl Scanner {
             inquiry,
             model,
             calibration: None,
+            bad_columns: Default::default(),
             cal_policy: CalPolicy::default(),
             cal_cache: CalCache::default(),
             black_offset: BlackOffsetTimer::default(),
@@ -629,14 +633,29 @@ impl Scanner {
     /// Per-unit optical calibration from the Focus and CCD pages (`ReadFlashData` 0x3ac550).
     /// Falls back to FlexColor's defaults (with a warning) but never writes them to the scanner.
     pub fn load_calibration(&mut self) -> Result<Calibration> {
-        let read = |s: &mut Scanner, sel| -> Result<Calibration> {
+        // The defective CCD columns come from the same CCD page (`GetCCDImprint` reads the
+        // user page, select 1).
+        let read = |s: &mut Scanner, sel| -> Result<(Calibration, pages::CcdPage)> {
             let ccd = pages::parse_ccd(&s.read_page(pages::CCD, sel)?)?;
             let focus = pages::parse_focus(&s.read_page(pages::FOCUS, sel)?)?;
-            Calibration::from_focus_page(&focus, ccd.x_center).ok_or_else(|| {
+            let cal = Calibration::from_focus_page(&focus, ccd.x_center).ok_or_else(|| {
                 Error::Protocol(format!("focus page has {} points, expected 4", focus.len()))
-            })
+            })?;
+            Ok((cal, ccd))
         };
-        let cal = match read(self, Select::User).or_else(|_| read(self, Select::Factory)) {
+        let read = read(self, Select::User).or_else(|_| read(self, Select::Factory));
+        self.bad_columns = match &read {
+            Ok((_, ccd)) => Box::new(ccd.bad_columns()),
+            Err(_) => Default::default(),
+        };
+        let n: usize = self.bad_columns.iter().map(Vec::len).sum();
+        if n > 0 {
+            info!(
+                "repairing {n} defective CCD columns: {:?}",
+                self.bad_columns
+            );
+        }
+        let cal = match read.map(|(c, _)| c) {
             Ok(c) if c.plausible() => c,
             Ok(c) => {
                 warn!("scanner calibration points look implausible: {c:?}; using them anyway");
@@ -938,6 +957,12 @@ impl Scanner {
         *started = Some(info.clone());
 
         let mut asm = LineAssembler::new(gap, plan.width, plan.x, special, gains);
+        asm.set_bad_columns(window_bad_columns(
+            &self.bad_columns,
+            take,
+            plan.x,
+            plan.width,
+        ));
         let samples = ((plan.width + special) * 3) as usize;
         let total = plan.lines;
         let mut emitted = 0u32;
