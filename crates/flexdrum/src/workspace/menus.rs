@@ -1,9 +1,12 @@
-//! Actions, keyboard shortcuts and the menu bar. On macOS the menus are the native menu bar;
-//! every item is also reachable from the window, so other platforms lose nothing.
+//! Actions, keyboard shortcuts and the menu bar. On macOS the menus are the native menu bar; on
+//! Windows and Linux the same menus, laid out the Windows way (`for_windows`), are drawn in a row
+//! above the toolbar.
 
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow::{EngineKind, Film};
 use gpui_kit::*;
+
+use gpui_kit::component::GlobalState;
 
 use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
@@ -163,6 +166,56 @@ fn dialog_item(a: impl Action) -> MenuItem {
     MenuItem::action(format!("{}...", label_of(&a)), a)
 }
 
+/// The macOS menus laid out the Windows way: no application menu; Settings ends Edit, Exit
+/// ends File, and Check for Updates and About end Help. Hide, Show All and Services have no
+/// Windows equivalent and are dropped.
+fn for_windows(mut menus: Vec<Menu>) -> Vec<Menu> {
+    let mut app = menus.remove(0).items;
+    let mut take = |a: &dyn Action| {
+        let i = app.iter().position(
+            |it| matches!(it, MenuItem::Action { action, .. } if action.name() == a.name()),
+        )?;
+        Some(app.remove(i))
+    };
+    let (mut about, mut updates, mut prefs) =
+        (take(&About), take(&CheckForUpdates), take(&Preferences));
+    let mut exit = take(&Quit).map(|it| renamed(it, "Exit"));
+    for m in &mut menus {
+        let tail = match m.name.as_ref() {
+            "File" => vec![exit.take()],
+            "Edit" => vec![prefs.take()],
+            "Help" => vec![updates.take(), Some(MenuItem::separator()), about.take()],
+            "Window" => {
+                for it in &mut m.items {
+                    if let MenuItem::Action { action, name, .. } = it {
+                        if action.name() == ZoomWindow.name() {
+                            *name = "Maximize".into();
+                        } else if action.name() == ToggleFullScreen.name() {
+                            *name = "Full Screen".into();
+                        }
+                    }
+                }
+                vec![]
+            }
+            _ => vec![],
+        };
+        let tail: Vec<MenuItem> = tail.into_iter().flatten().collect();
+        if !tail.is_empty() {
+            m.items.push(MenuItem::separator());
+            m.items.extend(tail);
+        }
+    }
+    menus
+}
+
+/// The item with another name.
+fn renamed(mut item: MenuItem, to: &str) -> MenuItem {
+    if let MenuItem::Action { name, .. } = &mut item {
+        *name = to.to_string().into();
+    }
+    item
+}
+
 impl Workspace {
     /// J (None) turns both overlays on, or both off when either is showing; `Some(true)` toggles
     /// highlights alone, `Some(false)` shadows alone.
@@ -181,7 +234,7 @@ impl Workspace {
     }
 
     /// Rebuilds the menu bar so checkmarks and disabled items follow the window's state.
-    pub(super) fn refresh_menus(&self, cx: &App) {
+    pub(super) fn refresh_menus(&self, cx: &mut App) {
         let s = &self.settings;
         let doc = self.selected.is_some();
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
@@ -357,7 +410,16 @@ impl Workspace {
             ],
             disabled: false,
         };
-        cx.set_menus(vec![app, file, edit, scanner, image, view, window, help]);
+        let menus = vec![app, file, edit, scanner, image, view, window, help];
+        match &self.menu_bar {
+            None => cx.set_menus(menus),
+            // Windows and Linux: the workspace draws the menus above its toolbar.
+            Some(bar) => {
+                GlobalState::global_mut(cx)
+                    .set_app_menus(for_windows(menus).into_iter().map(Menu::owned).collect());
+                bar.update(cx, |bar, cx| bar.reload(cx));
+            }
+        }
     }
 
     /// Hooks every window action up to the workspace.
@@ -554,8 +616,79 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineClassic, EngineFlat, EngineKind, EnginePrint, menu_item, shortcuts};
-    use gpui_kit::MenuItem;
+    use super::{
+        About, CheckForUpdates, EngineClassic, EngineFlat, EngineKind, EnginePrint, HideApp, Open,
+        Preferences, Quit, ToggleFullScreen, ToggleHelp, Undo, ZoomWindow, dialog_item,
+        for_windows, menu_item, shortcuts,
+    };
+    use gpui_kit::{Menu, MenuItem, SystemMenuType};
+
+    fn names(m: &Menu) -> Vec<String> {
+        m.items
+            .iter()
+            .map(|it| match it {
+                MenuItem::Action { name, .. } => name.to_string(),
+                MenuItem::Separator => "-".into(),
+                _ => "?".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn windows_menus_have_no_app_menu_and_move_its_items() {
+        let menu = |name: &str, items| Menu {
+            name: name.to_string().into(),
+            items,
+            disabled: false,
+        };
+        let mac = vec![
+            menu(
+                "Flexdrum",
+                vec![
+                    menu_item(About),
+                    dialog_item(CheckForUpdates),
+                    dialog_item(Preferences),
+                    MenuItem::os_submenu("Services", SystemMenuType::Services),
+                    menu_item(HideApp),
+                    menu_item(Quit),
+                ],
+            ),
+            menu("File", vec![dialog_item(Open)]),
+            menu("Edit", vec![menu_item(Undo)]),
+            menu(
+                "Window",
+                vec![menu_item(ZoomWindow), menu_item(ToggleFullScreen)],
+            ),
+            menu("Help", vec![menu_item(ToggleHelp)]),
+        ];
+        let win = for_windows(mac);
+        let got: Vec<_> = win.iter().map(|m| (m.name.to_string(), names(m))).collect();
+        let want = [
+            ("File", vec!["Open...", "-", "Exit"]),
+            ("Edit", vec!["Undo", "-", "Settings..."]),
+            ("Window", vec!["Maximize", "Full Screen"]),
+            (
+                "Help",
+                vec![
+                    "Flexdrum Help",
+                    "-",
+                    "Check for Updates...",
+                    "-",
+                    "About Flexdrum",
+                ],
+            ),
+        ];
+        let want: Vec<_> = want
+            .iter()
+            .map(|(n, i)| {
+                (
+                    n.to_string(),
+                    i.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+                )
+            })
+            .collect();
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn engine_items_are_named_as_the_shortcut_table_names_them() {
