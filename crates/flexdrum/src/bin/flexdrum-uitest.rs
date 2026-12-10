@@ -319,6 +319,30 @@ impl Harness {
         });
     }
 
+    /// Moves every spring (a switch's knob, a segment's highlight) to where it is heading. The
+    /// simulated clock stands still without FLEXDRUM_UITEST_ANIMATE, so a spring set moving
+    /// never gets anywhere and a shot shows a switch turned on with its knob still off (#220).
+    /// One frame with reduced motion settles them all without moving the clock (no timer
+    /// fires); the frame after it, with motion back, draws them at rest.
+    fn settle_springs(&mut self) {
+        if self.animate.is_some() {
+            return;
+        }
+        let was = self.cx.update(|cx| {
+            let was = cx.reduce_motion();
+            cx.set_reduce_motion(true);
+            was
+        });
+        let _ = self
+            .cx
+            .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx));
+        self.cx.update(|cx| cx.set_reduce_motion(was));
+        let _ = self
+            .cx
+            .update_window(self.window, |_, window, cx| window.draw(cx).clear(cx));
+        self.cx.run_until_parked();
+    }
+
     /// Runs `frames` frames at 60 Hz: `input(self, i)` feeds frame i's events, then the window
     /// is drawn the way the platform's frame callback would. Prints per-frame main-thread CPU
     /// for the input+draw step (median, p95) and the process CPU over the whole run.
@@ -1249,6 +1273,7 @@ impl Harness {
             }
             "shot" => {
                 self.pump(30);
+                self.settle_springs();
                 let img = self
                     .cx
                     .capture_screenshot(w)
