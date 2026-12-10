@@ -552,8 +552,8 @@ impl Workspace {
     }
 
     /// Starts a new roll when the batch about to scan (in the current holder, with `film`, its
-    /// crops `sizes_cm` across) cannot be on the current roll's film (`roll_break`). Returns a
-    /// note for the status line: the break, or a stock that does not suit the film type.
+    /// crops `sizes_cm` across) cannot be on the current roll's film ([`roll_break::start_batch`]).
+    /// Returns a note for the status line: the break, or a stock that does not suit the film type.
     pub(super) fn roll_for_batch(
         &mut self,
         film: Film,
@@ -568,59 +568,20 @@ impl Workspace {
             gauge: Gauge::of_crops(sizes_cm),
         };
         let last = self.settings.roll_batch.clone();
-        let stock_film = self.roll_ui.stock().map(Stock::film);
-        let mut note = None;
-        if let Some(change) = roll_break::roll_break(last.as_ref(), &next)
-            && let Some(last) = last
-        {
-            let mut roll = successor(&current.roll);
-            roll_break::clear_unshared(&mut roll, &last, &next, stock_film);
+        let start =
+            roll_break::start_batch(&current.roll, last.as_ref(), &next, &self.roll_ui.stocks);
+        if let Some(roll) = start.new_roll {
             let r = StoredRoll {
                 roll,
                 next_frame: "1".into(),
             };
-            log::info!(
-                "roll {} -> {}: {:?} ({:?} -> {:?})",
-                current.roll.id,
-                r.roll.id,
-                change,
-                last,
-                next
-            );
-            note = Some(format!(
-                "{} ({}).",
-                roll_break::break_note(change, &last, &next),
-                r.roll.title()
-            ));
             next.roll = r.roll.id.clone();
             self.store_roll(r.clone());
             self.set_current_roll(Some(r), cx);
         }
-        // A stock for another film type (a slide stock on a negative setting) is not stamped
-        // silently.
-        if let Some(stock) = self.roll_ui.stock()
-            && stock.film() != film
-        {
-            log::warn!(
-                "roll stock {} is {:?}, batch is {:?}",
-                stock.name,
-                stock.film(),
-                film
-            );
-            let warn = format!(
-                "The roll's film {} is {}, the scans are set to {}.",
-                stock.name,
-                stock.kind.label().to_lowercase(),
-                super::film_name(film).to_lowercase()
-            );
-            note = Some(match note {
-                Some(n) => format!("{n} {warn}"),
-                None => warn,
-            });
-        }
         self.settings.roll_batch = Some(next);
         self.save_settings(cx);
-        note
+        start.note
     }
 
     /// The roll and frame a new batch job's scan gets (the next frame number), or none without a
@@ -996,7 +957,7 @@ impl Workspace {
 
 /// A roll started after `prev`: the camera, lens, format, film, speed and credits carry over, the
 /// label counts on.
-fn successor(prev: &Roll) -> Roll {
+pub(super) fn successor(prev: &Roll) -> Roll {
     let mut roll = Roll::new("");
     roll.camera = prev.camera.clone();
     roll.lens = prev.lens.clone();
