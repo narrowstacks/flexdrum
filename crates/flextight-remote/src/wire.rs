@@ -1077,15 +1077,15 @@ mod tests {
 
     #[test]
     fn hellos_and_keys_are_unchanged() {
-        assert_eq!(VERSION, 4);
-        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x04\0\0");
-        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x04\0\x02");
-        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x04\0\x01");
-        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x04\0\x03");
-        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x04\0\x04");
+        assert_eq!(VERSION, 5);
+        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x05\0\0");
+        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x05\0\x02");
+        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x05\0\x01");
+        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x05\0\x03");
+        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x05\0\x04");
         assert_eq!(
             prologue(hello(HELLO_OK), hello(HELLO_OK)),
-            b"flexdrumFXDR\0\x04\0\0FXDR\0\x04\0\0"
+            b"flexdrumFXDR\0\x05\0\0FXDR\0\x05\0\0"
         );
         let psk = Secret::parse("TEST1-SECRT-FOR22-THE33-HOST4")
             .unwrap()
