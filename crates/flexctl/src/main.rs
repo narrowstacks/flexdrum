@@ -367,6 +367,32 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Preview: a quick low-resolution pass over the whole frame, as the app's preview. By
+    /// default the frame the inserted holder names. Writes the same outputs as `scan`, or none
+    /// (the scanner still ends as after a scan, the holder back at its loading position).
+    Preview {
+        #[command(flatten)]
+        dev: DeviceArgs,
+        /// Frame (holder aperture) name, see `flexctl frames`. Default: read the inserted
+        /// holder's code strip.
+        #[arg(long)]
+        frame: Option<String>,
+        #[command(flatten)]
+        out: Output,
+        /// Output .fff file.
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Leave the scanner serial number out of the file's metadata.
+        #[arg(long)]
+        no_serial: bool,
+        /// A fault for `--sim` to play, such as `unplug-after=READS`. A test aid; repeatable.
+        #[arg(long, hide = true, requires = "sim", value_name = "FAULT")]
+        sim_fault: Vec<String>,
+        /// Print one JSON object with the files written instead of text; on a failed preview,
+        /// the error.
+        #[arg(long)]
+        json: bool,
+    },
     /// Build a per-unit scanner input profile from a scan of an IT8.7/1 target, with a Delta E
     /// report (`--synthetic` tries it on a built-in synthetic target).
     BuildProfile(it8::BuildProfileArgs),
@@ -534,6 +560,86 @@ fn scan_spec(geo: &Geometry, film: api::Film) -> ScanSpec {
         preview: false,
         autofocus: geo.autofocus,
     }
+}
+
+/// `preview`'s request: a quick low-resolution pass over the whole of `frame`, or of the frame
+/// the inserted holder names when there is none, as the app previews.
+fn preview_spec(frame: Option<String>, film: api::Film) -> ScanSpec {
+    ScanSpec {
+        frame,
+        window: Window::Whole,
+        dpi: None,
+        film,
+        white_level: Some(api::FLEXCOLOR_WHITE_LEVEL),
+        zoom: false,
+        preview: true,
+        autofocus: false,
+    }
+}
+
+/// One `scan` or `preview` run: the request, where its outputs go and how it reports.
+struct ScanRun<'a> {
+    dev: &'a DeviceArgs,
+    spec: ScanSpec,
+    out: &'a Output,
+    output: Option<&'a Path>,
+    no_serial: bool,
+    keep_partial: bool,
+    sim_fault: &'a [String],
+    json: bool,
+}
+
+/// Scans `run.spec` and writes the 3F and exports asked for (none is fine: the scan still
+/// runs, and the scanner ends as after any scan).
+fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
+    let out = run.out;
+    let started = Instant::now();
+    cancel::install();
+    // What would fail only after scanning.
+    names::check(&out.naming)?;
+    app::link_exports(out.link, out.no_link, &ExportSettings::default())?;
+    let mut session = open_session(run.dev, run.sim_fault)?;
+    let scanned = session.scan(&run.spec, &mut &*progress);
+    progress.finish();
+    let scan = match scanned {
+        Ok(scan) => scan,
+        Err(e) => {
+            return scan_failed(
+                e,
+                run.keep_partial,
+                out,
+                run.output,
+                run.no_serial,
+                run.json,
+            );
+        }
+    };
+    cancel::check()?;
+    if let Some(want) = run.spec.dpi
+        && (scan.dpi - want).abs() > 0.5
+    {
+        eprintln!(
+            "note: the optics cannot deliver {want:.0} dpi here; scanned at {:.0} dpi",
+            scan.dpi
+        );
+    }
+    let details = flexdrum_acquisition::scan_details(&scan.info, !run.no_serial);
+    let frame = scan.info.frame.name;
+    let doc = scan_document(scan, &details, out)?;
+    if run.spec.frame.is_none() {
+        eprintln!("frame {frame} (from the holder)");
+    }
+    eprintln!(
+        "{} x {} px at {:.0} dpi",
+        doc.image.width(),
+        doc.image.height(),
+        doc.dpi
+    );
+    let files = write_outputs(&doc, out, run.output, frame, None)?;
+    if run.json {
+        print_json(&result_json(&doc, &files, started))?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The scanner `dev` names as an [`api::Session`]; the simulator plays `sim_faults`
@@ -1373,43 +1479,44 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sim_fault,
             json,
         } => {
-            let started = Instant::now();
-            cancel::install();
-            // What would fail only after scanning.
-            names::check(&out.naming)?;
-            app::link_exports(out.link, out.no_link, &ExportSettings::default())?;
             let spec = scan_spec(&geo, out.film.map_or(api::Film::Positive, Film::api));
-            let mut session = open_session(&dev, &sim_fault)?;
-            let scanned = session.scan(&spec, &mut &progress);
-            progress.finish();
-            let scan = match scanned {
-                Ok(scan) => scan,
-                Err(e) => {
-                    return scan_failed(e, keep_partial, &out, output.as_deref(), no_serial, json);
-                }
-            };
-            cancel::check()?;
-            if let Some(want) = geo.dpi
-                && (scan.dpi - want).abs() > 0.5
-            {
-                eprintln!(
-                    "note: the optics cannot deliver {want:.0} dpi here; scanned at {:.0} dpi",
-                    scan.dpi
-                );
-            }
-            let details = flexdrum_acquisition::scan_details(&scan.info, !no_serial);
-            let frame = scan.info.frame.name;
-            let doc = scan_document(scan, &details, &out)?;
-            eprintln!(
-                "{} x {} px at {:.0} dpi",
-                doc.image.width(),
-                doc.image.height(),
-                doc.dpi
+            return run_scan(
+                &ScanRun {
+                    dev: &dev,
+                    spec,
+                    out: &out,
+                    output: output.as_deref(),
+                    no_serial,
+                    keep_partial,
+                    sim_fault: &sim_fault,
+                    json,
+                },
+                &progress,
             );
-            let files = write_outputs(&doc, &out, output.as_deref(), frame, None)?;
-            if json {
-                print_json(&result_json(&doc, &files, started))?;
-            }
+        }
+        Cmd::Preview {
+            dev,
+            frame,
+            out,
+            output,
+            no_serial,
+            sim_fault,
+            json,
+        } => {
+            let spec = preview_spec(frame, out.film.map_or(api::Film::Positive, Film::api));
+            return run_scan(
+                &ScanRun {
+                    dev: &dev,
+                    spec,
+                    out: &out,
+                    output: output.as_deref(),
+                    no_serial,
+                    keep_partial: false,
+                    sim_fault: &sim_fault,
+                    json,
+                },
+                &progress,
+            );
         }
         Cmd::Detect(args) => detect::run(args)?,
         Cmd::Dx(args) => detect::run_dx(args)?,
