@@ -33,6 +33,8 @@ pub(crate) const TIMEOUT: Duration = Duration::from_secs(10);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the scanner may stay busy after STOP before the scan counts as failed.
 const STOP_WAIT: Duration = Duration::from_secs(30);
+/// How long the scanner may stay busy after a scan mode change: a cold lamp warming up.
+const LAMP_WARM_UP: Duration = Duration::from_secs(90);
 
 /// Progress and cancellation hooks for long operations.
 pub trait Observer {
@@ -719,7 +721,10 @@ impl Scanner {
     fn scan_mode(&mut self, mode: u8, sub: u8, obs: &dyn Observer) -> Result<()> {
         self.wait_ready(obs, Duration::from_secs(30))?;
         self.exec(&cdb::scan_mode(mode, sub, true), Some(&[0, 0]), TIMEOUT)?;
-        self.wait_ready(obs, Duration::from_secs(30))
+        // Switching the light on waits for a cold lamp to warm up (status 08 80): 26 s on an 848
+        // on 2026-12-10, close to 30. The scanner answers "busy" all along; one that stops
+        // answering fails on the command timeout instead.
+        self.wait_ready(obs, LAMP_WARM_UP)
     }
 
     /// Electronic shutter as a percentage, 0 = off (`SetCCDShutterTime` 0x392350).
