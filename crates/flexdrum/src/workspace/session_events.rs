@@ -257,6 +257,7 @@ impl Workspace {
                         q.warnings
                             .push("autofocus found no detail: planned focus".into());
                     }
+                    q.warnings.extend(info.warnings.iter().cloned());
                 }
                 let received = Received {
                     job,

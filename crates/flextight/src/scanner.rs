@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 use crate::calib_cache::{
     BlackOffsetTimer, CalCache, CalData, CalKey, CalPolicy, Clock, SystemClock,
 };
-use crate::calibration::{self, Gains};
+use crate::calibration::{self, DarkRange, DarkVerdict, Gains};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
 use crate::focus::{self, FocusUse};
@@ -170,6 +170,10 @@ pub struct ScanInfo {
     /// What autofocus did. `plan` keeps the carriage positions before its correction.
     #[serde(default)]
     pub focus: FocusUse,
+    /// What the driver noticed and scanned past, for the user: a dark calibration out of range,
+    /// a dim holder read that forced a fresh calibration.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -925,6 +929,7 @@ impl Scanner {
             cal,
             calibration,
             scan_time,
+            warnings,
         } = self.calibrated(req, &plan, obs)?;
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
@@ -967,6 +972,7 @@ impl Scanner {
             calibration,
             scan_time,
             focus,
+            warnings,
         };
         *started = Some(info.clone());
 
@@ -1070,6 +1076,7 @@ impl Scanner {
         let cached = self.cal_cache.lookup(&key, now, &self.cal_policy).cloned();
         let scan_time = unix_now();
         let reused = cached.is_some();
+        let mut warnings = Vec::new();
         let cal = match cached {
             Some(c) => {
                 info!("reusing dark/white calibration");
@@ -1078,9 +1085,14 @@ impl Scanner {
                 c
             }
             None => {
-                let mut c = self.calibrate(&mut win, key, cal_samples, special, obs)?;
+                let (mut c, dark_warning) =
+                    self.calibrate(&mut win, key, cal_samples, special, obs)?;
                 c.taken = now;
-                self.cal_cache.store(c.clone(), now);
+                match dark_warning {
+                    // Not cached: the next scan measures again rather than inherit a suspect dark.
+                    Some(w) => warnings.push(w),
+                    None => self.cal_cache.store(c.clone(), now),
+                }
                 c
             }
         };
@@ -1095,6 +1107,7 @@ impl Scanner {
             cal,
             calibration,
             scan_time,
+            warnings,
         })
     }
 
@@ -1247,7 +1260,8 @@ impl Scanner {
         })
     }
 
-    /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`).
+    /// Exposure, white and dark reads over the full CCD width (`StartScanCalibrate`), and a
+    /// warning when the dark stayed out of range after the retry ([`calibration::dark_verdict`]).
     fn calibrate(
         &mut self,
         win: &mut Window,
@@ -1255,7 +1269,7 @@ impl Scanner {
         cal_samples: usize,
         special: u32,
         obs: &mut dyn Observer,
-    ) -> Result<CalData> {
+    ) -> Result<(CalData, Option<String>)> {
         let take = key.take;
         self.set_shutter(0, 0, take)?;
         self.set_window(win)?;
@@ -1297,9 +1311,10 @@ impl Scanner {
             },
         )?;
         let mut dark = calibration::dark_average(&dark_lines);
-        let dark_flag = calibration::dark_status(&dark, special as usize * 3);
+        let range = DarkRange::of(&dark, special as usize * 3);
+        let dark_flag = range.status();
+        let mut warning = None;
         if dark_flag != 0 {
-            let tail = &dark[(special as usize * 3).min(dark.len())..];
             warn!(
                 "dark calibration out of range ({}: min {} max {}, want 3..=800), retrying",
                 if dark_flag == 2 {
@@ -1307,8 +1322,8 @@ impl Scanner {
                 } else {
                     "too dark"
                 },
-                tail.iter().min().unwrap_or(&0),
-                tail.iter().max().unwrap_or(&0)
+                range.min,
+                range.max
             );
             if dark_flag == 2 {
                 // Too bright: FlexColor first moves the drum home, `MoveMotor(1, 0, 5)` (motor
@@ -1336,20 +1351,25 @@ impl Scanner {
                 },
             )?;
             dark = calibration::dark_average(&dark_lines);
-            if calibration::dark_status(&dark, special as usize * 3) != 0 {
-                return Err(Error::Protocol(
-                    "dark calibration values out of range".into(),
-                ));
+            // FlexColor only warns here (#246); a grossly broken dark still fails.
+            match calibration::dark_verdict(DarkRange::of(&dark, special as usize * 3)) {
+                DarkVerdict::Ok => {}
+                DarkVerdict::Warn(w) => {
+                    warn!("{w}; scanning with it");
+                    warning = Some(w);
+                }
+                DarkVerdict::Fail(e) => return Err(Error::Protocol(e)),
             }
         }
-        Ok(CalData {
+        let cal = CalData {
             key,
             dark,
             white,
             integration,
             shutter,
             taken: Duration::ZERO,
-        })
+        };
+        Ok((cal, warning))
     }
 
     /// Reads the holder's code strip (`CScannerSCSI::ScanFrameID` 0x3a50ac): one full-width line
@@ -1511,6 +1531,8 @@ struct Calibrated {
     calibration: CalibrationUse,
     /// Wall-clock time the scan started, seconds since the Unix epoch.
     scan_time: i64,
+    /// For [`ScanInfo::warnings`].
+    warnings: Vec<String>,
 }
 
 /// What the Mainboard page's buffer lines say about the next image READ.

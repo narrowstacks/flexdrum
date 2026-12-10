@@ -619,6 +619,8 @@ struct Faults {
     line_counter_off: bool,
     /// Dark reads see light until the drum has been moved home (`MoveMotor` option 5).
     lit_dark: bool,
+    /// Every dark read sees this level, drum moved home or not.
+    stuck_dark: Option<u16>,
     stalled: bool,
     unplugged: bool,
 }
@@ -725,6 +727,11 @@ impl SimFaults {
         self.0.lock().unwrap().lit_dark = true;
     }
 
+    /// Every dark calibration read sees `level`, even after the drum is moved home.
+    pub fn stuck_dark(&self, level: u16) {
+        self.0.lock().unwrap().stuck_dark = Some(level);
+    }
+
     pub fn stall(&self) {
         self.0.lock().unwrap().stalled = true;
     }
@@ -746,7 +753,8 @@ impl SimFaults {
     /// `forever`), `sense=[OP:]CODE[,CODE...]` (OP and CODE in hex, e.g. `sense=f0:0900,0902`),
     /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`,
     /// `holder=CODE|none` (swap the holder now; CODE in hex), `holder-after=READS:CODE|none`,
-    /// `slow-lines=N`, `line-counter-off` and `lit-dark`.
+    /// `slow-lines=N`, `line-counter-off`, `lit-dark` and `dark=LEVEL` (every dark read sees
+    /// LEVEL).
     pub fn apply(&self, spec: &str) -> std::result::Result<(), String> {
         let bad = || format!("bad simulator fault {spec:?}");
         match spec.trim().split_once('=') {
@@ -770,6 +778,7 @@ impl SimFaults {
                 }
                 "stall-after" => self.stall_after(v.parse().map_err(|_| bad())?),
                 "slow-lines" => self.slow_lines(v.parse().map_err(|_| bad())?),
+                "dark" => self.stuck_dark(v.parse().map_err(|_| bad())?),
                 "unplug-after" => self.unplug_after(v.parse().map_err(|_| bad())?),
                 "holder" => self.swap_holder(parse_holder_fault(v).ok_or_else(bad)?),
                 "holder-after" => {
@@ -1463,10 +1472,17 @@ impl Sim848 {
             Mode::Focus => (0..3).map(|c| self.sweep_line(c)).collect(),
             _ => Vec::new(),
         };
+        let stuck_dark = if self.mode == Mode::Dark {
+            self.faults.0.lock().unwrap().stuck_dark
+        } else {
+            None
+        };
         for px in 0..(w.width + special) {
             for c in 0..3 {
                 let dark = self.mode == Mode::Dark && !self.dark_lit();
-                let v = if px < special || dark {
+                let v = if let Some(level) = stuck_dark.filter(|_| px >= special) {
+                    f32::from(level)
+                } else if px < special || dark {
                     f32::from(self.dark_level)
                 } else {
                     let trans = match self.mode {
@@ -3003,6 +3019,29 @@ mod tests {
     }
 
     #[test]
+    fn a_dark_still_out_of_range_after_the_retry_warns_and_scans() {
+        let faults = SimFaults::default();
+        faults.stuck_dark(1200);
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        let first = b.scan(false).expect("FlexColor scans on with a bad dark");
+        assert_eq!(first.info.warnings.len(), 1, "{:?}", first.info.warnings);
+        assert!(first.info.warnings[0].contains("max 1200"));
+        // Not cached: the next scan measures the dark again.
+        let second = b.scan(false).unwrap();
+        assert!(!second.info.calibration.reused);
+        assert_eq!(second.info.warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_saturated_dark_fails_the_scan() {
+        let faults = SimFaults::default();
+        faults.stuck_dark(16383);
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        let e = b.scan(false).unwrap_err();
+        assert!(e.to_string().contains("dark calibration broken"), "{e}");
+    }
+
+    #[test]
     fn fault_specs_parse() {
         let f = SimFaults::default();
         for spec in [
@@ -3020,6 +3059,7 @@ mod tests {
             "slow-lines=5",
             "line-counter-off",
             "lit-dark",
+            "dark=900",
         ] {
             f.apply(spec).unwrap_or_else(|e| panic!("{e}"));
         }
