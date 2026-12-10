@@ -3,7 +3,9 @@
 //! config folder alone, and stopping on a signal.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+#[cfg(unix)]
+use std::process::Stdio;
+use std::process::{Command, Output};
 
 const FLEXCTL: &str = env!("CARGO_BIN_EXE_flexctl");
 
@@ -100,6 +102,30 @@ fn scan_without_output_writes_only_the_exports() {
     // With nothing to write, -o is still required (a usage error).
     let none = scan(&dir, &[]);
     assert_eq!(none.status.code(), Some(2));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn preview_reads_the_holder_and_scans_it_at_preview_resolution() {
+    let dir = folder("preview");
+    // No frame: the simulator's inserted 60x60 holder, previewed at take 4 (800 dpi native).
+    let out = flexctl(&dir, &["preview", "--sim", "-o", "p.fff", "--json"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("frame 60x60"));
+    let r = json(&out);
+    assert_eq!(r["dpi"], 800.0);
+    assert_eq!(r["files"][0]["kind"], "fff");
+    assert!(dir.join("p.fff").is_file());
+    // A named frame, and no outputs at all: the preview still runs and writes nothing.
+    let r = json(
+        &flexctl(&dir, &["preview", "--sim", "--frame", "24x36", "--json"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(r["dpi"], 1575.0);
+    assert_eq!(r["files"].as_array().unwrap().len(), 0);
+    assert_eq!(files_in(&dir), ["cfg", "p.fff"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

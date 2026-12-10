@@ -20,7 +20,7 @@ differ slightly as the tool changes: `--help` is the authority on flags.
 - [Exit codes and output streams](#exit-codes-and-output-streams)
 - [JSON output](#json-output)
 - [Environment variables](#environment-variables)
-- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `check-focus`, `firmware`, `bringup`, `serve`
+- [Scanner commands](#scanner-commands): `list`, `info`, `capabilities`, `load-fpga`, `frames`, `plan`, `scan`, `preview`, `check-focus`, `firmware`, `bringup`, `serve`
 - [File commands](#file-commands): `convert`, `inspect`, `profile`
 - [Analysis commands](#analysis-commands): `detect`, `focus`, `negative`
 - [Rolls and names](#rolls-and-names): `roll`, `names`
@@ -308,6 +308,23 @@ color negatives.
 ```sh
 flexctl scan --sim --frame 60x60 --dpi 800 --film negative --engine print \
   -o neg.fff --export neg.jpg --long-edge 2000
+```
+
+### preview
+
+```sh
+flexctl preview [--sim] [--device ID] [--frame NAME] [output options] [-o FILE.fff] [--no-serial] [--json]
+```
+
+A quick low-resolution pass over the whole frame, as the app's preview (take 4: 800 dpi for
+60x60, 1575 dpi for 24x36). Without `--frame` it reads the inserted holder's code strip and
+previews the frame it names, printing `frame NAME (from the holder)`. It writes the same outputs
+as `scan`, or none: with no output it still runs, which hands the holder back to its loading
+position as any scan does (after `check-focus`, say). `--json` and failures are as for `scan`;
+there is no `--keep-partial`, crop, resolution or autofocus.
+
+```sh
+flexctl preview --film negative --engine print --export holder.jpg
 ```
 
 ### check-focus

@@ -194,7 +194,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 
 | ID | FlexColor feature | FlexColor evidence | Status | Flexdrum evidence | Class | Modern use case | Reason | Roadmap |
 |---|---|---|---|---|---|---|---|---|
-| FC-SCN-01 | Preview scan | rsrc STR# 2300 "Scan a preview"; msg ScannerProgress "Creating preview" | done | Preview button (`app/workspace/panels.rs:160`), menu (`menus.rs:207`) (sim) | Must | Frame and crop before scanning | Core flow | [live-scan-preview](roadmap/live-scan-preview.md) |
+| FC-SCN-01 | Preview scan | rsrc STR# 2300 "Scan a preview"; msg ScannerProgress "Creating preview" | done | Preview button (`app/workspace/panels.rs:160`), menu (`menus.rs:207`) (sim); `flexctl preview`, which reads the inserted holder by default (`ctl/main.rs` `Cmd::Preview`) | Must | Frame and crop before scanning | Core flow | [live-scan-preview](roadmap/live-scan-preview.md) |
 | FC-SCN-02 | Final scan | rsrc STR# 2301 "Make final scan and save it to selected destination" | done | Scanner > Scan (`menus.rs:208`) (sim) | Must | The scan itself | Core flow | none |
 | FC-SCN-03 | Crop tool and crop mask | rsrc CMNU 14 "Crop Mask"; `TCropToolHandler`, `TCropTracker` | done | `app/doc.rs`, `app/workspace/viewer.rs` | Must | Crop one or many frames on the preview | Core flow | [crop-editing](roadmap/crop-editing.md) |
 | FC-SCN-04 | Lock crop proportions; show cropped size | rsrc STR# 2300 "Lock crop proportions", "Cropped width", "Cropped height" | done | Aspect presets incl. Frame, orientation follows the crop, X swaps (`app/doc.rs`); Shift on a handle keeps a free crop's aspect; View > Crop Details (`menus.rs:268`) | Must | Exact aspect crops | Common need | [crop-editing](roadmap/crop-editing.md) |
@@ -486,3 +486,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-10: FC-CAL-04 done (sim) to done: the focus sweep works on the 848 once its window
   parks the drum on the line (the drum field, not `y`); Check focus, the Scan section toggle and
   a batch work in the app on it, and `flexctl check-focus` shows the sweep. No count changed.
+- 2026-12-09: FC-SCN-01 evidence: `flexctl preview`, the app's preview from the command line (the
+  inserted holder's frame by default). No row changed.
