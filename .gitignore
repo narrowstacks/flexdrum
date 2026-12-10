@@ -11,3 +11,6 @@ DerivedData/
 /target/
 /out/
 /tools/scsiscan-trace/target/
+
+# Python bytecode (tools/release/*.py import each other)
+__pycache__/
