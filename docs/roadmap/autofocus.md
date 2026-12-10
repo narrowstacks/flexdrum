@@ -1,6 +1,6 @@
 # Autofocus
 
-Status: in progress | Size: M | Group: Scanning and hardware
+Status: done-partly (verified on the 848; on by default after the 10-frame check) | Size: M | Group: Scanning and hardware
 Depends on: hardware-bring-up-848 (to enable by default)
 
 ## Goal

@@ -3,60 +3,82 @@
 Open software for Hasselblad Flextight scanners.
 
 Flexdrum is a modern replacement for FlexColor, the scanning software that shipped with
-Imacon and Hasselblad Flextight film scanners. It is written in Rust with the GPUI toolkit.
-It runs natively on current Macs, both Apple silicon and Intel, and is built so that Windows and
-Linux versions can follow.
+Imacon and Hasselblad Flextight film scanners. It is written in Rust with the GPUI toolkit and
+runs natively on current Macs, both Apple silicon and Intel. Windows builds run too; Linux is in
+progress.
 
-> **Status: early.** Development so far has used a built-in Flextight 848 simulator. The driver
-> has not been run against a real scanner yet, so treat everything hardware-related as
-> unverified.
+> **Status: early.** The driver scans with a real Flextight 848 over FireWire on Windows and on
+> a Big Sur era iMac (previews, final scans, holder reading, autofocus and the detail view). The
+> ASFireWire path for macOS 26 and later and the other models have not run on hardware yet, and
+> much of the app has only been exercised against the built-in 848 simulator. See [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
 
 ## Features
 
-- **Scanning:** preview, then batch-scan one or many crops per holder, with a job queue. The app
-  detects the holder automatically and supports custom holder profiles. Resolution is chosen from
-  the scanner's real optical steps, with optional lens zoom to crop.
-- **Film conversion:** positive, color negative, B&W negative and B&W positive. Choose the
-  classic FlexColor-compatible engine or the newer Print and Flat engines. B&W film exports as
-  true single-channel gray TIFF (8 or 16 bit).
-- **Editing:** crops with aspect presets, rotate and mirror, undo and redo, and copy or paste
-  settings across a filmstrip with multi-select.
-- **Viewing:** zoom and pan, a before/after split, an RGB histogram (luminance for B&W), and separate shadow and
-  highlight clipping overlays.
-- **Files:** 3F raw files in two variants:
-  - **FlexColor-compatible:** strict, so FlexColor 4.8 on older hardware can still open them.
-  - **Flexdrum:** keeps the full 14-bit scan and extra metadata.
-
-  Also uncompressed TIFF export, and file names built from templates.
-- **Interface:** a native macOS menu bar, keyboard shortcuts, and themes with a choice of
-  brightness, accent color and text size.
-- **Command line:** `flexctl` lists devices, plans, scans, inspects and converts files, and
-  manages rolls and the library. See [docs/cli.md](docs/cli.md) and
+- **Scanning:** preview, then batch-scan one or many crops per holder from a job queue with a
+  persistent log, retries and notifications. Rows fill in on screen as they arrive. The app
+  reads the holder's code strip, supports custom holder profiles, finds the frames on a preview
+  (with deskew) and reads 35 mm DX edge codes. Resolution comes from the scanner's real optical
+  steps, with optional lens zoom to the crop. An autofocus sweep for final scans (off by
+  default), a focus check, and a detail view that scans a small area at final dpi in place.
+- **Film conversion:** positive, color negative, B&W negative and B&W positive. FlexColor's own
+  classic engine (it reproduces FlexColor's previews, and every FlexColor preset loads), and the
+  newer Print and Flat engines for negatives and slides: film base from the rebate, one fit for
+  a whole roll, white balance, faded-dye restoration, and a fit to a lab scan of the same frame.
+  B&W film exports as true single-channel gray.
+- **Editing:** crops with aspect presets and numeric entry, per-crop rotation and mirroring,
+  fine rotation, levels, per-channel curves, midtone and the black, white and gray pickers,
+  unsharp mask, dust and scratch removal with an editable mask, named setups, and copy or paste
+  settings across a filmstrip. Undo and redo for all of it.
+- **Viewing:** zoom and pan with full-resolution tiles, a color-managed viewer, a before/after
+  split, histograms, shadow and highlight clipping overlays, a densitometer and a focus map.
+- **Files:**
+  - 3F raw files in two flavors: **FlexColor-compatible** (strict, so FlexColor 4.8 still opens
+    them) and **Flexdrum** (the full 14-bit scan, lossless, with Flexdrum's metadata; BigTIFF
+    past 4 GiB).
+  - Exports as TIFF, JPEG, PNG, WebP, AVIF and linear DNG, in sRGB, Adobe RGB, ProPhoto, P3 or
+    gray with embedded profiles, resized and sharpened, each checked on disk after writing. Also
+    3D LUTs (`.cube`) of a develop, and contact sheets as PDF or JPEG.
+  - File names from templates and presets, roll and frame metadata written to EXIF, XMP and
+    IPTC, and optional round-trip editing (reopen an export with the setting that made it).
+  - A per-unit input profile built from a scan of an IT8 target.
+- **Library:** rolls and scans in SQLite with search, filters, ratings, edit history, snapshots
+  and virtual copies. It finds moved files by content hash, re-checks files for damage, reports
+  a roll's exposure frame by frame, and keeps scanner usage and calibration statistics.
+- **Network scanning:** the scanner on one machine (`flexctl serve`, which also runs on
+  FireWire-era Intel Macs back to macOS 10.13), the app on another, found on the LAN and paired
+  by a short code.
+- **Interface:** a native macOS menu bar, customizable keyboard shortcuts, themes with a choice of
+  brightness, accent color and text size, a performance profile for older Macs, and Finder
+  thumbnails and Quick Look previews for 3F files.
+- **Command line:** `flexctl` scans, converts and inspects files, analyzes scans, and manages
+  rolls and the library. See [docs/cli.md](docs/cli.md) and
   [scripting examples](docs/cli-examples.md).
 - **Libraries:** other programs can drive a scanner through the `flextight` crate's stable
-  `flextight::api` module (Rust), or its Python bindings, which return scans as numpy arrays.
-  See [crates/flextight-py](crates/flextight-py/README.md).
+  `flextight::api` module (Rust), or its Python bindings, which return scans as numpy arrays,
+  locally or through a scanner host. See [crates/flextight-py](crates/flextight-py/README.md).
 
-See [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) for what is planned: hardware bring-up,
-automatic frame detection, roll metadata and a library, more export formats, and Windows and
-Linux support.
+[docs/flexcolor-feature-parity.md](docs/flexcolor-feature-parity.md) compares every FlexColor
+feature with Flexdrum's, and [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) lists what is
+planned.
 
 ## Supported scanners
 
-The Flextight 848 is the first target. The driver already recognizes the other models (343, 646,
-949, X1, X5), but supporting them needs testing on real hardware and, for some, different
-firmware files.
+The Flextight 848 is the first target and the only one tested. The driver already recognizes the
+other models (343, 646, 949, X1, X5), but supporting them needs testing on real hardware
+and, for some, different firmware files.
 
 On macOS 26 and later, FireWire scanners are reached through the ASFireWire driver's SCSI task
-interface.
+interface. On Windows the scanner must be bound to the `scsiscan` still-image driver with
+Hasselblad's INF.
 
 ## Firmware
 
 The scanner needs firmware that is loaded from the host every time it powers on. Flexdrum does
 not include that firmware, because Hasselblad owns it. You supply it from your own copy of
 FlexColor, downloaded from Hasselblad. The 848 firmware in the Mac and Windows downloads is
-identical, so either one works. A guided import is on the roadmap
-([firmware-import-onboarding](docs/roadmap/firmware-import-onboarding.md)).
+identical, so either one works. The app asks for the download on first run (or later in
+Settings), checks it and keeps a copy; on the command line, `flexctl firmware import <download>`
+does the same.
 
 Flexdrum never writes to scanner flash.
 
@@ -69,6 +91,7 @@ Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK
 ```sh
 cargo run -p flexdrum -- --simulator    # the app, connected to the built-in 848 simulator
 cargo run -p flexctl -- --help          # the command line tool, see docs/cli.md
+cargo run -p flexctl -- scan --sim -o scan.fff   # a scan from the simulator
 ```
 
 Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Flexdrum.app`:
@@ -101,21 +124,33 @@ locked. Scripts are in `tests/ui/`, and the commands they use are documented in
 
 ## Layout
 
-| Path | What |
+Each crate has its own README.
+
+| Crate | What | License |
+|---|---|---|
+| [`flexdrum`](crates/flexdrum/README.md) | The GPUI desktop app and its offscreen UI test harness | GPL |
+| [`flexctl`](crates/flexctl/README.md) | The command line tool and scanner host ([docs](docs/cli.md)) | GPL |
+| [`flexdrum-imaging`](crates/flexdrum-imaging/README.md) | Correction engines, developing and saving scan documents, color management, exports | GPL |
+| [`flexdrum-library`](crates/flexdrum-library/README.md) | The scan library in SQLite, the one export path, fixity and statistics | GPL |
+| [`flexdrum-session`](crates/flexdrum-session/README.md) | The scanner session worker and the network scanner host | GPL |
+| [`flexdrum-acquisition`](crates/flexdrum-acquisition/README.md) | Turns a finished acquisition into a scan document; shared by the app and `flexctl` | GPL |
+| [`flexdrum-quicklook`](crates/flexdrum-quicklook/README.md) | Finder thumbnails and Quick Look previews for 3F files | GPL |
+| [`flextight`](crates/flextight/README.md) | Scanner driver: models, frames and holders, calibration, focus, firmware, scan planning, simulator | MIT |
+| [`flextight-transport`](crates/flextight-transport/README.md) | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) | MIT |
+| [`flextight-remote`](crates/flextight-remote/README.md) | Network scanning client: protocol, connection, LAN discovery, pairing | MIT |
+| [`flextight-py`](crates/flextight-py/README.md) | Python bindings for the driver, local and through a scanner host | MIT |
+| [`fff-format`](crates/fff-format/README.md) | 3F files: TIFF/BigTIFF I/O, the 3F container, FlexColor settings | MIT |
+| [`flexdrum-pool`](crates/flexdrum-pool/README.md) | The one bounded worker pool every image kernel runs on | MIT |
+
+| Folder | What |
 |---|---|
-| `crates/flexdrum` | The GPUI desktop app |
-| `crates/flexdrum-imaging` | Correction engines, developing and saving scan documents, exports |
-| `crates/fff-format` | 3F files (MIT): TIFF/BigTIFF I/O, the 3F container, FlexColor settings |
-| `crates/flexdrum-pool` | The one bounded worker pool every image kernel runs on (MIT), with background priority |
-| `crates/flextight` | Scanner driver: models, frames and holders, calibration, scan planning, simulator |
-| `crates/flextight-transport` | SCSI transport per OS (macOS SCSITask, Linux SG_IO, Windows scsiscan) |
-| `crates/flexctl` | Command line tool ([docs](docs/cli.md)) |
-| `crates/flextight-remote` | Network scanning client (MIT): the protocol, the connection to a scanner host, LAN discovery, pairing |
-| `crates/flexdrum-session` | The scanner session worker and the scanner host (`flexctl serve`) |
-| `crates/flextight-py` | Python bindings for the scanner driver, local and through a scanner host (MIT, [docs](crates/flextight-py/README.md)) |
 | `docs/re` | Notes on how FlexColor and the scanners work, from reverse engineering for interoperability |
-| `docs/roadmap` | Planned work, one file per item |
+| `docs/roadmap` | Planned work, one file per item, indexed in [ROADMAP.md](docs/roadmap/ROADMAP.md) |
+| `docs/hardware` | Hardware bring-up session plans |
+| `docs/perf`, `docs/research` | Performance measurements and research notes |
+| `docs/help` | The app's in-app help topics |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
+| `tests/ui` | Scripts for the offscreen UI tests |
 | `tools` | Build, test and local analysis scripts |
 
 The original FlexColor installers and anything extracted from them stay local in git-ignored

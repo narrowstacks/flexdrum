@@ -12,7 +12,7 @@ needs, and to spot where Flexdrum should do better than FlexColor instead of cop
 
 - **Status legend** (column "Status"):
   - `done`: implemented and reachable by a user (app or `flexctl`). Scanner features marked
-    "(sim)" in the evidence work against the simulator only; the 848 has not been connected yet.
+    "(sim)" in the evidence work against the simulator only, not yet checked on the 848.
   - `partial`: some of it exists (for example the engine renders it but there is no UI).
   - `planned`: a roadmap item exists, no meaningful code yet.
   - `not started`: no code and no roadmap item.
@@ -82,41 +82,31 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 | Should | 51 | 34 | 8 | 1 | 8 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
-Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
+Most Must rows are done in code. The 848 has scanned on the Windows PC (preview, final scans,
+autofocus, detail scans) and over FireWire on a Big Sur era iMac, but most scanner rows are **not yet verified on it**: hardware bring-up
 ([roadmap/hardware-bring-up-848.md](roadmap/hardware-bring-up-848.md)) is the precondition for
 every scanner row marked "(sim)".
 
 ### Top must-implement gaps, in priority order
 
-1. **Autofocus on final scans** (FC-CAL-04). Depth of field at 3200 to 8000 dpi is tiny and
-   film curls; FlexColor focused every non-reflective final scan. Done and verified on the 848
-   (the app, a batch, `flexctl check-focus`, `flexctl scan --autofocus`); still off by default.
-2. **Defective CCD column repair** (FC-CAL-05). Done (sim): the CCD page's columns are repaired
-   at every take (FlexColor only did take 1); not yet seen on a scan from the 848.
-3. **Batch render and export of many scans** (FC-OUT-09). The app exports the selected document
-   only; the raw-first workflow needs "render this roll" in one step.
-4. **Per-crop settings in batch scans** (FC-SCN-07) and the rest of the Scan 3F flow
-   (FC-SCN-11): mixed holders need different film types per frame.
-5. **Actionable scanner error messages** (FC-DEV-05): map sense codes and holder states to
-   clear instructions; pairs with [roadmap/robust-transport.md](roadmap/robust-transport.md).
-3. **Black and white point (levels) editing** (FC-TON-02). Positives always use the classic
-   engine, and the app offers only saturation, contrast and brightness for it; Highlight/Shadow
-   are rendered but cannot be edited.
-4. **Neutral / gray picker for the classic engine and slides** (FC-TON-08). Only Print and Flat
-   have a picker; `develop::neutral_balance` returns None for classic.
-5. **Midtone (gamma) control** (FC-TON-06), the most used FlexColor slider, absent from the UI.
-6. **Per-channel curves editor** (FC-TON-05) for classic and the density engines.
-7. Done: **Batch render and export of many scans** (FC-OUT-09), File > Export Marked.
-8. Done: **Per-crop settings in batch scans** (FC-SCN-07), film type and conversion per crop.
-9. **Auto correction on the crop, and "auto after new crop"** (FC-TON-11). Auto Adjust refits on
-   the whole frame today.
-10. ~~**Actionable scanner error messages** (FC-DEV-05)~~: done (sim), see the row.
+Every Must row is done or partial; what remains is verification on the 848 and two partial rows.
 
-Also open on Must rows: Windows build (FC-PLT-01).
+1. **Calibration reuse and black offset refresh** (FC-CAL-02, partial): coded, but the time
+   saved and dark stability over a batch are not yet measured on the 848.
+2. **Windows build** (FC-PLT-01, partial): `flexctl` scans with the 848 on Windows 10 x86_64 and
+   the app builds there; packaging and Windows on arm64 remain.
+3. **Defective CCD column repair** (FC-CAL-05, done (sim)): repaired at every take, but the
+   848's listed columns are not yet seen on a real scan.
+4. **Scanner error messages** (FC-DEV-05, done (sim)): sense codes and holder states map to
+   clear instructions; the reconnect and error checklist has not yet run on the 848.
+5. **Autofocus on by default** (FC-CAL-04): verified on the 848 (the app, a batch,
+   `flexctl check-focus`, `flexctl scan --autofocus`); still off by default until 10 frames show
+   it never softens a scan.
 
 ### Surprises found during this review
 
-- `set_bad_columns` (`ft/lines.rs:50`) has no caller: bad-column repair is coded but not wired.
+- `set_bad_columns` (`ft/lines.rs`) had no caller: bad-column repair was coded but not wired
+  (wired since 2026-12-09, FC-CAL-05).
 - The classic engine already renders gradation curves, levels, neutral point, selective color
   and enhanced shadow from any FlexColor setting, and all shipped presets load, but the app has no
   way to pick a preset; levels, curves and the neutral point became editable with the tone tools
@@ -124,7 +114,7 @@ Also open on Must rows: Windows build (FC-PLT-01).
 - FlexColor's 848 frame table includes reflective frames (A4, 4"x6"), so external white
   calibration is a real 848 feature, not only a 949/X5 one.
 - Registration and upgrade codes gate nothing in the scan path, so Flexdrum can skip them.
-- No free-disk-space check exists before scans or exports.
+- No free-disk-space check existed before scans or exports (added 2026-12-07, FC-SCN-13).
 - FlexColor had a Detail view that rescans a small region at higher resolution; no roadmap item
   covered it (done since 2026-12-09, FC-SCN-14).
 
@@ -498,3 +488,6 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   count changed.
 - 2026-12-09: FC-SCN-14 done: Scan detail scans part of a crop at its final dpi and shows it in
   place over the preview, seen on the 848; Summary adjusted by that row.
+- 2026-12-09: Prose only: the status legend and the sentence under the Summary say the 848 has
+  scanned; the top gaps list rewritten from the rows' current status; the review's surprises
+  marked where fixed since. No row or count changed.

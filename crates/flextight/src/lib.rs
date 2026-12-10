@@ -1,7 +1,8 @@
 //! Flextight scanner driver, reimplemented from FlexColor 4.8.13 (see docs/re/).
 //!
-//! Status: written against the decompiled original and a simulator. Not yet verified on a
-//! real scanner. Nothing here writes to scanner flash.
+//! Status: written against the decompiled original and a simulator, and scanning with a real
+//! Flextight 848 on Windows and on macOS Big Sur (Apple's FireWire stack). The ASFireWire path
+//! for macOS 26 and later and the other models are not yet verified on hardware. Nothing here writes to scanner flash.
 //!
 //! # Stable and internal API
 //!

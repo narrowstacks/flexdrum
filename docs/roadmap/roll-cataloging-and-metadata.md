@@ -94,7 +94,7 @@ library. Includes a film-stock database with presets.
 - Flexdrum carries IPTC through unchanged (`ScanDocument.iptc` in
   `crates/fff-format/src/document.rs`) and has its own `Flexdrum` key in the 0xC519
   settings plist (`settings.rs`, `ScanMetadata`), which the strict flavor omits.
-- Film-specific FlexColor presets exist (all load, `docs/roadmap.md`), which gives a starting list
+- Film-specific FlexColor presets exist (all load; see FC-TON-14 to 16 in `docs/flexcolor-feature-parity.md`), which gives a starting list
   of stocks and their classic settings.
 
 ## Implementation ideas

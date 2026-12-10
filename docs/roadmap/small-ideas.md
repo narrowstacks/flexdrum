@@ -92,7 +92,8 @@ All items here are Proposed and size S unless noted. "C" = confirmed in docs/re 
 21. `crates/flextight-transport/src/windows.rs` points to `docs/transport.md`, which does not
     exist. Write it (transport per OS, ASFireWire notes, Windows IOCTL plan) or fix the reference.
 22. `docs/roadmap.md` has its own short "Planned" list; replace it with a link to
-    `docs/roadmap/ROADMAP.md` so there is one source of truth.
+    `docs/roadmap/ROADMAP.md` so there is one source of truth. (Done: it now only points to
+    `roadmap/ROADMAP.md` and `flexcolor-feature-parity.md`.)
 23. `docs/re/scanner-lifecycle.md` (dark 180 lines) and `docs/re/scan-flow.md` (dark 60 lines,
     `DarkCalLines` default 0x3c) disagree; settle it from the decompile or on hardware.
 24. Document `CFilmDetector`, `CImageData::AutoCrop` and the `3fBleed`/`CropOption` preferences in

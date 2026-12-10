@@ -7,27 +7,29 @@ references), implementation ideas, risks, test plan and acceptance criteria.
   `done` (implemented; follow-ups listed in the file), `Proposed` (new suggestion, not yet agreed
   with the owner).
 - **Size**: S (days), M (one to two weeks), L (several weeks), rough.
-- UI statuses were updated on 2026-12-05 from the implemented app (`crates/flexdrum/src/`).
+- Statuses were last checked on 2026-12-09 against the item files, the code and `git log`.
 - Evidence labels in the item files: "confirmed" from code or decompile, "inferred" when guessed.
 - Feature-by-feature comparison with FlexColor, and the gaps not yet on this list:
   [../flexcolor-feature-parity.md](../flexcolor-feature-parity.md).
 
 ## Suggested order
 
-1. Hardware bring-up and trace recording (unblocks everything that needs the 848).
-2. Golden tests, then USM and ICC (classic engine parity).
-3. Auto frame detection, aperture probing, batch raw scanning (the daily workflow).
-4. Modern negative engines and outputs (DNG, flat positive, other export formats).
-5. Library and workflow: roll metadata, library, name presets.
-6. Windows and Linux.
+1. Finish hardware bring-up on the 848 (Windows PC): holder detection, calibration reuse, batch
+   raw scanning, reconnect and real traces for CI; then switch autofocus on by default.
+2. Golden tests and ICC follow-ups (classic engine parity).
+3. Aperture probing and scan holder measurement; frame detection tuned on real files.
+4. Modern negative engines (paper model, film profiles) and output follow-ups (DNG validation,
+   more export formats).
+5. Library and workflow follow-ups: roll metadata, library.
+6. Windows app packaging, Linux, signing and notarisation.
 
 ## Scanning and hardware
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details; bring-up kit `flexctl bringup` ready | in progress | L | none |
+| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details. On the Windows PC (`scsiscan`) the 848 has previewed, scanned, run autofocus and detail scans; bring-up kit `flexctl bringup` ready; FireWire on a Big Sur iMac works too; every-holder, calibration-reuse and reconnect checks and ASFireWire (macOS 26+) remain | in progress | L | none |
 | [Firmware import during onboarding](firmware-import-onboarding.md) | First-run step: link to Hasselblad's FlexColor download, import the Mac or Windows installer (848 firmware is identical in both), verify and store; gates real-scanner connect | done | M | none |
-| [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, opt-in until verified | planned | M | bring-up |
+| [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, Check focus popover, `flexctl check-focus`; verified on the 848, still off by default | done-partly | M | bring-up |
 | [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |
 | [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
@@ -118,7 +120,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport, Windows app builds | in progress | L | bring-up |
+| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport (`flexctl` scans with the 848 on Windows 10 x86_64), Windows app builds | in progress | L | bring-up |
 | [Linux support](linux-support.md) | SG_IO exists; udev rule, packaging, app on Wayland/X11 | done-partly | M | bring-up |
 | [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, plus signing and notarisation | done-partly | S | none |
 
