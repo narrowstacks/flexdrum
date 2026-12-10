@@ -129,11 +129,18 @@ impl SharedRepair {
         };
         let ox = of(sw, &xs);
         let oy = of(sh, &(0..h).map(|o| span(o, sh, h)).collect::<Vec<_>>());
+        // A view pixel shows dust over other marks, and a rejected mark only where nothing
+        // else is marked.
+        let rank = |v: u8| match v {
+            state::CLEAN => 0,
+            _ if state::rejected(v) => 1,
+            state::DUST | state::GROWN => 3,
+            _ => 2,
+        };
         let mut mask = Mask::new(w, h);
         for (&i, &v) in self.at.iter().zip(&self.states) {
             let o = oy[i / sw] * w + ox[i % sw];
-            let dust = matches!(v, state::DUST | state::GROWN);
-            if dust || mask.data[o] == state::CLEAN {
+            if rank(v) > rank(mask.data[o]) {
                 mask.data[o] = v;
             }
         }
@@ -484,18 +491,18 @@ mod tests {
     /// and the grain filter, and follows the level and the detector.
     #[test]
     fn a_kept_detection_repairs_as_a_fresh_one() {
-        use crate::dust_edits::{DustEdits, Stroke};
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
         let (w, h) = (96, 120);
         let mut scan = grainy(w, h, 7);
         add_specks(&mut scan, &[(30, 40, 2), (70, 90, 2), (20, 100, 1)]);
         let strokes = [
             Stroke {
-                add: true,
+                mode: Mode::Add,
                 radius: 5.0,
                 points: vec![(45.0, 60.0), (50.0, 62.0)],
             },
             Stroke {
-                add: false,
+                mode: Mode::Remove,
                 radius: 4.0,
                 points: vec![(30.5, 40.5)],
             },
@@ -614,7 +621,7 @@ mod tests {
     /// Brush edits, in scan pixels, reach every tile as they reach the whole render.
     #[test]
     fn rects_equal_the_whole_render_with_brush_edits() {
-        use crate::dust_edits::{DustEdits, Stroke};
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
         let (w, h) = (96, 120);
         let mut scan = grainy(w, h, 7);
         add_specks(&mut scan, &[(30, 40, 2), (70, 90, 2)]);
@@ -626,7 +633,7 @@ mod tests {
             }
         }
         let stroke = |add, points: &[(f32, f32)]| Stroke {
-            add,
+            mode: Mode::brush(add),
             radius: 6.0,
             points: points.to_vec(),
         };

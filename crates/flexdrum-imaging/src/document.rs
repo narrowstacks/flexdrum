@@ -488,7 +488,7 @@ mod tests {
     #[test]
     fn dust_edits_survive_the_flexdrum_flavor_only() {
         use crate::develop::{self, Dust, DustDetector};
-        use crate::dust_edits::{DustEdits, Stroke};
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
         let dir = std::env::temp_dir().join(format!("fd-dust-edits-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut d = doc();
@@ -505,7 +505,7 @@ mod tests {
             width: 40,
             height: 30,
             strokes: vec![Stroke {
-                add: true,
+                mode: Mode::Add,
                 radius: 2.5,
                 points: vec![(10.0, 10.0), (20.5, 12.25)],
             }],

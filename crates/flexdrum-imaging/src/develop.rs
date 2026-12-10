@@ -1984,7 +1984,7 @@ mod tests {
     /// with no edits renders as before.
     #[test]
     fn brush_edits_reach_every_render() {
-        use crate::dust_edits::{DustEdits, Stroke};
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
         use crate::repair::tests::{add_specks, grainy as film};
         let mut scan = film(90, 200, 7);
         add_specks(&mut scan, &[(30, 40, 2), (60, 150, 2)]);
@@ -1997,7 +1997,7 @@ mod tests {
         }
         let dpi = 2400.0;
         let stroke = |add, points: &[(f32, f32)]| Stroke {
-            add,
+            mode: Mode::brush(add),
             radius: 6.0,
             points: points.to_vec(),
         };
@@ -2079,6 +2079,72 @@ mod tests {
         assert!(!flexcolor_setting(&s).extra.contains_key(DUST_EDITS_KEY));
         set_dust_edits(&mut s, Some(&DustEdits::new(90, 200)));
         assert!(!s.extra.contains_key(DUST_EDITS_KEY));
+    }
+
+    /// A rejected spot shows but is not repaired at any level, in whole and banded renders and
+    /// at the preview's size, and restoring it renders as if it were never rejected.
+    #[test]
+    fn rejections_reach_every_render() {
+        use crate::dust_edits::{DustEdits, Mode, Stroke};
+        use crate::repair::tests::{add_specks, grainy as film};
+        let mut scan = film(90, 200, 7);
+        add_specks(&mut scan, &[(30, 40, 2), (60, 150, 2)]);
+        let dpi = 2400.0;
+        let at = |mode| Stroke {
+            mode,
+            radius: 1.0,
+            points: vec![(30.5, 40.5)],
+        };
+        let reject = DustEdits {
+            width: 90,
+            height: 200,
+            strokes: vec![at(Mode::Reject)],
+        };
+        let restore = DustEdits {
+            strokes: vec![at(Mode::Reject), at(Mode::Restore)],
+            ..reject.clone()
+        };
+        let px = |img: &Image, x: usize, y: usize| img.data[(y * 90 + x) * 3];
+        let off = develop(&scan, &default_setting(Film::Positive), 2.0, dpi, false);
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for level in [60, 90] {
+                let mut s = default_setting(Film::Positive);
+                set_dust(
+                    &mut s,
+                    &Dust {
+                        on: true,
+                        level,
+                        grain: false,
+                        detector,
+                        fill: None,
+                    },
+                );
+                let plain = develop(&scan, &s, 2.0, dpi, false);
+                set_dust_edits(&mut s, Some(&reject));
+                let d = develop(&scan, &s, 2.0, dpi, false);
+                let m = d.dust.clone().unwrap();
+                let why = format!("{detector:?} level {level}");
+                assert!(repair::state::rejected(m.get(30, 40)), "{why}");
+                assert!(repair::state::detected(m.get(60, 150)), "{why}");
+                // The whole spot, not just the pixel clicked.
+                for (x, y) in (26..35).flat_map(|x| (36..45).map(move |y| (x, y))) {
+                    assert!(!repair::state::detected(m.get(x, y)), "{why} {x},{y}");
+                }
+                assert_eq!(px(&d.image, 30, 40), px(&off.image, 30, 40), "{why}");
+                assert_eq!(px(&d.image, 60, 150), px(&plain.image, 60, 150), "{why}");
+                assert_eq!(dust_mask(&scan, &s, dpi).as_ref(), Some(&m), "{why}");
+                let banded = collect(|k| develop_bands_of(&scan, &s, 2.0, dpi, 13, k));
+                assert_eq!(banded, d.image, "{why}");
+                let half = scan.downscale_to(45, 100);
+                let hm = develop(&half, &s, 2.0, dpi / 2.0, false).dust.unwrap();
+                assert!(repair::state::rejected(hm.get(15, 20)), "{why}");
+
+                set_dust_edits(&mut s, Some(&restore));
+                let back = develop(&scan, &s, 2.0, dpi, false);
+                assert_eq!(back.image, plain.image, "{why}");
+                assert_eq!(back.dust, plain.dust, "{why}");
+            }
+        }
     }
 
     /// Marks that reach far along the scan, painted over rows `y0..y1` from column `x0` (about

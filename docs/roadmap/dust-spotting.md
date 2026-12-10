@@ -1,6 +1,6 @@
 # Dust spotting: per-spot edits without re-rendering the scan
 
-Status: planned | Size: L | Group: Imaging
+Status: in progress | Size: L | Group: Imaging
 Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the whole scan)
 
 ## Goal
@@ -96,7 +96,9 @@ Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the
 ## Phases
 
 1. Detection cached apart from edits (no UI change). A stroke no longer detects again. Measure.
-2. Rejections in `DustEdits` and the click-to-reject UI, using today's full repair.
+2. Rejections in `DustEdits` and the click-to-reject UI, using today's full repair. Done (#416):
+   rejections are Reject and Restore strokes (`dust_edits::Mode`) that flag whole spots
+   `state::REJECTED`; the fill skips flagged marks (`Marks::to_fill`), the overlay outlines them.
 3. Per-piece fill cache and dirty boxes in the imaging crate, with tests that the incremental
    patch equals the whole-scan patch after any sequence of edits.
 4. Dirty-box rendering in the viewer: fit view and tiles.

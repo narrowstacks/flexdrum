@@ -236,8 +236,12 @@ Domain terms for Flexdrum. Use these names in code, issues and docs.
 - **Dust mask**: the pixels the dust repair treats as damaged: what the detector (FlexColor's
   test or Auto) marks, with the dust edits applied.
 - **Dust edits**: brush strokes over the dust mask that add marks the detector missed or clear
-  ones it got wrong; one undo step per stroke. Flexdrum state in the setting
+  ones it got wrong, and rejections; one undo step per stroke. Flexdrum state in the setting
   (`FlexdrumDustEdits`), in scan pixels, never written to FlexColor's keys.
+- **Spot**: a connected group of detected pixels of the dust mask (8-connected).
+- **Rejection**: a dust edit that marks every detected spot it touches as rejected, whole,
+  whatever the level makes of it: the spot shows (a dim red outline) but is not repaired. A
+  restore undoes it. Stored as a stroke at the clicked point, not as pixels.
 - **View**: the downscaled linear copy of a document (at most 2400 px on the long side, 1600 px
   under the Reduced performance profile) that every edit re-renders on screen.
 - **Tile**: a 512 px square of a document's full-resolution render, drawn over the view when the

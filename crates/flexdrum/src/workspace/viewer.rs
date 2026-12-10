@@ -445,6 +445,24 @@ impl Workspace {
             }
             return cx.notify();
         }
+        // With the dust mask shown, a click on a spot rejects or restores it and a shift-drag
+        // rejects the spots under it; a click off the spots pans as before.
+        if !pan
+            && ev.button == MouseButton::Left
+            && ev.click_count < 2
+            && !self.dens.on
+            && self.spotting()
+            && let Some(p) = self.to_image_coords(ev.position)
+        {
+            if ev.modifiers.shift {
+                self.reject_down(p);
+                self.gesture = Some(Gesture::Brush);
+                return cx.notify();
+            }
+            if self.spot_click(p, w, cx) {
+                return cx.notify();
+            }
+        }
         if !pan && self.dens.on {
             if let Some(p) = self.to_image_coords(ev.position) {
                 let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
@@ -1100,7 +1118,7 @@ impl Workspace {
         v = v
             .children(self.preview_resolution_hint(cx))
             .children(self.navigator(cx));
-        if self.brushing() {
+        if self.stroking() {
             v = self.brush_layer(v, (x, y, w, h), cx).cursor_crosshair();
         }
         if d.rendering && d.rendered.is_none() {

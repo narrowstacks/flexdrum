@@ -7,11 +7,13 @@ click-id film-pos
 idle 30
 click-id dust-on
 idle 30
-expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 strokes=0 brush=Off
+expect dust: on=true level=50 grain=false detector=Classic show=false marked=209 spots=
+expect rejected=0 strokes=0 brush=Off
 expect undo=2 redo=0
 # Taking the brush out shows the mask.
 click-id dust-brush-add
-expect show=true marked=209 strokes=0 brush=Add size=20
+expect show=true marked=209
+expect strokes=0 brush=Add size=20
 click-id dust-size-l
 expect brush=Add size=48
 # A stroke is one undo step, however many points it has.
@@ -23,7 +25,8 @@ expect undo=3 redo=0
 shot dust-brush-add.png
 keys secondary-z
 idle 30
-expect marked=209 strokes=0
+expect marked=209
+expect strokes=0
 keys secondary-shift-z
 idle 30
 expect strokes=1
