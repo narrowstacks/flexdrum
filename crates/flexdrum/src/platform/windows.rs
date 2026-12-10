@@ -219,3 +219,167 @@ pub fn set_thread_background(on: bool) {
     // SAFETY: as above; a refusal leaves the priority as it was.
     unsafe { SetThreadPriority(me, priority) };
 }
+
+// WinSparkle (https://winsparkle.org), loaded from `WinSparkle.dll` beside the program at run
+// time, so the binary does not link it (a dev build has no DLL and no updater). Its API is plain
+// C; the functions used are all in 0.9 (EdDSA keys).
+
+mod winsparkle {
+    use std::ffi::{CString, c_char, c_int, c_void};
+    use std::sync::OnceLock;
+
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+        LoadLibraryExW,
+    };
+
+    pub struct Api {
+        pub init: unsafe extern "C" fn(),
+        pub cleanup: unsafe extern "C" fn(),
+        pub set_appcast_url: unsafe extern "C" fn(*const c_char),
+        pub set_eddsa_public_key: unsafe extern "C" fn(*const c_char) -> c_int,
+        pub set_app_details: unsafe extern "C" fn(*const u16, *const u16, *const u16),
+        pub set_automatic_check_for_updates: unsafe extern "C" fn(c_int),
+        pub set_can_shutdown_callback: unsafe extern "C" fn(extern "C" fn() -> c_int),
+        pub set_shutdown_request_callback: unsafe extern "C" fn(extern "C" fn()),
+        pub check_update_with_ui: unsafe extern "C" fn(),
+    }
+
+    static API: OnceLock<Option<Api>> = OnceLock::new();
+    static QUIT: OnceLock<fn()> = OnceLock::new();
+
+    /// The DLL's functions, when it is installed beside the program.
+    pub fn api() -> Option<&'static Api> {
+        API.get_or_init(load).as_ref()
+    }
+
+    fn load() -> Option<Api> {
+        // That file, with its own dependencies only from its folder and System32, so nothing
+        // else on the search path can stand in.
+        let dll = std::env::current_exe()
+            .ok()?
+            .with_file_name("WinSparkle.dll");
+        if !dll.exists() {
+            return None;
+        }
+        let wide = super::wide(dll.as_os_str());
+        let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+        // SAFETY: a NUL-terminated wide path; no file handle is passed.
+        let module = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), flags) };
+        if module.is_null() {
+            log::warn!("updates: could not load {}", dll.display());
+            return None;
+        }
+        let sym = |name: &str| -> Option<*const c_void> {
+            let c = CString::new(name).ok()?;
+            // SAFETY: a loaded module and a NUL-terminated name.
+            let p = unsafe { GetProcAddress(module, c.as_ptr().cast()) }?;
+            Some(p as *const c_void)
+        };
+        macro_rules! f {
+            ($name:literal) => {
+                // SAFETY: the symbol is WinSparkle's function of that name; the field's type is
+                // its signature from winsparkle.h (all __cdecl, which is "C" on x64 and arm64).
+                unsafe { std::mem::transmute::<*const c_void, _>(sym($name)?) }
+            };
+        }
+        Some(Api {
+            init: f!("win_sparkle_init"),
+            cleanup: f!("win_sparkle_cleanup"),
+            set_appcast_url: f!("win_sparkle_set_appcast_url"),
+            set_eddsa_public_key: f!("win_sparkle_set_eddsa_public_key"),
+            set_app_details: f!("win_sparkle_set_app_details"),
+            set_automatic_check_for_updates: f!("win_sparkle_set_automatic_check_for_updates"),
+            set_can_shutdown_callback: f!("win_sparkle_set_can_shutdown_callback"),
+            set_shutdown_request_callback: f!("win_sparkle_set_shutdown_request_callback"),
+            check_update_with_ui: f!("win_sparkle_check_update_with_ui"),
+        })
+    }
+
+    /// The installer is ready: the app's own quit (with its unsaved-work guard) decides.
+    extern "C" fn can_shutdown() -> c_int {
+        1
+    }
+
+    extern "C" fn shutdown_request() {
+        if let Some(quit) = QUIT.get() {
+            quit();
+        }
+    }
+
+    pub fn start(api: &Api, feed: &str, key: &str, auto: bool, quit: fn()) -> bool {
+        let (Ok(feed), Ok(key)) = (CString::new(feed), CString::new(key)) else {
+            return false;
+        };
+        let _ = QUIT.set(quit);
+        let name = super::wide("Flexdrum".as_ref());
+        let version = super::wide(env!("CARGO_PKG_VERSION").as_ref());
+        // SAFETY: WinSparkle's setup calls with NUL-terminated strings it copies, made on the
+        // main thread before `init`, as its documentation asks.
+        unsafe {
+            (api.set_appcast_url)(feed.as_ptr());
+            if (api.set_eddsa_public_key)(key.as_ptr()) == 0 {
+                log::warn!("updates: WinSparkle refused the public key");
+                return false;
+            }
+            (api.set_app_details)(name.as_ptr(), name.as_ptr(), version.as_ptr());
+            (api.set_automatic_check_for_updates)(auto as c_int);
+            (api.set_can_shutdown_callback)(can_shutdown);
+            (api.set_shutdown_request_callback)(shutdown_request);
+            (api.init)();
+        }
+        true
+    }
+}
+
+static WINSPARKLE_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn winsparkle() -> Option<&'static winsparkle::Api> {
+    if WINSPARKLE_STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+        winsparkle::api()
+    } else {
+        None
+    }
+}
+
+/// `s` as a NUL-terminated UTF-16 string.
+fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    s.encode_wide().chain(Some(0)).collect()
+}
+
+pub const APPCAST: &str = "appcast-windows.xml";
+
+pub fn updater_start(feed: &str, public_key: &str, auto: bool, quit: fn()) -> bool {
+    if winsparkle().is_some() {
+        return true;
+    }
+    let Some(api) = winsparkle::api() else {
+        return false;
+    };
+    let ok = winsparkle::start(api, feed, public_key, auto, quit);
+    WINSPARKLE_STARTED.store(ok, std::sync::atomic::Ordering::Relaxed);
+    ok
+}
+
+pub fn updater_check() {
+    if let Some(api) = winsparkle() {
+        // SAFETY: WinSparkle is initialized; the call returns at once and shows its own window.
+        unsafe { (api.check_update_with_ui)() }
+    }
+}
+
+pub fn updater_set_auto(on: bool) {
+    if let Some(api) = winsparkle() {
+        // SAFETY: WinSparkle is initialized; this only stores the setting.
+        unsafe { (api.set_automatic_check_for_updates)(on as std::ffi::c_int) }
+    }
+}
+
+pub fn updater_stop() {
+    if let Some(api) = winsparkle() {
+        // SAFETY: called once, at quit, after `init`.
+        unsafe { (api.cleanup)() }
+    }
+}

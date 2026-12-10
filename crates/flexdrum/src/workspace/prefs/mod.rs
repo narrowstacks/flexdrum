@@ -276,7 +276,7 @@ impl Workspace {
             .child(content)
     }
 
-    fn about(&self, cx: &App) -> Div {
+    fn about(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         div()
             .v_flex()
@@ -286,6 +286,7 @@ impl Workspace {
             .child(div().size(px(56.)).rounded(px(14.)).bg(p.accent).flex().items_center().justify_center().child(theme::icon(IconName::Aperture).size(px(32.)).text_color(p.accent_fg)))
             .child(div().text_role(TextRole::Title, cx).child("Flexdrum"))
             .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).child(format!("Version {}", env!("CARGO_PKG_VERSION"))))
+            .child(self.updates_section(cx))
             .child(
                 div()
                     .text_role(TextRole::Body, cx)

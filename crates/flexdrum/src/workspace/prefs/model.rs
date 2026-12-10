@@ -136,6 +136,10 @@ impl std::fmt::Debug for NetworkSettings {
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+    /// Look for a new version once a day (Sparkle, WinSparkle, or our own check on Linux).
+    pub check_updates: bool,
+    /// When our own update check last got an answer (Unix seconds); Linux only.
+    pub update_checked_at: Option<i64>,
     pub auto_detect_holder: bool,
     /// Read the holder before each job of a batch and stop if it changed. Off: FlexColor does
     /// not re-identify the holder between batch items.
@@ -522,6 +526,8 @@ impl AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
+            check_updates: true,
+            update_checked_at: None,
             auto_detect_holder: true,
             check_holder: false,
             autofocus: false,

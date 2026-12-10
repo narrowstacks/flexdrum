@@ -29,6 +29,7 @@ fn conversion_label(e: EngineKind) -> String {
 // One line per action. Menu items that open a dialog add "..." to the label (`dialog_item`).
 declare_actions! {
     "Flexdrum" About "About Flexdrum";
+    "Flexdrum" CheckForUpdates "Check for Updates";
     "Flexdrum" Preferences "Settings";
     "Flexdrum" ToggleHelp "Flexdrum Help";
     "Flexdrum" ShowShortcuts "Keyboard Shortcuts";
@@ -189,6 +190,7 @@ impl Workspace {
             name: "Flexdrum".into(),
             items: vec![
                 menu_item(About),
+                dialog_item(CheckForUpdates).disabled(!self.updates_available()),
                 MenuItem::separator(),
                 dialog_item(Preferences),
                 menu_item(ShowShortcuts),
@@ -373,6 +375,8 @@ impl Workspace {
             window,
             cx
         ));
+        let d = on!(d, CheckForUpdates, |this, window, cx| this
+            .check_for_updates(true, cx));
         let d = on!(d, Preferences, |this, window, cx| this.open_sheet(
             Sheet::Preferences,
             window,

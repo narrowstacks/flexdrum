@@ -45,6 +45,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

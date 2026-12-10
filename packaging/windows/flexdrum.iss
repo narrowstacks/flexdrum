@@ -1,0 +1,73 @@
+; Flexdrum installer (Inno Setup 7). Built by tools/release/windows.ps1, which passes:
+;   /DAppVersion=0.2.0 /DArch=x64|arm64 /DSourceDir=<folder with flexdrum.exe, flexctl.exe, WinSparkle.dll>
+; WinSparkle runs this installer for updates with the arguments in the appcast
+; (sparkle:installerArguments, see tools/release/appcast.py). The AppId must never change, or
+; updates install side by side.
+
+#ifndef AppVersion
+  #error AppVersion is required
+#endif
+#ifndef Arch
+  #define Arch "x64"
+#endif
+
+[Setup]
+AppId={{6C3B9A52-0E2D-4F7B-9E57-6B2E1F0D8A41}
+AppName=Flexdrum
+AppVersion={#AppVersion}
+AppVerName=Flexdrum {#AppVersion}
+AppPublisher=Flexdrum
+AppPublisherURL=https://github.com/narrowstacks/flexdrum
+DefaultDirName={autopf}\Flexdrum
+DefaultGroupName=Flexdrum
+DisableProgramGroupPage=yes
+; Per-user by default (no admin prompt, so WinSparkle updates run unattended); the user can pick
+; all users on the first install.
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+#endif
+MinVersion=10.0.17763
+OutputBaseFilename=Flexdrum-{#AppVersion}-windows-{#Arch}-setup
+OutputDir=..\..\dist
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+LicenseFile=..\..\LICENSE
+UninstallDisplayIcon={app}\flexdrum.exe
+SetupIconFile=..\icons\flexdrum.ico
+; Close a running Flexdrum before replacing it (WinSparkle has already asked it to quit).
+CloseApplications=yes
+RestartApplications=no
+
+[Files]
+Source: "{#SourceDir}\flexdrum.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\flexctl.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
+Source: "{#SourceDir}\WinSparkle-LICENSE.txt"; DestDir: "{app}"
+
+[Icons]
+Name: "{autoprograms}\Flexdrum"; Filename: "{app}\flexdrum.exe"
+Name: "{autodesktop}\Flexdrum"; Filename: "{app}\flexdrum.exe"; Tasks: desktopicon
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Registry]
+; Offer Flexdrum in Open With for 3F scans (.3f, .fff) without taking the default from FlexColor.
+Root: HKA; Subkey: "Software\Classes\Applications\flexdrum.exe\SupportedTypes"; ValueType: string; ValueName: ".3f"; ValueData: ""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\flexdrum.exe\SupportedTypes"; ValueType: string; ValueName: ".fff"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\flexdrum.exe\shell\open\command"; ValueType: string; ValueData: """{app}\flexdrum.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.3f\OpenWithProgids"; ValueType: string; ValueName: "Flexdrum.Scan"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\.fff\OpenWithProgids"; ValueType: string; ValueName: "Flexdrum.Scan"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan"; ValueType: string; ValueData: "3F scan"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan\shell\open\command"; ValueType: string; ValueData: """{app}\flexdrum.exe"" ""%1"""
+
+[Run]
+Filename: "{app}\flexdrum.exe"; Description: "{cm:LaunchProgram,Flexdrum}"; Flags: nowait postinstall skipifsilent

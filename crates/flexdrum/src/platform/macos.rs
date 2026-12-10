@@ -339,3 +339,84 @@ pub fn set_thread_background(on: bool) {
     // SAFETY: plain call on the calling thread; a refusal leaves its priority as it was.
     unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
 }
+
+// Sparkle 2, loaded from Contents/Frameworks at run time so the binary does not link it (a dev
+// build has no framework and no updater). The feed and key are read by Sparkle from Info.plist
+// (`SUFeedURL`, `SUPublicEDKey`, written by tools/release/macos.sh); Sparkle quits the app
+// itself through NSApplication when it installs.
+
+use objc2::msg_send;
+use objc2::runtime::{AnyClass, AnyObject};
+
+thread_local! {
+    /// The `SPUStandardUpdaterController`, created once on the main thread.
+    static SPARKLE: std::cell::OnceCell<Retained<AnyObject>> = const { std::cell::OnceCell::new() };
+}
+
+fn sparkle() -> Option<Retained<AnyObject>> {
+    SPARKLE.with(|s| s.get().cloned())
+}
+
+pub const APPCAST: &str = "appcast.xml";
+
+pub fn updater_start(_feed: &str, _public_key: &str, auto: bool, _quit: fn()) -> bool {
+    if MainThreadMarker::new().is_none() || sparkle().is_some() {
+        return sparkle().is_some();
+    }
+    let Some(frameworks) = NSBundle::mainBundle().privateFrameworksPath() else {
+        return false;
+    };
+    let path = format!("{frameworks}/Sparkle.framework");
+    let Some(bundle) = NSBundle::bundleWithPath(&NSString::from_str(&path)) else {
+        return false;
+    };
+    // SAFETY: loading Sparkle runs only its own initializers; the framework is the one shipped
+    // inside this signed app.
+    if let Err(e) = unsafe { bundle.loadAndReturnError() } {
+        log::warn!(
+            "updates: could not load Sparkle: {}",
+            e.localizedDescription()
+        );
+        return false;
+    }
+    let Some(class) = AnyClass::get(c"SPUStandardUpdaterController") else {
+        log::warn!("updates: Sparkle has no SPUStandardUpdaterController");
+        return false;
+    };
+    let none: *mut AnyObject = std::ptr::null_mut();
+    // SAFETY: the documented designated initializer of Sparkle 2's controller, on the main
+    // thread; nil delegates are allowed.
+    let controller: Option<Retained<AnyObject>> = unsafe {
+        let alloc: objc2::rc::Allocated<AnyObject> = msg_send![class, alloc];
+        msg_send![alloc, initWithStartingUpdater: Bool::YES, updaterDelegate: none, userDriverDelegate: none]
+    };
+    let Some(controller) = controller else {
+        log::warn!("updates: Sparkle did not start");
+        return false;
+    };
+    SPARKLE.with(|s| s.set(controller).ok());
+    updater_set_auto(auto);
+    true
+}
+
+pub fn updater_check() {
+    if let Some(c) = sparkle() {
+        let none: *mut AnyObject = std::ptr::null_mut();
+        // SAFETY: `checkForUpdates:` is the controller's menu action; any sender works.
+        let _: () = unsafe { msg_send![&*c, checkForUpdates: none] };
+    }
+}
+
+pub fn updater_set_auto(on: bool) {
+    if let Some(c) = sparkle() {
+        // SAFETY: `updater` is the controller's SPUUpdater; the property is a BOOL.
+        unsafe {
+            let updater: Option<Retained<AnyObject>> = msg_send![&*c, updater];
+            if let Some(u) = updater {
+                let _: () = msg_send![&*u, setAutomaticallyChecksForUpdates: Bool::new(on)];
+            }
+        }
+    }
+}
+
+pub fn updater_stop() {}

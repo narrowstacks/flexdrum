@@ -1,5 +1,5 @@
 //! Records the commit the app is built from (`FLEXDRUM_COMMIT`) for Settings > Developer's
-//! diagnostics; "unknown" outside a git checkout.
+//! diagnostics; "unknown" outside a git checkout. On Windows, also embeds the program icon.
 
 use std::process::Command;
 
@@ -23,4 +23,12 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-changed=build.rs");
+    // The program icon Explorer, the taskbar and the installer's shortcuts show.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=windows/flexdrum.rc");
+        println!("cargo:rerun-if-changed=../../packaging/icons/flexdrum.ico");
+        embed_resource::compile("windows/flexdrum.rc", embed_resource::NONE)
+            .manifest_optional()
+            .expect("compiling the Windows resources");
+    }
 }

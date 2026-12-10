@@ -51,9 +51,12 @@ case " $packages " in
     *" flexdrum "*)
         app="dist/Flexdrum.app"
         rm -rf "$app"
-        mkdir -p "$app/Contents/MacOS"
+        mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
         cp dist/flexdrum "$app/Contents/MacOS/flexdrum"
+        cp packaging/icons/flexdrum.icns "$app/Contents/Resources/flexdrum.icns"
         version=$(cargo pkgid -p flexdrum | sed 's/.*[#@]//')
+        # Releases set FLEXDRUM_BUILD (the commit count), which Sparkle compares with the
+        # appcast's sparkle:version; other builds use the version.
         cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -62,9 +65,10 @@ case " $packages " in
     <key>CFBundleName</key><string>Flexdrum</string>
     <key>CFBundleIdentifier</key><string>org.flexdrum.app</string>
     <key>CFBundleExecutable</key><string>flexdrum</string>
+    <key>CFBundleIconFile</key><string>flexdrum</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
-    <key>CFBundleVersion</key><string>$version</string>
+    <key>CFBundleVersion</key><string>${FLEXDRUM_BUILD:-$version}</string>
     <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Flexdrum looks for scanner hosts (flexctl serve) on your network.</string>

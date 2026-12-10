@@ -3,6 +3,13 @@
 Status: done-partly | Size: S | Group: Platform and distribution
 Depends on: nothing
 
+## Progress
+
+- 2026-12-10: `tools/release/macos.sh` signs (hardened runtime, Sparkle and the Quick Look
+  extensions inside out), notarises and staples the app and a DMG, and embeds Sparkle for updates;
+  the Release workflow runs it on a tag. Waiting on the Developer ID certificate. See
+  `docs/releasing.md`.
+
 ## Goal
 
 Every macOS release is universal (arm64 + x86_64), verified with `lipo`, signed, notarised and
