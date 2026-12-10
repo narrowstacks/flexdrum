@@ -560,6 +560,9 @@ pub struct Workspace {
     holder_open: bool,
     /// The help panel beside the inspector.
     help: help_panel::HelpState,
+    /// The menu bar above the toolbar on Windows and Linux, which have no native one; None on
+    /// macOS.
+    menu_bar: Option<Entity<gpui_kit::component::menu::AppMenuBar>>,
     /// The batch and queue drawer at the bottom is open.
     drawer_open: bool,
     /// The popover opened itself for a scan and closes again unless the user takes it.
@@ -843,6 +846,8 @@ impl Workspace {
             resolution_note: None,
             holder_open: false,
             help: Default::default(),
+            menu_bar: (!crate::platform::MAC)
+                .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
             drawer_open: false,
             drawer_auto: false,
             docs: Vec::new(),

@@ -253,6 +253,8 @@ mod winsparkle {
         API.get_or_init(load).as_ref()
     }
 
+    // The target type is each `Api` field's own fn type, which the `f!` macro cannot name.
+    #[allow(clippy::missing_transmute_annotations)]
     fn load() -> Option<Api> {
         // That file, with its own dependencies only from its folder and System32, so nothing
         // else on the search path can stand in.

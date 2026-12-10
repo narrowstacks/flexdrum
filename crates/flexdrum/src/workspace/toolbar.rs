@@ -76,7 +76,7 @@ impl Workspace {
         div().w(px(1.)).h(px(20.)).mx_1().bg(palette(cx).border)
     }
 
-    pub(in crate::workspace) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::workspace) fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
         let doc = self.selected.is_some();
         let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
@@ -278,10 +278,22 @@ impl Workspace {
         // The toolbar is the window's title bar: the traffic lights sit at its left end, and
         // dragging its empty parts moves the window.
         // On the window's ground, which the workspace paints (a gradient in Rich).
-        TitleBar::new()
-            .bg(transparent_black())
-            .border_color(transparent_black())
-            .child(bar)
+        let title_bar = || {
+            TitleBar::new()
+                .bg(transparent_black())
+                .border_color(transparent_black())
+        };
+        match &self.menu_bar {
+            None => title_bar().child(bar).into_any_element(),
+            // Windows and Linux: the menus get a title bar row of their own above the toolbar,
+            // with the window controls at its right end. Occluded like the controls (see
+            // `control`) so a press opens a menu instead of moving the window.
+            Some(menus) => div()
+                .v_flex()
+                .child(title_bar().child(div().occlude().h_full().child(menus.clone())))
+                .child(title_bar().window_controls(false).child(bar))
+                .into_any_element(),
+        }
     }
 
     pub(in crate::workspace) fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
