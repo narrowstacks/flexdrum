@@ -92,3 +92,16 @@ pub fn secret_delete(_account: &str) -> Result<(), String> {
 
 /// Not on Linux: lowering a thread's nice value cannot be undone without privileges.
 pub fn set_thread_background(_on: bool) {}
+
+// No updater on Linux: `crate::updates` checks the appcast and links to the release page.
+pub const APPCAST: &str = "appcast-linux.xml";
+
+pub fn updater_start(_feed: &str, _public_key: &str, _auto: bool, _quit: fn()) -> bool {
+    false
+}
+
+pub fn updater_check() {}
+
+pub fn updater_set_auto(_on: bool) {}
+
+pub fn updater_stop() {}

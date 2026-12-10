@@ -1,0 +1,293 @@
+# Push a tag like v0.2.0 (matching the workspace version in Cargo.toml and a CHANGELOG.md
+# section) to build every package,
+# sign what has a certificate, write each OS's signed appcast and open a draft GitHub release.
+# Check the draft, then publish it by hand: only a published release moves releases/latest,
+# where the apps look for their appcast. A tag with a suffix (v0.2.0-beta.1) becomes a
+# prerelease, which the update feeds skip. See docs/releasing.md.
+#
+# Running it by hand (Actions > Release > Run workflow) is a dry run: it builds and signs
+# everything for the version on that branch and keeps the packages and appcasts as workflow
+# artifacts, without making a release.
+#
+# Secrets (the same names as deep-field's release; each part is skipped while its secrets are
+# missing, so unsigned test builds work):
+#   APPLE_DEVELOPER_ID_P12_B64, APPLE_DEVELOPER_ID_P12_PASSWORD     Developer ID Application
+#   APPLE_NOTARY_API_KEY_B64, APPLE_NOTARY_API_KEY_ID, APPLE_NOTARY_API_ISSUER_ID   notarytool
+#   SPARKLE_ED_PRIVATE_KEY                                          update signing key
+#   WINDOWS_SIGN_PFX_B64, WINDOWS_SIGN_PFX_PASSWORD, or AZURE_SIGNING_* and AZURE_*  Windows
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          version=$(cargo pkgid -p flexdrum | sed 's/.*[#@]//')
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "error: tag $GITHUB_REF_NAME does not match the Cargo.toml version $version" >&2
+            exit 1
+          fi
+          test -n "$(tools/release/notes.sh "$version")" || {
+            echo "error: CHANGELOG.md has no section for $version" >&2
+            exit 1
+          }
+          prerelease=false
+          case "$version" in *-*) prerelease=true ;; esac
+          {
+            echo "version=$version"
+            echo "build=$(git rev-list --count HEAD)"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS universal
+    needs: version
+    runs-on: macos-15
+    env:
+      # Step conditions cannot read secrets; these say which are set.
+      HAS_CERT: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_NOTARY_API_KEY_B64 != '' }}
+      HAS_UPDATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Import the Developer ID certificate
+        id: cert
+        if: env.HAS_CERT == 'true'
+        env:
+          P12_B64: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 }}
+          P12_PW: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/build.keychain-db"
+          kp=$(openssl rand -base64 24)
+          security create-keychain -p "$kp" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$kp" "$keychain"
+          echo "$P12_B64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$P12_PW" -T /usr/bin/codesign -T /usr/bin/security
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$keychain" >/dev/null
+          # shellcheck disable=SC2046  # one argument per existing keychain path
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | sed 's/"//g')
+          identity=$(security find-identity -p codesigning -v "$keychain" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+          [ -n "$identity" ] || { echo "error: no Developer ID Application identity in the certificate" >&2; exit 1; }
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+
+      - name: Write the notary API key
+        if: env.HAS_NOTARY == 'true'
+        env:
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_API_KEY_B64 }}
+        run: echo "$NOTARY_KEY_B64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+
+      - name: Build, sign and notarise
+        env:
+          CODESIGN_IDENTITY: ${{ steps.cert.outputs.identity }}
+          NOTARY_KEY_PATH: ${{ env.HAS_NOTARY == 'true' && format('{0}/notary.p8', runner.temp) || '' }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_API_ISSUER_ID }}
+        run: tools/release/macos.sh
+
+      - name: Appcast
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+          BUILD: ${{ needs.version.outputs.build }}
+        run: python3 tools/release/appcast.py macos --version "$VERSION" --build "$BUILD" "dist/Flexdrum-$VERSION-macos.dmg"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: |
+            dist/Flexdrum-*-macos.dmg
+            dist/appcast.xml
+          if-no-files-found: error
+
+      - name: Scrub signing material
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
+
+  windows:
+    name: Windows ${{ matrix.arch }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-2025
+          - arch: arm64
+            os: windows-11-arm
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      # Pinned and checked against its SHA-256, as deep-field does; the runner image may only
+      # have Inno Setup 6.
+      - name: Inno Setup 7
+        run: |
+          if (-not (Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe")) {
+            $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+            Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $setup
+            $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+            if ($hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw "Inno Setup download has the wrong SHA-256 ($hash)" }
+            Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/ALLUSERS' -Wait
+          }
+          if (-not (Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe")) { throw 'Inno Setup 7 did not install' }
+
+      - name: Build, sign and package
+        env:
+          WINDOWS_SIGN_PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_B64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: tools\release\windows.ps1 -Arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/Flexdrum-*-setup.exe
+          if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    needs: version
+    # The oldest supported Ubuntu, so the binaries run on its glibc and newer.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-22.04
+          - arch: aarch64
+            os: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config cmake clang \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
+            libfontconfig-dev libfreetype-dev libx11-xcb-dev libxcb1-dev libasound2-dev \
+            libssl-dev libzstd-dev
+      - name: Build and package
+        run: tools/release/linux.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist/Flexdrum-*.AppImage
+            dist/flexdrum_*.deb
+          if-no-files-found: error
+
+  # Signs the Windows and Linux appcasts with the same key and sign_update as the Mac's, then
+  # makes the draft release. Runs when the Mac succeeded, whatever happened to the others, so a
+  # Windows or Linux failure never holds up the Mac release; their files are left out then.
+  publish:
+    name: Appcasts and draft release
+    needs: [version, macos, windows, linux]
+    if: always() && needs.macos.result == 'success'
+    runs-on: macos-15
+    permissions:
+      contents: write
+      # Build provenance attestations (gh attestation verify <file> --repo narrowstacks/flexdrum).
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      HAS_UPDATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Windows and Linux appcasts
+        if: env.HAS_UPDATE_KEY == 'true'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+        run: |
+          windows=() linux=()
+          for a in x64 arm64; do
+            f="dist/Flexdrum-$VERSION-windows-$a-setup.exe"
+            [ -f "$f" ] && windows+=("windows-$a=$f")
+          done
+          for a in x86_64 aarch64; do
+            f="dist/Flexdrum-$VERSION-linux-$a.AppImage"
+            [ -f "$f" ] && linux+=("linux-$a=$f")
+          done
+          # A missing architecture only means those machines hear of the next release instead.
+          if [ ${#windows[@]} -gt 0 ]; then
+            python3 tools/release/appcast.py windows --version "$VERSION" "${windows[@]}"
+          fi
+          if [ ${#linux[@]} -gt 0 ]; then
+            python3 tools/release/appcast.py linux --version "$VERSION" "${linux[@]}"
+          fi
+
+      - name: Checksums
+        run: cd dist && shasum -a 256 Flexdrum-* flexdrum_* > SHA256SUMS
+
+      # Free for public repositories only (private ones need GitHub Enterprise Cloud).
+      - name: Attest build provenance
+        if: github.event_name == 'push' && !github.event.repository.private
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/Flexdrum-*
+            dist/flexdrum_*
+
+      - name: Keep the dry run's files
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/
+
+      - name: Draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          tools/release/notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          flags=(--draft --title "Flexdrum $VERSION" --notes-file "$RUNNER_TEMP/notes.md")
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          files=(dist/Flexdrum-* dist/flexdrum_* dist/SHA256SUMS)
+          for f in dist/appcast.xml dist/appcast-windows.xml dist/appcast-linux.xml; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" "${files[@]}"

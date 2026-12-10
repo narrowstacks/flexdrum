@@ -1,0 +1,6 @@
+# Flexdrum: lets the logged-in user reach Flextight scanners (FireWire SBP-2, seen as SCSI
+# generic devices) without root. Matches the INQUIRY vendors FlexColor accepts.
+# Installed to /usr/lib/udev/rules.d by the .deb; AppImage users copy it there by hand:
+#   sudo cp 60-flexdrum.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="scsi_generic", ATTRS{vendor}=="Imacon*", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="scsi_generic", ATTRS{vendor}=="Hasselbl*", MODE="0660", TAG+="uaccess"

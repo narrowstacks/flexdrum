@@ -20,6 +20,10 @@ name = "flexdrum-uitest"
 path = "src/bin/flexdrum-uitest.rs"
 required-features = ["ui-test"]
 
+# The Windows program icon (build.rs); already in the lockfile through GPUI.
+[build-dependencies]
+embed-resource = "3"
+
 [features]
 # Turns on GPUI's test support (on whichever backend gpui-kit selects).
 ui-test = ["gpui-kit/test-support", "image/png"]
@@ -44,6 +48,8 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # GPUI's in-memory image frames and the grain texture's PNG; matches the version GPUI uses
 # (which builds PNG support already).
+# The update feed (src/updates.rs); already in the lockfile.
+roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Physical memory and CPU clocks (src/platform/posix.rs); already in the lockfile via the transport.
@@ -58,6 +64,7 @@ windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

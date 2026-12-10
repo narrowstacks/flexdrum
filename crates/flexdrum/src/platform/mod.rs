@@ -223,3 +223,59 @@ pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
 pub fn secret_delete(account: &str) -> Result<(), String> {
     imp::secret_delete(account)
 }
+
+// Software updates (see `crate::updates`). macOS hands them to Sparkle and Windows to WinSparkle.
+// Both are loaded at run time from the installed app (`Contents/Frameworks/Sparkle.framework`,
+// `WinSparkle.dll` beside the program), so a build without them has no updater and still runs.
+// Linux has no updater: the app reads the appcast itself and links to the download.
+
+/// This OS's appcast file beside each release: `appcast.xml` (macOS, Sparkle's usual name),
+/// `appcast-windows.xml`, `appcast-linux.xml`.
+pub const APPCAST: &str = imp::APPCAST;
+
+/// Starts the OS's updater with the appcast at `feed`, verified with the base64 Ed25519
+/// `public_key`, checking once a day when `auto`. `quit` is called, from any thread, when the
+/// updater has started an installer and the app must quit. False when there is no updater.
+pub fn updater_start(feed: &str, public_key: &str, auto: bool, quit: fn()) -> bool {
+    imp::updater_start(feed, public_key, auto, quit)
+}
+
+/// Checks for updates now, with the updater's own window. Does nothing without one.
+pub fn updater_check() {
+    imp::updater_check()
+}
+
+/// Turns the updater's daily check on or off.
+pub fn updater_set_auto(on: bool) {
+    imp::updater_set_auto(on)
+}
+
+/// Shuts the updater down, at quit (WinSparkle asks for it; the others need nothing).
+pub fn updater_stop() {
+    imp::updater_stop()
+}
+
+/// Fetches `url` with the system's `curl` (in macOS, Windows 10 1803 and later, and every
+/// desktop Linux), so the app carries no HTTP or TLS stack of its own. Blocking.
+pub fn http_get(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
+    let out = Command::new("curl")
+        .args([
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--max-time",
+        ])
+        .arg(timeout.as_secs().max(1).to_string())
+        .args(["--proto", "=https", "--user-agent"])
+        .arg(format!("Flexdrum/{}", env!("CARGO_PKG_VERSION")))
+        .arg(url)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run curl: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}

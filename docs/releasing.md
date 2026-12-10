@@ -1,0 +1,127 @@
+# Releasing and updates
+
+How a Flexdrum release is built, signed and delivered, and how installed copies update. The
+layout follows the user's other apps (deep-field, stenobar): same secret names, same
+one-item-appcast-per-release model.
+
+## What a release contains
+
+| OS | Package | Updates |
+|---|---|---|
+| macOS 11+ (universal) | `Flexdrum-<v>-macos.dmg`: `Flexdrum.app` with `flexctl`, Quick Look extensions and Sparkle inside | Sparkle 2, from `appcast.xml` |
+| Windows 10 1809+ (x64, arm64) | `Flexdrum-<v>-windows-<arch>-setup.exe` (Inno Setup 7, per-user by default) | WinSparkle, from `appcast-windows.xml` |
+| Linux x86_64, aarch64 | `Flexdrum-<v>-linux-<arch>.AppImage` and `flexdrum_<v>_<arch>.deb` | the app checks `appcast-linux.xml` and links to the release; it installs nothing |
+
+Every release also carries `SHA256SUMS`. The `.deb` installs the udev rule
+(`packaging/linux/60-flexdrum.rules`) that lets the logged-in user reach the scanner; AppImage users
+copy it by hand (instructions in the file).
+
+## How updates work
+
+- Each OS has its own appcast, as Sparkle recommends ("We recommend using separate appcast feeds for
+  macOS and Windows versions of your app", Sparkle's publishing guide; a mixed feed has only partial
+  support). Each is a one-item feed for that release, attached to the release.
+- The apps read `https://github.com/narrowstacks/flexdrum/releases/latest/download/<appcast>`.
+  `latest` redirects to the newest published, non-prerelease release, so the address never changes
+  and drafts and prereleases are invisible to installed copies. This needs the repository to be
+  public.
+- One Ed25519 key pair signs every OS's downloads. The public half is `FLEXDRUM_UPDATE_KEY` in
+  `packaging/update.env`; the private half is only in the `SPARKLE_ED_PRIVATE_KEY` secret and the
+  release manager's keychain.
+- The feed base and public key are compiled in by the release scripts (`option_env!` in
+  `crates/flexdrum/src/updates.rs`) and, on macOS, also written to `Info.plist` (`SUFeedURL`,
+  `SUPublicEDKey`), where Sparkle reads them. A plain `cargo build` has neither, so development
+  builds never offer to replace themselves.
+- Sparkle and WinSparkle are loaded at run time (`platform/macos.rs`, `platform/windows.rs`) from
+  the installed app, so the binary does not link them.
+- macOS compares the bundle version, which releases set to the commit count
+  (`git rev-list --count HEAD`), with the appcast's `sparkle:version`. Windows and Linux compare the
+  version itself.
+- About Flexdrum has Check for Updates and "Check for updates automatically" (the
+  `check_updates` setting, on by default, passed to Sparkle and WinSparkle at launch, so neither
+  asks for permission). Flexdrum > Check for Updates is the same on macOS.
+- WinSparkle runs the installer with `/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART
+  /CLOSEAPPLICATIONS` (progress only) after asking the app to quit through its usual quit guard.
+
+## Changelog
+
+`CHANGELOG.md` has a `## [version]` section per release, as in deep-field.
+`tools/release/notes.sh <version>` prints a section; the GitHub release shows it as Markdown and
+the update windows (Sparkle, WinSparkle) as plain text through `tools/release/plain-notes.sh`
+(links reduced to their text, code spans quoted). Until there is a second release the file says
+only "Initial release." for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
+changes land, and that heading is renamed to the version when it ships.
+
+## One-time setup
+
+1. **Update key.** On the release Mac:
+   ```sh
+   sparkle=$(tools/release/fetch-sparkle.sh)
+   "$sparkle/bin/generate_keys" --account flexdrum            # prints the public key
+   "$sparkle/bin/generate_keys" --account flexdrum -x key.txt # export the private key once
+   ```
+   Put the public key in `packaging/update.env` (`FLEXDRUM_UPDATE_KEY=`) and commit it. Save
+   `key.txt` as the `SPARKLE_ED_PRIVATE_KEY` secret and in the password manager, then delete it.
+   Losing the private key means installed copies can never update again; do not rotate it casually.
+2. **Apple.** Developer ID Application certificate exported as .p12 → `APPLE_DEVELOPER_ID_P12_B64`
+   (base64) and `APPLE_DEVELOPER_ID_P12_PASSWORD`. An App Store Connect API key (Developer role) →
+   `APPLE_NOTARY_API_KEY_B64` (the .p8, base64), `APPLE_NOTARY_API_KEY_ID`,
+   `APPLE_NOTARY_API_ISSUER_ID`. Locally, `xcrun notarytool store-credentials flexdrum` and
+   `NOTARY_PROFILE=flexdrum` instead.
+3. **Windows.** Either a code-signing certificate → `WINDOWS_SIGN_PFX_B64`,
+   `WINDOWS_SIGN_PFX_PASSWORD`, or Azure Artifact Signing → `AZURE_SIGNING_ENDPOINT`,
+   `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+   `AZURE_CLIENT_SECRET`. Unsigned installers work but SmartScreen warns.
+4. **Make the repository public** before the first release that should update, or the apps get 404
+   from `releases/latest`.
+
+Every part is optional: without a secret its step is skipped and the package is unsigned (macOS:
+ad-hoc, not notarised; no appcast without the update key).
+
+## Cutting a release
+
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and add its section to
+   `CHANGELOG.md` (`## [0.2.0] - <date>`; the release refuses a version without one), commit, merge.
+2. Tag `v<version>` on main and push the tag. The Release workflow builds macOS, Windows (x64,
+   arm64) and Linux (x86_64, aarch64), signs, notarises, writes the three appcasts and opens a
+   **draft** release whose notes are the version's `CHANGELOG.md` section. A `-beta.N` suffix makes it a prerelease.
+3. Check the draft (download a package per OS, look at the appcasts), then publish it. Publishing
+   is what moves `releases/latest` and so what installed copies see.
+
+A Windows or Linux build failure does not stop the release: the draft is made without that OS's
+files and its appcast, and those users hear of the next release instead. Running the workflow by
+hand is a dry run that keeps everything as workflow artifacts.
+
+## Building locally
+
+```sh
+tools/release/macos.sh                       # dist/Flexdrum-<v>-macos.dmg
+tools/release/linux.sh                       # on Linux: AppImage and .deb for this architecture
+pwsh tools\release\windows.ps1 -Arch x64     # on Windows: the installer
+SPARKLE_ED_PRIVATE_KEY=... tools/release/appcast.py macos --version <v> --build <n> dist/Flexdrum-<v>-macos.dmg
+```
+
+`macos.sh` signs with `CODESIGN_IDENTITY` and notarises with `NOTARY_PROFILE` (or
+`NOTARY_KEY_PATH`, `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID`) when set. A test build with a throwaway
+key: `FLEXDRUM_UPDATE_KEY=<base64 public key> tools/release/macos.sh` (the environment wins over
+`update.env`).
+
+Pinned third-party downloads (Sparkle, WinSparkle, appimagetool) are in `tools/release/pins.env`
+with their SHA-256 and cached in `target/release-deps`.
+
+## Icon
+
+`packaging/icons/flexdrum.svg` is a temporary icon: Lucide's `scan-line` (ISC license, the icon set
+the app already uses) on an amber tile. `tools/make-icons.sh` renders the committed `.icns`, `.ico`
+and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
+
+## Not done yet
+
+- Nothing here has run in CI or on Windows or Linux: the scripts were checked on macOS only
+  (shellcheck, actionlint, the appcast round trip with a throwaway key, Sparkle loading in a test
+  bundle). The first tagged release is the real test.
+- Sparkle quits the app through `NSApplication terminate:` when installing, which skips Flexdrum's
+  quit guard (unsaved documents, running batch). A Sparkle delegate that postpones installation
+  while work is open would fix it.
+- No beta channel: stenobar's `sparkle:channel` approach would add one.
+- The AppImage relies on the host's Vulkan, Wayland/X11 and fontconfig libraries.

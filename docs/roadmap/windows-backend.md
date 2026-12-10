@@ -80,6 +80,10 @@ Scan with the 848 on Windows 10/11 (x86_64 and arm64), using the same driver and
   - Traces recorded before this change no longer replay command for command: scans now send a
     MODE SENSE before every image READ, and a bright dark adds the drum move.
 
+- 2026-12-10: release packaging. `tools/release/windows.ps1` builds an Inno Setup installer per
+  architecture (x64, arm64) with WinSparkle for updates, signed with a .pfx or Azure Artifact
+  Signing when set up. Not yet run on Windows. See `docs/releasing.md`.
+
 ## Decisions
 
 - Buffer lines are read as a 16-bit count of lines scanned since SCAN: `BufferFreeSpace`

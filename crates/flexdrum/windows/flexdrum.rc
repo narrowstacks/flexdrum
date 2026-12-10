@@ -1,0 +1,2 @@
+// The program icon (packaging/icons, rendered by tools/make-icons.sh).
+1 ICON "../../../packaging/icons/flexdrum.ico"

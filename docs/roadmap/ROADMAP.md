@@ -122,8 +122,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
 | [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport (`flexctl` scans with the 848 on Windows 10 x86_64), Windows app builds | in progress | L | bring-up |
-| [Linux support](linux-support.md) | SG_IO exists; udev rule, packaging, app on Wayland/X11 | done-partly | M | bring-up |
-| [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, plus signing and notarisation | done-partly | S | none |
+| [Linux support](linux-support.md) | SG_IO exists; udev rule and AppImage/.deb packaging written (unbuilt); app on Wayland/X11 | done-partly | M | bring-up |
+| [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always; signing, notarisation and Sparkle updates scripted (`docs/releasing.md`), waiting on the certificate | done-partly | S | none |
 
 ## Testing
 

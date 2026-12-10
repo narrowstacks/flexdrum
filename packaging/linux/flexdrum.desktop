@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Flexdrum
+GenericName=Film Scanner
+Comment=Scanning and film conversion for Flextight scanners
+Exec=flexdrum %F
+Icon=flexdrum
+Terminal=false
+Categories=Graphics;Photography;Scanning;
+MimeType=image/tiff;image/jpeg;image/png;image/webp;image/avif;

@@ -21,5 +21,6 @@ pub use flexdrum_session as session;
 pub mod theme;
 pub mod tiles;
 pub mod units;
+pub mod updates;
 pub mod widgets;
 pub mod workspace;

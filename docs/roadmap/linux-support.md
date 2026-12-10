@@ -3,6 +3,12 @@
 Status: done-partly | Size: M | Group: Platform and distribution
 Depends on: hardware-bring-up-848
 
+## Progress
+
+- 2026-12-10: `tools/release/linux.sh` builds an AppImage and a `.deb` (with the udev rule,
+  `packaging/linux/60-flexdrum.rules`); the app checks `appcast-linux.xml` for new versions. Not
+  yet built on Linux. See `docs/releasing.md`.
+
 ## Goal
 
 Scan with the 848 on Linux (x86_64 and arm64) and ship the app there.

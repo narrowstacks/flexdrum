@@ -73,6 +73,7 @@ pub mod testid;
 mod tile_view;
 mod tone;
 mod toolbar;
+mod updates;
 mod viewer;
 
 use std::cell::{Cell, RefCell};
@@ -500,6 +501,7 @@ pub struct Workspace {
     /// The scanner's progress report, which the progress readouts observe.
     progress: Entity<scan_progress::ScannerProgress>,
     status: String,
+    updates: updates::UpdateState,
     devices: Vec<flextight::Candidate>,
     frame: Frame,
     profiles: Entity<Profiles>,
@@ -796,6 +798,7 @@ impl Workspace {
             busy: false,
             progress: cx.new(|_| Default::default()),
             status: "Looking for scanners...".into(),
+            updates: Default::default(),
             devices: Vec::new(),
             frame: standard_frame(1),
             profiles,
@@ -904,6 +907,7 @@ impl Workspace {
         Self::install_quit_guard(window, cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
+        ws.start_updates(cx);
         ws
     }
 

@@ -1,0 +1,80 @@
+#!/bin/sh
+# Builds the Linux release for this machine's architecture (x86_64 or aarch64):
+#   dist/Flexdrum-<version>-linux-<arch>.AppImage and dist/flexdrum_<version>_<debarch>.deb
+# Build on the oldest distribution the release supports (CI: Ubuntu 22.04), since the binaries
+# need that glibc or newer. See docs/releasing.md.
+set -eu
+. "$(dirname "$0")/common.sh"
+
+arch=$(uname -m)
+case "$arch" in
+    x86_64) debarch=amd64 ;;
+    aarch64 | arm64) arch=aarch64 debarch=arm64 ;;
+    *) echo "unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+cargo build --release --locked -p flexdrum -p flexctl
+bin="${CARGO_TARGET_DIR:-target}/release"
+
+# The files both packages carry, laid out under /usr.
+install_usr() { # destination root
+    install -Dm755 "$bin/flexdrum" "$1/usr/bin/flexdrum"
+    install -Dm755 "$bin/flexctl" "$1/usr/bin/flexctl"
+    install -Dm644 packaging/linux/flexdrum.desktop "$1/usr/share/applications/org.flexdrum.Flexdrum.desktop"
+    install -Dm644 packaging/icons/flexdrum.svg "$1/usr/share/icons/hicolor/scalable/apps/flexdrum.svg"
+    install -Dm644 packaging/icons/flexdrum.png "$1/usr/share/icons/hicolor/512x512/apps/flexdrum.png"
+    install -Dm644 packaging/linux/60-flexdrum.rules "$1/usr/share/flexdrum/60-flexdrum.rules"
+    install -Dm644 LICENSE "$1/usr/share/doc/flexdrum/copyright"
+}
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/flexdrum-linux.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+# AppImage. GPUI's system libraries (Vulkan, Wayland/X11, xkbcommon, fontconfig) come from the
+# host, as on every desktop; nothing is bundled.
+appdir="$work/Flexdrum.AppDir"
+install_usr "$appdir"
+cp packaging/linux/flexdrum.desktop "$appdir/flexdrum.desktop"
+cp packaging/icons/flexdrum.png "$appdir/flexdrum.png"
+ln -s usr/bin/flexdrum "$appdir/AppRun"
+fetch "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$arch.AppImage" \
+    "$(eval echo "\$APPIMAGETOOL_SHA256_$arch")" "appimagetool-$APPIMAGETOOL_VERSION-$arch.AppImage"
+tool="$deps/appimagetool-$APPIMAGETOOL_VERSION-$arch.AppImage"
+chmod +x "$tool"
+appimage="dist/Flexdrum-$version-linux-$arch.AppImage"
+# Without FUSE (containers, CI) the tool runs from its extracted copy.
+ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$appdir" "$appimage"
+
+# .deb: installs the udev rule so the scanner works without root.
+deb="$work/deb"
+install_usr "$deb"
+install -Dm644 packaging/linux/60-flexdrum.rules "$deb/usr/lib/udev/rules.d/60-flexdrum.rules"
+mkdir -p "$deb/DEBIAN"
+size=$(du -sk "$deb/usr" | cut -f1)
+cat > "$deb/DEBIAN/control" <<CONTROL
+Package: flexdrum
+Version: $version
+Architecture: $debarch
+Maintainer: Flexdrum <noreply@users.noreply.github.com>
+Installed-Size: $size
+Depends: libc6 (>= 2.35), libvulkan1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1, libfreetype6, libx11-xcb1, libxcb1, curl
+Recommends: mesa-vulkan-drivers
+Section: graphics
+Priority: optional
+Homepage: https://github.com/narrowstacks/flexdrum
+Description: Scanning and film conversion for Flextight scanners
+ Flexdrum previews, scans and converts film on Hasselblad/Imacon Flextight scanners.
+ An independent rebuild, not made or endorsed by Hasselblad.
+CONTROL
+cat > "$deb/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules || true
+    udevadm trigger --subsystem-match=scsi_generic || true
+fi
+POSTINST
+chmod 755 "$deb/DEBIAN/postinst"
+debfile="dist/flexdrum_${version}_$debarch.deb"
+dpkg-deb --root-owner-group --build "$deb" "$debfile"
+echo "$appimage"
+echo "$debfile"
