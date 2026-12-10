@@ -118,10 +118,6 @@ struct Geometry {
     /// clips clear film base; 0.9 keeps it for programs that invert negatives themselves.
     #[arg(long, value_name = "LEVEL")]
     white_level: Option<f32>,
-    /// Sweep the focus before the scan, as FlexColor's "auto focus on final scan" (unverified
-    /// on hardware).
-    #[arg(long)]
-    autofocus: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -343,6 +339,9 @@ enum Cmd {
         geo: Geometry,
         #[command(flatten)]
         out: Output,
+        /// Sweep the focus before the scan, as FlexColor's "auto focus on final scan".
+        #[arg(long)]
+        autofocus: bool,
         /// Output .fff file. May be left out when another output (--linear, --tiff, --export,
         /// --dng, --log, --lut) is given; then no 3F is written.
         #[arg(
@@ -412,8 +411,8 @@ enum Cmd {
     /// Find the frames on a preview or scan and print their crops (and skew).
     Detect(detect::DetectArgs),
     /// Read the DX edge code on a 35 mm preview or scan: film stock (DX number) and the
-    /// pictures' edge numbers. Takes the same arguments as `detect`.
-    Dx(detect::DetectArgs),
+    /// pictures' edge numbers. Reads its input as `detect` does.
+    Dx(detect::SourceArgs),
     /// Print a scan's focus map and warn when one side of the frame is softer than the rest.
     Focus(focus::FocusArgs),
     /// Sweep the focus over a crop without scanning, as the app's Check focus, and print each
@@ -519,7 +518,6 @@ fn request(geo: &Geometry) -> Result<ScanRequest> {
     let mut req = ScanRequest::whole_frame(find_frame(&geo.frame)?);
     req.dpi = geo.dpi;
     req.zoom_to_crop = geo.zoom;
-    req.autofocus = geo.autofocus;
     if let Some(level) = geo.white_level {
         req.white_target = flextight::api::white_target(level)?;
     }
@@ -540,7 +538,7 @@ fn sim_source() -> SimSource {
 
 /// `scan`'s request: the frame and crop of `geo`, at FlexColor's white level unless
 /// `--white-level` says otherwise.
-fn scan_spec(geo: &Geometry, film: api::Film) -> ScanSpec {
+fn scan_spec(geo: &Geometry, film: api::Film, autofocus: bool) -> ScanSpec {
     let window = match geo.crop {
         Some([left, top, width, height]) => Window::Mm {
             left: left * 10.0,
@@ -558,7 +556,7 @@ fn scan_spec(geo: &Geometry, film: api::Film) -> ScanSpec {
         white_level: Some(geo.white_level.unwrap_or(api::FLEXCOLOR_WHITE_LEVEL)),
         zoom: geo.zoom,
         preview: false,
-        autofocus: geo.autofocus,
+        autofocus,
     }
 }
 
@@ -1473,13 +1471,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             dev,
             geo,
             out,
+            autofocus,
             output,
             no_serial,
             keep_partial,
             sim_fault,
             json,
         } => {
-            let spec = scan_spec(&geo, out.film.map_or(api::Film::Positive, Film::api));
+            let film = out.film.map_or(api::Film::Positive, Film::api);
+            let spec = scan_spec(&geo, film, autofocus);
             return run_scan(
                 &ScanRun {
                     dev: &dev,

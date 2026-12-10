@@ -280,12 +280,11 @@ Geometry options, shared with `scan`:
 | `--crop L,T,W,H` | whole frame | Crop in cm from the frame's top-left corner. |
 | `--zoom` | off | Zoom the lens to the crop for more real resolution. The crop must be centered. |
 | `--white-level L` | 1.0624 | Where open light lands, as a fraction of full scale (0 to 2). FlexColor's level clips clear film base; 0.9 keeps it below full scale for programs that invert negatives from the raw scan. |
-| `--autofocus` | off | Sweep the focus before the scan and move both carriages to the sharpest position, as FlexColor's "auto focus on final scan". Not for previews. Try `check-focus` first to see the sweep. |
 
 ### scan
 
 ```sh
-flexctl scan [--sim] [--device ID] [geometry] [output options] [-o FILE.fff] [--no-serial] [--keep-partial] [--json]
+flexctl scan [--sim] [--device ID] [geometry] [output options] [--autofocus] [-o FILE.fff] [--no-serial] [--keep-partial] [--json]
 ```
 
 Scans to a 3F file and, with the output options below, to TIFF, JPEG, PNG, WebP, AVIF, DNG, LUT
@@ -297,6 +296,7 @@ link to. With no output at all, `scan` is a usage error (exit 2).
 | Flag | Meaning |
 |---|---|
 | `-o, --output FILE` | The `.fff` to write. A folder when `--name-preset` or `--name-template` is used. |
+| `--autofocus` | Sweep the focus before the scan and move both carriages to the sharpest position, as FlexColor's "auto focus on final scan". Try `check-focus` first to see the sweep. |
 | `--no-serial` | Leave the scanner serial number out of the file's metadata. |
 | `--keep-partial` | When the scan fails after rows arrived (a lost cable, say), write those rows to the `-o` 3F: as tall as the rows received, marked partial in its provenance (`inspect` shows it), with no exports. The exit code is still 1. Needs `-o`. A stop by signal keeps nothing. |
 | `--json` | Print the files written as one JSON object (see [JSON output](#json-output)); on a failed scan, the error. |
@@ -522,12 +522,12 @@ are in cm from the top-left and can be passed straight to `scan --crop`.
 ### dx
 
 ```sh
-flexctl dx [INPUT] [detect options] [--json]
+flexctl dx [INPUT] [--sim-strip SPEC] [--positive true|false] [--dpi N] [--json]
 ```
 
 Reads the DX edge code on a 35 mm preview or scan whose rebate shows: the film stock (DX
-number) and the edge number of each picture. It takes the same arguments as `detect`, and finds
-the pictures the same way to number them. Each code is listed with its position, DX number, edge
+number) and the edge number of each picture. It reads its input as `detect` does (`INPUT` or
+`--sim-strip`, `--positive`, `--dpi`) and finds the pictures the same way to number them. Each code is listed with its position, DX number, edge
 number, quality and how many lines read it, then the vote and the stock it names:
 
 ```
