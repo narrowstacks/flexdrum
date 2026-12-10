@@ -9,6 +9,8 @@ expect scan button: Scan 2 crops
 sim-hold 0.21
 keys secondary-r
 wait-for live: Job(1) partial
+# The first band can arrive before any progress shows: wait for the job to pass 20%.
+wait-for job phase 1: Scanning 2
 expect scan button: Scanning 
 expect-not scan button: Scanning 0%
 expect scan caption: 1/2 ·

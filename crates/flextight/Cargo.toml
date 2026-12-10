@@ -14,7 +14,7 @@ serde_json = "1"
 plist.workspace = true
 # Firmware import from FlexColor installers (firmware/import.rs): hashes, gzip'd cpio payloads,
 # zip and self-extracting zip downloads, and the CAB inside the Windows installer.
-sha2 = "0.10"
+sha2 = "0.11"
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 cab = "0.6"
