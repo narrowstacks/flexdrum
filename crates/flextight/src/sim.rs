@@ -1328,8 +1328,10 @@ impl Sim848 {
                 .collect();
         }
         let field = (f848::CCD_PIXELS / take) as f32 * pitch;
-        let radius =
-            |px: i64| defocus + self.focus_tilt * (x_cm(px) / field).clamp(0.0, 1.0) / pitch;
+        // The tilt's blur in whole pixels, so the near edge stays perfectly sharp.
+        let radius = |px: i64| {
+            defocus + (self.focus_tilt * (x_cm(px) / field).clamp(0.0, 1.0) / pitch).round()
+        };
         blur_line(x0, n, radius, |px, j| {
             self.film_at(x_cm(px), y_cm + j as f32 * pitch, c)
         })
