@@ -25,7 +25,8 @@ Errors carry the scanner's fixed-format sense data (`Sense`), including FlexColo
 for it. Windows' `scsiscan` cannot cancel a command the scanner never answers: the backend
 times out, marks the device wedged and says to power-cycle the scanner.
 
-Only the Windows backend has run against a real 848 so far.
+The Windows backend and the macOS backend on Apple's FireWire stack (a Big Sur era iMac) have
+scanned with a real 848. The ASFireWire path and the Linux backend have not run on hardware yet.
 
 ## License
 

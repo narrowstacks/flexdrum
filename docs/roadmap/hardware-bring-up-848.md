@@ -1,6 +1,6 @@
 # Flextight 848 hardware bring-up
 
-Status: in progress (the 848 scans on the Windows PC; full session and the Mac path open) | Size: L | Group: Scanning and hardware
+Status: in progress (the 848 scans on the Windows PC; and on a Big Sur iMac; full session and ASFireWire open) | Size: L | Group: Scanning and hardware
 Depends on: nothing (blocks most hardware verification items)
 
 ## Goal
@@ -79,8 +79,9 @@ every "inferred" protocol detail into "confirmed" or fix it.
   buffer-lines counter was checked (2026-12-08, #310); `flexctl preview` read a 60x60 holder and
   previewed it (#395); the autofocus sweep, Check focus and autofocus scans work (#393, #396,
   [autofocus.md](autofocus.md)); a detail scan at 3200 dpi lined up with its preview (#397).
+  FireWire on a Big Sur era iMac (macOS 11, Apple's FireWire stack) works well too.
   Still open: the acceptance criteria above, every holder, calibration reuse, reconnect after a
-  power cycle, and the Mac FireWire path.
+  power cycle, and ASFireWire on macOS 26 and later.
 
 ## Decisions
 

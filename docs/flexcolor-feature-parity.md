@@ -83,7 +83,7 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code. The 848 has scanned on the Windows PC (preview, final scans,
-autofocus, detail scans), but most scanner rows are **not yet verified on it**: hardware bring-up
+autofocus, detail scans) and over FireWire on a Big Sur era iMac, but most scanner rows are **not yet verified on it**: hardware bring-up
 ([roadmap/hardware-bring-up-848.md](roadmap/hardware-bring-up-848.md)) is the precondition for
 every scanner row marked "(sim)".
 

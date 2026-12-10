@@ -27,7 +27,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details. On the Windows PC (`scsiscan`) the 848 has previewed, scanned, run autofocus and detail scans; bring-up kit `flexctl bringup` ready; every-holder, calibration-reuse and reconnect checks and the Mac path remain | in progress | L | none |
+| [Hardware bring-up of the 848](hardware-bring-up-848.md) | Transport, firmware, calibration, preview and scan on the real scanner; settle inferred protocol details. On the Windows PC (`scsiscan`) the 848 has previewed, scanned, run autofocus and detail scans; bring-up kit `flexctl bringup` ready; FireWire on a Big Sur iMac works too; every-holder, calibration-reuse and reconnect checks and ASFireWire (macOS 26+) remain | in progress | L | none |
 | [Firmware import during onboarding](firmware-import-onboarding.md) | First-run step: link to Hasselblad's FlexColor download, import the Mac or Windows installer (848 firmware is identical in both), verify and store; gates real-scanner connect | done | M | none |
 | [Autofocus](autofocus.md) | Port `FocusCorrection`, sub-step peak fit, per-crop focus, Check focus popover, `flexctl check-focus`; verified on the 848, still off by default | done-partly | M | bring-up |
 | [Crop-aware optical zoom](crop-aware-optical-zoom.md) | Zoom optics to the crop, never upsample silently, live true dpi | done-partly | M | bring-up, crop editing |

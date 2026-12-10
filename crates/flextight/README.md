@@ -4,9 +4,10 @@ A driver for Hasselblad/Imacon Flextight film scanners (protocol 2: 848, 646, 94
 reimplemented from FlexColor 4.8.13 for interoperability. Part of [Flexdrum](../../README.md);
 the app, `flexctl` and the Python bindings all scan through it.
 
-Status: the Flextight 848 scans with it on Windows (the `scsiscan` backend), including
-calibration, holder detection, previews, final scans and the autofocus sweep. The macOS FireWire
-path and the other models have not been run on hardware yet. Nothing in this crate writes to
+Status: the Flextight 848 scans with it over FireWire on Windows (the `scsiscan` backend) and
+on macOS Big Sur (Apple's FireWire stack), including calibration, holder detection, previews,
+final scans and the autofocus sweep. The ASFireWire path for macOS 26 and later and the other
+models have not been run on hardware yet. Nothing in this crate writes to
 scanner flash.
 
 ## Stable API

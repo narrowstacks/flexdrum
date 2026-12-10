@@ -7,10 +7,10 @@ Imacon and Hasselblad Flextight film scanners. It is written in Rust with the GP
 runs natively on current Macs, both Apple silicon and Intel. Windows builds run too; Linux is in
 progress.
 
-> **Status: early.** The driver scans with a real Flextight 848 on Windows (previews, final
-> scans, holder reading, autofocus and the detail view). The macOS FireWire path and the other
-> models have not run on hardware yet, and most of the app has only been exercised against the
-> built-in 848 simulator. See [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
+> **Status: early.** The driver scans with a real Flextight 848 over FireWire on Windows and on
+> a Big Sur era iMac (previews, final scans, holder reading, autofocus and the detail view). The
+> ASFireWire path for macOS 26 and later and the other models have not run on hardware yet, and
+> much of the app has only been exercised against the built-in 848 simulator. See [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
 
 ## Features
 
