@@ -4,7 +4,7 @@ A living inventory of everything a FlexColor 4.8.x user could touch, whether Fle
 whether Flexdrum should have it. Use it to pick work, to avoid rebuilding legacy features nobody
 needs, and to spot where Flexdrum should do better than FlexColor instead of copying it.
 
-- Last reviewed: 2026-12-07, at commit `34bff97` (main).
+- Last reviewed: 2026-12-09, at commit `677aed4` (main).
 - Scope: the Flextight scanner side of FlexColor 4.8.13 (Mac), as used with a Flextight 848.
   Camera-back features are listed once, grouped, as out of scope.
 
@@ -70,16 +70,16 @@ Counts over the 129 rows below (the "Beyond FlexColor" list is not counted).
 
 | Status | Rows |
 |---|---|
-| done | 90 |
+| done | 91 |
 | partial | 10 |
 | planned | 1 |
-| not started | 9 |
+| not started | 8 |
 | won't do | 19 |
 
 | Class | Rows | done | partial | planned | not started | won't do |
 |---|---|---|---|---|---|---|
 | Must | 58 | 56 | 2 | 0 | 0 | 0 |
-| Should | 51 | 33 | 8 | 1 | 9 | 0 |
+| Should | 51 | 34 | 8 | 1 | 8 | 0 |
 | Not needed | 20 | 1 | 0 | 0 | 0 | 19 |
 
 Most Must rows are done in code but **not yet verified on the 848**: hardware bring-up
@@ -125,8 +125,8 @@ Also open on Must rows: Windows build (FC-PLT-01).
   calibration is a real 848 feature, not only a 949/X5 one.
 - Registration and upgrade codes gate nothing in the scan path, so Flexdrum can skip them.
 - No free-disk-space check exists before scans or exports.
-- FlexColor had a Detail view that rescans a small region at higher resolution; nothing in the
-  roadmap covers it.
+- FlexColor had a Detail view that rescans a small region at higher resolution; no roadmap item
+  covered it (done since 2026-12-09, FC-SCN-14).
 
 ## Feature tables
 
@@ -206,7 +206,7 @@ Preventive Maintenance…, Secure for Transportation…, H-system Update….
 | FC-SCN-11 | Scan 3F window: unattended raw scans with film type Auto, crop Auto/Current/Full, size limit, resolution % | rsrc CMNU 5 "3F Scan", CMNU 1043, 1044, 1050, 1052; `TScan3fWindow`, `CScan3fPreferences`; STR# 2300 3F help tags | done | Folded into the normal flow, deliberately no separate Scan 3F window (one window, one Scan button, the same queue and log): raw 3F batch from crops; Settings > Scanning "Detect frames after each preview" (`app/workspace/frames.rs` `detect_after_preview`, unsure detection leaves the preview uncropped); film type Auto from the preview (`img/film_guess.rs`, Film section checkbox); resolution % of native and a per-file size limit in the Scan section (`app/batch.rs` `Resolution::Percent`, `ScanOptions::max_bytes`; scans snap to the scanner's takes instead of resampling); Scanner > Preview and Scan; `tests/ui/scan-options.txt` | Must | Scan rolls to raws, decide the look later | The owner's goal: batch scanning to raws | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
 | FC-SCN-12 | 3F scan log and batch error list | rsrc CMNU 5 "3F Scan Log"; View 1065 3FBatchErrors, View 1073 LogProgress; `CLogList` | done | Per-job state and failures, the queue's Log tab and `flexcolor-log.jsonl` in the output folder (`joblog.rs`, `workspace/job_log.rs`); `tests/ui/batch-log.txt` | Should | Check what failed overnight | Needed once batches run unattended | [batch-queue](roadmap/batch-queue.md) |
 | FC-SCN-13 | Free disk space check before scanning or saving | msg ScannerErrors "Not enough disk space"; rsrc STR# 807 "Not enough free space on '#'" | done | Before a scan, batch or batch export, what it writes (3F estimate; export size by format) is compared with the space free on the output folder's disk plus a margin (a tenth, at least 1 GB): short of room, a sheet asks (Scan Anyway / Export Anyway), and the Scan readout warns ahead (`app/workspace/disk_space.rs`, `app/batch.rs` `disk_short`). Free space from `statvfs` on macOS and Linux, `GetDiskFreeSpaceExW` on Windows (`app/platform/disk.rs`); `tests/ui/disk-space.txt` | Should | Don't fail at the end of a multi-GB scan | Cheap insurance | [batch-raw-scanning](roadmap/batch-raw-scanning.md) |
-| FC-SCN-14 | Detail view: rescan a small area at higher resolution | rsrc CMNU 5 "Detail"; `TDetailWindow`, `TDetailView`; msg ScannerProgress "Detail view"; STR# 2300 "Add detail view" | not started | Zoom works on the preview only ([zoom-and-pan](roadmap/zoom-and-pan.md)) | Should | Check focus, grain and dust at final dpi before a long scan | Better than FlexColor: keep the detail in the preview cache and show it in place | none |
+| FC-SCN-14 | Detail view: rescan a small area at higher resolution | rsrc CMNU 5 "Detail"; `TDetailWindow`, `TDetailView`; msg ScannerProgress "Detail view"; STR# 2300 "Add detail view" | done | Scan section > Scan detail (`app/workspace/detail.rs`): scans the part of the selected crop on screen (else its middle, at most 1200 px a side) with the crop's own optics, dpi and autofocus (`ScanRequest::detail`, `field_cm`), develops it with the preview's setting and shows it in place over the preview; locally and over the network (`Command::Detail`, protocol 5). Seen on the 848 (2026-12-09, 3200 dpi, slide strip): lines up with the preview | Should | Check focus, grain and dust at final dpi before a long scan | Better than FlexColor: the detail stays in place on the preview instead of a separate window | none |
 
 ### Resolution and sharpening (FC-RES)
 
@@ -496,3 +496,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   image scan (`ScanCommand(1, 0)`), as a scan does after its sweep, and stops it at once; the
   holder then comes back out on the 848 (`flexctl check-focus --frame 60x60`). No
   count changed.
+- 2026-12-09: FC-SCN-14 done: Scan detail scans part of a crop at its final dpi and shows it in
+  place over the preview, seen on the 848; Summary adjusted by that row.
