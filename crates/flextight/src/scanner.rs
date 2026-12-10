@@ -927,13 +927,7 @@ impl Scanner {
             FocusUse::Off
         };
 
-        // The real window.
-        win.x = plan.x;
-        win.width = plan.width;
-        self.set_window(&win)?;
-        self.wait_ready(obs, Duration::from_secs(30))?;
-        self.exec(&cdb::scan(1, 0), None, TIMEOUT)?;
-        self.wait_ready(obs, Duration::from_secs(60))?;
+        self.start_image_scan(&mut win, &plan, obs)?;
 
         let info = ScanInfo {
             plan: plan.clone(),
@@ -986,6 +980,23 @@ impl Scanner {
             },
         )?;
         Ok(info)
+    }
+
+    /// Sets the image window (the calibration window `win` narrowed to the crop) and starts the
+    /// image scan, `ScanCommand(1, 0)`. [`Scanner::check_focus_from`] also starts one and stops
+    /// it at once: the 848 leaves the holder pulled in after a focus sweep until an image scan.
+    fn start_image_scan(
+        &mut self,
+        win: &mut Window,
+        plan: &ScanPlan,
+        obs: &dyn Observer,
+    ) -> Result<()> {
+        win.x = plan.x;
+        win.width = plan.width;
+        self.set_window(win)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        self.exec(&cdb::scan(1, 0), None, TIMEOUT)?;
+        self.wait_ready(obs, Duration::from_secs(60))
     }
 
     /// The black offset when due, then dark and white over the full CCD width at the plan's
@@ -1097,9 +1108,25 @@ impl Scanner {
         }
         let plan = self.plan(req)?;
         self.wait_ready(obs, Duration::from_secs(30))?;
-        let result = self
-            .calibrated(req, &plan, obs)
-            .and_then(|c| self.focus_sweep(&plan, req, c.cal.integration, start, obs));
+        let result = self.calibrated(req, &plan, obs).and_then(|mut c| {
+            let sweep = self.focus_sweep(&plan, req, c.cal.integration, start, obs);
+            // The sweep parks the drum on the film line and STOP leaves the holder pulled in
+            // there; a scan's ending returns it. Neither the image window alone nor drum home
+            // did on the 848, so start the image scan and let `settle` stop it at once. Also
+            // after a failed or canceled sweep (not watching the cancel flag), unless the
+            // scanner is gone.
+            let gone = sweep
+                .as_ref()
+                .err()
+                .is_some_and(|e| e.is_disconnect() || matches!(e, Error::NotResponding(_)));
+            let started = if gone {
+                Ok(())
+            } else {
+                self.start_image_scan(&mut c.win, &plan, &())
+            };
+            let sweep = sweep?;
+            started.map(|()| sweep)
+        });
         let settled = self.settle(result.as_ref().err());
         let sweep = result?;
         settled?;

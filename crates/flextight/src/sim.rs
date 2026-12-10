@@ -2207,6 +2207,72 @@ mod tests {
         assert!(scanner.check_focus(&req, &mut ()).is_err());
     }
 
+    /// Forwards to a simulator and records each command, one ready poll standing for a wait.
+    struct CdbTap {
+        sim: Sim848,
+        log: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,
+    }
+
+    impl ScsiDevice for CdbTap {
+        fn execute(&mut self, cdb: &[u8], data: DataPhase<'_>, t: Duration) -> Result<usize> {
+            let mut log = self.log.lock().unwrap();
+            if !(cdb[0] == 0xDF && log.last().is_some_and(|l| l[0] == 0xDF)) {
+                log.push(cdb.to_vec());
+            }
+            drop(log);
+            self.sim.execute(cdb, data, t)
+        }
+    }
+
+    /// The sweep parks the drum on the film line and STOP leaves the holder pulled in there on
+    /// the 848; neither a SET WINDOW back on the drum start nor drum home before STOP returned
+    /// it. A check-focus starts the image scan as a scan does after its sweep, then stops it
+    /// without reading a line.
+    #[test]
+    fn check_focus_starts_the_image_scan_and_stops_it() {
+        let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
+        let log = std::sync::Arc::default();
+        let tap = CdbTap {
+            sim: Sim848::new(test_chart),
+            log: std::sync::Arc::clone(&log),
+        };
+        let mut scanner = Scanner::open(Box::new(tap)).unwrap();
+        let mut req = ScanRequest::whole_frame(frame);
+        req.dpi = Some(800.0);
+        (req.crop_left, req.crop_top, req.crop_width, req.crop_height) = (2.0, 2.1, 2.0, 0.5);
+        scanner.check_focus(&req, &mut ()).unwrap();
+        let log = log.lock().unwrap().clone();
+        let ops: Vec<u8> = log.iter().map(|c| c[0]).collect();
+        let n = ops.len();
+        // The sweep's last READ and STOP, the image window and SCAN, then STOP and a ready poll.
+        assert_eq!(
+            ops[n - 9..],
+            [0x28, 0xDB, 0xDF, 0x24, 0xDF, 0x1B, 0xDF, 0xDB, 0xDF],
+            "{ops:02x?}"
+        );
+        assert_eq!(log[n - 4], crate::cdb::scan(1, 0).bytes);
+        // The same SCAN a scan sends after its sweep, and no motor move.
+        let mut scan = Vec::new();
+        let tap = CdbTap {
+            sim: Sim848::new(test_chart),
+            log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        };
+        let scan_log = std::sync::Arc::clone(&tap.log);
+        let mut scanner = Scanner::open(Box::new(tap)).unwrap();
+        req.autofocus = true;
+        scanner.acquire(&req, &mut ()).unwrap();
+        scan.extend(
+            scan_log
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c[0] == 0x1B)
+                .cloned(),
+        );
+        assert_eq!(scan.last(), Some(&log[n - 4]));
+        assert!(!ops.contains(&0xE0));
+    }
+
     #[test]
     fn previews_never_focus() {
         let frame = *FRAMES_848.iter().find(|f| f.name == "60x60").unwrap();
