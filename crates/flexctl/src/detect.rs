@@ -17,14 +17,30 @@ use flextight::sim::{SimConfig, SimStrip};
 
 use crate::Result;
 
+/// What `detect` and `dx` look at: a file or a simulated strip, and how to read it.
 #[derive(Args)]
-pub struct DetectArgs {
+pub struct SourceArgs {
     /// A 3F or TIFF to look at. Without it, --sim-strip is previewed in the simulator.
     input: Option<PathBuf>,
     /// Preview a synthetic strip in the simulator instead: `35mm`, `120` or `single`, with
     /// options such as `35mm,positive,skew=1.5,blank=2` (see `SimStrip::parse`).
     #[arg(long, conflicts_with = "input")]
     sim_strip: Option<String>,
+    /// Film is slide film (dense rebate). Default: from the file's setting, or the strip.
+    #[arg(long)]
+    positive: Option<bool>,
+    /// Resolution of the input when its own is missing or wrong (TIFFs re-saved elsewhere).
+    #[arg(long)]
+    dpi: Option<f64>,
+    /// Print one JSON object instead of text.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args)]
+pub struct DetectArgs {
+    #[command(flatten)]
+    pub source: SourceArgs,
     /// Keep this much film base around each picture, mm (negative trims into it).
     #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
     margin: f32,
@@ -35,21 +51,13 @@ pub struct DetectArgs {
     /// Ignore any nominal size (detect from the pixels alone).
     #[arg(long, conflicts_with = "nominal")]
     no_nominal: bool,
-    /// Film is slide film (dense rebate). Default: from the file's setting, or the strip.
-    #[arg(long)]
-    positive: Option<bool>,
-    /// Resolution of the input when its own is missing or wrong (TIFFs re-saved elsewhere).
-    #[arg(long)]
-    dpi: Option<f64>,
     /// Write an 8-bit TIFF of the image with the pictures (green) and crops (yellow) drawn.
     #[arg(long)]
     overlay: Option<PathBuf>,
-    /// Also read the DX edge code on the rebate: film stock and frame numbers.
-    #[arg(long)]
+    /// Also read the DX edge code on the rebate: film stock and frame numbers (not with --json;
+    /// `flexctl dx --json` has its own shape).
+    #[arg(long, conflicts_with = "json")]
     pub dx: bool,
-    /// Print one JSON object instead of text (not with `detect --dx`; `dx` has its own shape).
-    #[arg(long, conflicts_with = "dx")]
-    pub json: bool,
 }
 
 fn parse_size(s: &str) -> std::result::Result<(f32, f32), String> {
@@ -59,7 +67,7 @@ fn parse_size(s: &str) -> std::result::Result<(f32, f32), String> {
 }
 
 /// The image to look at, its dpi, frame name and whether it is slide film.
-fn load(a: &DetectArgs) -> Result<(Image, f64, Option<String>, bool)> {
+fn load(a: &SourceArgs) -> Result<(Image, f64, Option<String>, bool)> {
     if let Some(path) = &a.input {
         let doc = crate::open_scan(path)?;
         let frame = doc
@@ -126,7 +134,7 @@ fn detect_for(
 }
 
 /// `flexctl dx`: only the DX edge code (and the frames' edge numbers).
-pub fn run_dx(a: DetectArgs) -> Result<()> {
+pub fn run_dx(a: SourceArgs) -> Result<()> {
     let (image, dpi, frame, file_positive) = load(&a)?;
     if dpi <= 0.0 {
         return Err("the input has no resolution; give --dpi".into());
@@ -343,7 +351,7 @@ impl DxReport {
 }
 
 pub fn run(a: DetectArgs) -> Result<()> {
-    let (image, dpi, frame, file_positive) = load(&a)?;
+    let (image, dpi, frame, file_positive) = load(&a.source)?;
     if dpi <= 0.0 {
         return Err("the input has no resolution; give --dpi".into());
     }
@@ -354,7 +362,7 @@ pub fn run(a: DetectArgs) -> Result<()> {
     } else {
         a.nominal.map(Some)
     };
-    let positive = a.positive.unwrap_or(file_positive);
+    let positive = a.source.positive.unwrap_or(file_positive);
     let start = std::time::Instant::now();
     let (d, nominal) = detect_for(
         &image,
@@ -366,7 +374,7 @@ pub fn run(a: DetectArgs) -> Result<()> {
     );
     let took = start.elapsed();
     let margin = a.margin / 10.0;
-    if a.json {
+    if a.source.json {
         let frames: Vec<_> = d
             .frames
             .iter()
@@ -585,16 +593,11 @@ mod tests {
 
     #[test]
     fn sim_strip_with_a_dx_code_yields_four_frames_and_edge_numbers() {
-        let a = DetectArgs {
+        let a = SourceArgs {
             input: None,
             sim_strip: Some("35mm-rebate,dx=95-13,dxframe=7".into()),
-            margin: 0.0,
-            nominal: None,
-            no_nominal: false,
             positive: None,
             dpi: None,
-            overlay: None,
-            dx: true,
             json: false,
         };
         let (image, dpi, frame, positive) = load(&a).unwrap();
