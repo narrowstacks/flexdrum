@@ -364,10 +364,13 @@ fn fit_negative(
     if film == Film::ColorNegative {
         p.crosstalk = DEFAULT_CROSSTALK;
     }
-    // A strip: the fit covers all its frames, and the frames scanned from it share it.
+    // A strip: the fit covers all its frames. Nobody asked for it, so scans refit (#319).
     if base.is_none() && sample.pictures.len() >= 2 {
         let fit = p.clone();
         p.join_roll(&roll::new_id(), sample.pictures.len() as u32, &fit);
+        if let Some(r) = p.roll.as_mut() {
+            r.explicit = false;
+        }
     }
     p
 }

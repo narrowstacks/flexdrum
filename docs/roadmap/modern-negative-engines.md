@@ -19,10 +19,11 @@ Implemented (2026-12-05), on top of the density engine in `negative.rs`:
   regions, each weighing the same (strided to the smallest one's size). The base is the median of
   the rebate samples found, else estimated over all the film. A preview on which detection finds
   two or more pictures is fitted this way automatically and gets a roll id. Scans do not carry
-  it: a batch scan sharing the preview's look gets the film base and ranges of its own pixels
-  and keeps the look's adjustments (#319), so "Fit roll" over the marked scans is how a strip's
-  frames are matched again. "Fit roll" in the Negative section fits over a preview's crops, or
-  over the marked scans. Stored in the
+  an automatic roll: a batch scan sharing the preview's look gets the film base and ranges of
+  its own pixels and keeps the look's adjustments (#319). "Fit roll" in the Negative section
+  fits over a preview's crops, or over the marked scans, and marks the roll explicit
+  (`Explicit` in `Roll`); scans of a preview with an explicit roll follow it. Fit roll over the
+  marked scans matches a strip's frames again after the fact. Stored in the
   `FlexdrumEngine` key only (`Roll`: id, frame count, base, ranges, follow), so the FlexColor
   flavor drops it with the rest of the engine choice. Each frame keeps its own adjustments; "Use
   roll fit" off fits the frame alone over the roll's base, on restores the roll's ranges.

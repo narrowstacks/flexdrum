@@ -421,7 +421,7 @@ impl Workspace {
                 .icon(icon(IconName::Film))
                 .label("Fit roll")
                 .tooltip(if preview {
-                    "One fit over all crops on the preview. Each scan gets its own fit; mark the scans and fit the roll to match them"
+                    "One fit over all crops, shared by every frame scanned from them"
                 } else {
                     "One fit over the marked scans, so the frames of a roll match"
                 })

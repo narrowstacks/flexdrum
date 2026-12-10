@@ -96,6 +96,15 @@ pub struct Roll {
     /// This frame develops with the roll's fit; false when it was fitted on its own.
     #[serde(rename = "Follow")]
     pub follow: bool,
+    /// The user made this roll fit (Fit roll, `flexctl negative`), rather than a fit that found
+    /// several pictures on one image. Scans that share a preview's look keep an explicit roll
+    /// and refit an automatic one (#319). Missing in older files: automatic.
+    #[serde(
+        rename = "Explicit",
+        default,
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub explicit: bool,
 }
 
 /// Strongest crosstalk correction the setting accepts.
@@ -250,8 +259,9 @@ impl NegativeParams {
         })
     }
 
-    /// Makes this frame part of a roll: takes the roll's base and ranges (when `follow`) and
-    /// remembers them. Adjustments (exposure, balance, contrast, crosstalk) stay the frame's own.
+    /// Makes this frame part of a roll the user fitted ([`Roll::explicit`]): takes the roll's
+    /// base and ranges (when `follow`) and remembers them. Adjustments (exposure, balance,
+    /// contrast, crosstalk) stay the frame's own.
     pub fn join_roll(&mut self, id: &str, frames: u32, fit: &NegativeParams) {
         self.base = fit.base;
         self.d_min = fit.d_min;
@@ -265,6 +275,7 @@ impl NegativeParams {
             d_max: fit.d_max,
             rebate_base: fit.rebate_base,
             follow: true,
+            explicit: true,
         });
     }
 

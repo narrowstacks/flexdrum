@@ -15,8 +15,8 @@ use flexdrum_imaging::workflow::{self, ScanDetails};
 pub enum ScanLook {
     /// The batch shares the preview's setting, refitted on each frame: levels for the classic
     /// engine; film base and density ranges for a negative on Print or Flat, which keeps the
-    /// look's exposure, balance, print contrast and crosstalk. A roll fit from the preview does
-    /// not carry over: Roll fit over the scans lines a strip up again.
+    /// look's exposure, balance, print contrast and crosstalk. A roll fit the user made (Fit
+    /// roll over the preview's crops) is kept and followed instead; an automatic one is not.
     Shared(ImageSetting),
     /// No shared setting (no preview, or a crop with its own film type or conversion): the
     /// frame is fitted on its own from the film's defaults.
@@ -37,8 +37,12 @@ impl ScanLook {
             ScanLook::Shared(b) if develop::engine(&b) == EngineKind::Classic => {
                 fit_for(EngineKind::Classic, b, image, FitHints::default())
             }
-            // The preview's base and ranges fit the preview, not this frame (#319).
-            ScanLook::Shared(b) if develop::negative_params(&b).is_some() => {
+            // The preview's base and ranges fit the preview, not this frame, unless the user
+            // fitted them as a roll on purpose (#319).
+            ScanLook::Shared(b)
+                if develop::negative_params(&b)
+                    .is_some_and(|p| !p.roll.is_some_and(|r| r.explicit)) =>
+            {
                 develop::auto_correct(&b, image, None, hints)
             }
             ScanLook::Shared(s) | ScanLook::Fitted(s) => s,
@@ -263,9 +267,22 @@ mod tests {
         assert_eq!(doc.current().correction, refit.correction);
     }
 
+    /// `s` with its roll made automatic, as a fit that finds several pictures leaves it (and as
+    /// files from before the flag read).
+    fn automatic_roll(mut s: ImageSetting) -> ImageSetting {
+        let engine = s.extra.get_mut("FlexdrumEngine").unwrap();
+        let roll = engine.as_dictionary_mut().unwrap().get_mut("Roll").unwrap();
+        roll.as_dictionary_mut()
+            .unwrap()
+            .remove("Explicit")
+            .unwrap();
+        assert!(!develop::negative_params(&s).unwrap().roll.unwrap().explicit);
+        s
+    }
+
     /// A shared Print or Flat look gets the film base and density ranges of each scan, as a
     /// fresh fit of the frame would, and keeps the user's exposure, balance, print contrast and
-    /// crosstalk. The preview's roll does not carry over (#319).
+    /// crosstalk. An automatic roll from the preview does not carry over (#319).
     #[test]
     fn a_shared_negative_look_is_refitted_per_scan_keeping_the_adjustments() {
         for engine in [EngineKind::Print, EngineKind::Flat] {
@@ -286,6 +303,7 @@ mod tests {
                 },
             );
             develop::set_crosstalk(&mut base, 1.2);
+            let base = automatic_roll(base);
             let p = develop::negative_params(&base).unwrap();
             assert_eq!(p.base, preview.base);
 
@@ -317,6 +335,30 @@ mod tests {
                 "{engine:?}: the preview's roll stays behind"
             );
         }
+    }
+
+    /// A roll the user fitted on the preview's crops is kept: each scan follows it as it is, and
+    /// can still opt out and back in (#319).
+    #[test]
+    fn a_shared_explicit_roll_is_followed_by_the_scan() {
+        let mut base = negative(EngineKind::Print);
+        let mut fit = develop::negative_params(&base).unwrap();
+        fit.base = [0.9, 0.5, 0.3];
+        fit.d_min = [0.4, 0.5, 0.6];
+        fit.d_max = [2.0, 2.1, 2.2];
+        assert!(develop::join_roll(&mut base, "R1", 3, &fit));
+        let doc = finish(ScanLook::Shared(base.clone()), None);
+        assert_eq!(stored(&doc), base);
+
+        let mut s = doc.current();
+        let own = develop::fit_own(&s, &image(), FitHints::default()).unwrap();
+        develop::follow_roll(&mut s, false, &own);
+        let out = develop::negative_params(&s).unwrap();
+        assert_eq!((out.d_min, out.d_max), (own.d_min, own.d_max));
+        assert!(out.roll.as_ref().is_some_and(|r| !r.follow && r.explicit));
+        develop::follow_roll(&mut s, true, &own);
+        let back = develop::negative_params(&s).unwrap();
+        assert_eq!((back.d_min, back.d_max), (fit.d_min, fit.d_max));
     }
 
     /// What the app shows for a scan is what anything reading the file renders (#319): the fit a

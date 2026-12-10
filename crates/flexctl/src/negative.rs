@@ -32,7 +32,8 @@ pub fn fit_line(p: &NegativeParams) -> String {
     );
     if let Some(r) = &p.roll {
         line += &format!(
-            ", roll {} of {} frames ({})",
+            ", {}roll {} of {} frames ({})",
+            if r.explicit { "" } else { "automatic " },
             r.id,
             r.frames,
             if r.follow { "follows it" } else { "own fit" }
@@ -61,6 +62,7 @@ pub fn fit_json(p: &NegativeParams) -> serde_json::Value {
             "id": r.id,
             "frames": r.frames,
             "follow": r.follow,
+            "explicit": r.explicit,
         })),
     })
 }
@@ -258,6 +260,7 @@ mod tests {
         assert_eq!(j["density_max"][2], 1.5);
         assert_eq!(j["base_from_rebate"], true);
         assert_eq!(j["roll"]["frames"], 3);
+        assert_eq!(j["roll"]["explicit"], true);
         assert_eq!(j["output"], "Print (contrast 1)");
     }
 }
