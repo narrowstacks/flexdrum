@@ -38,7 +38,7 @@ ravif = { version = "0.13", default-features = false, features = ["threading"] }
 # Contact sheets: the built-in font's metrics and outlines, and drawing its text on JPEG pages.
 # Both pure Rust and already in the lockfile (GPUI uses them).
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 # Reading reference pictures for Match to a reference (reference.rs): JPEG, PNG and TIFF with
 # their embedded profiles. Already in the lockfile (the app and the library use it).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
