@@ -201,6 +201,14 @@ impl Workspace {
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
         self.batch_engine = self.engine;
+        let roll_note = (!planned.is_empty())
+            .then(|| {
+                let sizes = planned
+                    .iter()
+                    .map(|(_, j)| (j.request.crop_width, j.request.crop_height));
+                self.roll_for_batch(self.batch_film, sizes.collect::<Vec<_>>(), cx)
+            })
+            .flatten();
         let jobs: Vec<ScanJob> = planned
             .into_iter()
             .map(|(n, job)| {
@@ -242,6 +250,9 @@ impl Workspace {
         self.status = status;
         if skipped > 0 {
             self.status += &format!(" ({skipped} skipped: their files exist)");
+        }
+        if let Some(note) = roll_note {
+            self.status = format!("{} {note}", self.status);
         }
         cx.notify();
     }

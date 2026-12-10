@@ -1,0 +1,45 @@
+# A batch of another film type than the roll's last batch starts a new roll (#320): slides on an
+# E100 roll, then color negatives, which must not carry the slide stock or count on its frames.
+sim
+idle 60
+drag 400 120 650 370
+click-id tab-info
+click-id section-roll
+click-id roll-new
+click-id roll-label
+type 2026-041
+click-id roll-stock
+type Kodak Ektachrome E100
+keys secondary-1
+idle 30
+expect film=Positive
+click-id scan
+idle 300
+expect roll: 2026-041
+expect stock=Kodak Ektachrome E100 ei=- next_frame=2
+# Same holder, same film type: the next batch stays on the roll.
+click-id doc-0
+idle 30
+click-id scan
+idle 300
+expect roll: 2026-041
+expect next_frame=3
+# Color negative: a new roll, without the slide stock.
+click-id doc-0
+idle 30
+keys secondary-2
+idle 30
+expect film=ColorNegative
+sim-hold
+click-id scan
+wait-for live: Job(3) partial
+expect status: Scanning 1 frame(s)... New roll: film type changed from Positive to Color negative (2026-042).
+scroll-to roll-stock
+shot roll-break.png
+sim-release
+idle 300
+expect roll: 2026-042
+expect stock=- ei=- next_frame=2
+expect roll=2026-041 frame=1
+expect roll=2026-041 frame=2
+expect roll=2026-042 frame=1
