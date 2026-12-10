@@ -441,8 +441,10 @@ marked, before and after:
   dropped like a cable.
 - Ideas 2, 3, 5 and 6: lighter colored scratches, learning from brush edits, the optional LaMa
   fill, and the downsampled pyramid if detection becomes the bottleneck.
-- The viewer at fit repairs its working copy at the copy's dpi, so it differs from the export
-  (#203 measured it); it could show the full-resolution patch downscaled.
+- The viewer at fit first repairs its working copy at the copy's dpi, which finds more than
+  the export (#203 measured it), then shows the whole scan's repair box-downscaled as the copy
+  is (`SharedRepair::view_repair`, #218), which equals the export's repair downscaled. Under
+  the Reduced tile cache it keeps its own repair.
 - Idea 7, the B&W RGB-cue validation with labels (the bench's CSV is the tool); until then the
   RGB term stays small.
 - Acceptance criteria not yet met or measured: every dust speck of the pilot's labeled set kept

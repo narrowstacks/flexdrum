@@ -1,0 +1,12 @@
+# Under the Reduced tile cache the whole scan's dust repair is not made ahead of a zoom: the fit
+# view keeps its own repair (see dust-full.txt).
+# env: FLEXDRUM_UITEST_PROFILE=reduced
+dusty-fixture dusty-large.fff
+open out:dusty-large.fff
+idle 60
+click-id tab-develop
+click-id dust-on
+idle 60
+expect dust: on=true
+expect fit=own
+expect-not marked=0

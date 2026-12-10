@@ -35,7 +35,10 @@ sharpness, grain and dust, and a loupe for focus checks.
   repair's margins, the bicubic taps of a skew) and equals a crop of `develop` exactly, in every
   orientation, skewed, sharpened and dust-repaired (unit tests). The dust repair and its mask are
   found once on the whole scan (`tile::shared_repair`, the mask kept as its marked pixels) and
-  shared by every tile, and by the "before" tiles when their repair is the same.
+  shared by every tile, and by the "before" tiles when their repair is the same. It is made in
+  the background once a dust setting renders at fit (#116, `workspace/full_dust.rs`; not under
+  the Reduced tile cache), so zooming in finds it made; a repair being made is shared, never
+  made twice (`RepairCache::get_or_make`).
 - Overlays per tile: each tile keeps the clipping map of its own output-space pixels (made only
   once a clipping overlay is on; a tile rendered before that develops again for it) and makes
   the shadows and highlights overlays from it; its dust mask overlay is the whole-scan mask

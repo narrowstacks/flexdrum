@@ -5,7 +5,7 @@
 use crate::develop;
 use crate::image::Image;
 use crate::orient::Orient;
-use crate::repair::{Mask, Patch};
+use crate::repair::{Mask, Params, Patch, state};
 use crate::settings::ImageSetting;
 use crate::straighten;
 
@@ -21,6 +21,8 @@ pub fn output_size(linear: &Image, s: &ImageSetting) -> (usize, usize) {
 /// (in scan pixels, unoriented), kept as its marked pixels only.
 pub struct SharedRepair {
     pub patch: Patch,
+    /// What the repair does besides the patch (the grain filter) and the resolution it ran at.
+    p: Params,
     /// Size of the scan, pixels.
     size: (usize, usize),
     /// Marked pixels in raster order, and their states.
@@ -49,6 +51,96 @@ impl SharedRepair {
     }
 }
 
+/// Output rows [`SharedRepair::view_repair`] makes per worker job: a few megabytes of scan
+/// rows each, never a full-size copy.
+const VIEW_BAND_ROWS: usize = 16;
+
+impl SharedRepair {
+    /// The whole-scan repair seen at a working copy's size: `linear` (the scan this repair was
+    /// found on) with the patch written and the grain filter run, box-averaged to `w` x `h`
+    /// exactly as [`Image::downscale_to`] makes the working copy, and its marks, a working-copy
+    /// pixel taking the mark of any scan pixel it averages (dust before scratches and brush).
+    /// The working copy then shows what an export repairs, not a repair of its own at a lower
+    /// resolution, which finds more. `key` is the working copy's [`develop::RepairKey`], under
+    /// which its renders look the repair up. Works in bands of rows, never a full-size copy.
+    pub fn view_repair(
+        &self,
+        linear: &Image,
+        (w, h): (usize, usize),
+        key: develop::RepairKey,
+    ) -> develop::Repaired {
+        let (sw, sh) = self.size;
+        assert_eq!(
+            (linear.width, linear.height),
+            self.size,
+            "the scan repaired"
+        );
+        let (w, h) = (w.clamp(1, sw), h.clamp(1, sh));
+        // Image::downscale_to's boxes: output o averages source pixels a..b.
+        let span = |o: usize, src: usize, dst: usize| {
+            let a = o * src / dst;
+            (a, ((o + 1) * src / dst).max(a + 1))
+        };
+        let xs: Vec<(usize, usize)> = (0..w).map(|ox| span(ox, sw, w)).collect();
+        let bands: Vec<usize> = (0..h).step_by(VIEW_BAND_ROWS).collect();
+        let parts = flexdrum_pool::map(bands, |oy0| {
+            let oy1 = (oy0 + VIEW_BAND_ROWS).min(h);
+            let (y0, y1) = (span(oy0, sh, h).0, span(oy1 - 1, sh, h).1);
+            let ctx = grow((0, y0, sw, y1 - y0), self.p.margin(), (sw, sh));
+            let part = self
+                .patch
+                .apply_part(&crop(linear, ctx), (ctx.0, ctx.1), &self.p);
+            let mut out = vec![0u16; (oy1 - oy0) * w * 3];
+            let mut acc = vec![0u64; w * 3];
+            for (oy, dst) in (oy0..oy1).zip(out.chunks_exact_mut(w * 3)) {
+                let (a, b) = span(oy, sh, h);
+                acc.fill(0);
+                for y in a..b {
+                    let row = part.row(y - ctx.1);
+                    for (sum, &(x0, x1)) in acc.as_chunks_mut::<3>().0.iter_mut().zip(&xs) {
+                        for px in row[x0 * 3..x1 * 3].as_chunks::<3>().0 {
+                            for c in 0..3 {
+                                sum[c] += u64::from(px[c]);
+                            }
+                        }
+                    }
+                }
+                let sums = acc.as_chunks::<3>().0;
+                for ((d, sum), &(x0, x1)) in
+                    dst.as_chunks_mut::<3>().0.iter_mut().zip(sums).zip(&xs)
+                {
+                    let n = ((b - a) * (x1 - x0)) as u64;
+                    *d = sum.map(|v| (v / n) as u16);
+                }
+            }
+            out
+        });
+        let image = Image {
+            width: w,
+            height: h,
+            data: parts.concat(),
+        };
+        let of = |n: usize, spans: &[(usize, usize)]| {
+            let mut to = vec![0; n];
+            for (o, &(a, b)) in spans.iter().enumerate() {
+                to[a..b].fill(o);
+            }
+            to
+        };
+        let ox = of(sw, &xs);
+        let oy = of(sh, &(0..h).map(|o| span(o, sh, h)).collect::<Vec<_>>());
+        let mut mask = Mask::new(w, h);
+        for (&i, &v) in self.at.iter().zip(&self.states) {
+            let o = oy[i / sw] * w + ox[i % sw];
+            let dust = matches!(v, state::DUST | state::GROWN);
+            if dust || mask.data[o] == state::CLEAN {
+                mask.data[o] = v;
+            }
+        }
+        develop::Repaired { key, image, mask }
+    }
+}
+
 /// The dust repair every rect of `linear` under `s` shares, None when the setting repairs
 /// nothing. A repair's marks reach arbitrarily far (see [`crate::repair`]), so it is found on
 /// the whole scan once, keeping only the pixels it writes and marks. Brush edits are in scan
@@ -60,6 +152,7 @@ pub fn shared_repair(linear: &Image, s: &ImageSetting, dpi: f64) -> Option<Share
     let (at, states) = marks.into_marked();
     Some(SharedRepair {
         patch,
+        p: plan.p,
         size: (linear.width, linear.height),
         at,
         states,
@@ -370,6 +463,47 @@ mod tests {
                         24,
                         &format!("{what} skew {deg} r{rotation}"),
                     );
+                }
+            }
+        }
+    }
+
+    /// The working copy's repair from the whole scan's is the full-resolution repair, downscaled
+    /// as the working copy is, and marks every box that holds a mark.
+    #[test]
+    fn view_repair_is_the_full_repair_downscaled() {
+        let mut scan = grainy(150, 130, 5);
+        let specks: Vec<_> = (0..10)
+            .map(|i| (8 + (i * 23) % 130, 8 + i * 12, 1 + i % 3))
+            .collect();
+        add_specks(&mut scan, &specks);
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            for grain in [false, true] {
+                let what = format!("{detector:?} grain {grain}");
+                let s = dusty(sharp(), detector, grain);
+                let full = develop::repair(&scan, &s, 2400.0).unwrap();
+                let shared = shared_repair(&scan, &s, 2400.0).unwrap();
+                for (w, h) in [(150, 130), (61, 53), (40, 34)] {
+                    let key = develop::repair_key(&s, 2400.0 * w as f64 / 150.0).unwrap();
+                    let v = shared.view_repair(&scan, (w, h), key.clone());
+                    assert_eq!(v.key, key);
+                    let want = full.image.downscale_to(w, h);
+                    assert!(v.image == want, "{what} {w}x{h}: pixels differ");
+                    let marked = |m: &Mask| m.data.iter().filter(|&&v| v != state::CLEAN).count();
+                    assert!(marked(&v.mask) > 0, "{what} {w}x{h}: nothing marked");
+                    for y in 0..h {
+                        for x in 0..w {
+                            let (x0, x1) = (x * 150 / w, ((x + 1) * 150 / w).max(x * 150 / w + 1));
+                            let (y0, y1) = (y * 130 / h, ((y + 1) * 130 / h).max(y * 130 / h + 1));
+                            let any = (y0..y1)
+                                .any(|yy| (x0..x1).any(|xx| full.mask.get(xx, yy) != state::CLEAN));
+                            assert_eq!(
+                                v.mask.get(x, y) != state::CLEAN,
+                                any,
+                                "{what} {w}x{h} at {x},{y}"
+                            );
+                        }
+                    }
                 }
             }
         }

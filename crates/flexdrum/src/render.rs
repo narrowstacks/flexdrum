@@ -1,7 +1,7 @@
 //! Turning documents into pixels on screen, off the UI thread.
 
-use std::any::Any;
-use std::sync::{Arc, Mutex};
+use std::any::{Any, TypeId};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
@@ -336,16 +336,23 @@ impl RenderInput {
 /// (Exposure, color, curves, orientation) does not find and repair dust again: the working
 /// copy's, its draft's and the whole scan's that the tiles share, each by the image repaired and
 /// the [`RepairKey`]. Clones share one cache; it is locked only to look up and keep, never
-/// while a repair runs. Only the viewer uses it: batch and export renders repair dust themselves.
+/// while a repair runs. A repair being made is shared too: a second caller asking for it waits
+/// for the first one's instead of making it again (the whole scan's takes seconds and hundreds
+/// of megabytes). Only the viewer uses it: batch and export renders repair dust themselves.
 #[derive(Clone, Default)]
 pub struct RepairCache(Arc<Mutex<Vec<Repair>>>);
+
+/// A repair, made or being made: None in the cell when the setting repaired nothing.
+type Made = Arc<OnceLock<Option<Arc<dyn Any + Send + Sync>>>>;
 
 struct Repair {
     /// The image repaired; held so its identity cannot be reused by another image.
     image: Arc<Image>,
     key: RepairKey,
-    /// A [`develop::Repaired`] of a working copy or a `tile::SharedRepair` of a scan.
-    repair: Arc<dyn Any + Send + Sync>,
+    /// What the repair is: a [`develop::Repaired`] of a working copy or a `tile::SharedRepair`
+    /// of a scan.
+    kind: TypeId,
+    made: Made,
 }
 
 /// Repairs kept per image: the picture's and its "before"'s.
@@ -358,32 +365,35 @@ impl RepairCache {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The kept repair `key` asks of `image`.
+    /// The kept repair `key` asks of `image`, when it is made (not one still being made).
     pub fn get<T: Any + Send + Sync>(&self, image: &Arc<Image>, key: &RepairKey) -> Option<Arc<T>> {
-        self.lock()
-            .iter()
-            .filter(|r| Arc::ptr_eq(&r.image, image) && r.key == *key)
-            .find_map(|r| r.repair.clone().downcast().ok())
+        let made = self.find::<T>(&self.lock(), image, key)?;
+        made.get()?.clone()?.downcast().ok()
     }
 
-    /// The repair `key` asks of `image`: the kept one, or `make`'s, then kept.
-    pub fn get_or_make<T: Any + Send + Sync>(
+    fn find<T: Any>(&self, kept: &[Repair], image: &Arc<Image>, key: &RepairKey) -> Option<Made> {
+        kept.iter()
+            .find(|r| Arc::ptr_eq(&r.image, image) && r.key == *key && r.kind == TypeId::of::<T>())
+            .map(|r| r.made.clone())
+    }
+
+    /// Keeps `made` as the repair `key` asks of `image`, in place of one kept, dropping the
+    /// oldest beyond the limits.
+    fn keep<T: Any>(
         &self,
+        kept: &mut Vec<Repair>,
         image: &Arc<Image>,
         key: &RepairKey,
-        make: impl FnOnce() -> Option<T>,
-    ) -> Option<Arc<T>> {
-        if let Some(r) = self.get(image, key) {
-            return Some(r);
-        }
-        let made = Arc::new(make()?);
-        let mut kept = self.lock();
+        made: Made,
+    ) {
         let same = |r: &Repair| Arc::ptr_eq(&r.image, image);
-        kept.retain(|r| !(same(r) && r.key == *key && r.repair.is::<T>()));
+        let kind = TypeId::of::<T>();
+        kept.retain(|r| !(same(r) && r.key == *key && r.kind == kind));
         kept.push(Repair {
             image: image.clone(),
             key: key.clone(),
-            repair: made.clone(),
+            kind,
+            made,
         });
         if kept.iter().filter(|r| same(r)).count() > REPAIRS_PER_IMAGE {
             let oldest = kept.iter().position(same).expect("one of this image");
@@ -392,7 +402,38 @@ impl RepairCache {
         if kept.len() > REPAIRS {
             kept.remove(0);
         }
-        Some(made)
+    }
+
+    /// The repair `key` asks of `image`: the kept one, the one another caller is making (waited
+    /// for), or `make`'s, then kept.
+    pub fn get_or_make<T: Any + Send + Sync>(
+        &self,
+        image: &Arc<Image>,
+        key: &RepairKey,
+        make: impl FnOnce() -> Option<T>,
+    ) -> Option<Arc<T>> {
+        let made = {
+            let mut kept = self.lock();
+            match self.find::<T>(&kept, image, key) {
+                Some(m) => m,
+                None => {
+                    let m = Made::default();
+                    self.keep::<T>(&mut kept, image, key, m.clone());
+                    m
+                }
+            }
+        };
+        let r = made.get_or_init(|| make().map(|t| Arc::new(t) as Arc<dyn Any + Send + Sync>));
+        r.clone()?.downcast().ok()
+    }
+
+    /// Keeps `repair` as the one `key` asks of `image`, replacing any kept: a repair of the
+    /// working copy made from the whole scan's.
+    pub fn put<T: Any + Send + Sync>(&self, image: &Arc<Image>, key: &RepairKey, repair: T) {
+        let made = Made::new(OnceLock::from(Some(
+            Arc::new(repair) as Arc<dyn Any + Send + Sync>
+        )));
+        self.keep::<T>(&mut self.lock(), image, key, made);
     }
 }
 
@@ -1476,6 +1517,48 @@ mod tests {
             conv.apply(&mut sample);
             Histogram::of(&sample, false);
         });
+    }
+
+    /// A repair asked for twice at once is made once: the second caller waits for the first
+    /// one's. One not yet made is not there to `get`; a `put` replaces a kept one.
+    #[test]
+    fn repair_cache_makes_a_repair_asked_for_twice_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut s = default_setting(Film::Positive);
+        let on = develop::Dust {
+            on: true,
+            ..develop::dust(&s)
+        };
+        develop::set_dust(&mut s, &on);
+        let key = develop::repair_key(&s, 2400.0).unwrap();
+        let image = Arc::new(Image::new(4, 4));
+        let cache = RepairCache::default();
+        let made = AtomicUsize::new(0);
+        let (started, go) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+        std::thread::scope(|t| {
+            let slow = t.spawn(|| {
+                cache.get_or_make(&image, &key, || {
+                    started.wait();
+                    go.wait();
+                    made.fetch_add(1, Ordering::SeqCst);
+                    Some(7u32)
+                })
+            });
+            started.wait();
+            assert!(cache.get::<u32>(&image, &key).is_none(), "not made yet");
+            let waiter = t.spawn(|| {
+                cache.get_or_make(&image, &key, || {
+                    made.fetch_add(1, Ordering::SeqCst);
+                    Some(8u32)
+                })
+            });
+            go.wait();
+            assert_eq!(slow.join().unwrap().as_deref(), Some(&7));
+            assert_eq!(waiter.join().unwrap().as_deref(), Some(&7));
+        });
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+        cache.put(&image, &key, 9u32);
+        assert_eq!(cache.get::<u32>(&image, &key).as_deref(), Some(&9));
     }
 
     /// With dust on, a change after the repair (Exposure, a turn) reuses the cached repair and

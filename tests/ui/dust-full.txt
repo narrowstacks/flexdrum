@@ -1,0 +1,35 @@
+# The fit view's dust repair comes from the whole scan's (#218), made in the background once
+# the setting renders, so the fit view shows what an export repairs and zooming in finds the
+# repair the tiles share already made (#116). The fixture is larger than the working copy, with
+# specks one to four pixels across.
+dusty-fixture dusty-large.fff
+open out:dusty-large.fff
+idle 60
+click-id tab-develop
+expect dust: on=false
+expect fit=off
+click-id dust-on
+idle 60
+expect dust: on=true
+expect fit=full
+expect-not marked=0
+click-id dust-show
+idle 30
+shot dust-full-fit.png
+# A new level repairs the fit view on its own first, then from the whole scan again.
+drag-id slider-dust-level 60 0
+idle 60
+expect-not level=50
+expect fit=full
+# Auto too.
+click-id dust-auto
+idle 60
+expect detector=Auto
+expect fit=full
+expect-not marked=0
+# Zoomed in, the tiles use the repair already made.
+double-click 510 350
+idle 60
+wait-for tiles: all
+expect view_percent: 100
+shot dust-full-100.png

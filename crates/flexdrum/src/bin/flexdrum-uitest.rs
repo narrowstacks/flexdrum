@@ -1575,6 +1575,15 @@ impl Harness {
                     .map_err(|e| format!("checker-fixture: {e}"))?;
                 println!("checker-fixture {}", path.display());
             }
+            "dusty-fixture" => {
+                let path = output_path(&unquote(rest));
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("dusty-fixture: {e}"))?;
+                }
+                flexdrum_library::fixtures::write_dusty(&path)
+                    .map_err(|e| format!("dusty-fixture: {e}"))?;
+                println!("dusty-fixture {}", path.display());
+            }
             "expect-seamless-tiles" => {
                 let n = self.tile_seams()?;
                 if n == 0 {
