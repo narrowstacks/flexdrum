@@ -196,9 +196,8 @@ impl TileJob {
         let needs = self.want.dust || self.have.iter().any(|(_, t)| t.is_none());
         let shared = self.input.repair_key().and_then(|k| {
             if needs {
-                self.repairs.get_or_make(linear, &k, || {
-                    tile::shared_repair(linear, &self.input.setting, self.input.dpi)
-                })
+                self.repairs
+                    .scan_repair(linear, &self.input.setting, self.input.dpi)
             } else {
                 self.repairs.get(linear, &k)
             }

@@ -10,9 +10,10 @@ use flexdrum_imaging::icc::{
     ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
 };
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::repair::{Mask, state};
+use flexdrum_imaging::repair::{Marks, Mask, state};
 use flexdrum_imaging::settings::{ImageSetting, ToPlist};
 use flexdrum_imaging::sharpness::{FocusMap, Peaks, SoftRegion};
+use flexdrum_imaging::tile::{self, SharedRepair};
 use gpui_kit::RenderImage;
 
 /// Every image handed to GPUI, so its GPU texture can be freed once the app lets go of it.
@@ -355,8 +356,8 @@ struct Repair {
     made: Made,
 }
 
-/// Repairs kept per image: the picture's and its "before"'s.
-const REPAIRS_PER_IMAGE: usize = 2;
+/// Repairs kept per image: the picture's and its "before"'s, and the detections they came from.
+const REPAIRS_PER_IMAGE: usize = 4;
 /// Repairs kept in all: the working copy, its draft and the scan.
 const REPAIRS: usize = 3 * REPAIRS_PER_IMAGE;
 
@@ -427,6 +428,53 @@ impl RepairCache {
         r.clone()?.downcast().ok()
     }
 
+    /// What `setting`'s detector finds on `image` at `dpi`, kept under [`develop::detect_key`]:
+    /// a brush stroke, a fill or a grain filter change reuses it.
+    fn detection(
+        &self,
+        image: &Arc<Image>,
+        setting: &ImageSetting,
+        dpi: f64,
+    ) -> Option<Arc<Marks>> {
+        let key = develop::detect_key(setting, dpi)?;
+        self.get_or_make(image, &key, || {
+            #[cfg(test)]
+            DETECTIONS.with(|n| n.set(n.get() + 1));
+            develop::detection(image, setting, dpi)
+        })
+    }
+
+    /// The repair of a working copy `view` under `setting` (`key` its [`RenderInput::repair_key`]),
+    /// from its kept detection.
+    pub fn view_repair(
+        &self,
+        view: &Arc<Image>,
+        setting: &ImageSetting,
+        key: &RepairKey,
+    ) -> Option<Arc<develop::Repaired>> {
+        self.get_or_make(view, key, || {
+            #[cfg(test)]
+            DUST_REPAIRS.with(|n| n.set(n.get() + 1));
+            let detected = self.detection(view, setting, key.dpi)?;
+            develop::repair_detected(view, setting, key.dpi, &detected)
+        })
+    }
+
+    /// The whole scan's repair under `setting` at `dpi` that its tiles share, from its kept
+    /// detection.
+    pub fn scan_repair(
+        &self,
+        linear: &Arc<Image>,
+        setting: &ImageSetting,
+        dpi: f64,
+    ) -> Option<Arc<SharedRepair>> {
+        let key = develop::repair_key(setting, dpi)?;
+        self.get_or_make(linear, &key, || {
+            let detected = self.detection(linear, setting, dpi)?;
+            tile::shared_repair_detected(linear, setting, dpi, &detected)
+        })
+    }
+
     /// Keeps `repair` as the one `key` asks of `image`, replacing any kept: a repair of the
     /// working copy made from the whole scan's.
     pub fn put<T: Any + Send + Sync>(&self, image: &Arc<Image>, key: &RepairKey, repair: T) {
@@ -441,6 +489,8 @@ impl RepairCache {
 thread_local! {
     /// Dust repairs run by [`render_view`] on this thread.
     static DUST_REPAIRS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Dust detections run by [`RepairCache`] on this thread.
+    static DETECTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What the dust repair marked, drawn as FlexColor's `ShowDamage` did: dust green, scratches
@@ -833,13 +883,9 @@ pub fn render_view(
     clip: (bool, bool),
     repairs: &RepairCache,
 ) -> Rendered {
-    let repaired = input.repair_key().and_then(|key| {
-        repairs.get_or_make(view, &key, || {
-            #[cfg(test)]
-            DUST_REPAIRS.with(|n| n.set(n.get() + 1));
-            develop::repair(view, &input.setting, key.dpi)
-        })
-    });
+    let repaired = input
+        .repair_key()
+        .and_then(|key| repairs.view_repair(view, &input.setting, &key));
     let d = develop::develop_repaired(
         view,
         repaired.as_deref(),
@@ -1570,6 +1616,73 @@ mod tests {
         assert_eq!(made.load(Ordering::SeqCst), 1);
         cache.put(&image, &key, 9u32);
         assert_eq!(cache.get::<u32>(&image, &key).as_deref(), Some(&9));
+    }
+
+    /// A brush stroke repairs again from the kept detection, without detecting again, and
+    /// renders what a render with nothing kept does; a level change detects again.
+    #[test]
+    fn a_brush_stroke_keeps_the_detection() {
+        use flexdrum_imaging::develop::{Dust, DustDetector, Film};
+        use flexdrum_imaging::dust_edits::{DustEdits, Stroke};
+        use flexdrum_imaging::workflow::default_setting;
+        let doc = scan(160, 120, |img| {
+            let _ = img;
+            default_setting(Film::Positive)
+        });
+        let mut img = (*doc.image.load().unwrap()).clone();
+        for (x, y) in [(20, 30), (80, 60), (130, 100), (50, 90)] {
+            for c in 0..3 {
+                img.data[(y * img.width + x) * 3 + c] /= 4;
+            }
+        }
+        let view = Arc::new(img);
+        let color = ViewColor::unmanaged();
+        let count = |n: &'static std::thread::LocalKey<std::cell::Cell<usize>>| n.with(|n| n.get());
+        let render = |s: &ImageSetting, cache: &RepairCache| {
+            render_view(
+                &view,
+                &render_input(s, 2.0, doc.dpi, 0.5, &color),
+                (false, false),
+                cache,
+            )
+        };
+        for detector in [DustDetector::Classic, DustDetector::Auto] {
+            let mut s = doc.current();
+            let dust = Dust {
+                on: true,
+                level: 50,
+                grain: false,
+                detector,
+                fill: None,
+            };
+            develop::set_dust(&mut s, &dust);
+            let cache = RepairCache::default();
+            render(&s, &cache);
+            let (detected, repaired) = (count(&DETECTIONS), count(&DUST_REPAIRS));
+            let edits = DustEdits {
+                width: view.width,
+                height: view.height,
+                strokes: vec![Stroke {
+                    add: true,
+                    radius: 4.0,
+                    points: vec![(60.0, 40.0), (70.0, 44.0)],
+                }],
+            };
+            develop::set_dust_edits(&mut s, Some(&edits));
+            let stroked = render(&s, &cache);
+            assert_eq!(count(&DETECTIONS), detected, "{detector:?}: detected again");
+            assert_eq!(count(&DUST_REPAIRS), repaired + 1, "{detector:?}");
+            let fresh = render(&s, &RepairCache::default());
+            assert_eq!(stroked.image.as_bytes(0), fresh.image.as_bytes(0));
+            assert_eq!(
+                stroked.dust.as_ref().unwrap().marked,
+                fresh.dust.as_ref().unwrap().marked
+            );
+            develop::set_dust(&mut s, &Dust { level: 70, ..dust });
+            let before = count(&DETECTIONS);
+            render(&s, &cache);
+            assert_eq!(count(&DETECTIONS), before + 1, "{detector:?}: level kept");
+        }
     }
 
     /// With dust on, a change after the repair (Exposure, a turn) reuses the cached repair and
