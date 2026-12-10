@@ -13,8 +13,10 @@ use flexdrum_imaging::workflow::{self, ScanDetails};
 /// The look a received scan starts from.
 #[derive(Clone, Debug)]
 pub enum ScanLook {
-    /// The batch shares the preview's setting: levels for the classic engine are re-fitted per
-    /// frame, negative parameters stay shared for consistency.
+    /// The batch shares the preview's setting, refitted on each frame: levels for the classic
+    /// engine; film base and density ranges for a negative on Print or Flat, which keeps the
+    /// look's exposure, balance, print contrast and crosstalk. A roll fit from the preview does
+    /// not carry over: Roll fit over the scans lines a strip up again.
     Shared(ImageSetting),
     /// No shared setting (no preview, or a crop with its own film type or conversion): the
     /// frame is fitted on its own from the film's defaults.
@@ -27,20 +29,22 @@ impl ScanLook {
     /// The setting for a scan of `size_cm` on the film, fitted on `image`: the scan or any
     /// downscaled copy of it (the fit reads 1024 px), such as its working copy.
     pub fn fit(self, image: &Image, size_cm: (f32, f32)) -> ImageSetting {
+        let hints = FitHints {
+            size_cm: Some(size_cm),
+            ..FitHints::default()
+        };
         match self {
             ScanLook::Shared(b) if develop::engine(&b) == EngineKind::Classic => {
                 fit_for(EngineKind::Classic, b, image, FitHints::default())
             }
+            // The preview's base and ranges fit the preview, not this frame (#319).
+            ScanLook::Shared(b) if develop::negative_params(&b).is_some() => {
+                develop::auto_correct(&b, image, None, hints)
+            }
             ScanLook::Shared(s) | ScanLook::Fitted(s) => s,
-            ScanLook::Own { film, engine } => fit_for(
-                engine,
-                workflow::default_setting(film),
-                image,
-                FitHints {
-                    size_cm: Some(size_cm),
-                    ..FitHints::default()
-                },
-            ),
+            ScanLook::Own { film, engine } => {
+                fit_for(engine, workflow::default_setting(film), image, hints)
+            }
         }
     }
 }
@@ -99,6 +103,7 @@ pub fn size_cm(image: &Image, dpi: f32) -> (f32, f32) {
 mod tests {
     use super::*;
     use flexdrum_imaging::catalog::Roll;
+    use flexdrum_imaging::develop::Adjustments;
     use flexdrum_imaging::document::Flavor;
     use flexdrum_imaging::settings::ImageDescription;
 
@@ -150,7 +155,8 @@ mod tests {
         finish_scan(image(), &details(), look, plan, DateTime::from_unix(NOW))
     }
 
-    /// The app's scan-received steps as they were written inline before `finish_scan`.
+    /// The app's scan-received steps as they were written inline before `finish_scan`, with a
+    /// shared negative look refitted per frame since #319.
     fn inline(
         base: Option<ImageSetting>,
         film: Film,
@@ -163,7 +169,15 @@ mod tests {
             Some(b) if develop::engine(&b) == EngineKind::Classic => {
                 fit_for(EngineKind::Classic, b, &image, FitHints::default())
             }
-            Some(b) => b,
+            Some(b) => develop::auto_correct(
+                &b,
+                &image,
+                None,
+                FitHints {
+                    size_cm: Some(size_cm(&image, dpi)),
+                    ..FitHints::default()
+                },
+            ),
             None => fit_for(
                 engine,
                 workflow::default_setting(film),
@@ -249,17 +263,65 @@ mod tests {
         assert_eq!(doc.current().correction, refit.correction);
     }
 
+    /// A shared Print or Flat look gets the film base and density ranges of each scan, as a
+    /// fresh fit of the frame would, and keeps the user's exposure, balance, print contrast and
+    /// crosstalk. The preview's roll does not carry over (#319).
     #[test]
-    fn a_shared_negative_look_keeps_its_parameters() {
-        let base = negative(EngineKind::Print);
-        assert_eq!(develop::engine(&base), EngineKind::Print);
-        let doc = finish(ScanLook::Shared(base.clone()), None);
-        assert_eq!(stored(&doc), base);
+    fn a_shared_negative_look_is_refitted_per_scan_keeping_the_adjustments() {
+        for engine in [EngineKind::Print, EngineKind::Flat] {
+            // The preview's look: someone else's base and ranges, on a roll, with adjustments.
+            let mut base = negative(engine);
+            let mut preview = develop::negative_params(&base).unwrap();
+            preview.base = [0.9, 0.5, 0.3];
+            preview.d_min = [0.4, 0.5, 0.6];
+            preview.d_max = [2.0, 2.1, 2.2];
+            assert!(develop::join_roll(&mut base, "R1", 3, &preview));
+            let print_contrast = (engine == EngineKind::Print).then_some(1.6);
+            develop::set_adjustments(
+                &mut base,
+                &Adjustments::Negative {
+                    exposure: 0.5,
+                    balance: [0.05, -0.02, 0.1],
+                    print_contrast,
+                },
+            );
+            develop::set_crosstalk(&mut base, 1.2);
+            let p = develop::negative_params(&base).unwrap();
+            assert_eq!(p.base, preview.base);
+
+            let doc = finish(ScanLook::Shared(base), None);
+            let got = develop::negative_params(&doc.current()).unwrap();
+            let img = image();
+            let own = develop::negative_params(&fit_for(
+                engine,
+                workflow::default_setting(Film::ColorNegative),
+                &img,
+                FitHints {
+                    size_cm: Some(size_cm(&img, details().dpi as f32)),
+                    ..FitHints::default()
+                },
+            ))
+            .unwrap();
+            assert_eq!(
+                (got.base, got.d_min, got.d_max, got.rebate_base),
+                (own.base, own.d_min, own.d_max, own.rebate_base),
+                "{engine:?}: the scan's own base and ranges"
+            );
+            assert_eq!(
+                (got.exposure, got.balance, got.crosstalk, got.output),
+                (p.exposure, p.balance, p.crosstalk, p.output),
+                "{engine:?}: the look's adjustments"
+            );
+            assert_eq!(
+                got.roll, None,
+                "{engine:?}: the preview's roll stays behind"
+            );
+        }
     }
 
-    /// What the app shows for a scan is what anything reading the file renders (#319): a shared
-    /// Print look on a roll (base, ranges, crosstalk, roll) survives a save and reopen, and the
-    /// reopened file develops to the same pixels.
+    /// What the app shows for a scan is what anything reading the file renders (#319): the fit a
+    /// shared Print look on a roll gets (base, ranges, crosstalk, adjustments) survives a save
+    /// and reopen, and the reopened file develops to the same pixels.
     #[test]
     fn a_shared_roll_look_renders_the_same_from_the_saved_3f() {
         let mut base = negative(EngineKind::Print);
@@ -272,7 +334,6 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         let params = |d: &ScanDocument| develop::negative_params(&d.current()).unwrap();
         assert_eq!(params(&reopened), params(&doc));
-        assert!(params(&reopened).roll.is_some_and(|r| r.follow));
         let (shown, _) = doc.render().unwrap();
         let (again, _) = reopened.render().unwrap();
         assert!(

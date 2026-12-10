@@ -82,7 +82,8 @@ export them later in a batch.
   the other resolution choices, per session.
 - Per-crop settings are the film type and the conversion only. A crop with either of its own
   is fitted on its own scan (the preview's setting belongs to another look); the others share
-  the preview's setting as before. Per-crop tone adjustments before the scan would need a
+  the preview's setting as before, refitted on each scan (levels for the classic engine, film
+  base and ranges for Print and Flat negatives, #319). Per-crop tone adjustments before the scan would need a
   setting per crop on the preview; adjusting the scans afterwards (and Paste Adjustments)
   covers that.
 - The disk check keeps a margin of a tenth of what is written, at least 1 GB, and asks rather
