@@ -37,7 +37,8 @@ use crate::pipeline::{band_rows, par_fill, par_rows};
 mod fill_cache;
 mod texture;
 
-pub use fill_cache::{FillCache, Rect};
+pub(crate) use fill_cache::boxes;
+pub use fill_cache::{FillCache, PixelBox};
 
 /// Pixel states, FlexColor's `ePixStateType` values.
 pub mod state {
@@ -422,7 +423,7 @@ impl Patch {
 
     /// Boxes of scan pixels this patch writes differently from `before` (a patch of the same
     /// scan): what an edit changed. The grain filter spreads a change by a pixel.
-    pub fn changed(&self, before: &Patch) -> Vec<Rect> {
+    pub fn changed(&self, before: &Patch) -> Vec<PixelBox> {
         fill_cache::changed(self.width, (&self.at, &self.px), (&before.at, &before.px))
     }
 

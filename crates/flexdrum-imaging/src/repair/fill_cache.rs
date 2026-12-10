@@ -26,7 +26,7 @@ use crate::image::Image;
 pub(super) const REACH: usize = 12;
 
 /// A box of scan pixels: x0, y0, x1, y1, the ends excluded.
-pub type Rect = (usize, usize, usize, usize);
+pub type PixelBox = (usize, usize, usize, usize);
 
 /// Fills kept for later repairs of one scan. Shared between threads; a repair with different
 /// marks keeps what still applies and lets the rest go.
@@ -57,7 +57,7 @@ struct Cluster {
 #[derive(Clone)]
 pub(super) struct Healed {
     pub at: Vec<usize>,
-    pub reads: Rect,
+    pub reads: PixelBox,
     pub seen: u64,
     pub px: Option<Vec<[u16; 3]>>,
 }
@@ -117,7 +117,7 @@ pub(super) fn hash(at: &[usize], states: &[u8]) -> u64 {
 }
 
 /// A key for the marked pixels of `marks` in `r`.
-pub(super) fn seen(marks: &Marks, r: Rect) -> u64 {
+pub(super) fn seen(marks: &Marks, r: PixelBox) -> u64 {
     let (x0, y0, x1, y1) = r;
     let w = marks.width;
     let mut h = 0;
@@ -288,8 +288,7 @@ pub(super) fn changed(
     width: usize,
     a: (&[usize], &[[u16; 3]]),
     b: (&[usize], &[[u16; 3]]),
-) -> Vec<Rect> {
-    const CELL: usize = 64;
+) -> Vec<PixelBox> {
     let mut diff = Vec::new();
     let (mut i, mut j) = (0, 0);
     while i < a.0.len() || j < b.0.len() {
@@ -316,15 +315,21 @@ pub(super) fn changed(
             (None, None) => unreachable!(),
         }
     }
-    let mut cells: HashMap<(usize, usize), Rect> = HashMap::new();
-    for p in diff {
+    boxes(width, diff)
+}
+
+/// Pixels `at` (raster order, of a `width` scan) boxed: those of each 64 pixel cell.
+pub(crate) fn boxes(width: usize, at: Vec<usize>) -> Vec<PixelBox> {
+    const CELL: usize = 64;
+    let mut cells: HashMap<(usize, usize), PixelBox> = HashMap::new();
+    for p in at {
         let (x, y) = (p % width, p / width);
         let r = cells
             .entry((x / CELL, y / CELL))
             .or_insert((x, y, x + 1, y + 1));
         *r = (r.0.min(x), r.1.min(y), r.2.max(x + 1), r.3.max(y + 1));
     }
-    let mut out: Vec<Rect> = cells.into_values().collect();
+    let mut out: Vec<PixelBox> = cells.into_values().collect();
     out.sort_unstable_by_key(|r| (r.1, r.0));
     out
 }

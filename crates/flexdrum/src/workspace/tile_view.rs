@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
+use flexdrum_imaging::develop;
 use gpui_kit::*;
 
 use super::testid::tid;
 use super::viewer::display_size;
 use super::{Gesture, Workspace};
-use crate::render::RenderInput;
+use crate::render::{self, RenderInput};
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::tiles::{self, Overlays, TileId};
 use crate::widgets::dock::INSET;
@@ -109,6 +110,9 @@ impl Workspace {
                 d.tiles.reset(0, (0, 0));
                 d.before_tiles.reset(0, (0, 0));
             }
+            if j != i {
+                d.full_dust.forget();
+            }
             // The view's developed pixels wait for a clipping overlay, a working copy's size
             // (26 MB at 2400 px); another document's go, and it renders again if shown with an
             // overlay its map was not made for (#124).
@@ -132,7 +136,14 @@ impl Workspace {
         if let (Some((full, shown)), true) = (self.tile_plan(), d.rendered.is_some()) {
             let wanted = self.tiles_with_ring(full, shown.clone());
             let d = &mut self.docs[i];
-            d.tiles.reset(d.rendered_key, full);
+            // The key without the dust edits: tiles outlive an edit, but where it reaches.
+            let base = (d.tiles.key() != d.rendered_key).then(|| {
+                let mut s = d.render_setting();
+                develop::set_dust_edits(&mut s, None);
+                render::view_key(&s, &color, false)
+            });
+            d.tiles
+                .reset_keeping(d.rendered_key, full, || base.unwrap_or_default());
             let missing = d.tiles.missing(&wanted, want);
             if !missing.is_empty() {
                 let late = missing.iter().filter(|t| shown.contains(t)).count();
