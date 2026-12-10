@@ -2052,7 +2052,7 @@ dependencies = [
  "flexdrum-pool",
  "log",
  "plist",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tiff",
 ]
@@ -2182,7 +2182,7 @@ dependencies = [
  "ravif",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tiff",
  "tiny-skia 0.12.0",
@@ -2245,7 +2245,7 @@ dependencies = [
  "plist",
  "serde",
  "serde_json",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "zip",
 ]
