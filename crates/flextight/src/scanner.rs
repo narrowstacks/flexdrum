@@ -244,6 +244,11 @@ pub struct Scanner {
     /// The Mainboard page's buffer-lines counter did not behave as lines scanned since SCAN, so
     /// image READs no longer wait on it (for the rest of this connection).
     pub(crate) line_counter_ignored: bool,
+    /// Open-light level of the last holder read that was not suspect, what the next one is
+    /// judged against ([`calibration::holder_white_low`]).
+    holder_white: Option<u16>,
+    /// Warnings for the next scan's [`ScanInfo::warnings`], from a holder read before it.
+    pending_warnings: Vec<String>,
 }
 
 impl Scanner {
@@ -282,6 +287,8 @@ impl Scanner {
             scanner_name,
             serial: String::new(),
             line_counter_ignored: false,
+            holder_white: None,
+            pending_warnings: Vec::new(),
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
         s.serial = s.conf().map(|c| c.scanner_id).unwrap_or_default();
@@ -929,8 +936,9 @@ impl Scanner {
             cal,
             calibration,
             scan_time,
-            warnings,
+            mut warnings,
         } = self.calibrated(req, &plan, obs)?;
+        warnings.splice(0..0, std::mem::take(&mut self.pending_warnings));
         let (integration, shutter) = (cal.integration, cal.shutter);
         let gains = Gains::new(cal.dark, &cal.white, req.white_target, f848::PEDESTAL);
 
@@ -1405,6 +1413,20 @@ impl Scanner {
         let full = f848::CCD_PIXELS / u32::from(take);
         let samples = ((full + special) * 3) as usize;
         self.wait_ready(obs, Duration::from_secs(30))?;
+        let win = Window {
+            resolution: (plan.take_one_dpi / f32::from(take) * 10000.0) as u32,
+            x: 0,
+            y: 0,
+            width: full,
+            lines: 1,
+            transmissive: true,
+            take,
+            integration: 0,
+            ccd_pos: plan.ccd_pos,
+            optic_pos: plan.optic_pos,
+            drum_pos: plan.drum_pos,
+        };
+        let mut detection = Detection::Unreadable;
         for attempt in 0..4u32 {
             if attempt > 0 {
                 let target = cal.drum_start + 2500 * attempt;
@@ -1415,55 +1437,88 @@ impl Scanner {
                 )?;
                 self.wait_ready(obs, Duration::from_secs(30))?;
             }
-            let win = Window {
-                resolution: (plan.take_one_dpi / f32::from(take) * 10000.0) as u32,
-                x: 0,
-                y: 0,
-                width: full,
-                lines: 1,
-                transmissive: true,
-                take,
-                integration: 0,
-                ccd_pos: plan.ccd_pos,
-                optic_pos: plan.optic_pos,
-                drum_pos: plan.drum_pos,
-            };
-            self.set_window(&win)?;
-            self.set_shutter(0, 0, take)?;
-            self.scan_mode(2, 0, obs)?;
-            self.wait_ready(obs, Duration::from_secs(30))?;
-            let mut line = Vec::new();
-            self.read_raw(1, samples, 1, 1, line_us(0, take), None, obs, |_, l| {
-                line = l;
-                Ok(())
-            })?;
-            let green: Vec<u16> = line
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .skip(special as usize)
-                .map(|p| p[1])
-                .collect();
-            // Open light level: the brightest pixels (bright cells or an empty drum).
-            let mut sorted = green.clone();
-            sorted.sort_unstable();
-            let white = sorted
-                .get(sorted.len() * 99 / 100)
-                .copied()
-                .unwrap_or(8000)
-                .max(4000);
-            let d = decode_strip(&green, white);
-            debug!("holder read {attempt}: {d:?} (white {white})");
-            reads.push(HolderRead {
-                green,
-                white,
-                detection: d,
-            });
-            if d != Detection::Unreadable {
-                return Ok((d, reads));
+            let read = self.read_holder_line(&win, samples, special, obs)?;
+            debug!(
+                "holder read {attempt}: {:?} (white {})",
+                read.detection, read.white
+            );
+            detection = read.detection;
+            reads.push(read);
+            if detection != Detection::Unreadable {
+                break;
             }
         }
-        Ok((Detection::Unreadable, reads))
+        let white = reads.last().map_or(0, |r| r.white);
+        if calibration::holder_white_low(white, self.holder_white) {
+            // A dim open light (#321): read once more where the drum is.
+            let reference = self.holder_white.unwrap_or(0);
+            warn!(
+                "holder read white {white}, under half the last good read's {reference}; reading again"
+            );
+            let read = self.read_holder_line(&win, samples, special, obs)?;
+            debug!("holder reread: {:?} (white {})", read.detection, read.white);
+            if read.detection != Detection::Unreadable {
+                detection = read.detection;
+            }
+            let again = read.white;
+            reads.push(read);
+            if calibration::holder_white_low(again, self.holder_white) {
+                let w = format!(
+                    "holder read white {again} (first {white}), under half the last good read's \
+                     {reference}: not reusing the dark/white calibration"
+                );
+                warn!("{w}");
+                self.cal_cache.invalidate();
+                self.pending_warnings.push(w);
+                return Ok((detection, reads));
+            }
+            self.holder_white = Some(again);
+        } else {
+            self.holder_white = Some(white);
+        }
+        Ok((detection, reads))
+    }
+
+    /// One full-width line in frame-id mode at the window `win` of [`Scanner::detect_holder_reads`],
+    /// its green channel and open-light level, decoded.
+    fn read_holder_line(
+        &mut self,
+        win: &Window,
+        samples: usize,
+        special: u32,
+        obs: &dyn Observer,
+    ) -> Result<HolderRead> {
+        let take = win.take;
+        self.set_window(win)?;
+        self.set_shutter(0, 0, take)?;
+        self.scan_mode(2, 0, obs)?;
+        self.wait_ready(obs, Duration::from_secs(30))?;
+        let mut line = Vec::new();
+        self.read_raw(1, samples, 1, 1, line_us(0, take), None, obs, |_, l| {
+            line = l;
+            Ok(())
+        })?;
+        let green: Vec<u16> = line
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .skip(special as usize)
+            .map(|p| p[1])
+            .collect();
+        // Open light level: the brightest pixels (bright cells or an empty drum).
+        let mut sorted = green.clone();
+        sorted.sort_unstable();
+        let white = sorted
+            .get(sorted.len() * 99 / 100)
+            .copied()
+            .unwrap_or(8000)
+            .max(4000);
+        let detection = decode_strip(&green, white);
+        Ok(HolderRead {
+            green,
+            white,
+            detection,
+        })
     }
 
     /// Integration time via firmware auto-exposure, falling back to the electronic shutter loop

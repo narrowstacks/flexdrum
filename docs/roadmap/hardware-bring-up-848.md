@@ -82,6 +82,12 @@ every "inferred" protocol detail into "confirmed" or fix it.
   FireWire on a Big Sur era iMac (macOS 11, Apple's FireWire stack) works well too.
   Still open: the acceptance criteria above, every holder, calibration reuse, reconnect after a
   power cycle, and ASFireWire on macOS 26 and later.
+- Calibration sanity checks, simulator-tested only: a holder read whose open light falls under
+  half the last good read's is read again, and if still low the cached dark/white is dropped
+  for a fresh calibration (#321, `HOLDER_WHITE_MIN_RATIO`); a dark still out of FlexColor's
+  3..=800 after the retry scans on with a warning, failing only from `DARK_BROKEN_MIN` (#246).
+  To check on the 848: how often either fires, and what a dim holder read's line looks like
+  (record one with the kit).
 
 ## Decisions
 

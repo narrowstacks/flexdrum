@@ -621,6 +621,8 @@ struct Faults {
     lit_dark: bool,
     /// Every dark read sees this level, drum moved home or not.
     stuck_dark: Option<u16>,
+    /// Frame-id (holder) reads left that see a third of the open light.
+    dim_holder_reads: u32,
     stalled: bool,
     unplugged: bool,
 }
@@ -732,6 +734,12 @@ impl SimFaults {
         self.0.lock().unwrap().stuck_dark = Some(level);
     }
 
+    /// The next `n` holder reads (frame-id mode) see a third of the open light, as one did on
+    /// the 848 (#321).
+    pub fn dim_holder_reads(&self, n: u32) {
+        self.0.lock().unwrap().dim_holder_reads = n;
+    }
+
     pub fn stall(&self) {
         self.0.lock().unwrap().stalled = true;
     }
@@ -753,8 +761,8 @@ impl SimFaults {
     /// `forever`), `sense=[OP:]CODE[,CODE...]` (OP and CODE in hex, e.g. `sense=f0:0900,0902`),
     /// `stall`, `stall-after=READS`, `unplug`, `unplug-after=READS`, `replug`,
     /// `holder=CODE|none` (swap the holder now; CODE in hex), `holder-after=READS:CODE|none`,
-    /// `slow-lines=N`, `line-counter-off`, `lit-dark` and `dark=LEVEL` (every dark read sees
-    /// LEVEL).
+    /// `slow-lines=N`, `line-counter-off`, `lit-dark`, `dark=LEVEL` (every dark read sees LEVEL)
+    /// and `dim-holder=N` (N holder reads see a third of the light).
     pub fn apply(&self, spec: &str) -> std::result::Result<(), String> {
         let bad = || format!("bad simulator fault {spec:?}");
         match spec.trim().split_once('=') {
@@ -779,6 +787,7 @@ impl SimFaults {
                 "stall-after" => self.stall_after(v.parse().map_err(|_| bad())?),
                 "slow-lines" => self.slow_lines(v.parse().map_err(|_| bad())?),
                 "dark" => self.stuck_dark(v.parse().map_err(|_| bad())?),
+                "dim-holder" => self.dim_holder_reads(parse_count(v).ok_or_else(bad)?),
                 "unplug-after" => self.unplug_after(v.parse().map_err(|_| bad())?),
                 "holder" => self.swap_holder(parse_holder_fault(v).ok_or_else(bad)?),
                 "holder-after" => {
@@ -1076,6 +1085,8 @@ pub struct Sim848 {
     scanned: u32,
     /// The drum was moved home since the last dark read (for the `lit_dark` fault).
     drum_homed: bool,
+    /// This frame-id read sees a third of the light (the `dim_holder_reads` fault).
+    dim_light: bool,
     pub dark_level: u16,
     pub white_level: u16,
     /// Code of the inserted holder; None = empty drum. Defaults to the 60x60 / 60x45 holder.
@@ -1157,6 +1168,7 @@ impl Sim848 {
             line: 0,
             scanned: 0,
             drum_homed: false,
+            dim_light: false,
             dark_level: 120,
             white_level: 15200,
             holder: Self::DEFAULT_HOLDER,
@@ -1477,6 +1489,11 @@ impl Sim848 {
         } else {
             None
         };
+        let white_level = if self.dim_light {
+            self.white_level / 3
+        } else {
+            self.white_level
+        };
         for px in 0..(w.width + special) {
             for c in 0..3 {
                 let dark = self.mode == Mode::Dark && !self.dark_lit();
@@ -1499,7 +1516,7 @@ impl Sim848 {
                     // Mild vignetting so flat-field correction matters.
                     let pos =
                         (w.x + px - special) as f32 * take as f32 / f848::CCD_PIXELS as f32 - 0.5;
-                    let white = f32::from(self.white_level) * (1.0 - 0.3 * pos * pos);
+                    let white = f32::from(white_level) * (1.0 - 0.3 * pos * pos);
                     f32::from(self.dark_level) + (white - f32::from(self.dark_level)) * trans
                 };
                 let v = if self.mode == Mode::Image && px >= special && !dark {
@@ -1636,6 +1653,12 @@ impl Sim848 {
                     (0, 1, 0) | (0, 1, 1) => Mode::Dark,
                     (2, _, _) => Mode::FrameId,
                     _ => Mode::Idle,
+                };
+                self.dim_light = self.mode == Mode::FrameId && {
+                    let mut f = self.faults.0.lock().unwrap();
+                    let dim = f.dim_holder_reads > 0;
+                    f.dim_holder_reads = f.dim_holder_reads.saturating_sub(1);
+                    dim
                 };
                 Ok(0)
             }
@@ -3042,6 +3065,41 @@ mod tests {
     }
 
     #[test]
+    fn a_dim_holder_read_that_reads_fine_again_keeps_the_calibration() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        b.scanner.detect_holder(&()).unwrap();
+        assert!(!b.scan(true).unwrap().info.calibration.reused);
+        faults.dim_holder_reads(1);
+        let (_, reads) = b.scanner.detect_holder_reads(&()).unwrap();
+        assert_eq!(reads.len(), 2, "one reread");
+        assert!(reads[0].white * 2 < reads[1].white);
+        let next = b.scan(true).unwrap();
+        assert!(next.info.calibration.reused);
+        assert!(next.info.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_holder_read_dim_twice_drops_the_cached_calibration_and_warns() {
+        let faults = SimFaults::default();
+        let mut b = Bench::new(&faults, CancelAt::Never);
+        b.scanner.detect_holder(&()).unwrap();
+        b.scan(true).unwrap();
+        faults.dim_holder_reads(2);
+        let (_, reads) = b.scanner.detect_holder_reads(&()).unwrap();
+        assert_eq!(reads.len(), 2);
+        let next = b.scan(true).unwrap();
+        assert!(!next.info.calibration.reused, "calibrated afresh");
+        let [w] = next.info.warnings.as_slice() else {
+            panic!("{:?}", next.info.warnings);
+        };
+        assert!(w.contains(&format!("first {}", reads[0].white)), "{w}");
+        // The warning goes with that scan only, and the fresh calibration is reused after.
+        let after = b.scan(true).unwrap();
+        assert!(after.info.calibration.reused && after.info.warnings.is_empty());
+    }
+
+    #[test]
     fn fault_specs_parse() {
         let f = SimFaults::default();
         for spec in [
@@ -3060,6 +3118,7 @@ mod tests {
             "line-counter-off",
             "lit-dark",
             "dark=900",
+            "dim-holder=2",
         ] {
             f.apply(spec).unwrap_or_else(|e| panic!("{e}"));
         }

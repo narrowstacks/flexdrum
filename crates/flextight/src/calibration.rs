@@ -99,6 +99,16 @@ pub fn dark_verdict(range: DarkRange) -> DarkVerdict {
     }
 }
 
+/// A holder read whose open-light level is below this share of the last good read's is suspect
+/// (#321): the lamp, the read position or the line was off.
+pub const HOLDER_WHITE_MIN_RATIO: f32 = 0.5;
+
+/// Whether a holder read's open-light level `white` is suspiciously low next to `reference`, the
+/// last good read's. No reference, no judgment.
+pub fn holder_white_low(white: u16, reference: Option<u16>) -> bool {
+    reference.is_some_and(|r| f32::from(white) < f32::from(r) * HOLDER_WHITE_MIN_RATIO)
+}
+
 /// Gain table and pedestal (`FinishDarkAndWhiteCalibration` 0x39b79c).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gains {
@@ -212,5 +222,15 @@ mod tests {
         assert_eq!(dark_status(&dark, 2), 0);
         assert_eq!(dark_status(&dark, 1), 1);
         assert_eq!(dark_status(&dark, 0), 2);
+    }
+
+    #[test]
+    fn a_holder_white_under_half_the_last_good_one_is_low() {
+        // The Dec 8 log: 15740, then 4912, then 15756.
+        assert!(holder_white_low(4912, Some(15740)));
+        assert!(!holder_white_low(15756, Some(15740)));
+        assert!(!holder_white_low(7870, Some(15740)));
+        assert!(holder_white_low(7869, Some(15740)));
+        assert!(!holder_white_low(4912, None));
     }
 }
