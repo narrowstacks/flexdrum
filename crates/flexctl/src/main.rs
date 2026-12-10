@@ -73,9 +73,10 @@ type Result<T> = std::result::Result<T, Error>;
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
-    /// Leave the app's config folder alone: `scan` and `convert` use the built-in defaults
-    /// instead of the app's settings, never link exports, and never touch the library or the
-    /// naming counters.
+    /// Leave the app's config folder alone. `scan`, `preview` and `convert` then use the
+    /// built-in export defaults and name presets, never link exports, and never touch the
+    /// library or the naming counters; `names` sees only the built-in presets and no counters. Other commands
+    /// ignore it (those that take `--library` still read the library).
     #[arg(long, global = true, env = app::ENV_VAR, value_parser = clap::builder::BoolishValueParser::new())]
     no_app_settings: bool,
     /// How progress is printed on stderr: `text` (a line that updates) or `json` (one object per
@@ -323,6 +324,8 @@ enum Cmd {
     LoadFpga {
         #[command(flatten)]
         dev: DeviceArgs,
+        /// Folder holding the firmware files (OSCode.BIN, P3Main.bit, P3CCD.bit; any case), such
+        /// as the one `flexctl firmware import` writes.
         #[arg(long)]
         firmware: PathBuf,
     },

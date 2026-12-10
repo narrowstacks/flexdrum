@@ -25,6 +25,7 @@ pub enum FirmwareCmd {
     },
     /// Show the imported set and where it is.
     Show {
+        /// Firmware folder (default: the app's).
         #[arg(long)]
         root: Option<PathBuf>,
     },
