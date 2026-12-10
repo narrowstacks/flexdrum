@@ -9,6 +9,7 @@
 //! notifies it and not `Workspace`, so only the readouts observing it draw again (see
 //! `regions.rs`), not the panels around them.
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -27,9 +28,13 @@ use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 #[derive(Default)]
 pub(super) struct ScannerProgress(Option<(f32, String)>);
 
-/// A batch as it was started: when, and the ids of its jobs (allocated in a row).
+/// A batch as it was started: the ids of its jobs (allocated in a row), and when its progress
+/// started moving.
 pub(super) struct ScanRun {
-    started: Instant,
+    /// When the run's progress first moved, and from where: the time left is measured from
+    /// there, so calibration, the lamp warm-up and the first autofocus (which report no
+    /// progress) do not count as scanning slowly.
+    moving: Cell<Option<(Instant, f32)>>,
     jobs: Range<u64>,
     /// The jobs in the order the scanner takes them (the drag-reordered one), for each job's
     /// share of the run's progress.
@@ -39,7 +44,7 @@ pub(super) struct ScanRun {
 impl ScanRun {
     pub(super) fn new(jobs: Range<u64>) -> Self {
         Self {
-            started: Instant::now(),
+            moving: Cell::new(None),
             order: jobs.clone().collect(),
             jobs,
         }
@@ -79,11 +84,21 @@ impl ScanRun {
         let open = |s: &&JobState| matches!(s, JobState::Waiting | JobState::Scanning);
         let index = jobs.iter().position(open)? + 1;
         let fraction = fraction.clamp(0.0, 1.0);
+        if self.moving.get().is_none() && fraction > 0.0 {
+            self.moving.set(Some((now, fraction)));
+        }
+        let left = self.moving.get().and_then(|(since, from)| {
+            estimate_left(
+                now.saturating_duration_since(since),
+                fraction - from,
+                1.0 - fraction,
+            )
+        });
         Some(BatchProgress {
             index,
             total: jobs.len(),
             fraction,
-            left: estimate_left(now.saturating_duration_since(self.started), fraction),
+            left,
         })
     }
 }
@@ -132,13 +147,13 @@ impl BatchProgress {
     }
 }
 
-/// Time left from the share done so far, once there is enough of it to go on: at least 2% and
-/// 3 seconds in, so the scanner's calibration does not make a wild first guess.
-pub(super) fn estimate_left(elapsed: Duration, fraction: f32) -> Option<Duration> {
-    if !(0.02..1.0).contains(&fraction) || elapsed < Duration::from_secs(3) {
+/// Time left at the rate `done` (a share of the run) took `elapsed`, for the share `left`; once
+/// there is enough to go on: at least 2% and 3 seconds of it.
+pub(super) fn estimate_left(elapsed: Duration, done: f32, left: f32) -> Option<Duration> {
+    if done < 0.02 || left <= 0.0 || elapsed < Duration::from_secs(3) {
         return None;
     }
-    Some(elapsed.mul_f32((1.0 - fraction) / fraction))
+    Some(elapsed.mul_f32(left / done))
 }
 
 /// "under 1 min left", "3 min left" (rounded up), "1 h 5 min left".
@@ -389,17 +404,36 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{BatchProgress, Duration, JobState, ScanRun, estimate_left, time_left};
+    use super::{BatchProgress, Duration, Instant, JobState, ScanRun, estimate_left, time_left};
 
     #[test]
     fn no_estimate_until_enough_is_done() {
-        assert_eq!(estimate_left(Duration::from_secs(60), 0.01), None);
-        assert_eq!(estimate_left(Duration::from_secs(2), 0.5), None);
-        assert_eq!(estimate_left(Duration::from_secs(60), 1.0), None);
+        assert_eq!(estimate_left(Duration::from_secs(60), 0.01, 0.99), None);
+        assert_eq!(estimate_left(Duration::from_secs(2), 0.5, 0.5), None);
+        assert_eq!(estimate_left(Duration::from_secs(60), 1.0, 0.0), None);
         assert_eq!(
-            estimate_left(Duration::from_secs(60), 0.25),
+            estimate_left(Duration::from_secs(60), 0.25, 0.75),
             Some(Duration::from_secs(180))
         );
+    }
+
+    /// The 848's 3200 dpi scan as timed: 12 s of calibration at 0%, then 6803 lines in 176 s.
+    /// At 10% the estimate is the lines' own rate, not one dragged down by the calibration.
+    #[test]
+    fn calibration_before_the_first_line_does_not_count_against_the_rate() {
+        let run = ScanRun::new(0..1);
+        let t0 = Instant::now();
+        let queue = [(0, &JobState::Scanning)];
+        let at = |s: f32| t0 + Duration::from_secs_f32(s);
+        assert_eq!(run.progress(queue, 0.0, at(5.0)).unwrap().left, None);
+        run.progress(queue, 0.001, at(12.0));
+        let left = run
+            .progress(queue, 0.1, at(12.0 + 17.6))
+            .unwrap()
+            .left
+            .unwrap();
+        // 158 s of lines are left; counting the calibration said about 266 s.
+        assert!((left.as_secs_f32() - 158.0).abs() < 3.0, "{left:?}");
     }
 
     #[test]
@@ -413,7 +447,14 @@ mod tests {
     #[test]
     fn a_run_counts_its_jobs_left_in_the_queue_and_ends_when_none_is_open() {
         let run = ScanRun::new(10..14);
-        let later = run.started + Duration::from_secs(60);
+        let t0 = Instant::now();
+        // Lines start arriving 30 s in, at 5%.
+        let _ = run.progress(
+            [(12, &JobState::Scanning)],
+            0.05,
+            t0 + Duration::from_secs(30),
+        );
+        let later = t0 + Duration::from_secs(90);
         let (done, removed) = (JobState::Done("a.tif".into()), JobState::Removed);
         let (scanning, waiting) = (JobState::Scanning, JobState::Waiting);
         let other = JobState::Waiting;
@@ -431,7 +472,8 @@ mod tests {
                 index: 2,
                 total: 3,
                 fraction: 0.25,
-                left: Some(Duration::from_secs(180)),
+                // 20% in the 60 s since lines started: 75% takes 225 s more.
+                left: Some(Duration::from_secs(225)),
             })
         );
         // A report past the end reads as the whole run.
