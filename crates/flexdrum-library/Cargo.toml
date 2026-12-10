@@ -21,7 +21,7 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 jpeg-encoder = "0.7"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # The platform config folder the library lives in (already used by the app).
-dirs = "6"
+dirs = "7"
 # The date on contact sheets; already used by imaging and the app.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
