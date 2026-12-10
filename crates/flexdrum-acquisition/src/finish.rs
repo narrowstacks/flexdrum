@@ -257,6 +257,30 @@ mod tests {
         assert_eq!(stored(&doc), base);
     }
 
+    /// What the app shows for a scan is what anything reading the file renders (#319): a shared
+    /// Print look on a roll (base, ranges, crosstalk, roll) survives a save and reopen, and the
+    /// reopened file develops to the same pixels.
+    #[test]
+    fn a_shared_roll_look_renders_the_same_from_the_saved_3f() {
+        let mut base = negative(EngineKind::Print);
+        let fit = develop::negative_params(&base).unwrap();
+        assert!(develop::join_roll(&mut base, "R1", 3, &fit));
+        let doc = finish(ScanLook::Shared(base), None);
+        let p = std::env::temp_dir().join(format!("finish-{}-roll.fff", std::process::id()));
+        doc.save(&p, Flavor::Flexdrum).unwrap();
+        let reopened = ScanDocument::open(&p).unwrap();
+        let _ = std::fs::remove_file(&p);
+        let params = |d: &ScanDocument| develop::negative_params(&d.current()).unwrap();
+        assert_eq!(params(&reopened), params(&doc));
+        assert!(params(&reopened).roll.is_some_and(|r| r.follow));
+        let (shown, _) = doc.render().unwrap();
+        let (again, _) = reopened.render().unwrap();
+        assert!(
+            shown.data == again.data,
+            "the reopened scan renders differently"
+        );
+    }
+
     #[test]
     fn an_own_look_is_fitted_on_the_frame_with_its_size() {
         let doc = finish(
