@@ -329,6 +329,15 @@ impl Inner {
                 p.charge();
             }
         };
+        // The outcome is recorded before the app hears it, so anyone asking the host right after
+        // the app has its answer sees the attempt finished.
+        let settled = std::cell::Cell::new(false);
+        let finish = |paired: bool| {
+            settled.set(true);
+            if let Some(p) = self.pairing.lock().unwrap().as_mut() {
+                p.finish(paired.then_some(peer));
+            }
+        };
         let r = pairing::host_pair(
             stream,
             &code,
@@ -336,11 +345,12 @@ impl Inner {
             &self.config.name,
             &self.config.secret,
             charge,
+            finish,
         );
+        if !settled.get() {
+            finish(false);
+        }
         let _ = stream.shutdown(std::net::Shutdown::Both);
-        let mut guard = self.pairing.lock().unwrap();
-        let Some(p) = guard.as_mut() else { return };
-        p.finish(r.is_ok().then_some(peer));
         match r {
             Ok(()) => log::info!("paired with {peer}"),
             Err(e) => log::warn!("pairing with {peer} failed: {e}"),
