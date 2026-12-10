@@ -1,6 +1,7 @@
-//! When a scan batch starts a new roll (#320). A roll is one strip of film: a batch in another
-//! holder, of another film type or of another film size cannot be on the roll the last batch was
-//! on, so it opens a new one instead of carrying on the old roll's stock and frame numbers.
+//! When a scan batch starts a new roll (#320). A roll is one strip of film: a batch of another
+//! film type or another film size cannot be on the roll the last batch was on, so it opens a new
+//! one instead of carrying on the old roll's stock and frame numbers. A holder change alone keeps
+//! the roll: the same film is often moved between holders.
 //!
 //! The first batch after the user picks or starts a roll never breaks it: picking the roll says
 //! what is loaded.
@@ -58,7 +59,7 @@ impl Gauge {
 pub struct RollBatch {
     /// The roll's id.
     pub roll: String,
-    /// The holder (frame) name.
+    /// The holder (frame) name: logged, not compared.
     pub holder: String,
     pub film: Film,
     pub gauge: Option<Gauge>,
@@ -67,7 +68,6 @@ pub struct RollBatch {
 /// Why a batch starts a new roll.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
-    Holder,
     Film,
     Format,
 }
@@ -77,9 +77,7 @@ pub enum Change {
 /// keeps it too.
 pub fn roll_break(last: Option<&RollBatch>, next: &RollBatch) -> Option<Change> {
     let last = last.filter(|l| l.roll == next.roll)?;
-    if last.holder != next.holder {
-        Some(Change::Holder)
-    } else if last.film != next.film {
+    if last.film != next.film {
         Some(Change::Film)
     } else if last.gauge.is_some() && next.gauge.is_some() && last.gauge != next.gauge {
         Some(Change::Format)
@@ -117,7 +115,6 @@ pub fn clear_unshared(
 /// The status line's note on a break.
 pub fn break_note(change: Change, last: &RollBatch, next: &RollBatch) -> String {
     let what = match change {
-        Change::Holder => format!("holder changed from {} to {}", last.holder, next.holder),
         Change::Film => format!(
             "film type changed from {} to {}",
             film_name(last.film),
@@ -152,10 +149,17 @@ mod tests {
     }
 
     #[test]
-    fn a_holder_change_starts_a_roll() {
+    fn the_same_film_in_another_holder_stays_on_the_roll() {
         let a = batch("Custom holder 1-1", Film::Positive, Gauge::Small);
-        let b = batch("60x60x3", Film::Positive, Gauge::Small);
-        assert_eq!(roll_break(Some(&a), &b), Some(Change::Holder));
+        let b = batch("135 strip", Film::Positive, Gauge::Small);
+        assert_eq!(roll_break(Some(&a), &b), None);
+    }
+
+    #[test]
+    fn a_holder_change_with_another_film_size_starts_a_roll() {
+        let a = batch("Custom holder 1-1", Film::ColorNegative, Gauge::Small);
+        let b = batch("60x60x3", Film::ColorNegative, Gauge::Medium);
+        assert_eq!(roll_break(Some(&a), &b), Some(Change::Format));
     }
 
     #[test]
