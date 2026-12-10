@@ -16,7 +16,8 @@ The update window's text is the version's CHANGELOG.md section (tools/release/no
 text (tools/release/plain-notes.sh); a version without a section is refused.
 
 The private key comes from SPARKLE_ED_PRIVATE_KEY, handed to Sparkle's sign_update on stdin;
-without it sign_update reads the key from the login keychain (generate_keys put it there).
+without it sign_update reads it from the login keychain, account "flexdrum" (where
+`generate_keys --account flexdrum` put it; the default account holds other apps' key).
 sign_update is the pinned one tools/release/fetch-sparkle.sh downloads, so this runs on a Mac.
 Standard library only.
 """
@@ -37,6 +38,7 @@ FILES = {"macos": "appcast.xml", "windows": "appcast-windows.xml", "linux": "app
 MIN_SYSTEM = {"macos": "11.0", "windows": "10.0.17763"}
 # WinSparkle runs the Inno Setup installer with these: progress and errors only, no prompts; the
 # app has already been asked to quit, and Inno closes it if it is still running.
+KEYCHAIN_ACCOUNT = "flexdrum"
 WINDOWS_ARGS = "/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"
 
 
@@ -47,8 +49,7 @@ def sparkle(tag):
 def sign(tool, path):
     key = os.environ.get("SPARKLE_ED_PRIVATE_KEY")
     cmd = [tool, "-p", str(path)]
-    if key:
-        cmd[1:1] = ["--ed-key-file", "-"]
+    cmd[1:1] = ["--ed-key-file", "-"] if key else ["--account", KEYCHAIN_ACCOUNT]
     out = subprocess.run(cmd, input=key, check=True, capture_output=True, text=True).stdout.strip()
     if not re.fullmatch(r"[A-Za-z0-9+/]{86}==", out):
         sys.exit(f"sign_update gave no EdDSA signature for {path}: {out!r}")
