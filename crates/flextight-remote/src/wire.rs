@@ -546,6 +546,8 @@ impl ToHost {
             Command::ReadUsage => ToHost::ReadUsage,
             Command::CheckFocus(r) => ToHost::CheckFocus(r),
             Command::Detail(r) => ToHost::Detail(r),
+            // The session keeps it on this machine (see `Command::SetStateBackups`).
+            Command::SetStateBackups(_) => ToHost::Ping,
         }
     }
 }

@@ -61,6 +61,10 @@ pub enum Command {
     /// area, at the final dpi) that goes back to the app instead of into a document. Answered
     /// by [`Event::Detail`] or a [`Step::Detail`] error, then [`Event::Idle`].
     Detail(ScanRequest),
+    /// Where to keep a backup of each scanner's state (its mode pages, read-only) on connecting:
+    /// the config folder's `Scanners`. None (the default) keeps none. Applies to this
+    /// machine's own scanner only: never sent to a scanner host.
+    SetStateBackups(Option<std::path::PathBuf>),
 }
 
 /// What a band of live rows belongs to.

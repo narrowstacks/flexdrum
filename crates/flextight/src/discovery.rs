@@ -152,6 +152,20 @@ fn scsi_candidate(info: DeviceInfo, model: Model, inquiry: &Inquiry) -> Candidat
     })
 }
 
+/// Connects to the SCSI scanner `id` with every command recorded into `dir` (created if
+/// missing): `trace.jsonl` and `trace.bin`, as a bring-up bundle has them (`crate::trace`). Not
+/// read-only: scanning sends commands that set the scanner up. `note` heads the trace.
+pub fn open_recorded(id: &str, dir: &std::path::Path, note: &str) -> Result<Scanner> {
+    let info = transport::enumerate()?
+        .into_iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| Error::Disconnected(format!("no Flextight with id {id:?} is connected")))?;
+    std::fs::create_dir_all(dir)?;
+    let rec = crate::trace::Recorder::create(transport::open(&info)?, dir, false)?;
+    rec.note(note);
+    Scanner::open(rec.device())
+}
+
 fn looks_like_flextight(info: &DeviceInfo) -> bool {
     info.vendor.starts_with("Imacon") || info.vendor.starts_with("Hasselbl")
 }

@@ -4,7 +4,7 @@
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
-use super::model::{AppSettings, PerfOverlay};
+use super::model::{AppSettings, PerfOverlay, config_dir};
 use crate::diagnostics::{self, Facts, ScannerFacts};
 use crate::logging::{self, Level};
 use crate::theme::{TextRole, TextRoleExt};
@@ -83,6 +83,7 @@ impl Workspace {
         ]);
         let file = logging::current_file();
         let exists = file.as_ref().is_some_and(|f| f.is_file());
+        let backups = config_dir().scanners();
         let log_buttons = div()
             .h_flex()
             .gap_2()
@@ -265,6 +266,28 @@ impl Workspace {
                 diag_buttons,
                 Some(Self::note(
                     "Version, system, scanner, the main settings and the recent log. The bundle adds the settings file and the full logs. No image data is included.",
+                    cx,
+                )),
+                cx,
+            ))
+            .child(Self::pref_row(
+                "Scanner state",
+                tid(
+                    "pref-scanner-backups",
+                    button(
+                        "pref-scanner-backups",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(
+                        crate::platform::reveal_label().replacen("Show", "Show state backups", 1),
+                    )
+                    .unavailable(!backups.is_dir())
+                    .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&backups))),
+                ),
+                Some(Self::note(
+                    "Each scanner's calibration and settings pages, read (never written) whenever it connects and kept when they change, one folder per serial number. For a first connection, `flexctl bringup run` records a full session to send with a bug report.",
                     cx,
                 )),
                 cx,

@@ -270,10 +270,8 @@ fn run_session(args: RunArgs) -> Result<ExitCode> {
         eprintln!("warning: the trace could not be written completely: {e}");
     }
     // The state backup also goes next to the app's config, one folder per serial.
-    if !args.dev.sim
-        && let Some(serial) = manifest.serial.as_deref().filter(|s| !s.is_empty())
-    {
-        keep_state(&dir, serial);
+    if !args.dev.sim {
+        keep_state(&dir);
     }
     for line in bringup::usage_rates(&bringup::load_usage(&dir)?) {
         println!("{line}");
@@ -306,7 +304,7 @@ fn firmware_files(dir: Option<&Path>) -> Result<Option<FirmwareFiles>> {
     Ok(Some(FirmwareFiles::of(&set)))
 }
 
-fn keep_state(bundle: &Path, serial: &str) {
+fn keep_state(bundle: &Path) {
     let snap = match std::fs::read(bundle.join("state.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<state::Snapshot>(&b).ok())
@@ -314,11 +312,8 @@ fn keep_state(bundle: &Path, serial: &str) {
         Some(s) => s,
         None => return,
     };
-    let dir = ConfigDir::resolve()
-        .scanners()
-        .join(bringup::file_label(serial));
-    let label = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
-    match state::store(&dir, &snap, &label) {
+    let dir = ConfigDir::resolve().scanners();
+    match state::keep(&dir, &snap) {
         Ok(s) => {
             if let Some(p) = &s.written {
                 println!("state backup kept in {}", p.display());
