@@ -191,8 +191,8 @@ impl Workspace {
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
                             .child(format!("-{half}"))
-                            .child("planned focus")
-                            .child(format!("+{half} steps")),
+                            .child(t!("focus-axis-planned"))
+                            .child(t!("focus-axis-steps", steps = half)),
                     )
                     .child(div().text_role(TextRole::Caption, cx).child(summary(sweep)))
             }

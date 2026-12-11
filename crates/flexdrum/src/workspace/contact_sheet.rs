@@ -142,7 +142,7 @@ impl Workspace {
                     performance.long_job(|| {
                         let rows = lib.scans(&filter)?;
                         if rows.is_empty() {
-                            return Err(flexdrum_library::Error::Other("no scans to show".into()));
+                            return Err(flexdrum_library::Error::Other(t!("contact-no-scans")));
                         }
                         lib.export_contact_sheet(&rows, &path, format, &opts, input, &mut |d, t| {
                             let _ = tx.try_send(t!("contact-progress", done = d, total = t));

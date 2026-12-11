@@ -1802,6 +1802,7 @@ contact-done =
     }
 contact-from-thumbnails = ; { $count } from thumbnails (file missing)
 contact-left-out = ; { $count } left out
+contact-no-scans = no scans to show
 contact-failed = Contact sheet failed: { $error }
 contact-title = Contact sheet
 # $scope: roll, all or match.
@@ -1846,6 +1847,8 @@ focus-title-failed = Focus check
 focus-close = Close
 focus-running = Calibrating and sweeping the lens...
 focus-untested = Not yet checked on a real 848.
+focus-axis-planned = planned focus
+focus-axis-steps = +{ $steps } steps
 
 ## Frame detection
 
