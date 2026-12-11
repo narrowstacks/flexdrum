@@ -98,7 +98,8 @@ impl Workspace {
         for (n, id) in HUE_TABS.iter().enumerate() {
             // A dot marks hues that hold a correction, as FlexColor bolds them in its menu.
             let edited = cc[n * 6..n * 6 + 6].iter().any(|v| *v != 0);
-            let label = format!("{}{}", &HUES[n][..1], if edited { "•" } else { "" });
+            let initial: String = crate::labels::hue(n).chars().take(1).collect();
+            let label = format!("{initial}{}", if edited { "•" } else { "" });
             seg = seg.child(
                 segment(*id, &label, None, hue == n, false, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_hue(n, cx))),

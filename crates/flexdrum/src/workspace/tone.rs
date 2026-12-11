@@ -267,7 +267,7 @@ impl Workspace {
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
                 self.tone.hue_sample = Some(sample);
-                self.status = t!("status-hue-picked", hue = color::HUES[self.tone.hue]);
+                self.status = t!("status-hue-picked", hue = crate::labels::hue(self.tone.hue));
             }
             ToneTool::Shadow | ToneTool::Highlight => {
                 self.tone.tool = None;

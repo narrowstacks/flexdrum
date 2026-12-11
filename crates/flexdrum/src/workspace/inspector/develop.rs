@@ -108,8 +108,15 @@ impl Workspace {
             for e in EngineKind::ALL {
                 let id = SharedString::from(format!("eng-{}", e.code()));
                 seg = seg.child(
-                    segment(id, e.label(), None, self.engine == e, false, cx)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
+                    segment(
+                        id,
+                        &crate::labels::engine(e),
+                        None,
+                        self.engine == e,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_engine(e, cx))),
                 );
             }
             panel = panel.child(seg);

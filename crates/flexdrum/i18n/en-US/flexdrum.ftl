@@ -2475,3 +2475,114 @@ theme-warn-contrast =
         [warnings] warnings on panels is { $ratio }:1 (4.5 is needed)
        *[text] text on panels is { $ratio }:1 (4.5 is needed)
     }
+
+## Names of shared values
+
+engine-classic = FlexColor
+engine-print = Print
+engine-flat = Flat
+stock-color-negative = Color negative
+stock-slide = Slide
+stock-bw-negative = B&W negative
+stock-bw-positive = B&W positive
+stock-inline-color-negative = color negative
+stock-inline-slide = slide
+stock-inline-bw-negative = b&w negative
+stock-inline-bw-positive = b&w positive
+output-kind-edited = Edited image
+output-kind-3f = 3F file
+output-kind-raw = Raw
+output-kind-raw-negative = Raw negative
+output-kind-edited-tip = The picture with your edits, in the format and size you set.
+output-kind-3f-tip = The scan file with its settings. The pixels do not change.
+output-kind-raw-tip = A linear DNG. Flexdrum inverts negatives. Slides are as scanned.
+output-kind-raw-negative-tip = A linear DNG of the negative as scanned. Flexdrum does not invert it.
+fixity-ok = Verified
+fixity-damaged = Possibly damaged
+fixity-metadata = Metadata changed outside Flexdrum
+fixity-changed = Changed outside Flexdrum
+fixity-missing = Missing
+paste-group-tone = Tone
+paste-group-color = Color
+paste-group-engine = Film and engine
+paste-group-sharpening = Sharpening
+paste-group-dust = Dust and grain
+paste-group-crop = Crops
+paste-group-orientation = Orientation
+paste-group-tone-detail = Brightness, contrast, curves, levels, gamma
+paste-group-color-detail = Saturation and color correction
+paste-group-engine-detail = Film type, negative engine, exposure and balance
+paste-group-sharpening-detail = Unsharp mask, color noise and the modern sharpener
+paste-group-dust-detail = Dust repair and the grain filter
+paste-group-crop-detail = The crops drawn on a preview, as fractions of the frame
+paste-group-orientation-detail = Rotation, mirroring and straightening
+paste-inline-tone = tone
+paste-inline-color = color
+paste-inline-engine = film and engine
+paste-inline-sharpening = sharpening
+paste-inline-dust = dust and grain
+paste-inline-crop = crops
+paste-inline-orientation = orientation
+# $turn: none, right, half or left. $flipped: yes or no.
+orient =
+    { $turn ->
+        [right] 90° right
+        [half] 180°
+        [left] 90° left
+       *[none] {""}
+    }{ $turn ->
+        [none]
+            { $flipped ->
+                [yes] flipped
+               *[no] {""}
+            }
+       *[other]
+            { $flipped ->
+                [yes] , flipped
+               *[no] {""}
+            }
+    }
+age-seconds = { $s } s
+age-minutes = { $m } min
+age-hours = { $h } h
+out-sharpen-off = Off
+out-sharpen-low = Low
+out-sharpen-standard = Standard
+out-sharpen-high = High
+space-custom = Custom profile
+space-unconverted = No conversion
+gray-gamma-18 = Gray gamma 1.8
+gray-gamma-22 = Gray gamma 2.2
+gray-srgb = Gray sRGB curve
+band-thin = thin
+band-normal = normal
+band-dense = dense
+hue-red = Red
+hue-green = Green
+hue-blue = Blue
+hue-cyan = Cyan
+hue-magenta = Magenta
+hue-yellow = Yellow
+conflict-counter = Add a number
+conflict-skip = Skip
+conflict-overwrite = Replace
+preset-3f-flexcolor = FlexColor 3F
+preset-3f-flexdrum = Flexdrum 3F
+# $file: tiff or dng. $inverted: yes or no.
+preset-raw =
+    { $file ->
+        [tiff] linear TIFF
+       *[dng] linear DNG
+    }, { $inverted ->
+        [yes] negatives inverted
+       *[no] negatives not inverted
+    }
+preset-head = { $format } { $bits }-bit
+preset-head-lossless = { $format } { $bits }-bit lossless
+preset-head-quality = { $format } { $bits }-bit q{ $quality }
+preset-long-edge = long edge { $px } px
+preset-short-edge = short edge { $px } px
+preset-fit = fit { $width } x { $height } px
+preset-percent = { $percent }%
+preset-full-size = full size
+preset-flat = flat

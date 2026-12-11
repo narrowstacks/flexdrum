@@ -295,7 +295,7 @@ impl Workspace {
             space = space.child(
                 segment(
                     SharedString::from(format!("pref-space-{}", space_id(o))),
-                    o.label(),
+                    &crate::labels::output_space(o),
                     None,
                     s.output_space == o,
                     false,
@@ -312,7 +312,7 @@ impl Workspace {
             gray_space = gray_space.child(
                 segment(
                     SharedString::from(format!("pref-gray-{}", gray_id(g))),
-                    g.label(),
+                    &crate::labels::gray_output(g),
                     None,
                     s.gray_output == g,
                     false,
@@ -434,7 +434,7 @@ impl Workspace {
             out_sharpen = out_sharpen.child(
                 segment(
                     SharedString::from(format!("pref-out-sharpen-{}", o.label().to_lowercase())),
-                    o.label(),
+                    &crate::labels::output_sharpening(o),
                     None,
                     spec.sharpening == o,
                     false,

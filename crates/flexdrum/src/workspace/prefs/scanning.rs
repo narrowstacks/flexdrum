@@ -52,7 +52,7 @@ impl Workspace {
             engine = engine.child(
                 segment(
                     SharedString::from(format!("pref-engine-{label}")),
-                    label,
+                    &crate::labels::engine(e),
                     None,
                     s.default_engine == e,
                     false,

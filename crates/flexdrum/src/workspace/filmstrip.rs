@@ -209,7 +209,7 @@ impl Workspace {
             if let Some(e) = badges.engine {
                 chips = chips.child(tid(
                     format_args!("badge-engine-{i}"),
-                    chip().child(e.label()),
+                    chip().child(crate::labels::engine(e)),
                 ));
             }
             if is_preview && badges.failed > 0 {
@@ -363,7 +363,7 @@ impl Workspace {
             .is_some_and(|(doc, lc)| doc == d.id && lc == c);
         let (wcm, hcm) = d.size_cm();
         let (ow, oh) = c.output_cm((wcm, hcm));
-        let turn = c.relative_to(d.orientation()).label();
+        let turn = crate::labels::orient(c.relative_to(d.orientation()));
         let thumb = match d.crop_thumb(n, 220) {
             Some(r) => div()
                 .w_full()

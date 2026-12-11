@@ -701,7 +701,7 @@ impl Workspace {
             conflict = conflict.child(
                 segment(
                     SharedString::from(format!("name-conflict-{}", c.id())),
-                    c.label(),
+                    &crate::labels::conflict(c),
                     None,
                     editing.conflict == c,
                     built_in,

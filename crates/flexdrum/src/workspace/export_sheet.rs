@@ -440,11 +440,18 @@ impl Workspace {
             let id = SharedString::from(format!("ex-kind-{}", kind_id(k)));
             kinds = kinds.child(tid(
                 id.clone(),
-                segment(id, k.label(), None, d.kind().same_kind(k), false, cx)
-                    .tooltip(tip(k.tooltip()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.edit_draft(window, cx, |d, _| d.set_kind(k))
-                    })),
+                segment(
+                    id,
+                    &crate::labels::output_kind(k),
+                    None,
+                    d.kind().same_kind(k),
+                    false,
+                    cx,
+                )
+                .tooltip(tip(crate::labels::output_kind_tip(k)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.edit_draft(window, cx, |d, _| d.set_kind(k))
+                })),
             ));
         }
 
@@ -653,7 +660,7 @@ impl Workspace {
                 let what = if selected && changed {
                     t!("export-changed-not-saved")
                 } else {
-                    pr.describe()
+                    crate::labels::preset_summary(&pr)
                 };
                 rows = rows.child(tid(
                     id.clone(),
@@ -665,7 +672,7 @@ impl Workspace {
                         .rounded(px(6.))
                         .selected_row(selected, cx)
                         .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
-                        .tooltip(tip(pr.kind.tooltip()))
+                        .tooltip(tip(crate::labels::output_kind_tip(pr.kind)))
                         .child(
                             div()
                                 .text_role(TextRole::Body, cx)
@@ -921,11 +928,17 @@ impl Workspace {
             let id = SharedString::from(format!("ex-sharpen-{}", s.label().to_lowercase()));
             sharpen = sharpen.child(tid(
                 id.clone(),
-                segment(id, s.label(), None, spec.sharpening == s, false, cx).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.edit_draft(window, cx, |d, _| d.preset.spec.sharpening = s)
-                    }),
-                ),
+                segment(
+                    id,
+                    &crate::labels::output_sharpening(s),
+                    None,
+                    spec.sharpening == s,
+                    false,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.edit_draft(window, cx, |d, _| d.preset.spec.sharpening = s)
+                })),
             ));
         }
         rows = rows.child(Self::ex_row(
@@ -953,7 +966,7 @@ impl Workspace {
             .chain(SPACES.into_iter().map(|o| {
                 (
                     SharedString::from(format!("ex-space-{}", space_id(o))),
-                    o.label().into(),
+                    crate::labels::output_space(o).into(),
                     Some(o),
                 )
             }))

@@ -169,7 +169,7 @@ pub fn start_batch(
         let warn = crate::t!(
             "roll-film-mismatch",
             stock = stock.name.as_str(),
-            kind = stock.kind.label().to_lowercase(),
+            kind = crate::labels::stock_type_inline(stock.kind),
             film = film_name(next.film).to_lowercase()
         );
         note = Some(match note {

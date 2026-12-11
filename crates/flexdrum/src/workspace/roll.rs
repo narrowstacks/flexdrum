@@ -545,7 +545,7 @@ impl Workspace {
         self.status = t!(
             "status-roll-stock-defaults",
             stock = stock.name.clone(),
-            kind = stock.kind.label(),
+            kind = crate::labels::stock_type(stock.kind),
             engine = format!("{:?}", self.engine)
         );
         cx.notify();
@@ -690,7 +690,7 @@ impl Workspace {
                 out = out.child(note(t!(
                     "roll-stock-line",
                     stock = s.name.clone(),
-                    kind = s.kind.label(),
+                    kind = crate::labels::stock_type(s.kind),
                     iso = s.iso,
                     process = s.process.to_string(),
                     discontinued = if s.discontinued { "yes" } else { "no" }

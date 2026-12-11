@@ -180,10 +180,13 @@ impl Workspace {
         .collect();
         let engines: Vec<(&'static str, String, Option<EngineKind>)> = std::iter::once((
             "batch",
-            crate::t!("crop-look-as-batch", choice = self.engine.label()),
+            crate::t!(
+                "crop-look-as-batch",
+                choice = crate::labels::engine(self.engine)
+            ),
             None,
         ))
-        .chain(EngineKind::ALL.map(|e| (e.code(), e.label().to_string(), Some(e))))
+        .chain(EngineKind::ALL.map(|e| (e.code(), crate::labels::engine(e), Some(e))))
         .collect();
         let film_label = films
             .iter()
@@ -652,10 +655,10 @@ impl Workspace {
                                     .child(div().flex_1().min_w_0().truncate().child({
                                         // Size as the scan comes out, place on the film.
                                         let (ow, oh) = c.output_cm((wcm, hcm));
-                                        let turn = c.orient.label();
+                                        let turn = crate::labels::orient(c.orient);
                                         let own = [
                                             c.look.film.map(short_film),
-                                            c.look.engine.map(|e| e.label().to_string()),
+                                            c.look.engine.map(crate::labels::engine),
                                         ]
                                         .into_iter()
                                         .flatten()
