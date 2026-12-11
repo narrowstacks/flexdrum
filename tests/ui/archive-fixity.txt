@@ -7,7 +7,7 @@ click-id library
 library-import scans
 wait-for Library: 6 added
 click-id fix-check
-wait-for Archive checked: 6 file(s) fine, 0 with problems
+wait-for Archive checked: 6 files correct, 0 with problems
 expect archive: files=6 checked=6 ok=6 damaged=0
 expect backups=6/0/0
 # A backup folder with copies of everything.
@@ -21,7 +21,7 @@ shot archive-health.png
 # One bit rots in the first scan's data; the backup copy is still the recorded content.
 flip-byte "scans/2026-041/2026-041 01.fff" 1000
 click-id fix-check
-wait-for Archive checked: 5 file(s) fine, 1 with problems
+wait-for Archive checked: 5 files correct, 1 with problems
 expect archive: files=6 checked=6 ok=5 damaged=1
 expect archive problem: 2026-041 01.fff | damaged | copies=1
 expect-visible fix-reveal-0

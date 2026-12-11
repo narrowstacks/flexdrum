@@ -19,9 +19,9 @@ wait-for task: Exporting | roll-look.cube
 expect tasks: 1
 expect status: Exporting look as LUT...
 task-release
-wait-for Exported look LUT
+wait-for Exported the look LUT
 expect tasks: 0
-expect Delta E to Flexdrum's render
+expect Delta E to the Flexdrum render
 expect-file roll-look.cube #
 expect-file-has roll-look.cube LUT_3D_SIZE 65
 expect-file-has roll-look.cube Roll look: roll
