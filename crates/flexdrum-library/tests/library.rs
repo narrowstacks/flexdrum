@@ -221,6 +221,31 @@ fn a_registered_file_carries_the_time_it_was_given() {
     assert_eq!(lib.scan(id).unwrap().unwrap().imported, NOW);
 }
 
+/// An export's source path is written plainly (`C:\...`, never `\\?\C:\...`), in the library
+/// and outside it, so other programs can read it (#448).
+#[test]
+fn export_sources_and_library_rows_hold_plain_paths() {
+    let dir = temp_dir("plain");
+    let files = fixtures::write_folder(&dir.join("scans")).unwrap();
+    let f = &files[0];
+    let dotted = f.parent().unwrap().join(".").join(f.file_name().unwrap());
+    let plain = |p: &Path| !p.to_string_lossy().starts_with(r"\\?\");
+    let outside = flexdrum_library::source_ref_of(None, &dotted).path;
+    assert!(
+        plain(&outside) && outside.is_absolute(),
+        "{}",
+        outside.display()
+    );
+    let lib = Library::open_in_memory().unwrap();
+    let id = lib.register_file(&dotted, NOW, None).unwrap();
+    let row = lib.scan(id).unwrap().unwrap();
+    assert!(plain(&row.path), "{}", row.path.display());
+    assert_eq!(
+        flexdrum_library::source_ref_of(Some(&lib), &dotted).scan,
+        Some(id)
+    );
+}
+
 #[test]
 fn the_scan_data_hash_is_known_only_for_the_file_as_it_was_hashed() {
     let dir = temp_dir("data-hash");
@@ -469,7 +494,7 @@ mod fixity {
         let rep = check(&lib);
         assert_eq!(rep.problems.len(), 1, "{rep:?}");
         assert_eq!(rep.problems[0].status, FixityStatus::Damaged);
-        assert_eq!(rep.problems[0].path, std::fs::canonicalize(f).unwrap());
+        assert_eq!(rep.problems[0].path, flexdrum_library::paths::canonical(f));
         // Reading only: bytes and time are as they were.
         assert_eq!(std::fs::read(f).unwrap(), flipped);
         assert_eq!(mtime(f), t);
@@ -521,7 +546,7 @@ mod fixity {
     #[test]
     fn flexdrum_saves_raise_no_alarm() {
         let (dir, lib, files) = setup("fx-save");
-        let f = std::fs::canonicalize(&files[0]).unwrap();
+        let f = flexdrum_library::paths::canonical(&files[0]);
         let mut doc = flexdrum_imaging::document::ScanDocument::open(&f).unwrap();
         doc.settings.current_mut().unwrap().correction.brightness = Some(5);
         doc.save(&f, flexdrum_imaging::document::Flavor::Flexdrum)
@@ -608,7 +633,7 @@ mod fixity {
         let rows = lib.scans(&Filter::default()).unwrap();
         let copies = |p: &PathBuf| {
             rows.iter()
-                .find(|r| r.path == std::fs::canonicalize(p).unwrap())
+                .find(|r| r.path == flexdrum_library::paths::canonical(p))
                 .unwrap()
                 .backup_copies
         };

@@ -100,7 +100,7 @@ impl Library {
                 return Ok(SourceLookup::Found(Box::new(row)));
             }
         }
-        let canonical = std::fs::canonicalize(&src.path).ok();
+        let canonical = crate::paths::try_canonical(&src.path).ok();
         for p in std::iter::once(&src.path).chain(canonical.as_ref()) {
             if let Some(row) = self.scan_at(p)? {
                 return Ok(SourceLookup::Found(Box::new(row)));
@@ -122,7 +122,7 @@ impl Library {
     ) -> Result<()> {
         let render = serde_json::to_string(render)
             .map_err(|e| crate::Error::Other(format!("encoding the export choices: {e}")))?;
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = crate::paths::canonical(path);
         self.db().execute(
             "INSERT INTO exports(path, scan_id, pixel_hash, render, exported)
              VALUES (?1, ?2, ?3, ?4, ?5)
@@ -134,7 +134,7 @@ impl Library {
     }
 
     pub fn export_record(&self, path: &Path) -> Result<Option<ExportRecord>> {
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = crate::paths::canonical(path);
         Ok(self
             .db()
             .query_row(
@@ -175,7 +175,7 @@ impl Library {
 /// What an export of the scan file at `path` records as its source: the library's id and hash
 /// when the file is in `lib`, else the file's own hash (the whole file is read) and path.
 pub fn source_ref_of(lib: Option<&Library>, path: &Path) -> SourceRef {
-    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let canonical = crate::paths::canonical(path);
     if let Some(l) = lib
         && let Ok(Some(row)) = l.scan_at(&canonical)
         && let Ok(Some(r)) = l.source_ref(row.id)
@@ -201,7 +201,10 @@ fn record(r: &rusqlite::Row<'_>) -> rusqlite::Result<ExportRecord> {
 
 fn same_path(a: &Path, b: &Path) -> bool {
     a == b
-        || match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        || match (
+            crate::paths::try_canonical(a),
+            crate::paths::try_canonical(b),
+        ) {
             (Ok(x), Ok(y)) => x == y,
             _ => false,
         }

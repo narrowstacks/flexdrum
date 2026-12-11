@@ -20,6 +20,7 @@ mod fixity;
 pub mod fixtures;
 mod history;
 mod import;
+pub mod paths;
 mod rolls;
 mod roundtrip;
 mod scan_history;
