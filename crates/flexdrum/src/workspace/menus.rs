@@ -12,7 +12,8 @@ use super::{Sheet, Workspace, shortcuts};
 use crate::session::{Command, Source};
 
 /// Declares the app's actions once: each line is `"Menu" Name label;`, in menu order, where the
-/// label is a literal or an expression giving a `String`. It expands to GPUI's `actions!` and to
+/// menu is its id in [`GROUPS`](shortcuts::GROUPS) (never shown; see [`menu_title`]) and the
+/// label an expression giving a `String`, usually `t!("action-...")`. It expands to GPUI's `actions!` and to
 /// [`ACTIONS`], which the shortcut editor and the menus read.
 macro_rules! declare_actions {
     ($($group:literal $name:ident $label:expr;)*) => {
@@ -26,101 +27,101 @@ macro_rules! declare_actions {
 
 /// An engine's action label, from its name in the UI ("FlexColor Conversion").
 fn conversion_label(e: EngineKind) -> String {
-    format!("{} Conversion", e.label())
+    crate::t!("action-engine-conversion", engine = e.label())
 }
 
 // One line per action. Menu items that open a dialog add "..." to the label (`dialog_item`).
 declare_actions! {
-    "Flexdrum" About "About Flexdrum";
-    "Flexdrum" CheckForUpdates "Check for Updates";
-    "Flexdrum" Preferences "Settings";
-    "Flexdrum" ToggleHelp "Flexdrum Help";
-    "Flexdrum" ShowShortcuts "Keyboard Shortcuts";
-    "Flexdrum" HideApp "Hide Flexdrum";
-    "Flexdrum" HideOthers "Hide Others";
-    "Flexdrum" ShowAll "Show All";
-    "Flexdrum" Quit "Quit Flexdrum";
-    "File" Open "Open";
-    "File" Save "Save";
-    "File" SaveAs "Save As 3F";
-    "File" SaveForFlexColor "Save for FlexColor 4.8";
-    "File" ExportTiff "Export";
-    "File" ExportToOutput "Export to Output Folder";
-    "File" ExportMarked "Export Marked";
-    "File" OpenInApp "Open in App";
-    "File" UpdateExport "Update Export";
-    "File" ExportLut "Export Look as LUT";
-    "File" ChooseOutput "Choose Output Folder";
-    "File" RevealOutput "Show Output Folder";
-    "File" CloseDocument "Close";
-    "Edit" Undo "Undo";
-    "Edit" Redo "Redo";
-    "Edit" CopySettings "Copy Adjustments";
-    "Edit" PasteSettings "Paste Adjustments";
-    "Edit" PasteSettingsSelectively "Paste Adjustments Selectively";
-    "Edit" SyncSettings "Apply Adjustments to Selected";
-    "Edit" SelectAllDocs "Select All Documents";
-    "Edit" DeleteCrop "Delete Crop";
-    "Edit" ClearCrops "Remove All Crops";
-    "Edit" DetectFrames "Detect Frames";
-    "Edit" AddDetectedFrames "Add Detected Frames";
-    "Edit" NudgeLeft "Move Crop Left";
-    "Edit" NudgeRight "Move Crop Right";
-    "Edit" NudgeUp "Move Crop Up";
-    "Edit" NudgeDown "Move Crop Down";
-    "Edit" NudgeLeftBig "Move Crop Left x10";
-    "Edit" NudgeRightBig "Move Crop Right x10";
-    "Edit" NudgeUpBig "Move Crop Up x10";
-    "Edit" NudgeDownBig "Move Crop Down x10";
-    "Edit" CycleAspect "Next Crop Aspect";
-    "Edit" SwapCropOrientation "Swap Crop Orientation";
-    "Scanner" UseSimulator "Use Simulator";
-    "Scanner" FindScanners "Find Scanners";
-    "Scanner" Disconnect "Disconnect";
-    "Scanner" Preview "Preview";
-    "Scanner" Scan "Scan";
-    "Scanner" PreviewAndScan "Preview and Scan";
-    "Scanner" Cancel "Cancel";
-    "Scanner" ToggleAutoDetect "Detect Holder Automatically";
-    "Scanner" ResolutionUp "Higher Resolution";
-    "Scanner" ResolutionDown "Lower Resolution";
-    "Scanner" NewHolder "New Holder from Selected Frame";
-    "Scanner" ImportHolders "Import FlexColor Holders";
-    "Image" FilmPositive "Positive";
-    "Image" FilmColorNeg "Color Negative";
-    "Image" FilmBw "B&W Negative";
-    "Image" FilmBwPositive "B&W Positive";
-    "Image" FilmAuto "Film Type Auto";
+    "Flexdrum" About crate::t!("action-about");
+    "Flexdrum" CheckForUpdates crate::t!("action-check-for-updates");
+    "Flexdrum" Preferences crate::t!("action-preferences");
+    "Flexdrum" ToggleHelp crate::t!("action-toggle-help");
+    "Flexdrum" ShowShortcuts crate::t!("action-show-shortcuts");
+    "Flexdrum" HideApp crate::t!("action-hide-app");
+    "Flexdrum" HideOthers crate::t!("action-hide-others");
+    "Flexdrum" ShowAll crate::t!("action-show-all");
+    "Flexdrum" Quit crate::t!("action-quit");
+    "File" Open crate::t!("action-open");
+    "File" Save crate::t!("action-save");
+    "File" SaveAs crate::t!("action-save-as");
+    "File" SaveForFlexColor crate::t!("action-save-for-flex-color");
+    "File" ExportTiff crate::t!("action-export-tiff");
+    "File" ExportToOutput crate::t!("action-export-to-output");
+    "File" ExportMarked crate::t!("action-export-marked");
+    "File" OpenInApp crate::t!("action-open-in-app");
+    "File" UpdateExport crate::t!("action-update-export");
+    "File" ExportLut crate::t!("action-export-lut");
+    "File" ChooseOutput crate::t!("action-choose-output");
+    "File" RevealOutput crate::t!("action-reveal-output");
+    "File" CloseDocument crate::t!("action-close-document");
+    "Edit" Undo crate::t!("action-undo");
+    "Edit" Redo crate::t!("action-redo");
+    "Edit" CopySettings crate::t!("action-copy-settings");
+    "Edit" PasteSettings crate::t!("action-paste-settings");
+    "Edit" PasteSettingsSelectively crate::t!("action-paste-settings-selectively");
+    "Edit" SyncSettings crate::t!("action-sync-settings");
+    "Edit" SelectAllDocs crate::t!("action-select-all-docs");
+    "Edit" DeleteCrop crate::t!("action-delete-crop");
+    "Edit" ClearCrops crate::t!("action-clear-crops");
+    "Edit" DetectFrames crate::t!("action-detect-frames");
+    "Edit" AddDetectedFrames crate::t!("action-add-detected-frames");
+    "Edit" NudgeLeft crate::t!("action-nudge-left");
+    "Edit" NudgeRight crate::t!("action-nudge-right");
+    "Edit" NudgeUp crate::t!("action-nudge-up");
+    "Edit" NudgeDown crate::t!("action-nudge-down");
+    "Edit" NudgeLeftBig crate::t!("action-nudge-left-big");
+    "Edit" NudgeRightBig crate::t!("action-nudge-right-big");
+    "Edit" NudgeUpBig crate::t!("action-nudge-up-big");
+    "Edit" NudgeDownBig crate::t!("action-nudge-down-big");
+    "Edit" CycleAspect crate::t!("action-cycle-aspect");
+    "Edit" SwapCropOrientation crate::t!("action-swap-crop-orientation");
+    "Scanner" UseSimulator crate::t!("action-use-simulator");
+    "Scanner" FindScanners crate::t!("action-find-scanners");
+    "Scanner" Disconnect crate::t!("action-disconnect");
+    "Scanner" Preview crate::t!("action-preview");
+    "Scanner" Scan crate::t!("action-scan");
+    "Scanner" PreviewAndScan crate::t!("action-preview-and-scan");
+    "Scanner" Cancel crate::t!("action-cancel");
+    "Scanner" ToggleAutoDetect crate::t!("action-toggle-auto-detect");
+    "Scanner" ResolutionUp crate::t!("action-resolution-up");
+    "Scanner" ResolutionDown crate::t!("action-resolution-down");
+    "Scanner" NewHolder crate::t!("action-new-holder");
+    "Scanner" ImportHolders crate::t!("action-import-holders");
+    "Image" FilmPositive crate::t!("action-film-positive");
+    "Image" FilmColorNeg crate::t!("action-film-color-neg");
+    "Image" FilmBw crate::t!("action-film-bw");
+    "Image" FilmBwPositive crate::t!("action-film-bw-positive");
+    "Image" FilmAuto crate::t!("action-film-auto");
     "Image" EngineClassic conversion_label(EngineKind::Classic);
     "Image" EnginePrint conversion_label(EngineKind::Print);
     "Image" EngineFlat conversion_label(EngineKind::Flat);
-    "Image" AutoAdjust "Auto Adjust";
-    "Image" RotateLeft "Rotate Left";
-    "Image" RotateRight "Rotate Right";
-    "Image" RotateAllLeft "Rotate All Crops Left";
-    "Image" RotateAllRight "Rotate All Crops Right";
-    "Image" FlipHorizontal "Flip Horizontal";
-    "View" ZoomIn "Zoom In";
-    "View" ZoomOut "Zoom Out";
-    "View" ZoomFit "Fit in Window";
-    "View" ZoomActual "Actual Pixels";
-    "View" ToggleCompare "Before / After";
-    "View" ToggleHistogram "Histogram";
-    "View" ToggleClipping "Clipping Overlays";
-    "View" ToggleClipShadows "Clipped Shadows";
-    "View" ToggleClipHighlights "Clipped Highlights";
-    "View" ToggleFocusMap "Focus Map";
-    "View" ToggleFocusPeaking "Focus Peaking in the Loupe";
-    "View" ToggleCropLabels "Crop Details";
-    "View" ToggleGrid "Grid";
-    "View" ToggleLeftPanel "Holder List";
-    "View" ToggleRightPanel "Adjustments Panel";
-    "View" ToggleFilmstrip "Filmstrip";
-    "View" NextDocument "Next Document";
-    "View" PreviousDocument "Previous Document";
-    "Window" Minimize "Minimize";
-    "Window" ZoomWindow "Zoom";
-    "Window" ToggleFullScreen "Enter Full Screen";
+    "Image" AutoAdjust crate::t!("action-auto-adjust");
+    "Image" RotateLeft crate::t!("action-rotate-left");
+    "Image" RotateRight crate::t!("action-rotate-right");
+    "Image" RotateAllLeft crate::t!("action-rotate-all-left");
+    "Image" RotateAllRight crate::t!("action-rotate-all-right");
+    "Image" FlipHorizontal crate::t!("action-flip-horizontal");
+    "View" ZoomIn crate::t!("action-zoom-in");
+    "View" ZoomOut crate::t!("action-zoom-out");
+    "View" ZoomFit crate::t!("action-zoom-fit");
+    "View" ZoomActual crate::t!("action-zoom-actual");
+    "View" ToggleCompare crate::t!("action-toggle-compare");
+    "View" ToggleHistogram crate::t!("action-toggle-histogram");
+    "View" ToggleClipping crate::t!("action-toggle-clipping");
+    "View" ToggleClipShadows crate::t!("action-toggle-clip-shadows");
+    "View" ToggleClipHighlights crate::t!("action-toggle-clip-highlights");
+    "View" ToggleFocusMap crate::t!("action-toggle-focus-map");
+    "View" ToggleFocusPeaking crate::t!("action-toggle-focus-peaking");
+    "View" ToggleCropLabels crate::t!("action-toggle-crop-labels");
+    "View" ToggleGrid crate::t!("action-toggle-grid");
+    "View" ToggleLeftPanel crate::t!("action-toggle-left-panel");
+    "View" ToggleRightPanel crate::t!("action-toggle-right-panel");
+    "View" ToggleFilmstrip crate::t!("action-toggle-filmstrip");
+    "View" NextDocument crate::t!("action-next-document");
+    "View" PreviousDocument crate::t!("action-previous-document");
+    "Window" Minimize crate::t!("action-minimize");
+    "Window" ZoomWindow crate::t!("action-zoom-window");
+    "Window" ToggleFullScreen crate::t!("action-toggle-full-screen");
 }
 
 /// The platform's command modifier: Cmd on macOS, Ctrl on Windows and Linux.
@@ -140,11 +141,36 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The default menus, before a window exists.
 pub fn menus() -> Vec<Menu> {
-    vec![Menu {
-        name: "Flexdrum".into(),
-        items: vec![menu_item(Quit)],
-        disabled: false,
-    }]
+    vec![menu("Flexdrum", vec![menu_item(Quit)]).1]
+}
+
+/// A menu's title from its id in [`GROUPS`](shortcuts::GROUPS) ("File"). Ids are English and
+/// never shown; rules match on them, not on the title.
+pub fn menu_title(id: &str) -> String {
+    match id {
+        "Flexdrum" => crate::t!("menu-app"),
+        "File" => crate::t!("menu-file"),
+        "Edit" => crate::t!("menu-edit"),
+        "Scanner" => crate::t!("menu-scanner"),
+        "Image" => crate::t!("menu-image"),
+        "View" => crate::t!("menu-view"),
+        "Window" => crate::t!("menu-window"),
+        "Help" => crate::t!("menu-help"),
+        other => other.to_string(),
+    }
+}
+
+/// A menu with its id, titled by [`menu_title`].
+fn menu(id: &'static str, items: Vec<MenuItem>) -> (&'static str, Menu) {
+    let name = menu_title(id).into();
+    (
+        id,
+        Menu {
+            name,
+            items,
+            disabled: false,
+        },
+    )
 }
 
 fn item(name: &str, a: impl Action) -> MenuItem {
@@ -163,14 +189,14 @@ fn menu_item(a: impl Action) -> MenuItem {
 
 /// A menu item that opens a dialog or sheet: its label with the platform's "...".
 fn dialog_item(a: impl Action) -> MenuItem {
-    MenuItem::action(format!("{}...", label_of(&a)), a)
+    MenuItem::action(crate::t!("menu-dialog-item", label = label_of(&a)), a)
 }
 
 /// The macOS menus laid out the Windows way: no application menu; Settings ends Edit, Exit
 /// ends File, and Check for Updates and About end Help. Hide, Show All and Services have no
 /// Windows equivalent and are dropped.
-fn for_windows(mut menus: Vec<Menu>) -> Vec<Menu> {
-    let mut app = menus.remove(0).items;
+fn for_windows(mut menus: Vec<(&'static str, Menu)>) -> Vec<Menu> {
+    let mut app = menus.remove(0).1.items;
     let mut take = |a: &dyn Action| {
         let i = app.iter().position(
             |it| matches!(it, MenuItem::Action { action, .. } if action.name() == a.name()),
@@ -179,9 +205,9 @@ fn for_windows(mut menus: Vec<Menu>) -> Vec<Menu> {
     };
     let (mut about, mut updates, mut prefs) =
         (take(&About), take(&CheckForUpdates), take(&Preferences));
-    let mut exit = take(&Quit).map(|it| renamed(it, "Exit"));
-    for m in &mut menus {
-        let tail = match m.name.as_ref() {
+    let mut exit = take(&Quit).map(|it| renamed(it, &crate::t!("menu-exit")));
+    for (id, m) in &mut menus {
+        let tail = match *id {
             "File" => vec![exit.take()],
             "Edit" => vec![prefs.take()],
             "Help" => vec![updates.take(), Some(MenuItem::separator()), about.take()],
@@ -189,9 +215,9 @@ fn for_windows(mut menus: Vec<Menu>) -> Vec<Menu> {
                 for it in &mut m.items {
                     if let MenuItem::Action { action, name, .. } = it {
                         if action.name() == ZoomWindow.name() {
-                            *name = "Maximize".into();
+                            *name = crate::t!("menu-maximize").into();
                         } else if action.name() == ToggleFullScreen.name() {
-                            *name = "Full Screen".into();
+                            *name = crate::t!("menu-full-screen").into();
                         }
                     }
                 }
@@ -205,7 +231,7 @@ fn for_windows(mut menus: Vec<Menu>) -> Vec<Menu> {
             m.items.extend(tail);
         }
     }
-    menus
+    menus.into_iter().map(|(_, m)| m).collect()
 }
 
 /// The item with another name.
@@ -239,16 +265,16 @@ impl Workspace {
         let doc = self.selected.is_some();
         let preview = self.selected.is_some_and(|i| self.docs[i].is_preview());
         let connected = self.connected.is_some();
-        let app = Menu {
-            name: "Flexdrum".into(),
-            items: vec![
+        let app = menu(
+            "Flexdrum",
+            vec![
                 menu_item(About),
                 dialog_item(CheckForUpdates).disabled(!self.updates_available()),
                 MenuItem::separator(),
                 dialog_item(Preferences),
                 menu_item(ShowShortcuts),
                 MenuItem::separator(),
-                MenuItem::os_submenu("Services", SystemMenuType::Services),
+                MenuItem::os_submenu(crate::t!("menu-services"), SystemMenuType::Services),
                 MenuItem::separator(),
                 menu_item(HideApp),
                 menu_item(HideOthers),
@@ -256,11 +282,10 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(Quit),
             ],
-            disabled: false,
-        };
-        let file = Menu {
-            name: "File".into(),
-            items: vec![
+        );
+        let file = menu(
+            "File",
+            vec![
                 dialog_item(Open),
                 MenuItem::separator(),
                 menu_item(Save).disabled(!doc),
@@ -278,11 +303,10 @@ impl Workspace {
                 MenuItem::separator(),
                 menu_item(CloseDocument).disabled(self.marked.is_empty()),
             ],
-            disabled: false,
-        };
-        let edit = Menu {
-            name: "Edit".into(),
-            items: vec![
+        );
+        let edit = menu(
+            "Edit",
+            vec![
                 MenuItem::os_action(label_of(&Undo), Undo, OsAction::Undo).disabled(!doc),
                 MenuItem::os_action(label_of(&Redo), Redo, OsAction::Redo).disabled(!doc),
                 MenuItem::separator(),
@@ -301,11 +325,10 @@ impl Workspace {
                 menu_item(CycleAspect),
                 menu_item(SwapCropOrientation),
             ],
-            disabled: false,
-        };
-        let scanner = Menu {
-            name: "Scanner".into(),
-            items: vec![
+        );
+        let scanner = menu(
+            "Scanner",
+            vec![
                 menu_item(UseSimulator).disabled(connected),
                 menu_item(FindScanners).disabled(connected),
                 menu_item(Disconnect).disabled(!connected),
@@ -323,11 +346,10 @@ impl Workspace {
                 menu_item(NewHolder),
                 dialog_item(ImportHolders),
             ],
-            disabled: false,
-        };
-        let image = Menu {
-            name: "Image".into(),
-            items: vec![
+        );
+        let image = menu(
+            "Image",
+            vec![
                 menu_item(FilmPositive)
                     .checked(self.film == Film::Positive)
                     .disabled(!doc),
@@ -360,11 +382,10 @@ impl Workspace {
                 menu_item(RotateAllRight).disabled(!doc),
                 menu_item(FlipHorizontal).disabled(!doc),
             ],
-            disabled: false,
-        };
-        let view = Menu {
-            name: "View".into(),
-            items: vec![
+        );
+        let view = menu(
+            "View",
+            vec![
                 menu_item(ZoomIn).disabled(!doc),
                 menu_item(ZoomOut).disabled(!doc),
                 menu_item(ZoomFit).disabled(!doc),
@@ -390,29 +411,26 @@ impl Workspace {
                 menu_item(NextDocument).disabled(self.docs.is_empty()),
                 menu_item(PreviousDocument).disabled(self.docs.is_empty()),
             ],
-            disabled: false,
-        };
-        let window = Menu {
-            name: "Window".into(),
-            items: vec![
+        );
+        let window = menu(
+            "Window",
+            vec![
                 menu_item(Minimize),
                 menu_item(ZoomWindow),
                 MenuItem::separator(),
                 menu_item(ToggleFullScreen),
             ],
-            disabled: false,
-        };
-        let help = Menu {
-            name: "Help".into(),
-            items: vec![
+        );
+        let help = menu(
+            "Help",
+            vec![
                 menu_item(ToggleHelp).checked(self.help.is_open()),
                 menu_item(ShowShortcuts),
             ],
-            disabled: false,
-        };
+        );
         let menus = vec![app, file, edit, scanner, image, view, window, help];
         match &self.menu_bar {
-            None => cx.set_menus(menus),
+            None => cx.set_menus(menus.into_iter().map(|(_, m)| m).collect::<Vec<_>>()),
             // Windows and Linux: the workspace draws the menus above its toolbar.
             Some(bar) => {
                 GlobalState::global_mut(cx)
@@ -620,7 +638,7 @@ mod tests {
     use super::{
         About, CheckForUpdates, EngineClassic, EngineFlat, EngineKind, EnginePrint, HideApp, Open,
         Preferences, Quit, ToggleFullScreen, ToggleHelp, Undo, ZoomWindow, dialog_item,
-        for_windows, menu_item, shortcuts,
+        for_windows, menu, menu_item, shortcuts,
     };
     use gpui_kit::{Menu, MenuItem, SystemMenuType};
 
@@ -637,11 +655,6 @@ mod tests {
 
     #[test]
     fn windows_menus_have_no_app_menu_and_move_its_items() {
-        let menu = |name: &str, items| Menu {
-            name: name.to_string().into(),
-            items,
-            disabled: false,
-        };
         let mac = vec![
             menu(
                 "Flexdrum",
@@ -649,7 +662,7 @@ mod tests {
                     menu_item(About),
                     dialog_item(CheckForUpdates),
                     dialog_item(Preferences),
-                    MenuItem::os_submenu("Services", SystemMenuType::Services),
+                    MenuItem::os_submenu(crate::t!("menu-services"), SystemMenuType::Services),
                     menu_item(HideApp),
                     menu_item(Quit),
                 ],

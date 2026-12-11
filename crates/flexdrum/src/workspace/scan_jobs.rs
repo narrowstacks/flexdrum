@@ -29,9 +29,8 @@ impl Workspace {
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
         match crops {
-            0 => format!("Scan whole {}", self.frame.name),
-            1 => "Scan 1 crop".to_string(),
-            n => format!("Scan {n} crops"),
+            0 => crate::t!("scan-whole-frame", frame = self.frame.name),
+            n => crate::t!("scan-crops", count = n),
         }
     }
 
