@@ -52,6 +52,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # The update feed (src/updates.rs); already in the lockfile.
 roxmltree = "0.21"
 image = { version = "0.25", default-features = false, features = ["png"] }
+# UI text in Fluent files (src/i18n.rs, i18n/): the loader, the `fl!` macro that checks message
+# ids and arguments against the English file at compile time, and the embedded .ftl files.
+i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }
+i18n-embed-fl = "0.10"
+rust-embed = "8"
 
 # Physical memory and CPU clocks (src/platform/posix.rs); already in the lockfile via the transport.
 [target.'cfg(unix)'.dependencies]
@@ -129,3 +134,7 @@ objc2-user-notifications = { version = "0.3.2", default-features = false, featur
 raw-window-handle = "0.6"
 # The Keychain (src/platform/macos.rs). Already in the lockfile (the TLS stack uses it).
 security-framework = "3"
+
+[dev-dependencies]
+# Parses every locale's .ftl in the i18n consistency test (src/i18n.rs); i18n-embed already uses it.
+fluent-syntax = "0.12"

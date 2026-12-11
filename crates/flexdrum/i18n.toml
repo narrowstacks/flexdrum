@@ -1,0 +1,6 @@
+# Fluent strings for the app (see src/i18n.rs and docs/agents/i18n.md). English is the source and
+# the fallback; other locales come from Weblate and are never edited by hand in feature PRs.
+fallback_language = "en-US"
+
+[fluent]
+assets_dir = "i18n"

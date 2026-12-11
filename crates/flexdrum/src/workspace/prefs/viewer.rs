@@ -123,7 +123,7 @@ impl Workspace {
             units = units.child(
                 segment(
                     SharedString::from(format!("pref-units-{}", u.id())),
-                    u.name(),
+                    &u.name(),
                     None,
                     s.units == u,
                     false,

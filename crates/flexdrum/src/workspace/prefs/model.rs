@@ -198,6 +198,9 @@ pub struct AppSettings {
     pub show_crop_labels: bool,
     /// Unit of the crop place and size fields, the grid spacing and print sizes.
     pub units: Units,
+    /// The UI language as a locale ("de", "pt-BR"); None follows the system. Read once at
+    /// startup (`i18n::init`), so a change applies after a restart.
+    pub language: Option<String>,
     /// Draw a grid over the image to check straightness.
     pub show_grid: bool,
     /// Which of `units::grid_choices_mm` (or the pixel choices) the grid is spaced at.
@@ -577,6 +580,7 @@ impl Default for AppSettings {
             show_histogram: true,
             show_crop_labels: true,
             units: Units::default(),
+            language: None,
             show_grid: false,
             grid_spacing: 1,
             manage_display: true,

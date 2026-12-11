@@ -5,6 +5,7 @@ pub mod display;
 pub mod doc;
 pub mod help;
 pub mod holder_editor;
+pub mod i18n;
 pub mod icons;
 pub mod joblog;
 pub mod logging;
