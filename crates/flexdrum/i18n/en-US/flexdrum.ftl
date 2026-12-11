@@ -1426,3 +1426,55 @@ holder-title = Holder
 holder-auto = Detect holder automatically
 holder-pill = Holder: { $frame }
 holder-pill-auto = Holder: { $frame } (auto)
+
+## Viewer
+
+status-crop-landscape = Crop orientation: landscape
+status-crop-portrait = Crop orientation: portrait
+# $undo: the Undo shortcut, or the word Undo when it has none.
+status-crop-removed = Crop removed ({ $undo } brings it back)
+# $size: centimeters.
+status-crop-too-small = Crops must be at least { $size } cm across.
+viewer-scan-job = Scan { $job }
+viewer-scanning = Scanning { $name }
+viewer-after = After
+viewer-crop-rotate-left = Rotate this crop's scan left
+viewer-crop-rotate-right = Rotate this crop's scan right
+viewer-crop-flip = Flip this crop's scan left to right
+viewer-rendering = Rendering...
+viewer-preview-rotate-left = Rotate the preview left on screen (crops keep their place on the film)
+viewer-preview-rotate-right = Rotate the preview right on screen (crops keep their place on the film)
+viewer-preview-flip = Flip the preview left to right on screen
+viewer-image-rotate-left = Rotate the image left
+viewer-image-rotate-right = Rotate the image right
+viewer-image-flip = Flip the image left to right
+viewer-zoom-out = Zoom out
+# $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
+viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
+viewer-zoom-fit = Fit
+viewer-compare = Before / after (\)
+viewer-clip-shadows = Show clipped shadows in blue (J: both)
+viewer-clip-highlights = Show clipped highlights in red (J: both)
+viewer-focus-map = Focus map: sharpness over the frame, red soft to green sharp
+viewer-grid = Grid overlay
+viewer-histogram = Histogram
+viewer-densitometer = Densitometer: density under the pointer, click to pin a point, drag to measure an area
+viewer-no-scanner = No scanner connected
+viewer-no-scanner-hint = Connect a Flextight, try the simulator, or open a 3F or TIFF file.
+viewer-working = Working...
+viewer-no-holder-hint = Insert a holder and preview again, or turn off holder detection and pick a frame on the left.
+viewer-ready = { $scanner } ready
+viewer-ready-hint = Preview { $frame } to see the film, then drag crops to scan.
+viewer-preview-without-detection = Preview { $frame } without detection
+viewer-open = Open...
+viewer-before-saved = Saved
+viewer-before-defaults = Defaults
+viewer-before = Before
+viewer-hist-output = Output
+viewer-hist-raw = Raw
+viewer-hist-linear-saturated = Linear scan data, saturated
+viewer-hist-linear = Linear scan data
+viewer-hist-shadows-clipped = Shadows clipped
+viewer-hist-shadows = Shadows
+viewer-hist-highlights-clipped = Highlights clipped
+viewer-hist-highlights = Highlights
