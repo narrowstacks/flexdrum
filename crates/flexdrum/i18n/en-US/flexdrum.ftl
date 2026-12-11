@@ -1478,3 +1478,63 @@ viewer-hist-shadows-clipped = Shadows clipped
 viewer-hist-shadows = Shadows
 viewer-hist-highlights-clipped = Highlights clipped
 viewer-hist-highlights = Highlights
+
+## Levels and curves
+
+# What Auto corrects on: a crop, or the whole image.
+tone-auto-crop = crop { $crop }
+tone-auto-whole = the whole image
+status-auto-corrected = Auto corrected on { $what }.
+status-auto-unchanged = Auto on { $what }: nothing to change.
+status-pick-shadow = Click the darkest point that should be black.
+status-pick-highlight = Click the lightest point that should be white.
+status-pick-curve = Click the picture to mark its tone on the curve.
+status-pick-hue = Click a color in the picture to correct its hue.
+status-tone-marked = Tone { $value } of 255 marked on the curve.
+# $hue: a color name such as Red.
+status-hue-picked = { $hue } picked: its sliders correct this color.
+status-shadow-picked = Shadow set from the picked point.
+status-highlight-picked = Highlight set from the picked point.
+status-pick-unchanged = The picked point leaves the levels as they are.
+status-neutral-picked = Neutral point set on the picked area.
+status-neutral-unchanged = The picked area is the neutral point already.
+status-curve-full = A curve holds at most { $max } points.
+levels-help = { -flexcolor }'s Shadow and Highlight: the input levels that become black and white, in { -flexcolor }'s 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail grays out color noise near black on positives and widens the inversion of negatives.
+levels-rgb = RGB
+levels-red = Red
+levels-green = Green
+levels-blue = Blue
+levels-pick-black = Black
+levels-pick-black-tip = Click the darkest point that should be black (Alt: each channel on its own)
+levels-pick-gray = Gray
+levels-pick-gray-tip = Click a gray in the picture to make it neutral
+levels-pick-white = White
+levels-pick-white-tip = Click the lightest point that should be white (Alt: each channel on its own)
+levels-neutral-point = Neutral point { $red } { $green } { $blue }
+levels-neutral-clear = Clear
+levels-neutral-clear-tip = Remove the neutral point
+levels-cast = Auto removes cast:
+levels-cast-shadow = Shadow
+levels-cast-highlight = Highlight
+levels-enhanced-shadow = Enhanced shadow detail
+curves-help = { -flexcolor }'s gradation curves, 0 to 255. Click the curve to add a point (up to 10), drag to move it, double-click to remove it. RGB shapes all channels; C, M and Y take away from the channel opposite.
+# A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
+curves-tab-edited = { $channel }*
+curves-find-tone = Find tone
+curves-find-tone-tip = Click the picture to mark that tone on the curve
+curves-add-point = Add point
+curves-add-point-tip = Add a point on the curve at the marked tone
+curves-reset = Reset
+curves-reset-tip = Make this curve straight again
+curves-points-marked = { $count } points. Marked tone: { $tone }.
+curves-points = { $count } points.
+# The default name of a saved neutral; it is saved in Settings.
+neutral-preset-name = Neutral of { $name }
+status-preset-saved = Saved "{ $name }".
+status-neutral-applied = Neutral from "{ $name }".
+status-preset-no-change = "{ $name }" changes nothing here.
+status-preset-deleted = Deleted "{ $name }".
+neutral-save = Save neutral
+neutral-save-tip = Keep this picture's neutral as a preset for other pictures
+neutral-presets = Neutral presets
+tone-auto-on-crop = Auto on each new crop
