@@ -20,7 +20,7 @@ use crate::widgets::{
 use crate::workspace::Workspace;
 use crate::workspace::stats::today;
 use crate::workspace::testid::tid;
-use flexdrum_acquisition::report::{Fact, ScannerReport, count, plural};
+use flexdrum_acquisition::report::{Fact, ScannerReport, count};
 
 /// Cleaning reminder steps: scans, and days (0 is off).
 const CLEAN_SCANS: [u32; 8] = [0, 5, 10, 25, 50, 100, 250, 500];
@@ -43,6 +43,38 @@ fn when(t: i64) -> String {
         .map_or(String::new(), |d| d.format("%b %-d %H:%M").to_string())
 }
 
+/// A statistics period's name on its button.
+fn period_name(p: Period) -> String {
+    match p {
+        Period::Day => t!("prefs-scanner-period-day"),
+        Period::Week => t!("prefs-scanner-period-week"),
+        Period::Month => t!("prefs-scanner-period-month"),
+        Period::All => t!("prefs-scanner-period-all"),
+    }
+}
+
+/// A statistics period inside a sentence ("3 calibrations in 30 days").
+fn period_lower(p: Period) -> String {
+    match p {
+        Period::Day => t!("prefs-scanner-period-day-lower"),
+        Period::Week => t!("prefs-scanner-period-week-lower"),
+        Period::Month => t!("prefs-scanner-period-month-lower"),
+        Period::All => t!("prefs-scanner-period-all-lower"),
+    }
+}
+
+/// What the breakdown table groups by.
+fn dimension_name(d: Dimension) -> String {
+    match d {
+        Dimension::Resolution => t!("prefs-scanner-by-resolution"),
+        Dimension::Film => t!("prefs-scanner-by-film"),
+        Dimension::Holder => t!("prefs-scanner-by-holder"),
+        Dimension::Stock => t!("prefs-scanner-by-stock"),
+        Dimension::Format => t!("prefs-scanner-by-format"),
+        Dimension::Scanner => t!("prefs-scanner-by-scanner"),
+    }
+}
+
 /// The next step of `steps` from `v` by `by` (unknown values snap to the nearest below).
 fn step(steps: &[u32], v: u32, by: i32) -> u32 {
     let i = steps.iter().rposition(|s| *s <= v).unwrap_or(0) as i32;
@@ -60,10 +92,10 @@ impl Workspace {
             return pane
                 .child(Self::pref_group(&t!("prefs-scanner-group-statistics"), cx))
                 .child(Self::note(
-                    format!(
-                        "Statistics are not available: {}",
-                        self.stats.error.as_deref().unwrap_or("no database")
-                    ),
+                    match self.stats.error.as_deref() {
+                        Some(e) => t!("prefs-scanner-stats-unavailable", error = e),
+                        None => t!("prefs-scanner-stats-no-database"),
+                    },
                     cx,
                 ));
         }
@@ -89,31 +121,34 @@ impl Workspace {
             return d
                 .child(Self::pref_row(
                     &t!("prefs-scanner-model"),
-                    Self::text("Not connected", cx),
+                    Self::text(t!("status-not-connected"), cx),
                     Some(Self::note(t!("prefs-scanner-model-note"), cx)),
                     cx,
                 ))
                 .child(self.holder_rows(cx));
         };
         let model = if id.simulated {
-            format!("{} (simulator)", ident.model)
+            t!(
+                "prefs-scanner-model-simulated",
+                model = ident.model.as_str()
+            )
         } else {
             ident.model.clone()
         };
         let serial = match serials.show(ident.serial.as_deref().unwrap_or_default()) {
-            s if s.is_empty() => "Not reported".to_string(),
+            s if s.is_empty() => t!("prefs-scanner-not-reported"),
             s => s,
         };
         let calibration = match self.stats.last_calibration {
-            Some((t, _)) => format!("Measured {}", when(t)),
-            None => "Not measured yet on this connection".into(),
+            Some((t, _)) => t!("prefs-scanner-calibration-measured", when = when(t)),
+            None => t!("prefs-scanner-calibration-not-measured"),
         };
         let policy = if self.settings.calibrate_every_scan {
-            "Measured again before every scan.".to_string()
+            t!("prefs-scanner-calibration-every-scan")
         } else {
-            format!(
-                "Reused like FlexColor; measured again after {} min without a scan.",
-                self.settings.idle_minutes
+            t!(
+                "prefs-scanner-calibration-reused",
+                minutes = self.settings.idle_minutes
             )
         };
         d = d
@@ -137,7 +172,7 @@ impl Workspace {
                 &t!("prefs-scanner-firmware"),
                 Self::text(
                     if ident.firmware.is_empty() {
-                        "Unknown".to_string()
+                        t!("prefs-scanner-unknown")
                     } else {
                         ident.firmware.clone()
                     },
@@ -174,12 +209,12 @@ impl Workspace {
                     .map(|r| &r.usage)
                 {
                     Some(Err(e)) => (
-                        "Not available".to_string(),
-                        format!("Could not read them: {e}"),
+                        t!("prefs-scanner-counters-unavailable"),
+                        t!("prefs-scanner-counters-error", error = e.to_string()),
                     ),
                     _ => (
-                        "Reading...".to_string(),
-                        "Read from the scanner when it connects and when this pane opens.".into(),
+                        t!("prefs-scanner-counters-reading"),
+                        t!("prefs-scanner-counters-reading-note"),
                     ),
                 };
                 return d.child(tid(
@@ -249,10 +284,20 @@ impl Workspace {
             .collect();
         let reflective = FRAMES_848.iter().filter(|f| f.reflective).count();
         let custom = self.profiles.read(cx).store.holders.len();
-        let mut holders = format!("{} film, {} reflective", film.len(), reflective);
-        if custom > 0 {
-            holders += &format!(", {custom} custom");
-        }
+        let holders = if custom > 0 {
+            t!(
+                "prefs-scanner-holders-count-custom",
+                film = film.len(),
+                reflective = reflective,
+                custom = custom
+            )
+        } else {
+            t!(
+                "prefs-scanner-holders-count",
+                film = film.len(),
+                reflective = reflective
+            )
+        };
         div()
             .v_flex()
             .child(Self::pref_row(
@@ -264,14 +309,18 @@ impl Workspace {
             .child(Self::pref_row(
                 &t!("prefs-scanner-resolutions"),
                 Self::text(
-                    format!("{:.0} to {:.0} dpi", f848::MIN_DPI, f848::MAX_DPI),
+                    t!(
+                        "prefs-scanner-resolution-range",
+                        low = f848::MIN_DPI.round(),
+                        high = f848::MAX_DPI.round()
+                    ),
                     cx,
                 ),
                 Some(Self::note(
-                    format!(
-                        "{:.0} dpi native for the {} holder; higher with the lens zoomed to a crop.",
-                        self.native_dpi(),
-                        self.frame.name
+                    t!(
+                        "prefs-scanner-resolution-note",
+                        dpi = self.native_dpi().round(),
+                        holder = self.frame.name
                     ),
                     cx,
                 )),
@@ -306,42 +355,46 @@ impl Workspace {
             let s = &v.summary;
             let n = s.event_count(EventKind::Calibration);
             let head = match cals.first() {
-                Some(_) => format!(
-                    "{} in {}",
-                    plural(n, "calibration", "calibrations"),
-                    s.period.label().to_lowercase()
+                Some(_) => t!(
+                    "prefs-scanner-calibrations-in",
+                    count = n,
+                    shown = count(n),
+                    period = period_lower(s.period)
                 ),
-                None => "None recorded".into(),
+                None => t!("prefs-scanner-none-recorded"),
             };
             let mut problems: Vec<(i64, String)> = v
                 .events
                 .iter()
                 .filter(|e| e.kind.is_problem())
                 .map(|e| {
-                    let what = match e.kind {
-                        EventKind::Disconnect => "Connection lost",
-                        EventKind::Focus => "Focus warning",
-                        _ => "Error",
+                    let line = match e.kind {
+                        EventKind::Disconnect => {
+                            t!("prefs-scanner-event-disconnect", detail = e.detail.as_str())
+                        }
+                        EventKind::Focus => {
+                            t!("prefs-scanner-event-focus", detail = e.detail.as_str())
+                        }
+                        _ => t!("prefs-scanner-event-error", detail = e.detail.as_str()),
                     };
-                    (e.time, format!("{what}: {}", e.detail))
+                    (e.time, line)
                 })
                 .chain(
                     v.passes
                         .iter()
                         .filter(|p| p.outcome == Outcome::Failed)
                         .map(|p| {
-                            (
-                                p.time,
-                                format!(
-                                    "Failed {}: {}",
-                                    if p.kind == flexdrum_library::stats::PassKind::Preview {
-                                        "preview"
-                                    } else {
-                                        "scan"
-                                    },
-                                    p.error.as_deref().unwrap_or("no reason given")
-                                ),
-                            )
+                            (p.time, {
+                                let reason = match p.error.as_deref() {
+                                    Some(e) => e.to_string(),
+                                    None => t!("prefs-scanner-no-reason"),
+                                };
+                                if p.kind == flexdrum_library::stats::PassKind::Preview {
+                                    t!("prefs-scanner-failed-preview", reason = reason)
+                                } else {
+                                    t!("prefs-scanner-failed-scan", reason = reason)
+                                }
+                            })
                         }),
                 )
                 .collect();
@@ -351,21 +404,22 @@ impl Workspace {
                 .take(HISTORY)
                 .map(|(t, l)| format!("{}  {l}", when(*t)))
                 .collect();
-            let summary_line = format!(
-                "{}, {}, {}, {} in {}",
-                plural(s.totals.failed, "failed pass", "failed passes"),
-                plural(
-                    s.event_count(EventKind::Disconnect),
-                    "lost connection",
-                    "lost connections"
-                ),
-                plural(s.event_count(EventKind::Error), "error", "errors"),
-                plural(
-                    s.event_count(EventKind::Focus),
-                    "focus warning",
-                    "focus warnings"
-                ),
-                s.period.label().to_lowercase()
+            let (failed, lost) = (s.totals.failed, s.event_count(EventKind::Disconnect));
+            let (errors, focus) = (
+                s.event_count(EventKind::Error),
+                s.event_count(EventKind::Focus),
+            );
+            let summary_line = t!(
+                "prefs-scanner-problems-summary",
+                failed = failed,
+                failed_shown = count(failed),
+                lost = lost,
+                lost_shown = count(lost),
+                errors = errors,
+                errors_shown = count(errors),
+                focus = focus,
+                focus_shown = count(focus),
+                period = period_lower(s.period)
             );
             d = d
                 .child(tid(
@@ -389,21 +443,38 @@ impl Workspace {
         }
         let s = self.settings.stats.clone();
         let status = match self.stats.cleaning {
-            Some(c) => format!(
-                "{} and {} since {} {}.",
-                plural(c.scans, "scan", "scans"),
-                plural(c.days, "day", "days"),
+            Some(c) => {
+                let args = (
+                    c.scans,
+                    count(c.scans),
+                    c.days,
+                    count(c.days),
+                    when(c.since),
+                );
                 if c.cleaned {
-                    "the last cleaning on"
+                    t!(
+                        "prefs-scanner-since-cleaning",
+                        scans = args.0,
+                        scans_shown = args.1,
+                        days = args.2,
+                        days_shown = args.3,
+                        date = args.4
+                    )
                 } else {
-                    "statistics began on"
-                },
-                when(c.since)
-            ),
-            None => "No scans recorded yet.".into(),
+                    t!(
+                        "prefs-scanner-since-stats-began",
+                        scans = args.0,
+                        scans_shown = args.1,
+                        days = args.2,
+                        days_shown = args.3,
+                        date = args.4
+                    )
+                }
+            }
+            None => t!("prefs-scanner-no-scans-yet"),
         };
         let note = if self.stats_simulated() {
-            format!("{status} Counting the simulator's scans while it is connected.")
+            t!("prefs-scanner-counting-simulator", status = status)
         } else {
             status
         };
@@ -412,20 +483,8 @@ impl Workspace {
             div()
                 .h_flex()
                 .gap_4()
-                .child(self.clean_stepper(
-                    "pref-clean-scans",
-                    s.clean_every_scans,
-                    "scans",
-                    true,
-                    cx,
-                ))
-                .child(self.clean_stepper(
-                    "pref-clean-days",
-                    s.clean_every_days,
-                    "days",
-                    false,
-                    cx,
-                )),
+                .child(self.clean_stepper("pref-clean-scans", s.clean_every_scans, true, cx))
+                .child(self.clean_stepper("pref-clean-days", s.clean_every_days, false, cx)),
             Some(
                 div()
                     .v_flex()
@@ -453,7 +512,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label("Mark cleaned now")
+                    .label(t!("prefs-scanner-mark-cleaned"))
                     .on_click(cx.listener(|this, _, _, cx| this.mark_cleaned(cx))),
                 ))
                 .child(tid(
@@ -464,7 +523,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label("Every 12 months, like service")
+                    .label(t!("prefs-scanner-clean-yearly"))
                     .unavailable(s.clean_every_days == 365)
                     .on_click(cx.listener(|this, _, _, cx| this.clean_yearly(cx))),
                 )),
@@ -479,7 +538,6 @@ impl Workspace {
         &self,
         id: &'static str,
         value: u32,
-        unit: &'static str,
         scans: bool,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -501,9 +559,13 @@ impl Workspace {
             .gap_1()
             .child(tid(
                 &less,
-                tool_button(less.clone(), IconName::Minus, "Less often")
-                    .unavailable(value == 0)
-                    .on_click(cx.listener(move |this, _, _, cx| set(this, -1, cx))),
+                tool_button(
+                    less.clone(),
+                    IconName::Minus,
+                    t!("prefs-scanner-less-often"),
+                )
+                .unavailable(value == 0)
+                .on_click(cx.listener(move |this, _, _, cx| set(this, -1, cx))),
             ))
             .child(
                 div()
@@ -511,15 +573,16 @@ impl Workspace {
                     .text_center()
                     .text_role(TextRole::Body, cx)
                     .numeric()
-                    .child(if value == 0 {
-                        format!("Off ({unit})")
-                    } else {
-                        format!("{value} {unit}")
+                    .child(match (value, scans) {
+                        (0, true) => t!("prefs-scanner-clean-off-scans"),
+                        (0, false) => t!("prefs-scanner-clean-off-days"),
+                        (v, true) => t!("prefs-scanner-clean-scans", count = v),
+                        (v, false) => t!("prefs-scanner-clean-days", count = v),
                     }),
             )
             .child(tid(
                 &more,
-                tool_button(more.clone(), IconName::Plus, "More often")
+                tool_button(more.clone(), IconName::Plus, t!("prefs-scanner-more-often"))
                     .unavailable(value >= *steps.last().unwrap_or(&0))
                     .on_click(cx.listener(move |this, _, _, cx| set(this, 1, cx))),
             ))
@@ -532,7 +595,7 @@ impl Workspace {
             period = period.child(
                 segment(
                     SharedString::from(format!("pref-stats-{}", pd.code())),
-                    pd.label(),
+                    &period_name(pd),
                     None,
                     s.period == pd,
                     false,
@@ -549,7 +612,7 @@ impl Workspace {
             by = by.child(
                 segment(
                     SharedString::from(format!("pref-stats-by-{}", dim.code())),
-                    dim.label(),
+                    &dimension_name(dim),
                     None,
                     s.by == dim,
                     false,
@@ -614,10 +677,10 @@ impl Workspace {
                     &t!("prefs-scanner-scanning-time"),
                     Self::text(format_seconds(t.scanner_seconds()), cx),
                     Some(Self::note(
-                        format!(
-                            "Previews {}, scans {}",
-                            format_seconds(t.preview_seconds),
-                            format_seconds(t.scan_seconds)
+                        t!(
+                            "prefs-scanner-time-split",
+                            previews = format_seconds(t.preview_seconds),
+                            scans = format_seconds(t.scan_seconds)
                         ),
                         cx,
                     )),
@@ -629,21 +692,25 @@ impl Workspace {
                 Self::pref_row(
                     &t!("prefs-scanner-passes"),
                     Self::text(
-                        format!(
-                            "{}, {}, {} saved",
-                            plural(t.previews, "preview", "previews"),
-                            plural(t.scans, "scan", "scans"),
-                            plural(t.frames, "frame", "frames"),
+                        t!(
+                            "prefs-scanner-passes-line",
+                            previews = t.previews,
+                            previews_shown = count(t.previews),
+                            scans = t.scans,
+                            scans_shown = count(t.scans),
+                            frames = t.frames,
+                            frames_shown = count(t.frames)
                         ),
                         cx,
                     ),
                     Some(Self::note(
-                        format!(
-                            "{} failed, {} retried, {} canceled; {} exported",
-                            count(t.failed),
-                            count(t.retries),
-                            count(t.canceled),
-                            plural(t.exports, "file", "files"),
+                        t!(
+                            "prefs-scanner-passes-note",
+                            failed = count(t.failed),
+                            retried = count(t.retries),
+                            canceled = count(t.canceled),
+                            exports = t.exports,
+                            exports_shown = count(t.exports)
                         ),
                         cx,
                     )),
@@ -653,18 +720,18 @@ impl Workspace {
             .child(Self::pref_row(
                 &t!("prefs-scanner-written"),
                 Self::text(
-                    format!(
-                        "{} in {:.0} megapixels",
-                        format_bytes(t.bytes() as f64),
-                        t.megapixels()
+                    t!(
+                        "prefs-scanner-written-line",
+                        size = format_bytes(t.bytes() as f64),
+                        megapixels = t.megapixels().round()
                     ),
                     cx,
                 ),
                 Some(Self::note(
-                    format!(
-                        "Scans {}, exports {}",
-                        format_bytes(t.scan_bytes as f64),
-                        format_bytes(t.export_bytes as f64)
+                    t!(
+                        "prefs-scanner-written-split",
+                        scans = format_bytes(t.scan_bytes as f64),
+                        exports = format_bytes(t.export_bytes as f64)
                     ),
                     cx,
                 )),
@@ -680,8 +747,10 @@ impl Workspace {
                     ),
                     cx,
                 ),
-                t.failure_rate()
-                    .map(|r| Self::note(format!("{:.1} % of passes failed", r * 100.0), cx)),
+                t.failure_rate().map(|r| {
+                    let percent = crate::i18n::decimal(r * 100.0, 1);
+                    Self::note(t!("prefs-scanner-failure-rate", percent = percent), cx)
+                }),
                 cx,
             ))
             .child(self.stats_chart(&sum, cx))
@@ -771,10 +840,10 @@ impl Workspace {
             .gap_2()
             .text_color(p.muted)
             .child(div().flex_1().text_role(TextRole::Caption, cx).child(""))
-            .child(cell(52., "Scans".into()))
-            .child(cell(52., "Frames".into()))
-            .child(cell(72., "Per frame".into()))
-            .child(cell(64., "MB/frame".into()));
+            .child(cell(52., t!("prefs-scanner-col-scans")))
+            .child(cell(52., t!("prefs-scanner-col-frames")))
+            .child(cell(72., t!("prefs-scanner-col-per-frame")))
+            .child(cell(64., t!("prefs-scanner-col-mb-per-frame")));
         let rows = groups.iter().enumerate().map(|(i, g)| {
             let t = &g.totals;
             let n = t.scans + t.exports;
@@ -817,7 +886,7 @@ impl Workspace {
                     .child(cell(
                         52.,
                         if dim == Dimension::Format && t.exports > 0 {
-                            format!("{} exp.", count(t.exports))
+                            t!("prefs-scanner-exports-short", count = count(t.exports))
                         } else {
                             count(t.scans)
                         },
@@ -852,7 +921,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label("Export CSV...")
+                    .label(t!("prefs-scanner-export-csv"))
                     .on_click(cx.listener(|this, _, _, cx| this.export_stats(false, cx))),
                 ))
                 .child(tid(
@@ -863,7 +932,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label("Export JSON...")
+                    .label(t!("prefs-scanner-export-json"))
                     .on_click(cx.listener(|this, _, _, cx| this.export_stats(true, cx))),
                 ))
                 .child(tid(
@@ -879,17 +948,17 @@ impl Workspace {
                         cx,
                     )
                     .label(if confirm {
-                        "Reset all statistics"
+                        t!("prefs-scanner-reset-confirm")
                     } else {
-                        "Reset..."
+                        t!("prefs-scanner-reset")
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.reset_stats(cx))),
                 )),
             Some(Self::note(
                 if confirm {
-                    "Click again to delete every recorded pass and event (cleanings are kept)."
+                    t!("prefs-scanner-reset-confirm-note")
                 } else {
-                    "Exports cover all time; serial numbers are partly hidden unless 3F files include them."
+                    t!("prefs-scanner-export-note")
                 },
                 cx,
             )),

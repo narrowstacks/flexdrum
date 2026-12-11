@@ -806,3 +806,139 @@ prefs-output-show-folder = Show in file browser
 prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR is set and overrides this folder.
 # $profile: the scanner (input) profile's name.
 status-scanner-profile = Scanner profile: { $profile }
+
+## Settings > Scanner: statistics and maintenance
+
+# $error: why the statistics database could not open, in English.
+prefs-scanner-stats-unavailable = Statistics are not available: { $error }
+prefs-scanner-stats-no-database = Statistics are not available: no database
+# $model: the scanner model (Flextight 848).
+prefs-scanner-model-simulated = { $model } (simulator)
+prefs-scanner-not-reported = Not reported
+prefs-scanner-unknown = Unknown
+# $when: date and time (Dec 11 14:02).
+prefs-scanner-calibration-measured = Measured { $when }
+prefs-scanner-calibration-not-measured = Not measured yet on this connection
+prefs-scanner-calibration-every-scan = Measured again before every scan.
+# $minutes: whole minutes (10).
+prefs-scanner-calibration-reused = Reused like { -flexcolor }; measured again after { $minutes } min without a scan.
+prefs-scanner-counters-unavailable = Not available
+# $error: the read error, in English.
+prefs-scanner-counters-error = Could not read them: { $error }
+prefs-scanner-counters-reading = Reading...
+prefs-scanner-counters-reading-note = Read from the scanner when it connects and when this pane opens.
+# Holder counts. $film, $reflective, $custom: numbers of holders.
+prefs-scanner-holders-count = { $film } film, { $reflective } reflective
+prefs-scanner-holders-count-custom = { $film } film, { $reflective } reflective, { $custom } custom
+# $low, $high: whole dpi (100, 8000).
+prefs-scanner-resolution-range = { $low } to { $high } dpi
+# $dpi: whole dpi (3200); $holder: the holder's name (35 mm strip).
+prefs-scanner-resolution-note = { $dpi } dpi native for the { $holder } holder; higher with the lens zoomed to a crop.
+
+prefs-scanner-period-day = Today
+prefs-scanner-period-week = 7 days
+prefs-scanner-period-month = 30 days
+prefs-scanner-period-all = All time
+# A period inside a sentence, after "in".
+prefs-scanner-period-day-lower = today
+prefs-scanner-period-week-lower = 7 days
+prefs-scanner-period-month-lower = 30 days
+prefs-scanner-period-all-lower = all time
+prefs-scanner-by-resolution = Resolution
+prefs-scanner-by-film = Film
+prefs-scanner-by-holder = Holder
+prefs-scanner-by-stock = Stock
+prefs-scanner-by-format = Format
+prefs-scanner-by-scanner = Scanner
+
+# Counts below come twice: $count (or $name) as a number to pick the plural, and
+# $shown (or $name_shown) as the same number with thousands separators (1,204).
+# $period: a prefs-scanner-period-*-lower text.
+prefs-scanner-calibrations-in = { $count ->
+    [one] { $shown } calibration in { $period }
+   *[other] { $shown } calibrations in { $period }
+}
+prefs-scanner-none-recorded = None recorded
+# $detail: what happened, in English (from the scanner session).
+prefs-scanner-event-disconnect = Connection lost: { $detail }
+prefs-scanner-event-focus = Focus warning: { $detail }
+prefs-scanner-event-error = Error: { $detail }
+# $reason: why the pass failed, in English.
+prefs-scanner-failed-preview = Failed preview: { $reason }
+prefs-scanner-failed-scan = Failed scan: { $reason }
+prefs-scanner-no-reason = no reason given
+prefs-scanner-problems-summary = { $failed ->
+    [one] { $failed_shown } failed pass
+   *[other] { $failed_shown } failed passes
+}, { $lost ->
+    [one] { $lost_shown } lost connection
+   *[other] { $lost_shown } lost connections
+}, { $errors ->
+    [one] { $errors_shown } error
+   *[other] { $errors_shown } errors
+}, { $focus ->
+    [one] { $focus_shown } focus warning
+   *[other] { $focus_shown } focus warnings
+} in { $period }
+# $date: date and time of the last cleaning or of the first record (Dec 11 14:02).
+prefs-scanner-since-cleaning = { $scans ->
+    [one] { $scans_shown } scan
+   *[other] { $scans_shown } scans
+} and { $days ->
+    [one] { $days_shown } day
+   *[other] { $days_shown } days
+} since the last cleaning on { $date }.
+prefs-scanner-since-stats-began = { $scans ->
+    [one] { $scans_shown } scan
+   *[other] { $scans_shown } scans
+} and { $days ->
+    [one] { $days_shown } day
+   *[other] { $days_shown } days
+} since statistics began on { $date }.
+prefs-scanner-no-scans-yet = No scans recorded yet.
+# $status: one of the sentences above.
+prefs-scanner-counting-simulator = { $status } Counting the simulator's scans while it is connected.
+prefs-scanner-mark-cleaned = Mark cleaned now
+prefs-scanner-clean-yearly = Every 12 months, like service
+prefs-scanner-less-often = Less often
+prefs-scanner-more-often = More often
+# The cleaning interval. $count: scans or days.
+prefs-scanner-clean-off-scans = Off (scans)
+prefs-scanner-clean-off-days = Off (days)
+prefs-scanner-clean-scans = { $count } scans
+prefs-scanner-clean-days = { $count } days
+# $previews, $scans: durations (1 h 20 min).
+prefs-scanner-time-split = Previews { $previews }, scans { $scans }
+prefs-scanner-passes-line = { $previews ->
+    [one] { $previews_shown } preview
+   *[other] { $previews_shown } previews
+}, { $scans ->
+    [one] { $scans_shown } scan
+   *[other] { $scans_shown } scans
+}, { $frames ->
+    [one] { $frames_shown } frame
+   *[other] { $frames_shown } frames
+} saved
+# $failed, $retried, $canceled: counts with separators.
+prefs-scanner-passes-note = { $failed } failed, { $retried } retried, { $canceled } canceled; { $exports ->
+    [one] { $exports_shown } file
+   *[other] { $exports_shown } files
+} exported
+# $size: bytes written (12.4 GB); $megapixels: whole number.
+prefs-scanner-written-line = { $size } in { $megapixels } megapixels
+# $scans, $exports: sizes (12.4 GB).
+prefs-scanner-written-split = Scans { $scans }, exports { $exports }
+# $percent: one decimal (2.5).
+prefs-scanner-failure-rate = { $percent } % of passes failed
+prefs-scanner-col-scans = Scans
+prefs-scanner-col-frames = Frames
+prefs-scanner-col-per-frame = Per frame
+prefs-scanner-col-mb-per-frame = MB/frame
+# $count: exports, with separators.
+prefs-scanner-exports-short = { $count } exp.
+prefs-scanner-export-csv = Export CSV...
+prefs-scanner-export-json = Export JSON...
+prefs-scanner-reset = Reset...
+prefs-scanner-reset-confirm = Reset all statistics
+prefs-scanner-reset-confirm-note = Click again to delete every recorded pass and event (cleanings are kept).
+prefs-scanner-export-note = Exports cover all time; serial numbers are partly hidden unless 3F files include them.
