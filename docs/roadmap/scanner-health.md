@@ -20,7 +20,7 @@ drifting focus or calibration.
   gains for the same white level, so both trend upward as the light ages (inferred).
 - FlexColor's CCD calibration of pixel irregularities (FC-MNT-03) is a manual maintenance step with
   no history kept (`docs/flexcolor-feature-parity.md`).
-- `scanner-state-backup.md` already snapshots per-unit flash data on first connect.
+- `scanner-state-backup.md` already snapshots per-unit flash data on connect, keeping a new copy when it changes.
 
 ## Implementation ideas
 

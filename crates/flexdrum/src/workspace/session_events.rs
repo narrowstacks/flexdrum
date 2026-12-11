@@ -15,6 +15,7 @@ use gpui_kit::*;
 
 use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
+use super::one_preview;
 use super::partial_scan::{COLLECTED, Received, collected_note};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
@@ -185,21 +186,27 @@ impl Workspace {
                 let setting = fit_for(self.engine, start, &image, hints);
                 let view = Arc::new(image.downscale(self.settings.performance.working_side()));
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
-                // Earlier previews stay in the filmstrip with their crops; the newest goes first.
-                let n = self
-                    .docs
-                    .iter()
-                    .filter(
-                        |d| matches!(d.kind(), Kind::Preview { frame: f, .. } if f.id == frame.id),
-                    )
-                    .count();
-                let name = if n == 0 {
-                    format!("Preview {}", frame.name)
-                } else {
-                    format!("Preview {} ({})", frame.name, n + 1)
-                };
-                let id = self.alloc_doc();
+                // One preview at a time: the new one replaces the previews before it
+                // (`one_preview`), shown turned as the last of its frame was. Scans made from
+                // them stay.
                 let display = self.preview_display(frame.id);
+                let previews: Vec<u64> = (self.docs.iter())
+                    .filter(|d| d.is_preview())
+                    .map(|d| d.id)
+                    .collect();
+                let crops: Vec<_> = (self.docs.iter())
+                    .filter(|d| d.is_preview())
+                    .flat_map(|d| d.crops().iter().map(move |c| (d.id, *c)))
+                    .collect();
+                let lost = one_preview::lost_note(one_preview::unscanned_crops(
+                    &crops,
+                    self.job_crops.values(),
+                ));
+                if !previews.is_empty() {
+                    self.discard_docs(previews, cx);
+                }
+                let name = format!("Preview {}", frame.name);
+                let id = self.alloc_doc();
                 let mut d = Doc::with_view(
                     id,
                     name,
@@ -224,6 +231,9 @@ impl Workspace {
                 }
                 if let Some(g) = self.film_guess.filter(|_| self.film_auto) {
                     self.status += &format!(" {}", film_auto_note(&g));
+                }
+                if let Some(note) = lost {
+                    self.status += &format!(" {note}");
                 }
             }
             Event::JobStarted { job } => {

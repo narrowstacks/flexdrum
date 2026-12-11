@@ -66,6 +66,9 @@ pub struct ExportSettings {
     pub gray: GrayOutput,
     /// Link exports to their scan (round-trip editing).
     pub link: bool,
+    /// JPEG Huffman tables made for the picture (`ExportOptions::optimize_jpeg`): the app's
+    /// performance profile sets it (Reduced streams the standard tables).
+    pub optimize_jpeg: bool,
 }
 
 impl Default for ExportSettings {
@@ -79,6 +82,7 @@ impl Default for ExportSettings {
             space: c.rgb,
             gray: c.gray,
             link: false,
+            optimize_jpeg: o.optimize_jpeg,
         }
     }
 }
@@ -106,6 +110,7 @@ impl ExportSettings {
             space,
             gray,
             link: link_exports(bytes),
+            optimize_jpeg: optimize_jpeg(&v, d.optimize_jpeg),
         }
     }
 
@@ -127,8 +132,23 @@ impl ExportSettings {
                 gray: self.gray,
                 input,
             }),
-            ..ExportOptions::default()
+            optimize_jpeg: self.optimize_jpeg,
         }
+    }
+}
+
+/// Whether JPEG exports get tables made for the picture: the performance profile's `jpeg` level
+/// in `settings.json` (`"Reduced"` turns it off; the app settles Auto to a level before it saves),
+/// `default` when missing or unreadable.
+fn optimize_jpeg(v: &serde_json::Value, default: bool) -> bool {
+    match v
+        .get("performance")
+        .and_then(|p| p.get("jpeg"))
+        .and_then(|j| j.as_str())
+    {
+        Some("Reduced") => false,
+        Some("Full") => true,
+        _ => default,
     }
 }
 
@@ -247,6 +267,24 @@ mod tests {
             (s.space, s.gray),
             (OutputSpace::Srgb, GrayOutput::default())
         );
+    }
+
+    /// The performance profile's JPEG level reaches the options, so the app and flexctl write the
+    /// same JPEG from the same file (#471).
+    #[test]
+    fn the_performance_profiles_jpeg_level_sets_the_jpeg_tables() {
+        let cfg = ConfigDir::at("/x");
+        let read = |json: serde_json::Value| {
+            ExportSettings::from_bytes(json.to_string().as_bytes(), &cfg).options(None)
+        };
+        let reduced =
+            serde_json::json!({ "performance": { "profile": "Reduced", "jpeg": "Reduced" } });
+        assert!(!read(reduced).optimize_jpeg);
+        let full = serde_json::json!({ "performance": { "profile": "Custom", "jpeg": "Full" } });
+        assert!(read(full).optimize_jpeg);
+        // Missing or unreadable: the default, tables made for the picture.
+        assert!(read(serde_json::json!({ "performance": { "jpeg": 3 } })).optimize_jpeg);
+        assert!(read(serde_json::json!({})).optimize_jpeg);
     }
 
     #[test]

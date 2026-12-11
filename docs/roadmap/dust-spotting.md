@@ -1,6 +1,6 @@
 # Dust spotting: per-spot edits without re-rendering the scan
 
-Status: in progress | Size: L | Group: Imaging
+Status: done (all four phases landed) | Size: L | Group: Imaging
 Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the whole scan)
 
 ## Goal
@@ -95,7 +95,8 @@ Depends on: advanced-dust-removal, zoom-and-pan (tiles), #411 (fit view from the
 
 ## Phases
 
-1. Detection cached apart from edits (no UI change). A stroke no longer detects again. Measure.
+1. Detection cached apart from edits (no UI change). A stroke no longer detects again. Done
+   (#420).
 2. Rejections in `DustEdits` and the click-to-reject UI, using today's full repair. Done (#416):
    rejections are Reject and Restore strokes (`dust_edits::Mode`) that flag whole spots
    `state::REJECTED`; the fill skips flagged marks (`Marks::to_fill`), the overlay outlines them.

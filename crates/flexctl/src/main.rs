@@ -1307,7 +1307,11 @@ fn export_options(
     input: Option<Arc<InputProfile>>,
 ) -> Result<ExportOptions> {
     let mut opts = if out.flexcolor {
-        ExportOptions::flexcolor()
+        // FlexColor's pixels; JPEG tables still follow the app's performance profile.
+        ExportOptions {
+            optimize_jpeg: settings.optimize_jpeg,
+            ..ExportOptions::flexcolor()
+        }
     } else {
         settings.options(None)
     };
@@ -2029,6 +2033,7 @@ mod tests {
         s.space = OutputSpace::Srgb;
         s.gray = GrayOutput::Gamma18;
         s.link = true;
+        s.optimize_jpeg = false;
         s
     }
 
@@ -2050,6 +2055,10 @@ mod tests {
         let color = opts.color.unwrap();
         assert_eq!(opts.rounding, Rounding8::Dither);
         assert!(!opts.compress);
+        // The app's Reduced JPEG tables (#471), with and without --flexcolor.
+        assert!(!opts.optimize_jpeg);
+        let fc = convert(&["--export", "x.out", "--flexcolor"]);
+        assert!(!export_options(&fc, &s, None).unwrap().optimize_jpeg);
         assert_eq!(
             (color.rgb, color.gray),
             (OutputSpace::Srgb, GrayOutput::Gamma18)
@@ -2170,6 +2179,7 @@ mod tests {
         assert_eq!(export_options(&fc, &s, None).unwrap(), {
             let mut o = ExportOptions::flexcolor();
             o.color.as_mut().unwrap().input = None;
+            o.optimize_jpeg = s.optimize_jpeg;
             o
         });
     }
