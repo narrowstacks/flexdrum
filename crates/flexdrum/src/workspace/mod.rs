@@ -10,6 +10,7 @@ mod adjust;
 mod appearance;
 mod batch_export;
 mod batch_roll;
+mod batch_start;
 mod contact_sheet;
 mod crop_entry;
 mod debug_state;

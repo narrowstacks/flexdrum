@@ -181,22 +181,16 @@ impl Workspace {
     pub(super) fn start_scan(&mut self, cx: &mut Context<Self>) {
         let target = self.batch_crops();
         let now = crate::clock::now();
-        let planned = self.jobs_at(now);
-        let total = planned.len();
-        let planned: Vec<_> = planned
-            .into_iter()
-            .enumerate()
-            .filter(|(_, job)| !self.skip_existing(job))
-            .collect();
-        let skipped = total - planned.len();
         let out = self.output_format();
-        let need: u64 = planned
-            .iter()
-            .filter_map(|(_, job)| job.estimate(out).map(|e| e.bytes_3f))
-            .sum();
-        if !self.disk_room_for(super::disk_space::DiskWhat::Scan, need, cx) {
+        let start = super::batch_start::plan(
+            self.jobs_at(now),
+            |job| self.skip_existing(job),
+            |job| job.estimate(out).map(|e| e.bytes_3f),
+        );
+        if !self.disk_room_for(super::disk_space::DiskWhat::Scan, start.bytes_needed, cx) {
             return;
         }
+        let (planned, skipped) = (start.run, start.skipped);
         let first_job = self.next_job;
         self.batch_setting = self.target_preview().map(|i| self.docs[i].setting());
         self.batch_film = self.film;
@@ -245,16 +239,10 @@ impl Workspace {
                 scan
             })
             .collect();
-        let status = format!("Scanning {} frame(s)...", jobs.len());
+        let status = super::batch_start::status(jobs.len(), skipped, roll_note.as_deref());
         self.begin_batch_roll(jobs.iter().map(|j| j.id));
         self.launch_batch(first_job, jobs, cx);
         self.status = status;
-        if skipped > 0 {
-            self.status += &format!(" ({skipped} skipped: their files exist)");
-        }
-        if let Some(note) = roll_note {
-            self.status = format!("{} {note}", self.status);
-        }
         cx.notify();
     }
 
