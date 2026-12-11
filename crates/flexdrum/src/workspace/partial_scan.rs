@@ -16,6 +16,7 @@ use super::Workspace;
 use super::job_plan::JobPlan;
 use crate::joblog::{self, Record, Status};
 use crate::session::spill::{self, HeldImage, Spill};
+use crate::t;
 
 /// A scan on its way to becoming a 3F: what [`Workspace::save_received`] needs.
 pub(super) struct Received {
@@ -153,7 +154,9 @@ impl Held {
 }
 
 /// What the status says of a scan the host handed over on reconnecting.
-pub(super) const COLLECTED: &str = "finished on the scanner host while the network was down";
+pub(super) fn collected() -> String {
+    t!("scan-collected")
+}
 
 /// The Reconnected status's note on the scans the host handed over; empty without any.
 pub(super) fn collected_note(jobs: &[u64]) -> String {
@@ -164,34 +167,39 @@ pub(super) fn collected_note(jobs: &[u64]) -> String {
         .join(", ");
     match jobs.len() {
         0 => String::new(),
-        1 => format!(" Scan {list} {COLLECTED}."),
-        _ => format!(" Scans {list} {COLLECTED}."),
+        n => t!(
+            "scan-collected-list",
+            count = n,
+            jobs = list,
+            collected = collected()
+        ),
     }
 }
 
-/// "120 of 480 rows", the size of a partial scan.
+/// "120 of 480 rows", the size of a partial scan, for the batch log (kept in English).
 fn rows_text(rows: u32, planned: u32) -> String {
     format!("{rows} of {planned} rows")
 }
 
-/// The batch log's note on the failed job that kept rows.
+/// The job row's note on the failed job that kept rows.
 pub(super) fn kept_note(rows: u32, planned: u32) -> String {
-    format!("{} received", rows_text(rows, planned))
+    t!("partial-received", rows = rows, planned = planned)
 }
 
 impl PartialState {
     /// What the job's row says about it, after the failure.
     pub(super) fn line(&self) -> String {
         match self {
-            PartialState::Held(h) => format!(
-                "{} received, not saved",
-                rows_text(h.lost.rows, h.lost.info.plan.lines)
+            PartialState::Held(h) => t!(
+                "partial-held",
+                rows = h.lost.rows,
+                planned = h.lost.info.plan.lines
             ),
-            PartialState::Saving { .. } => "saving the partial scan".into(),
-            PartialState::Saved { rows, planned } => {
-                format!("partial scan saved ({})", rows_text(*rows, *planned))
+            PartialState::Saving { .. } => t!("partial-saving"),
+            &PartialState::Saved { rows, planned } => {
+                t!("partial-saved", rows = rows, planned = planned)
             }
-            PartialState::Failed(e) => format!("partial scan {e}"),
+            PartialState::Failed(e) => t!("partial-failed", error = e.as_str()),
         }
     }
 
@@ -244,7 +252,11 @@ impl Workspace {
                 let now = crate::clock::now();
                 match received {
                     Ok(r) => w.save_received(r, now, cx),
-                    Err(e) => w.partial_saved(job, Err(format!("not read back: {e}")), now),
+                    Err(e) => w.partial_saved(
+                        job,
+                        Err(t!("partial-not-read", error = e.to_string())),
+                        now,
+                    ),
                 }
                 cx.notify();
             });

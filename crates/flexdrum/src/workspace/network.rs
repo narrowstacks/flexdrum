@@ -14,6 +14,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
 use crate::session::{Command, Source};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 use crate::workspace::Workspace;
@@ -398,7 +399,8 @@ impl Workspace {
     /// " on <host>" while a scanner host is the scanner, for the status line.
     pub(in crate::workspace) fn network_note(&self) -> String {
         if self.session.is_remote() {
-            format!(" on {}", self.settings.network.address)
+            let address = self.settings.network.address.as_str();
+            t!("scanner-on-host", address = address)
         } else {
             String::new()
         }

@@ -21,6 +21,7 @@ use gpui_kit::*;
 use super::{JobState, Workspace};
 use crate::batch::Crop;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, effects, icon, palette};
 
 /// The scanner's latest report: how far (0..1) and what it is doing. The one copy every readout
@@ -129,7 +130,8 @@ pub(super) struct BatchProgress {
 impl BatchProgress {
     /// The Scan button while the batch runs: "Scanning 42%", short enough for the footer.
     pub(super) fn button_label(&self) -> String {
-        format!("Scanning {:.0}%", self.fraction * 100.0)
+        let percent = crate::i18n::decimal(f64::from(self.fraction * 100.0), 0);
+        t!("progress-scanning", percent = percent)
     }
 
     /// The caption under the button: "1/2 · 3 min left". A single job leaves out "1/1", and
@@ -141,7 +143,7 @@ impl BatchProgress {
         }
         match self.left {
             Some(left) => parts.push(time_left(left)),
-            None => parts.push("estimating time left".into()),
+            None => parts.push(t!("progress-estimating")),
         }
         parts.join(" \u{b7} ")
     }
@@ -160,13 +162,14 @@ pub(super) fn estimate_left(elapsed: Duration, done: f32, left: f32) -> Option<D
 pub(super) fn time_left(d: Duration) -> String {
     let secs = d.as_secs();
     if secs < 60 {
-        return "under 1 min left".into();
+        return t!("progress-under-minute");
     }
     let mins = secs.div_ceil(60);
+    let (h, m) = (mins / 60, mins % 60);
     if mins < 60 {
-        format!("{mins} min left")
+        t!("progress-minutes-left", m = mins)
     } else {
-        format!("{} h {} min left", mins / 60, mins % 60)
+        t!("progress-hours-left", h = h, m = m)
     }
 }
 

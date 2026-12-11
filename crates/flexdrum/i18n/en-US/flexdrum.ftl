@@ -2065,3 +2065,132 @@ accent-teal = Teal
 accent-green = Green
 accent-graphite = Graphite
 accent-system = System
+
+## Scanner connection and scan events
+
+scanner-none = No scanner found. Use the simulator to try things out.
+scanner-none-error = No scanner found ({ $error }). Use the simulator to try things out.
+scanner-found =
+    { $count ->
+        [one] { $count } scanner found.
+       *[other] { $count } scanners found.
+    }
+scanner-looking = Looking for scanners...
+scanner-reconnected = Reconnected to { $name } { $serial }.
+scanner-retry-failed = {" "}Retry the failed jobs from the queue.
+scanner-connected = Connected to { $name } { $serial }
+scanner-on-host = {" "}on { $address }
+scanner-lost-watching = Scanner connection lost. { $reason } Flexdrum reconnects when it is back.
+scanner-lost = Scanner connection lost. { $reason }
+scanner-disconnected = Disconnected
+holder-detected = Holder: { $name }
+holder-empty = No holder inserted
+holder-unreadable = Holder not recognized
+holder-unknown-code = Unknown holder code { $code }
+holder-previewing = Detected { $name }; previewing...
+holder-empty-hint = { $what }. Insert a holder, or turn off holder detection to pick a frame by hand.
+holder-unreadable-hint = { $what }. Carefully remove the holder, check that its code strip is clean, insert it again and preview again; or turn off holder detection to pick a frame by hand.
+holder-unknown-hint = { $what }. Add it as a custom holder, or turn off holder detection to pick a frame by hand.
+holder-changed = The holder changed. { $message }
+doc-preview-name = Preview { $frame }
+status-preview-ready = Preview ready. Drag on the image to add crops, then Scan.
+job-warning-recalibrated = recalibrated
+job-warning-no-focus-peak = autofocus found no detail: planned focus
+scan-collected = finished on the scanner host while the network was down
+scan-collected-saving = Scan { $job } { $collected }; saving...
+scan-collected-note = {" "}({ $collected })
+scan-collected-list =
+    { $count ->
+        [one] {" "}Scan { $jobs } { $collected }.
+       *[other] {" "}Scans { $jobs } { $collected }.
+    }
+scan-cannot-write = cannot write to { $dir }: { $error }
+# $what: scan or partial.
+scan-status =
+    { $what ->
+        [partial] Partial scan { $job }: { $message }
+       *[scan] Scan { $job }: { $message }
+    }
+scan-received =
+    { $what ->
+        [partial] Partial scan { $job } received, saving...
+       *[scan] Scan { $job } received, saving...
+    }
+scan-not-saved = not saved: { $error }
+scan-saved =
+    { $what ->
+        [partial] Partial scan { $job } saved to { $path }
+       *[scan] Scan { $job } saved to { $path }
+    }
+scan-save-failed =
+    { $what ->
+        [partial] Partial scan { $job } NOT saved ({ $path }): { $error }
+       *[scan] Scan { $job } NOT saved ({ $path }): { $error }
+    }
+# $why: the reason, in English for now.
+status-film-auto-picked = Film: Auto picked { $film } ({ $why }).
+status-film-auto-unsure = Film: Auto could not tell ({ $why }), kept { $film }.
+partial-received = { $rows } of { $planned } rows received
+partial-held = { $rows } of { $planned } rows received, not saved
+partial-saving = saving the partial scan
+partial-saved = partial scan saved ({ $rows } of { $planned } rows)
+partial-failed = partial scan { $error }
+partial-not-read = not read back: { $error }
+job-canceled = Scan { $job } canceled
+job-failed = Scan { $job } failed: { $error }
+
+## Notifications
+
+notify-scan-failed = Scan failed
+notify-scan-failed-body = { $name }: { $cause }
+notify-batch-done = Scan batch finished
+notify-stalled-on = on { $name }
+notify-stalled-waiting = waiting to start the next frame
+notify-stalled = Scanner stalled
+notify-stalled-body = No progress { $what } for { $time }.
+notify-disconnected = Scanner disconnected
+notify-disconnected-body =
+    { $count ->
+        [one] { $count } frame was not scanned.
+       *[other] { $count } frames were not scanned.
+    }
+notify-holder-changed = Holder changed
+notify-holder-changed-body =
+    { $count ->
+        [one] { $count } frame was not scanned. Put the right holder back and retry.
+       *[other] { $count } frames were not scanned. Put the right holder back and retry.
+    }
+notify-batch-saved =
+    { $count ->
+        [one] { $count } frame saved in { $time }.
+       *[other] { $count } frames saved in { $time }.
+    }
+notify-batch-failed = { $saved } saved, { $failed } failed in { $time }.
+notify-unknown-error = the scanner reported an error
+duration-seconds = { $s } s
+duration-minutes = { $m } min
+duration-hours = { $h } h
+duration-hours-minutes = { $h } h { $m } min
+
+## Scan progress
+
+progress-scanning = Scanning { $percent }%
+progress-estimating = estimating time left
+progress-under-minute = under 1 min left
+progress-minutes-left = { $m } min left
+progress-hours-left = { $h } h { $m } min left
+
+## Documents and scan start
+
+docs-closed =
+    { $count ->
+        [one] Closed { $count } document
+       *[other] Closed { $count } documents
+    }
+docs-read-failed = Could not read the full scan of { $name }: { $error }
+docs-open = Open
+docs-open-failed = Could not open { $path }: { $error }
+scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
+scan-reading-holder = Reading the holder...
+scan-previewing = Previewing { $frame }...
+scan-canceling = Canceling...

@@ -14,11 +14,12 @@ use gpui_kit::*;
 use super::job_failure::{Failure, job_failed};
 use super::job_plan::JobPlan;
 use super::one_preview;
-use super::partial_scan::{COLLECTED, Received, collected_note};
+use super::partial_scan::{Received, collected, collected_note};
 use super::{Doc, JobState, SaveState, Workspace, notifications};
 use crate::clock::header_time;
 use crate::doc::Kind;
 use crate::session::{Event, LiveTarget};
+use crate::t;
 
 impl Workspace {
     pub(super) fn set_devices(&mut self, found: Discovery, cx: &mut Context<Self>) {
@@ -27,11 +28,9 @@ impl Workspace {
         }
         if self.connected.is_none() {
             self.status = match (found.candidates.len(), found.errors.first()) {
-                (0, None) => "No scanner found. Use the simulator to try things out.".into(),
-                (0, Some(e)) => {
-                    format!("No scanner found ({e}). Use the simulator to try things out.")
-                }
-                (n, _) => format!("{n} scanner(s) found."),
+                (0, None) => t!("scanner-none"),
+                (0, Some(e)) => t!("scanner-none-error", error = e.to_string()),
+                (n, _) => t!("scanner-found", count = n),
             };
         }
         self.devices = found.candidates;
@@ -39,7 +38,7 @@ impl Workspace {
     }
 
     pub(super) fn find_scanners(&mut self, cx: &mut Context<Self>) {
-        self.status = "Looking for scanners...".into();
+        self.status = t!("scanner-looking");
         Self::discover_devices(cx);
         cx.notify();
     }
@@ -85,17 +84,22 @@ impl Workspace {
                     let failed = self.failed_jobs().len();
                     // The host's "finishing" progress, if the app waited for it.
                     self.set_progress(None, cx);
-                    format!(
-                        "Reconnected to {name} {serial}.{}{}",
-                        collected_note(&self.collected),
-                        if failed > 0 {
-                            " Retry the failed jobs from the queue."
-                        } else {
-                            ""
-                        }
-                    )
+                    let mut s = t!(
+                        "scanner-reconnected",
+                        name = name.as_str(),
+                        serial = serial.as_str()
+                    );
+                    s += &collected_note(&self.collected);
+                    if failed > 0 {
+                        s += &t!("scanner-retry-failed");
+                    }
+                    s
                 } else {
-                    format!("Connected to {name} {serial}{}", self.network_note())
+                    t!(
+                        "scanner-connected",
+                        name = name.as_str(),
+                        serial = serial.as_str()
+                    ) + &self.network_note()
                 };
                 self.lost = None;
                 self.connected = Some((name, serial));
@@ -108,11 +112,9 @@ impl Workspace {
                 self.detected_holder = None;
                 self.lost = reason.is_some().then_some(watching);
                 self.status = match reason {
-                    Some(r) if watching => {
-                        format!("Scanner connection lost. {r} Flexdrum reconnects when it is back.")
-                    }
-                    Some(r) => format!("Scanner connection lost. {r}"),
-                    None => "Disconnected".into(),
+                    Some(r) if watching => t!("scanner-lost-watching", reason = r),
+                    Some(r) => t!("scanner-lost", reason = r),
+                    None => t!("scanner-disconnected"),
                 };
                 self.notify_disconnected(cx);
                 self.refresh_menus(cx);
@@ -132,29 +134,30 @@ impl Workspace {
                 let what = match (detection, frame) {
                     (_, Some(f)) => {
                         self.frame = f;
-                        format!("Holder: {}", f.name)
+                        t!("holder-detected", name = f.name)
                     }
-                    (Detection::Empty, _) => "No holder inserted".to_string(),
-                    (Detection::Unreadable, _) => "Holder not recognized".to_string(),
-                    (Detection::Code(c), None) => format!("Unknown holder code {c:04X}"),
+                    (Detection::Empty, _) => t!("holder-empty"),
+                    (Detection::Unreadable, _) => t!("holder-unreadable"),
+                    (Detection::Code(c), None) => {
+                        let code = format!("{c:04X}");
+                        t!("holder-unknown-code", code = code)
+                    }
                 };
                 // What to do, after FlexColor's ScannerErrors and Scanner messages.
                 self.status = match (detection, frame) {
-                    (_, Some(f)) => format!("Detected {}; previewing...", f.name),
-                    (Detection::Empty, _) => format!(
-                        "{what}. Insert a holder, or turn off holder detection to pick a frame by hand."
-                    ),
-                    (Detection::Unreadable, _) => format!(
-                        "{what}. Carefully remove the holder, check that its code strip is clean, \
-                         insert it again and preview again; or turn off holder detection to pick a \
-                         frame by hand."
-                    ),
-                    (Detection::Code(_), None) => format!(
-                        "{what}. Add it as a custom holder, or turn off holder detection to pick a \
-                         frame by hand."
-                    ),
+                    (_, Some(f)) => t!("holder-previewing", name = f.name),
+                    (Detection::Empty, _) => t!("holder-empty-hint", what = what.as_str()),
+                    (Detection::Unreadable, _) => {
+                        t!("holder-unreadable-hint", what = what.as_str())
+                    }
+                    (Detection::Code(_), None) => {
+                        t!("holder-unknown-hint", what = what.as_str())
+                    }
                 };
-                self.detected = Some(what);
+                self.detected = Some(super::holder_popover::HolderRead {
+                    text: what,
+                    found: frame.is_some(),
+                });
                 self.holder_note = None;
                 self.detected_holder = match (detection, frame) {
                     (Detection::Code(c), Some(f)) => Some((c, f.id)),
@@ -162,7 +165,7 @@ impl Workspace {
                 };
             }
             Event::HolderChanged { message, left } => {
-                let note = format!("The holder changed. {message}");
+                let note = t!("holder-changed", message = message.as_str());
                 self.status = note.clone();
                 self.holder_note = Some(note);
                 self.notify_holder_changed(left, cx);
@@ -203,7 +206,7 @@ impl Workspace {
                 if !previews.is_empty() {
                     self.discard_docs(previews, cx);
                 }
-                let name = format!("Preview {}", frame.name);
+                let name = t!("doc-preview-name", frame = frame.name);
                 let id = self.alloc_doc();
                 let mut d = Doc::with_view(
                     id,
@@ -222,7 +225,7 @@ impl Workspace {
                 }
                 self.docs.insert(0, d);
                 self.select(Some(0), cx);
-                self.status = "Preview ready. Drag on the image to add crops, then Scan.".into();
+                self.status = t!("status-preview-ready");
                 self.read_dx(id, None, cx);
                 if self.settings.batch.detect_after_preview {
                     self.detect_after_preview(0, cx);
@@ -259,11 +262,10 @@ impl Workspace {
                 self.stats_scanned(&info, now);
                 if let Some(q) = self.queue.iter_mut().find(|q| q.id == job) {
                     if !info.calibration.reused {
-                        q.warnings.push("recalibrated".into());
+                        q.warnings.push(t!("job-warning-recalibrated"));
                     }
                     if info.focus == flextight::focus::FocusUse::NoPeak {
-                        q.warnings
-                            .push("autofocus found no detail: planned focus".into());
+                        q.warnings.push(t!("job-warning-no-focus-peak"));
                     }
                     q.warnings.extend(info.warnings.iter().cloned());
                 }
@@ -279,7 +281,11 @@ impl Workspace {
                 self.save_received(received, now, cx);
                 if collected {
                     self.collected.push(job);
-                    self.status = format!("Scan {job} {COLLECTED}; saving...");
+                    self.status = t!(
+                        "scan-collected-saving",
+                        job = job,
+                        collected = super::partial_scan::collected()
+                    );
                 }
             }
             Event::Partial {
@@ -369,11 +375,7 @@ impl Workspace {
             },
             partial,
         } = r;
-        let what = if partial.is_some() {
-            "Partial scan"
-        } else {
-            "Scan"
-        };
+        let what = if partial.is_some() { "partial" } else { "scan" };
         let stamp = header_time(now);
         let side = self.settings.performance.working_side();
         let id = self.alloc_doc();
@@ -384,8 +386,17 @@ impl Workspace {
         let path = match self.scan_target(known, &name, plan.catalog.as_ref(), now) {
             Ok(p) => p,
             Err(e) => {
-                let msg = format!("cannot write to {}: {e}", dir.display());
-                self.status = format!("{what} {job}: {msg}");
+                let msg = t!(
+                    "scan-cannot-write",
+                    dir = dir.display().to_string(),
+                    error = e.to_string()
+                );
+                self.status = t!(
+                    "scan-status",
+                    what = what,
+                    job = job,
+                    message = msg.as_str()
+                );
                 match partial {
                     Some(_) => self.partial_saved(job, Err(msg), now),
                     None => self.set_job(job, JobState::Failed(Failure::NotSaved(msg)), now),
@@ -397,7 +408,7 @@ impl Workspace {
         if partial.is_none() {
             self.set_job(job, JobState::Saving, now);
         }
-        self.status = format!("{what} {job} received, saving...");
+        self.status = t!("scan-received", what = what, job = job);
         cx.spawn(async move |this, cx| {
             let shown = cx
                 .background_executor()
@@ -461,7 +472,7 @@ impl Workspace {
                         job,
                         match &result {
                             Ok(_) => Ok(path.clone()),
-                            Err(e) => Err(format!("not saved: {e}")),
+                            Err(e) => Err(t!("scan-not-saved", error = e.to_string())),
                         },
                         now,
                     );
@@ -476,19 +487,31 @@ impl Workspace {
                         match &result {
                             Ok(_) => JobState::Done(path.clone()),
                             Err(e) => {
-                                JobState::Failed(Failure::NotSaved(format!("not saved: {e}")))
+                                let msg = t!("scan-not-saved", error = e.to_string());
+                                JobState::Failed(Failure::NotSaved(msg))
                             }
                         },
                         now,
                     );
                 }
                 let mut status = match result {
-                    Ok(_) => format!("{what} {job} saved to {}", path.display()),
-                    Err(e) => format!("{what} {job} NOT saved ({}): {e}", path.display()),
+                    Ok(_) => t!(
+                        "scan-saved",
+                        what = what,
+                        job = job,
+                        path = path.display().to_string()
+                    ),
+                    Err(e) => t!(
+                        "scan-save-failed",
+                        what = what,
+                        job = job,
+                        path = path.display().to_string(),
+                        error = e.to_string()
+                    ),
                 };
                 if let Some(i) = w.collected.iter().position(|&j| j == job) {
                     w.collected.remove(i);
-                    status += &format!(" ({COLLECTED})");
+                    status += &t!("scan-collected-note", collected = collected());
                 }
                 if let Some(warn) = &focus_warning {
                     status += &format!("; {warn}");
@@ -561,17 +584,10 @@ impl Workspace {
 
 /// "Film: Auto picked Color negative (orange film base)." for the status line.
 pub(super) fn film_auto_note(g: &flexdrum_imaging::film_guess::FilmGuess) -> String {
+    let film = crate::workspace::film_name(g.film);
     if g.sure {
-        format!(
-            "Film: Auto picked {} ({}).",
-            crate::workspace::film_name(g.film),
-            g.why
-        )
+        t!("status-film-auto-picked", film = film, why = g.why)
     } else {
-        format!(
-            "Film: Auto could not tell ({}), kept {}.",
-            g.why,
-            crate::workspace::film_name(g.film)
-        )
+        t!("status-film-auto-unsure", film = film, why = g.why)
     }
 }

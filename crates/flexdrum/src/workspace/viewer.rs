@@ -1371,9 +1371,7 @@ impl Workspace {
         let (title, hint): (String, String) = match (&self.connected, self.busy, &self.detected) {
             (None, _, _) => (t!("viewer-no-scanner"), t!("viewer-no-scanner-hint")),
             (Some(_), true, _) => (t!("viewer-working"), self.status.clone()),
-            (Some(_), false, Some(d)) if !d.starts_with("Holder:") => {
-                (d.clone(), t!("viewer-no-holder-hint"))
-            }
+            (Some(_), false, Some(d)) if !d.found => (d.text.clone(), t!("viewer-no-holder-hint")),
             (Some((n, _)), false, _) => (
                 t!("viewer-ready", scanner = n.clone()),
                 t!("viewer-ready-hint", frame = self.frame.name),
@@ -1407,11 +1405,7 @@ impl Workspace {
                     .label(t!("action-preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
             ));
-            if self.settings.auto_detect_holder
-                && self
-                    .detected
-                    .as_ref()
-                    .is_some_and(|d| !d.starts_with("Holder:"))
+            if self.settings.auto_detect_holder && self.detected.as_ref().is_some_and(|d| !d.found)
             {
                 buttons = buttons.child(tid(
                     "empty-manual",

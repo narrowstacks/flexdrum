@@ -524,7 +524,7 @@ pub struct Workspace {
     /// `ViewColor::key` of what the documents were last asked to render with.
     view_color_key: u64,
     /// What the last holder read found, for the left panel.
-    detected: Option<String>,
+    detected: Option<holder_popover::HolderRead>,
     /// The code and frame id of the holder the last detection found, for the jobs queued from it.
     detected_holder: Option<(u16, i32)>,
     /// The status that says the holder changed; later scan messages leave it in view until a

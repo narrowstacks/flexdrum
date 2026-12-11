@@ -8,6 +8,7 @@ use super::{JobState, QueueItem, Workspace};
 use crate::batch::{self, Crop, CropLook, Resolution};
 use crate::doc::Kind;
 use crate::session::{Command, ScanJob};
+use crate::t;
 use flexdrum_imaging::develop::{EngineKind, Film};
 use flexdrum_imaging::settings::ImageSetting;
 
@@ -66,9 +67,11 @@ impl Workspace {
         if let Resolution::Dpi(d) = self.resolution
             && d > native + 1.0
         {
-            self.resolution_note = Some(format!(
-                "{d:.0} dpi needs zoom: back to Native {native:.0} dpi"
-            ));
+            let (dpi, native) = (
+                crate::i18n::decimal(f64::from(d), 0),
+                crate::i18n::decimal(f64::from(native), 0),
+            );
+            self.resolution_note = Some(t!("scan-needs-zoom", dpi = dpi, native = native));
         }
         self.resolution = r;
     }
@@ -157,9 +160,9 @@ impl Workspace {
             detect: custom,
         });
         self.status = if detect {
-            "Reading the holder...".to_string()
+            t!("scan-reading-holder")
         } else {
-            format!("Previewing {}...", self.frame.name)
+            t!("scan-previewing", frame = self.frame.name)
         };
         self.refresh_menus(cx);
         cx.notify();
@@ -254,7 +257,7 @@ impl Workspace {
         {
         } else if self.busy {
             self.session.cancel();
-            self.status = "Canceling...".into();
+            self.status = t!("scan-canceling");
         } else if self.crop_sel.take().is_none() && self.sheet.take().is_none() {
             self.compare = None;
         }

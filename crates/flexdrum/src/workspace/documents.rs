@@ -9,6 +9,7 @@ use super::pick::{PickKind, pick_paths};
 use super::{Doc, SaveState, Sheet, Workspace};
 use crate::doc::Kind;
 use crate::scan_cache;
+use crate::t;
 
 impl Workspace {
     pub(super) fn alloc_doc(&mut self) -> u64 {
@@ -148,7 +149,7 @@ impl Workspace {
             .and_then(|c| self.docs.iter().position(|d| d.id == c))
             .or(if self.docs.is_empty() { None } else { Some(0) });
         self.selected = next;
-        self.status = format!("Closed {} document(s)", ids.len());
+        self.status = t!("docs-closed", count = ids.len());
         if self.selected.is_some() {
             self.focus_doc(cx);
         } else {
@@ -198,7 +199,11 @@ impl Workspace {
                         }
                     }
                     Err(e) => {
-                        w.status = format!("Could not read the full scan of {}: {e}", d.name);
+                        w.status = t!(
+                            "docs-read-failed",
+                            name = d.name.as_str(),
+                            error = e.to_string()
+                        );
                         d.pixels = super::PixelLoad::Failed(e.to_string());
                     }
                 }
@@ -234,7 +239,7 @@ impl Workspace {
     // ---- files ---------------------------------------------------------------------------
 
     pub(super) fn open_files(&mut self, cx: &mut Context<Self>) {
-        pick_paths(cx, PickKind::Files, "Open", |w, paths, cx| {
+        pick_paths(cx, PickKind::Files, &t!("docs-open"), |w, paths, cx| {
             w.open_paths(paths, cx)
         });
     }
@@ -277,7 +282,13 @@ impl Workspace {
                             w.select(Some(i), cx);
                             w.library_attach(id, path.clone(), crate::clock::now(), None, cx);
                         }
-                        Err(e) => w.status = format!("Could not open {}: {e}", path.display()),
+                        Err(e) => {
+                            w.status = t!(
+                                "docs-open-failed",
+                                path = path.display().to_string(),
+                                error = e.to_string()
+                            )
+                        }
                     }
                     cx.notify();
                 });

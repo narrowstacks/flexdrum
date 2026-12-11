@@ -144,11 +144,11 @@ impl Workspace {
     /// Saves the selected picture's look as a new setup and starts renaming it.
     fn save_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let name = self.docs[i]
-            .name
-            .strip_prefix("Preview ")
-            .unwrap_or(&self.docs[i].name)
-            .to_string();
+        // A preview's setup is named after its frame, not "Preview <frame>".
+        let name = match self.docs[i].kind() {
+            crate::doc::Kind::Preview { frame, .. } => frame.name.to_string(),
+            _ => self.docs[i].name.clone(),
+        };
         let id = self
             .setups
             .store

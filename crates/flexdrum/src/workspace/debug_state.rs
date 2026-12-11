@@ -368,7 +368,7 @@ impl Workspace {
         );
         out += &format!(
             "detected: {:?}\nauto_detect: {}\ncheck_holder: {}\neditor: {}\n",
-            self.detected,
+            self.detected.as_ref().map(|d| &d.text),
             self.settings.auto_detect_holder,
             self.settings.check_holder,
             self.editor.is_some()
