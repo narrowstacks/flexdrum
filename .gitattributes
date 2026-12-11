@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Recorded scanner sessions replay byte for byte: keep them exactly as recorded.
+crates/flextight/tests/fixtures/** -text

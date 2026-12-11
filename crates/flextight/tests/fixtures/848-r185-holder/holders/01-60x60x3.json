@@ -1,0 +1,22 @@
+{
+  "attempts": 1,
+  "detection": {
+    "code": "770b",
+    "frame": "60x60x3",
+    "frame_id": 11,
+    "result": "code"
+  },
+  "label": "60x60x3",
+  "reads": [
+    {
+      "detection": {
+        "code": "770b",
+        "frame": "60x60x3",
+        "frame_id": 11,
+        "result": "code"
+      },
+      "file": "holders/01-60x60x3-read1.csv",
+      "white": 9992
+    }
+  ]
+}

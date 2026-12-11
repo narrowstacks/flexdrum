@@ -1,0 +1,308 @@
+{
+  "calibration": {
+    "drum_start": 15500,
+    "factory": true,
+    "points": [
+      [
+        288423,
+        989746
+      ],
+      [
+        464500,
+        816000
+      ],
+      [
+        311100,
+        514000
+      ],
+      [
+        53050,
+        203000
+      ]
+    ],
+    "x_center": 4024
+  },
+  "firmware": "R185",
+  "format": 1,
+  "inquiry": "060002025b000000496d61636f6e2020466c657874696768742038343820202052313835000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "pages": [
+    {
+      "name": "ScannerStatus",
+      "page": 39,
+      "parsed": {
+        "bottom_drawer_out": false,
+        "drawer_state": 0,
+        "feeder_type": 0,
+        "foil_mounted": false,
+        "slide_mode": false,
+        "table_down": true,
+        "zoom_box_state": 0
+      },
+      "raw": "0c00000000000000270900010000000000000000",
+      "select": 0
+    },
+    {
+      "name": "ExtConf",
+      "page": 37,
+      "parsed": {
+        "ccd_board_id": 15,
+        "ccd_fpga_id": 3,
+        "ccd_temperature": 37,
+        "line_gap": 12,
+        "main_fpga_hw_id": 1,
+        "main_fpga_id": 10,
+        "mainboard_id": 0,
+        "outside_temperature": 34,
+        "sdram_size": 256,
+        "sensor_id": 0
+      },
+      "raw": "0f00000000000000250c000001000f0a0301000c252205",
+      "select": 0
+    },
+    {
+      "name": "CCD",
+      "page": 33,
+      "parsed": {
+        "bad": [
+          [
+            [
+              1521,
+              -194
+            ],
+            [
+              1875,
+              5721
+            ],
+            [
+              2682,
+              5732
+            ],
+            [
+              3656,
+              5797
+            ],
+            [
+              4229,
+              5694
+            ],
+            [
+              5185,
+              5794
+            ]
+          ],
+          [
+            [
+              167,
+              -159
+            ],
+            [
+              2259,
+              -136
+            ],
+            [
+              2325,
+              5767
+            ],
+            [
+              3318,
+              -141
+            ],
+            [
+              4050,
+              -164
+            ],
+            [
+              5121,
+              -153
+            ],
+            [
+              6630,
+              -141
+            ]
+          ],
+          [
+            [
+              508,
+              -125
+            ],
+            [
+              7829,
+              5803
+            ],
+            [
+              7841,
+              5510
+            ],
+            [
+              7850,
+              -173
+            ],
+            [
+              7857,
+              -113
+            ]
+          ]
+        ],
+        "x_center": 4024,
+        "y_center": 0
+      },
+      "raw": "6b00000000000000216000b80f00000600070005006c010000f1053eff530759167a0a6416480ea51685103e164114a2166f010000a70061ffd30878ff15098716f60c73ffd20f5cff011467ffe61973ffdc020000fc0183ff951eab16a11e8615aa1e53ffb11e8fff00000116210aaa16f60ca8",
+      "select": 1
+    },
+    {
+      "name": "Registry",
+      "page": 41,
+      "raw": "0400000000000000290100070000",
+      "select": 0
+    },
+    {
+      "name": "Focus",
+      "page": 35,
+      "parsed": [
+        {
+          "ccd_pos": 288423,
+          "dpi_x100": 584200,
+          "optic_pos": 989746
+        },
+        {
+          "ccd_pos": 464500,
+          "dpi_x100": 273812,
+          "optic_pos": 816000
+        },
+        {
+          "ccd_pos": 311100,
+          "dpi_x100": 142240,
+          "optic_pos": 514000
+        },
+        {
+          "ccd_pos": 53050,
+          "dpi_x100": 95250,
+          "optic_pos": 203000
+        }
+      ],
+      "raw": "340000000000000023310004a7660400321a0f0008ea08007416070080730c00942d04003cbf0400d0d70700a02b02003acf0000f818030012740100",
+      "select": 1
+    },
+    {
+      "name": "CCD",
+      "page": 33,
+      "parsed": {
+        "bad": [
+          [
+            [
+              6885,
+              4046
+            ]
+          ],
+          [
+            [
+              3305,
+              3999
+            ]
+          ],
+          [
+            [
+              4595,
+              3979
+            ],
+            [
+              4009,
+              -61
+            ],
+            [
+              5300,
+              3990
+            ]
+          ]
+        ],
+        "x_center": 4020,
+        "y_center": 0
+      },
+      "raw": "4700000000000000213c00b40f00000100010003002e000000e51ace0f01000000e90c9f0f3d000000f3118b0fa90fc3ffb414960f0100ffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "select": 2
+    },
+    {
+      "name": "Focus",
+      "page": 35,
+      "parsed": [
+        {
+          "ccd_pos": 290223,
+          "dpi_x100": 582168,
+          "optic_pos": 989746
+        },
+        {
+          "ccd_pos": 464500,
+          "dpi_x100": 273304,
+          "optic_pos": 816000
+        },
+        {
+          "ccd_pos": 310700,
+          "dpi_x100": 141986,
+          "optic_pos": 514000
+        },
+        {
+          "ccd_pos": 52750,
+          "dpi_x100": 94996,
+          "optic_pos": 203000
+        }
+      ],
+      "raw": "340000000000000023310004af6d0400321a0f0018e208007416070080730c00982b0400acbd0400d0d70700a22a02000ece0000f818030014730100",
+      "select": 2
+    },
+    {
+      "name": "Conf",
+      "page": 38,
+      "parsed": {
+        "ccd_board_id": "",
+        "imacon_id": "----------",
+        "mainboard_id": "",
+        "scanner_id": "FAKESN0000"
+      },
+      "raw": "2f00000000000000262c002d2d2d2d2d2d2d2d2d2d0046414b45534e303030300000000000000000000000000000000000000000000000",
+      "select": 0
+    },
+    {
+      "name": "Drum",
+      "page": 34,
+      "parsed": {
+        "drum_home": 4294952496
+      },
+      "raw": "5b0000000000000022300030c6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "select": 0
+    },
+    {
+      "name": "Drum",
+      "page": 34,
+      "parsed": {
+        "drum_home": 4294952496
+      },
+      "raw": "5b0000000000000022300030c6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "select": 2
+    },
+    {
+      "name": "Mainboard",
+      "page": 32,
+      "parsed": {
+        "black_offset": [
+          2048,
+          2048,
+          2048
+        ],
+        "black_pixels": 24,
+        "buffer_lines": 0,
+        "common_gain": 0,
+        "integration_time": 8203,
+        "shutter": [
+          0,
+          0,
+          0
+        ]
+      },
+      "raw": "1900000000000000201600180000000000000000080008000800000b2000000000",
+      "select": 0
+    }
+  ],
+  "scanner": "Imacon Flextight 848",
+  "serial": "FAKESN0000",
+  "taken": 1796946669
+}
