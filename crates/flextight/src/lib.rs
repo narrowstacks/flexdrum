@@ -57,7 +57,9 @@ pub mod state;
 pub mod trace;
 pub mod usage;
 
-pub use discovery::{Candidate, Discovery, ScannerSource, ScsiSource, SimSource, discover};
+pub use discovery::{
+    Candidate, Discovery, ReplaySource, ScannerSource, ScsiSource, SimSource, discover,
+};
 pub use flextight_transport as transport;
 
 #[derive(Debug, thiserror::Error)]

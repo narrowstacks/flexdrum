@@ -1,6 +1,6 @@
 # SCSI trace record and replay
 
-Status: done-partly (record, replay and redaction landed; real traces in CI wait for hardware) | Size: M | Group: Testing
+Status: done-partly (record, replay, redaction, `ReplaySource` and real 848 traces landed; a real preview trace is left) | Size: M | Group: Testing
 Depends on: nothing to build; hardware-bring-up-848 to record real traces
 
 ## Goal
@@ -72,10 +72,15 @@ immediately.
 - Tests: record and replay of short, long (blob) and failed commands; a synthetic bundle from the
   simulator replays command for command; a changed operator answer is reported as a mismatch; a
   redacted bundle has no serial and still replays (#204).
+- `flextight::discovery::ReplaySource` lists a recording (a `--record` folder or a bundle) as a
+  scanner `discover` finds; each open plays it from the start through `Replay`, with the
+  recording's clock. `bringup::redact` (and `flexctl bringup fixture`) also finds the serial and
+  board ids in the trace's own Conf replies, so `--record` folders redact too (#74).
+- Real traces: `tests/fixtures/848-r185-holder` (bring-up: connect, usage, state, holder read)
+  and `tests/fixtures/848-r185-scan` (a 157 x 157 px scan at 800 dpi, found through
+  `ReplaySource` and scanned again command for command by `tests/replay_scan.rs`).
 
 ## Follow-ups
 
-- Commit a redacted real bundle (connect, holder reads, one preview) after the first session and
-  replay it in CI.
-- `flexctl --record DIR` for any command, and an app setting to record a session.
+- A real preview trace, and an app setting to record a session.
 - Feed recorded pages and lines back into the simulator's defaults.
