@@ -63,6 +63,10 @@ pub fn reveal_label() -> &'static str {
     "Show in folder"
 }
 
+pub fn trash_label() -> &'static str {
+    "Trash"
+}
+
 pub fn prepare_notifications() {}
 
 /// No desktop notification code on Linux yet.

@@ -118,9 +118,11 @@ scanner power cycle. What keeps that from getting worse:
   Windows resource compiler. Their Windows code was reviewed by reading. The app's
   `platform/windows.rs` (minus the GPUI type) and `platform/disk.rs` were checked in a scratch
   crate against windows-sys 0.61.2 for x86_64-pc-windows-msvc.
-- Not checked anywhere yet: desktop notifications (none on Windows; the status line shows them),
-  Recycle Bin (refused), display profile and accent color (none yet), the done sound
-  (PowerShell `SystemSounds`), reveal in Explorer (GPUI).
+- Checked on Windows 10 (#244): the accent color (DWM's `AccentColor`), moving a file on a
+  local drive to the Recycle Bin (and refusing a network path), and posting a notification
+  (a tray icon's balloon, shown as a toast). Not checked yet: a click on that notification
+  opening its job, the display profile and refresh rate on a calibrated or high-refresh
+  monitor, the done sound (PowerShell `SystemSounds`), reveal in Explorer (GPUI).
 
 ## Windows test checklist (next session on the PC)
 

@@ -1,17 +1,32 @@
-//! Windows: no display profile or accent color source yet (WCS is on the roadmap).
+//! Windows: Win32 through windows-sys. The display profile is the one Windows color management
+//! assigns the window's monitor, the accent color DWM's, the Trash the Recycle Bin, and
+//! notifications are a tray icon's balloon (a toast on Windows 10 and 11; a real toast needs a
+//! registered app id, which the unpackaged app does not have).
 
 use std::time::Duration;
 
 use gpui_kit::Window;
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
-use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::Foundation::{FILETIME, HWND};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateDCW, DEVMODEW, DeleteDC, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW, GetMonitorInfoW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFOEXW, MonitorFromWindow,
+};
+use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows_sys::Win32::System::SystemInformation::{
     GlobalMemoryStatusEx, MEMORYSTATUSEX, OSVERSIONINFOW,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentThread, GetProcessTimes, GetThreadPriority, GetThreadTimes,
     SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+};
+use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
+use windows_sys::Win32::UI::ColorSystem::GetICMProfileW;
+use windows_sys::Win32::UI::Shell::{
+    FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+    SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
 pub const MAC: bool = false;
@@ -31,20 +46,110 @@ pub const DONE_SOUND: (&str, &[&str]) = (
     ],
 );
 
-pub fn display_icc(_window: &Window) -> Option<Vec<u8>> {
-    None
+/// GPUI's HWND for the window.
+fn hwnd(window: &Window) -> Option<HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    let RawWindowHandle::Win32(h) = handle.as_raw() else {
+        return None;
+    };
+    Some(h.hwnd.get() as HWND)
 }
 
-pub fn screen_fps(_window: &Window) -> Option<u32> {
-    None
+/// The device name (`\\.\DISPLAY1`) of the monitor the window is mostly on, NUL-terminated.
+fn monitor_device(window: &Window) -> Option<[u16; 32]> {
+    let hwnd = hwnd(window)?;
+    // SAFETY: a live window handle; the struct is plain data with its size set.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+    info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+    let ok = unsafe { GetMonitorInfoW(monitor, (&raw mut info).cast()) } != 0;
+    ok.then_some(info.szDevice)
 }
 
+/// The profile Windows color management assigns that monitor (Settings > Display > Color
+/// profile), read from its file; each file is read once.
+pub fn display_icc(window: &Window) -> Option<Vec<u8>> {
+    use std::collections::HashMap;
+    use std::os::windows::ffi::OsStringExt;
+    use std::sync::Mutex;
+    let device = monitor_device(window)?;
+    // SAFETY: a NUL-terminated device name; the DC is deleted below.
+    let dc = unsafe {
+        CreateDCW(
+            windows_sys::w!("DISPLAY"),
+            device.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if dc.is_null() {
+        return None;
+    }
+    let mut buf = [0u16; 260];
+    let mut len = buf.len() as u32;
+    // SAFETY: a live DC and a buffer of `len` characters.
+    let ok = unsafe { GetICMProfileW(dc, &mut len, buf.as_mut_ptr()) } != 0;
+    unsafe { DeleteDC(dc) };
+    if !ok {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let path = std::path::PathBuf::from(std::ffi::OsString::from_wide(&buf[..end]));
+    // Called on every window move: keep what each profile file held.
+    static READ: Mutex<Option<HashMap<std::path::PathBuf, Vec<u8>>>> = Mutex::new(None);
+    let mut read = READ.lock().unwrap();
+    let read = read.get_or_insert_with(HashMap::new);
+    if let Some(data) = read.get(&path) {
+        return Some(data.clone());
+    }
+    let data = std::fs::read(&path)
+        .map_err(|e| log::warn!("screen profile {}: {e}", path.display()))
+        .ok()?;
+    read.insert(path, data.clone());
+    Some(data)
+}
+
+/// The monitor's current display mode's refresh rate.
+pub fn screen_fps(window: &Window) -> Option<u32> {
+    let device = monitor_device(window)?;
+    let mut mode: DEVMODEW = unsafe { std::mem::zeroed() };
+    mode.dmSize = size_of::<DEVMODEW>() as u16;
+    // SAFETY: a NUL-terminated device name and plain data with its size set.
+    let ok = unsafe { EnumDisplaySettingsW(device.as_ptr(), ENUM_CURRENT_SETTINGS, &mut mode) };
+    // 0 and 1 mean "the hardware default".
+    (ok != 0 && mode.dmDisplayFrequency > 1).then_some(mode.dmDisplayFrequency)
+}
+
+/// DWM's accent color (Settings > Personalization > Colors), stored as 0xAABBGGRR.
 pub fn system_accent() -> Option<u32> {
-    None
+    let mut v: u32 = 0;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: NUL-terminated names and a DWORD-sized buffer.
+    let err = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::w!("Software\\Microsoft\\Windows\\DWM"),
+            windows_sys::w!("AccentColor"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut v).cast(),
+            &mut size,
+        )
+    };
+    (err == 0).then(|| abgr_to_rgb(v))
+}
+
+fn abgr_to_rgb(v: u32) -> u32 {
+    (v & 0xff) << 16 | (v & 0xff00) | (v >> 16 & 0xff)
 }
 
 pub fn reveal_label() -> &'static str {
     "Show in folder"
+}
+
+pub fn trash_label() -> &'static str {
+    "Recycle Bin"
 }
 
 pub fn physical_memory() -> Option<u64> {
@@ -93,9 +198,38 @@ pub fn resident_memory() -> Option<u64> {
     ok.then_some(c.WorkingSetSize as u64)
 }
 
-/// No Recycle Bin code yet: the file is kept.
-pub fn move_to_trash(_path: &std::path::Path) -> Result<(), String> {
-    Err("moving to the Recycle Bin is not supported on Windows yet".into())
+/// The Recycle Bin, through the shell. Only from local fixed drives: elsewhere (network shares,
+/// most removable drives) Windows has no Recycle Bin and would delete the file outright. Should
+/// Windows still want to delete it (the bin is turned off or too small), it asks the user first.
+pub fn move_to_trash(path: &std::path::Path) -> Result<(), String> {
+    let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let wide_path = wide(path.as_os_str());
+    let mut root = [0u16; 260];
+    // SAFETY: a NUL-terminated path and a buffer of that many characters.
+    let ok =
+        unsafe { GetVolumePathNameW(wide_path.as_ptr(), root.as_mut_ptr(), root.len() as u32) }
+            != 0;
+    if !ok || unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+        return Err("not on a local drive, which has no Recycle Bin".into());
+    }
+    // A list of paths, each NUL-terminated, ending with an empty one.
+    let mut from = wide_path;
+    from.push(0);
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags =
+        (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING)
+            as u16;
+    // SAFETY: the struct points at the double-NUL-terminated list, which outlives the call.
+    let err = unsafe { SHFileOperationW(&mut op) };
+    if err != 0 {
+        return Err(format!("the Recycle Bin refused it (error {err:#x})"));
+    }
+    if op.fAnyOperationsAborted != 0 || path.exists() {
+        return Err("not moved to the Recycle Bin".into());
+    }
+    Ok(())
 }
 
 /// From `RtlGetVersion`, which unlike `GetVersionEx` is not capped by the app manifest. Windows
@@ -115,15 +249,206 @@ pub fn os_version() -> String {
     format!("{name} (build {})", v.dwBuildNumber)
 }
 
-pub fn prepare_notifications() {}
+/// Starts the tray thread, so the first notification does not wait for it.
+pub fn prepare_notifications() {
+    let _ = tray::window();
+}
 
-/// No desktop notification code on Windows yet.
-pub fn post_notification(_n: &crate::notify::Notification, _sound: bool) -> super::Delivery {
-    super::Delivery::Unavailable("desktop notifications are not available on Windows yet".into())
+/// A balloon from Flexdrum's tray icon, which Windows 10 and 11 show as a toast. The icon is
+/// there only while a notification is.
+pub fn post_notification(n: &crate::notify::Notification, sound: bool) -> super::Delivery {
+    match tray::show(&n.title, &n.body, n.job, sound) {
+        Ok(()) => super::Delivery::Posted,
+        Err(why) => super::Delivery::Unavailable(why),
+    }
 }
 
 pub fn notification_events() -> Option<async_channel::Receiver<super::NotificationEvent>> {
-    None
+    Some(tray::events().1.clone())
+}
+
+/// The notification icon: a hidden window on its own thread owns it and hears its clicks.
+mod tray {
+    use std::sync::{Mutex, OnceLock};
+
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Shell::{
+        NIF_ICON, NIF_INFO, NIF_MESSAGE, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+        NIM_SETVERSION, NIN_BALLOONHIDE, NIN_BALLOONTIMEOUT, NIN_BALLOONUSERCLICK,
+        NOTIFYICON_VERSION_4, NOTIFYICONDATAW, Shell_NotifyIconW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, GetSystemMetrics, HICON,
+        IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MSG, RegisterClassW,
+        SM_CXSMICON, SM_CYSMICON, TranslateMessage, WM_APP, WNDCLASSW,
+    };
+
+    use crate::platform::NotificationEvent;
+
+    const CALLBACK: u32 = WM_APP + 1;
+    const ICON_ID: u32 = 1;
+
+    type Channel = (
+        async_channel::Sender<NotificationEvent>,
+        async_channel::Receiver<NotificationEvent>,
+    );
+
+    pub fn events() -> &'static Channel {
+        static CH: OnceLock<Channel> = OnceLock::new();
+        CH.get_or_init(async_channel::unbounded)
+    }
+
+    /// The job of the notification showing now.
+    static JOB: Mutex<Option<u64>> = Mutex::new(None);
+
+    /// The tray window (as an address: HWND is not Send), made once on its own thread.
+    pub fn window() -> Option<HWND> {
+        static HWND_: OnceLock<Option<usize>> = OnceLock::new();
+        HWND_
+            .get_or_init(|| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::Builder::new()
+                    .name("notifications".into())
+                    .spawn(move || run(tx))
+                    .ok()?;
+                rx.recv().ok().flatten()
+            })
+            .map(|h| h as HWND)
+    }
+
+    /// Makes the window, reports it, then runs its message loop for the life of the app.
+    fn run(tx: std::sync::mpsc::Sender<Option<usize>>) {
+        let class = windows_sys::w!("FlexdrumNotifications");
+        // SAFETY: the class and window are made and used on this thread; the names are
+        // static NUL-terminated strings.
+        unsafe {
+            let module = GetModuleHandleW(std::ptr::null());
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(proc_);
+            wc.hInstance = module;
+            wc.lpszClassName = class;
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                0,
+                class,
+                class,
+                0,
+                0,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                module,
+                std::ptr::null(),
+            );
+            let _ = tx.send((!hwnd.is_null()).then_some(hwnd as usize));
+            if hwnd.is_null() {
+                return;
+            }
+            let mut msg: MSG = std::mem::zeroed();
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    unsafe extern "system" fn proc_(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == CALLBACK {
+            // NOTIFYICON_VERSION_4: the event is lParam's low word.
+            match (lp & 0xffff) as u32 {
+                NIN_BALLOONUSERCLICK => {
+                    let job = *JOB.lock().unwrap();
+                    let _ = events().0.try_send(NotificationEvent::Clicked(job));
+                    remove(hwnd);
+                }
+                NIN_BALLOONTIMEOUT | NIN_BALLOONHIDE => remove(hwnd),
+                _ => {}
+            }
+            return 0;
+        }
+        // SAFETY: the arguments Windows passed in.
+        unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+    }
+
+    fn data(hwnd: HWND) -> NOTIFYICONDATAW {
+        // SAFETY: plain data; the size is set below.
+        let mut d: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        d.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        d.hWnd = hwnd;
+        d.uID = ICON_ID;
+        d
+    }
+
+    fn remove(hwnd: HWND) {
+        let d = data(hwnd);
+        // SAFETY: a filled-in struct for our own icon.
+        unsafe { Shell_NotifyIconW(NIM_DELETE, &d) };
+    }
+
+    /// The program icon (resource 1, `windows/flexdrum.rc`), or Windows' generic one.
+    fn icon() -> HICON {
+        // SAFETY: loads a shared icon from our own module or the system; nothing is freed.
+        unsafe {
+            let (w, h) = (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+            let module = GetModuleHandleW(std::ptr::null());
+            let own = LoadImageW(module, 1 as _, IMAGE_ICON, w, h, LR_DEFAULTCOLOR);
+            if own.is_null() {
+                LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
+            } else {
+                own
+            }
+        }
+    }
+
+    /// Copies `s` into a fixed buffer, cut to fit with its NUL.
+    fn fill(dst: &mut [u16], s: &str) {
+        let n = dst.len() - 1;
+        for (d, c) in dst.iter_mut().zip(s.encode_utf16().take(n)) {
+            *d = c;
+        }
+    }
+
+    pub fn show(title: &str, body: &str, job: Option<u64>, sound: bool) -> Result<(), String> {
+        let hwnd = window().ok_or("could not start the notification icon")?;
+        *JOB.lock().unwrap() = job;
+        let mut d = data(hwnd);
+        d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_INFO;
+        d.uCallbackMessage = CALLBACK;
+        d.hIcon = icon();
+        fill(&mut d.szTip, "Flexdrum");
+        fill(&mut d.szInfoTitle, title);
+        // An empty body shows no balloon at all.
+        fill(&mut d.szInfo, if body.is_empty() { " " } else { body });
+        // NIIF_USER shows the program icon; a separate small hBalloonIcon makes the call fail.
+        d.dwInfoFlags = NIIF_USER | if sound { 0 } else { NIIF_NOSOUND };
+        // SAFETY: a filled-in struct for our own icon, on a live window.
+        unsafe {
+            if Shell_NotifyIconW(NIM_MODIFY, &d) == 0 {
+                if Shell_NotifyIconW(NIM_ADD, &d) == 0 {
+                    return Err("Windows refused the notification icon".into());
+                }
+                d.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+                Shell_NotifyIconW(NIM_SETVERSION, &d);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn text_is_cut_to_fit_with_its_nul() {
+            let mut b = [7u16; 4];
+            super::fill(&mut b, "abcdef");
+            assert_eq!(b, [97, 98, 99, 7]);
+            let mut b = [0u16; 4];
+            super::fill(&mut b, "ab");
+            assert_eq!(b, [97, 98, 0, 0]);
+        }
+    }
 }
 
 pub fn set_badge(_failed: u32) {}
@@ -383,5 +708,13 @@ pub fn updater_stop() {
     if let Some(api) = winsparkle() {
         // SAFETY: called once, at quit, after `init`.
         unsafe { (api.cleanup)() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dwm_colors_are_abgr() {
+        assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
     }
 }

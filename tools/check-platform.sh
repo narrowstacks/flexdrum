@@ -19,8 +19,20 @@ cat >"$dir/gpui_kit/Cargo.toml" <<'EOF'
 name = "gpui-kit"
 version = "0.0.0"
 edition = "2024"
+
+[dependencies]
+raw-window-handle = "0.6"
 EOF
-echo 'pub struct Window;' >"$dir/gpui_kit/src/lib.rs"
+cat >"$dir/gpui_kit/src/lib.rs" <<'EOF'
+pub struct Window;
+impl raw_window_handle::HasWindowHandle for Window {
+    fn window_handle(
+        &self,
+    ) -> Result<raw_window_handle::WindowHandle<'_>, raw_window_handle::HandleError> {
+        Err(raw_window_handle::HandleError::Unavailable)
+    }
+}
+EOF
 
 # Same dependencies as crates/flexdrum/Cargo.toml uses for these files.
 cat >"$dir/Cargo.toml" <<'EOF'
@@ -40,20 +52,31 @@ async-channel = "2"
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+raw-window-handle = "0.6"
 windows-sys = { version = "0.101", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_LibraryLoader",
     "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_ColorSystem",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 EOF
 cat >"$dir/src/lib.rs" <<EOF
 pub mod notify {
-    pub struct Notification;
+    pub struct Notification {
+        pub title: String,
+        pub body: String,
+        pub job: Option<u64>,
+    }
 }
 #[path = "$root/crates/flexdrum/src/platform/mod.rs"]
 pub mod platform;

@@ -183,8 +183,8 @@ Formats and crates (all must build for macOS universal, Windows and Linux):
 - Moving the source 3F is opt-in per batch (the box is off every time the sheet opens) and the
   button names it ("Export 2, then move 2 3F files to the Trash"). A 3F goes only after its
   export is written and read back whole (header, picture size, data inside the file); it goes
-  to the Trash (Finder's on macOS, `gio trash` on Linux), never unlinked; Windows keeps it until
-  Recycle Bin code exists. Each move or kept source is named in the export's log line.
+  to the Trash (Finder's on macOS, `gio trash` on Linux, the Recycle Bin on Windows), never
+  unlinked; Windows keeps a 3F that is not on a local drive (no Recycle Bin there). Each move or kept source is named in the export's log line.
 - Two documents of one batch that would export to the same name: the second fails instead of
   replacing the first export, whose source may already be in the Trash.
 - Batch exports are plain files; they are not linked for round-trip editing (Export to Output

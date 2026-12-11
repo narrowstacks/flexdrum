@@ -118,8 +118,14 @@ pub fn reveal_label() -> &'static str {
     imp::reveal_label()
 }
 
-/// Moves a file to the Trash (Finder's on macOS, `gio trash` on Linux), where the user can put
-/// it back; never deletes. Windows has no Trash code yet and refuses.
+/// What the user calls the Trash: "Recycle Bin" on Windows.
+pub fn trash_label() -> &'static str {
+    imp::trash_label()
+}
+
+/// Moves a file to the Trash (Finder's on macOS, `gio trash` on Linux, the Recycle Bin on
+/// Windows), where the user can put it back; never deletes without asking. Windows refuses
+/// files off local drives, which have no Recycle Bin.
 pub fn move_to_trash(path: &Path) -> Result<(), String> {
     imp::move_to_trash(path)
 }
@@ -143,9 +149,9 @@ pub fn set_thread_background(on: bool) {
 }
 
 // Job notifications (see `crate::notify`). macOS posts through `UNUserNotificationCenter`;
-// without an app bundle (a dev binary) it bounces the Dock icon instead. Linux and Windows have
-// no desktop notification code yet: they report [`Delivery::Unavailable`] and the app shows the
-// text in its status line.
+// without an app bundle (a dev binary) it bounces the Dock icon instead. Windows shows a tray
+// icon's balloon (a toast on Windows 10 and 11). Linux has no desktop notification code yet: it
+// reports [`Delivery::Unavailable`] and the app shows the text in its status line.
 
 /// Asks for permission to notify, when the first batch starts.
 pub fn prepare_notifications() {

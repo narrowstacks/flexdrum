@@ -96,6 +96,10 @@ pub fn reveal_label() -> &'static str {
     "Show in Finder"
 }
 
+pub fn trash_label() -> &'static str {
+    "Trash"
+}
+
 // ---- job notifications --------------------------------------------------------------------
 
 use std::sync::OnceLock;
