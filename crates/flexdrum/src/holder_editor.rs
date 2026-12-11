@@ -13,6 +13,7 @@ use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox};
@@ -226,9 +227,7 @@ impl HolderEditor {
                 .ok_or(())
         };
         self.message = match code {
-            Err(()) => {
-                Some("Holder codes are hex, 1000 to 4FFF (as FlexColor's custom holders).".into())
-            }
+            Err(()) => Some(t!("holder-code-invalid")),
             Ok(_) => None,
         };
         let sel = self.selected;
@@ -393,7 +392,7 @@ impl HolderEditor {
                         .text_role(TextRole::Caption, cx)
                         .numeric()
                         .text_color(theme.muted_foreground)
-                        .child(format!("{cm} cm")),
+                        .child(t!("units-grid-spacing", value = cm, unit = t!("units-cm"))),
                 );
             }
         }
@@ -402,7 +401,12 @@ impl HolderEditor {
             let x = left + (bw - a.width) / 2.0 * s;
             let y = top + a.y_offset * s;
             let sel = i == self.selected;
-            let label = format!("{}  {} x {} mm", a.name, mm(a.width), mm(a.height));
+            let label = t!(
+                "holder-aperture-label",
+                name = a.name.clone(),
+                width = mm(a.width),
+                length = mm(a.height)
+            );
             d = d.child(
                 div()
                     .id(("ap", i))
@@ -533,15 +537,17 @@ fn overlap_note(p: &HolderProfile) -> Option<String> {
         .windows(2)
         .filter_map(|w| {
             let o = w[0].y_offset + w[0].height - w[1].y_offset;
-            (o > 0.01).then(|| format!("{} and {} overlap by {} mm", w[0].name, w[1].name, mm(o)))
+            (o > 0.01).then(|| {
+                t!(
+                    "holder-overlap",
+                    first = w[0].name.clone(),
+                    second = w[1].name.clone(),
+                    mm = mm(o)
+                )
+            })
         })
         .collect();
-    (!pairs.is_empty()).then(|| {
-        format!(
-            "{}. Split frames overlap like FlexColor's, so nothing between them is missed.",
-            pairs.join("; ")
-        )
-    })
+    (!pairs.is_empty()).then(|| t!("holder-overlap-note", pairs = pairs.join("; ")))
 }
 
 /// The holder plate: the widest aperture plus a rim.
@@ -562,7 +568,7 @@ impl Render for HolderEditor {
         let Some(p) = self.profile(cx) else {
             return div()
                 .size_full()
-                .child("This holder was deleted.")
+                .child(t!("holder-deleted"))
                 .into_any_element();
         };
         let base = profiles::base_frame(p.base_frame);
@@ -593,11 +599,11 @@ impl Render for HolderEditor {
                             .text_role(TextRole::Caption, cx)
                             .numeric()
                             .text_color(row_muted(&crate::theme::palette(cx)))
-                            .child(format!(
-                                "at {} mm, {} x {}",
-                                mm(ap.y_offset),
-                                mm(ap.width),
-                                mm(ap.height)
+                            .child(t!(
+                                "holder-aperture-row",
+                                offset = mm(ap.y_offset),
+                                width = mm(ap.width),
+                                length = mm(ap.height)
                             )),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -617,69 +623,138 @@ impl Render for HolderEditor {
             .overflow_y_scroll()
             .p_3()
             .gap_2()
-            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("CUSTOM HOLDER"))
-            .child(Self::field("holder-name", "Name", &self.name, "", cx))
-            .child(Self::field("holder-code", "Code", &self.code, "hex", cx))
-            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
-                "With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.",
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(theme.muted_foreground)
+                    .child(t!("holder-custom")),
+            )
+            .child(Self::field(
+                "holder-name",
+                &t!("holder-name"),
+                &self.name,
+                "",
+                cx,
             ))
-            .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(match base {
-                Some(b) if free => format!("Based on {}: any width up to {} mm.", b.name, mm(profiles::max_width(b))),
-                Some(b) => format!("Based on {}: width fixed by that frame's optics.", b.name),
-                None => "Unknown base frame.".into(),
-            }))
-            .child(div().pt_1().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("LIST UNDER"))
+            .child(Self::field(
+                "holder-code",
+                &t!("holder-code"),
+                &self.code,
+                &t!("holder-hex"),
+                cx,
+            ))
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(theme.muted_foreground)
+                    .child(t!("holder-code-note")),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(theme.muted_foreground)
+                    .child(match base {
+                        Some(b) if free => t!(
+                            "holder-base-free",
+                            frame = b.name,
+                            max = mm(profiles::max_width(b))
+                        ),
+                        Some(b) => t!("holder-base-fixed", frame = b.name),
+                        None => t!("holder-base-unknown"),
+                    }),
+            )
+            .child(
+                div()
+                    .pt_1()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(theme.muted_foreground)
+                    .child(t!("holder-list-under")),
+            )
             .child({
                 let current = p.group();
                 let mut row = crate::widgets::segmented(cx).flex_wrap();
                 for g in flextight::frames::FORMAT_GROUPS {
                     row = row.child(
-                        crate::widgets::segment(SharedString::from(format!("category-{g}")), g, None, g == current, false, cx)
-                            .min_w(px(90.))
-                            .on_click(cx.listener(move |this, _, _, cx| this.edit(cx, |p| p.category = g.to_string()))),
+                        crate::widgets::segment(
+                            SharedString::from(format!("category-{g}")),
+                            g,
+                            None,
+                            g == current,
+                            false,
+                            cx,
+                        )
+                        .min_w(px(90.))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit(cx, |p| p.category = g.to_string())
+                        })),
                     );
                 }
                 row
             })
-            .child(
-                tid("show-backdrop", checkbox("show-backdrop")
-                    .label("Show preview behind apertures")
+            .child(tid(
+                "show-backdrop",
+                checkbox("show-backdrop")
+                    .label(t!("holder-show-backdrop"))
                     .checked(self.show_backdrop)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {
                         this.show_backdrop = *checked;
                         cx.notify();
-                    }))),
-            )
+                    })),
+            ))
             .when(self.show_backdrop && self.backdrop.is_none(), |d| {
-                d.child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
-                    "No preview yet: press Preview with the holder in the scanner and it appears in the drawing.",
-                ))
+                d.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(theme.muted_foreground)
+                        .child(t!("holder-no-backdrop")),
+                )
             })
-            .child(div().pt_2().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("APERTURES"))
+            .child(
+                div()
+                    .pt_2()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(theme.muted_foreground)
+                    .child(t!("holder-apertures")),
+            )
             .child(list)
-            .when_some(overlap_note(&p), |d, note| d.child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(note)))
+            .when_some(overlap_note(&p), |d, note| {
+                d.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(theme.muted_foreground)
+                        .child(note),
+                )
+            })
             .child(
                 div()
                     .h_flex()
                     .gap_1()
-                    .child(tid("ap-add", button("ap-add", ButtonKind::Secondary, ButtonSize::XSmall, cx).icon(crate::theme::icon(crate::icons::IconName::Plus)).label("Add").on_click(cx.listener(|this, _, _, cx| {
-                        let id = this.holder;
-                        let added = this.profiles.update(cx, |p, cx| {
-                            let ok = p.store.add_aperture(id);
-                            p.save();
-                            cx.notify();
-                            ok
-                        });
-                        this.message = (!added).then(|| "No room for another aperture of this length.".into());
-                        if added {
-                            this.selected = usize::MAX;
-                        }
-                        this.stale = true;
-                        cx.notify();
-                    }))))
-                    .child(tid("ap-del", button("ap-del", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                    .child(tid(
+                        "ap-add",
+                        button("ap-add", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                            .icon(crate::theme::icon(crate::icons::IconName::Plus))
+                            .label(t!("holder-add"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let id = this.holder;
+                                let added = this.profiles.update(cx, |p, cx| {
+                                    let ok = p.store.add_aperture(id);
+                                    p.save();
+                                    cx.notify();
+                                    ok
+                                });
+                                this.message = (!added).then(|| t!("holder-no-room"));
+                                if added {
+                                    this.selected = usize::MAX;
+                                }
+                                this.stale = true;
+                                cx.notify();
+                            })),
+                    ))
+                    .child(tid(
+                        "ap-del",
+                        button("ap-del", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                             .icon(crate::theme::icon(crate::icons::IconName::Minus))
-                            .label("Remove")
+                            .label(t!("library-remove"))
                             .unavailable(p.apertures.len() < 2)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let sel = this.selected;
@@ -689,19 +764,25 @@ impl Render for HolderEditor {
                                     }
                                 });
                                 this.stale = true;
-                            })),))
+                            })),
+                    ))
                     .child(div().w(px(8.)))
-                    .child(tid("split-minus", button("split-minus", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                    .child(tid(
+                        "split-minus",
+                        button("split-minus", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .label("-")
                             .disabled(n <= 2)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_n = this.split_n.saturating_sub(1).max(2);
                                 cx.notify();
-                            })),))
-                    .child(tid("split", button("split", ButtonKind::Secondary, ButtonSize::XSmall, cx)
-                            .label(format!("Split into {n}"))
+                            })),
+                    ))
+                    .child(tid(
+                        "split",
+                        button("split", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                            .label(t!("holder-split", n = n))
                             .unavailable(max_split < 2)
-                            .tooltip("Divide this aperture into equal, slightly overlapping frames (like FlexColor's Split)")
+                            .tooltip(t!("holder-split-tip"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let (id, sel) = (this.holder, this.selected);
                                 this.message = None;
@@ -712,26 +793,62 @@ impl Render for HolderEditor {
                                 });
                                 this.stale = true;
                                 cx.notify();
-                            })),))
-                    .child(tid("split-plus", button("split-plus", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                            })),
+                    ))
+                    .child(tid(
+                        "split-plus",
+                        button("split-plus", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .label("+")
                             .disabled(n >= max_split)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.split_n += 1;
                                 cx.notify();
-                            })),)),
+                            })),
+                    )),
             )
             .when_some(a, |d, _| {
-                d.child(div().pt_2().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child("SELECTED APERTURE"))
-                    .child(Self::field("aperture-name", "Name", &self.ap_name, "", cx))
-                    .child(Self::field("aperture-offset", "Offset", &self.offset, "mm", cx))
-                    .child(Self::field("aperture-width", "Width", &self.width, "mm", cx))
-                    .child(Self::field("aperture-length", "Length", &self.height, "mm", cx))
-                    .child(div().text_role(TextRole::Caption, cx).text_color(theme.muted_foreground).child(
-                        "Drag the aperture in the drawing to move it, or its bottom edge to change its length.",
-                    ))
-            })
-;
+                d.child(
+                    div()
+                        .pt_2()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(theme.muted_foreground)
+                        .child(t!("holder-selected")),
+                )
+                .child(Self::field(
+                    "aperture-name",
+                    &t!("holder-name"),
+                    &self.ap_name,
+                    "",
+                    cx,
+                ))
+                .child(Self::field(
+                    "aperture-offset",
+                    &t!("holder-offset"),
+                    &self.offset,
+                    &t!("units-mm"),
+                    cx,
+                ))
+                .child(Self::field(
+                    "aperture-width",
+                    &t!("holder-width"),
+                    &self.width,
+                    &t!("units-mm"),
+                    cx,
+                ))
+                .child(Self::field(
+                    "aperture-length",
+                    &t!("holder-length"),
+                    &self.height,
+                    &t!("units-mm"),
+                    cx,
+                ))
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(theme.muted_foreground)
+                        .child(t!("holder-drag-note")),
+                )
+            });
         // The actions stay at the bottom while the fields scroll.
         let sidebar = div()
             .v_flex()
@@ -757,7 +874,7 @@ impl Render for HolderEditor {
                             crate::widgets::tool_button(
                                 "dismiss-msg",
                                 crate::icons::IconName::X,
-                                "Dismiss",
+                                t!("holder-dismiss"),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -779,7 +896,7 @@ impl Render for HolderEditor {
                         "done",
                         button("done", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(crate::theme::icon(crate::icons::IconName::Check))
-                            .label("Done")
+                            .label(t!("firmware-done"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Close))),
                     ))
                     .when_some(selected_frame, |d, f| {
@@ -787,7 +904,7 @@ impl Render for HolderEditor {
                             "use",
                             button("use", ButtonKind::Secondary, ButtonSize::Small, cx)
                                 .icon(crate::theme::icon(crate::icons::IconName::Eye))
-                                .label("Preview this aperture")
+                                .label(t!("holder-preview-aperture"))
                                 .on_click(
                                     cx.listener(move |_, _, _, cx| cx.emit(EditorEvent::Use(f))),
                                 ),
@@ -798,7 +915,7 @@ impl Render for HolderEditor {
                         "delete-holder",
                         button("delete-holder", ButtonKind::Ghost, ButtonSize::Small, cx)
                             .icon(crate::theme::icon(crate::icons::IconName::Trash))
-                            .label("Delete holder")
+                            .label(t!("holder-delete"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let id = this.holder;
                                 this.profiles.update(cx, |p, cx| {

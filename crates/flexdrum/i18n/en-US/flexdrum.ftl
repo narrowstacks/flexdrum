@@ -1371,3 +1371,58 @@ names-next-number = Next number
 names-exists-counter = exists: the new file gets a number
 names-exists-skip = exists: skipped
 names-exists-overwrite = exists: replaced
+
+## Holder editor
+
+# $name: the aperture's name; $width and $length in millimeters.
+holder-aperture-label = { $name }  { $width } x { $length } mm
+holder-code-invalid = Holder codes are hex, 1000 to 4FFF (as { -flexcolor }'s custom holders).
+holder-overlap = { $first } and { $second } overlap by { $mm } mm
+# $pairs: one or more holder-overlap lines, with semicolons.
+holder-overlap-note = { $pairs }. Split frames overlap like { -flexcolor }'s, so nothing between them is missed.
+holder-deleted = This holder was deleted.
+holder-aperture-row = at { $offset } mm, { $width } x { $length }
+holder-custom = CUSTOM HOLDER
+holder-name = Name
+holder-code = Code
+# Short for hexadecimal, after the holder code field.
+holder-hex = hex
+holder-code-note = With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.
+holder-base-free = Based on { $frame }: any width up to { $max } mm.
+holder-base-fixed = Based on { $frame }: width fixed by that frame's optics.
+holder-base-unknown = Unknown base frame.
+holder-list-under = LIST UNDER
+holder-show-backdrop = Show preview behind apertures
+holder-no-backdrop = No preview yet: press Preview with the holder in the scanner and it appears in the drawing.
+holder-apertures = APERTURES
+holder-add = Add
+holder-no-room = No room for another aperture of this length.
+holder-split = Split into { $n }
+holder-split-tip = Divide this aperture into equal, slightly overlapping frames (like { -flexcolor }'s Split)
+holder-selected = SELECTED APERTURE
+holder-offset = Offset
+holder-width = Width
+holder-length = Length
+holder-drag-note = Drag the aperture in the drawing to move it, or its bottom edge to change its length.
+holder-dismiss = Dismiss
+holder-preview-aperture = Preview this aperture
+holder-delete = Delete holder
+
+## Holder and frame list
+
+holder-frame-dpi = { $dpi } dpi
+holder-edit = Edit holder
+holder-custom-group = Custom holders
+holder-custom-empty = Your own holders and frames appear with the standard ones, under the format you choose.
+holder-new = New from selected
+holder-new-tip = Start a custom holder from the selected frame's size and position
+holder-import = Import { -flexcolor }...
+holder-import-tip = Bring custom frames and holders over from { -flexcolor }'s "FlexColor Frame Preferences.xml"
+# $detected: what holder detection found, such as "Holder: 35 mm strip".
+holder-note-detected = { $detected }. Preview reads the holder again.
+holder-note-auto = Preview reads the holder's code and picks the frame.
+holder-note-manual = Previewing { $frame } as chosen below.
+holder-title = Holder
+holder-auto = Detect holder automatically
+holder-pill = Holder: { $frame }
+holder-pill-auto = Holder: { $frame } (auto)
