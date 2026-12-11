@@ -273,7 +273,7 @@ fn plain_outputs_are_checked_and_never_linked() {
     use flexdrum_imaging::dng::DngOptions;
     use flexdrum_library::export::ScanData;
 
-    let (dir, lib, row) = setup("plain");
+    let (dir, lib, row) = setup("plain-outputs");
     let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
     let (opts, dng) = (ExportOptions::default(), DngOptions::default());
     let kinds: [(&str, Write, Format, u16); 5] = [
