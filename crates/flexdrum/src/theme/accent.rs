@@ -50,6 +50,22 @@ impl Accent {
         }
     }
 
+    /// The accent's name as shown; [`Accent::label`] stays the English id.
+    pub fn name(self) -> String {
+        match self {
+            Accent::Amber => crate::t!("accent-amber"),
+            Accent::Orange => crate::t!("accent-orange"),
+            Accent::Red => crate::t!("accent-red"),
+            Accent::Magenta => crate::t!("accent-magenta"),
+            Accent::Purple => crate::t!("accent-purple"),
+            Accent::Blue => crate::t!("accent-blue"),
+            Accent::Teal => crate::t!("accent-teal"),
+            Accent::Green => crate::t!("accent-green"),
+            Accent::Graphite => crate::t!("accent-graphite"),
+            Accent::System => crate::t!("accent-system"),
+        }
+    }
+
     /// A fixed accent's fill in dark themes and in light themes; None for System.
     pub fn fixed_rgb(self) -> Option<(u32, u32)> {
         Some(match self {

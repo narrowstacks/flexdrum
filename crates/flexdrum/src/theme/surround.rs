@@ -17,11 +17,12 @@ impl ViewerSurround {
         ViewerSurround::Gray18,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// The surround's name as shown.
+    pub fn label(self) -> String {
         match self {
-            ViewerSurround::Black => "Black",
-            ViewerSurround::DarkGray => "Dark gray",
-            ViewerSurround::Gray18 => "18% gray",
+            ViewerSurround::Black => crate::t!("appearance-surround-black"),
+            ViewerSurround::DarkGray => crate::t!("appearance-surround-dark-gray"),
+            ViewerSurround::Gray18 => crate::t!("appearance-surround-gray18"),
         }
     }
 

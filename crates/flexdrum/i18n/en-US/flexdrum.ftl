@@ -1967,3 +1967,98 @@ sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film
 sharpen-usm = Unsharp mask
 sharpen-color-noise = Color noise filter
 sharpen-classic-help = As FlexColor 4.8. Grain limit spares fine grain, Dark limit the shadows. The color noise filter is skipped in small previews.
+
+## Filmstrip
+
+strip-empty = Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several.
+strip-no-crops = no crops yet
+strip-crops =
+    { $count ->
+        [one] { $count } crop
+       *[other] { $count } crops
+    }
+strip-saving = saving...
+strip-not-saved = NOT SAVED
+# $flavor: flexdrum, flexcolor or file. $state: saved, unsaved or none.
+strip-file =
+    { $flavor ->
+        [flexdrum] Flexdrum 3F
+        [flexcolor] FlexColor 3F
+       *[file] File
+    }{ $state ->
+        [saved] , saved
+        [unsaved] , unsaved
+       *[none] {""}
+    }
+strip-preview-badge = PREVIEW
+strip-crop = Crop { $crop }
+
+## DX code
+
+dx-note = DX { $code }: { $stock }.
+dx-note-unknown = DX { $code }: not in the stock list.
+dx-note-unsure = DX { $code } (unsure).
+dx-remembered = DX { $code } is { $stock } from now on.
+dx-save-failed = Could not save the DX number: { $error }
+dx-read = Read DX code
+dx-read-tip = Read the film's DX edge code on the preview's rebate
+dx-none = No DX edge code on the preview.
+dx-codes =
+    { $count ->
+        [one] { $count } code
+       *[other] { $count } codes
+    }
+dx-unconfirmed = {" "}(DX number not confirmed)
+dx-agrees = DX { $code } on the film ({ $reads }) agrees.
+dx-names = DX { $code } on the film ({ $reads }): { $stock }{ $unconfirmed }
+dx-use = Use { $stock }
+dx-use-tip = Set the roll's film and its defaults from the DX code
+dx-unsure = DX { $code } read once ({ $stock }?); not sure enough to suggest.
+dx-unknown = DX { $code } on the film ({ $reads }) is not in the stock list.
+dx-remember = Remember DX { $code } as { $stock }
+dx-edges = Edge numbers of the crops: { $edges }; scans on the roll take them.
+
+## Holders
+
+holders-backdrop = Preview: { $name }
+holders-new-name = Custom holder { $n }
+holders-imported =
+    { $count ->
+        [one] Imported { $count } custom holder from { $path }
+       *[other] Imported { $count } custom holders from { $path }
+    }
+holders-import-failed = Could not import { $path }: { $error }
+
+## Appearance
+
+appearance-black = Black
+appearance-dark = Dark
+appearance-medium = Medium
+appearance-light = Light
+appearance-text-small = Small
+appearance-text-normal = Normal
+appearance-text-large = Large
+appearance-surround-black = Black
+appearance-surround-dark-gray = Dark gray
+appearance-surround-gray18 = 18% gray
+appearance-themes-folder = Show themes folder
+appearance-reload-themes = Reload themes
+appearance-themes-note = JSON theme files in { $dir } (see docs/theming.md).
+appearance-theme-missing = “{ $name }” is not in the themes folder; showing { $theme }.
+appearance-own-accent = This theme sets its own accent color.
+appearance-surround-note = Around the picture in the viewer, whatever the interface theme.
+appearance-interface = Interface
+appearance-custom-themes = Custom themes
+appearance-accent = Accent color
+appearance-text-size = Text size
+appearance-surround = Viewer surround
+accent-amber = Amber
+accent-orange = Orange
+accent-red = Red
+accent-magenta = Magenta
+accent-purple = Purple
+accent-blue = Blue
+accent-teal = Teal
+accent-green = Green
+accent-graphite = Graphite
+accent-system = System

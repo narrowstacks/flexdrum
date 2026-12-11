@@ -29,6 +29,16 @@ impl Brightness {
         }
     }
 
+    /// The theme's name as shown; [`Brightness::label`] stays the English id.
+    pub fn name(self) -> String {
+        match self {
+            Brightness::Black => crate::t!("appearance-black"),
+            Brightness::Dark => crate::t!("appearance-dark"),
+            Brightness::Medium => crate::t!("appearance-medium"),
+            Brightness::Light => crate::t!("appearance-light"),
+        }
+    }
+
     pub fn from_label(s: &str) -> Option<Brightness> {
         Brightness::ALL
             .into_iter()

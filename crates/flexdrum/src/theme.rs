@@ -44,6 +44,15 @@ impl TextSize {
             TextSize::Large => "Large",
         }
     }
+
+    /// The size's name as shown; [`TextSize::label`] stays the English id.
+    pub fn name(self) -> String {
+        match self {
+            TextSize::Small => crate::t!("appearance-text-small"),
+            TextSize::Normal => crate::t!("appearance-text-normal"),
+            TextSize::Large => crate::t!("appearance-text-large"),
+        }
+    }
     fn px(self) -> f32 {
         match self {
             TextSize::Small => 13.0,

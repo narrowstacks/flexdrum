@@ -209,7 +209,11 @@ impl Workspace {
         let mut layouts = segmented(cx);
         let custom = matches!(s.opts.layout, Layout::Custom { .. });
         for (id, label, layout) in [
-            ("lib-sheet-35", t!("contact-layout-35"), Some(Layout::Strip35)),
+            (
+                "lib-sheet-35",
+                t!("contact-layout-35"),
+                Some(Layout::Strip35),
+            ),
             (
                 "lib-sheet-120",
                 t!("contact-layout-120"),
@@ -267,7 +271,11 @@ impl Workspace {
         let mut papers = segmented(cx);
         for (id, label, paper) in [
             ("lib-sheet-a4", t!("contact-paper-a4"), Paper::A4),
-            ("lib-sheet-letter", t!("contact-paper-letter"), Paper::Letter),
+            (
+                "lib-sheet-letter",
+                t!("contact-paper-letter"),
+                Paper::Letter,
+            ),
             ("lib-sheet-a3", t!("contact-paper-a3"), Paper::A3),
             ("lib-sheet-fit", t!("contact-paper-fit"), Paper::Fit),
         ] {
