@@ -6,8 +6,12 @@ Depends on: hardware-bring-up-848
 ## Progress
 
 - 2026-12-10: `tools/release/linux.sh` builds an AppImage and a `.deb` (with the udev rule,
-  `packaging/linux/60-flexdrum.rules`); the app checks `appcast-linux.xml` for new versions. Not
-  yet built on Linux. See `docs/releasing.md`.
+  `packaging/linux/60-flexdrum.rules`); the app checks `appcast-linux.xml` for new versions. See
+  `docs/releasing.md`.
+- 2026-12-11: CI builds and tests the workspace on Linux (#434), and a dry run of the Release
+  workflow built the AppImage and `.deb` for x86_64 and aarch64. Windows and Linux get a menu bar
+  above the toolbar (#449). Still open: a scan with the 848 on Linux and a check of the app on
+  Wayland and X11.
 
 ## Goal
 

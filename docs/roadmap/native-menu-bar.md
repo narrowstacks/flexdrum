@@ -4,6 +4,7 @@ Status: done (follow-ups listed) | Size: S | Group: UI and workflow
 Depends on: nothing
 
 Implemented (2026-12-05): native menu bar with App, File, Edit, Scanner, Image, View, Window and Help menus rebuilt from state, keyboard shortcuts sheet.
+On Windows and Linux the same menus show as a menu bar above the toolbar (#449).
 
 ## Goal
 
