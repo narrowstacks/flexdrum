@@ -102,6 +102,7 @@ impl Workspace {
         self.run_task(
             task,
             cx,
+            // Not through `export::run`: a `.cube` is text, with no picture to check.
             move || lut::export_with_input(&doc, &p, &title, &opts),
             move |w, result, _| {
                 w.status = match result {
