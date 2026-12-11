@@ -14,6 +14,7 @@ use crate::batch::Crop;
 use crate::icons::IconName;
 use crate::render;
 use crate::session::Command;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, tool_button};
 use crate::workspace::Workspace;
@@ -103,7 +104,7 @@ impl Workspace {
             return;
         };
         let Ok(plan) = &job.plan else {
-            self.status = "This crop cannot be scanned, so neither can a detail of it.".into();
+            self.status = t!("detail-not-scannable");
             cx.notify();
             return;
         };
@@ -133,7 +134,7 @@ impl Workspace {
         let side_cm = MAX_PX / plan.dpi * 2.54;
         let max = (side_cm / size_cm.0.max(0.01), side_cm / size_cm.1.max(0.01));
         let Some((x, y, w, h)) = area((crop.x, crop.y, crop.w, crop.h), shown, max) else {
-            self.status = "The crop is not on screen: pan to it, or zoom out.".into();
+            self.status = t!("detail-off-screen");
             cx.notify();
             return;
         };
@@ -141,7 +142,7 @@ impl Workspace {
         let req = match job.request.detail(cm, &Calibration::DEFAULT) {
             Ok(r) => r,
             Err(e) => {
-                self.status = format!("Cannot scan a detail here: {e}");
+                self.status = t!("detail-cannot", error = e.to_string());
                 cx.notify();
                 return;
             }
@@ -160,11 +161,9 @@ impl Workspace {
         });
         self.session.send(Command::Detail(req));
         self.busy = true;
-        self.status = format!(
-            "Scanning a detail of crop {} at {:.0} dpi...",
-            k + 1,
-            plan.dpi
-        );
+        let crop = k + 1;
+        let dpi = crate::i18n::decimal(f64::from(plan.dpi), 0);
+        self.status = t!("detail-scanning-crop", crop = crop, dpi = dpi);
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -174,9 +173,12 @@ impl Workspace {
         let Some(d) = self.detail.as_mut() else {
             return;
         };
-        self.status = format!(
-            "Detail scanned at {:.0} dpi ({} x {} pixels). Zoom in on it to see the scan's pixels.",
-            d.dpi, image.width, image.height
+        let dpi = crate::i18n::decimal(f64::from(d.dpi), 0);
+        self.status = t!(
+            "detail-scanned",
+            dpi = dpi,
+            width = image.width,
+            height = image.height
         );
         d.state = DetailState::Scanned {
             image: Arc::new(image),
@@ -269,11 +271,8 @@ impl Workspace {
             "scan-detail",
             button("scan-detail", ButtonKind::Ghost, ButtonSize::Small, cx)
                 .icon(icon(IconName::ZoomIn))
-                .label("Scan detail")
-                .tooltip(
-                    "Scan a small area of the selected crop at its final resolution and show it \
-                     in place: the part on screen when zoomed in, else the crop's middle",
-                )
+                .label(t!("detail-scan"))
+                .tooltip(t!("detail-scan-tip"))
                 .unavailable(!self.can_scan_detail())
                 .on_click(cx.listener(|this, _, _, cx| this.scan_detail(cx))),
         )
@@ -323,15 +322,16 @@ impl Workspace {
                 .border_dashed()
                 .border_color(ink),
         );
+        let dpi = crate::i18n::decimal(f64::from(det.dpi), 0);
         let text = match &det.state {
-            DetailState::Scanning => format!("Scanning detail at {:.0} dpi...", det.dpi),
+            DetailState::Scanning => t!("detail-scanning", dpi = dpi),
             DetailState::Failed(e) => e.clone(),
-            DetailState::Scanned { image, .. } => {
-                format!(
-                    "Detail {:.0} dpi, {} x {} px",
-                    det.dpi, image.width, image.height
-                )
-            }
+            DetailState::Scanned { image, .. } => t!(
+                "detail-label",
+                dpi = dpi,
+                width = image.width,
+                height = image.height
+            ),
         };
         v.child(
             div()
@@ -348,7 +348,7 @@ impl Workspace {
                 .child(text)
                 .child(tid(
                     "detail-close",
-                    tool_button("detail-close", IconName::X, "Remove the detail")
+                    tool_button("detail-close", IconName::X, t!("detail-remove"))
                         .xsmall()
                         .on_click(cx.listener(|this, _, _, cx| this.clear_detail(cx))),
                 )),

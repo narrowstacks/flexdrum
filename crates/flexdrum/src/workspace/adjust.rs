@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::Workspace;
 use crate::batch::Orient;
 use crate::doc::{Kind, Step};
+use crate::t;
 
 impl Workspace {
     // ---- adjustments ---------------------------------------------------------------------
@@ -253,24 +254,15 @@ impl Workspace {
         {
             let o = self.docs[i].crops()[ci].orient;
             let label = o.label();
-            self.status = format!(
-                "Crop {} scans {}",
-                ci + 1,
-                if label.is_empty() {
-                    "upright".to_string()
-                } else {
-                    format!(
-                        "{} {label}",
-                        if o.turns.is_multiple_of(4) {
-                            ""
-                        } else {
-                            "turned"
-                        }
-                    )
-                    .trim()
-                    .to_string()
-                }
-            );
+            let crop = ci + 1;
+            let how = if label.is_empty() {
+                "upright"
+            } else if o.turns.is_multiple_of(4) {
+                "flipped"
+            } else {
+                "turned"
+            };
+            self.status = t!("adjust-crop-orient", crop = crop, how = how, orient = label);
             cx.notify();
             return;
         }
@@ -310,16 +302,15 @@ impl Workspace {
             }
         }
         self.status = match (docs, crops) {
-            (0, _) => "No crops to turn".to_string(),
-            (1, n) => format!(
-                "Turned {n} crop{} {}",
-                if n == 1 { "" } else { "s" },
-                if turns < 0 { "left" } else { "right" }
-            ),
-            (d, n) => format!(
-                "Turned {n} crops on {d} previews {}",
-                if turns < 0 { "left" } else { "right" }
-            ),
+            (0, _) => t!("adjust-turn-none"),
+            (1, n) => {
+                let way = if turns < 0 { "left" } else { "right" };
+                t!("adjust-turned", count = n, way = way)
+            }
+            (d, n) => {
+                let way = if turns < 0 { "left" } else { "right" };
+                t!("adjust-turned-previews", count = n, previews = d, way = way)
+            }
         };
         cx.notify();
     }
@@ -340,23 +331,23 @@ impl Workspace {
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         if !self.docs[i].undo() {
-            self.status = "Nothing to undo".into();
+            self.status = t!("adjust-nothing-undo");
             cx.notify();
             return;
         }
         self.after_restore(i, cx);
-        self.status = "Undone".into();
+        self.status = t!("adjust-undone");
     }
 
     pub(super) fn redo(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         if !self.docs[i].redo() {
-            self.status = "Nothing to redo".into();
+            self.status = t!("adjust-nothing-redo");
             cx.notify();
             return;
         }
         self.after_restore(i, cx);
-        self.status = "Redone".into();
+        self.status = t!("adjust-redone");
     }
 
     pub(super) fn after_restore(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -378,7 +369,8 @@ impl Workspace {
     pub(super) fn copy_settings(&mut self, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
         self.clipboard = Some((self.docs[i].name.clone(), self.docs[i].clip()));
-        self.status = format!("Copied the adjustments of {}", self.docs[i].name);
+        let name = self.docs[i].name.clone();
+        self.status = t!("adjust-copied", name = name);
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -413,7 +405,7 @@ impl Workspace {
             self.film = develop::film(&s);
         }
         self.pending_slider_sync = true;
-        self.status = format!("Adjustments applied to {n} document(s)");
+        self.status = t!("adjust-applied", count = n);
         cx.notify();
     }
 }

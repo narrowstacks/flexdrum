@@ -9,6 +9,7 @@ use gpui_kit::*;
 use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::switch;
 
@@ -39,15 +40,11 @@ impl Workspace {
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
                         .pt_1()
-                        .child(
-                            "Sharpens brightness in linear light. Radius is on the film, so \
-                             it looks the same at any resolution; view at 100% to judge it. \
-                             Grain limit leaves detail fainter than that share alone.",
-                        ),
+                        .child(t!("sharpen-modern-help")),
                 );
         };
         let toggle = |id: &'static str,
-                      label: &'static str,
+                      label: String,
                       on: bool,
                       f: fn(&mut Sharpening),
                       cx: &mut Context<Self>| {
@@ -62,7 +59,7 @@ impl Workspace {
         panel
             .child(div().py_1().child(toggle(
                 "usm-on",
-                "Unsharp mask",
+                t!("sharpen-usm"),
                 sharpen.usm,
                 |u| u.usm = !u.usm,
                 cx,
@@ -73,7 +70,7 @@ impl Workspace {
             .children(self.knob_row(KnobId::UsmDarkLimit, &setting, cx))
             .child(div().py_1().child(toggle(
                 "cnf-on",
-                "Color noise filter",
+                t!("sharpen-color-noise"),
                 sharpen.color_noise,
                 |u| u.color_noise = !u.color_noise,
                 cx,
@@ -84,10 +81,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .pt_1()
-                    .child(
-                        "As FlexColor 4.8. Grain limit spares fine grain, Dark limit the \
-                         shadows. The color noise filter is skipped in small previews.",
-                    ),
+                    .child(t!("sharpen-classic-help")),
             )
     }
 }

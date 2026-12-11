@@ -1787,3 +1787,183 @@ dust-spots-rejected =
         [one] { $count } spot, { $rejected } rejected
        *[other] { $count } spots, { $rejected } rejected
     }
+
+## Contact sheet
+
+contact-file = Contact sheet
+contact-file-roll = { $roll } contact sheet
+contact-busy = Contact sheet...
+contact-making = Making a contact sheet...
+contact-progress = Contact sheet: frame { $done } of { $total }
+contact-done =
+    { $count ->
+        [one] Contact sheet: { $count } frame in { $files }
+       *[other] Contact sheet: { $count } frames in { $files }
+    }
+contact-from-thumbnails = ; { $count } from thumbnails (file missing)
+contact-left-out = ; { $count } left out
+contact-failed = Contact sheet failed: { $error }
+contact-title = Contact sheet
+# $scope: roll, all or match.
+contact-scope =
+    { $scope ->
+        [roll] This roll's { $count } scans
+        [all] All { $count } scans
+       *[match] The { $count } scans that match
+    }
+contact-layout-35 = 35 mm
+contact-layout-120 = 120
+contact-layout-custom = Custom
+contact-fewer-columns = Fewer columns
+contact-more-columns = More columns
+contact-columns = { $count } columns
+contact-paper-a4 = A4
+contact-paper-letter = Letter
+contact-paper-a3 = A3
+contact-paper-fit = Fit
+contact-portrait = Portrait
+contact-landscape = Landscape
+contact-export = Export contact sheet...
+contact-export-tip = Every scan shown, with frame numbers and the roll's details
+
+## Focus check
+
+focus-too-narrow = The crop is too narrow to check; it scans at the planned focus.
+focus-no-peak = No clear peak: the line checked has too little detail, or the sharpest position is outside the sweep. Autofocus would keep the planned focus.
+focus-at-plan = Sharpest at the planned focus: nothing to correct.
+# $side: above or below.
+focus-offset =
+    { $side ->
+        [above] Sharpest { $steps } steps above the planned focus. Autofocus moves the lens there.
+       *[below] Sharpest { $steps } steps below the planned focus. Autofocus moves the lens there.
+    }
+focus-checking = Checking the focus of crop { $crop }...
+focus-status = Crop { $crop }: { $summary }
+focus-check = Check focus
+focus-check-tip = Sweep the focus on the selected crop without scanning it
+focus-title = Focus of crop { $crop }
+focus-title-failed = Focus check
+focus-close = Close
+focus-running = Calibrating and sweeping the lens...
+focus-untested = Not yet checked on a real 848.
+
+## Frame detection
+
+frames-ready-none = Preview ready. No frames found: left uncropped, draw crops or Scan the whole frame.
+frames-ready-unsure = Preview ready. Frame detection unsure of frame { $frames }: left uncropped, check and use Detect frames or draw crops.
+frames-ready-found =
+    { $count ->
+        [one] Preview ready. Found { $count } frame, cropped it.
+       *[other] Preview ready. Found { $count } frames, cropped each.
+    }
+frames-none = No frames found on the preview
+frames-unchanged =
+    { $count ->
+        [one] Found { $count } frame, crops unchanged
+       *[other] Found { $count } frames, crops unchanged
+    }
+frames-added =
+    { $count ->
+        [one] Found { $count } frame, added { $added }
+       *[other] Found { $count } frames, added { $added }
+    }
+frames-found =
+    { $count ->
+        [one] Found { $count } frame
+       *[other] Found { $count } frames
+    }
+frames-straightened = , straightened { $degrees }°
+frames-blank =
+    { $count ->
+        [one] , { $count } blank frame left out
+       *[other] , { $count } blank frames left out
+    }
+frames-unsure = ; check frame { $frames } (unsure)
+frames-detect = Detect frames
+frames-detect-tip = Find the frames on the preview and crop each
+frames-add-tip = Add crops for detected frames that have none yet
+frames-film-base = film base { $mm } mm
+frames-margin = { $mm } mm
+frames-less-base = Less film base
+frames-more-base = More film base
+
+## Adjustments
+
+# $how: upright, flipped or turned. $orient is the crop's orientation.
+adjust-crop-orient =
+    { $how ->
+        [upright] Crop { $crop } scans upright
+        [flipped] Crop { $crop } scans { $orient }
+       *[turned] Crop { $crop } scans turned { $orient }
+    }
+adjust-turn-none = No crops to turn
+# $way: left or right.
+adjust-turned =
+    { $way ->
+        [left]
+            { $count ->
+                [one] Turned { $count } crop left
+               *[other] Turned { $count } crops left
+            }
+       *[right]
+            { $count ->
+                [one] Turned { $count } crop right
+               *[other] Turned { $count } crops right
+            }
+    }
+adjust-turned-previews =
+    { $way ->
+        [left] Turned { $count } crops on { $previews } previews left
+       *[right] Turned { $count } crops on { $previews } previews right
+    }
+adjust-nothing-undo = Nothing to undo
+adjust-undone = Undone
+adjust-nothing-redo = Nothing to redo
+adjust-redone = Redone
+adjust-copied = Copied the adjustments of { $name }
+adjust-applied =
+    { $count ->
+        [one] Adjustments applied to { $count } document
+       *[other] Adjustments applied to { $count } documents
+    }
+
+## Selective color
+
+color-help = FlexColor's selective color correction: pick a hue, then add or remove each color in it. The picker finds the hue of a color in the picture.
+color-apply = Color correction and saturation
+# $hue: red, green, blue, cyan, magenta or yellow.
+color-in-hue =
+    { $hue ->
+        [red] In red, add:
+        [green] In green, add:
+        [blue] In blue, add:
+        [cyan] In cyan, add:
+        [magenta] In magenta, add:
+       *[yellow] In yellow, add:
+    }
+color-pick-hue = Pick hue
+color-pick-hue-tip = Click a color in the picture: its dominant hue is shown for correction
+color-reset-hue = Reset hue
+color-reset-hue-tip = Set this hue's six colors back to 0
+color-picked = Picked
+color-corrected = Corrected
+
+## Scan detail
+
+detail-not-scannable = This crop cannot be scanned, so neither can a detail of it.
+detail-off-screen = The crop is not on screen: pan to it, or zoom out.
+detail-cannot = Cannot scan a detail here: { $error }
+detail-scanning-crop = Scanning a detail of crop { $crop } at { $dpi } dpi...
+detail-scanned = Detail scanned at { $dpi } dpi ({ $width } x { $height } pixels). Zoom in on it to see the scan's pixels.
+detail-scan = Scan detail
+detail-scan-tip = Scan a small area of the selected crop at its final resolution and show it in place: the part on screen when zoomed in, else the crop's middle
+detail-scanning = Scanning detail at { $dpi } dpi...
+detail-label = Detail { $dpi } dpi, { $width } x { $height } px
+detail-remove = Remove the detail
+
+## Sharpening
+
+sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film, so it looks the same at any resolution; view at 100% to judge it. Grain limit leaves detail fainter than that share alone.
+sharpen-usm = Unsharp mask
+sharpen-color-noise = Color noise filter
+sharpen-classic-help = As FlexColor 4.8. Grain limit spares fine grain, Dark limit the shadows. The color noise filter is skipped in small previews.
