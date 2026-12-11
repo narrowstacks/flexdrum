@@ -18,6 +18,7 @@ use super::pick::pick_new_path;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
@@ -52,7 +53,7 @@ const QUALITIES: [u8; 4] = [60, 75, 85, 95];
 /// What a quick pick of `q` says: quality 100 is lossless in JPEG XL.
 fn quality_label(f: Format, q: u8) -> String {
     if f == Format::Jxl && q >= 100 {
-        "Lossless".into()
+        t!("export-lossless")
     } else {
         q.to_string()
     }
@@ -103,8 +104,9 @@ fn space_id(o: OutputSpace) -> &'static str {
 }
 
 /// A plain text tooltip.
-fn tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
-    move |window, cx| Tooltip::new(text).build(window, cx)
+fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
+    let text: SharedString = text.into();
+    move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
 /// A test id from a preset name: "Web JPEG" is `ex-preset-web-jpeg`.
@@ -160,7 +162,7 @@ impl Workspace {
         let quality = field(Field::Quality, window, cx);
         let size_a = field(Field::SizeA, window, cx);
         let size_b = field(Field::SizeB, window, cx);
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Preset name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("export-preset-name")));
         let sub = cx.subscribe_in(
             &name,
             window,
@@ -254,7 +256,7 @@ impl Workspace {
                     ..preset
                 }));
                 self.ex.naming = false;
-                self.ex.notice = Some(format!("Saved preset {name}."));
+                self.ex.notice = Some(t!("export-preset-saved", name = name.clone()));
                 self.save_settings(cx);
             }
             Err(e) => self.ex.notice = Some(e),
@@ -272,7 +274,7 @@ impl Workspace {
             }
             self.save_settings(cx);
             self.pick_export_preset(SETTINGS, window, cx);
-            self.ex.notice = Some(format!("Deleted preset {name}."));
+            self.ex.notice = Some(t!("export-preset-deleted", name = name));
         }
     }
 
@@ -347,7 +349,7 @@ impl Workspace {
         &self,
         id: &'static str,
         lead: IconName,
-        items: Vec<(SharedString, &'static str, T)>,
+        items: Vec<(SharedString, SharedString, T)>,
         current: T,
         apply: fn(&mut ExportDraft, T, (usize, usize)),
         cx: &mut Context<Self>,
@@ -355,8 +357,7 @@ impl Workspace {
         let label = items
             .iter()
             .find(|(_, _, v)| *v == current)
-            .map_or("", |(_, l, _)| *l)
-            .to_string();
+            .map_or(String::new(), |(_, l, _)| l.to_string());
         let this = cx.entity().downgrade();
         let trigger = select_chrome(
             button(id, ButtonKind::Ghost, ButtonSize::Small, cx),
@@ -373,7 +374,7 @@ impl Workspace {
                         let p = palette(cx);
                         tid(
                             item_id.clone(),
-                            div().text_role_with(TextRole::Body, &p).child(name),
+                            div().text_role_with(TextRole::Body, &p).child(name.clone()),
                         )
                     })
                     .checked(v == current)
@@ -407,17 +408,26 @@ impl Workspace {
             .h_flex()
             .gap_2()
             .pb_1()
-            .child(div().text_role(TextRole::Title, cx).child(d.from.clone()))
+            .child(
+                div()
+                    .text_role(TextRole::Title, cx)
+                    .child(export_draft::shown_name(&d.from)),
+            )
             .when(changed, |b| {
                 b.child(tid(
                     "ex-changed",
-                    badge("CHANGED", p.accent.opacity(0.14), p.accent_text, cx),
+                    badge(
+                        t!("export-badge-changed"),
+                        p.accent.opacity(0.14),
+                        p.accent_text,
+                        cx,
+                    ),
                 ))
                 .child(tid(
                     "ex-revert",
                     button("ex-revert", ButtonKind::Ghost, ButtonSize::Small, cx)
-                        .label("Revert")
-                        .tooltip("Go back to the preset as saved.")
+                        .label(t!("export-revert"))
+                        .tooltip(t!("export-revert-tip"))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.pick_export_preset(&from, window, cx)
                         })),
@@ -438,24 +448,25 @@ impl Workspace {
             ));
         }
 
-        let mut body = div()
-            .v_flex()
-            .gap_2()
-            .child(head)
-            .child(Self::ex_row("Kind", kinds, cx));
+        let mut body =
+            div()
+                .v_flex()
+                .gap_2()
+                .child(head)
+                .child(Self::ex_row(&t!("export-kind"), kinds, cx));
 
         body = match d.kind() {
             OutputKind::Edited => body.child(self.edited_rows(&d, cx)),
             OutputKind::File3F { flexcolor } => {
                 let mut flavor = segmented(cx);
                 for (fc, label, id) in [
-                    (false, "Flexdrum 3F", "ex-3f-flexdrum"),
-                    (true, "FlexColor 3F", "ex-3f-flexcolor"),
+                    (false, t!("export-3f-flexdrum"), "ex-3f-flexdrum"),
+                    (true, t!("export-3f-flexcolor"), "ex-3f-flexcolor"),
                 ] {
                     flavor = flavor.child(tid(
                         id,
-                        segment(id, label, None, flexcolor == fc, false, cx).on_click(cx.listener(
-                            move |this, _, window, cx| {
+                        segment(id, &label, None, flexcolor == fc, false, cx).on_click(
+                            cx.listener(move |this, _, window, cx| {
                                 this.edit_draft(window, cx, |d, _| {
                                     d.preset.kind = OutputKind::File3F { flexcolor: fc };
                                     d.preset.suffix = if fc {
@@ -464,37 +475,41 @@ impl Workspace {
                                         String::new()
                                     };
                                 })
-                            },
-                        )),
+                            }),
+                        ),
                     ));
                 }
                 let note = if flexcolor {
-                    "FlexColor 4.8 can open this file."
+                    t!("export-3f-flexcolor-note")
                 } else {
-                    "Keeps all Flexdrum settings."
+                    t!("export-3f-flexdrum-note")
                 };
-                body.child(Self::ex_row("Type", div().w(px(280.)).child(flavor), cx))
-                    .child(Self::ex_row("", Self::note(note, cx), cx))
+                body.child(Self::ex_row(
+                    &t!("export-3f-type"),
+                    div().w(px(280.)).child(flavor),
+                    cx,
+                ))
+                .child(Self::ex_row("", Self::note(note, cx), cx))
             }
             OutputKind::Raw | OutputKind::RawNegative => {
                 let mut file = segmented(cx);
                 for (tiff, label, id, tip_text) in [
                     (
                         false,
-                        "DNG",
+                        t!("export-raw-dng"),
                         "ex-raw-dng",
-                        "A linear DNG with the scanner's color matrices.",
+                        t!("export-raw-dng-tip"),
                     ),
                     (
                         true,
-                        "Linear TIFF",
+                        t!("export-raw-tiff"),
                         "ex-raw-tiff",
-                        "A 16-bit linear TIFF. Use it in tools that do not read DNG.",
+                        t!("export-raw-tiff-tip"),
                     ),
                 ] {
                     file = file.child(tid(
                         id,
-                        segment(id, label, None, d.raw_tiff() == tiff, false, cx)
+                        segment(id, &label, None, d.raw_tiff() == tiff, false, cx)
                             .tooltip(tip(tip_text))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.edit_draft(window, cx, |d, _| d.set_raw_tiff(tiff))
@@ -502,14 +517,16 @@ impl Workspace {
                     ));
                 }
                 let note = if d.kind() == OutputKind::Raw {
-                    "Flexdrum inverts a negative into a linear positive. Slides are as scanned. \
-                     No size, sharpening or color conversion."
+                    t!("export-raw-note")
                 } else {
-                    "The negative as scanned. Flexdrum does not invert it. Use this file in \
-                     Negative Lab Pro or a raw editor."
+                    t!("export-raw-negative-note")
                 };
-                body.child(Self::ex_row("File type", div().w(px(240.)).child(file), cx))
-                    .child(Self::ex_row("", Self::note(note, cx), cx))
+                body.child(Self::ex_row(
+                    &t!("export-file-type"),
+                    div().w(px(240.)).child(file),
+                    cx,
+                ))
+                .child(Self::ex_row("", Self::note(note, cx), cx))
             }
         };
         body = body.when_some(self.ex.notice.clone(), |b, t| b.child(Self::note(t, cx)));
@@ -535,7 +552,7 @@ impl Workspace {
                         div()
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
-                            .child("Result"),
+                            .child(t!("export-result")),
                     )
                     .child(tid(
                         "ex-result",
@@ -556,13 +573,13 @@ impl Workspace {
             .child(tid(
                 "ex-cancel",
                 button("ex-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                    .label("Cancel")
+                    .label(t!("export-cancel"))
                     .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
             ))
             .child(tid(
                 "ex-export",
                 button("ex-export", ButtonKind::Primary, ButtonSize::Small, cx)
-                    .label("Export...")
+                    .label(t!("export-export"))
                     .unavailable(problem.is_some())
                     .on_click(
                         cx.listener(|this, _, window, cx| this.export_from_sheet(window, cx)),
@@ -634,7 +651,7 @@ impl Workspace {
                 let id = preset_id(&pr.name);
                 let name = pr.name.clone();
                 let what = if selected && changed {
-                    "Changed, not saved".to_string()
+                    t!("export-changed-not-saved")
                 } else {
                     pr.describe()
                 };
@@ -655,7 +672,7 @@ impl Workspace {
                                 .text_color(p.fg)
                                 .when(selected, |t| t.font_semibold())
                                 .truncate()
-                                .child(pr.name.clone()),
+                                .child(export_draft::shown_name(&pr.name)),
                         )
                         .child(
                             div()
@@ -699,7 +716,7 @@ impl Workspace {
                     .child(tid(
                         "ex-name-ok",
                         button("ex-name-ok", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Save")
+                            .label(t!("export-save"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let v = this
                                     .ex
@@ -722,8 +739,8 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label("Save as Preset...")
-                    .tooltip("Keep these choices as a preset with a name.")
+                    .label(t!("export-save-preset"))
+                    .tooltip(t!("export-save-preset-tip"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.ex.naming = true;
                         this.ex.notice = None;
@@ -737,7 +754,7 @@ impl Workspace {
                     b.child(tid(
                         "ex-delete-preset",
                         button("ex-delete-preset", ButtonKind::Ghost, ButtonSize::Small, cx)
-                            .label("Delete Preset")
+                            .label(t!("export-delete-preset"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.delete_export_preset(window, cx)
                             })),
@@ -765,7 +782,13 @@ impl Workspace {
             IconName::Image,
             EDITED_FORMATS
                 .into_iter()
-                .map(|f| (format!("ex-format-{}", format_id(f)).into(), f.label(), f))
+                .map(|f| {
+                    (
+                        format!("ex-format-{}", format_id(f)).into(),
+                        f.label().into(),
+                        f,
+                    )
+                })
                 .collect(),
             spec.format,
             |d, f, _| d.set_format(f),
@@ -774,7 +797,7 @@ impl Workspace {
         let mut rows = div()
             .v_flex()
             .gap_1()
-            .child(Self::ex_row("Format", format, cx));
+            .child(Self::ex_row(&t!("export-format"), format, cx));
 
         if spec.format.bit_depths().len() > 1 {
             let mut bits = segmented(cx);
@@ -782,14 +805,24 @@ impl Workspace {
                 let id = SharedString::from(format!("ex-bits-{b}"));
                 bits = bits.child(tid(
                     id.clone(),
-                    segment(id, &format!("{b}-bit"), None, spec.bits() == b, false, cx).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.edit_draft(window, cx, |d, _| d.preset.spec.bits = b)
-                        }),
-                    ),
+                    segment(
+                        id,
+                        &t!("export-bits", bits = b),
+                        None,
+                        spec.bits() == b,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_draft(window, cx, |d, _| d.preset.spec.bits = b)
+                    })),
                 ));
             }
-            rows = rows.child(Self::ex_row("Bit depth", div().w(px(180.)).child(bits), cx));
+            rows = rows.child(Self::ex_row(
+                &t!("export-bit-depth"),
+                div().w(px(180.)).child(bits),
+                cx,
+            ));
         }
 
         if spec.format.has_quality()
@@ -819,7 +852,7 @@ impl Workspace {
                 ));
             }
             rows = rows.child(Self::ex_row(
-                "Quality",
+                &t!("export-quality"),
                 div()
                     .h_flex()
                     .gap_2()
@@ -840,7 +873,7 @@ impl Workspace {
             IconName::Maximize,
             SizeBy::ALL
                 .into_iter()
-                .map(|m| (format!("ex-size-{}", m.key()).into(), m.label(), m))
+                .map(|m| (format!("ex-size-{}", m.key()).into(), m.label().into(), m))
                 .collect(),
             by,
             |d, m, (w, h)| d.set_size_by(m, w, h),
@@ -877,7 +910,7 @@ impl Workspace {
             };
         }
         rows = rows.child(Self::pref_row(
-            "Size",
+            &t!("export-size"),
             size_row,
             Some(Self::note(by.tooltip(), cx)),
             cx,
@@ -896,7 +929,7 @@ impl Workspace {
             ));
         }
         rows = rows.child(Self::ex_row(
-            "Sharpening",
+            &t!("export-sharpening"),
             div().w(px(320.)).child(sharpen),
             cx,
         ));
@@ -904,8 +937,8 @@ impl Workspace {
         // AVIF is always sRGB: no choice to offer.
         if spec.format.srgb_only() {
             return rows.child(Self::ex_row(
-                "Color space",
-                Self::note("sRGB. AVIF is always sRGB.", cx),
+                &t!("export-color-space"),
+                Self::note(t!("export-avif-srgb"), cx),
                 cx,
             ));
         }
@@ -914,13 +947,13 @@ impl Workspace {
             IconName::Palette,
             std::iter::once((
                 SharedString::from("ex-space-settings"),
-                "As in Settings",
+                SharedString::from(t!("export-space-settings")),
                 None,
             ))
             .chain(SPACES.into_iter().map(|o| {
                 (
                     SharedString::from(format!("ex-space-{}", space_id(o))),
-                    o.label(),
+                    o.label().into(),
                     Some(o),
                 )
             }))
@@ -929,7 +962,7 @@ impl Workspace {
             |d, o, _| d.preset.space = o,
             cx,
         );
-        rows.child(Self::ex_row("Color space", space, cx))
+        rows.child(Self::ex_row(&t!("export-color-space"), space, cx))
     }
 }
 

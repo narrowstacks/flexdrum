@@ -10,6 +10,7 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Clip;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
 
@@ -66,12 +67,20 @@ impl Workspace {
         }
         self.clamp_pan();
         self.pending_slider_sync = true;
-        self.status = format!("Pasted {} onto {changed} document(s)", groups.summary());
-        if skipped > 0 {
-            self.status += &format!(
-                "; crops left alone on {skipped} with a different frame size (see Paste Adjustments Selectively)"
-            );
-        }
+        self.status = if skipped > 0 {
+            t!(
+                "status-pasted-skipped",
+                groups = groups.summary(),
+                changed = changed,
+                skipped = skipped
+            )
+        } else {
+            t!(
+                "status-pasted",
+                groups = groups.summary(),
+                changed = changed
+            )
+        };
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -117,15 +126,17 @@ impl Workspace {
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(format!(
-                "Adjustments of {from}, onto {n} selected document(s)."
+            .child(div().text_role(TextRole::Body, cx).child(t!(
+                "paste-intro",
+                from = from,
+                count = n
             )))
             .child(list)
             .child(
                 div().pt_1().child(tid(
                     "paste-any-frame",
                     checkbox("paste-any-frame")
-                        .label("Paste crops onto frames of a different size")
+                        .label(t!("paste-any-frame"))
                         .checked(self.paste_any_frame)
                         .disabled(!crops)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
@@ -138,10 +149,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(
-                        "Crops and orientation move between previews, or between scans, and \
-                         crops only between the same frame unless that box is checked.",
-                    ),
+                    .child(t!("paste-any-frame-note")),
             )
             .child(
                 div()
@@ -152,7 +160,7 @@ impl Workspace {
                     .child(tid(
                         "paste-cancel",
                         button("paste-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Cancel")
+                            .label(t!("export-cancel"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                             ),
@@ -160,7 +168,7 @@ impl Workspace {
                     .child(tid(
                         "paste-apply",
                         button("paste-apply", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .label("Paste")
+                            .label(t!("paste-apply"))
                             .disabled(groups.is_empty())
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.paste_selected(window, cx)),
@@ -182,14 +190,17 @@ impl Workspace {
         let total = self.close_pending.len();
         let mut shown = names.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
         if names.len() > 6 {
-            shown += &format!(" and {} more", names.len() - 6);
+            let more = names.len() - 6;
+            shown = t!("names-and-more", names = shown, more = more);
         }
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(format!(
-                "{n} of {total} document(s) have unsaved changes. Closing discards them."
+            .child(div().text_role(TextRole::Body, cx).child(t!(
+                "close-unsaved",
+                count = n,
+                total = total
             )))
             .when(!shown.is_empty(), |d| {
                 d.child(
@@ -208,7 +219,7 @@ impl Workspace {
                     .child(tid(
                         "close-cancel",
                         button("close-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Keep Open")
+                            .label(t!("close-keep-open"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                             ),
@@ -216,7 +227,7 @@ impl Workspace {
                     .child(tid(
                         "close-discard",
                         button("close-discard", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .label("Close Without Saving")
+                            .label(t!("close-discard"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let ids = std::mem::take(&mut this.close_pending);
                                 this.close_sheet(window, cx);

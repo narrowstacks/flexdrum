@@ -5,8 +5,20 @@ use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
 
+use crate::t;
+
 /// The first preset in the list: the export choices in Settings > Output as they are.
 pub const SETTINGS: &str = "Settings";
+
+/// A preset's name as shown: the Settings entry is named in the app's language; other names
+/// are the presets' own (they are also the presets' ids).
+pub fn shown_name(name: &str) -> String {
+    if name == SETTINGS {
+        t!("export-preset-settings")
+    } else {
+        name.to_string()
+    }
+}
 
 /// How the export size is set in the sheet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,13 +40,13 @@ impl SizeBy {
         SizeBy::Fit,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            SizeBy::Full => "Full size",
-            SizeBy::LongEdge => "Long edge",
-            SizeBy::ShortEdge => "Short edge",
-            SizeBy::Percent => "Percent",
-            SizeBy::Fit => "Fit in box",
+            SizeBy::Full => t!("export-size-full"),
+            SizeBy::LongEdge => t!("export-size-long"),
+            SizeBy::ShortEdge => t!("export-size-short"),
+            SizeBy::Percent => t!("export-size-percent"),
+            SizeBy::Fit => t!("export-size-fit"),
         }
     }
 
@@ -48,15 +60,13 @@ impl SizeBy {
         }
     }
 
-    pub fn tooltip(self) -> &'static str {
+    pub fn tooltip(self) -> String {
         match self {
-            SizeBy::Full => "Export all pixels of the scan.",
-            SizeBy::LongEdge => "Set the length of the longest side in pixels.",
-            SizeBy::ShortEdge => "Set the length of the shortest side in pixels.",
-            SizeBy::Percent => "Set the size as a percent of the scan.",
-            SizeBy::Fit => {
-                "Set a width and a height. The picture fits in them and keeps its shape."
-            }
+            SizeBy::Full => t!("export-size-full-tip"),
+            SizeBy::LongEdge => t!("export-size-long-tip"),
+            SizeBy::ShortEdge => t!("export-size-short-tip"),
+            SizeBy::Percent => t!("export-size-percent-tip"),
+            SizeBy::Fit => t!("export-size-fit-tip"),
         }
     }
 }
@@ -230,25 +240,43 @@ impl ExportDraft {
         match self.preset.spec() {
             None => match self.kind() {
                 OutputKind::File3F { flexcolor: true } => {
-                    format!("{w} x {h} px, FlexColor 3F")
+                    t!("export-summary-flexcolor", width = w, height = h)
                 }
-                _ => format!("{w} x {h} px, Flexdrum 3F"),
+                _ => t!("export-summary-flexdrum", width = w, height = h),
             },
-            Some(spec) if spec.format == Format::Dng => format!("{w} x {h} px, linear DNG"),
-            Some(spec) if spec.linear => format!("{w} x {h} px, linear TIFF 16-bit"),
+            Some(spec) if spec.format == Format::Dng => {
+                t!("export-summary-dng", width = w, height = h)
+            }
+            Some(spec) if spec.linear => t!("export-summary-linear-tiff", width = w, height = h),
             Some(spec) => {
                 let (ow, oh) = spec.output_size(w, h);
-                let mut t = format!(
-                    "{ow} x {oh} px, {} {}-bit",
-                    spec.format.label(),
-                    spec.bits()
-                );
+                let (format, bits) = (spec.format.label(), spec.bits());
                 if spec.format == Format::Jxl && spec.quality() >= 100 {
-                    t.push_str(", lossless");
+                    t!(
+                        "export-summary-lossless",
+                        width = ow,
+                        height = oh,
+                        format = format,
+                        bits = bits
+                    )
                 } else if spec.format.has_quality() {
-                    t.push_str(&format!(", quality {}", spec.quality()));
+                    t!(
+                        "export-summary-quality",
+                        width = ow,
+                        height = oh,
+                        format = format,
+                        bits = bits,
+                        quality = spec.quality()
+                    )
+                } else {
+                    t!(
+                        "export-summary",
+                        width = ow,
+                        height = oh,
+                        format = format,
+                        bits = bits
+                    )
                 }
-                t
             }
         }
     }
@@ -258,12 +286,7 @@ impl ExportDraft {
         let spec = self.preset.spec()?;
         let (ow, oh) = spec.output_size(w, h);
         let max = spec.format.max_side();
-        (ow.max(oh) > max).then(|| {
-            format!(
-                "{} can have at most {max} pixels on a side. Make the size smaller.",
-                spec.format.label()
-            )
-        })
+        (ow.max(oh) > max).then(|| t!("export-too-large", format = spec.format.label(), max = max))
     }
 
     /// The export settings with the draft applied: what the export writes.
@@ -294,13 +317,13 @@ impl PresetGroup {
         PresetGroup::User,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            PresetGroup::Start => "Start from",
-            PresetGroup::Edited => "Edited image",
-            PresetGroup::Raw => "Raw",
-            PresetGroup::File3F => "3F file",
-            PresetGroup::User => "Your presets",
+            PresetGroup::Start => t!("export-group-start"),
+            PresetGroup::Edited => t!("export-group-edited"),
+            PresetGroup::Raw => t!("export-group-raw"),
+            PresetGroup::File3F => t!("export-group-3f"),
+            PresetGroup::User => t!("export-group-user"),
         }
     }
 
@@ -348,12 +371,12 @@ pub fn listed(settings: &ExportSettings, user: &[ExportPreset]) -> Vec<ExportPre
 }
 
 /// Why `name` cannot name a new user preset, if it cannot.
-pub fn name_problem(name: &str) -> Option<&'static str> {
+pub fn name_problem(name: &str) -> Option<String> {
     let n = name.trim();
     if n.is_empty() {
-        Some("Type a name.")
+        Some(t!("export-name-empty"))
     } else if n.eq_ignore_ascii_case(SETTINGS) || ExportPreset::is_builtin(n) {
-        Some("A built-in preset has this name. Type a different name.")
+        Some(t!("export-name-builtin"))
     } else {
         None
     }
@@ -366,7 +389,7 @@ pub fn save_user(
     name: &str,
 ) -> Result<(), String> {
     if let Some(e) = name_problem(name) {
-        return Err(e.into());
+        return Err(e);
     }
     let p = ExportPreset {
         name: name.trim().into(),

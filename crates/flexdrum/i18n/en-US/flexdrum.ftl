@@ -1105,3 +1105,151 @@ report-base-from-rebate = from the rebate of { $count } frame(s)
 report-base-estimated = estimated from the clearest film
 # $source: report-base-from-rebate or report-base-estimated.
 report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over it, channel mean. Bands: thin under { $thin }, dense over { $dense } D (shadows).
+
+## Export sheet
+
+export-size-full = Full size
+export-size-long = Long edge
+export-size-short = Short edge
+export-size-percent = Percent
+export-size-fit = Fit in box
+export-size-full-tip = Export all pixels of the scan.
+export-size-long-tip = Set the length of the longest side in pixels.
+export-size-short-tip = Set the length of the shortest side in pixels.
+export-size-percent-tip = Set the size as a percent of the scan.
+export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its shape.
+export-summary-flexcolor = { $width } x { $height } px, { -flexcolor } 3F
+export-summary-flexdrum = { $width } x { $height } px, { -app-name } 3F
+export-summary-dng = { $width } x { $height } px, linear DNG
+export-summary-linear-tiff = { $width } x { $height } px, linear TIFF 16-bit
+# $format: a file format such as JPEG; $bits: 8 or 16.
+export-summary = { $width } x { $height } px, { $format } { $bits }-bit
+export-summary-lossless = { $width } x { $height } px, { $format } { $bits }-bit, lossless
+export-summary-quality = { $width } x { $height } px, { $format } { $bits }-bit, quality { $quality }
+export-too-large = { $format } can have at most { $max } pixels on a side. Make the size smaller.
+export-group-start = Start from
+export-group-edited = Edited image
+export-group-raw = Raw
+export-group-3f = 3F file
+export-group-user = Your presets
+export-name-empty = Type a name.
+export-name-builtin = A built-in preset has this name. Type a different name.
+export-lossless = Lossless
+# The first preset: the export choices in Settings > Output as they are.
+export-preset-settings = Settings
+export-preset-name = Preset name
+export-preset-saved = Saved preset { $name }.
+export-preset-deleted = Deleted preset { $name }.
+export-badge-changed = CHANGED
+export-revert = Revert
+export-revert-tip = Go back to the preset as saved.
+export-kind = Kind
+export-3f-flexdrum = { -app-name } 3F
+export-3f-flexcolor = { -flexcolor } 3F
+export-3f-flexcolor-note = { -flexcolor } 4.8 can open this file.
+export-3f-flexdrum-note = Keeps all { -app-name } settings.
+export-3f-type = Type
+export-raw-dng = DNG
+export-raw-dng-tip = A linear DNG with the scanner's color matrices.
+export-raw-tiff = Linear TIFF
+export-raw-tiff-tip = A 16-bit linear TIFF. Use it in tools that do not read DNG.
+export-raw-note = { -app-name } inverts a negative into a linear positive. Slides are as scanned. No size, sharpening or color conversion.
+export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
+export-file-type = File type
+export-result = Result
+export-cancel = Cancel
+export-export = Export...
+export-changed-not-saved = Changed, not saved
+export-save = Save
+export-save-preset = Save as Preset...
+export-save-preset-tip = Keep these choices as a preset with a name.
+export-delete-preset = Delete Preset
+export-format = Format
+export-bits = { $bits }-bit
+export-bit-depth = Bit depth
+export-quality = Quality
+export-size = Size
+export-sharpening = Sharpening
+export-color-space = Color space
+export-avif-srgb = sRGB. AVIF is always sRGB.
+export-space-settings = As in Settings
+
+## Batch export
+
+# $trash: the Trash or the Recycle Bin.
+export-unlinked-note = exported without a link (its source is going to the { $trash })
+status-batch-nothing = Nothing to export: mark scans in the filmstrip first
+status-batch-exporting =
+    { $count ->
+        [one] Exporting { $count } document...
+       *[other] Exporting { $count } documents...
+    }
+status-exporting = Exporting { $name }...
+status-exported = Exported { $path }
+status-export-failed = Export of { $name } failed: { $error }
+# A status line with a note added after it.
+status-with-note = { $status }; { $note }
+status-batch-done-failed = Batch export done, { $failed } failed: see the queue's Log tab
+batch-start-and-move =
+    { $sources ->
+        [one] Export { $count }, then move { $sources } 3F file to the { $trash }
+       *[other] Export { $count }, then move { $sources } 3F files to the { $trash }
+    }
+batch-start = Export { $count }
+# $names: up to four document names, with commas.
+batch-documents =
+    { $count ->
+        [one] { $count } document: { $names }
+       *[other] { $count } documents: { $names }
+    }
+batch-documents-more =
+    { $count ->
+        [one] { $count } document: { $names } and { $more } more
+       *[other] { $count } documents: { $names } and { $more } more
+    }
+# $preset: what the preset writes; $suffix: the end of the file names.
+batch-preset-suffix = { $preset }. Names end in { $suffix }
+batch-where = Into { $folder }, named by the exports' file name preset. One at a time in the background; the queue shows progress and the Log tab every result.
+batch-move-sources = Move each source 3F to the { $trash } once its export is checked
+batch-no-sources = None of these documents has a 3F file on disk.
+batch-move-note = A 3F goes only after its export is written and reads back whole; a failed export keeps it. The { $trash } keeps them until you empty it ({ $sources } of { $count } have a 3F).
+batch-move-note-unlinked = { $note } Those exports are written without a link to their 3F.
+batch-move-off = Off: the 3F files stay where they are.
+
+## Save and LUT export
+
+lut-exporting = Exporting look as LUT...
+# Delta E: the color difference between the LUT and the app's own render.
+status-lut-exported = Exported look LUT { $file } with its input { $input } (Delta E to { -app-name }'s render: mean { $mean }, max { $max })
+status-lut-failed = LUT export failed: { $error }
+status-saved = Saved { $path }
+status-save-failed = Save failed: { $error }
+# Confirm button of the output folder picker.
+output-choose = Choose
+status-output-dir = Scans now go to { $folder }
+
+## Paste, close and disk space sheets
+
+# $groups: the groups of adjustments pasted, such as "tone, color".
+status-pasted = Pasted { $groups } onto { $changed } document(s)
+status-pasted-skipped = Pasted { $groups } onto { $changed } document(s); crops left alone on { $skipped } with a different frame size (see Paste Adjustments Selectively)
+paste-intro = Adjustments of { $from }, onto { $count } selected document(s).
+paste-any-frame = Paste crops onto frames of a different size
+paste-any-frame-note = Crops and orientation move between previews, or between scans, and crops only between the same frame unless that box is checked.
+paste-apply = Paste
+# A list of names with how many more are not shown.
+names-and-more = { $names } and { $more } more
+close-unsaved = { $count } of { $total } document(s) have unsaved changes. Closing discards them.
+close-keep-open = Keep Open
+close-discard = Close Without Saving
+status-disk-short = Not enough disk space: needs about { $need }, { $free } free
+disk-scan-anyway = Scan Anyway
+disk-export-anyway = Export Anyway
+# $what: "scan" or "export". $need, $free and $spare are sizes such as "1.2 GB".
+disk-short =
+    { $what ->
+        [scan] This scan
+       *[export] This export
+    } writes about { $need }, and the disk holding { $folder } has { $free } free. That leaves less than the { $spare } { -app-name } keeps spare; if the disk fills up, the file being written fails partway.
+disk-short-help = Free some space, choose another output folder (Settings > Output), or scan fewer crops or at a lower resolution.
+status-disk-canceled = Canceled: not enough disk space
