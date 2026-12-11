@@ -24,8 +24,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Line numbers in panics without full debug info: smaller target dirs and caches, faster links.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   changes:
