@@ -942,3 +942,166 @@ prefs-scanner-reset = Reset...
 prefs-scanner-reset-confirm = Reset all statistics
 prefs-scanner-reset-confirm-note = Click again to delete every recorded pass and event (cleanings are kept).
 prefs-scanner-export-note = Exports cover all time; serial numbers are partly hidden unless 3F files include them.
+
+## Library
+
+library-when-just-now = just now
+library-when-minutes = { $minutes } min ago
+library-when-hours = { $hours } h ago
+status-library-relinked = Library: found { $count } moved file(s)
+# $error: the library's own error text.
+status-library-error = Library: { $error }
+status-library-unavailable = The library is not available: { $error }
+library-importing = Importing...
+status-library-importing = Importing into the library...
+# $file: the file name being read.
+library-importing-file = Importing { $done } of { $total } { $file }
+status-library-imported = Library: { $added } added, { $updated } updated, { $unchanged } unchanged, { $relinked } relinked, { $skipped } skipped
+status-library-import-failed = Import failed: { $error }
+# Confirm button of the folder picker for an import.
+library-import-button = Import
+library-relinking = Looking for moved files...
+status-library-relinked-missing = Library: found { $count } moved file(s), { $missing } still missing
+status-library-relink-failed = Finding moved files failed: { $error }
+# Confirm button of the folder picker for finding moved files.
+library-search-here = Search Here
+library-checking = Checking the archive...
+library-backups-progress = Looking at backups: { $done } of { $total } { $file }
+library-check-progress = Checking { $done } of { $total } { $file }
+status-library-check-stopped = Archive check stopped after { $checked } file(s); { $remaining } left
+status-library-checked = Archive checked: { $ok } file(s) fine, { $problems } with problems, { $skipped } skipped
+status-library-backups-looked = Backup folders looked at
+status-library-check-failed = Archive check failed: { $error }
+library-stopping = Stopping...
+# Confirm button of the folder picker for a backup folder.
+library-use-as-backup = Use as Backup
+# The default name of a virtual copy; it is saved in the library.
+library-copy-name = Copy { $n }
+status-library-copy-made = Made virtual copy { $n }
+status-library-file-missing = { $path } is missing; use Find moved files in the Library
+library-opening = Opening { $name }...
+status-library-opened = Opened { $name }
+status-library-open-failed = Could not open { $path }: { $error }
+# The default name of a snapshot; it is saved in the library.
+library-snapshot-name = Snapshot { $n }
+status-library-snapshot-saved = Snapshot "{ $name }" saved
+library-search-placeholder = Search rolls, stocks, captions
+library-snapshot-placeholder = Snapshot name
+# A history step that goes back to an earlier step or snapshot; $name is its name.
+library-restore = Restore: { $name }
+library-older-steps = { $count } older steps
+library-snapshot = Snapshot
+library-snapshot-tip = Pin this state under a name
+library-virtual-copy = Virtual copy
+library-virtual-copy-tip = Another set of edits for the same scan, without copying the file
+library-not-opened = The library could not be opened: { $error }
+library-title = Library
+library-counts = { $scans } scans on { $rolls } rolls
+library-missing-files = { $count } file(s) missing
+library-import = Import...
+library-import-tip = Add folders of 3F and TIFF scans
+library-relink = Find moved files...
+library-relink-tip = Look for missing files by their content
+library-rolls = Rolls
+library-all-scans = All scans
+library-film = Film
+library-any = Any
+library-film-stock = Film stock
+library-rating = Rating
+# A rating filter: this many stars or more.
+library-rating-at-least = { $n }+
+library-missing-only = Missing files only
+library-archive-health = Archive health
+library-health-no-files = No files yet.
+library-health-not-checked = Not checked yet.
+# $oldest: a relative time such as "3 min ago".
+library-health-checked-oldest = { $verified } of { $files } files checked; the oldest { $oldest }.
+library-health-checked = { $verified } of { $files } files checked.
+library-health-last-run = Last full run { $when }.
+library-health-backups = Backup copies: { $none } none, { $one } one, { $more } more.
+library-health-fine = Nothing wrong found.
+library-health-problems = { $count } file(s) need a look:
+library-health-more = and { $count } more (flexctl library verify)
+library-accept-tip = Accept the file as it is now
+library-stop = Stop
+library-check-all = Check all files
+library-check-all-tip = Re-read every file and compare it with what was recorded
+library-remove = Remove
+library-add-backup = Add backup folder...
+library-add-backup-tip = A folder with copies of the scans; matching files count as backups
+library-showing = Showing { $shown } of { $total } scans; search or filter to narrow
+library-scan-count =
+    { $count ->
+        [one] { $count } scan
+       *[other] { $count } scans
+    }
+library-no-match = No scans match.
+library-badge-missing = MISSING
+library-badge-copy = COPY
+library-detail-hint = Click a scan to see its details; double-click to open it.
+library-scan = Scan
+library-field-roll = Roll
+library-field-frame = Frame
+library-field-camera = Camera
+library-field-caption = Caption
+library-field-engine = Engine
+library-field-size = Size
+library-size = { $width } x { $height } px, { $dpi } dpi
+library-field-shot = Shot
+library-field-scanned = Scanned
+library-field-edits = Edits
+library-edits = { $count } step(s)
+library-field-file = File
+library-field-verified = Verified
+library-not-yet = not yet
+library-field-backups = Backups
+library-backup-copies =
+    { $count ->
+        [0] no verified copy
+        [one] 1 verified copy
+       *[other] { $count } verified copies
+    }
+library-file-missing = The file is missing. Find moved files looks for it by its content.
+library-open = Open
+library-snapshots = Snapshots
+
+## Exposure report
+
+status-report-error = Exposure report: { $error }
+# The suggested file name of the exported CSV; $roll is the roll's name.
+report-csv-name = { $roll } exposure.csv
+status-report-saved = Exposure report saved to { $path }
+status-report-not-saved = Exposure report not saved: { $error }
+report-button = Exposure report
+report-button-tip = Shadow, mid and highlight density of every frame, and a verdict
+# Goes back from the report to the grid of scans.
+report-back = Scans
+report-title = Exposure report: { $roll }
+report-export-csv = Export CSV...
+report-measuring = Measuring the frames...
+report-none = No report.
+report-band-thin = thin
+report-band-normal = normal shadows
+report-band-dense = dense
+# Densities are D (optical density) over the film base.
+report-frame-tip = Frame { $frame }: shadow { $shadow }, mid { $mid }, highlight { $highlight } D over the base. Click to open.
+report-axis-base = base
+report-legend-highlights = Highlights (99th percentile)
+report-legend-mid = Mid (median)
+report-legend-shadows = Shadows (1st percentile)
+report-legend-base = Frame's own film base
+report-legend-note = D over the roll's film base, channel mean
+report-chart = Density by frame
+report-col-frame = Frame
+report-col-shadow = Shadow
+report-col-mid = Mid
+report-col-highlight = Highlight
+report-col-range = Range
+report-col-band = Band
+report-col-base = Base
+report-col-clipped = Clipped
+report-frames = Frames
+report-base-from-rebate = from the rebate of { $count } frame(s)
+report-base-estimated = estimated from the clearest film
+# $source: report-base-from-rebate or report-base-estimated.
+report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over it, channel mean. Bands: thin under { $thin }, dense over { $dense } D (shadows).
