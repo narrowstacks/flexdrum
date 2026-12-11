@@ -930,6 +930,7 @@ pub fn repair_detected(
 ) -> Option<Repaired> {
     let plan = repair_params(s, dpi)?;
     let marks = plan_marks(detected, &plan);
+    let spots = marks.spots();
     let (image, mask) = match fills {
         // Kept fills: refill only what changed since the last repair of `linear`.
         Some(f) => {
@@ -942,6 +943,7 @@ pub fn repair_detected(
         key: RepairKey::of(s, &plan),
         image,
         mask,
+        spots,
     })
 }
 
@@ -975,6 +977,9 @@ pub struct Repaired {
     pub key: RepairKey,
     pub image: Image,
     pub mask: Mask,
+    /// The detected spots of the marks and the rejected ones, counted where the marks were
+    /// found: for a working copy made from the whole scan's repair, the scan's, not `mask`'s.
+    pub spots: (usize, usize),
 }
 
 /// The dust repair a setting asks for on linear data at `dpi`; None when it changes nothing.

@@ -234,41 +234,52 @@ impl Stroke {
 
 /// The detected spots of `mask` (8-connected detected pixels) and the rejected ones.
 pub fn count_spots(mask: &Mask) -> (usize, usize) {
-    let (w, h) = (mask.width, mask.height);
-    let mut seen = vec![false; mask.data.len()];
-    let (mut live, mut rejected) = (0, 0);
-    let mut todo = Vec::new();
+    let mut at = Vec::new();
     // Marks are sparse: skip clean words of 8 pixels at a time.
     for (n, word) in mask.data.chunks(8).enumerate() {
-        if word.iter().all(|&v| v == state::CLEAN) {
+        if word.iter().any(|&v| v != state::CLEAN) {
+            at.extend((0..word.len()).map(|k| n * 8 + k));
+        }
+    }
+    at.retain(|&i| mask.data[i] != state::CLEAN);
+    let states: Vec<u8> = at.iter().map(|&i| mask.data[i]).collect();
+    count_marked((mask.width, mask.height), &at, &states)
+}
+
+/// [`count_spots`] of the marks of a mask of `size` given as its marked pixels `at` (in raster
+/// order) and their `states`: spots are counted where the marks were found, as a click rejects
+/// them, not on a smaller copy of the mask, where nearby spots share a pixel (#447).
+pub fn count_marked(size: (usize, usize), at: &[usize], states: &[u8]) -> (usize, usize) {
+    let (w, h) = size;
+    let index = |i: usize| at.binary_search(&i).ok();
+    let mut seen = vec![false; at.len()];
+    let (mut live, mut rejected) = (0, 0);
+    let mut todo = Vec::new();
+    for (k, &s) in states.iter().enumerate() {
+        if seen[k] {
             continue;
         }
-        for k in 0..word.len() {
-            let i = n * 8 + k;
-            let s = mask.data[i];
-            if seen[i] {
-                continue;
-            }
-            let class: fn(u8) -> bool = if state::detected(s) {
-                live += 1;
-                state::detected
-            } else if state::rejected(s) {
-                rejected += 1;
-                state::rejected
-            } else {
-                continue;
-            };
-            seen[i] = true;
-            todo.push(i);
-            while let Some(j) = todo.pop() {
-                let (x, y) = (j % w, j / w);
-                for ny in y.saturating_sub(1)..(y + 2).min(h) {
-                    for nx in x.saturating_sub(1)..(x + 2).min(w) {
-                        let q = ny * w + nx;
-                        if !seen[q] && class(mask.data[q]) {
-                            seen[q] = true;
-                            todo.push(q);
-                        }
+        let class: fn(u8) -> bool = if state::detected(s) {
+            live += 1;
+            state::detected
+        } else if state::rejected(s) {
+            rejected += 1;
+            state::rejected
+        } else {
+            continue;
+        };
+        seen[k] = true;
+        todo.push(k);
+        while let Some(j) = todo.pop() {
+            let (x, y) = (at[j] % w, at[j] / w);
+            for ny in y.saturating_sub(1)..(y + 2).min(h) {
+                for nx in x.saturating_sub(1)..(x + 2).min(w) {
+                    if let Some(q) = index(ny * w + nx)
+                        && !seen[q]
+                        && class(states[q])
+                    {
+                        seen[q] = true;
+                        todo.push(q);
                     }
                 }
             }
@@ -473,6 +484,50 @@ mod tests {
             None,
             "brushed marks are not spots"
         );
+    }
+
+    /// Rejecting a spot leaves one fewer and one rejected, restoring it brings the count back,
+    /// and a stroke over clean film adds none, on the marks and their mask alike (#447).
+    #[test]
+    fn edits_change_the_count_by_the_spots_they_touch() {
+        let mut m = Mask::new(30, 20);
+        for (x, y, s) in [
+            (3, 3, state::DUST),
+            (4, 4, state::GROWN),
+            (5, 5, state::SCRATCH),
+            (8, 3, state::DUST),
+            (20, 10, state::DUST),
+        ] {
+            m.data[y * 30 + x] = s;
+        }
+        let at = |mode, radius, points: &[(f32, f32)]| Stroke {
+            mode,
+            radius,
+            points: points.to_vec(),
+        };
+        let count = |strokes: Vec<Stroke>| {
+            let e = DustEdits {
+                width: 30,
+                height: 20,
+                strokes,
+            };
+            let mut dense = m.clone();
+            let mut marks = Marks::of(&m);
+            e.apply(&mut dense);
+            e.apply_marks(&mut marks);
+            assert_eq!(marks.spots(), count_spots(&dense));
+            count_spots(&dense)
+        };
+        let reject = at(Mode::Reject, 0.5, &[(5.5, 5.5)]);
+        assert_eq!(count(vec![]), (3, 0));
+        assert_eq!(count(vec![reject.clone()]), (2, 1));
+        assert_eq!(
+            count(vec![reject.clone(), at(Mode::Restore, 0.5, &[(3.5, 3.5)])]),
+            (3, 0)
+        );
+        let add = at(Mode::Add, 2.0, &[(12.0, 14.0), (26.0, 16.0)]);
+        assert_eq!(count(vec![add.clone()]), (3, 0));
+        assert_eq!(count(vec![reject, add]), (2, 1));
     }
 
     #[test]

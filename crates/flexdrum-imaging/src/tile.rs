@@ -297,7 +297,15 @@ impl SharedRepair {
                 mask.data[o] = v;
             }
         }
-        develop::Repaired { key, image, mask }
+        // Counted on the scan's marks, where a click rejects a spot: on the smaller mask
+        // nearby spots share pixels and a brush mark can hide part of a scratch (#447).
+        let spots = crate::dust_edits::count_marked(self.size, &self.at, &self.states);
+        develop::Repaired {
+            key,
+            image,
+            mask,
+            spots,
+        }
     }
 }
 
@@ -941,5 +949,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The fit view's spot count is the whole scan's, where a click rejects or restores a spot:
+    /// spots that share a working-copy pixel are not one, a rejected one leaves its neighbors
+    /// as they were, and a brush mark sharing a pixel with a scratch does not split it (#447).
+    #[test]
+    fn a_view_repair_counts_the_scans_spots() {
+        use crate::dust_edits::{DustEdits, Mode, Stroke, count_spots};
+        let (sw, sh) = (60, 60);
+        let scan = grainy(sw, sh, 5);
+        // Three specks 2 pixels apart (one view pixel each, side by side at a third the size)
+        // and a scratch.
+        let mut m = Mask::new(sw, sh);
+        for (x, y, v) in [
+            (10, 10, state::DUST),
+            (13, 10, state::DUST),
+            (13, 11, state::GROWN),
+            (16, 10, state::DUST),
+        ] {
+            m.data[y * sw + x] = v;
+        }
+        for y in 5..30 {
+            m.data[y * sw + 40] = state::SCRATCH;
+        }
+        let detected = crate::repair::Marks::of(&m);
+        let at = |mode, p| Stroke {
+            mode,
+            radius: 0.5,
+            points: vec![p],
+        };
+        let reject = at(Mode::Reject, (13.5, 10.5));
+        let restore = at(Mode::Restore, (13.5, 11.5));
+        // One pixel just before the scratch's in its view pixel.
+        let add = at(Mode::Add, (39.5, 15.5));
+        let plain = dusty(sharp(), DustDetector::Auto, false);
+        let spots = |strokes: Vec<Stroke>| {
+            let mut s = plain.clone();
+            develop::set_dust_edits(
+                &mut s,
+                Some(&DustEdits {
+                    width: sw,
+                    height: sh,
+                    strokes,
+                }),
+            );
+            let full = develop::repair_detected(&scan, &s, 2400.0, &detected, None).unwrap();
+            let shared = shared_repair_detected(&scan, &s, 2400.0, &detected, None).unwrap();
+            let key = develop::repair_key(&s, 800.0).unwrap();
+            let v = shared.view_repair(&scan, (20, 20), key);
+            assert_eq!(full.spots, count_spots(&full.mask));
+            assert_eq!(v.spots, full.spots, "the view counts the scan's spots");
+            v.spots
+        };
+        assert_eq!(spots(vec![]), (4, 0));
+        assert_eq!(spots(vec![reject.clone()]), (3, 1));
+        assert_eq!(spots(vec![reject, restore]), (4, 0));
+        assert_eq!(spots(vec![add]), (4, 0));
     }
 }
