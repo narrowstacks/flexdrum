@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(kinds(&n), [Kind::HolderChanged]);
         assert_eq!(
             n[0].body,
-            "2 frames were not scanned. Put the right holder back and retry."
+            "2 frames were not scanned. Put the correct holder back and retry."
         );
         assert!(t.holder_changed(2, env(&p)).is_empty());
         let fail = || Outcome::Failed("not scanned: the holder changed".into());

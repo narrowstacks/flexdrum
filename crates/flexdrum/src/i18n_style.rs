@@ -3,8 +3,7 @@
 //!
 //! Each `en-US` message is read with its `.tooltip` and `.info` attributes. A select is checked
 //! one variant at a time, and a placeable such as `{ $name }` counts as one word. A message whose
-//! comment starts with `ste-ignore:` is skipped. Messages not rewritten yet are listed in
-//! `i18n_style_pending.txt`; each area's rewrite takes its ids off the list.
+//! comment starts with `ste-ignore:` is skipped.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -258,48 +257,21 @@ fn by_id(texts: &[Text]) -> BTreeMap<&str, Vec<&Text>> {
     map
 }
 
-fn pending() -> BTreeSet<&'static str> {
-    include_str!("i18n_style_pending.txt")
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .collect()
-}
-
-/// Every English message follows the checked rules of `docs/style/ui-text.md`, except the ones
-/// still on the pending list; a pending message that passes must come off the list.
+/// Every English message follows the checked rules of `docs/style/ui-text.md`.
 #[test]
 fn english_follows_the_ui_text_style() {
-    let (texts, ignored) = english();
-    let messages = by_id(&texts);
-    let pending = pending();
-    let mut failures = Vec::new();
-    let mut fixed = Vec::new();
-    for (id, texts) in &messages {
-        let p = problems(texts);
-        match (p.is_empty(), pending.contains(id)) {
-            (false, false) => failures.push(format!("{id}:\n    {}", p.join("\n    "))),
-            (true, true) => fixed.push(*id),
-            _ => {}
-        }
-    }
-    let unknown: Vec<&&str> = pending
+    let (texts, _) = english();
+    let failures: Vec<String> = by_id(&texts)
         .iter()
-        .filter(|id| !messages.contains_key(**id) && !ignored.contains(**id))
+        .filter_map(|(id, texts)| {
+            let p = problems(texts);
+            (!p.is_empty()).then(|| format!("{id}:\n    {}", p.join("\n    ")))
+        })
         .collect();
     assert!(
         failures.is_empty(),
         "UI text breaks docs/style/ui-text.md (rewrite it, or add `# ste-ignore: <reason>`):\n{}",
         failures.join("\n")
-    );
-    assert!(
-        fixed.is_empty() && unknown.is_empty(),
-        "remove from src/i18n_style_pending.txt, these now pass or no longer exist: {:?}",
-        fixed
-            .iter()
-            .copied()
-            .chain(unknown.iter().map(|s| **s))
-            .collect::<Vec<&str>>()
     );
 }
 

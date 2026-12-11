@@ -20,7 +20,7 @@ expect output profiles: rgb=Some("Test wide gamut RGB")
 # A file of the wrong kind is refused and nothing changes.
 answer "tests/ui/fixtures/test-gray-18.icc"
 click-id pref-choose-output-profile
-expect status: Could not use
+expect status: Cannot use
 expect output profiles: rgb=Some("Test wide gamut RGB")
 # Custom gray.
 answer "tests/ui/fixtures/test-gray-18.icc"

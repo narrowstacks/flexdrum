@@ -1035,7 +1035,7 @@ fn check_holder(
         (None, d) => describe_holder(d),
     };
     Ok(Some(format!(
-        "expected {want}, found {}. Put the right holder back, then retry the failed jobs",
+        "expected {want}, found {}. Put the correct holder back, then retry the failed jobs",
         describe_holder(found)
     )))
 }
