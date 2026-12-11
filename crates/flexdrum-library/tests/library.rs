@@ -154,10 +154,12 @@ fn content_hash_is_the_sha256_of_the_whole_file() {
 }
 
 #[test]
-// /tmp is too shallow for relink_nearby's top-level-folder rule (#440).
-#[cfg_attr(target_os = "linux", ignore)]
 fn moved_files_are_relinked_by_content_hash() {
-    let dir = temp_dir("relink");
+    // One level down: relink_nearby skips search roots of 3 or fewer path components, and
+    // /tmp/<name> is only 3, so its parent folder would not be searched on Linux (#440).
+    let top = temp_dir("relink");
+    let dir = top.join("lib");
+    std::fs::create_dir_all(&dir).unwrap();
     let scans = dir.join("scans");
     fixtures::write_folder(&scans).unwrap();
     let lib = Library::open(&dir.join("library.sqlite")).unwrap();
@@ -209,7 +211,7 @@ fn moved_files_are_relinked_by_content_hash() {
     let rep = import(&lib, &dir.join("Portra again"));
     assert_eq!((rep.relinked, rep.added), (3, 0));
     assert_eq!(lib.scans(&Filter::default()).unwrap().len(), 6);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&top);
 }
 
 #[test]
