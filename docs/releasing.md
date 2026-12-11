@@ -109,6 +109,10 @@ SPARKLE_ED_PRIVATE_KEY=... tools/release/appcast.py macos --version <v> --build 
 key: `FLEXDRUM_UPDATE_KEY=<base64 public key> tools/release/macos.sh` (the environment wins over
 `update.env`).
 
+The Release workflow builds the two Mac architectures at once on separate runners
+(`tools/release/macos-slice.sh <target>`, which writes `dist/slices/<target>/`) and runs
+`macos.sh` with `UNIVERSAL_SLICES=dist/slices`, so it merges those instead of building.
+
 Pinned third-party downloads (Sparkle, WinSparkle, appimagetool) are in `tools/release/pins.env`
 with their SHA-256 and cached in `target/release-deps`.
 
