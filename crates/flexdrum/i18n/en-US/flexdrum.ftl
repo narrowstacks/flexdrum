@@ -1717,3 +1717,73 @@ negative-lut-roll = Export roll look as LUT...
 negative-lut = Export look as LUT...
 negative-lut-tip = This develop's color and tone as a .cube 3D LUT, with the scan's log TIFF beside it as its input
 negative-lut-note = For Resolve, Photoshop, darktable and others, on this scan's log TIFF. Sharpening and dust repair are not in a LUT.
+
+## Info
+
+info-none = No scan information (imported file)
+info-scanner = Scanner
+info-serial = Serial
+info-firmware = Firmware
+info-optical-dpi = Optical dpi
+info-output-dpi = Output dpi
+# The scanner's take: which pass of the scan this is.
+info-take = Take
+info-integration = Integration
+info-shutter = Shutter
+info-white-target = White target
+info-frame = Frame
+info-holder-code = Holder code
+info-crop = Crop
+info-crop-value = { $width } x { $height } cm at { $left }, { $top }
+info-calibration = Calibration
+# $age: how long ago, such as "3 h".
+info-calibration-reused-age = Reused, { $age } old
+info-calibration-reused = Reused
+info-calibration-measured = Measured for this scan
+info-autofocus = Autofocus
+# $steps: a signed number, such as +12.
+info-autofocus-value = moved the lens { $steps } steps
+info-partial = Partial
+info-partial-value = { $rows } of { $planned } rows: the connection was lost
+info-scanned = Scanned
+info-software = Software
+
+## Dust
+
+dust-help = { -flexcolor } finds specks against their surroundings; Auto looks for dust and scratches at every size. { -flexcolor }'s fill blends neighbors along rows or columns; Texture heals from nearby film, grain and all (Auto's default).
+dust-detector-flexcolor = { -flexcolor }
+dust-detector-auto = Auto
+dust-fill-flexcolor = { -flexcolor }
+dust-fill-texture = Texture
+dust-brush-add = Add
+dust-brush-remove = Remove
+dust-size-small = Small
+dust-size-medium = Medium
+dust-size-large = Large
+dust-on = Remove dust
+dust-fill = Fill
+dust-grain = Grain filter
+dust-show = Show dust mask
+dust-off = Off.
+# $spots: dust-spots or dust-spots-rejected.
+dust-spots-note = { $spots } in this view: dust green, scratches yellow, brushed magenta. Click a spot to reject or restore it; shift-drag to reject several.
+dust-spots-pending = Marks show once the view renders.
+dust-brush = Brush
+dust-brush-previews = Brush scans, not previews.
+dust-brush-hint = Drag over the picture to mark or clear dust.
+dust-strokes =
+    { $count ->
+        [one] { $count } stroke.
+       *[other] { $count } strokes.
+    }
+dust-clear-tip = Remove every brush stroke of this scan
+dust-spots =
+    { $count ->
+        [one] { $count } spot
+       *[other] { $count } spots
+    }
+dust-spots-rejected =
+    { $count ->
+        [one] { $count } spot, { $rejected } rejected
+       *[other] { $count } spots, { $rejected } rejected
+    }
