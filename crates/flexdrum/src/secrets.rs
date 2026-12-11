@@ -94,16 +94,43 @@ pub fn load_network_secret(net: &mut NetworkSettings, store: &dyn SecretStore) -
     false
 }
 
-/// Keeps `secret` as the network host's secret (an empty one removes it).
-pub fn store_network_secret(secret: &str, store: &dyn SecretStore) {
+/// Makes `secret` the network host's secret: used from now on whatever the store says, kept in
+/// the store (an empty one removes it), and the plain-text copy an older settings.json held is
+/// dropped, since it would otherwise come back on the next start. The error says why the store
+/// did not keep it (see `save_failure_note`).
+pub fn store_network_secret(
+    net: &mut NetworkSettings,
+    secret: String,
+    store: &dyn SecretStore,
+) -> Result<(), String> {
+    net.legacy_secret.clear();
     let r = if secret.is_empty() {
         store.delete(NETWORK_HOST)
     } else {
-        store.set(NETWORK_HOST, secret)
+        store.set(NETWORK_HOST, &secret)
     };
-    if let Err(e) = r {
+    net.secret = secret;
+    if let Err(e) = &r {
         log::warn!("could not keep the network secret: {e}");
     }
+    r
+}
+
+/// The line under the Secret field in Settings when the last save failed: what failed and what
+/// it means. None when the save worked, which clears an earlier message.
+pub fn save_failure_note(secret: &str, r: &Result<(), String>) -> Option<String> {
+    let why = r.as_ref().err()?;
+    Some(if secret.is_empty() {
+        format!(
+            "Could not remove the saved secret from the system credential store ({why}). \
+             It may come back the next time you start Flexdrum."
+        )
+    } else {
+        format!(
+            "Could not save the secret to the system credential store ({why}). It works until \
+             you quit Flexdrum but is not remembered: enter it again next time."
+        )
+    })
 }
 
 #[cfg(test)]
@@ -154,6 +181,33 @@ mod tests {
         assert!(serde_json::to_string(&n).unwrap().contains(SECRET));
     }
 
+    /// An old plain-text secret the store refused at start is replaced by an edit, saved or
+    /// not: otherwise it would come back on the next start over the new one.
+    #[test]
+    fn an_edit_drops_the_plain_text_secret_whatever_the_store_says() {
+        struct Refuse;
+        impl SecretStore for Refuse {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                Err("no".into())
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+            fn delete(&self, _: &str) -> Result<(), String> {
+                Err("no".into())
+            }
+        }
+        let mut n = NetworkSettings {
+            legacy_secret: SECRET.into(),
+            ..Default::default()
+        };
+        assert!(!load_network_secret(&mut n, &Refuse));
+        assert!(store_network_secret(&mut n, "NEW".into(), &Refuse).is_err());
+        assert_eq!(n.secret, "NEW");
+        let json = serde_json::to_string(&n).unwrap();
+        assert!(!json.contains(SECRET) && !json.contains("NEW"), "{json}");
+    }
+
     #[test]
     fn new_settings_never_write_the_secret() {
         let n = NetworkSettings {
@@ -167,10 +221,42 @@ mod tests {
     #[test]
     fn clearing_the_field_removes_the_stored_secret() {
         let store = MemoryStore::default();
-        store_network_secret(SECRET, &store);
+        let mut n = NetworkSettings::default();
+        store_network_secret(&mut n, SECRET.into(), &store).unwrap();
         assert!(store.get(NETWORK_HOST).unwrap().is_some());
-        store_network_secret("", &store);
+        store_network_secret(&mut n, String::new(), &store).unwrap();
         assert_eq!(store.get(NETWORK_HOST).unwrap(), None);
+    }
+
+    #[test]
+    fn a_failed_save_says_what_failed_and_a_good_one_clears_it() {
+        struct Refuse;
+        impl SecretStore for Refuse {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                Ok(None)
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> {
+                Err("access denied".into())
+            }
+            fn delete(&self, _: &str) -> Result<(), String> {
+                Err("access denied".into())
+            }
+        }
+        let mut n = NetworkSettings::default();
+        let r = store_network_secret(&mut n, SECRET.into(), &Refuse);
+        assert_eq!(n.secret, SECRET);
+        let note = save_failure_note(SECRET, &r).unwrap();
+        assert!(note.contains("access denied"), "{note}");
+        assert!(note.contains("until you quit"), "{note}");
+        assert!(!note.contains(SECRET));
+        let gone =
+            save_failure_note("", &store_network_secret(&mut n, String::new(), &Refuse)).unwrap();
+        assert!(gone.contains("remove"), "{gone}");
+        let store = MemoryStore::default();
+        assert_eq!(
+            save_failure_note(SECRET, &store_network_secret(&mut n, SECRET.into(), &store)),
+            None
+        );
     }
 
     /// Touches the real OS store: run by hand with `--ignored` on macOS or Windows.

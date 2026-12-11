@@ -87,11 +87,12 @@ pub fn secret_get(_account: &str) -> Result<Option<String>, String> {
 }
 
 pub fn secret_set(_account: &str, _secret: &str) -> Result<(), String> {
-    Err("no credential store on Linux".into())
+    Err("Flexdrum has no credential store on Linux yet".into())
 }
 
+/// Nothing can be stored, so there is nothing to remove.
 pub fn secret_delete(_account: &str) -> Result<(), String> {
-    Err("no credential store on Linux".into())
+    Ok(())
 }
 
 /// Not on Linux: lowering a thread's nice value cannot be undone without privileges.

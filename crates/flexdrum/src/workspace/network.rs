@@ -14,6 +14,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
 use crate::session::{Command, Source};
+use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
@@ -31,6 +32,8 @@ pub(in crate::workspace) struct NetworkInputs {
     drawn: u64,
     /// A pairing is under way.
     pairing: bool,
+    /// Why the last save of the secret to the credential store failed (None when it worked).
+    secret_note: Option<String>,
     _watch: Task<()>,
 }
 
@@ -150,11 +153,14 @@ impl Workspace {
                 |this: &mut Self, i, ev: &InputEvent, _, cx| {
                     if let InputEvent::Change = ev {
                         let secret = i.read(cx).value().trim().to_string();
-                        crate::secrets::store_network_secret(
-                            &secret,
+                        let saved = crate::secrets::store_network_secret(
+                            &mut this.settings.network,
+                            secret.clone(),
                             crate::secrets::default_store(),
                         );
-                        this.settings.network.secret = secret;
+                        if let Some(n) = this.network_inputs.as_mut() {
+                            n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
+                        }
                         this.save_settings(cx);
                     }
                 },
@@ -185,6 +191,7 @@ impl Workspace {
             browser: browser(),
             drawn: 0,
             pairing: false,
+            secret_note: None,
             _watch: watch,
         });
     }
@@ -246,11 +253,19 @@ impl Workspace {
             n.pairing = false;
             if let Ok(p) = &r {
                 let secret = p.secret.display();
-                crate::secrets::store_network_secret(&secret, crate::secrets::default_store());
+                let saved = crate::secrets::store_network_secret(
+                    &mut self.settings.network,
+                    secret.clone(),
+                    crate::secrets::default_store(),
+                );
+                n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
+                if saved.is_err() {
+                    self.status
+                        .push_str(" The secret was not saved: see below.");
+                }
                 n.secret
                     .update(cx, |st, cx| st.set_value(secret.clone(), window, cx));
                 n.code.update(cx, |st, cx| st.set_value("", window, cx));
-                self.settings.network.secret = secret;
                 self.settings.network.address = address.to_string();
                 self.save_settings(cx);
             }
@@ -333,11 +348,26 @@ impl Workspace {
             .child(Self::pref_row(
                 "Secret",
                 field("pref-net-secret", inputs.map(|n| &n.secret), true),
-                Some(Self::note(
-                    "The secret the host prints when it starts. The connection is encrypted and \
-                     the host refuses anyone without it.",
-                    cx,
-                )),
+                Some(
+                    div()
+                        .v_flex()
+                        .gap_1()
+                        .child(Self::note(
+                            "The secret the host prints when it starts. The connection is \
+                             encrypted and the host refuses anyone without it.",
+                            cx,
+                        ))
+                        .children(inputs.and_then(|n| n.secret_note.clone()).map(|why| {
+                            tid(
+                                "pref-net-secret-note",
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(palette(cx).warn)
+                                    .child(why),
+                            )
+                        }))
+                        .into_any_element(),
+                ),
                 cx,
             ))
             .child(Self::pref_row(
