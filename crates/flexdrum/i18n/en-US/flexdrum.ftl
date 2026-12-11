@@ -1587,3 +1587,55 @@ setups-default-negative-on-tip = New negative previews start from this setup: cl
 setups-default-negative-tip = Start new negative previews from this setup
 setups-rename = Rename
 setups-export-tip = Save as a { -flexcolor } setup file
+
+## Roll
+
+roll-field-roll = Roll
+roll-field-camera = Camera
+roll-field-lens = Lens
+roll-field-film = Film
+roll-field-ei = Shot at EI
+roll-field-next-frame = Next frame
+roll-field-format = Format
+roll-field-developer = Developer
+roll-field-lab = Lab
+roll-field-shot = Shot on
+roll-field-place = Place
+# The photographer.
+roll-field-by = By
+roll-field-copyright = Copyright
+roll-field-keywords = Keywords
+roll-field-notes = Notes
+roll-field-frame = Frame
+roll-field-caption = Caption
+roll-hint-ei = box speed
+roll-hint-date = YYYY-MM-DD
+roll-hint-keywords = street, night
+roll-hint-frame-keywords = added to the roll's
+status-roll-save-failed = Could not save the roll: { $error }
+status-roll-new = New roll { $roll }: scans join it until you end it.
+# $save: the Save shortcut.
+status-roll-assigned = { $count } scan(s) on roll { $roll }; save them ({ $save }) to keep it in the files.
+# $kind: the film type; $engine: the develop engine's name.
+status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+# $process: such as C-41; $discontinued: yes or no.
+roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
+        [yes] { " " }(discontinued)
+       *[no] {""}
+    }
+roll-stock-defaults = Use film defaults
+roll-stock-defaults-tip = Film type and engine for this stock, on the selected document
+roll-stock-unknown = Not in the stock list.
+roll-newer = Newer roll
+roll-none = No roll
+roll-older = Older roll
+roll-new-tip = Start a roll; scans join it until you end it
+roll-end-tip = End the roll (new scans join none)
+roll-none-note = Scans join no roll. Start one to number frames and carry camera, film and dates into the files.
+roll-more = More details
+roll-date-format = Dates are YYYY-MM-DD.
+roll-scan-on = This scan is on roll { $roll }.
+roll-take-off = Take off roll
+roll-scan-on-none = This scan is on no roll.
+roll-assign-many = Put { $count } scans on this roll
+roll-assign = Put on this roll

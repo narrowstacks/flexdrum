@@ -24,6 +24,7 @@ use super::shortcuts;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 use flexdrum_imaging::ScanDocumentExt;
@@ -99,49 +100,50 @@ impl Field {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
-            Field::Label => "Roll",
-            Field::Camera => "Camera",
-            Field::Lens => "Lens",
-            Field::Stock => "Film",
-            Field::Ei => "Shot at EI",
-            Field::NextFrame => "Next frame",
-            Field::Format => "Format",
-            Field::Developer => "Developer",
-            Field::Lab => "Lab",
-            Field::Shot => "Shot on",
-            Field::Location => "Place",
-            Field::Photographer => "By",
-            Field::Copyright => "Copyright",
-            Field::Keywords => "Keywords",
-            Field::Notes => "Notes",
-            Field::FrameNo => "Frame",
-            Field::Caption => "Caption",
-            Field::FrameKeywords => "Keywords",
+            Field::Label => t!("roll-field-roll"),
+            Field::Camera => t!("roll-field-camera"),
+            Field::Lens => t!("roll-field-lens"),
+            Field::Stock => t!("roll-field-film"),
+            Field::Ei => t!("roll-field-ei"),
+            Field::NextFrame => t!("roll-field-next-frame"),
+            Field::Format => t!("roll-field-format"),
+            Field::Developer => t!("roll-field-developer"),
+            Field::Lab => t!("roll-field-lab"),
+            Field::Shot => t!("roll-field-shot"),
+            Field::Location => t!("roll-field-place"),
+            Field::Photographer => t!("roll-field-by"),
+            Field::Copyright => t!("roll-field-copyright"),
+            Field::Keywords | Field::FrameKeywords => t!("roll-field-keywords"),
+            Field::Notes => t!("roll-field-notes"),
+            Field::FrameNo => t!("roll-field-frame"),
+            Field::Caption => t!("roll-field-caption"),
         }
     }
 
-    fn placeholder(self) -> &'static str {
+    /// An example of what goes in the field: names of real cameras, lenses and films stay as
+    /// they are; the rest is in the app's language.
+    fn placeholder(self) -> String {
         match self {
-            Field::Label => "2026-041",
-            Field::Camera => "Nikon F3",
-            Field::Lens => "50mm f/1.4",
-            Field::Stock => "Portra 400",
-            Field::Ei => "box speed",
-            Field::NextFrame => "1",
-            Field::Format => "135, 120, 4x5",
-            Field::Developer => "D-76 1:1",
-            Field::Lab => "",
-            Field::Shot => "YYYY-MM-DD",
-            Field::Location => "",
-            Field::Photographer => "",
-            Field::Copyright => "",
-            Field::Keywords => "street, night",
-            Field::Notes => "",
-            Field::FrameNo => "12",
-            Field::Caption => "",
-            Field::FrameKeywords => "added to the roll's",
+            Field::Label => "2026-041".into(),
+            Field::Camera => "Nikon F3".into(),
+            Field::Lens => "50mm f/1.4".into(),
+            Field::Stock => "Portra 400".into(),
+            Field::Ei => t!("roll-hint-ei"),
+            Field::NextFrame => "1".into(),
+            Field::Format => "135, 120, 4x5".into(),
+            Field::Developer => "D-76 1:1".into(),
+            Field::Shot => t!("roll-hint-date"),
+            Field::Keywords => t!("roll-hint-keywords"),
+            Field::FrameNo => "12".into(),
+            Field::FrameKeywords => t!("roll-hint-frame-keywords"),
+            Field::Lab
+            | Field::Location
+            | Field::Photographer
+            | Field::Copyright
+            | Field::Notes
+            | Field::Caption => String::new(),
         }
     }
 
@@ -379,7 +381,7 @@ impl Workspace {
     /// Saves `r` as the current roll and gives open scans of that roll the new values.
     fn store_roll(&mut self, r: StoredRoll) {
         if let Err(e) = self.roll_ui.store.save(&r) {
-            self.status = format!("Could not save the roll: {e}");
+            self.status = t!("status-roll-save-failed", error = e.to_string());
         }
         for d in &mut self.docs {
             if let Some(mut c) = d.doc().catalog()
@@ -424,10 +426,7 @@ impl Workspace {
             next_frame: "1".into(),
         };
         self.store_roll(r.clone());
-        self.status = format!(
-            "New roll {}: scans join it until you end it.",
-            r.roll.title()
-        );
+        self.status = t!("status-roll-new", roll = r.roll.title());
         self.set_current_roll(Some(r), cx);
     }
 
@@ -490,10 +489,11 @@ impl Workspace {
         }
         self.store_roll(r);
         self.roll_ui.rev += 1;
-        self.status = format!(
-            "{n} scan(s) on roll {}; save them ({}) to keep it in the files.",
-            self.roll_ui.current.as_ref().map_or("", |r| r.roll.title()),
-            shortcuts::shortcut_hint("Save", cx)
+        self.status = t!(
+            "status-roll-assigned",
+            count = n,
+            roll = self.roll_ui.current.as_ref().map_or("", |r| r.roll.title()),
+            save = shortcuts::shortcut_hint("Save", cx)
         );
         cx.notify();
     }
@@ -542,11 +542,11 @@ impl Workspace {
                 self.ensure_render(i, cx);
             }
         }
-        self.status = format!(
-            "{}: {} with the {:?} engine.",
-            stock.name,
-            stock.kind.label(),
-            self.engine
+        self.status = t!(
+            "status-roll-stock-defaults",
+            stock = stock.name.clone(),
+            kind = stock.kind.label(),
+            engine = format!("{:?}", self.engine)
         );
         cx.notify();
     }
@@ -687,17 +687,13 @@ impl Workspace {
         let mut out = div().v_flex().gap_1().pl(px(80.)).pb_1();
         match self.roll_ui.stock() {
             Some(s) => {
-                out = out.child(note(format!(
-                    "{}: {}, ISO {}, {}{}",
-                    s.name,
-                    s.kind.label(),
-                    s.iso,
-                    s.process,
-                    if s.discontinued {
-                        " (discontinued)"
-                    } else {
-                        ""
-                    }
+                out = out.child(note(t!(
+                    "roll-stock-line",
+                    stock = s.name.clone(),
+                    kind = s.kind.label(),
+                    iso = s.iso,
+                    process = s.process.to_string(),
+                    discontinued = if s.discontinued { "yes" } else { "no" }
                 )));
                 out = out.child(tid(
                     "roll-stock-defaults",
@@ -708,15 +704,15 @@ impl Workspace {
                         cx,
                     )
                     .icon(icon(IconName::WandSparkles))
-                    .label("Use film defaults")
-                    .tooltip("Film type and engine for this stock, on the selected document")
+                    .label(t!("roll-stock-defaults"))
+                    .tooltip(t!("roll-stock-defaults-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.use_stock_defaults(cx))),
                 ));
             }
             None => {
                 let hits = self.roll_ui.stocks.search(&typed);
                 if hits.is_empty() {
-                    out = out.child(note("Not in the stock list.".into()));
+                    out = out.child(note(t!("roll-stock-unknown")));
                 }
                 let mut chips = div().h_flex().flex_wrap().gap_1();
                 for (n, s) in hits.into_iter().take(3).enumerate() {
@@ -770,7 +766,7 @@ impl Workspace {
             .items_center()
             .child(tid(
                 "roll-prev",
-                tool_button("roll-prev", IconName::ChevronLeft, "Newer roll")
+                tool_button("roll-prev", IconName::ChevronLeft, t!("roll-newer"))
                     .xsmall()
                     .disabled(!has_rolls)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_roll(-1, cx))),
@@ -782,11 +778,11 @@ impl Workspace {
                     .truncate()
                     .text_role(TextRole::Title, cx)
                     .text_color(if current.is_some() { p.fg } else { p.muted })
-                    .child(current.map_or("No roll".to_string(), |r| r.roll.title().to_string())),
+                    .child(current.map_or(t!("roll-none"), |r| r.roll.title().to_string())),
             )
             .child(tid(
                 "roll-next",
-                tool_button("roll-next", IconName::ChevronRight, "Older roll")
+                tool_button("roll-next", IconName::ChevronRight, t!("roll-older"))
                     .xsmall()
                     .disabled(!has_rolls)
                     .on_click(cx.listener(|this, _, _, cx| this.cycle_roll(1, cx))),
@@ -795,29 +791,21 @@ impl Workspace {
                 "roll-new",
                 button("roll-new", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::Plus))
-                    .label("New")
-                    .tooltip("Start a roll; scans join it until you end it")
+                    .label(t!("names-new"))
+                    .tooltip(t!("roll-new-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.new_roll(cx))),
             ))
             .child(tid(
                 "roll-end",
-                tool_button(
-                    "roll-end",
-                    IconName::X,
-                    "End the roll (new scans join none)",
-                )
-                .xsmall()
-                .disabled(current.is_none())
-                .on_click(cx.listener(|this, _, _, cx| this.set_current_roll(None, cx))),
+                tool_button("roll-end", IconName::X, t!("roll-end-tip"))
+                    .xsmall()
+                    .disabled(current.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.set_current_roll(None, cx))),
             ));
         panel = panel.child(picker);
         match current {
             None => {
-                panel = panel.child(note(
-                    "Scans join no roll. Start one to number frames and carry camera, film and \
-                     dates into the files."
-                        .into(),
-                ));
+                panel = panel.child(note(t!("roll-none-note")));
             }
             Some(r) => {
                 for f in Field::MAIN {
@@ -838,7 +826,7 @@ impl Workspace {
                         } else {
                             IconName::ChevronRight
                         }))
-                        .label("More details")
+                        .label(t!("roll-more"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.roll_ui.more = !this.roll_ui.more;
                             cx.notify();
@@ -855,7 +843,7 @@ impl Workspace {
                         .map(|i| i.read(cx).value().to_string())
                         .unwrap_or_default();
                     if !shot.trim().is_empty() && r.roll.shot_from.is_none() {
-                        panel = panel.child(note("Dates are YYYY-MM-DD.".into()));
+                        panel = panel.child(note(t!("roll-date-format")));
                     }
                 }
             }
@@ -883,7 +871,7 @@ impl Workspace {
         match d.doc().catalog() {
             Some(c) => {
                 if current.is_none_or(|r| r.roll.id != c.roll.id) {
-                    panel = panel.child(note(format!("This scan is on roll {}.", c.roll.title())));
+                    panel = panel.child(note(t!("roll-scan-on", roll = c.roll.title())));
                 }
                 for f in Field::FRAME {
                     panel = panel.child(self.roll_input(f, cx));
@@ -895,13 +883,13 @@ impl Workspace {
                 row = row.child(tid(
                     "roll-remove",
                     button("roll-remove", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                        .label("Take off roll")
+                        .label(t!("roll-take-off"))
                         .on_click(cx.listener(|this, _, _, cx| this.remove_from_roll(cx))),
                 ));
                 panel = panel.child(row);
             }
             None => {
-                panel = panel.child(note("This scan is on no roll.".into()));
+                panel = panel.child(note(t!("roll-scan-on-none")));
                 if current.is_some() {
                     panel = panel.child(self.assign_button(marked, cx));
                 }
@@ -916,9 +904,9 @@ impl Workspace {
             button("roll-assign", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Film))
                 .label(if marked > 1 {
-                    format!("Put {marked} scans on this roll")
+                    t!("roll-assign-many", count = marked)
                 } else {
-                    "Put on this roll".into()
+                    t!("roll-assign")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.assign_roll(cx))),
         )
