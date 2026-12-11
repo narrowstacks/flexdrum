@@ -222,6 +222,11 @@ pub struct ExportSpec {
     /// Longest side as a percent of the image's (1 to 99); `None` keeps the full size. With a
     /// `long_edge` too, the smaller result wins. Never enlarges.
     pub scale_percent: Option<u32>,
+    /// Shortest side in pixels; `None` sets no limit. Never enlarges.
+    pub short_edge: Option<u32>,
+    /// Fit inside this width and height in pixels, the aspect ratio kept; `None` sets no limit.
+    /// Never enlarges.
+    pub fit: Option<(u32, u32)>,
     /// Pixels per inch written in the file (a print size); `None` writes the scan's own,
     /// scaled with any resize.
     pub ppi: Option<u32>,
@@ -245,6 +250,8 @@ impl Default for ExportSpec {
             quality: 90,
             long_edge: None,
             scale_percent: None,
+            short_edge: None,
+            fit: None,
             ppi: None,
             sharpening: OutputSharpening::Off,
             dng_content: DngContent::Scan,
@@ -270,25 +277,33 @@ impl ExportSpec {
         self.quality.clamp(1, 100)
     }
 
-    /// The output size of a `width` x `height` image.
+    /// The output size of a `width` x `height` image: every size limit set applies, and the
+    /// smallest result wins. Never enlarges.
     pub fn output_size(&self, width: usize, height: usize) -> (usize, usize) {
-        let long = width.max(height);
-        let by_percent = self
-            .scale_percent
-            .map(|p| (long as f64 * f64::from(p) / 100.0).round() as usize);
-        let edge = [self.long_edge.map(|e| e as usize), by_percent]
-            .into_iter()
-            .flatten()
-            .filter(|e| *e > 0)
-            .min();
-        match edge {
-            Some(edge) if edge < long => {
-                let s = edge as f64 / long as f64;
-                let fit = |v: usize| ((v as f64 * s).round() as usize).clamp(1, edge);
-                (fit(width), fit(height))
-            }
-            _ => (width, height),
+        let (long, short) = (width.max(height), width.min(height));
+        if long == 0 {
+            return (width, height);
         }
+        let ratio = |target: u32, side: usize| f64::from(target) / side as f64;
+        let mut scales = Vec::new();
+        if let Some(e) = self.long_edge.filter(|e| *e > 0) {
+            scales.push(ratio(e, long));
+        }
+        if let Some(p) = self.scale_percent.filter(|p| *p > 0) {
+            scales.push(f64::from(p) / 100.0);
+        }
+        if let Some(e) = self.short_edge.filter(|e| *e > 0) {
+            scales.push(ratio(e, short.max(1)));
+        }
+        if let Some((w, h)) = self.fit.filter(|(w, h)| *w > 0 && *h > 0) {
+            scales.push(ratio(w, width.max(1)).min(ratio(h, height.max(1))));
+        }
+        let s = scales.into_iter().fold(1.0_f64, f64::min);
+        if s >= 1.0 {
+            return (width, height);
+        }
+        let fit = |v: usize| ((v as f64 * s).round() as usize).clamp(1, v);
+        (fit(width), fit(height))
     }
 
     /// Whether the image is processed beyond the plain render (resized or sharpened).
@@ -1725,6 +1740,32 @@ mod tests {
         assert_eq!(spec(Some(30), Some(50)).output_size(120, 80), (30, 20));
         assert_eq!(spec(Some(500), None).output_size(120, 80), (120, 80));
         assert_eq!(spec(None, Some(100)).output_size(120, 80), (120, 80));
+    }
+
+    #[test]
+    fn output_size_follows_the_short_edge_and_the_fit_box() {
+        let short = |e| ExportSpec {
+            short_edge: Some(e),
+            ..ExportSpec::default()
+        };
+        let fit = |w, h| ExportSpec {
+            fit: Some((w, h)),
+            ..ExportSpec::default()
+        };
+        assert_eq!(short(40).output_size(120, 80), (60, 40));
+        assert_eq!(short(40).output_size(80, 120), (40, 60));
+        assert_eq!(short(200).output_size(120, 80), (120, 80));
+        // The box holds the whole picture, whichever side limits it.
+        assert_eq!(fit(60, 60).output_size(120, 80), (60, 40));
+        assert_eq!(fit(100, 20).output_size(120, 80), (30, 20));
+        assert_eq!(fit(500, 500).output_size(120, 80), (120, 80));
+        // Limits together: the smallest wins.
+        let both = ExportSpec {
+            long_edge: Some(90),
+            short_edge: Some(40),
+            ..ExportSpec::default()
+        };
+        assert_eq!(both.output_size(120, 80), (60, 40));
     }
 
     #[test]
