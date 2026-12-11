@@ -154,13 +154,13 @@ impl Workspace {
                     if let InputEvent::Change = ev {
                         let secret = i.read(cx).value().trim().to_string();
                         let saved = crate::secrets::store_network_secret(
-                            &secret,
+                            &mut this.settings.network,
+                            secret.clone(),
                             crate::secrets::default_store(),
                         );
                         if let Some(n) = this.network_inputs.as_mut() {
                             n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
                         }
-                        this.settings.network.secret = secret;
                         this.save_settings(cx);
                     }
                 },
@@ -253,13 +253,19 @@ impl Workspace {
             n.pairing = false;
             if let Ok(p) = &r {
                 let secret = p.secret.display();
-                let saved =
-                    crate::secrets::store_network_secret(&secret, crate::secrets::default_store());
+                let saved = crate::secrets::store_network_secret(
+                    &mut self.settings.network,
+                    secret.clone(),
+                    crate::secrets::default_store(),
+                );
                 n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
+                if saved.is_err() {
+                    self.status
+                        .push_str(" The secret was not saved: see below.");
+                }
                 n.secret
                     .update(cx, |st, cx| st.set_value(secret.clone(), window, cx));
                 n.code.update(cx, |st, cx| st.set_value("", window, cx));
-                self.settings.network.secret = secret;
                 self.settings.network.address = address.to_string();
                 self.save_settings(cx);
             }
