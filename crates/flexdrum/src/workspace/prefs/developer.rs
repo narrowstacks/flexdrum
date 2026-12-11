@@ -7,6 +7,7 @@ use gpui_kit::*;
 use super::model::{AppSettings, PerfOverlay, config_dir};
 use crate::diagnostics::{self, Facts, ScannerFacts};
 use crate::logging::{self, Level};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, segment, segmented};
 use crate::workspace::Workspace;
@@ -21,8 +22,8 @@ impl Workspace {
         for o in PerfOverlay::ALL {
             overlay = overlay.child(
                 segment(
-                    SharedString::from(format!("pref-perf-{}", o.label().to_lowercase())),
-                    o.label(),
+                    SharedString::from(format!("pref-perf-{}", o.key().to_lowercase())),
+                    &o.label(),
                     None,
                     s.perf_overlay == o,
                     false,
@@ -39,7 +40,7 @@ impl Workspace {
             level = level.child(
                 segment(
                     SharedString::from(format!("pref-log-{}", l.label().to_lowercase())),
-                    l.label(),
+                    &level_label(l),
                     None,
                     s.log.level == l,
                     false,
@@ -54,28 +55,28 @@ impl Workspace {
         let areas = Self::stack([
             Self::pref_check(
                 "pref-log-transport",
-                "Scanner and transport",
+                t!("prefs-dev-log-transport"),
                 s.log.transport,
                 |s| s.dev.log.transport = !s.dev.log.transport,
                 cx,
             ),
             Self::pref_check(
                 "pref-log-imaging",
-                "Imaging, files and library",
+                t!("prefs-dev-log-imaging"),
                 s.log.imaging,
                 |s| s.dev.log.imaging = !s.dev.log.imaging,
                 cx,
             ),
             Self::pref_check(
                 "pref-log-batch",
-                "Scanning sessions and batch",
+                t!("prefs-dev-log-batch"),
                 s.log.batch,
                 |s| s.dev.log.batch = !s.dev.log.batch,
                 cx,
             ),
             Self::pref_check(
                 "pref-log-ui",
-                "Interface",
+                t!("prefs-dev-log-ui"),
                 s.log.ui,
                 |s| s.dev.log.ui = !s.dev.log.ui,
                 cx,
@@ -95,7 +96,7 @@ impl Workspace {
                     ButtonSize::Small,
                     cx,
                 )
-                .label(crate::platform::reveal_label().replacen("Show", "Show log", 1))
+                .label(t!("prefs-dev-show-log", os = crate::i18n::os()))
                 .unavailable(!exists)
                 .on_click(cx.listener(|_, _, _, cx| {
                     if let Some(f) = logging::current_file() {
@@ -111,7 +112,7 @@ impl Workspace {
                     ButtonSize::Small,
                     cx,
                 )
-                .label("Open log")
+                .label(t!("prefs-dev-open-log"))
                 .unavailable(!exists)
                 .on_click(cx.listener(|_, _, _, cx| {
                     if let Some(f) = logging::current_file() {
@@ -130,7 +131,7 @@ impl Workspace {
                     ButtonSize::Small,
                     cx,
                 )
-                .label("Copy diagnostics")
+                .label(t!("prefs-dev-copy-diagnostics"))
                 .on_click(cx.listener(|this, _, _, cx| this.copy_diagnostics(cx))),
             ))
             .child(tid(
@@ -141,27 +142,24 @@ impl Workspace {
                     ButtonSize::Small,
                     cx,
                 )
-                .label("Save diagnostics bundle...")
+                .label(t!("prefs-dev-save-diagnostics"))
                 .on_click(cx.listener(|this, _, _, cx| this.save_diagnostics(cx))),
             ));
 
         div()
             .v_flex()
-            .child(Self::pref_group("Performance", cx))
+            .child(Self::pref_group(&t!("prefs-dev-group-performance"), cx))
             .child(Self::pref_row(
-                "Overlay",
+                &t!("prefs-dev-overlay"),
                 overlay,
-                Some(Self::note(
-                    "Frame rate and frame times of the viewer, in its top left corner. Full adds tiles, GPU images, memory and background jobs.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-overlay-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Slow frames",
+                &t!("prefs-dev-slow-frames"),
                 Self::pref_check(
                     "pref-dev-slow",
-                    "Log viewer frames that take over 50 ms",
+                    t!("prefs-dev-slow-frames-check"),
                     s.warn_slow_frames,
                     |s| s.dev.warn_slow_frames = !s.dev.warn_slow_frames,
                     cx,
@@ -169,27 +167,24 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Viewer", cx))
+            .child(Self::pref_group(&t!("prefs-dev-group-viewer"), cx))
             .child(Self::pref_row(
-                "Tiles",
+                &t!("prefs-dev-tiles"),
                 Self::pref_check(
                     "pref-dev-tiles",
-                    "Outline full-resolution tiles",
+                    t!("prefs-dev-tiles-check"),
                     s.tile_bounds,
                     |s| s.dev.tile_bounds = !s.dev.tile_bounds,
                     cx,
                 ),
-                Some(Self::note(
-                    "White when a tile is ready, red while it renders. Tiles appear when zoomed in past the view's resolution.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-tiles-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Redraws",
+                &t!("prefs-dev-redraws"),
                 Self::pref_check(
                     "pref-dev-flash",
-                    "Ring each area in a new color when it redraws",
+                    t!("prefs-dev-redraws-check"),
                     s.flash_repaints,
                     |s| s.dev.flash_repaints = !s.dev.flash_repaints,
                     cx,
@@ -197,63 +192,49 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Log", cx))
+            .child(Self::pref_group(&t!("prefs-dev-group-log"), cx))
             .child(Self::pref_row(
-                "Level",
+                &t!("prefs-dev-level"),
                 level,
-                Some(Self::note(
-                    "Errors and warnings are always kept. Debug and Trace can grow the file quickly; it rotates at 5 MB.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-level-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Detail for",
+                &t!("prefs-dev-detail-for"),
                 areas,
-                Some(Self::note(
-                    "Areas switched off keep only warnings and errors.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-detail-for-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "SCSI",
+                &t!("prefs-dev-scsi"),
                 Self::pref_check(
                     "pref-log-scsi",
-                    "Log every command sent to the scanner",
+                    t!("prefs-dev-scsi-check"),
                     s.log.scsi_trace,
                     |s| s.dev.log.scsi_trace = !s.dev.log.scsi_trace,
                     cx,
                 ),
-                Some(Self::note(
-                    "One line per command with the reply's length; image lines are never logged.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-scsi-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "File",
+                &t!("prefs-dev-file"),
                 div()
                     .v_flex()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_role(TextRole::Caption, cx)
-                            .truncate()
-                            .child(file.map_or("No log file".into(), |f| {
-                                f.display().to_string()
-                            })),
-                    )
+                    .child(div().text_role(TextRole::Caption, cx).truncate().child(
+                        file.map_or(t!("prefs-dev-no-log-file"), |f| f.display().to_string()),
+                    ))
                     .child(log_buttons),
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Bug reports", cx))
+            .child(Self::pref_group(&t!("prefs-dev-group-bug-reports"), cx))
             .child(Self::pref_row(
-                "Privacy",
+                &t!("prefs-dev-privacy"),
                 Self::pref_check(
                     "pref-diag-redact",
-                    "Leave out my home folder, user name and serial number",
+                    t!("prefs-dev-privacy-check"),
                     s.redact_paths,
                     |s| s.dev.redact_paths = !s.dev.redact_paths,
                     cx,
@@ -262,16 +243,13 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Diagnostics",
+                &t!("prefs-dev-diagnostics"),
                 diag_buttons,
-                Some(Self::note(
-                    "Version, system, scanner, the main settings and the recent log. The bundle adds the settings file and the full logs. No image data is included.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-diagnostics-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Scanner state",
+                &t!("prefs-dev-scanner-state"),
                 tid(
                     "pref-scanner-backups",
                     button(
@@ -280,16 +258,11 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label(
-                        crate::platform::reveal_label().replacen("Show", "Show state backups", 1),
-                    )
+                    .label(t!("prefs-dev-show-state-backups", os = crate::i18n::os()))
                     .unavailable(!backups.is_dir())
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&backups))),
                 ),
-                Some(Self::note(
-                    "Each scanner's calibration and settings pages, read (never written) whenever it connects and kept when they change, one folder per serial number. For a first connection, `flexctl bringup run` records a full session to send with a bug report.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-dev-scanner-state-note"), cx)),
                 cx,
             ))
     }
@@ -321,7 +294,7 @@ impl Workspace {
             self.settings.dev.redact_paths,
         );
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        self.status = "Diagnostics copied".into();
+        self.status = t!("status-diagnostics-copied");
         cx.notify();
     }
 
@@ -343,15 +316,26 @@ impl Workspace {
                 &logging::files(),
                 redact,
             ) {
-                Ok(files) => format!(
-                    "Diagnostics saved: {} files in {}",
-                    files.len(),
-                    dir.display()
+                Ok(files) => t!(
+                    "status-diagnostics-saved",
+                    count = files.len(),
+                    folder = dir.display().to_string()
                 ),
-                Err(e) => format!("Could not save diagnostics: {e}"),
+                Err(e) => t!("status-diagnostics-failed", error = e.to_string()),
             };
             cx.notify();
         });
+    }
+}
+
+/// A log level's name in Settings.
+fn level_label(l: Level) -> String {
+    match l {
+        Level::Error => t!("prefs-dev-level-error"),
+        Level::Warn => t!("prefs-dev-level-warn"),
+        Level::Info => t!("prefs-dev-level-info"),
+        Level::Debug => t!("prefs-dev-level-debug"),
+        Level::Trace => t!("prefs-dev-level-trace"),
     }
 }
 
@@ -392,7 +376,7 @@ fn settings_summary(s: &AppSettings) -> Vec<(String, String)> {
             format!("{:?} {:?}", s.effects_quality, s.effects_rate),
         ),
         ("performance", format!("{:?}", s.performance)),
-        ("perf overlay", d.perf_overlay.label().to_string()),
+        ("perf overlay", d.perf_overlay.key().to_string()),
         ("log level", d.log.level.label().to_string()),
         ("log detail for", areas.join(" ")),
         ("scsi trace", d.log.scsi_trace.to_string()),

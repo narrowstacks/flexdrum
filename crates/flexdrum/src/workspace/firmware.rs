@@ -431,7 +431,7 @@ impl Workspace {
                         ButtonSize::Small,
                         cx,
                     )
-                    .label(crate::platform::reveal_label())
+                    .label(crate::i18n::reveal_label())
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&dir))),
                 ))
             })

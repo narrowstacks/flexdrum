@@ -22,7 +22,7 @@ pub fn sheet_surface(cx: &App) -> Div {
 }
 
 /// The header of a sheet titled `title`; add the close button as its last child.
-pub fn sheet_header(name: IconName, title: &'static str, cx: &App) -> Div {
+pub fn sheet_header(name: IconName, title: &str, cx: &App) -> Div {
     let p = palette(cx);
     div()
         .h_flex()
@@ -41,6 +41,6 @@ pub fn sheet_header(name: IconName, title: &'static str, cx: &App) -> Div {
                 .min_w_0()
                 .truncate()
                 .text_role(TextRole::Title, cx)
-                .child(title),
+                .child(title.to_string()),
         )
 }

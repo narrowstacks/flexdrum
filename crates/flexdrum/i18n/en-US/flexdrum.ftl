@@ -369,3 +369,440 @@ status-progress = { $task } { $percent }%
 library-empty-title = No scans in the library yet
 library-empty-body = Import folders of 3F or TIFF scans. Every scan you make or open joins the library too.
 library-import-scans = Import scans...
+
+## Sheets (dialogs over the window)
+
+sheet-settings = Settings
+sheet-about = About
+sheet-firmware = Scanner Firmware
+sheet-shortcuts = Keyboard Shortcuts
+sheet-paste-adjustments = Paste Adjustments
+sheet-unsaved-changes = Unsaved Changes
+sheet-update-export = Update Export
+sheet-source-missing = Source Scan Not Found
+sheet-export = Export
+sheet-export-marked = Export Marked
+sheet-disk-space = Not Enough Disk Space
+sheet-quit-while-busy = Quit { -app-name }?
+sheet-close = Close (Esc)
+
+## About
+
+# $version: the app version (0.1.0).
+about-version = Version { $version }
+about-description = Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad.
+about-license = Free software under the GNU General Public License, version 3 or later. It comes with no warranty.
+about-ijg = JPEG export is based in part on the work of the Independent JPEG Group.
+
+## Settings
+
+prefs-pane-appearance = Appearance
+prefs-pane-scanning = Scanning
+prefs-pane-scanner = Scanner
+prefs-pane-output = Output
+prefs-pane-viewer = Viewer
+prefs-pane-performance = Performance
+prefs-pane-notifications = Notifications
+prefs-pane-shortcuts = Shortcuts
+prefs-pane-shortcuts-title = Keyboard Shortcuts
+prefs-pane-developer = Developer
+# The performance overlay choices (Settings > Developer).
+prefs-perf-overlay-off = Off
+prefs-perf-overlay-fps = FPS
+prefs-perf-overlay-graph = Graph
+prefs-perf-overlay-full = Full
+
+## Settings > Developer
+
+prefs-dev-group-performance = Performance
+prefs-dev-overlay = Overlay
+prefs-dev-overlay-note = Frame rate and frame times of the viewer, in its top left corner. Full adds tiles, GPU images, memory and background jobs.
+prefs-dev-slow-frames = Slow frames
+prefs-dev-slow-frames-check = Log viewer frames that take over 50 ms
+prefs-dev-group-viewer = Viewer
+prefs-dev-tiles = Tiles
+prefs-dev-tiles-check = Outline full-resolution tiles
+prefs-dev-tiles-note = White when a tile is ready, red while it renders. Tiles appear when zoomed in past the view's resolution.
+prefs-dev-redraws = Redraws
+prefs-dev-redraws-check = Ring each area in a new color when it redraws
+prefs-dev-group-log = Log
+prefs-dev-level = Level
+prefs-dev-level-note = Errors and warnings are always kept. Debug and Trace can grow the file quickly; it rotates at 5 MB.
+prefs-dev-level-error = Error
+prefs-dev-level-warn = Warn
+prefs-dev-level-info = Info
+prefs-dev-level-debug = Debug
+prefs-dev-level-trace = Trace
+prefs-dev-detail-for = Detail for
+prefs-dev-detail-for-note = Areas switched off keep only warnings and errors.
+prefs-dev-log-transport = Scanner and transport
+prefs-dev-log-imaging = Imaging, files and library
+prefs-dev-log-batch = Scanning sessions and batch
+prefs-dev-log-ui = Interface
+prefs-dev-scsi = SCSI
+prefs-dev-scsi-check = Log every command sent to the scanner
+prefs-dev-scsi-note = One line per command with the reply's length; image lines are never logged.
+prefs-dev-file = File
+prefs-dev-no-log-file = No log file
+# $os: macos or other (i18n::os).
+prefs-dev-show-log = { $os ->
+    [macos] Show log in Finder
+   *[other] Show log in folder
+}
+prefs-dev-open-log = Open log
+prefs-dev-group-bug-reports = Bug reports
+prefs-dev-privacy = Privacy
+prefs-dev-privacy-check = Leave out my home folder, user name and serial number
+prefs-dev-diagnostics = Diagnostics
+prefs-dev-diagnostics-note = Version, system, scanner, the main settings and the recent log. The bundle adds the settings file and the full logs. No image data is included.
+prefs-dev-copy-diagnostics = Copy diagnostics
+prefs-dev-save-diagnostics = Save diagnostics bundle...
+prefs-dev-scanner-state = Scanner state
+prefs-dev-show-state-backups = { $os ->
+    [macos] Show state backups in Finder
+   *[other] Show state backups in folder
+}
+prefs-dev-scanner-state-note = Each scanner's calibration and settings pages, read (never written) whenever it connects and kept when they change, one folder per serial number. For a first connection, `flexctl bringup run` records a full session to send with a bug report.
+
+status-diagnostics-copied = Diagnostics copied
+# $count: files written; $folder: the folder's path.
+status-diagnostics-saved = Diagnostics saved: { $count } files in { $folder }
+# $error: the system's error message, in English.
+status-diagnostics-failed = Could not save diagnostics: { $error }
+
+## File manager names (platform)
+
+# $os: macos or other (i18n::os).
+reveal-in-file-manager = { $os ->
+    [macos] Show in Finder
+   *[other] Show in folder
+}
+trash-trash = Trash
+trash-recycle-bin = Recycle Bin
+
+## Settings > Viewer
+
+prefs-viewer-group-color = Color
+prefs-viewer-color-management = Color management
+prefs-viewer-manage-display = Show images as they export, matched to the display
+prefs-viewer-color-management-note = Through the export's color space (Settings > Output) and the display profile. Off shows the developed pixels unconverted, for comparison. The histogram always shows the export's values.
+prefs-viewer-cache = Cache
+prefs-viewer-cache-note = Scans' working copies and focus maps are kept here, so a scan reopens without reading the whole file. The least recently used go first.
+prefs-viewer-preview-color-accuracy = Preview color accuracy
+prefs-viewer-preview-color-accuracy-note = How finely the preview's color conversion is sampled. High is closer to the export (mostly in saturated shadows) but takes about 3 times longer to set up when the color settings change. Exports are not affected.
+prefs-viewer-display-profile = Display profile
+prefs-viewer-group-image = Image
+prefs-viewer-histogram = Histogram
+prefs-viewer-hist = Show the histogram
+prefs-viewer-clipping = Clipping
+prefs-viewer-clip-lo = Show clipped shadows in blue
+prefs-viewer-clip-hi = Show clipped highlights in red
+prefs-viewer-crop = Crop
+prefs-viewer-labels = Show size and resolution
+prefs-viewer-grid = Grid
+prefs-viewer-grid-2 = Show a grid over the image
+prefs-viewer-grid-note = For checking horizons and verticals. Spaced in the unit below; a scan's pixels are its own.
+prefs-viewer-units = Units
+prefs-viewer-units-note = For the crop's place and size, the grid and print sizes. Pixels are the finished scan's.
+prefs-viewer-group-panels = Panels
+prefs-viewer-show = Show
+prefs-viewer-right = Adjustments
+prefs-viewer-strip = Filmstrip
+prefs-viewer-group-live-scan = Live scan
+prefs-viewer-unscanned-area = Unscanned area
+prefs-viewer-effects-quality = Effects quality
+prefs-viewer-frame-rate = Frame rate
+prefs-viewer-scan-line = Scan line
+prefs-viewer-glow = Glow around the scan line
+prefs-viewer-use-profile = Use profile
+# $hz: the screen's refresh rate (120).
+prefs-viewer-frame-rate-note = Auto: 60 fps with full effects, 30 with light. Native: this screen's { $hz } Hz.
+# $gb: whole gigabytes (20).
+prefs-viewer-cache-size = { $gb } GB
+prefs-viewer-choose-display-profile = Choose display profile...
+prefs-viewer-use-screen-profile = Use the screen's profile
+# $origin: one of the prefs-viewer-origin-* texts; $os: macos or other.
+prefs-viewer-display-note = { $origin }. { $os ->
+    [macos] Follows the window to another screen.
+   *[other] Choose your monitor's profile if it is not close to sRGB.
+}
+prefs-viewer-origin-env = From FLEXDRUM_DISPLAY_PROFILE
+# $file: the profile's path.
+prefs-viewer-origin-file = Chosen file { $file }
+prefs-viewer-origin-system = From the window's screen
+prefs-viewer-origin-srgb = sRGB (no display profile known)
+prefs-viewer-live-none = None
+prefs-viewer-live-blur = Blur
+prefs-viewer-live-shimmer = Shimmer
+prefs-viewer-live-aurora = Aurora
+prefs-viewer-live-embers = Embers
+prefs-viewer-quality-auto = Auto
+prefs-viewer-quality-light = Light
+prefs-viewer-quality-full = Full
+prefs-viewer-rate-auto = Auto
+prefs-viewer-rate-native = Native
+prefs-viewer-accuracy-standard = Standard
+prefs-viewer-accuracy-high = High
+
+# $profile: the display profile's name (Display P3).
+status-display-profile = Display profile: { $profile }
+# $file: the chosen file's path; $error: why it cannot be used, in English for now.
+status-display-profile-failed = Could not use { $file }: { $error }
+
+## Settings > Scanning
+
+prefs-scanning-group-new-documents = New documents
+prefs-scanning-holder = Holder
+prefs-scanning-detect = Detect the holder automatically
+prefs-scanning-batch = Batch
+prefs-scanning-check-holder = Check the holder before each batch scan
+prefs-scanning-batch-note = Costs one holder read per job, and stops the batch if the holder was changed or removed. { -flexcolor } does not check.
+prefs-scanning-film-type = Film type
+prefs-scanning-negative-conversion = Negative conversion
+prefs-scanning-negative-conversion-note = Positives always use { -flexcolor }'s conversion.
+prefs-scanning-group-calibration = Calibration
+prefs-scanning-every-scan = Every scan
+prefs-scanning-cal-every = Calibrate before every scan
+prefs-scanning-every-scan-note = Off: reuse the last calibration, like { -flexcolor }.
+prefs-scanning-recalibrate-after-idle = Recalibrate after idle
+prefs-scanning-group-saved-files = Saved files
+prefs-scanning-3f-files = 3F files
+prefs-scanning-serial = Include the scanner's serial number
+prefs-scanning-3f-files-note = Exported TIFFs never carry it.
+prefs-scanning-group-simulator = Simulator
+prefs-scanning-speed = Speed
+prefs-scanning-group-negatives = Negatives
+prefs-scanning-batch-fit = Batch fit
+prefs-scanning-fit-each-scan-alone = Fit each scan on its own
+prefs-scanning-batch-fit-note = Off: the frames of a batch on Print or Flat share one roll fit over their scans once the batch is done. A roll you fitted on the preview is followed either way.
+prefs-scanning-group-frame-detection = Frame detection
+prefs-scanning-after-preview = After preview
+prefs-scanning-detect-after-preview = Detect frames after each preview
+prefs-scanning-after-preview-note = Crops every frame found, ready to Scan. When detection is unsure the preview stays uncropped and the status line says so.
+prefs-scanning-keep-film-base = Keep film base
+prefs-scanning-keep-film-base-note = Around each detected frame; below zero trims into the picture.
+prefs-scanning-skew = Skew
+prefs-scanning-straighten = Straighten skewed frames
+prefs-scanning-skew-note = { -app-name } 3F and TIFF files come out straight; Save for { -flexcolor } keeps the unturned box.
+
+## Settings > Scanner
+
+prefs-scanner-group-statistics = Statistics
+prefs-scanner-group-scanner = Scanner
+prefs-scanner-model = Model
+prefs-scanner-model-note = Connect a scanner or the simulator to see its details.
+prefs-scanner-model-2 = Model
+prefs-scanner-serial-number = Serial number
+prefs-scanner-serial-number-note = Partly hidden, as in exports: Settings > Scanning > 3F files leaves it out of files.
+prefs-scanner-firmware = Firmware
+prefs-scanner-connection = Connection
+prefs-scanner-calibration = Calibration
+prefs-scanner-scanner-counters = Scanner counters
+prefs-scanner-holders = Holders
+prefs-scanner-resolutions = Resolutions
+prefs-scanner-group-maintenance = Maintenance
+prefs-scanner-calibrations = Calibrations
+prefs-scanner-problems = Problems
+prefs-scanner-clean-every = Clean every
+prefs-scanner-clean-every-note = A reminder over the status bar when the drum and glass are due for cleaning; whichever comes first.
+prefs-scanner-clean-every-note-2 = Imacon recommends service every 25,000 scans or every 12 months, whichever comes first (15,000 scans if every scan goes through a feeder; previews count). It gives no fixed cleaning interval.
+prefs-scanner-group-statistics-2 = Statistics
+prefs-scanner-period = Period
+prefs-scanner-simulator = Simulator
+prefs-scanner-stats-sim = Include the simulator
+prefs-scanner-simulator-note = Simulator passes are always recorded, flagged, and left out unless this is on.
+prefs-scanner-stats-empty-note = Nothing recorded in this period yet.
+prefs-scanner-scanning-time = Scanning time
+prefs-scanner-passes = Passes
+prefs-scanner-written = Written
+prefs-scanner-per-frame = Per frame
+prefs-scanner-breakdown = Breakdown
+prefs-scanner-activity = Activity
+prefs-scanner-activity-note = Scans dark, previews light.
+
+## Settings > Output
+
+prefs-output-size-by = Size by
+prefs-output-size-by-note = Smaller images are never enlarged. Resized in linear light.
+prefs-output-long-edge = Long edge
+prefs-output-long-edge-2 = Long edge
+prefs-output-long-edge-2-note = Percent of the scan's size.
+prefs-output-long-edge-3 = Long edge
+prefs-output-resolution = Resolution
+prefs-output-group-files = Files
+prefs-output-folder = Folder
+prefs-output-3f-files = 3F files
+prefs-output-max-compat = Maximum { -flexcolor } compatibility
+prefs-output-3f-files-note = Also write binary settings for { -flexcolor } versions older than 4.x ({ -flexcolor } 3F saves only).
+prefs-output-group-file-names = File names
+prefs-output-group-export = Export
+prefs-output-format = Format
+prefs-output-negatives = Negatives
+prefs-output-negatives-note = Scan: the raw negative, to invert in the raw editor. Linear positive: the Print or Flat engine's inversion before its tone curve. Slides are always the scan.
+prefs-output-bit-depth = Bit depth
+prefs-output-quality = Quality
+prefs-output-8-bit-samples = 8-bit samples
+prefs-output-8-bit-samples-note = Dither adds a fine fixed pattern that hides banding in smooth skies.
+prefs-output-output-sharpening = Output sharpening
+prefs-output-output-sharpening-note = For the export's own size, after resizing; separate from the image's sharpening.
+prefs-output-tiff-compression = TIFF compression
+prefs-output-compress = Compress exports (lossless Deflate)
+prefs-output-location = Location
+prefs-output-gps = Write GPS coordinates
+prefs-output-location-note = Roll and frame details go into every export; coordinates only with this on.                      Place names are always written.
+prefs-output-round-trip-editing = Round-trip editing
+prefs-output-link-exports = Link exports to their scan
+prefs-output-round-trip-editing-note = Off: exports are plain files. On: a TIFF, JPEG, PNG or WebP carries (AVIF gets a small .xmp file beside it) the scan it came from and its setting, so opening it here brings the scan back and Update Export rewrites it. Files already linked keep working either way.
+prefs-output-open-exports-in = Open exports in
+prefs-output-open-exports-in-note = The application a finished export opens in, here or from File > Open in App. Without one, the file's default application.
+prefs-output-after-exporting = After exporting
+prefs-output-open-after-export = Open each export when it is written
+prefs-output-group-credit = Credit
+prefs-output-group-color = Color
+prefs-output-color-space = Color space
+prefs-output-color-space-note = Exports are converted and carry the profile. The { -flexcolor } engine starts from the scanner profile; Print and Flat start from sRGB.
+prefs-output-rgb-profile = RGB profile
+prefs-output-gray-images = Gray images
+prefs-output-gray-profile = Gray profile
+prefs-output-scanner-profile = Scanner profile
+
+## Settings > Performance
+
+prefs-performance-group-profile = Profile
+prefs-performance-profile = Profile
+prefs-performance-group-what-it-sets = What it sets
+prefs-performance-effects-quality = Effects quality
+prefs-performance-effects-quality-note = Reduced sets Light: no blurred glows, 30 fps (also in Viewer > Live scan).
+prefs-performance-scan-line = Scan line
+prefs-performance-scan-line-note = Reduced turns the glow off.
+prefs-performance-preview-color-accuracy = Preview color accuracy
+prefs-performance-preview-color-accuracy-note = Both profiles set Standard, the faster one (also in Viewer > Color).
+
+## Settings > Notifications
+
+prefs-notifications-group-tell-me-when = Tell me when
+prefs-notifications-batch = Batch
+prefs-notifications-notify-done = A batch finishes
+prefs-notifications-failure = Failure
+prefs-notifications-notify-failed = A scan fails
+prefs-notifications-stall = Stall
+prefs-notifications-notify-stalled = The scanner stops making progress
+prefs-notifications-stall-note = Judged from the time without progress, not from the scanner itself.
+prefs-notifications-stalled-after = Stalled after
+prefs-notifications-disconnect = Disconnect
+prefs-notifications-notify-disconnected = The scanner disconnects during a batch
+prefs-notifications-holder = Holder
+prefs-notifications-notify-holder = The holder is changed or removed during a batch
+prefs-notifications-holder-note = Only happens when Settings > Scanning checks the holder before each batch scan.
+prefs-notifications-group-how = How
+prefs-notifications-window = Window
+prefs-notifications-notify-background = Only while { -app-name } is in the background
+prefs-notifications-sound = Sound
+prefs-notifications-notify-sound = Play the notification sound
+prefs-notifications-when-a-batch-ends = When a batch ends
+prefs-notifications-finish-sound = Play a sound
+prefs-notifications-when-a-batch-ends-note = Plays even with the batch notification off, and takes the place of the notification's own sound. { -flexcolor } has no such sound.
+prefs-notifications-dock-icon = Dock icon
+prefs-notifications-notify-badge = Show the number of failed jobs
+prefs-notifications-group-privacy = Privacy
+prefs-notifications-sent-off-this-mac = Sent off this Mac
+prefs-notifications-sent-off-this-mac-note = Notifications stay on this Mac. A phone or webhook option is not available yet.
+prefs-notifications-group-status = Status
+
+## Settings > Profiles
+
+prefs-profiles-byline = Byline
+prefs-profiles-byline-note = Written as the photographer (EXIF Artist, XMP creator, IPTC by-line) when the roll has none.
+prefs-profiles-copyright = Copyright
+prefs-profiles-copyright-note = Written as the copyright notice when the roll has none.
+prefs-profiles-keywords = Keywords
+prefs-profiles-keywords-note = Comma separated; added to the roll's and frame's keywords in every export.
+prefs-scanning-sim-instant = Instant
+prefs-scanning-idle-shorter = Shorter
+prefs-scanning-idle-longer = Longer
+# $minutes: whole minutes (10).
+prefs-scanning-idle-minutes = { $minutes } min
+prefs-performance-working = Working size
+prefs-performance-working-full = 2400 px
+prefs-performance-working-reduced = 1600 px
+prefs-performance-working-note = The copy of each scan the viewer develops, with its histogram and clipping; drafts while dragging are half of it. 1600 px renders about twice as fast. Applies to scans opened or scanned from now on.
+prefs-performance-tiles = Zoom tiles
+prefs-performance-tiles-full = 96, ahead
+prefs-performance-tiles-reduced = 32
+prefs-performance-tiles-note = Full-resolution tiles kept when zoomed in (about 1 MB each), and whether the tiles just outside the view are rendered ahead of a pan.
+prefs-performance-memory = Scan memory
+prefs-performance-memory-full = 1/8 of RAM
+prefs-performance-memory-reduced = 1/16 of RAM
+prefs-performance-memory-note = Full pixels of open scans kept in memory. Past it, saved scans viewed least recently let theirs go and read them back from the file when shown again. Held partial scans follow it from the next launch.
+prefs-performance-threads = Threads
+prefs-performance-threads-full = All cores
+prefs-performance-threads-reduced = Half, background
+prefs-performance-threads-note = The workers that develop, export and finish scans. Half, at background priority, leaves room for the window and the system; the contact sheet runs in the background too.
+prefs-performance-live = Live scan
+prefs-performance-live-full = 10 a second
+prefs-performance-live-reduced = 4 a second
+prefs-performance-live-note = How often a scan in progress develops the rows that came in.
+prefs-performance-animation = Animation
+prefs-performance-animation-full = Full
+prefs-performance-animation-reduced = Reduced
+prefs-performance-animation-note = Full pulses the Scan button when a batch starts and, on Apple silicon, keeps the live effects moving while another app is in front. Reduced holds the glow still and pauses the effects in the background.
+prefs-performance-jpeg = JPEG
+prefs-performance-jpeg-full = Optimized
+prefs-performance-jpeg-reduced = Streamed
+prefs-performance-jpeg-note = Optimized tables make JPEG exports a few percent smaller, but the encoder holds the whole picture (about 3 times its 8-bit size). Streamed writes it as it renders.
+prefs-performance-profile-auto = Auto
+prefs-performance-profile-full = Full
+prefs-performance-profile-reduced = Reduced
+prefs-performance-profile-custom = Custom
+prefs-performance-apple-silicon = Apple silicon
+prefs-performance-intel = Intel
+# $gb: whole gigabytes of RAM (16).
+prefs-performance-memory-gb = { $gb } GB
+prefs-performance-memory-unknown = memory unknown
+# $chip: Apple silicon or Intel; $memory: prefs-performance-memory-*; $cores: CPU cores (10).
+prefs-performance-machine = { $chip }, { $memory }, { $cores } cores
+# $auto: the profile Auto picks (Full); $machine: prefs-performance-machine.
+prefs-performance-profile-note = Auto chooses { $auto } on this machine ({ $machine }): Reduced on Intel with 8 GB or less, or 4 cores or fewer. Full is { -app-name } as it always ran. Changing a setting below keeps it and makes the profile Custom.
+prefs-notifications-nothing = Nothing
+# Placeholders in the credit fields (Settings > Output).
+prefs-output-byline-placeholder = Your name
+prefs-output-copyright-placeholder = (c) 2026 Your name
+prefs-output-keywords-placeholder = film, scan, 35mm
+prefs-output-profile-custom = Custom
+prefs-output-profile-none-chosen = None chosen
+prefs-output-choose-profile = Choose profile...
+prefs-output-forget-profile = Stop using this profile
+# $profile: the output profile's name.
+status-output-profile = Output profile: { $profile }
+prefs-output-format-tiff-note = Lossless, any size; written in bands to keep memory low.
+prefs-output-format-jpeg-note = 8-bit, for sharing and the web. At most 65535 pixels a side.
+prefs-output-format-png-note = Lossless, 8 or 16-bit.
+prefs-output-format-webp-note = 8-bit, for the web. At most 16383 pixels a side; gray images are written as RGB.
+prefs-output-format-jxl-note = 8 or 16-bit. Quality 100 is lossless. Not all apps open it yet.
+prefs-output-format-avif-note = For the web; always sRGB (whatever the color space below), gray images as RGB. Slow to encode.
+prefs-output-format-dng-note = Linear DNG for raw editors: the scan's own data with color matrices from the scanner profile. Not resized, sharpened or converted.
+prefs-output-size-pixels = Pixels
+prefs-output-size-percent = Percent
+prefs-output-size-print = Print size
+# $percent: whole number (50).
+prefs-output-percent = { $percent }%
+prefs-output-open-with = Open with
+prefs-output-default-app = Default application
+prefs-output-choose-app = Choose application...
+prefs-output-use-default-app = Use the default application
+prefs-output-full-size = Full size
+prefs-output-rounding-round = Round
+prefs-output-rounding-dither = Dither
+prefs-output-dng-scan = Scan
+prefs-output-dng-positive = Linear positive
+prefs-output-profile-approximate = { -flexcolor }'s Flextight X1 848 & 646 profile was not found, so the { -flexcolor } engine's exports use { -app-name }'s approximate profile. Choose the profile from your { -flexcolor } install for the scanner's real colors.
+# $path: the profile file's path.
+prefs-output-profile-user-copy = Your copy, in { $path }
+prefs-output-profile-from = From { $path }
+prefs-output-profile-installed = From { $path }, unless a setting names another installed profile
+prefs-output-choose-scanner-profile = Choose scanner profile...
+prefs-output-choose-folder = Choose folder...
+prefs-output-show-folder = Show in file browser
+prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR is set and overrides this folder.
+# $profile: the scanner (input) profile's name.
+status-scanner-profile = Scanner profile: { $profile }

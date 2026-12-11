@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use super::model::{SIM_SPEEDS, speed_label};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
 use crate::widgets::{segment, segmented, tool_button};
 use crate::workspace::Workspace;
@@ -20,16 +21,20 @@ impl Workspace {
         let s = self.settings.clone();
 
         let mut film = segmented(cx);
-        for (label, f) in [
-            ("Positive", Film::Positive),
-            ("Color neg", Film::ColorNegative),
-            ("B&W neg", Film::BwNegative),
-            ("B&W pos", Film::BwPositive),
+        for (key, label, f) in [
+            ("Positive", t!("film-short-positive"), Film::Positive),
+            (
+                "Color neg",
+                t!("film-short-color-negative"),
+                Film::ColorNegative,
+            ),
+            ("B&W neg", t!("film-short-bw-negative"), Film::BwNegative),
+            ("B&W pos", t!("film-short-bw-positive"), Film::BwPositive),
         ] {
             film = film.child(
                 segment(
-                    SharedString::from(format!("pref-film-{label}")),
-                    label,
+                    SharedString::from(format!("pref-film-{key}")),
+                    &label,
                     None,
                     s.default_film == f,
                     false,
@@ -66,7 +71,11 @@ impl Workspace {
             sim_speed = sim_speed.child(
                 segment(
                     SharedString::from(format!("pref-sim-{label}")),
-                    if v == 0.0 { "Instant" } else { &label },
+                    &if v == 0.0 {
+                        t!("prefs-scanning-sim-instant")
+                    } else {
+                        label.clone()
+                    },
                     None,
                     current == v,
                     false,
@@ -78,12 +87,15 @@ impl Workspace {
 
         div()
             .v_flex()
-            .child(Self::pref_group("New documents", cx))
+            .child(Self::pref_group(
+                &t!("prefs-scanning-group-new-documents"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "Holder",
+                &t!("prefs-scanning-holder"),
                 Self::pref_check(
                     "pref-detect",
-                    "Detect the holder automatically",
+                    t!("prefs-scanning-detect"),
                     s.auto_detect_holder,
                     |s| s.auto_detect_holder = !s.auto_detect_holder,
                     cx,
@@ -92,123 +104,124 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Batch",
+                &t!("prefs-scanning-batch"),
                 Self::pref_check(
                     "pref-check-holder",
-                    "Check the holder before each batch scan",
+                    t!("prefs-scanning-check-holder"),
                     s.check_holder,
                     |s| s.check_holder = !s.check_holder,
                     cx,
                 ),
-                Some(Self::note(
-                    "Costs one holder read per job, and stops the batch if the holder was changed or removed. FlexColor does not check.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-batch-note"), cx)),
                 cx,
             ))
-            .child(Self::pref_row("Film type", film, None, cx))
             .child(Self::pref_row(
-                "Negative conversion",
+                &t!("prefs-scanning-film-type"),
+                film,
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-scanning-negative-conversion"),
                 engine,
                 Some(Self::note(
-                    "Positives always use FlexColor's conversion.",
+                    t!("prefs-scanning-negative-conversion-note"),
                     cx,
                 )),
                 cx,
             ))
-            .child(Self::pref_group("Calibration", cx))
+            .child(Self::pref_group(
+                &t!("prefs-scanning-group-calibration"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "Every scan",
+                &t!("prefs-scanning-every-scan"),
                 Self::pref_check(
                     "pref-cal-every",
-                    "Calibrate before every scan",
+                    t!("prefs-scanning-cal-every"),
                     s.calibrate_every_scan,
                     |s| s.calibrate_every_scan = !s.calibrate_every_scan,
                     cx,
                 ),
-                Some(Self::note(
-                    "Off: reuse the last calibration, like FlexColor.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-every-scan-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Recalibrate after idle",
+                &t!("prefs-scanning-recalibrate-after-idle"),
                 self.idle_stepper(cx),
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Saved files", cx))
+            .child(Self::pref_group(
+                &t!("prefs-scanning-group-saved-files"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "3F files",
+                &t!("prefs-scanning-3f-files"),
                 Self::pref_check(
                     "pref-serial",
-                    "Include the scanner's serial number",
+                    t!("prefs-scanning-serial"),
                     s.include_serial,
                     |s| s.include_serial = !s.include_serial,
                     cx,
                 ),
-                Some(Self::note("Exported TIFFs never carry it.", cx)),
+                Some(Self::note(t!("prefs-scanning-3f-files-note"), cx)),
                 cx,
             ))
             .when(self.simulated, |d| {
-                d.child(Self::pref_group("Simulator", cx))
-                    .child(Self::pref_row("Speed", sim_speed, None, cx))
+                d.child(Self::pref_group(&t!("prefs-scanning-group-simulator"), cx))
+                    .child(Self::pref_row(
+                        &t!("prefs-scanning-speed"),
+                        sim_speed,
+                        None,
+                        cx,
+                    ))
             })
-            .child(Self::pref_group("Negatives", cx))
+            .child(Self::pref_group(&t!("prefs-scanning-group-negatives"), cx))
             .child(Self::pref_row(
-                "Batch fit",
+                &t!("prefs-scanning-batch-fit"),
                 Self::pref_check(
                     "pref-fit-each-scan-alone",
-                    "Fit each scan on its own",
+                    t!("prefs-scanning-fit-each-scan-alone"),
                     s.batch.fit_each_scan_alone,
                     |s| s.batch.fit_each_scan_alone = !s.batch.fit_each_scan_alone,
                     cx,
                 ),
-                Some(Self::note(
-                    "Off: the frames of a batch on Print or Flat share one roll fit over their scans once the batch is done. A roll you fitted on the preview is followed either way.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-batch-fit-note"), cx)),
                 cx,
             ))
-            .child(Self::pref_group("Frame detection", cx))
+            .child(Self::pref_group(
+                &t!("prefs-scanning-group-frame-detection"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "After preview",
+                &t!("prefs-scanning-after-preview"),
                 Self::pref_check(
                     "pref-detect-after-preview",
-                    "Detect frames after each preview",
+                    t!("prefs-scanning-detect-after-preview"),
                     s.batch.detect_after_preview,
                     |s| s.batch.detect_after_preview = !s.batch.detect_after_preview,
                     cx,
                 ),
-                Some(Self::note(
-                    "Crops every frame found, ready to Scan. When detection is unsure the preview stays uncropped and the status line says so.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-after-preview-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Keep film base",
+                &t!("prefs-scanning-keep-film-base"),
                 self.margin_stepper(cx),
-                Some(Self::note(
-                    "Around each detected frame; below zero trims into the picture.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-keep-film-base-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Skew",
+                &t!("prefs-scanning-skew"),
                 Self::pref_check(
                     "pref-straighten",
-                    "Straighten skewed frames",
+                    t!("prefs-scanning-straighten"),
                     s.straighten_frames,
                     |s| s.straighten_frames = !s.straighten_frames,
                     cx,
                 ),
-                Some(Self::note(
-                    "Flexdrum 3F and TIFF files come out straight; Save for FlexColor keeps the unturned box.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanning-skew-note"), cx)),
                 cx,
             ))
             .child(self.network_rows(cx))
@@ -223,9 +236,13 @@ impl Workspace {
             .gap_2()
             .child(tid(
                 "pref-idle-less",
-                tool_button("pref-idle-less", IconName::Minus, "Shorter")
-                    .disabled(minutes <= IDLE_MINUTES.0)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_idle(-1, cx))),
+                tool_button(
+                    "pref-idle-less",
+                    IconName::Minus,
+                    t!("prefs-scanning-idle-shorter"),
+                )
+                .disabled(minutes <= IDLE_MINUTES.0)
+                .on_click(cx.listener(|this, _, _, cx| this.step_idle(-1, cx))),
             ))
             .child(
                 div()
@@ -233,13 +250,17 @@ impl Workspace {
                     .text_role(TextRole::Body, cx)
                     .numeric()
                     .text_center()
-                    .child(format!("{minutes} min")),
+                    .child(t!("prefs-scanning-idle-minutes", minutes = minutes)),
             )
             .child(tid(
                 "pref-idle-more",
-                tool_button("pref-idle-more", IconName::Plus, "Longer")
-                    .disabled(minutes >= IDLE_MINUTES.1)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_idle(1, cx))),
+                tool_button(
+                    "pref-idle-more",
+                    IconName::Plus,
+                    t!("prefs-scanning-idle-longer"),
+                )
+                .disabled(minutes >= IDLE_MINUTES.1)
+                .on_click(cx.listener(|this, _, _, cx| this.step_idle(1, cx))),
             ))
     }
 

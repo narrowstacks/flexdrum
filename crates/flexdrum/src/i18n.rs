@@ -75,6 +75,28 @@ pub fn available() -> Vec<LanguageIdentifier> {
     all
 }
 
+/// The OS as messages select on it: `macos` or `other` (Windows and Linux share their wording).
+pub fn os() -> &'static str {
+    if crate::platform::MAC {
+        "macos"
+    } else {
+        "other"
+    }
+}
+
+/// The "Show in Finder" button's label.
+pub fn reveal_label() -> String {
+    crate::t!("reveal-in-file-manager", os = os())
+}
+
+/// What the user calls the Trash ("Recycle Bin" on Windows).
+pub fn trash_label() -> String {
+    match crate::platform::trash_label() {
+        "Recycle Bin" => crate::t!("trash-recycle-bin"),
+        _ => crate::t!("trash-trash"),
+    }
+}
+
 /// A number shown to the user with `places` decimals ("4.5"). The one place on-screen decimals
 /// are formatted, so the locale's separator can follow later (#479, phase 3); exports, sidecars
 /// and `flexctl` keep their own `.` formatting.

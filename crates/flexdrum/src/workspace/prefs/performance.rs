@@ -5,86 +5,97 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use crate::performance::{self, Level, Performance, Profile};
+use crate::t;
 use crate::widgets::{segment, segmented};
 use crate::workspace::Workspace;
 
 /// One setting of the profile that lives nowhere else: its labels at Full and Reduced.
 struct ProfileSetting {
     id: &'static str,
-    title: &'static str,
-    labels: [&'static str; 2],
+    title: fn() -> String,
+    labels: [fn() -> String; 2],
     get: fn(&Performance) -> Level,
     set: fn(&mut Performance, Level),
-    note: &'static str,
+    note: fn() -> String,
 }
 
 const PROFILE_SETTINGS: [ProfileSetting; 7] = [
     ProfileSetting {
         id: "working",
-        title: "Working size",
-        labels: ["2400 px", "1600 px"],
+        title: || t!("prefs-performance-working"),
+        labels: [
+            || t!("prefs-performance-working-full"),
+            || t!("prefs-performance-working-reduced"),
+        ],
         get: |p| p.working_size,
         set: |p, l| p.working_size = l,
-        note: "The copy of each scan the viewer develops, with its histogram and clipping; \
-               drafts while dragging are half of it. 1600 px renders about twice as fast. \
-               Applies to scans opened or scanned from now on.",
+        note: || t!("prefs-performance-working-note"),
     },
     ProfileSetting {
         id: "tiles",
-        title: "Zoom tiles",
-        labels: ["96, ahead", "32"],
+        title: || t!("prefs-performance-tiles"),
+        labels: [
+            || t!("prefs-performance-tiles-full"),
+            || t!("prefs-performance-tiles-reduced"),
+        ],
         get: |p| p.tile_cache,
         set: |p, l| p.tile_cache = l,
-        note: "Full-resolution tiles kept when zoomed in (about 1 MB each), and whether the \
-               tiles just outside the view are rendered ahead of a pan.",
+        note: || t!("prefs-performance-tiles-note"),
     },
     ProfileSetting {
         id: "memory",
-        title: "Scan memory",
-        labels: ["1/8 of RAM", "1/16 of RAM"],
+        title: || t!("prefs-performance-memory"),
+        labels: [
+            || t!("prefs-performance-memory-full"),
+            || t!("prefs-performance-memory-reduced"),
+        ],
         get: |p| p.scan_memory,
         set: |p, l| p.scan_memory = l,
-        note: "Full pixels of open scans kept in memory. Past it, saved scans viewed least \
-               recently let theirs go and read them back from the file when shown again. Held \
-               partial scans follow it from the next launch.",
+        note: || t!("prefs-performance-memory-note"),
     },
     ProfileSetting {
         id: "threads",
-        title: "Threads",
-        labels: ["All cores", "Half, background"],
+        title: || t!("prefs-performance-threads"),
+        labels: [
+            || t!("prefs-performance-threads-full"),
+            || t!("prefs-performance-threads-reduced"),
+        ],
         get: |p| p.threads,
         set: |p, l| p.threads = l,
-        note: "The workers that develop, export and finish scans. Half, at background \
-               priority, leaves room for the window and the system; the contact sheet runs in \
-               the background too.",
+        note: || t!("prefs-performance-threads-note"),
     },
     ProfileSetting {
         id: "live",
-        title: "Live scan",
-        labels: ["10 a second", "4 a second"],
+        title: || t!("prefs-performance-live"),
+        labels: [
+            || t!("prefs-performance-live-full"),
+            || t!("prefs-performance-live-reduced"),
+        ],
         get: |p| p.live_rate,
         set: |p, l| p.live_rate = l,
-        note: "How often a scan in progress develops the rows that came in.",
+        note: || t!("prefs-performance-live-note"),
     },
     ProfileSetting {
         id: "animation",
-        title: "Animation",
-        labels: ["Full", "Reduced"],
+        title: || t!("prefs-performance-animation"),
+        labels: [
+            || t!("prefs-performance-animation-full"),
+            || t!("prefs-performance-animation-reduced"),
+        ],
         get: |p| p.animation,
         set: |p, l| p.animation = l,
-        note: "Full pulses the Scan button when a batch starts and, on Apple silicon, keeps \
-               the live effects moving while another app is in front. Reduced holds the glow \
-               still and pauses the effects in the background.",
+        note: || t!("prefs-performance-animation-note"),
     },
     ProfileSetting {
         id: "jpeg",
-        title: "JPEG",
-        labels: ["Optimized", "Streamed"],
+        title: || t!("prefs-performance-jpeg"),
+        labels: [
+            || t!("prefs-performance-jpeg-full"),
+            || t!("prefs-performance-jpeg-reduced"),
+        ],
         get: |p| p.jpeg,
         set: |p, l| p.jpeg = l,
-        note: "Optimized tables make JPEG exports a few percent smaller, but the encoder holds \
-               the whole picture (about 3 times its 8-bit size). Streamed writes it as it \
-               renders.",
+        note: || t!("prefs-performance-jpeg-note"),
     },
 ];
 
@@ -100,7 +111,7 @@ impl Workspace {
             profile = profile.child(
                 segment(
                     SharedString::from(format!("pref-profile-{}", p.label().to_lowercase())),
-                    p.label(),
+                    &profile_name(p),
                     None,
                     current == p,
                     custom,
@@ -119,33 +130,47 @@ impl Workspace {
             );
         }
         let m = self.machine;
-        let auto = match performance::auto(&m) {
-            Level::Full => "Full",
-            Level::Reduced => "Reduced",
+        let auto = profile_name(match performance::auto(&m) {
+            Level::Full => Profile::Full,
+            Level::Reduced => Profile::Reduced,
+        });
+        let chip = if m.arm {
+            t!("prefs-performance-apple-silicon")
+        } else {
+            t!("prefs-performance-intel")
         };
-        let machine = format!(
-            "{}, {}, {} cores",
-            if m.arm { "Apple silicon" } else { "Intel" },
-            m.ram
-                .map_or("memory unknown".into(), |r| format!("{} GB", r >> 30)),
-            m.cores
+        let memory = match m.ram {
+            Some(r) => {
+                let gb = r >> 30;
+                t!("prefs-performance-memory-gb", gb = gb)
+            }
+            None => t!("prefs-performance-memory-unknown"),
+        };
+        let machine = t!(
+            "prefs-performance-machine",
+            chip = chip,
+            memory = memory,
+            cores = m.cores
         );
-        let profile_note = format!(
-            "Auto chooses {auto} on this machine ({machine}): Reduced on Intel with 8 GB or \
-             less, or 4 cores or fewer. Full is Flexdrum as it always ran. Changing a setting \
-             below keeps it and makes the profile Custom."
+        let profile_note = t!(
+            "prefs-performance-profile-note",
+            auto = auto,
+            machine = machine
         );
 
         let mut pane = div()
             .v_flex()
-            .child(Self::pref_group("Profile", cx))
+            .child(Self::pref_group(&t!("prefs-performance-group-profile"), cx))
             .child(Self::pref_row(
-                "Profile",
+                &t!("prefs-performance-profile"),
                 profile,
                 Some(Self::note(profile_note, cx)),
                 cx,
             ))
-            .child(Self::pref_group("What it sets", cx));
+            .child(Self::pref_group(
+                &t!("prefs-performance-group-what-it-sets"),
+                cx,
+            ));
         for k in &PROFILE_SETTINGS {
             let mut control = segmented(cx);
             for (level, label) in Level::ALL.into_iter().zip(k.labels) {
@@ -157,7 +182,7 @@ impl Workspace {
                             k.id,
                             format!("{level:?}").to_lowercase()
                         )),
-                        label,
+                        &label(),
                         None,
                         (k.get)(&self.settings.performance) == level,
                         false,
@@ -171,35 +196,42 @@ impl Workspace {
                 );
             }
             pane = pane.child(Self::pref_row(
-                k.title,
+                &(k.title)(),
                 control,
-                Some(Self::note(k.note, cx)),
+                Some(Self::note((k.note)(), cx)),
                 cx,
             ));
         }
         pane.child(Self::pref_row(
-            "Effects quality",
+            &t!("prefs-performance-effects-quality"),
             self.effects_quality_control(cx),
-            Some(Self::note(
-                "Reduced sets Light: no blurred glows, 30 fps (also in Viewer > Live scan).",
-                cx,
-            )),
+            Some(Self::note(t!("prefs-performance-effects-quality-note"), cx)),
             cx,
         ))
         .child(Self::pref_row(
-            "Scan line",
+            &t!("prefs-performance-scan-line"),
             self.glow_line_switch(cx),
-            Some(Self::note("Reduced turns the glow off.", cx)),
+            Some(Self::note(t!("prefs-performance-scan-line-note"), cx)),
             cx,
         ))
         .child(Self::pref_row(
-            "Preview color accuracy",
+            &t!("prefs-performance-preview-color-accuracy"),
             self.view_accuracy_control(cx),
             Some(Self::note(
-                "Both profiles set Standard, the faster one (also in Viewer > Color).",
+                t!("prefs-performance-preview-color-accuracy-note"),
                 cx,
             )),
             cx,
         ))
+    }
+}
+
+/// A performance profile's name in Settings.
+fn profile_name(p: Profile) -> String {
+    match p {
+        Profile::Auto => t!("prefs-performance-profile-auto"),
+        Profile::Full => t!("prefs-performance-profile-full"),
+        Profile::Reduced => t!("prefs-performance-profile-reduced"),
+        Profile::Custom => t!("prefs-performance-profile-custom"),
     }
 }

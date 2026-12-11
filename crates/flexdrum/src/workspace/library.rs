@@ -1433,7 +1433,7 @@ impl Workspace {
                                 cx,
                             )
                             .icon(icon(IconName::FolderOpen))
-                            .tooltip(crate::platform::reveal_label())
+                            .tooltip(crate::i18n::reveal_label())
                             .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
                         ))
                         .when(accept, |d| {

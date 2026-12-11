@@ -144,10 +144,7 @@ fn abgr_to_rgb(v: u32) -> u32 {
     (v & 0xff) << 16 | (v & 0xff00) | (v >> 16 & 0xff)
 }
 
-pub fn reveal_label() -> &'static str {
-    "Show in folder"
-}
-
+/// English key; `platform::trash_label` gives the shown name.
 pub fn trash_label() -> &'static str {
     "Recycle Bin"
 }

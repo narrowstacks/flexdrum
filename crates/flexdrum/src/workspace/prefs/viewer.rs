@@ -6,6 +6,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::units::Units;
 use crate::widgets::{segment, segmented, tool_button};
@@ -18,13 +19,22 @@ use super::CACHE_GB;
 impl Workspace {
     /// Asks for a monitor profile and shows images in it from now on.
     fn choose_display_profile(&mut self, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::Files, "Use profile", |w, path, cx| {
-            w.status = match w.use_display_profile(&path) {
-                Ok(name) => format!("Display profile: {name}"),
-                Err(e) => format!("Could not use {}: {e}", path.display()),
-            };
-            w.save_settings(cx);
-        });
+        pick_path(
+            cx,
+            PickKind::Files,
+            &t!("prefs-viewer-use-profile"),
+            |w, path, cx| {
+                w.status = match w.use_display_profile(&path) {
+                    Ok(name) => t!("status-display-profile", profile = name),
+                    Err(e) => t!(
+                        "status-display-profile-failed",
+                        file = path.display().to_string(),
+                        error = e
+                    ),
+                };
+                w.save_settings(cx);
+            },
+        );
     }
 
     /// Uses a valid display profile file (kept where it is: calibration software updates it in
@@ -47,7 +57,7 @@ impl Workspace {
     fn forget_display_profile(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.settings.display_profile = None;
         self.refresh_display(window, cx);
-        self.status = format!("Display profile: {}", self.display.name());
+        self.status = t!("status-display-profile", profile = self.display.name());
         self.save_settings(cx);
     }
 
@@ -59,7 +69,7 @@ impl Workspace {
             live_effect = live_effect.child(
                 segment(
                     SharedString::from(format!("pref-live-{}", e.label())),
-                    e.label(),
+                    &live_effect_name(e),
                     None,
                     s.live_effect == e,
                     false,
@@ -78,7 +88,7 @@ impl Workspace {
             rate = rate.child(
                 segment(
                     SharedString::from(format!("pref-fps-{}", r.label().to_lowercase())),
-                    r.label(),
+                    &rate_name(r),
                     None,
                     s.effects_rate == r,
                     false,
@@ -92,17 +102,14 @@ impl Workspace {
                 })),
             );
         }
-        let rate_hint = format!(
-            "Auto: 60 fps with full effects, 30 with light. Native: this screen's {} Hz.",
-            self.native_fps
-        );
+        let rate_hint = t!("prefs-viewer-frame-rate-note", hz = self.native_fps);
 
         let mut cache = segmented(cx);
         for gb in CACHE_GB {
             cache = cache.child(
                 segment(
                     SharedString::from(format!("pref-cache-{gb}")),
-                    &format!("{gb} GB"),
+                    &t!("prefs-viewer-cache-size", gb = gb),
                     None,
                     s.cache_gb == gb,
                     false,
@@ -172,7 +179,7 @@ impl Workspace {
                 tool_button(
                     "pref-choose-display",
                     IconName::FolderOpen,
-                    "Choose display profile...",
+                    t!("prefs-viewer-choose-display-profile"),
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.choose_display_profile(cx))),
             ))
@@ -182,7 +189,7 @@ impl Workspace {
                     tool_button(
                         "pref-forget-display",
                         IconName::RotateCcw,
-                        "Use the screen's profile",
+                        t!("prefs-viewer-use-screen-profile"),
                     )
                     .on_click(
                         cx.listener(|this, _, window, cx| this.forget_display_profile(window, cx)),
@@ -192,70 +199,55 @@ impl Workspace {
         let display_note = div()
             .text_role(TextRole::Caption, cx)
             .text_color(p.muted)
-            .child(format!(
-                "{}. {}",
-                capitalize(&self.display_origin.label()),
-                if crate::platform::MAC {
-                    "Follows the window to another screen."
-                } else {
-                    "Choose your monitor's profile if it is not close to sRGB."
-                }
+            .child(t!(
+                "prefs-viewer-display-note",
+                origin = origin_note(&self.display_origin),
+                os = crate::i18n::os()
             ))
             .into_any_element();
 
         div()
             .v_flex()
-            .child(Self::pref_group("Color", cx))
+            .child(Self::pref_group(&t!("prefs-viewer-group-color"), cx))
             .child(Self::pref_row(
-                "Color management",
+                &t!("prefs-viewer-color-management"),
                 Self::pref_check(
                     "pref-manage-display",
-                    "Show images as they export, matched to the display",
+                    t!("prefs-viewer-manage-display"),
                     s.manage_display,
                     |s| s.manage_display = !s.manage_display,
                     cx,
                 ),
-                Some(Self::note(
-                    "Through the export's color space (Settings > Output) and the display \
-                     profile. Off shows the developed pixels unconverted, for comparison. The \
-                     histogram always shows the export's values.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-viewer-color-management-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Cache",
+                &t!("prefs-viewer-cache"),
                 cache,
-                Some(Self::note(
-                    "Scans' working copies and focus maps are kept here, so a scan reopens \
-                     without reading the whole file. The least recently used go first.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-viewer-cache-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Preview color accuracy",
+                &t!("prefs-viewer-preview-color-accuracy"),
                 accuracy,
                 Some(Self::note(
-                    "How finely the preview's color conversion is sampled. High is closer to \
-                     the export (mostly in saturated shadows) but takes about 3 times longer \
-                     to set up when the color settings change. Exports are not affected.",
+                    t!("prefs-viewer-preview-color-accuracy-note"),
                     cx,
                 )),
                 cx,
             ))
             .child(Self::pref_row(
-                "Display profile",
+                &t!("prefs-viewer-display-profile"),
                 display_row,
                 Some(display_note),
                 cx,
             ))
-            .child(Self::pref_group("Image", cx))
+            .child(Self::pref_group(&t!("prefs-viewer-group-image"), cx))
             .child(Self::pref_row(
-                "Histogram",
+                &t!("prefs-viewer-histogram"),
                 Self::pref_check(
                     "pref-hist",
-                    "Show the histogram",
+                    t!("prefs-viewer-hist"),
                     s.show_histogram,
                     |s| s.show_histogram = !s.show_histogram,
                     cx,
@@ -264,18 +256,18 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Clipping",
+                &t!("prefs-viewer-clipping"),
                 Self::stack([
                     Self::pref_check(
                         "pref-clip-lo",
-                        "Show clipped shadows in blue",
+                        t!("prefs-viewer-clip-lo"),
                         s.clip_shadows,
                         |s| s.clip_shadows = !s.clip_shadows,
                         cx,
                     ),
                     Self::pref_check(
                         "pref-clip-hi",
-                        "Show clipped highlights in red",
+                        t!("prefs-viewer-clip-hi"),
                         s.clip_highlights,
                         |s| s.clip_highlights = !s.clip_highlights,
                         cx,
@@ -285,10 +277,10 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Crop",
+                &t!("prefs-viewer-crop"),
                 Self::pref_check(
                     "pref-labels",
-                    "Show size and resolution",
+                    t!("prefs-viewer-labels"),
                     s.show_crop_labels,
                     |s| s.show_crop_labels = !s.show_crop_labels,
                     cx,
@@ -297,48 +289,40 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Grid",
+                &t!("prefs-viewer-grid"),
                 Self::stack([
                     Self::pref_check(
                         "pref-grid",
-                        "Show a grid over the image",
+                        t!("prefs-viewer-grid-2"),
                         s.show_grid,
                         |s| s.show_grid = !s.show_grid,
                         cx,
                     ),
                     grid_spacing,
                 ]),
-                Some(Self::note(
-                    "For checking horizons and verticals. Spaced in the unit below; \
-                     a scan's pixels are its own.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-viewer-grid-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Units",
+                &t!("prefs-viewer-units"),
                 units,
-                Some(Self::note(
-                    "For the crop's place and size, the grid and print sizes. Pixels are the \
-                     finished scan's.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-viewer-units-note"), cx)),
                 cx,
             ))
-            .child(Self::pref_group("Panels", cx))
+            .child(Self::pref_group(&t!("prefs-viewer-group-panels"), cx))
             .child(Self::pref_row(
-                "Show",
+                &t!("prefs-viewer-show"),
                 Self::stack([
                     Self::pref_check(
                         "pref-right",
-                        "Adjustments",
+                        t!("prefs-viewer-right"),
                         s.show_right,
                         |s| s.show_right = !s.show_right,
                         cx,
                     ),
                     Self::pref_check(
                         "pref-strip",
-                        "Filmstrip",
+                        t!("prefs-viewer-strip"),
                         s.show_filmstrip,
                         |s| s.show_filmstrip = !s.show_filmstrip,
                         cx,
@@ -347,17 +331,27 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Live scan", cx))
-            .child(Self::pref_row("Unscanned area", live_effect, None, cx))
-            .child(Self::pref_row("Effects quality", quality, None, cx))
+            .child(Self::pref_group(&t!("prefs-viewer-group-live-scan"), cx))
             .child(Self::pref_row(
-                "Frame rate",
+                &t!("prefs-viewer-unscanned-area"),
+                live_effect,
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-viewer-effects-quality"),
+                quality,
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-viewer-frame-rate"),
                 rate,
                 Some(Self::note(rate_hint, cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Scan line",
+                &t!("prefs-viewer-scan-line"),
                 self.glow_line_switch(cx),
                 None,
                 cx,
@@ -372,7 +366,7 @@ impl Workspace {
             quality = quality.child(
                 segment(
                     SharedString::from(format!("pref-fx-{}", q.label())),
-                    q.label(),
+                    &quality_name(q),
                     None,
                     self.settings.effects_quality == q,
                     false,
@@ -396,7 +390,7 @@ impl Workspace {
     pub(super) fn glow_line_switch(&self, cx: &mut Context<Self>) -> AnyElement {
         Self::pref_check(
             "pref-glow",
-            "Glow around the scan line",
+            t!("prefs-viewer-glow"),
             self.settings.glow_line,
             |s| s.glow_line = !s.glow_line,
             cx,
@@ -411,7 +405,7 @@ impl Workspace {
             accuracy = accuracy.child(
                 segment(
                     SharedString::from(format!("pref-accuracy-{}", a.label().to_lowercase())),
-                    a.label(),
+                    &accuracy_name(a),
                     None,
                     self.settings.view_accuracy == a,
                     false,
@@ -427,10 +421,46 @@ impl Workspace {
     }
 }
 
-/// "from x" to "From x".
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+/// Where the display profile comes from, as the start of the note under it.
+fn origin_note(o: &crate::display::DisplayOrigin) -> String {
+    use crate::display::DisplayOrigin;
+    match o {
+        DisplayOrigin::Env => t!("prefs-viewer-origin-env"),
+        DisplayOrigin::File(p) => t!("prefs-viewer-origin-file", file = p.display().to_string()),
+        DisplayOrigin::System => t!("prefs-viewer-origin-system"),
+        DisplayOrigin::Srgb => t!("prefs-viewer-origin-srgb"),
+    }
+}
+
+fn live_effect_name(e: LiveEffect) -> String {
+    match e {
+        LiveEffect::None => t!("prefs-viewer-live-none"),
+        LiveEffect::Blur => t!("prefs-viewer-live-blur"),
+        LiveEffect::Shimmer => t!("prefs-viewer-live-shimmer"),
+        LiveEffect::Aurora => t!("prefs-viewer-live-aurora"),
+        LiveEffect::Embers => t!("prefs-viewer-live-embers"),
+    }
+}
+
+fn quality_name(q: EffectsQuality) -> String {
+    match q {
+        EffectsQuality::Auto => t!("prefs-viewer-quality-auto"),
+        EffectsQuality::Light => t!("prefs-viewer-quality-light"),
+        EffectsQuality::Full => t!("prefs-viewer-quality-full"),
+    }
+}
+
+fn rate_name(r: EffectsRate) -> String {
+    match r {
+        EffectsRate::Auto => t!("prefs-viewer-rate-auto"),
+        EffectsRate::Native => t!("prefs-viewer-rate-native"),
+        other => other.label().to_string(),
+    }
+}
+
+fn accuracy_name(a: ViewAccuracy) -> String {
+    match a {
+        ViewAccuracy::Standard => t!("prefs-viewer-accuracy-standard"),
+        ViewAccuracy::High => t!("prefs-viewer-accuracy-high"),
+    }
 }

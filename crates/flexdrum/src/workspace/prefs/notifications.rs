@@ -5,6 +5,7 @@ use gpui_kit::*;
 
 use super::model::STALL_MINUTES;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt};
 use crate::widgets::tool_button;
 use crate::workspace::Workspace;
@@ -15,12 +16,15 @@ impl Workspace {
         let s = self.settings.notify.clone();
         let mut pane = div()
             .v_flex()
-            .child(Self::pref_group("Tell me when", cx))
+            .child(Self::pref_group(
+                &t!("prefs-notifications-group-tell-me-when"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "Batch",
+                &t!("prefs-notifications-batch"),
                 Self::pref_check(
                     "pref-notify-done",
-                    "A batch finishes",
+                    t!("prefs-notifications-notify-done"),
                     s.done,
                     |s| s.notify.done = !s.notify.done,
                     cx,
@@ -29,10 +33,10 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Failure",
+                &t!("prefs-notifications-failure"),
                 Self::pref_check(
                     "pref-notify-failed",
-                    "A scan fails",
+                    t!("prefs-notifications-notify-failed"),
                     s.failed,
                     |s| s.notify.failed = !s.notify.failed,
                     cx,
@@ -41,31 +45,28 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Stall",
+                &t!("prefs-notifications-stall"),
                 Self::pref_check(
                     "pref-notify-stalled",
-                    "The scanner stops making progress",
+                    t!("prefs-notifications-notify-stalled"),
                     s.stalled,
                     |s| s.notify.stalled = !s.notify.stalled,
                     cx,
                 ),
-                Some(Self::note(
-                    "Judged from the time without progress, not from the scanner itself.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-notifications-stall-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Stalled after",
+                &t!("prefs-notifications-stalled-after"),
                 self.stall_stepper(cx),
                 None,
                 cx,
             ))
             .child(Self::pref_row(
-                "Disconnect",
+                &t!("prefs-notifications-disconnect"),
                 Self::pref_check(
                     "pref-notify-disconnected",
-                    "The scanner disconnects during a batch",
+                    t!("prefs-notifications-notify-disconnected"),
                     s.disconnected,
                     |s| s.notify.disconnected = !s.notify.disconnected,
                     cx,
@@ -74,26 +75,23 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Holder",
+                &t!("prefs-notifications-holder"),
                 Self::pref_check(
                     "pref-notify-holder",
-                    "The holder is changed or removed during a batch",
+                    t!("prefs-notifications-notify-holder"),
                     s.holder,
                     |s| s.notify.holder = !s.notify.holder,
                     cx,
                 ),
-                Some(Self::note(
-                    "Only happens when Settings > Scanning checks the holder before each batch scan.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-notifications-holder-note"), cx)),
                 cx,
             ))
-            .child(Self::pref_group("How", cx))
+            .child(Self::pref_group(&t!("prefs-notifications-group-how"), cx))
             .child(Self::pref_row(
-                "Window",
+                &t!("prefs-notifications-window"),
                 Self::pref_check(
                     "pref-notify-background",
-                    "Only while Flexdrum is in the background",
+                    t!("prefs-notifications-notify-background"),
                     s.background_only,
                     |s| s.notify.background_only = !s.notify.background_only,
                     cx,
@@ -102,10 +100,10 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Sound",
+                &t!("prefs-notifications-sound"),
                 Self::pref_check(
                     "pref-notify-sound",
-                    "Play the notification sound",
+                    t!("prefs-notifications-notify-sound"),
                     s.sound,
                     |s| s.notify.sound = !s.notify.sound,
                     cx,
@@ -114,26 +112,25 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "When a batch ends",
+                &t!("prefs-notifications-when-a-batch-ends"),
                 Self::pref_check(
                     "pref-finish-sound",
-                    "Play a sound",
+                    t!("prefs-notifications-finish-sound"),
                     s.finish_sound,
                     |s| s.notify.finish_sound = !s.notify.finish_sound,
                     cx,
                 ),
                 Some(Self::note(
-                    "Plays even with the batch notification off, and takes the place of the \
-                     notification's own sound. FlexColor has no such sound.",
+                    t!("prefs-notifications-when-a-batch-ends-note"),
                     cx,
                 )),
                 cx,
             ))
             .child(Self::pref_row(
-                "Dock icon",
+                &t!("prefs-notifications-dock-icon"),
                 Self::pref_check(
                     "pref-notify-badge",
-                    "Show the number of failed jobs",
+                    t!("prefs-notifications-notify-badge"),
                     s.badge,
                     |s| s.notify.badge = !s.notify.badge,
                     cx,
@@ -141,21 +138,27 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_group("Privacy", cx))
+            .child(Self::pref_group(
+                &t!("prefs-notifications-group-privacy"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "Sent off this Mac",
+                &t!("prefs-notifications-sent-off-this-mac"),
                 div()
                     .text_role(TextRole::Body, cx)
-                    .child("Nothing"),
+                    .child(t!("prefs-notifications-nothing")),
                 Some(Self::note(
-                    "Notifications stay on this Mac. A phone or webhook option is not available yet.",
+                    t!("prefs-notifications-sent-off-this-mac-note"),
                     cx,
                 )),
                 cx,
             ));
         if let Some(p) = self.notification_problem() {
             pane = pane
-                .child(Self::pref_group("Status", cx))
+                .child(Self::pref_group(
+                    &t!("prefs-notifications-group-status"),
+                    cx,
+                ))
                 .child(tid("notify-problem", div().py_1().child(Self::note(p, cx))));
         }
         pane
@@ -169,9 +172,13 @@ impl Workspace {
             .gap_2()
             .child(tid(
                 "pref-stall-less",
-                tool_button("pref-stall-less", IconName::Minus, "Shorter")
-                    .disabled(minutes <= STALL_MINUTES.0)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_stall(-1, cx))),
+                tool_button(
+                    "pref-stall-less",
+                    IconName::Minus,
+                    t!("prefs-scanning-idle-shorter"),
+                )
+                .disabled(minutes <= STALL_MINUTES.0)
+                .on_click(cx.listener(|this, _, _, cx| this.step_stall(-1, cx))),
             ))
             .child(
                 div()
@@ -179,13 +186,17 @@ impl Workspace {
                     .text_role(TextRole::Body, cx)
                     .numeric()
                     .text_center()
-                    .child(format!("{minutes} min")),
+                    .child(t!("prefs-scanning-idle-minutes", minutes = minutes)),
             )
             .child(tid(
                 "pref-stall-more",
-                tool_button("pref-stall-more", IconName::Plus, "Longer")
-                    .disabled(minutes >= STALL_MINUTES.1)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_stall(1, cx))),
+                tool_button(
+                    "pref-stall-more",
+                    IconName::Plus,
+                    t!("prefs-scanning-idle-longer"),
+                )
+                .disabled(minutes >= STALL_MINUTES.1)
+                .on_click(cx.listener(|this, _, _, cx| this.step_stall(1, cx))),
             ))
     }
 
