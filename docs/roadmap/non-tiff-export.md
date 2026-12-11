@@ -93,8 +93,16 @@ export and metadata are follow-ups.
 - Named export presets: the model is done (#484): `flexdrum_library::presets` with four output
   kinds (Edited image, 3F file, Raw, Raw negative), built-ins (Web JPEG, Print TIFF, Flat positive,
   Raw DNG, Raw negative DNG, 3F, FlexColor 3F) and the user's own under `export_presets` in
-  `settings.json`; `flexctl --export-preset NAME` and `flexctl presets`. Still open: the export
-  sheet in the app, batch export on presets, and several presets per export.
+  `settings.json`; `flexctl --export-preset NAME` and `flexctl presets`.
+- Export sheet (#484): File > Export... (Cmd/Ctrl E) opens a sheet with the presets (Settings'
+  own choices first), the four kinds, format, bit depth, quality (typed or quick picks), size
+  (full, long edge, short edge, percent, fit in a box, typed), sharpening and color space, a
+  live result line, Save as Preset and Delete Preset (`workspace/export_sheet.rs`, rules in
+  `export_draft.rs`); the sheet opens on the preset used last. Raw and Raw negative write a DNG
+  or a linear 16-bit TIFF (`ExportSpec::linear`, `dng::export_linear_tiff`; the positive tagged
+  with a linear sRGB profile). Batch export picks any non-3F preset; old `export_preset`
+  choices map to Settings, Web JPEG, Raw (negative) DNG and Flat positive. UI test:
+  `tests/ui/export-sheet.txt`. Still open: several presets per export.
 - Size limits beside long edge and percent: short edge and a W x H box (`ExportSpec::short_edge`,
   `fit`); every limit set applies and the smallest result wins.
 - Batch export of selected filmstrip documents: done (#193) as File > Export Marked with

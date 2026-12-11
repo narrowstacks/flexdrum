@@ -7,120 +7,51 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
+use flexdrum_imaging::dng::DngContent;
+use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_imaging::naming::Target;
 use flexdrum_library::Library;
 use flexdrum_library::export::{self, ExportJob, Exported, Source, Write};
+use flexdrum_library::presets::{self, ExportPreset};
+use flexdrum_library::settings::ExportSettings;
 use gpui_kit::component::{Disableable, StyledExt};
 use gpui_kit::*;
 
+use super::export_draft;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::joblog::{self, Record, Status};
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox, segment, segmented};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox, segment};
 
-/// Long edge of a Preview export, pixels.
-pub(in crate::workspace) const PREVIEW_EDGE: u32 = 2048;
-
-/// What a batch export writes (FlexColor's Batch Save choices; its Layers is FC-OUT-11, not done).
+/// What a batch export wrote before presets (FlexColor's Batch Save choices), still read from
+/// old settings files: `BatchSettings::preset` names a preset now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ExportPreset {
-    /// The export settings as they are (Settings > Output): FlexColor's Normal.
+pub enum LegacyBatchPreset {
     #[default]
     Normal,
-    /// A small JPEG for proofing and sharing.
     Preview,
-    /// Linear DNG for raw editors.
     Dng,
-    /// A flat, unclipped positive to grade elsewhere: 16-bit TIFF in ProPhoto, negatives through
-    /// the Flat engine, named with a `-flat` suffix.
     Flat,
 }
 
-impl ExportPreset {
-    pub const ALL: [ExportPreset; 4] = [
-        ExportPreset::Normal,
-        ExportPreset::Preview,
-        ExportPreset::Dng,
-        ExportPreset::Flat,
-    ];
-
-    pub fn label(self) -> &'static str {
+impl LegacyBatchPreset {
+    /// The preset that does the same now. A DNG followed the DNG content in Settings.
+    pub fn preset_name(self, dng: DngContent) -> &'static str {
         match self {
-            ExportPreset::Normal => "Normal",
-            ExportPreset::Preview => "Preview",
-            ExportPreset::Dng => "DNG",
-            ExportPreset::Flat => "Flat positive",
+            LegacyBatchPreset::Normal => export_draft::SETTINGS,
+            LegacyBatchPreset::Preview => "Web JPEG",
+            LegacyBatchPreset::Dng if dng == DngContent::Scan => "Raw negative DNG",
+            LegacyBatchPreset::Dng => "Raw DNG",
+            LegacyBatchPreset::Flat => "Flat positive",
         }
     }
+}
 
-    fn key(self) -> &'static str {
-        match self {
-            ExportPreset::Normal => "normal",
-            ExportPreset::Preview => "preview",
-            ExportPreset::Dng => "dng",
-            ExportPreset::Flat => "flat",
-        }
-    }
-
-    /// Added to the exported file's name.
-    pub fn suffix(self) -> &'static str {
-        match self {
-            ExportPreset::Flat => "-flat",
-            _ => "",
-        }
-    }
-
-    /// The export spec, from the export settings `base`.
-    pub fn spec(self, base: &ExportSpec) -> ExportSpec {
-        match self {
-            ExportPreset::Normal => base.clone(),
-            ExportPreset::Preview => ExportSpec {
-                format: Format::Jpeg,
-                bits: 8,
-                long_edge: Some(PREVIEW_EDGE),
-                ..base.clone()
-            },
-            ExportPreset::Dng => ExportSpec {
-                format: Format::Dng,
-                bits: 16,
-                long_edge: None,
-                ..base.clone()
-            },
-            ExportPreset::Flat => ExportSpec {
-                format: Format::Tiff,
-                bits: 16,
-                long_edge: None,
-                scale_percent: None,
-                sharpening: OutputSharpening::Off,
-                flat: true,
-                ..base.clone()
-            },
-        }
-    }
-
-    /// "TIFF 16-bit, as in Settings > Output".
-    fn describe(self, base: &ExportSpec) -> String {
-        match self {
-            ExportPreset::Normal => format!(
-                "{} {}-bit{}, as in Settings > Output",
-                base.format.label(),
-                base.bits
-                    .min(*base.format.bit_depths().last().unwrap_or(&8)),
-                base.long_edge
-                    .map(|e| format!(", {e} px long edge"))
-                    .unwrap_or_default()
-            ),
-            ExportPreset::Preview => format!("JPEG, {PREVIEW_EDGE} px long edge, for proofing"),
-            ExportPreset::Dng => "Linear DNG for raw editors".into(),
-            ExportPreset::Flat => "16-bit TIFF in ProPhoto RGB, for grading elsewhere: negatives \
-                                   through the Flat engine with nothing clipped, no curves or \
-                                   sharpening; positives as developed. Named with -flat"
-                .into(),
-        }
-    }
+/// The presets a batch can use: every listed one but 3F, which is saved, not exported.
+pub(in crate::workspace) fn batch_presets(list: Vec<ExportPreset>) -> Vec<ExportPreset> {
+    list.into_iter().filter(|p| p.spec().is_some()).collect()
 }
 
 /// Where one export is.
@@ -140,6 +71,8 @@ pub(in crate::workspace) struct ExportItem {
     pub name: String,
     pub path: PathBuf,
     pub spec: ExportSpec,
+    /// The export settings with the preset applied: color, rounding and compression.
+    settings: ExportSettings,
     /// The 3F to move to the Trash once the export checks out.
     trash: Option<PathBuf>,
     pub state: ExportState,
@@ -214,7 +147,29 @@ fn move_to_trash(src: &Path) -> Result<(), String> {
     std::fs::rename(src, dir.join(name)).map_err(|e| e.to_string())
 }
 
+/// A preset name as the test ids and state lines spell it: "Web JPEG" is `web-jpeg`.
+fn preset_key(name: &str) -> String {
+    name.to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect()
+}
+
 impl Workspace {
+    /// The preset batch exports use: the one chosen, else what an old settings file chose,
+    /// else Settings. Never a 3F.
+    pub(in crate::workspace) fn batch_preset(&self) -> ExportPreset {
+        let list = batch_presets(self.export_list());
+        let b = &self.settings.batch;
+        let name = if b.preset.is_empty() {
+            b.export_preset
+                .preset_name(self.settings.export.dng_content)
+        } else {
+            b.preset.as_str()
+        };
+        presets::find(&list, name).unwrap_or(&list[0]).clone()
+    }
+
     /// The documents a batch export takes, by index: the marked ones (the selected one when
     /// none are marked), scans only.
     pub(in crate::workspace) fn export_docs(&self) -> Vec<usize> {
@@ -253,8 +208,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let preset = self.settings.batch.export_preset;
-        let spec = preset.spec(&self.settings.export);
+        let preset = self.batch_preset();
+        let settings = self.export_settings().with_preset(&preset);
+        let Some(spec) = preset.spec() else { return };
         let need: u64 = self
             .export_docs()
             .into_iter()
@@ -275,7 +231,7 @@ impl Workspace {
             let id = self.bx.next + 1;
             self.bx.next = id;
             let d = &self.docs[i];
-            let (path, state) = match self.export_target(i, ext, preset.suffix(), now) {
+            let (path, state) = match self.export_target(i, ext, &preset.suffix, now) {
                 Ok(Target::Skipped(p)) => (
                     p,
                     ExportState::Failed("the file exists and the export preset skips it".into()),
@@ -306,6 +262,7 @@ impl Workspace {
                 name: d.name.clone(),
                 path,
                 spec: spec.clone(),
+                settings: settings.clone(),
                 trash: if trash { source_3f(d.kind()) } else { None },
                 state,
                 source_note: None,
@@ -348,7 +305,7 @@ impl Workspace {
                 continue;
             };
             let doc = self.docs[i].doc().clone();
-            let opts = self.export_options();
+            let opts = self.export_options_for(&self.bx.items[k].settings);
             // Linked like a single export: off, the library is not involved.
             let source = self.export_source(i).filter(|_| self.settings.link_exports);
             let unlinked = source.is_some() && self.bx.items[k].trash.is_some();
@@ -466,7 +423,7 @@ impl Workspace {
     pub(in crate::workspace) fn batch_export_state(&self) -> String {
         let mut out = format!(
             "batch export: preset={} trash={} docs={}\n",
-            self.settings.batch.export_preset.key(),
+            preset_key(&self.batch_preset().name),
             self.bx.trash,
             self.export_docs().len()
         );
@@ -495,23 +452,22 @@ impl Workspace {
             .iter()
             .filter(|&&i| source_3f(self.docs[i].kind()).is_some())
             .count();
-        let preset = self.settings.batch.export_preset;
-        let mut seg = segmented(cx);
-        for pr in ExportPreset::ALL {
-            seg = seg.child(
-                segment(
-                    SharedString::from(format!("bx-{}", pr.key())),
-                    pr.label(),
-                    None,
-                    pr == preset,
-                    false,
-                    cx,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.batch.export_preset = pr;
-                    this.save_settings(cx);
-                })),
-            );
+        let preset = self.batch_preset();
+        let mut seg = div().flex().flex_wrap().gap_1();
+        for pr in batch_presets(self.export_list()) {
+            let id = SharedString::from(format!("bx-preset-{}", preset_key(&pr.name)));
+            let name = pr.name.clone();
+            seg = seg.child(tid(
+                id.clone(),
+                div().min_w(px(96.)).child(
+                    segment(id, &pr.name, None, pr.name == preset.name, false, cx).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            this.settings.batch.preset = name.clone();
+                            this.save_settings(cx);
+                        }),
+                    ),
+                ),
+            ));
         }
         let names: Vec<String> = docs
             .iter()
@@ -551,7 +507,15 @@ impl Workspace {
                 }
             )))
             .child(seg)
-            .child(caption(preset.describe(&self.settings.export)))
+            .child(caption(format!(
+                "{}{}",
+                preset.describe(),
+                if preset.suffix.is_empty() {
+                    String::new()
+                } else {
+                    format!(". Names end in {}", preset.suffix.trim())
+                }
+            )))
             .child(caption(format!(
                 "Into {}, named by the exports' file name preset. One at a time in the \
                  background; the queue shows progress and the Log tab every result.",
@@ -627,11 +591,12 @@ impl Workspace {
 /// About the most bytes an export of a `w` x `h` scan writes with `spec`: uncompressed for
 /// TIFF, PNG and DNG; a generous bound for the lossy formats.
 fn export_bytes(spec: &ExportSpec, w: usize, h: usize) -> u64 {
-    let (w, h) = (w as f64, h as f64);
-    let k = spec
-        .long_edge
-        .map_or(1.0, |e| (f64::from(e) / w.max(h)).min(1.0));
-    let px = (w * k).round() * (h * k).round();
+    let (ow, oh) = if spec.format.is_rendered() {
+        spec.output_size(w, h)
+    } else {
+        (w, h)
+    };
+    let px = ow as f64 * oh as f64;
     let per_px = match spec.format {
         Format::Tiff | Format::Png => 3.0 * f64::from(spec.bits.min(16)) / 8.0,
         Format::Dng => 6.0,
@@ -650,43 +615,36 @@ mod tests {
 
     use flexdrum_imaging::document::ExportOptions;
 
-    use super::{ExportJob, ExportPreset, ExportSpec, Format, Kind, Library, PREVIEW_EDGE};
+    use super::{ExportJob, ExportPreset, ExportSettings, ExportSpec, Format, Kind, Library};
+    use super::{LegacyBatchPreset, batch_presets, export_draft, preset_key, presets};
     use super::{Source, Write, export_bytes, export_one, linked_source, source_3f};
 
     #[test]
-    fn presets_keep_the_export_settings_but_their_own_format() {
-        let base = ExportSpec {
-            format: Format::Tiff,
-            bits: 16,
-            ..ExportSpec::default()
-        };
-        assert_eq!(ExportPreset::Normal.spec(&base), base);
-        let p = ExportPreset::Preview.spec(&base);
-        assert_eq!(
-            (p.format, p.bits, p.long_edge),
-            (Format::Jpeg, 8, Some(PREVIEW_EDGE))
-        );
-        let d = ExportPreset::Dng.spec(&base);
-        assert_eq!((d.format, d.long_edge), (Format::Dng, None));
-        // Flat: a full-size 16-bit TIFF, whatever the settings say.
-        let small = ExportSpec {
-            format: Format::Jpeg,
-            bits: 8,
-            long_edge: Some(900),
-            sharpening: super::OutputSharpening::High,
-            ..base.clone()
-        };
-        let f = ExportPreset::Flat.spec(&small);
-        assert_eq!(
-            (f.format, f.bits, f.long_edge, f.sharpening, f.flat),
-            (Format::Tiff, 16, None, super::OutputSharpening::Off, true)
-        );
-        assert_eq!(ExportPreset::Flat.suffix(), "-flat");
-        assert!(
-            !ExportPreset::ALL
-                .iter()
-                .any(|p| *p != ExportPreset::Flat && p.spec(&base).flat)
-        );
+    fn old_batch_choices_name_the_same_presets_and_3f_is_left_out() {
+        use flexdrum_imaging::dng::DngContent;
+        let list = batch_presets(export_draft::listed(&ExportSettings::default(), &[]));
+        assert!(list.iter().all(|p| p.spec().is_some()));
+        for (old, dng, want) in [
+            (LegacyBatchPreset::Normal, DngContent::Scan, "Settings"),
+            (LegacyBatchPreset::Preview, DngContent::Scan, "Web JPEG"),
+            (LegacyBatchPreset::Dng, DngContent::Scan, "Raw negative DNG"),
+            (
+                LegacyBatchPreset::Dng,
+                DngContent::LinearPositive,
+                "Raw DNG",
+            ),
+            (LegacyBatchPreset::Flat, DngContent::Scan, "Flat positive"),
+        ] {
+            let name = old.preset_name(dng);
+            assert_eq!(name, want);
+            assert!(presets::find(&list, name).is_some(), "{name}");
+        }
+        // The flat positive keeps its -flat names.
+        let flat = presets::find(&list, "Flat positive").unwrap();
+        assert_eq!(flat.suffix, "-flat");
+        let f = flat.spec().unwrap();
+        assert_eq!((f.format, f.bits, f.flat), (Format::Tiff, 16, true));
+        assert_eq!(preset_key("Raw negative DNG"), "raw-negative-dng");
     }
 
     #[test]
@@ -699,14 +657,18 @@ mod tests {
         };
         let pad = 64 * 1024;
         assert_eq!(export_bytes(&tiff, 1000, 500), 1000 * 500 * 6 + pad);
-        let preview = ExportPreset::Preview.spec(&tiff);
+        let all = ExportPreset::builtins();
+        let web = presets::find(&all, "Web JPEG").unwrap().spec().unwrap();
         // 4000 x 2000 resized to 2048 x 1024, a lossy bound.
-        assert_eq!(
-            export_bytes(&preview, 4000, 2000),
-            2048 * 1024 * 3 / 4 + pad
-        );
-        let dng = ExportPreset::Dng.spec(&tiff);
+        assert_eq!(export_bytes(&web, 4000, 2000), 2048 * 1024 * 3 / 4 + pad);
+        let dng = presets::find(&all, "Raw DNG").unwrap().spec().unwrap();
         assert_eq!(export_bytes(&dng, 1000, 500), 1000 * 500 * 6 + pad);
+        // A short edge or a box sizes the bound too.
+        let short = ExportSpec {
+            short_edge: Some(250),
+            ..tiff.clone()
+        };
+        assert_eq!(export_bytes(&short, 1000, 500), 500 * 250 * 6 + pad);
     }
 
     #[test]
@@ -791,7 +753,8 @@ mod tests {
             .remove(0);
         let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
         let out = dir.join("batch.jpg");
-        let spec = ExportPreset::Preview.spec(&ExportSpec::default());
+        let all = ExportPreset::builtins();
+        let spec = presets::find(&all, "Web JPEG").unwrap().spec().unwrap();
         let opts = ExportOptions::default();
         let job = ExportJob {
             doc: &doc,

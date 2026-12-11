@@ -533,7 +533,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.round.prompt = None;
                                 this.close_sheet(window, cx);
-                                this.export_selected(cx);
+                                this.export_selected(window, cx);
                             })),
                     ))
                     .child(tid(

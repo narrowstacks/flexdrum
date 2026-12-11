@@ -76,6 +76,7 @@ impl OutputKind {
         match self {
             OutputKind::Edited => spec.format.extension(),
             OutputKind::File3F { .. } => "fff",
+            OutputKind::Raw | OutputKind::RawNegative if spec.linear => "tif",
             OutputKind::Raw | OutputKind::RawNegative => "dng",
         }
     }
@@ -168,6 +169,17 @@ impl ExportPreset {
                 suffix: "-negative".into(),
             },
             ExportPreset {
+                name: "Raw negative TIFF".into(),
+                kind: OutputKind::RawNegative,
+                spec: ExportSpec {
+                    format: Format::Tiff,
+                    linear: true,
+                    ..d.clone()
+                },
+                space: None,
+                suffix: "-negative".into(),
+            },
+            ExportPreset {
                 name: "3F".into(),
                 kind: OutputKind::File3F { flexcolor: false },
                 spec: d.clone(),
@@ -191,8 +203,8 @@ impl ExportPreset {
             .any(|p| p.name.eq_ignore_ascii_case(name))
     }
 
-    /// The export spec this preset writes, its kind applied: an edited image is never a DNG, a
-    /// raw is always one. `None` for a 3F, which is saved, not exported.
+    /// The export spec this preset writes, its kind applied: an edited image is never a DNG or
+    /// linear, a raw is a DNG, or a linear TIFF when its spec says `linear`. `None` for a 3F, which is saved, not exported.
     pub fn spec(&self) -> Option<ExportSpec> {
         let mut s = self.spec.clone();
         match self.kind {
@@ -200,9 +212,11 @@ impl ExportPreset {
                 if s.format == Format::Dng {
                     s.format = Format::Tiff;
                 }
+                s.linear = false;
             }
             OutputKind::Raw | OutputKind::RawNegative => {
-                s.format = Format::Dng;
+                // A raw is a DNG unless it asks for a linear TIFF.
+                s.format = if s.linear { Format::Tiff } else { Format::Dng };
                 s.bits = 16;
                 s.dng_content = if self.kind == OutputKind::Raw {
                     DngContent::LinearPositive
@@ -221,11 +235,67 @@ impl ExportPreset {
         Some(s)
     }
 
+    /// What the preset writes, in a few words: "JPEG 8-bit q85, long edge 2048 px, sRGB".
+    pub fn describe(&self) -> String {
+        let Some(spec) = self.spec() else {
+            return match self.kind {
+                OutputKind::File3F { flexcolor: true } => "FlexColor 3F".into(),
+                _ => "Flexdrum 3F".into(),
+            };
+        };
+        match self.kind {
+            OutputKind::Raw | OutputKind::RawNegative => {
+                let file = if spec.linear {
+                    "linear TIFF"
+                } else {
+                    "linear DNG"
+                };
+                let inverted = if self.kind == OutputKind::Raw {
+                    "negatives inverted"
+                } else {
+                    "negatives not inverted"
+                };
+                return format!("{file}, {inverted}");
+            }
+            _ => {}
+        }
+        let mut head = format!("{} {}-bit", spec.format.label(), spec.bits());
+        if spec.format.has_quality() {
+            head.push_str(&format!(" q{}", spec.quality()));
+        }
+        let mut parts = vec![head];
+        let mut size = Vec::new();
+        if let Some(e) = spec.long_edge {
+            size.push(format!("long edge {e} px"));
+        }
+        if let Some(e) = spec.short_edge {
+            size.push(format!("short edge {e} px"));
+        }
+        if let Some((w, h)) = spec.fit {
+            size.push(format!("fit {w} x {h} px"));
+        }
+        if let Some(pc) = spec.scale_percent {
+            size.push(format!("{pc}%"));
+        }
+        parts.push(if size.is_empty() {
+            "full size".into()
+        } else {
+            size.join(", ")
+        });
+        if let Some(s) = self.space {
+            parts.push(s.label().into());
+        }
+        if spec.flat {
+            parts.push("flat".into());
+        }
+        parts.join(", ")
+    }
+
     /// The preset made from the export settings as they are: what an export does with no preset.
     pub fn from_settings(name: &str, settings: &ExportSettings) -> ExportPreset {
-        let kind = match (settings.spec.format, settings.spec.dng_content) {
-            (Format::Dng, DngContent::Scan) => OutputKind::RawNegative,
-            (Format::Dng, DngContent::LinearPositive) => OutputKind::Raw,
+        let kind = match (settings.spec.is_raw(), settings.spec.dng_content) {
+            (true, DngContent::Scan) => OutputKind::RawNegative,
+            (true, DngContent::LinearPositive) => OutputKind::Raw,
             _ => OutputKind::Edited,
         };
         ExportPreset {
@@ -312,6 +382,12 @@ mod tests {
             .collect();
         assert_eq!(dngs.len(), 2);
         assert_ne!(dngs[0], dngs[1]);
+        // A raw negative can also be a linear TIFF.
+        let tif = find(&b, "Raw negative TIFF").unwrap();
+        assert_eq!(tif.kind.extension(&tif.spec), "tif");
+        let s = tif.spec().unwrap();
+        assert!(s.linear && s.format == Format::Tiff && s.dng_content == DngContent::Scan);
+        assert_eq!(tif.describe(), "linear TIFF, negatives not inverted");
     }
 
     #[test]
@@ -411,6 +487,16 @@ mod tests {
                 serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
             assert_eq!(back, p);
         }
+    }
+
+    #[test]
+    fn presets_describe_what_they_write() {
+        let all = ExportPreset::builtins();
+        let d = |n| find(&all, n).unwrap().describe();
+        assert_eq!(d("Web JPEG"), "JPEG 8-bit q85, long edge 2048 px, sRGB");
+        assert_eq!(d("Raw negative DNG"), "linear DNG, negatives not inverted");
+        assert_eq!(d("FlexColor 3F"), "FlexColor 3F");
+        assert!(d("Flat positive").ends_with(", flat"));
     }
 
     #[test]

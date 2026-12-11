@@ -1383,6 +1383,8 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
         ppi: out.ppi.or(base.ppi),
         sharpening: out.output_sharpening.unwrap_or(base.sharpening),
         dng_content: out.dng_content.unwrap_or(base.dng_content),
+        // A raw preset's linear TIFF stays linear while the format is still TIFF.
+        linear: out.export_preset.is_some() && base.linear && format == Format::Tiff,
         gps: pick(out.gps, out.no_gps, base.gps),
         credit: credit(out, &base.credit),
         // A preset's flat positive stays flat; the app's own setting has no flat choice.

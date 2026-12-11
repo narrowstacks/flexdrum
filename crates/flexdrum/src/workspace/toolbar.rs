@@ -230,7 +230,7 @@ impl Workspace {
                     .label("Export")
                     .tooltip(shortcuts::with_hint("Export...", "ExportTiff", cx))
                     .unavailable(!doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.export_selected(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.export_selected(window, cx))),
             ))
             // The panels and histogram these toggle are not in the Library.
             .when(!in_library, |b| {

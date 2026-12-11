@@ -289,6 +289,12 @@ pub struct AppSettings {
     /// The performance profile and the knobs it sets (Settings > Performance).
     #[serde(default)]
     pub performance: crate::performance::Performance,
+    /// The user's own export presets (`flexdrum_library::presets`; `flexctl` reads them too).
+    #[serde(default)]
+    pub export_presets: Vec<flexdrum_library::presets::ExportPreset>,
+    /// The preset the export sheet used last; empty starts from Settings.
+    #[serde(default)]
+    pub export_last: String,
 }
 
 /// Settings > Scanner. Reminders are off until the user sets one.
@@ -338,8 +344,11 @@ pub struct BatchSettings {
     pub fit_each_scan_alone: bool,
     /// Largest 3F a scan may write, MB (decimal); None for no limit.
     pub size_limit_mb: Option<u32>,
-    /// What a batch export writes.
-    pub export_preset: crate::workspace::batch_export::ExportPreset,
+    /// The export preset a batch export uses (`flexdrum_library::presets`); empty follows
+    /// `export_preset`.
+    pub preset: String,
+    /// What a batch export wrote before presets, read from old settings files.
+    pub export_preset: crate::workspace::batch_export::LegacyBatchPreset,
 }
 
 impl BatchSettings {
@@ -549,6 +558,8 @@ impl Default for AppSettings {
             compress_exports: true,
             link_exports: false,
             export: ExportSpec::default(),
+            export_presets: Vec::new(),
+            export_last: String::new(),
             size_mode: SizeMode::Pixels,
             print_long_mm: 200.0,
             print_ppi: 300,

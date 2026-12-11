@@ -23,17 +23,17 @@ keys secondary-r
 click-id disk-anyway
 idle 300
 expect job 2: 60x60-60x45 2 Done
-# Exports: DNG (about 216 MB) asks, Preview JPEGs (a few MB) do not.
+# Exports: Raw DNG (about 216 MB) asks, Web JPEGs (a few MB) do not.
 keys secondary-a
 keys shift-secondary-e
-click-id bx-dng
+click-id bx-preset-raw-dng
 click-id bx-start
 expect sheet: Some(DiskSpace)
 expect prompt=Some(DiskPrompt { what: Export
 click-id disk-cancel
 expect-not export 1:
 keys shift-secondary-e
-click-id bx-preview
+click-id bx-preset-web-jpeg
 click-id bx-start
 expect sheet: None
 idle 120

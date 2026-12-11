@@ -233,6 +233,10 @@ pub struct ExportSpec {
     pub sharpening: OutputSharpening,
     /// What a DNG holds (negatives: the raw scan or the linear positive).
     pub dng_content: DngContent,
+    /// A TIFF that holds the raw content (`dng_content`) as linear 16-bit samples instead of the
+    /// developed picture: the scan as it is (a raw negative), or a negative's linear positive.
+    /// Like a DNG, it is never resized, sharpened or converted.
+    pub linear: bool,
     /// Write the roll's GPS coordinates (opt-in; place names are always written).
     pub gps: bool,
     /// Default byline, copyright and keywords for every export.
@@ -255,6 +259,7 @@ impl Default for ExportSpec {
             ppi: None,
             sharpening: OutputSharpening::Off,
             dng_content: DngContent::Scan,
+            linear: false,
             gps: false,
             credit: Credit::default(),
             flat: false,
@@ -277,11 +282,16 @@ impl ExportSpec {
         self.quality.clamp(1, 100)
     }
 
+    /// Whether the file holds raw data (a DNG, or a linear TIFF), not the developed picture.
+    pub fn is_raw(&self) -> bool {
+        self.format == Format::Dng || (self.format == Format::Tiff && self.linear)
+    }
+
     /// The output size of a `width` x `height` image: every size limit set applies, and the
-    /// smallest result wins. Never enlarges.
+    /// smallest result wins. Never enlarges; raw data keeps its size.
     pub fn output_size(&self, width: usize, height: usize) -> (usize, usize) {
         let (long, short) = (width.max(height), width.min(height));
-        if long == 0 {
+        if long == 0 || self.is_raw() {
             return (width, height);
         }
         let ratio = |target: u32, side: usize| f64::from(target) / side as f64;
@@ -369,6 +379,21 @@ pub(crate) fn export_linked(
         return Ok(Written {
             dpi: doc.dpi,
             bits: spec.bits(),
+        });
+    }
+    if spec.is_raw() {
+        let dng = DngOptions {
+            content: spec.dng_content,
+            input: opts.color.as_ref().and_then(|c| c.input.clone()),
+            gps: spec.gps,
+            credit: spec.credit.clone(),
+        };
+        for note in crate::dng::export_linear_tiff(doc, path, &dng)? {
+            log::info!("{}: {note}", path.display());
+        }
+        return Ok(Written {
+            dpi: doc.dpi,
+            bits: 16,
         });
     }
     // The pixels, loaded once (read back from the 3F when unloaded) for every stage below.
