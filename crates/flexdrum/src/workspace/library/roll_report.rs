@@ -5,6 +5,9 @@
 
 use std::sync::Arc;
 
+use crate::i18n::decimal;
+use crate::t;
+
 use flexdrum_imaging::exposure::{self, Band, FindingKind, RollReport};
 use flexdrum_library::Filter;
 use gpui_kit::component::tooltip::Tooltip;
@@ -111,7 +114,7 @@ impl Workspace {
                         r.report = Some(Arc::new(rep));
                         r.scans = scans;
                     }
-                    Err(e) => w.status = format!("Exposure report: {e}"),
+                    Err(e) => w.status = t!("status-report-error", error = e.to_string()),
                 }
                 cx.notify();
             });
@@ -141,11 +144,11 @@ impl Workspace {
             .iter()
             .find_map(|s| s.path.parent().map(|p| p.to_path_buf()))
             .unwrap_or_else(|| dirs::home_dir().unwrap_or_default());
-        let name = format!("{} exposure.csv", self.roll_label(&roll));
+        let name = t!("report-csv-name", roll = self.roll_label(&roll));
         pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
             w.status = match std::fs::write(&path, rep.to_csv()) {
-                Ok(()) => format!("Exposure report saved to {}", path.display()),
-                Err(e) => format!("Exposure report not saved: {e}"),
+                Ok(()) => t!("status-report-saved", path = path.display().to_string()),
+                Err(e) => t!("status-report-not-saved", error = e.to_string()),
             };
             cx.notify();
         });
@@ -159,8 +162,8 @@ impl Workspace {
                 "lib-report",
                 button("lib-report", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ChartColumn))
-                    .label("Exposure report")
-                    .tooltip("Shadow, mid and highlight density of every frame, and a verdict")
+                    .label(t!("report-button"))
+                    .tooltip(t!("report-button-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.open_roll_report(cx))),
             )
             .into_any_element(),
@@ -184,7 +187,7 @@ impl Workspace {
                 "report-back",
                 button("report-back", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ChevronLeft))
-                    .label("Scans")
+                    .label(t!("report-back"))
                     .on_click(cx.listener(|this, _, _, cx| this.close_roll_report(cx))),
             ))
             .child(
@@ -193,13 +196,13 @@ impl Workspace {
                     .min_w_0()
                     .truncate()
                     .text_role(TextRole::Title, cx)
-                    .child(format!("Exposure report: {title}")),
+                    .child(t!("report-title", roll = title)),
             )
             .child(tid(
                 "report-csv",
                 button("report-csv", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ArrowDownToLine))
-                    .label("Export CSV...")
+                    .label(t!("report-export-csv"))
                     .disabled(r.report.is_none())
                     .on_click(cx.listener(|this, _, _, cx| this.export_roll_report_csv(cx))),
             ));
@@ -219,9 +222,9 @@ impl Workspace {
                     .text_role(TextRole::Body, cx)
                     .text_color(p.muted)
                     .child(if r.loading {
-                        "Measuring the frames..."
+                        t!("report-measuring")
                     } else {
-                        "No report."
+                        t!("report-none")
                     }),
             );
         };
@@ -405,7 +408,7 @@ impl Workspace {
                     0.0,
                     exposure::THIN,
                     p.warn.opacity(0.16),
-                    "thin",
+                    &t!("report-band-thin"),
                     true,
                 ))
                 .child(band(
@@ -413,7 +416,7 @@ impl Workspace {
                     exposure::THIN,
                     exposure::DENSE,
                     p.ok.opacity(0.12),
-                    "normal shadows",
+                    &t!("report-band-normal"),
                     false,
                 ))
                 .child(band(
@@ -421,7 +424,7 @@ impl Workspace {
                     exposure::DENSE,
                     exposure::DENSE + 0.3,
                     p.accent.opacity(0.07),
-                    "dense",
+                    &t!("report-band-dense"),
                     false,
                 ))
             })
@@ -430,9 +433,12 @@ impl Workspace {
         let mut labels = div().relative().flex_1().h(px(18.));
         for (k, f) in rep.frames.iter().enumerate() {
             let scan = self.library.report.scans.get(k).copied().flatten();
-            let tip = format!(
-                "Frame {}: shadow {:.2}, mid {:.2}, highlight {:.2} D over the base. Click to open.",
-                f.label, f.shadow, f.mid, f.highlight
+            let tip = t!(
+                "report-frame-tip",
+                frame = f.label.clone(),
+                shadow = decimal(f64::from(f.shadow), 2),
+                mid = decimal(f64::from(f.mid), 2),
+                highlight = decimal(f64::from(f.highlight), 2)
             );
             let left = relative(k as f32 / n as f32);
             let width = relative(1.0 / n as f32);
@@ -484,7 +490,7 @@ impl Workspace {
                     .numeric()
                     .text_color(p.muted)
                     .child(if d == 0.0 {
-                        "base".into()
+                        t!("report-axis-base")
                     } else {
                         format!("{d:.1}")
                     }),
@@ -506,18 +512,18 @@ impl Workspace {
             .pt_1()
             .text_role(TextRole::Caption, cx)
             .text_color(p.muted)
-            .child(swatch(c_hi, "Highlights (99th percentile)"))
-            .child(swatch(c_mid, "Mid (median)"))
-            .child(swatch(c_sh, "Shadows (1st percentile)"))
-            .child(swatch(c_base, "Frame's own film base"))
-            .child("D over the roll's film base, channel mean");
+            .child(swatch(c_hi, &t!("report-legend-highlights")))
+            .child(swatch(c_mid, &t!("report-legend-mid")))
+            .child(swatch(c_sh, &t!("report-legend-shadows")))
+            .child(swatch(c_base, &t!("report-legend-base")))
+            .child(t!("report-legend-note"));
         div()
             .v_flex()
             .mx_3()
             .mt_3()
             .child(section_header(
                 "report-chart",
-                "Density by frame",
+                &t!("report-chart"),
                 Some(IconName::ChartColumn),
                 None,
                 cx,
@@ -532,14 +538,14 @@ impl Workspace {
         let cell = |w: f32, v: String| div().w(px(w)).flex_shrink_0().child(v);
         let widths = [70.0, 70.0, 70.0, 80.0, 70.0, 70.0, 70.0, 60.0];
         let header = [
-            "Frame",
-            "Shadow",
-            "Mid",
-            "Highlight",
-            "Range",
-            "Band",
-            "Base",
-            "Clipped",
+            t!("report-col-frame"),
+            t!("report-col-shadow"),
+            t!("report-col-mid"),
+            t!("report-col-highlight"),
+            t!("report-col-range"),
+            t!("report-col-band"),
+            t!("report-col-base"),
+            t!("report-col-clipped"),
         ];
         let mut head = div()
             .h_flex()
@@ -550,11 +556,11 @@ impl Workspace {
             .border_b_1()
             .border_color(p.border);
         for (w, h) in widths.iter().zip(header) {
-            head = head.child(cell(*w, h.into()));
+            head = head.child(cell(*w, h));
         }
         let mut table = div().v_flex().mx_3().mt_3().mb_4().child(section_header(
             "report-frames",
-            "Frames",
+            &t!("report-frames"),
             Some(IconName::ListOrdered),
             None,
             cx,
@@ -603,20 +609,22 @@ impl Workspace {
                 .pt_1()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
-                .child(format!(
-                    "Film base {:.2} / {:.2} / {:.2} D (R / G / B), {}. Densities are net over \
-                     it, channel mean. Bands: thin under {:.2}, dense over {:.2} D (shadows).",
-                    rep.base[0],
-                    rep.base[1],
-                    rep.base[2],
-                    if rep.base_frames > 0 {
-                        format!("from the rebate of {} frame(s)", rep.base_frames)
+                .child({
+                    let source = if rep.base_frames > 0 {
+                        t!("report-base-from-rebate", count = rep.base_frames)
                     } else {
-                        "estimated from the clearest film".into()
-                    },
-                    exposure::THIN,
-                    exposure::DENSE
-                )),
+                        t!("report-base-estimated")
+                    };
+                    t!(
+                        "report-base-note",
+                        red = decimal(f64::from(rep.base[0]), 2),
+                        green = decimal(f64::from(rep.base[1]), 2),
+                        blue = decimal(f64::from(rep.base[2]), 2),
+                        source = source,
+                        thin = decimal(f64::from(exposure::THIN), 2),
+                        dense = decimal(f64::from(exposure::DENSE), 2)
+                    )
+                }),
         )
     }
 
