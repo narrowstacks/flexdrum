@@ -121,15 +121,9 @@ pub fn store_network_secret(
 pub fn save_failure_note(secret: &str, r: &Result<(), String>) -> Option<String> {
     let why = r.as_ref().err()?;
     Some(if secret.is_empty() {
-        format!(
-            "Could not remove the saved secret from the system credential store ({why}). \
-             It may come back the next time you start Flexdrum."
-        )
+        crate::t!("secret-remove-failed", why = why.as_str())
     } else {
-        format!(
-            "Could not save the secret to the system credential store ({why}). It works until \
-             you quit Flexdrum but is not remembered: enter it again next time."
-        )
+        crate::t!("secret-save-failed", why = why.as_str())
     })
 }
 

@@ -594,7 +594,7 @@ impl Workspace {
                 .bg(gpui_kit::black().opacity(0.6))
                 .text_role(TextRole::Caption, cx)
                 .text_color(gpui_kit::white())
-                .child("Preview resolution: scan a crop to see more detail"),
+                .child(crate::t!("tile-preview-resolution")),
         ))
     }
 }

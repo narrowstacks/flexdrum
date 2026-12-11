@@ -19,6 +19,13 @@ use crate::widgets::{
     select_chrome, select_content, tool_button,
 };
 
+/// What the last holder read found: its message, and whether it named a known holder.
+#[derive(Clone, Debug)]
+pub(super) struct HolderRead {
+    pub text: String,
+    pub found: bool,
+}
+
 impl Workspace {
     pub(in crate::workspace) fn frame_row(
         &self,
@@ -206,15 +213,11 @@ impl Workspace {
 
         let auto = self.settings.auto_detect_holder;
         let note = match (&self.detected, auto) {
-            (Some(d), true) => t!("holder-note-detected", detected = d.clone()),
+            (Some(d), true) => t!("holder-note-detected", detected = d.text.clone()),
             (None, true) => t!("holder-note-auto"),
             (_, false) => t!("holder-note-manual", frame = self.frame.name),
         };
-        let warn = auto
-            && self
-                .detected
-                .as_ref()
-                .is_some_and(|d| !d.starts_with("Holder:"));
+        let warn = auto && self.detected.as_ref().is_some_and(|d| !d.found);
         div()
             .v_flex()
             .w(px(232.))
@@ -270,11 +273,7 @@ impl Workspace {
         let p = palette(cx);
         let auto = self.settings.auto_detect_holder;
         // Detection failed (no holder, unknown code): the pill says so in the warning colour.
-        let warn = auto
-            && self
-                .detected
-                .as_ref()
-                .is_some_and(|d| !d.starts_with("Holder:"));
+        let warn = auto && self.detected.as_ref().is_some_and(|d| !d.found);
         tid(
             "holder-pill",
             select_chrome(div().id("holder-pill"), self.holder_open, cx)

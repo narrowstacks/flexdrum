@@ -14,6 +14,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::*;
 
 use crate::session::{Command, Source};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 use crate::workspace::Workspace;
@@ -55,23 +56,34 @@ fn browser() -> Browser {
 
 /// How a found host is listed.
 fn found_label(h: &FoundHost) -> String {
-    let mut s = format!("{} ({})", h.name, h.address);
-    if !h.compatible() {
-        s.push_str(" - another Flexdrum version");
+    let state = if !h.compatible() {
+        "other-version"
     } else if h.pairing {
-        s.push_str(" - pairing");
-    }
-    s
+        "pairing"
+    } else {
+        "ready"
+    };
+    t!(
+        "network-found",
+        name = h.name.as_str(),
+        address = h.address.to_string(),
+        state = state
+    )
 }
 
 /// The status line after a pairing.
 fn paired_status(address: &str, r: &Result<Paired, LinkError>) -> String {
     match r {
-        Ok(p) => format!(
-            "Paired with {} at {address}. Connect it from the device list.",
-            p.host
+        Ok(p) => t!(
+            "network-paired",
+            host = p.host.to_string(),
+            address = address
         ),
-        Err(e) => format!("Could not pair with {address}: {e}"),
+        Err(e) => t!(
+            "network-pair-failed",
+            address = address,
+            error = e.to_string()
+        ),
     }
 }
 
@@ -89,12 +101,7 @@ pub(in crate::workspace) fn remote_host(
                 address: address.to_string(),
                 secret,
             })
-            .ok_or_else(|| {
-                format!(
-                    "Enter the scanner host's secret in Settings > Scanning (at least \
-                     {MIN_SECRET} letters and digits; flexctl serve prints it)."
-                )
-            }),
+            .ok_or_else(|| t!("network-secret-needed", min = MIN_SECRET)),
     )
 }
 
@@ -123,7 +130,7 @@ impl Workspace {
             };
         let address = make(
             net.address,
-            "scanpc.local or 192.168.1.20",
+            &t!("network-address-placeholder"),
             false,
             window,
             cx,
@@ -218,17 +225,17 @@ impl Workspace {
         }
         let address = self.settings.network.address.trim().to_string();
         let Some(code) = PairingCode::parse(&n.code.read(cx).value()) else {
-            self.status = format!("Type the {CODE_DIGITS}-digit code the scanner host shows.");
+            self.status = t!("network-type-code", digits = CODE_DIGITS);
             cx.notify();
             return;
         };
         if address.is_empty() {
-            self.status = "Pick a scanner host or type its address first.".into();
+            self.status = t!("network-pick-host");
             cx.notify();
             return;
         }
         n.pairing = true;
-        self.status = format!("Pairing with {address}...");
+        self.status = t!("network-pairing-with", address = address.as_str());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let to = address.clone();
@@ -260,8 +267,7 @@ impl Workspace {
                 );
                 n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
                 if saved.is_err() {
-                    self.status
-                        .push_str(" The secret was not saved: see below.");
+                    self.status.push_str(&t!("network-secret-not-saved"));
                 }
                 n.secret
                     .update(cx, |st, cx| st.set_value(secret.clone(), window, cx));
@@ -284,7 +290,7 @@ impl Workspace {
         let inputs = self.network_inputs.as_ref();
         let found = inputs.map(|n| n.browser.hosts()).unwrap_or_default();
         let found_list = if found.is_empty() {
-            div().child(Self::note("None found yet.", cx))
+            div().child(Self::note(t!("network-none-found"), cx))
         } else {
             div()
                 .max_w(px(320.))
@@ -320,43 +326,36 @@ impl Workspace {
                     ButtonSize::Small,
                     cx,
                 )
-                .label(if pairing { "Pairing..." } else { "Pair" })
+                .label(if pairing {
+                    t!("network-pairing")
+                } else {
+                    t!("network-pair")
+                })
                 .on_click(cx.listener(|this, _, window, cx| this.pair_network(window, cx))),
             ));
         div()
             .v_flex()
-            .child(Self::pref_group("Network scanner", cx))
+            .child(Self::pref_group(&t!("network-title"), cx))
             .child(Self::pref_row(
-                "On this network",
+                &t!("network-on-lan"),
                 found_list,
-                Some(Self::note(
-                    "Scanner hosts started with flexctl serve --lan. Click one to use it.",
-                    cx,
-                )),
+                Some(Self::note(t!("network-on-lan-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Host",
+                &t!("network-host"),
                 field("pref-net-address", inputs.map(|n| &n.address), false),
-                Some(Self::note(
-                    "A computer next to the scanner running flexctl serve. Its name or address, \
-                     with :port if it is not the default.",
-                    cx,
-                )),
+                Some(Self::note(t!("network-host-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Secret",
+                &t!("network-secret"),
                 field("pref-net-secret", inputs.map(|n| &n.secret), true),
                 Some(
                     div()
                         .v_flex()
                         .gap_1()
-                        .child(Self::note(
-                            "The secret the host prints when it starts. The connection is \
-                             encrypted and the host refuses anyone without it.",
-                            cx,
-                        ))
+                        .child(Self::note(t!("network-secret-note"), cx))
                         .children(inputs.and_then(|n| n.secret_note.clone()).map(|why| {
                             tid(
                                 "pref-net-secret-note",
@@ -371,13 +370,9 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Pairing code",
+                &t!("network-pairing-code"),
                 pair_row,
-                Some(Self::note(
-                    "Instead of the secret: start the host with flexctl serve --lan --pair and \
-                     type the code it shows. Pairing fills in the secret.",
-                    cx,
-                )),
+                Some(Self::note(t!("network-pairing-code-note"), cx)),
                 cx,
             ))
     }
@@ -386,7 +381,7 @@ impl Workspace {
     pub(in crate::workspace) fn connect_network(&mut self, cx: &mut Context<Self>) {
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
-                self.status = format!("Connecting to {}...", host.address);
+                self.status = t!("network-connecting", address = host.address.as_str());
                 self.session.send(Command::Connect(Source::Remote(host)));
             }
             Some(Err(why)) => self.status = why,
@@ -398,7 +393,8 @@ impl Workspace {
     /// " on <host>" while a scanner host is the scanner, for the status line.
     pub(in crate::workspace) fn network_note(&self) -> String {
         if self.session.is_remote() {
-            format!(" on {}", self.settings.network.address)
+            let address = self.settings.network.address.as_str();
+            t!("scanner-on-host", address = address)
         } else {
             String::new()
         }

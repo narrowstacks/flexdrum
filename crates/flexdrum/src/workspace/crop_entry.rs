@@ -274,16 +274,18 @@ impl Workspace {
         };
         self.docs[i].edit_crop(n, Crop { look, ..c }, crate::doc::Step::New);
         let (film, engine) = look.resolve(self.film, self.engine);
-        self.status = format!(
-            "Crop {} scans as {}, {}{}",
-            n + 1,
-            super::film_name(film),
-            engine.label(),
-            if look == crate::batch::CropLook::BATCH {
-                " (as the batch)"
-            } else {
-                ""
-            }
+        let crop = n + 1;
+        let batch = if look == crate::batch::CropLook::BATCH {
+            "yes"
+        } else {
+            "no"
+        };
+        self.status = crate::t!(
+            "crop-look",
+            crop = crop,
+            film = super::film_name(film),
+            engine = engine.label(),
+            batch = batch
         );
         self.refresh_menus(cx);
         cx.notify();

@@ -21,10 +21,7 @@ pub(super) fn unscanned_crops<'a>(
 pub(super) fn lost_note(unscanned: usize) -> Option<String> {
     match unscanned {
         0 => None,
-        1 => Some("A crop of the previous preview was never scanned and is gone.".into()),
-        n => Some(format!(
-            "{n} crops of the previous preview were never scanned and are gone."
-        )),
+        n => Some(crate::t!("preview-lost-crops", count = n)),
     }
 }
 

@@ -2053,3 +2053,397 @@ accent-teal = Teal
 accent-green = Green
 accent-graphite = Graphite
 accent-system = System
+
+## Scanner connection and scan events
+
+scanner-none = No scanner found. Use the simulator to try things out.
+scanner-none-error = No scanner found ({ $error }). Use the simulator to try things out.
+scanner-found = { $count } scanner(s) found.
+scanner-looking = Looking for scanners...
+scanner-reconnected = Reconnected to { $name } { $serial }.
+scanner-retry-failed = {" "}Retry the failed jobs from the queue.
+scanner-connected = Connected to { $name } { $serial }
+scanner-on-host = {" "}on { $address }
+scanner-lost-watching = Scanner connection lost. { $reason } Flexdrum reconnects when it is back.
+scanner-lost = Scanner connection lost. { $reason }
+scanner-disconnected = Disconnected
+holder-detected = Holder: { $name }
+holder-empty = No holder inserted
+holder-unreadable = Holder not recognized
+holder-unknown-code = Unknown holder code { $code }
+holder-previewing = Detected { $name }; previewing...
+holder-empty-hint = { $what }. Insert a holder, or turn off holder detection to pick a frame by hand.
+holder-unreadable-hint = { $what }. Carefully remove the holder, check that its code strip is clean, insert it again and preview again; or turn off holder detection to pick a frame by hand.
+holder-unknown-hint = { $what }. Add it as a custom holder, or turn off holder detection to pick a frame by hand.
+holder-changed = The holder changed. { $message }
+doc-preview-name = Preview { $frame }
+status-preview-ready = Preview ready. Drag on the image to add crops, then Scan.
+job-warning-recalibrated = recalibrated
+job-warning-no-focus-peak = autofocus found no detail: planned focus
+scan-collected = finished on the scanner host while the network was down
+scan-collected-saving = Scan { $job } { $collected }; saving...
+scan-collected-note = {" "}({ $collected })
+scan-collected-list =
+    { $count ->
+        [one] {" "}Scan { $jobs } { $collected }.
+       *[other] {" "}Scans { $jobs } { $collected }.
+    }
+scan-cannot-write = cannot write to { $dir }: { $error }
+# $what: scan or partial.
+scan-status =
+    { $what ->
+        [partial] Partial scan { $job }: { $message }
+       *[scan] Scan { $job }: { $message }
+    }
+scan-received =
+    { $what ->
+        [partial] Partial scan { $job } received, saving...
+       *[scan] Scan { $job } received, saving...
+    }
+scan-not-saved = not saved: { $error }
+scan-saved =
+    { $what ->
+        [partial] Partial scan { $job } saved to { $path }
+       *[scan] Scan { $job } saved to { $path }
+    }
+scan-save-failed =
+    { $what ->
+        [partial] Partial scan { $job } NOT saved ({ $path }): { $error }
+       *[scan] Scan { $job } NOT saved ({ $path }): { $error }
+    }
+# $why: the reason, in English for now.
+status-film-auto-picked = Film: Auto picked { $film } ({ $why }).
+status-film-auto-unsure = Film: Auto could not tell ({ $why }), kept { $film }.
+partial-received = { $rows } of { $planned } rows received
+partial-held = { $rows } of { $planned } rows received, not saved
+partial-saving = saving the partial scan
+partial-saved = partial scan saved ({ $rows } of { $planned } rows)
+partial-failed = partial scan { $error }
+partial-not-read = not read back: { $error }
+job-canceled = Scan { $job } canceled
+job-failed = Scan { $job } failed: { $error }
+
+## Notifications
+
+notify-scan-failed = Scan failed
+notify-scan-failed-body = { $name }: { $cause }
+notify-batch-done = Scan batch finished
+notify-stalled-on = on { $name }
+notify-stalled-waiting = waiting to start the next frame
+notify-stalled = Scanner stalled
+notify-stalled-body = No progress { $what } for { $time }.
+notify-disconnected = Scanner disconnected
+notify-disconnected-body =
+    { $count ->
+        [one] { $count } frame was not scanned.
+       *[other] { $count } frames were not scanned.
+    }
+notify-holder-changed = Holder changed
+notify-holder-changed-body =
+    { $count ->
+        [one] { $count } frame was not scanned. Put the right holder back and retry.
+       *[other] { $count } frames were not scanned. Put the right holder back and retry.
+    }
+notify-batch-saved =
+    { $count ->
+        [one] { $count } frame saved in { $time }.
+       *[other] { $count } frames saved in { $time }.
+    }
+notify-batch-failed = { $saved } saved, { $failed } failed in { $time }.
+notify-unknown-error = the scanner reported an error
+duration-seconds = { $s } s
+duration-minutes = { $m } min
+duration-hours = { $h } h
+duration-hours-minutes = { $h } h { $m } min
+
+## Scan progress
+
+progress-scanning = Scanning { $percent }%
+progress-estimating = estimating time left
+progress-under-minute = under 1 min left
+progress-minutes-left = { $m } min left
+progress-hours-left = { $h } h { $m } min left
+
+## Documents and scan start
+
+docs-closed = Closed { $count } document(s)
+docs-read-failed = Could not read the full scan of { $name }: { $error }
+docs-open = Open
+docs-open-failed = Could not open { $path }: { $error }
+scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
+scan-reading-holder = Reading the holder...
+scan-previewing = Previewing { $frame }...
+scan-canceling = Canceling...
+
+## Updates
+
+updates-available-status = Flexdrum { $version } is available: About Flexdrum has the download
+updates-up-to-date-status = Flexdrum is up to date
+updates-failed-status = Could not check for updates: { $error }
+updates-none = This build does not update itself.
+updates-checking = Checking for updates...
+updates-available = Flexdrum { $version } is available.
+updates-up-to-date = Flexdrum is up to date.
+updates-failed = Could not check: { $error }
+updates-check = Check for Updates
+updates-download = Download { $version }
+updates-auto = Check for updates automatically
+
+## Network scanner
+
+# $state: ready, pairing or other-version.
+network-found =
+    { $state ->
+        [other-version] { $name } ({ $address }) - another Flexdrum version
+        [pairing] { $name } ({ $address }) - pairing
+       *[ready] { $name } ({ $address })
+    }
+network-paired = Paired with { $host } at { $address }. Connect it from the device list.
+network-pair-failed = Could not pair with { $address }: { $error }
+network-secret-needed = Enter the scanner host's secret in Settings > Scanning (at least { $min } letters and digits; flexctl serve prints it).
+network-address-placeholder = scanpc.local or 192.168.1.20
+network-type-code = Type the { $digits }-digit code the scanner host shows.
+network-pick-host = Pick a scanner host or type its address first.
+network-pairing-with = Pairing with { $address }...
+network-secret-not-saved = {" "}The secret was not saved: see below.
+network-none-found = None found yet.
+network-pairing = Pairing...
+network-pair = Pair
+network-title = Network scanner
+network-on-lan = On this network
+network-on-lan-note = Scanner hosts started with flexctl serve --lan. Click one to use it.
+network-host = Host
+network-host-note = A computer next to the scanner running flexctl serve. Its name or address, with :port if it is not the default.
+network-secret = Secret
+network-secret-note = The secret the host prints when it starts. The connection is encrypted and the host refuses anyone without it.
+network-pairing-code = Pairing code
+network-pairing-code-note = Instead of the secret: start the host with flexctl serve --lan --pair and type the code it shows. Pairing fills in the secret.
+network-connecting = Connecting to { $address }...
+secret-remove-failed = Could not remove the saved secret from the system credential store ({ $why }). It may come back the next time you start Flexdrum.
+secret-save-failed = Could not save the secret to the system credential store ({ $why }). It works until you quit Flexdrum but is not remembered: enter it again next time.
+
+## Cleaning reminder and statistics files
+
+clean-marked = Marked the drum and glass cleaned
+# $since: cleaning or start.
+clean-due =
+    Time to clean the drum and glass: { $scans ->
+        [one] { $scans } scan
+       *[other] { $scans } scans
+    }, { $days ->
+        [one] { $days } day
+       *[other] { $days } days
+    } { $since ->
+        [cleaning] since the last cleaning.
+       *[start] since statistics began.
+    }
+clean-mark = Mark cleaned
+clean-later = Later
+stats-file-json = Flexdrum statistics.json
+stats-file-csv = Flexdrum statistics.csv
+stats-exported = Statistics exported to { $path }
+stats-not-exported = Statistics not exported: { $error }
+stats-reset-done = Statistics reset
+stats-reset-failed = Statistics not reset: { $error }
+
+## Queue drawer
+
+drawer-tasks = Tasks
+drawer-queue = Queue
+drawer-log = Log
+drawer-jobs =
+    { $count ->
+        [one] { $count } job
+       *[other] { $count } jobs
+    }
+# $what: running, queued, ready, done or exporting.
+drawer-count =
+    { $what ->
+        [running] { $count } running
+        [queued] { $count } queued
+        [ready] { $count } ready
+        [done] { $count } done
+       *[exporting] { $count } exporting
+    }
+drawer-retry-failed = Retry failed ({ $count })
+drawer-show-file = Show file
+drawer-clear-finished = Clear finished
+drawer-running = Running
+drawer-queued = Queued · drag to reorder
+drawer-remove-job = Remove from queue
+drawer-exports = Exports
+drawer-export-waiting = { $format } · waiting
+drawer-export-running = { $format } · exporting
+drawer-export-checked = { $file } · checked
+drawer-ready = Ready to scan
+drawer-done = Done
+drawer-job-canceled = canceled
+drawer-job-removed = removed
+drawer-save-partial = Save partial scan
+drawer-retry = Retry
+drawer-empty = Nothing to scan yet: preview, then the batch and the queue show here.
+drawer-chip-scanning-of = Scanning { $index }/{ $total }
+drawer-chip-scanning = Scanning
+drawer-chip-to-go = Batch { $jobs } · Queue { $active } to go
+drawer-chip = Batch { $jobs } · Queue { $queue }
+
+## Background tasks and quitting
+
+task-kind-batch-scan = Batch scan
+task-kind-scanner = Scanner
+task-kind-saving-scans = Saving scans
+task-kind-saving = Saving
+task-kind-importing-firmware = Importing firmware
+task-kind-library = Library
+task-kind-reconnecting = Reconnecting
+task-kind-exporting = Exporting
+task-kind-opening = Opening
+task-kind-matching = Matching
+task-batch-detail = { $index } of { $total }
+task-working = Working
+task-saving-detail = { $count } batch scan(s)
+task-reconnecting-detail = Waiting for the scanner to come back
+task-none = Nothing is running in the background.
+task-nothing-running = Nothing running
+task-count =
+    { $count ->
+        [one] { $count } task
+       *[other] { $count } tasks
+    }
+quit-stopping = Stopping the scanner, then quitting...
+quit-all-done = Everything has finished.
+quit-tasks-running = Background tasks are still running. Quitting stops them: a running scan is canceled and the batch's remaining frames are not scanned.
+quit-keep = Keep Running
+quit-quit = Quit
+quit-stop-and-quit = Stop and Quit
+library-accepting-change = Accepting a changed file
+
+## Job log
+
+joblog-saved = saved
+joblog-failed = failed
+joblog-canceled = canceled
+joblog-removed = removed
+joblog-exported = exported
+joblog-export-failed = export failed
+joblog-retry = retry
+joblog-empty = No jobs logged yet. Every scan and batch export that ends is added here.
+joblog-retrying = Retrying { $count } failed job(s)...
+
+## Keys and shortcuts
+
+# Why the system keeps a key combination.
+shortcut-reserved =
+    { $why ->
+        [mac-switch-apps] macOS switches apps with it
+        [mac-spotlight] macOS uses it for Spotlight or input sources
+        [mac-screenshots] macOS takes screenshots with it
+        [mac-force-quit] macOS opens Force Quit with it
+        [mac-lock] macOS locks the screen with it
+        [mac-cycle-windows] macOS cycles windows with it
+        [close-windows] the system closes windows with it
+        [switch-windows] the system switches windows with it
+        [windows-key] the system keeps Windows key combinations
+       *[system] the system keeps it
+    }
+key-escape = Esc
+key-space = Space
+key-page-up = Page Up
+key-page-down = Page Down
+# Modifier key names on Windows and Linux.
+key-modifier =
+    { $key ->
+        [ctrl] Ctrl
+        [alt] Alt
+        [shift] Shift
+        [win] Win
+       *[fn] Fn
+    }
+keys-assigned = { $action } is now { $keys }
+keys-reset-all-done = All shortcuts are back to their defaults.
+keys-file-name = Flexdrum Shortcuts.json
+keys-exported = Exported to { $path }
+keys-export-failed = Could not export: { $error }
+keys-imported = Imported { $path }
+keys-imported-skipped = Imported { $path }; skipped actions this version does not have: { $skipped }
+keys-import-failed = Could not import: { $error }
+keys-search = Search
+keys-import = Import shortcuts...
+keys-export = Export shortcuts...
+keys-reset-all = Reset All
+keys-no-match = No action matches the search.
+keys-also = { $keys } is also { $actions }
+keys-press = Press keys...
+keys-none = None
+keys-remove = Remove
+keys-reset-one = Reset to default
+keys-add = Add a shortcut
+keys-not-in-fields = Not while typing in a field
+keys-used-by = { $keys } is used by { $actions }.
+keys-reserved = { $keys } may never reach Flexdrum: { $why }.
+keys-use-anyway = Use Anyway
+keys-replace = Replace
+keys-change-in-settings = Change shortcuts in Settings, under Shortcuts.
+
+## Status line odds and ends
+
+# $batch: yes when the crop follows the batch.
+crop-look =
+    { $batch ->
+        [yes] Crop { $crop } scans as { $film }, { $engine } (as the batch)
+       *[no] Crop { $crop } scans as { $film }, { $engine }
+    }
+focusmap-measuring = Measuring focus...
+focusmap-no-texture = Focus map: too little texture to judge
+focusmap-even = Focus map: even across the frame
+help-topics = Help topics
+help-all-topics = All topics
+help-close = Close help (F1)
+nav-resolution-native = Resolution: native ({ $dpi } dpi)
+nav-resolution = Resolution: { $dpi } dpi
+nav-aspect = Crop aspect: { $aspect }
+preview-lost-crops =
+    { $count ->
+        [one] A crop of the previous preview was never scanned and is gone.
+       *[other] { $count } crops of the previous preview were never scanned and are gone.
+    }
+open-nothing-saved = Nothing saved to open yet: export the image first
+open-opened = Opened { $name }
+open-opened-in = Opened { $name } in { $app }
+bx-source-kept = source kept: { $path }
+bx-source-trashed = source moved to the { $trash }: { $path }
+bx-source-kept-error = source kept ({ $error }): { $path }
+bx-skipped-exists = the file exists and the export preset skips it
+bx-same-name = another document of this batch exports to the same name
+bx-doc-closed = the document was closed
+gauge-small = 35 mm
+gauge-medium = medium format
+gauge-large = sheet film
+roll-film-mismatch = The roll's film { $stock } is { $kind }, the scans are set to { $film }.
+roll-break-film = film type changed from { $from } to { $to }
+roll-break-size = film size changed from { $from } to { $to }
+roll-break = New roll: { $what }
+tile-preview-resolution = Preview resolution: scan a crop to see more detail
+library-scan-vanished = scan vanished
+prefs-quality-lower = Lower quality
+prefs-quality-higher = Higher quality
+scanner-usage-not-read = not read yet
+
+## Theme files
+
+theme-err-not-object = a theme file is a JSON object
+theme-err-unknown-base = unknown base "{ $base }" (Black, Dark, Medium or Light)
+theme-err-base-type = "base" is the name of a built-in theme
+theme-err-name-empty = the name is empty
+theme-err-name-long = the name is longer than { $max } characters
+theme-err-name-builtin = "{ $name }" is the name of a built-in theme
+theme-err-radius = radius.{ $what } { $value } is outside 0 to 24
+theme-err-text-size = text size { $size } is outside { $min } to { $max }
+# $what: text, muted, disabled or warnings.
+theme-warn-contrast =
+    { $what ->
+        [muted] muted text on panels is { $ratio }:1 (4.5 is needed)
+        [disabled] disabled text on panels is { $ratio }:1 (4.5 is needed)
+        [warnings] warnings on panels is { $ratio }:1 (4.5 is needed)
+       *[text] text on panels is { $ratio }:1 (4.5 is needed)
+    }

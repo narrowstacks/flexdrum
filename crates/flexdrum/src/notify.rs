@@ -9,6 +9,8 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use crate::t;
+
 /// What a notification is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -201,8 +203,12 @@ impl Tracker {
                     r.failure_notes += 1;
                     out.push(Notification {
                         kind: Kind::JobFailed,
-                        title: "Scan failed".into(),
-                        body: format!("{name}: {}", plain_cause(cause)),
+                        title: t!("notify-scan-failed"),
+                        body: t!(
+                            "notify-scan-failed-body",
+                            name = name.as_str(),
+                            cause = plain_cause(cause)
+                        ),
                         job: Some(job),
                     });
                 }
@@ -222,7 +228,7 @@ impl Tracker {
             if canceled == 0 && (saved > 0 || r.ended.len() > 1) {
                 out.push(Notification {
                     kind: Kind::BatchDone,
-                    title: "Scan batch finished".into(),
+                    title: t!("notify-batch-done"),
                     body: summary(saved, failed, now.saturating_duration_since(r.started)),
                     job: None,
                 });
@@ -241,14 +247,15 @@ impl Tracker {
             return Vec::new();
         }
         let (job, what) = match &r.current {
-            Some((j, n)) => (Some(*j), format!("on {n}")),
-            None => (None, "waiting to start the next frame".into()),
+            Some((j, n)) => (Some(*j), t!("notify-stalled-on", name = n.as_str())),
+            None => (None, t!("notify-stalled-waiting")),
         };
+        let quiet = duration_words(quiet);
         let out = filter(
             vec![Notification {
                 kind: Kind::Stalled,
-                title: "Scanner stalled".into(),
-                body: format!("No progress {what} for {}.", duration_words(quiet)),
+                title: t!("notify-stalled"),
+                body: t!("notify-stalled-body", what = what, time = quiet),
                 job,
             }],
             env,
@@ -272,15 +279,8 @@ impl Tracker {
         filter(
             vec![Notification {
                 kind: Kind::Disconnected,
-                title: "Scanner disconnected".into(),
-                body: format!(
-                    "{left} {} not scanned.",
-                    if left == 1 {
-                        "frame was"
-                    } else {
-                        "frames were"
-                    }
-                ),
+                title: t!("notify-disconnected"),
+                body: t!("notify-disconnected-body", count = left),
                 job: None,
             }],
             env,
@@ -301,15 +301,8 @@ impl Tracker {
         filter(
             vec![Notification {
                 kind: Kind::HolderChanged,
-                title: "Holder changed".into(),
-                body: format!(
-                    "{left} {} not scanned. Put the right holder back and retry.",
-                    if left == 1 {
-                        "frame was"
-                    } else {
-                        "frames were"
-                    }
-                ),
+                title: t!("notify-holder-changed"),
+                body: t!("notify-holder-changed-body", count = left),
                 job: None,
             }],
             env,
@@ -330,12 +323,16 @@ fn filter(notes: Vec<Notification>, env: Env) -> Vec<Notification> {
 
 /// "3 frames saved in 12 min" or "2 saved, 1 failed in 12 min".
 fn summary(saved: usize, failed: usize, took: Duration) -> String {
-    let frames = |n: usize| if n == 1 { "frame" } else { "frames" };
     let took = duration_words(took);
     if failed == 0 {
-        format!("{saved} {} saved in {took}.", frames(saved))
+        t!("notify-batch-saved", count = saved, time = took)
     } else {
-        format!("{saved} saved, {failed} failed in {took}.")
+        t!(
+            "notify-batch-failed",
+            saved = saved,
+            failed = failed,
+            time = took
+        )
     }
 }
 
@@ -345,7 +342,7 @@ pub fn plain_cause(error: &str) -> String {
     let line = error.lines().next().unwrap_or("").trim();
     let line = line.trim_end_matches('.');
     if line.is_empty() {
-        return "the scanner reported an error".into();
+        return t!("notify-unknown-error");
     }
     let mut chars = line.chars();
     let short: String = chars.by_ref().take(120).collect();
@@ -360,15 +357,16 @@ pub fn plain_cause(error: &str) -> String {
 pub fn duration_words(d: Duration) -> String {
     let secs = d.as_secs();
     if secs < 60 {
-        return format!("{secs} s");
+        return t!("duration-seconds", s = secs);
     }
     let mins = (secs + 30) / 60;
+    let (h, m) = (mins / 60, mins % 60);
     if mins < 60 {
-        format!("{mins} min")
-    } else if mins.is_multiple_of(60) {
-        format!("{} h", mins / 60)
+        t!("duration-minutes", m = mins)
+    } else if m == 0 {
+        t!("duration-hours", h = h)
     } else {
-        format!("{} h {} min", mins / 60, mins % 60)
+        t!("duration-hours-minutes", h = h, m = m)
     }
 }
 

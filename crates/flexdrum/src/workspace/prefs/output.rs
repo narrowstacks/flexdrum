@@ -130,7 +130,10 @@ impl Workspace {
     fn forget_input_profile(&mut self, cx: &mut Context<Self>) {
         let _ = std::fs::remove_file(user_profile_path());
         self.input_profile = std::sync::Arc::new(load_input_profile());
-        self.status = format!("Scanner profile: {}", self.input_profile.name());
+        self.status = t!(
+            "status-scanner-profile",
+            profile = self.input_profile.name()
+        );
         self.view_color_changed(cx);
         cx.notify();
     }
@@ -761,9 +764,13 @@ impl Workspace {
             .gap_2()
             .child(tid(
                 "pref-quality-less",
-                tool_button("pref-quality-less", IconName::Minus, "Lower quality")
-                    .disabled(q <= QUALITY.0)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_quality(-1, cx))),
+                tool_button(
+                    "pref-quality-less",
+                    IconName::Minus,
+                    t!("prefs-quality-lower"),
+                )
+                .disabled(q <= QUALITY.0)
+                .on_click(cx.listener(|this, _, _, cx| this.step_quality(-1, cx))),
             ))
             .child(
                 div()
@@ -775,9 +782,13 @@ impl Workspace {
             )
             .child(tid(
                 "pref-quality-more",
-                tool_button("pref-quality-more", IconName::Plus, "Higher quality")
-                    .disabled(q >= QUALITY.1)
-                    .on_click(cx.listener(|this, _, _, cx| this.step_quality(1, cx))),
+                tool_button(
+                    "pref-quality-more",
+                    IconName::Plus,
+                    t!("prefs-quality-higher"),
+                )
+                .disabled(q >= QUALITY.1)
+                .on_click(cx.listener(|this, _, _, cx| this.step_quality(1, cx))),
             ))
     }
 

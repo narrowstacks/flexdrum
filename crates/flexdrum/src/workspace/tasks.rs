@@ -13,9 +13,27 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{JobState, SaveState, Sheet, Workspace};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, button};
+
+/// A task kind's shown name. Kinds stay English ids (the harness reads them).
+fn task_kind_name(kind: &str) -> String {
+    match kind {
+        "Batch scan" => t!("task-kind-batch-scan"),
+        "Scanner" => t!("task-kind-scanner"),
+        "Saving scans" => t!("task-kind-saving-scans"),
+        "Saving" => t!("task-kind-saving"),
+        "Importing firmware" => t!("task-kind-importing-firmware"),
+        "Library" => t!("task-kind-library"),
+        "Reconnecting" => t!("task-kind-reconnecting"),
+        "Exporting" => t!("task-kind-exporting"),
+        "Opening" => t!("task-kind-opening"),
+        "Matching" => t!("task-kind-matching"),
+        other => other.to_string(),
+    }
+}
 
 /// How long Quit Anyway waits for a canceled scan to stop the scanner and saves to finish.
 const QUIT_GRACE: Duration = Duration::from_secs(10);
@@ -158,19 +176,15 @@ impl Workspace {
         if let Some(b) = self.batch_progress(cx) {
             out.push(BgTask {
                 what: "Batch scan".into(),
-                detail: format!(
-                    "{} of {}{}",
-                    b.index,
-                    b.total,
-                    progress.map_or(String::new(), |(_, m)| format!(" \u{b7} {m}"))
-                ),
+                detail: t!("task-batch-detail", index = b.index, total = b.total)
+                    + &progress.map_or(String::new(), |(_, m)| format!(" \u{b7} {m}")),
                 fraction: Some(b.fraction),
                 guards_quit: true,
             });
         } else if self.busy {
             out.push(BgTask {
                 what: "Scanner".into(),
-                detail: progress.map_or("Working".into(), |(_, m)| m.clone()),
+                detail: progress.map_or_else(|| t!("task-working"), |(_, m)| m.clone()),
                 fraction: progress.map(|(f, _)| *f),
                 guards_quit: true,
             });
@@ -183,7 +197,7 @@ impl Workspace {
         if saving > 0 {
             out.push(BgTask {
                 what: "Saving scans".into(),
-                detail: format!("{saving} batch scan(s)"),
+                detail: t!("task-saving-detail", count = saving),
                 fraction: None,
                 guards_quit: true,
             });
@@ -223,7 +237,7 @@ impl Workspace {
         if self.lost == Some(true) {
             out.push(BgTask {
                 what: "Reconnecting".into(),
-                detail: "Waiting for the scanner to come back".into(),
+                detail: t!("task-reconnecting-detail"),
                 fraction: None,
                 guards_quit: false,
             });
@@ -309,7 +323,7 @@ impl Workspace {
                         .w(px(120.))
                         .flex_shrink_0()
                         .truncate()
-                        .child(t.what.clone()),
+                        .child(task_kind_name(&t.what)),
                 )
                 .child(
                     div()
@@ -358,7 +372,7 @@ impl Workspace {
                     .py_1()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Nothing is running in the background."),
+                    .child(t!("task-none")),
             );
         }
         for (n, t) in tasks.iter().enumerate() {
@@ -370,9 +384,8 @@ impl Workspace {
     /// The popover header's summary for the Tasks tab.
     pub(super) fn tasks_summary(&self, cx: &App) -> String {
         match self.background_tasks(cx).len() {
-            0 => "Nothing running".into(),
-            1 => "1 task".into(),
-            n => format!("{n} tasks"),
+            0 => t!("task-nothing-running"),
+            n => t!("task-count", count = n),
         }
     }
 
@@ -385,13 +398,11 @@ impl Workspace {
             .filter(|t| t.guards_quit)
             .collect();
         let text = if self.tasks.quitting {
-            "Stopping the scanner, then quitting...".to_string()
+            t!("quit-stopping")
         } else if tasks.is_empty() {
-            "Everything has finished.".to_string()
+            t!("quit-all-done")
         } else {
-            "Background tasks are still running. Quitting stops them: a running scan is \
-             canceled and the batch's remaining frames are not scanned."
-                .to_string()
+            t!("quit-tasks-running")
         };
         let mut rows = div().v_flex().py_1();
         for (n, t) in tasks.iter().enumerate() {
@@ -420,7 +431,7 @@ impl Workspace {
                     .child(tid(
                         "quit-keep",
                         button("quit-keep", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Keep Running")
+                            .label(t!("quit-keep"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                             ),
@@ -438,9 +449,9 @@ impl Workspace {
                             cx,
                         )
                         .label(if tasks.is_empty() {
-                            "Quit"
+                            t!("quit-quit")
                         } else {
-                            "Stop and Quit"
+                            t!("quit-stop-and-quit")
                         })
                         .on_click(cx.listener(|this, _, _, cx| this.quit_anyway(cx))),
                     )),

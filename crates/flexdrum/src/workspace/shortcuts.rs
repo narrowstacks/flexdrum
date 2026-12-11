@@ -9,6 +9,8 @@ use std::rc::Rc;
 
 use gpui_kit::*;
 
+use crate::t;
+
 /// Version of the overrides format, written into settings and exported files.
 pub const KEYMAP_VERSION: u32 = 1;
 
@@ -480,31 +482,28 @@ pub fn context(action: &str, keys: &str) -> Option<&'static str> {
 }
 
 /// Why `keys` may never reach the app, when the system keeps it for itself.
-pub fn reserved(keys: &str) -> Option<&'static str> {
+pub fn reserved(keys: &str) -> Option<String> {
     let mac = crate::platform::MAC;
-    if mac {
+    let why = if mac {
         match keys {
-            "secondary-tab" | "shift-secondary-tab" => Some("macOS switches apps with it"),
-            "secondary-space" | "ctrl-space" | "alt-secondary-space" => {
-                Some("macOS uses it for Spotlight or input sources")
-            }
-            "shift-secondary-3" | "shift-secondary-4" | "shift-secondary-5" => {
-                Some("macOS takes screenshots with it")
-            }
-            "alt-secondary-escape" => Some("macOS opens Force Quit with it"),
-            "ctrl-secondary-q" => Some("macOS locks the screen with it"),
-            "secondary-`" | "shift-secondary-`" => Some("macOS cycles windows with it"),
-            _ => None,
+            "secondary-tab" | "shift-secondary-tab" => "mac-switch-apps",
+            "secondary-space" | "ctrl-space" | "alt-secondary-space" => "mac-spotlight",
+            "shift-secondary-3" | "shift-secondary-4" | "shift-secondary-5" => "mac-screenshots",
+            "alt-secondary-escape" => "mac-force-quit",
+            "ctrl-secondary-q" => "mac-lock",
+            "secondary-`" | "shift-secondary-`" => "mac-cycle-windows",
+            _ => return None,
         }
     } else {
         match keys {
-            "alt-f4" => Some("the system closes windows with it"),
-            "alt-tab" | "shift-alt-tab" => Some("the system switches windows with it"),
-            "alt-secondary-delete" => Some("the system keeps it"),
-            _ if keys.contains("super-") => Some("the system keeps Windows key combinations"),
-            _ => None,
+            "alt-f4" => "close-windows",
+            "alt-tab" | "shift-alt-tab" => "switch-windows",
+            "alt-secondary-delete" => "system",
+            _ if keys.contains("super-") => "windows-key",
+            _ => return None,
         }
-    }
+    };
+    Some(t!("shortcut-reserved", why = why))
 }
 
 /// Keys as shown to people: macOS symbols on a Mac, "Ctrl+Shift+S" elsewhere.
@@ -522,10 +521,10 @@ pub fn display(keys: &str) -> String {
         "delete" if mac => "\u{2326}".to_string(),
         "enter" if mac => "\u{21A9}".to_string(),
         "tab" if mac => "\u{21E5}".to_string(),
-        "escape" => "Esc".to_string(),
-        "space" => "Space".to_string(),
-        "pageup" => "Page Up".to_string(),
-        "pagedown" => "Page Down".to_string(),
+        "escape" => t!("key-escape"),
+        "space" => t!("key-space"),
+        "pageup" => t!("key-page-up"),
+        "pagedown" => t!("key-page-down"),
         k if k.len() == 1 => k.to_uppercase(),
         k => {
             let mut c = k.chars();
@@ -550,16 +549,16 @@ pub fn display(keys: &str) -> String {
         }
         s + &key
     } else {
-        let mut parts: Vec<&str> = Vec::new();
+        let mut parts: Vec<String> = Vec::new();
         for (m, name) in [
-            ("secondary", "Ctrl"),
-            ("alt", "Alt"),
-            ("shift", "Shift"),
-            ("super", "Win"),
-            ("fn", "Fn"),
+            ("secondary", "ctrl"),
+            ("alt", "alt"),
+            ("shift", "shift"),
+            ("super", "win"),
+            ("fn", "fn"),
         ] {
             if has(m) {
-                parts.push(name);
+                parts.push(t!("key-modifier", key = name));
             }
         }
         let mut s = parts.join("+");

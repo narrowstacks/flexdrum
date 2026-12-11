@@ -11,6 +11,7 @@ use super::pick::{PickKind, pick_new_path, pick_path};
 use super::shortcuts::{self, Bind};
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, tool_button};
 
@@ -33,7 +34,7 @@ struct Pending {
     replacing: Option<String>,
     keys: String,
     taken_by: Vec<String>,
-    reserved: Option<&'static str>,
+    reserved: Option<String>,
 }
 
 impl Workspace {
@@ -138,10 +139,10 @@ impl Workspace {
         let mut binds = self.key_binds();
         shortcuts::assign(&mut binds, action, replacing, keys);
         self.key_edit.pending = None;
-        self.status = format!(
-            "{} is now {}",
-            shortcuts::label(action),
-            shortcuts::display(keys)
+        self.status = t!(
+            "keys-assigned",
+            action = shortcuts::label(action),
+            keys = shortcuts::display(keys)
         );
         self.set_binds(&binds, cx);
     }
@@ -172,44 +173,52 @@ impl Workspace {
         self.settings.shortcuts = shortcuts::Overrides::default();
         self.key_edit.recording = None;
         self.key_edit.pending = None;
-        self.key_edit.notice = Some("All shortcuts are back to their defaults.".into());
+        self.key_edit.notice = Some(t!("keys-reset-all-done"));
         self.apply_shortcuts(cx);
     }
 
     fn export_shortcuts(&mut self, cx: &mut Context<Self>) {
         let json = shortcuts::export(&self.settings.shortcuts);
         let dir = dirs::document_dir().unwrap_or_else(|| self.output_dir());
-        pick_new_path(cx, &dir, Some("Flexdrum Shortcuts.json"), |w, path, cx| {
+        let file = t!("keys-file-name");
+        pick_new_path(cx, &dir, Some(&file), |w, path, cx| {
             let result = std::fs::write(&path, json);
             w.key_edit.notice = Some(match result {
-                Ok(()) => format!("Exported to {}", path.display()),
-                Err(e) => format!("Could not export: {e}"),
+                Ok(()) => t!("keys-exported", path = path.display().to_string()),
+                Err(e) => t!("keys-export-failed", error = e.to_string()),
             });
             cx.notify();
         });
     }
 
     fn import_shortcuts(&mut self, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::Files, "Import", |w, path, cx| {
-            let notice = std::fs::read_to_string(&path)
-                .map_err(|e| e.to_string())
-                .and_then(|j| shortcuts::import(&j))
-                .map(|(o, skipped)| {
-                    w.settings.shortcuts = o;
-                    w.apply_shortcuts(cx);
-                    if skipped.is_empty() {
-                        format!("Imported {}", path.display())
-                    } else {
-                        format!(
-                            "Imported {}; skipped actions this version does not have: {}",
-                            path.display(),
-                            skipped.join(", ")
-                        )
-                    }
-                });
-            w.key_edit.notice = Some(notice.unwrap_or_else(|e| format!("Could not import: {e}")));
-            cx.notify();
-        });
+        pick_path(
+            cx,
+            PickKind::Files,
+            &t!("library-import-button"),
+            |w, path, cx| {
+                let notice = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|j| shortcuts::import(&j))
+                    .map(|(o, skipped)| {
+                        w.settings.shortcuts = o;
+                        w.apply_shortcuts(cx);
+                        let path = path.display().to_string();
+                        if skipped.is_empty() {
+                            t!("keys-imported", path = path)
+                        } else {
+                            t!(
+                                "keys-imported-skipped",
+                                path = path,
+                                skipped = skipped.join(", ")
+                            )
+                        }
+                    });
+                w.key_edit.notice =
+                    Some(notice.unwrap_or_else(|e| t!("keys-import-failed", error = e)));
+                cx.notify();
+            },
+        );
     }
 
     /// Search, import, export and Reset All, above the list; they stay put while it scrolls.
@@ -228,23 +237,19 @@ impl Workspace {
                             div()
                                 .text_role(TextRole::Caption, cx)
                                 .text_color(p.muted)
-                                .child("Search"),
+                                .child(t!("keys-search")),
                         ),
                     )),
                 )
             })
             .child(tid(
                 "key-import",
-                tool_button(
-                    "key-import",
-                    IconName::ArrowDownToLine,
-                    "Import shortcuts...",
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.import_shortcuts(cx))),
+                tool_button("key-import", IconName::ArrowDownToLine, t!("keys-import"))
+                    .on_click(cx.listener(|this, _, _, cx| this.import_shortcuts(cx))),
             ))
             .child(tid(
                 "key-export",
-                tool_button("key-export", IconName::ArrowUpToLine, "Export shortcuts...")
+                tool_button("key-export", IconName::ArrowUpToLine, t!("keys-export"))
                     .on_click(cx.listener(|this, _, _, cx| this.export_shortcuts(cx))),
             ))
             .child(tid(
@@ -256,7 +261,7 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::RotateCcw))
-                .label("Reset All")
+                .label(t!("keys-reset-all"))
                 .unavailable(changed == 0)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_all_shortcuts(cx))),
             ));
@@ -340,7 +345,7 @@ impl Workspace {
                     .pt_3()
                     .text_role(TextRole::Body, cx)
                     .text_color(p.muted)
-                    .child("No action matches the search."),
+                    .child(t!("keys-no-match")),
             );
         }
         list
@@ -383,14 +388,15 @@ impl Workspace {
             let others = shortcuts::conflicts(binds, &k, action);
             let clash = !others.is_empty();
             if clash {
-                clashes.push(format!(
-                    "{} is also {}",
-                    shortcuts::display(&k),
-                    others
-                        .iter()
-                        .map(|a| shortcuts::label(a))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                let actions = others
+                    .iter()
+                    .map(|a| shortcuts::label(a))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                clashes.push(t!(
+                    "keys-also",
+                    keys = shortcuts::display(&k),
+                    actions = actions
                 ));
             }
             let id = SharedString::from(format!("key-{action}-{i}"));
@@ -415,7 +421,7 @@ impl Workspace {
         if recording.is_some() {
             chips = chips.child(tid(
                 "key-recording",
-                chip("Press keys...".into())
+                chip(t!("keys-press"))
                     .border_color(p.accent)
                     .text_color(p.accent_text)
                     .bg(p.accent_soft),
@@ -426,7 +432,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("None"),
+                    .child(t!("keys-none")),
             );
         }
 
@@ -437,14 +443,14 @@ impl Workspace {
                 controls = controls.child(tid(
                     "key-remove",
                     button("key-remove", ButtonKind::Secondary, ButtonSize::XSmall, cx)
-                        .label("Remove")
+                        .label(t!("keys-remove"))
                         .on_click(cx.listener(|this, _, _, cx| this.remove_recorded(cx))),
                 ));
             }
             controls = controls.child(tid(
                 "key-cancel",
                 button("key-cancel", ButtonKind::Secondary, ButtonSize::XSmall, cx)
-                    .label("Cancel")
+                    .label(t!("export-cancel"))
                     .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
             ));
         } else {
@@ -455,7 +461,7 @@ impl Workspace {
                         tool_button(
                             SharedString::from(format!("key-reset-{action}")),
                             IconName::RotateCcw,
-                            "Reset to default",
+                            t!("keys-reset-one"),
                         )
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.reset_shortcut(action, cx)),
@@ -467,7 +473,7 @@ impl Workspace {
                     tool_button(
                         SharedString::from(format!("key-add-{action}")),
                         IconName::Plus,
-                        "Add a shortcut",
+                        t!("keys-add"),
                     )
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.start_recording(action, None, cx)),
@@ -508,7 +514,7 @@ impl Workspace {
                                     div()
                                         .text_role(TextRole::Caption, cx)
                                         .text_color(p.muted)
-                                        .child("Not while typing in a field"),
+                                        .child(t!("keys-not-in-fields")),
                                 )
                             }),
                     )
@@ -526,22 +532,21 @@ impl Workspace {
                 let shown = shortcuts::display(&pd.keys);
                 let mut msg = Vec::new();
                 if !pd.taken_by.is_empty() {
-                    msg.push(format!(
-                        "{shown} is used by {}.",
-                        pd.taken_by
-                            .iter()
-                            .map(|a| shortcuts::label(a))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ));
+                    let actions = pd
+                        .taken_by
+                        .iter()
+                        .map(|a| shortcuts::label(a))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    msg.push(t!("keys-used-by", keys = shown.as_str(), actions = actions));
                 }
-                if let Some(why) = pd.reserved {
-                    msg.push(format!("{shown} may never reach Flexdrum: {why}."));
+                if let Some(why) = &pd.reserved {
+                    msg.push(t!("keys-reserved", keys = shown.as_str(), why = why));
                 }
                 let confirm = if pd.taken_by.is_empty() {
-                    "Use Anyway"
+                    t!("keys-use-anyway")
                 } else {
-                    "Replace"
+                    t!("keys-replace")
                 };
                 d.child(
                     div()
@@ -566,7 +571,7 @@ impl Workspace {
                         .child(tid(
                             "key-cancel",
                             button("key-cancel", ButtonKind::Secondary, ButtonSize::XSmall, cx)
-                                .label("Cancel")
+                                .label(t!("export-cancel"))
                                 .on_click(cx.listener(|this, _, _, cx| this.stop_recording(cx))),
                         )),
                 )
@@ -623,7 +628,7 @@ impl Workspace {
                 .pt_3()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
-                .child("Change shortcuts in Settings, under Shortcuts."),
+                .child(t!("keys-change-in-settings")),
         )
     }
 
@@ -663,7 +668,7 @@ impl Workspace {
             self.key_edit
                 .pending
                 .as_ref()
-                .map(|p| (&p.action, &p.keys, &p.taken_by, p.reserved)),
+                .map(|p| (&p.action, &p.keys, &p.taken_by, &p.reserved)),
         );
         out
     }

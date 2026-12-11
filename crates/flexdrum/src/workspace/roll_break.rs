@@ -47,11 +47,11 @@ impl Gauge {
             .map(Gauge::of_short_side)
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Gauge::Small => "35 mm",
-            Gauge::Medium => "medium format",
-            Gauge::Large => "sheet film",
+            Gauge::Small => crate::t!("gauge-small"),
+            Gauge::Medium => crate::t!("gauge-medium"),
+            Gauge::Large => crate::t!("gauge-large"),
         }
     }
 }
@@ -166,11 +166,11 @@ pub fn start_batch(
             stock.film(),
             next.film
         );
-        let warn = format!(
-            "The roll's film {} is {}, the scans are set to {}.",
-            stock.name,
-            stock.kind.label().to_lowercase(),
-            film_name(next.film).to_lowercase()
+        let warn = crate::t!(
+            "roll-film-mismatch",
+            stock = stock.name.as_str(),
+            kind = stock.kind.label().to_lowercase(),
+            film = film_name(next.film).to_lowercase()
         );
         note = Some(match note {
             Some(n) => format!("{n} {warn}"),
@@ -183,18 +183,18 @@ pub fn start_batch(
 /// The status line's note on a break.
 pub fn break_note(change: Change, last: &RollBatch, next: &RollBatch) -> String {
     let what = match change {
-        Change::Film => format!(
-            "film type changed from {} to {}",
-            film_name(last.film),
-            film_name(next.film)
+        Change::Film => crate::t!(
+            "roll-break-film",
+            from = film_name(last.film),
+            to = film_name(next.film)
         ),
-        Change::Format => format!(
-            "film size changed from {} to {}",
-            last.gauge.map_or("?", Gauge::label),
-            next.gauge.map_or("?", Gauge::label)
+        Change::Format => crate::t!(
+            "roll-break-size",
+            from = last.gauge.map_or_else(|| "?".into(), Gauge::label),
+            to = next.gauge.map_or_else(|| "?".into(), Gauge::label)
         ),
     };
-    format!("New roll: {what}")
+    crate::t!("roll-break", what = what)
 }
 
 #[cfg(test)]

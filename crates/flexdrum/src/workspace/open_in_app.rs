@@ -49,7 +49,7 @@ impl Workspace {
         match self.openable_file() {
             Some(p) => self.open_in_app(&p, cx),
             None => {
-                self.status = "Nothing saved to open yet: export the image first".into();
+                self.status = crate::t!("open-nothing-saved");
                 cx.notify();
             }
         }
@@ -66,10 +66,14 @@ impl Workspace {
             self.open_app
                 .log
                 .push(format!("{name} in {}", app_label(app.as_deref())));
-            format!("Opened {name}")
+            crate::t!("open-opened", name = name.as_str())
         } else {
             match crate::platform::open_in_app(app.as_deref(), path) {
-                Ok(()) => format!("Opened {name} in {}", app_label(app.as_deref())),
+                Ok(()) => crate::t!(
+                    "open-opened-in",
+                    name = name.as_str(),
+                    app = app_label(app.as_deref())
+                ),
                 Err(e) => e,
             }
         };

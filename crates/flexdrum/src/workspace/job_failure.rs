@@ -44,13 +44,16 @@ impl Failure {
 /// never started, so the message that explains them stays in view).
 pub(super) fn job_failed(job: u64, failure: JobFailure) -> (JobState, Option<String>) {
     match failure {
-        JobFailure::Canceled => (JobState::Canceled, Some(format!("Scan {job} canceled"))),
+        JobFailure::Canceled => (
+            JobState::Canceled,
+            Some(crate::t!("job-canceled", job = job)),
+        ),
         JobFailure::Removed => (JobState::Removed, None),
         f @ (JobFailure::NotScanned | JobFailure::HolderChanged { .. }) => {
             (JobState::Failed(Failure::Session(Arc::new(f))), None)
         }
         f @ (JobFailure::HostLost { .. } | JobFailure::Incomplete | JobFailure::Scanner(_)) => {
-            let status = format!("Scan {job} failed: {f}");
+            let status = crate::t!("job-failed", job = job, error = f.to_string());
             (
                 JobState::Failed(Failure::Session(Arc::new(f))),
                 Some(status),
