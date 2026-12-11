@@ -50,16 +50,16 @@ keys a
 expect aspect: Ratio(1.0, 1.0)
 keys a a a a a a a
 expect aspect: Free
-# Next and previous document.
-keys secondary-p
+# Next and previous document (a new preview would replace the first: open a scan instead).
+open tests/ui/fixtures/dusty.tif
 idle 60
-expect selected: Some(0)
-keys secondary-right
-expect selected: Some(1)
-keys secondary-right
 expect selected: Some(1)
 keys secondary-left
 expect selected: Some(0)
+keys secondary-left
+expect selected: Some(0)
+keys secondary-right
+expect selected: Some(1)
 # All five are customizable shortcuts and show in the sheet.
 expect keymap ResolutionUp: alt-secondary-up
 expect keymap CycleAspect: a

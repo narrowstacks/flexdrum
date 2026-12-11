@@ -48,15 +48,11 @@ impl Workspace {
         export_settings_of(&self.settings)
     }
 
-    /// The export options from Settings: one place for single and batch exports. JPEG tables
-    /// follow the performance profile.
+    /// The export options from Settings: one place for single and batch exports, the same
+    /// resolution `flexctl` makes from the settings file.
     pub(super) fn export_options(&self) -> ExportOptions {
-        ExportOptions {
-            optimize_jpeg: self.settings.performance.optimize_jpeg(),
-            ..self
-                .export_settings()
-                .options(Some(self.input_profile.clone()))
-        }
+        self.export_settings()
+            .options(Some(self.input_profile.clone()))
     }
 
     /// The export options of `settings` (Settings with a preset applied, say). JPEG tables follow
@@ -256,6 +252,7 @@ fn export_settings_of(s: &AppSettings) -> ExportSettings {
         space: s.output_space,
         gray: s.gray_output,
         link: s.link_exports,
+        optimize_jpeg: s.performance.optimize_jpeg(),
     }
 }
 
@@ -283,6 +280,9 @@ mod tests {
         s.output_space = OutputSpace::DisplayP3;
         s.gray_output = GrayOutput::Gamma18;
         s.link_exports = true;
+        // The Reduced profile's streamed JPEG tables reach flexctl too (#471).
+        s.performance.jpeg = crate::performance::Level::Reduced;
+        assert!(!export_settings_of(&s).optimize_jpeg);
         let bytes = serde_json::to_vec_pretty(&s).unwrap();
         assert_eq!(
             ExportSettings::from_bytes(&bytes, &cfg),

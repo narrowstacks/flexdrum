@@ -48,6 +48,7 @@ mod nav_shortcuts;
 mod negative;
 mod network;
 mod notifications;
+mod one_preview;
 mod open_in_app;
 mod open_urls;
 mod panels;

@@ -7,7 +7,7 @@ references), implementation ideas, risks, test plan and acceptance criteria.
   `done` (implemented; follow-ups listed in the file), `Proposed` (new suggestion, not yet agreed
   with the owner).
 - **Size**: S (days), M (one to two weeks), L (several weeks), rough.
-- Statuses were last checked on 2026-12-09 against the item files, the code and `git log`.
+- Statuses were last checked on 2026-12-11 against the item files, the code and `git log`.
 - Evidence labels in the item files: "confirmed" from code or decompile, "inferred" when guessed.
 - Feature-by-feature comparison with FlexColor, and the gaps not yet on this list:
   [../flexcolor-feature-parity.md](../flexcolor-feature-parity.md).
@@ -21,7 +21,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 4. Modern negative engines (paper model, film profiles) and output follow-ups (DNG validation,
    more export formats).
 5. Library and workflow follow-ups: roll metadata, library.
-6. Windows app packaging, Linux, signing and notarisation.
+6. The first published release (packaging, signing and notarisation already pass a dry run of
+   the Release workflow), then Linux on hardware.
 
 ## Scanning and hardware
 
@@ -34,8 +35,8 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 | [Multi-pass and oversampling](multi-pass-and-oversampling.md) | Averaging passes, multi-exposure HDR, vertical line averaging | planned | L | bring-up, headroom, registration |
 | [Highlight headroom calibration](highlight-headroom-calibration.md) | Calibrate below full scale so the film base does not clip (FlexColor maps it to 106 %) | Proposed | M | bring-up |
 | [Calibration reuse and black offset](calibration-reuse-and-black-offset.md) | Reuse dark/white like FlexColor; refresh ADC offset on FlexColor's timer (Flexdrum did it once) | done-partly | S | bring-up |
-| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; hardware check and partial scan salvage remain | done-partly | M | bring-up |
-| [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on first connect (kit and `flexctl`; app on connect remains) | done-partly | S | bring-up |
+| [Robust transport](robust-transport.md) | Bounded retries, cancel everywhere, unplug recovery (FlexColor can loop forever on BUSY); sense errors with what to do; simulator fault injection; partial scan salvage; hardware check and drum homing on reconnect remain | done-partly | M | bring-up |
+| [Scanner state backup](scanner-state-backup.md) | Read-only snapshot of per-unit flash data on connect (kit, `flexctl` and the app; fixed-white buffers left out) | done-partly | S | bring-up |
 | [Network scanning](network-scanning.md) | Scanner on one machine (e.g. Windows), app on another (e.g. Mac); headless host streams the session over the LAN | done-partly | L | bring-up, robust transport, Windows backend for a Windows host; host also runs on 2009-2010 iMacs (macOS 10.13) |
 | [Grain-limited dpi finder](grain-limited-dpi.md) | Measure a max-dpi test strip, find where detail ends and only grain remains, suggest and save a dpi per stock | Proposed | M | bring-up, autofocus |
 | [Focus map and focus peaking](focus-map.md) | Sharpness heatmap overlay, peaking in the loupe, warning when one side of the frame is softer (bowed film) | done-partly | M | zoom-and-pan |
@@ -121,9 +122,9 @@ references), implementation ideas, risks, test plan and acceptance criteria.
 
 | Item | Summary | Status | Size | Depends on |
 |---|---|---|---|---|
-| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport (`flexctl` scans with the 848 on Windows 10 x86_64), Windows app builds | in progress | L | bring-up |
-| [Linux support](linux-support.md) | SG_IO exists; udev rule and AppImage/.deb packaging written (unbuilt); app on Wayland/X11 | done-partly | M | bring-up |
-| [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always; signing, notarisation and Sparkle updates scripted (`docs/releasing.md`), waiting on the certificate | done-partly | S | none |
+| [Windows backend](windows-backend.md) | `scsiscan`/SCSI pass-through transport (`flexctl` scans with the 848 on Windows 10 x86_64); Windows x64 and arm64 installers built and signed (Azure Artifact Signing) by the Release workflow | in progress | L | bring-up |
+| [Linux support](linux-support.md) | SG_IO exists; CI tests on Linux; the Release workflow builds the AppImage and `.deb` (with the udev rule) for x86_64 and aarch64; hardware scan and a Wayland/X11 check remain | done-partly | M | bring-up |
+| [Universal macOS build](universal-macos-build.md) | arm64 + x86_64 always, built in parallel; signing, notarisation and Sparkle updates (`docs/releasing.md`); a dry run of the Release workflow signed and notarised it; first published release remains | done-partly | S | none |
 
 ## Testing
 

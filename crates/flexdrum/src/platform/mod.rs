@@ -214,8 +214,8 @@ pub fn play_done_sound() {
 }
 
 /// The secret stored under `account` in the OS credential store (macOS Keychain, Windows
-/// Credential Manager), or None when there is none. Secrets are keyed by an account name such as
-/// `network-host`; the app name is the service. Linux has no store yet: always an error.
+/// Credential Manager, the Secret Service on Linux), or None when there is none. Secrets are
+/// keyed by an account name such as `network-host`; the app name is the service.
 pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     imp::secret_get(account)
 }

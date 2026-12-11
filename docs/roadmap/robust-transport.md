@@ -1,7 +1,7 @@
 # Robust transport: bounded retries, cancel, unplug recovery
 
-Status: done-partly (simulator-verified; hardware verification, partial scan salvage and drum
-homing on reconnect remain) | Size: M | Group: Scanning and hardware
+Status: done-partly (simulator-verified; hardware verification and drum homing on reconnect
+remain) | Size: M | Group: Scanning and hardware
 Depends on: hardware-bring-up-848
 
 ## Goal
@@ -147,8 +147,9 @@ the scanner may have carried it out.
   and check the IOKit code and the message; log real busy durations during bring-up.
 - Home the drum on reconnect after a failed scan: needs the drum home command confirmed on
   hardware (bring-up); a fresh connection already re-reads firmware state and recalibrates.
-- Partial scan salvage ("Save partial scan" from the lines received before a failure).
-- Device list showing a lost scanner grayed: the toolbar shows Reconnect instead (#199).
+- Partial scan salvage: done (#282, `app/workspace/partial_scan.rs`; a failed job offers Save
+  partial scan, a 3F marked partial; `flexctl scan --keep-partial`).
+- Device list showing a lost scanner grayed: done (#267), alongside the toolbar's Reconnect.
 - A stall takes about 20 s at 1x to report (the 10 s command timeout plus one STOP attempt);
   only the unplug case is held to 15 s.
 

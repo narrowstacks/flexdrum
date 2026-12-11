@@ -50,8 +50,13 @@ strip, and `FLEXDRUM_SIM_FOCUS_TILT` tilts the film to test focus checks. Scans 
 a second; set `FLEXDRUM_SIM_SPEED=1` for realistic timing.
 
 Without `--sim`, `scan` and `info` use the first Flextight found. `--device ID` picks one when
-several are connected (ids come from `flexctl list`). The driver has not been run against real
-hardware yet, so treat the hardware path as unverified.
+several are connected (ids come from `flexctl list`). The driver has scanned with a real 848 on
+Windows and on a Big Sur era iMac; other models and the macOS 26 ASFireWire path are still
+unverified (see [hardware bring-up](roadmap/hardware-bring-up-848.md)).
+
+`--record DIR` (any command, real scanners only) records every command sent to the scanner into
+`DIR` (`trace.jsonl` and `trace.bin`, as a bring-up bundle has them), headed by the command line,
+to send with a bug report. `bringup run` always records.
 
 ## Exit codes and output streams
 
