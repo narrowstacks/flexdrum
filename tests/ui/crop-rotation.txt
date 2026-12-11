@@ -39,7 +39,8 @@ expect orient=r3 shown=3591x1998
 # A crop drawn on the turned preview lands on the film and inherits the turn.
 drag 481.9 197.1 579.5 255.8
 expect (0.010,0.367 0.119x0.132 r1) (0.712,0.422 0.097x0.090 r3)] view=r3]
-# A new preview of the frame keeps the display turn, live and finished.
+# A new preview of the frame keeps the display turn, live and finished, and replaces the one
+# before: the crop drawn after the scan is gone and the status says so; the scan stays.
 keys escape
 sim-hold
 keys secondary-p
@@ -47,4 +48,7 @@ wait-for live: Preview partial rendered
 expect busy: true
 sim-release
 idle 60
-expect (2) [preview 60x60 / 60x45 crops=[] view=r3]
+expect doc 0: Preview 60x60 [preview 60x60 / 60x45 crops=[] view=r3]
+expect-not crops=[(0.010
+expect [scan
+expect A crop of the previous preview was never scanned and is gone.
