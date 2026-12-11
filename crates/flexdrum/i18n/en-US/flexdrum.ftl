@@ -1795,11 +1795,7 @@ contact-file-roll = { $roll } contact sheet
 contact-busy = Contact sheet...
 contact-making = Making a contact sheet...
 contact-progress = Contact sheet: frame { $done } of { $total }
-contact-done =
-    { $count ->
-        [one] Contact sheet: { $count } frame in { $files }
-       *[other] Contact sheet: { $count } frames in { $files }
-    }
+contact-done = Contact sheet: { $count } frame(s) in { $files }
 contact-from-thumbnails = ; { $count } from thumbnails (file missing)
 contact-left-out = ; { $count } left out
 contact-no-scans = no scans to show
@@ -1924,11 +1920,7 @@ adjust-undone = Undone
 adjust-nothing-redo = Nothing to redo
 adjust-redone = Redone
 adjust-copied = Copied the adjustments of { $name }
-adjust-applied =
-    { $count ->
-        [one] Adjustments applied to { $count } document
-       *[other] Adjustments applied to { $count } documents
-    }
+adjust-applied = Adjustments applied to { $count } document(s)
 
 ## Selective color
 
@@ -2025,11 +2017,7 @@ dx-edges = Edge numbers of the crops: { $edges }; scans on the roll take them.
 
 holders-backdrop = Preview: { $name }
 holders-new-name = Custom holder { $n }
-holders-imported =
-    { $count ->
-        [one] Imported { $count } custom holder from { $path }
-       *[other] Imported { $count } custom holders from { $path }
-    }
+holders-imported = Imported { $count } custom holder(s) from { $path }
 holders-import-failed = Could not import { $path }: { $error }
 
 ## Appearance
