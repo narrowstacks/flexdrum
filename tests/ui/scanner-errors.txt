@@ -22,8 +22,8 @@ sim-fault sense=28:0400
 keys secondary-r
 idle 120
 expect connected: no
-expect status: Scanner connection lost. Scan 3 failed: FPGA - hardware error (scanner error 0400). Turn the scanner off and on.
-expect Flexdrum reconnects when it is back.
+expect status: Connection to the scanner lost. Scan 3 failed: FPGA - hardware error (scanner error 0400). Turn the scanner off and on.
+expect Flexdrum connects again when the scanner is available.
 expect reconnect: watching
 expect task: Reconnecting | Waiting for the scanner to come back (no quit warning)
 expect-visible reconnect

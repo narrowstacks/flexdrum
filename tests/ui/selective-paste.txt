@@ -73,5 +73,5 @@ expect sheet: None
 expect doc 2:
 keys secondary-w
 click-id close-discard
-expect Closed 3 document(s)
+expect Closed 3 documents
 expect-not doc 0:

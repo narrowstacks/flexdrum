@@ -21,13 +21,14 @@ word for one meaning lets a person learn the app once: "select" always means the
 | --- | --- | --- | --- |
 | Label | 1 to 4 words. Title Case for menu items, buttons and sheet titles. Sentence case for settings, fields and switches | Always | What the control is |
 | Inline note | One sentence, at most 12 words | Always | Only to prevent data loss, hardware damage or a failed scan |
-| Tooltip | 1 or 2 sentences, at most 25 words | On hover and on keyboard focus | What the control does |
+| Tooltip | 1 or 2 sentences, at most 25 words | On hover | What the control does, for a control whose name is not enough |
 | Info card | At most 6 sentences, plus an optional "More in Help" link | Opened from the ⓘ button next to the label | How it works, numbers, recommendations, FlexColor comparisons |
 | Help page | Any length, STE sentences | Help panel | Procedures and background |
 | Status line | One sentence, or a short phrase with a value | Status bar | What happened, or what to do next |
 
-- Hover is not the only path. A tooltip also opens on keyboard focus. Text that prevents a
-  mistake goes inline or in an info card, never in a tooltip only.
+- Tooltips open on hover only (GPUI has no focus tooltips), so a keyboard user cannot read
+  them. Text that a person needs, and text that prevents a mistake, goes inline or in an info
+  card, never in a tooltip only. The info card opens with a click, or with Enter or Space.
 - The ⓘ button is a control that gets focus, with the accessible name "About *label*".
 - A Fluent message holds the label as its value and the other text as attributes:
 

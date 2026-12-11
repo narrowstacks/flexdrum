@@ -547,7 +547,7 @@ fn overlap_note(p: &HolderProfile) -> Option<String> {
             })
         })
         .collect();
-    (!pairs.is_empty()).then(|| t!("holder-overlap-note", pairs = pairs.join("; ")))
+    (!pairs.is_empty()).then(|| t!("holder-overlap-note", pairs = pairs.join(". ")))
 }
 
 /// The holder plate: the widest aperture plus a rim.

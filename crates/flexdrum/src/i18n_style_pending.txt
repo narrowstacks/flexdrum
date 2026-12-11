@@ -1,7 +1,6 @@
 # Message ids not yet rewritten to docs/style/ui-text.md (#483). Remove an id when its text passes.
 action-choose-output
 adjust-applied
-adjust-paste-some-tooltip
 appearance-theme-missing
 batch-move-note
 batch-where
@@ -16,31 +15,14 @@ contact-left-out
 curves-help
 disk-short
 disk-short-help
-docs-closed
 dust-help
 dust-spots-note
 dx-edges
 dx-unsure
-film-auto
-film-auto-picked
-film-auto-waiting
 firmware-choose-installer
 firmware-download-note
 firmware-import-note
 focus-too-narrow
-frames-unsure
-holder-code-note
-holder-custom-empty
-holder-dismiss
-holder-empty
-holder-empty-hint
-holder-no-backdrop
-holder-note-auto
-holder-note-manual
-holder-previewing
-holder-unknown-hint
-holder-unreadable-hint
-holders-imported
 joblog-retrying
 keys-imported-skipped
 keys-reserved
@@ -68,8 +50,6 @@ roll-new-tip
 roundtrip-edited-outside
 roundtrip-linked-note
 roundtrip-unknown-writer
-scan-collected-saving
-scanner-found
 secret-remove-failed
 setups-flexcolor-missing
 setups-imported
@@ -78,7 +58,6 @@ sharpen-modern-help
 status-balanced
 status-balanced-limit
 status-dens-pins-full
-status-film-auto-picked
 status-highlight-picked
 status-hue-picked
 status-library-check-stopped
@@ -100,7 +79,5 @@ status-roundtrip-paused
 status-setup-applied
 status-shadow-picked
 status-with-note
-strip-empty
 task-saving-detail
 theme-warn-contrast
-viewer-no-holder-hint

@@ -7,7 +7,7 @@ drag 403.9 80 696.6 324.1
 drag 403.9 392.5 696.6 685.5
 # A tiny slip of the mouse is not a crop.
 drag 481.9 353.4 485.9 355.4
-expect Crops must be at least
+expect A crop must be at least
 # Drag inside crop 2 moves it, its corner resizes it.
 drag 530.8 539 559.9 548.8
 drag 725.9 695.3 735.8 675.7

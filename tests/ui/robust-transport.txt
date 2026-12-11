@@ -14,7 +14,7 @@ keys secondary-r
 idle 60
 expect connected: no
 expect busy: false
-expect status: Scanner connection lost. Scan 1 failed: the scanner disconnected
+expect status: Connection to the scanner lost. Scan 1 failed: the scanner disconnected
 expect check its cable and power, then connect again
 expect job 1: 60x60-60x45 1 Failed("the scanner disconnected
 expect job 2: 60x60-60x45 2 Failed("not scanned: the connection to the scanner was lost")
