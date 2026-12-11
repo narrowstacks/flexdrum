@@ -303,13 +303,14 @@ impl Workspace {
         let mut list = div().v_flex();
         let mut list_is_empty = true;
         for group in shortcuts::GROUPS {
+            let title = super::menus::menu_title(group);
             let rows: Vec<_> = shortcuts::ACTIONS
                 .iter()
                 .filter(|(g, _, _)| g == group)
                 .filter(|(_, a, l)| {
                     query.is_empty()
                         || l.to_lowercase().contains(&query)
-                        || group.to_lowercase().contains(&query)
+                        || title.to_lowercase().contains(&query)
                         || shortcuts::keys_for(&binds, a)
                             .iter()
                             .any(|k| shortcuts::display(k).to_lowercase().contains(&query))
@@ -326,7 +327,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .text_color(p.muted)
-                    .child(group.to_uppercase()),
+                    .child(title.to_uppercase()),
             );
             for (_, action, label) in rows {
                 list = list.child(self.shortcut_row(action, label, &binds, cx));
@@ -578,6 +579,7 @@ impl Workspace {
         let binds = self.key_binds();
         let mut list = div().v_flex().pt_2();
         for group in shortcuts::GROUPS {
+            let title = super::menus::menu_title(group);
             let rows: Vec<_> = shortcuts::ACTIONS
                 .iter()
                 .filter(|(g, a, _)| g == group && !shortcuts::keys_for(&binds, a).is_empty())
@@ -592,7 +594,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .font_semibold()
                     .text_color(p.muted)
-                    .child(group.to_uppercase()),
+                    .child(title.to_uppercase()),
             );
             for (_, action, label) in rows {
                 let keys: Vec<String> = shortcuts::keys_for(&binds, action)
