@@ -5,6 +5,7 @@
 
 #[macro_use]
 mod out;
+mod presets;
 
 mod app;
 mod bringup;
@@ -252,7 +253,12 @@ struct Output {
     /// --link and --no-link wins.
     #[arg(long, requires = "export", overrides_with = "link")]
     no_link: bool,
-    /// Format of --export (default: from its extension).
+    /// Export preset for --export, by name (built-in or saved in the app): its format, size,
+    /// quality and output space replace the app's export settings. Other flags still apply on
+    /// top. See `flexctl presets`. A 3F preset is not an export: use -o.
+    #[arg(long, requires = "export")]
+    export_preset: Option<String>,
+    /// Format of --export (default: the preset's, else from its extension).
     #[arg(long, value_parser = choices::export_format(), requires = "export")]
     export_format: Option<Format>,
     /// Bit depth of --export for formats with 16-bit samples (TIFF, PNG); others write 8.
@@ -266,6 +272,17 @@ struct Output {
     /// Longest side of --export in pixels (never enlarges). Replaces the app's size setting.
     #[arg(long, requires = "export")]
     long_edge: Option<u32>,
+    /// Shortest side of --export in pixels (never enlarges). Replaces the app's size setting.
+    #[arg(long, requires = "export")]
+    short_edge: Option<u32>,
+    /// Fit --export inside WIDTHxHEIGHT pixels, the aspect ratio kept (never enlarges), such as
+    /// 1080x1350. Replaces the app's size setting.
+    #[arg(long, requires = "export", value_parser = choices::fit_box)]
+    fit: Option<(u32, u32)>,
+    /// Size of --export as a percent of the scan's (1 to 99, never enlarges). Replaces the app's
+    /// size setting.
+    #[arg(long, requires = "export", value_parser = clap::value_parser!(u32).range(1..100))]
+    percent: Option<u32>,
     /// Pixels per inch written in --export (a print size). Default: the app's setting, else
     /// the scan's resolution scaled with any resize.
     #[arg(long, requires = "export", value_parser = clap::value_parser!(u32).range(1..))]
@@ -510,6 +527,8 @@ enum Cmd {
     Roll(roll::RollArgs),
     /// File name presets: list them and the variables, show the names files would get.
     Names(names::NamesArgs),
+    /// Export presets (built-in and the app's): list them with what each writes, for --export-preset.
+    Presets(presets::PresetsArgs),
     /// The scan library: import folders, list and search scans, find moved files, history.
     Library(library::LibraryArgs),
     /// Scanner usage statistics the app records: scanning time, previews, scans and frames,
@@ -1056,7 +1075,12 @@ fn write_outputs(
     name: &str,
     source: Option<&Path>,
 ) -> Result<Vec<Written>> {
-    write_outputs_with(doc, out, path, name, source, &app::export_settings())
+    let settings = app::export_settings();
+    let settings = match &out.export_preset {
+        Some(name) => settings.with_preset(&app::export_preset(name)?),
+        None => settings,
+    };
+    write_outputs_with(doc, out, path, name, source, &settings)
 }
 
 /// `write_outputs` starting from `settings` (the app's export settings) for every choice the
@@ -1322,8 +1346,10 @@ fn export_options(
 /// --export-format or the extension.
 fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<ExportSpec> {
     let base = &settings.spec;
+    // With a preset the settings already hold its format; the extension only decides without one.
     let format = match out.export_format {
         Some(f) => f,
+        None if out.export_preset.is_some() => base.format,
         None => path
             .extension()
             .and_then(|e| Format::from_extension(&e.to_string_lossy()))
@@ -1334,10 +1360,21 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
                 )
             })?,
     };
-    // A size given on the command line replaces the app's size, whichever way that was set.
-    let (long_edge, scale_percent) = match out.long_edge {
-        Some(px) => (Some(px), None),
-        None => (base.long_edge, base.scale_percent),
+    // A size given on the command line replaces the app's (or the preset's) size, whichever
+    // way that was set.
+    let flag_size = out.long_edge.is_some()
+        || out.short_edge.is_some()
+        || out.fit.is_some()
+        || out.percent.is_some();
+    let (long_edge, scale_percent, short_edge, fit) = if flag_size {
+        (out.long_edge, out.percent, out.short_edge, out.fit)
+    } else {
+        (
+            base.long_edge,
+            base.scale_percent,
+            base.short_edge,
+            base.fit,
+        )
     };
     Ok(ExportSpec {
         format,
@@ -1345,12 +1382,17 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
         quality: out.quality.unwrap_or(base.quality),
         long_edge,
         scale_percent,
+        short_edge,
+        fit,
         ppi: out.ppi.or(base.ppi),
         sharpening: out.output_sharpening.unwrap_or(base.sharpening),
         dng_content: out.dng_content.unwrap_or(base.dng_content),
+        // A raw preset's linear TIFF stays linear while the format is still TIFF.
+        linear: out.export_preset.is_some() && base.linear && format == Format::Tiff,
         gps: pick(out.gps, out.no_gps, base.gps),
         credit: credit(out, &base.credit),
-        flat: out.flat,
+        // A preset's flat positive stays flat; the app's own setting has no flat choice.
+        flat: out.flat || (out.export_preset.is_some() && base.flat),
     })
 }
 
@@ -1625,6 +1667,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Cmd::Match(args) => reference::run(args)?,
         Cmd::Roll(args) => roll::run(args)?,
         Cmd::Names(args) => names::run(args)?,
+        Cmd::Presets(args) => presets::run(args)?,
         Cmd::Library(args) => library::run(args)?,
         Cmd::Stats(args) => stats::run(args)?,
         Cmd::Serve(args) => serve::run(args)?,
@@ -2020,6 +2063,65 @@ mod tests {
             (color.rgb, color.gray),
             (OutputSpace::Srgb, GrayOutput::Gamma18)
         );
+    }
+
+    /// A preset replaces the app's export choices; its format wins over the extension, and
+    /// size flags still replace its size.
+    #[test]
+    fn an_export_preset_replaces_the_apps_choices() {
+        use flexdrum_library::presets::{ExportPreset, find};
+        let all = ExportPreset::builtins();
+        let web = app_settings().with_preset(find(&all, "Web JPEG").unwrap());
+        let out = convert(&["--export", "x.tif", "--export-preset", "web jpeg"]);
+        let spec = export_spec(&out, &web, Path::new("x.tif")).unwrap();
+        assert_eq!(spec.format, Format::Jpeg);
+        assert_eq!((spec.long_edge, spec.scale_percent), (Some(2048), None));
+        let out = convert(&[
+            "--export",
+            "x.jpg",
+            "--export-preset",
+            "Web JPEG",
+            "--fit",
+            "1080x1350",
+        ]);
+        let spec = export_spec(&out, &web, Path::new("x.jpg")).unwrap();
+        assert_eq!((spec.long_edge, spec.fit), (None, Some((1080, 1350))));
+        // The flat positive stays flat.
+        let flat = app_settings().with_preset(find(&all, "Flat positive").unwrap());
+        let out = convert(&["--export", "x.tif", "--export-preset", "Flat positive"]);
+        assert!(export_spec(&out, &flat, Path::new("x.tif")).unwrap().flat);
+    }
+
+    #[test]
+    fn size_flags_parse_and_replace_each_other() {
+        let s = app_settings();
+        let out = convert(&[
+            "--export",
+            "x.jpg",
+            "--short-edge",
+            "800",
+            "--percent",
+            "40",
+        ]);
+        let spec = export_spec(&out, &s, Path::new("x.jpg")).unwrap();
+        assert_eq!(
+            (spec.short_edge, spec.scale_percent, spec.long_edge),
+            (Some(800), Some(40), None)
+        );
+        assert_eq!(choices::fit_box("1080X1350"), Ok((1080, 1350)));
+        assert_eq!(choices::fit_box(" 10 * 20 "), Ok((10, 20)));
+        assert!(choices::fit_box("10x0").is_err());
+        assert!(choices::fit_box("wide").is_err());
+        let bad = [
+            "flexctl",
+            "convert",
+            "in.3f",
+            "--export",
+            "x.jpg",
+            "--percent",
+            "100",
+        ];
+        assert!(Cli::try_parse_from(bad).is_err());
     }
 
     /// A flag the user passed wins over the app's setting.

@@ -29,12 +29,9 @@ impl Workspace {
         })
     }
 
-    /// Asks where to export the selected document in the format chosen in Settings.
-    pub(super) fn export_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(i) = self.selected else { return };
-        let ext = self.settings.export.format.extension();
-        let (dir, name) = self.suggested(i, "", ext);
-        pick_new_path(cx, &dir, Some(&name), |w, path, cx| w.export_to(path, cx));
+    /// File > Export...: the export sheet, with its presets, for the selected document.
+    pub(super) fn export_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_export_sheet(window, cx);
     }
 
     /// Exports the selected document to `path` with the export settings, in the background.
@@ -56,6 +53,15 @@ impl Workspace {
     pub(super) fn export_options(&self) -> ExportOptions {
         self.export_settings()
             .options(Some(self.input_profile.clone()))
+    }
+
+    /// The export options of `settings` (Settings with a preset applied, say). JPEG tables follow
+    /// the performance profile, as in `export_options`.
+    pub(super) fn export_options_for(&self, settings: &ExportSettings) -> ExportOptions {
+        ExportOptions {
+            optimize_jpeg: self.settings.performance.optimize_jpeg(),
+            ..settings.options(Some(self.input_profile.clone()))
+        }
     }
 
     /// The color management of exports, from Settings.
@@ -168,46 +174,58 @@ impl Workspace {
 
     pub(super) fn save_selected(&mut self, flavor: Flavor, cx: &mut Context<Self>) {
         let Some(i) = self.selected else { return };
-        let id = self.docs[i].id;
-        let doc = self.docs[i].doc().clone();
         let suffix = if flavor == Flavor::FlexColor {
             " (FlexColor)"
         } else {
             ""
         };
         let (dir, name) = self.suggested(i, suffix, "fff");
+        pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
+            w.save_doc_to(i, flavor, path, cx)
+        });
+    }
+
+    /// Saves document `i` as a 3F of `flavor` at `path`, in the background.
+    pub(super) fn save_doc_to(
+        &mut self,
+        i: usize,
+        flavor: Flavor,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(d) = self.docs.get(i) else { return };
+        let id = d.id;
+        let doc = d.doc().clone();
         let opts = SaveOptions {
             binary_settings: self.settings.max_flexcolor_compat,
         };
-        pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
-            let task = Task::new(
-                "Saving",
-                path.file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
-            );
-            let p = path.clone();
-            w.run_task(
-                task,
-                cx,
-                move || doc.save_with(&p, flavor, opts),
-                move |w, result, cx| {
-                    if result.is_ok() {
-                        if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
-                            d.written = Some(flavor);
-                        }
-                        if flavor == Flavor::Flexdrum {
-                            w.mark_saved(id, cx);
-                        }
+        let task = Task::new(
+            "Saving",
+            path.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        );
+        let p = path.clone();
+        self.run_task(
+            task,
+            cx,
+            move || doc.save_with(&p, flavor, opts),
+            move |w, result, cx| {
+                if result.is_ok() {
+                    if let Some(d) = w.docs.iter_mut().find(|d| d.id == id) {
+                        d.written = Some(flavor);
                     }
-                    w.status = match result {
-                        Ok(_) => format!("Saved {}", path.display()),
-                        Err(e) => format!("Save failed: {e}"),
-                    };
-                },
-            );
-        });
+                    if flavor == Flavor::Flexdrum {
+                        w.mark_saved(id, cx);
+                    }
+                }
+                w.status = match result {
+                    Ok(_) => format!("Saved {}", path.display()),
+                    Err(e) => format!("Save failed: {e}"),
+                };
+            },
+        );
     }
 
     pub(super) fn choose_output_dir(&mut self, cx: &mut Context<Self>) {

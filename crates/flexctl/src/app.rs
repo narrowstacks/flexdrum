@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use flexdrum_imaging::naming::NamePresets;
+use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
 use flexdrum_library::{ConfigDir, Library};
 
@@ -35,6 +36,29 @@ pub fn export_settings() -> ExportSettings {
     } else {
         ExportSettings::load(&ConfigDir::resolve())
     }
+}
+
+/// The export presets: built-in and the app's, or only the built-in ones.
+pub fn export_presets() -> Vec<ExportPreset> {
+    if ignored() {
+        presets::all_presets(&[])
+    } else {
+        presets::all_presets(&std::fs::read(ConfigDir::resolve().settings()).unwrap_or_default())
+    }
+}
+
+/// The export preset called `name`; an error lists the names when there is none, or when it
+/// is a 3F preset (a 3F is written with -o, not exported).
+pub fn export_preset(name: &str) -> crate::Result<ExportPreset> {
+    let all = export_presets();
+    let Some(p) = presets::find(&all, name) else {
+        let names: Vec<_> = all.iter().map(|p| p.name.as_str()).collect();
+        return Err(format!("no export preset {name:?}; presets: {}", names.join(", ")).into());
+    };
+    if matches!(p.kind, OutputKind::File3F { .. }) {
+        return Err(format!("{:?} writes a 3F file; use -o for that", p.name).into());
+    }
+    Ok(p.clone())
 }
 
 /// The name presets: built-in and the app's, or only the built-in ones.

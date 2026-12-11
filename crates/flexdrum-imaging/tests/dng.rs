@@ -462,3 +462,57 @@ fn real_scan_exports() {
     std::fs::remove_file(&path).ok();
     std::fs::remove_file(&half).ok();
 }
+
+/// A linear TIFF holds the DNG's raw content: the linear positive with the same samples (tagged
+/// with a linear sRGB profile), or the negative as scanned (untagged), and an export spec with
+/// `linear` writes it whatever its size choices.
+#[test]
+fn linear_tiff_holds_the_dngs_raw_content() {
+    use flexdrum_imaging::document::ExportOptions;
+    use flexdrum_imaging::export::{ExportSpec, Format};
+    let d = negative_doc();
+    let opts = DngOptions {
+        content: DngContent::LinearPositive,
+        ..DngOptions::default()
+    };
+    let dng_path = temp("lin.dng");
+    d.export_dng(&dng_path, &opts).unwrap();
+    let (_, _, dng_px, (w, h)) = read(&dng_path);
+    let tif = temp("lin-positive.tif");
+    let notes = dng::export_linear_tiff(&d, &tif, &opts).unwrap();
+    assert!(notes.is_empty(), "{notes:?}");
+    let mut t = TiffFile::open(&tif).unwrap();
+    let px = t.read_ifd_pixels(&t.ifds[0].clone()).unwrap();
+    assert_eq!((px.width, px.height, px.samples, px.bits), (w, h, 3, 16));
+    assert_eq!(px.data, dng_px, "the TIFF holds the DNG's raw samples");
+    assert!(
+        t.ifds[0].get(tag::ICC_PROFILE).is_some(),
+        "tagged linear sRGB"
+    );
+
+    // The negative as scanned: what `export_linear_tiff` of the document writes, untagged.
+    let neg = temp("lin-negative.tif");
+    let spec = ExportSpec {
+        format: Format::Tiff,
+        linear: true,
+        dng_content: DngContent::Scan,
+        long_edge: Some(10),
+        ..ExportSpec::default()
+    };
+    let written = d.export(&neg, &spec, &ExportOptions::default()).unwrap();
+    assert_eq!(written.bits, 16);
+    let plain = temp("plain-linear.tif");
+    d.export_linear_tiff(&plain).unwrap();
+    let mut a = TiffFile::open(&neg).unwrap();
+    let mut b = TiffFile::open(&plain).unwrap();
+    let (pa, pb) = (
+        a.read_ifd_pixels(&a.ifds[0].clone()).unwrap(),
+        b.read_ifd_pixels(&b.ifds[0].clone()).unwrap(),
+    );
+    assert_eq!((pa.width, pa.height), (w, h), "never resized");
+    assert_eq!(pa.data, pb.data);
+    assert!(a.ifds[0].get(tag::ICC_PROFILE).is_none());
+    for p in [dng_path, tif, neg, plain] {
+        std::fs::remove_file(p).ok();
+    }
+}

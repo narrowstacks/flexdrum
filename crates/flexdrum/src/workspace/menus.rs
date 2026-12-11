@@ -456,7 +456,8 @@ impl Workspace {
             .save_selected(Flavor::Flexdrum, cx));
         let d = on!(d, SaveForFlexColor, |this, window, cx| this
             .save_selected(Flavor::FlexColor, cx));
-        let d = on!(d, ExportTiff, |this, window, cx| this.export_selected(cx));
+        let d = on!(d, ExportTiff, |this, window, cx| this
+            .export_selected(window, cx));
         let d = on!(d, ExportMarked, |this, window, cx| this
             .open_batch_export(window, cx));
         let d = on!(d, ExportToOutput, |this, window, cx| this

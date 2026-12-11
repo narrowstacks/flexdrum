@@ -1524,6 +1524,27 @@ fn rgb_icc(space: OutputSpace) -> Result<Arc<[u8]>> {
     Ok(icc)
 }
 
+/// A linear (gamma 1.0) RGB profile with sRGB's primaries and D65 white: the space of a
+/// linear positive TIFF (`dng::export_linear_tiff`). Built once.
+pub(crate) fn linear_srgb_icc() -> Result<Arc<[u8]>> {
+    static CACHE: OnceLock<Arc<[u8]>> = OnceLock::new();
+    if let Some(b) = CACHE.get() {
+        return Ok(b.clone());
+    }
+    let ctx = ThreadContext::new();
+    let primaries = CIExyYTRIPLE {
+        Red: xy(0.64, 0.33),
+        Green: xy(0.30, 0.60),
+        Blue: xy(0.15, 0.06),
+    };
+    let curve = ToneCurve::new(1.0);
+    let mut p =
+        Profile::new_rgb_context(&ctx, &D65, &primaries, &[&curve, &curve, &curve]).map_err(cms)?;
+    p.set_device_class(ProfileClassSignature::DisplayClass);
+    let icc = finish(&mut p, "Flexdrum linear sRGB")?;
+    Ok(CACHE.get_or_init(|| icc).clone())
+}
+
 fn custom_icc(id: u64) -> Result<Arc<[u8]>> {
     custom(id)
         .map(|c| c.icc.clone())

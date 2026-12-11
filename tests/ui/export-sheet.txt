@@ -1,0 +1,78 @@
+# Export sheet: Cmd/Ctrl E opens it on the last preset (Settings at first). Pick Web JPEG, size
+# it by percent and by a box, save that as a preset, export it; then a raw negative as DNG and as
+# linear TIFF, and a FlexColor 3F: each of the four kinds named in the sheet.
+sim
+idle 60
+expect preview 60x60
+keys secondary-e
+expect sheet: Some(Export)
+expect export sheet: preset=Settings changed=false kind=Edited image
+shot out/export-sheet.png
+click-id ex-preset-web-jpeg
+expect export sheet: preset=Web JPEG changed=false kind=Edited image size_by=LongEdge
+expect px, JPEG 8-bit, quality 85
+click-id ex-size-percent
+expect size_by=Percent
+click-id ex-size-a
+keys secondary-a
+type 20
+expect changed=true kind=Edited image size_by=Percent
+click-id ex-size-fit
+click-id ex-size-a
+keys secondary-a
+type 40
+click-id ex-size-b
+keys secondary-a
+type 20
+expect size_by=Fit
+click-id ex-quality-75
+expect quality 75
+click-id ex-save-preset
+click-id ex-name
+type Small web
+click-id ex-name-ok
+expect export sheet: preset=Small web changed=false
+expect presets=1
+shot out/export-sheet-saved.png
+answer out:small.jpg
+click-id ex-export
+wait-for small.jpg
+expect-file small.jpg JFIF
+expect sheet: None
+# The sheet opens on the preset used last.
+keys secondary-e
+expect export sheet: preset=Small web changed=false
+click-id ex-preset-raw-negative-dng
+expect kind=Raw negative
+expect px, linear DNG
+shot out/export-sheet-raw-negative.png
+answer out:neg-negative.dng
+click-id ex-export
+wait-for neg-negative.dng
+expect-file neg-negative.dng II
+# The same raw negative as a linear TIFF, for tools that do not read DNG.
+keys secondary-e
+click-id ex-preset-raw-negative-dng
+click-id ex-raw-tiff
+expect px, linear TIFF 16-bit
+answer out:neg-negative.tif
+click-id ex-export
+wait-for neg-negative.tif
+expect-file neg-negative.tif II
+keys secondary-e
+click-id ex-kind-3f
+click-id ex-3f-flexcolor
+expect kind=3F file
+expect px, FlexColor 3F
+answer out:copy.fff
+click-id ex-export
+wait-for copy.fff
+expect-file copy.fff
+# A user preset can be deleted; the sheet goes back to Settings.
+keys secondary-e
+click-id ex-preset-small-web
+click-id ex-delete-preset
+expect export sheet: preset=Settings
+expect presets=0
+keys escape
+expect sheet: None

@@ -21,6 +21,7 @@ pub mod fixtures;
 mod history;
 mod import;
 pub mod paths;
+pub mod presets;
 mod rolls;
 mod roundtrip;
 mod scan_history;

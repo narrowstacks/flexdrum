@@ -302,6 +302,47 @@ fn plan(doc: &ScanDocument, opts: &DngOptions) -> Result<Plan> {
     })
 }
 
+/// The raw content of a DNG written as a plain linear 16-bit RGB TIFF, oriented, for tools that
+/// take TIFF rather than raw files. [`DngContent::Scan`] is the scan as it is (14-bit samples
+/// scaled to 16 bits, untagged, as [`ScanDocumentExt::export_linear_tiff`] writes it): a negative
+/// stays a negative. [`DngContent::LinearPositive`] is a negative's linear positive, tagged with a
+/// linear sRGB profile. Returns notes for the log.
+pub fn export_linear_tiff(
+    doc: &ScanDocument,
+    path: &Path,
+    opts: &DngOptions,
+) -> Result<Vec<String>> {
+    let p = plan(doc, opts)?;
+    if p.content == DngContent::Scan {
+        doc.export_linear_tiff(path)?;
+        return Ok(p.notes);
+    }
+    let setting = doc.current();
+    let size = develop::oriented_size(doc.image.width(), doc.image.height(), &setting);
+    let icc = icc::linear_srgb_icc()?;
+    let json = crate::document::provenance_json(doc);
+    let plain = crate::document::PlainTiff {
+        dpi: doc.dpi,
+        enc16: |v| v,
+        description: json.as_deref(),
+        icc: Some(&icc),
+        opts: crate::document::ExportOptions {
+            color: None,
+            ..Default::default()
+        },
+        meta: None,
+    };
+    let image = doc.image.load()?;
+    let samples = p.samples;
+    let bands = Box::new(move |sink: &mut develop::BandSink<'_>| {
+        develop::orient_bands(&image, &setting, &mut |band: &Image| {
+            sink(&samples.image(band))
+        })
+    });
+    crate::document::write_plain_with(path, size, false, 16, &plain, bands)?;
+    Ok(p.notes)
+}
+
 /// 3x3 inverse (the matrices here are well conditioned).
 fn invert(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let c = |r: usize, k: usize| {

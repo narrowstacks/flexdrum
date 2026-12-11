@@ -21,6 +21,8 @@ mod drawer;
 mod dust;
 mod dx;
 mod empty_states;
+mod export_draft;
+mod export_sheet;
 mod filmstrip;
 mod firmware;
 mod focus;
@@ -432,6 +434,8 @@ enum Sheet {
     UpdateExport,
     /// Opening an export whose source scan is not available.
     SourceMissing,
+    /// Exporting the selected document: preset, kind, format, size and quality.
+    Export,
     /// Exporting the marked documents at once.
     BatchExport,
     /// A scan or export the output disk has no room for.
@@ -450,7 +454,7 @@ impl Sheet {
             Sheet::Firmware => IconName::Cpu,
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
-            Sheet::BatchExport => IconName::ImageDown,
+            Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
@@ -591,6 +595,7 @@ pub struct Workspace {
     queue: Vec<QueueItem>,
     /// Batch exports (beside the scanner queue).
     bx: batch_export::BatchExport,
+    ex: export_sheet::ExportUi,
     /// The free disk space check's held-back start.
     disk: disk_space::DiskState,
     /// The batch log as read from the output folder, and the queue popover's tab.
@@ -866,6 +871,7 @@ impl Workspace {
             batch_roll: Default::default(),
             queue: Vec::new(),
             bx: Default::default(),
+            ex: Default::default(),
             disk: Default::default(),
             joblog: Default::default(),
             notify: Default::default(),

@@ -189,6 +189,14 @@ pub fn engine() -> impl TypedValueParser<Value = EngineKind> {
         .map(|s| s.parse().expect("the parser only passes engine codes"))
 }
 
+/// A box in pixels, `WIDTHxHEIGHT` (such as `1080x1350`; `X` and `*` work too), for `--fit`.
+pub fn fit_box(s: &str) -> Result<(u32, u32), String> {
+    let bad = || format!("{s:?} is not WIDTHxHEIGHT in pixels, such as 1080x1350");
+    let (w, h) = s.trim().split_once(['x', 'X', '*']).ok_or_else(bad)?;
+    let n = |v: &str| v.trim().parse::<u32>().ok().filter(|v| *v > 0);
+    Ok((n(w).ok_or_else(bad)?, n(h).ok_or_else(bad)?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
