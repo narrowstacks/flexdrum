@@ -94,16 +94,35 @@ pub fn load_network_secret(net: &mut NetworkSettings, store: &dyn SecretStore) -
     false
 }
 
-/// Keeps `secret` as the network host's secret (an empty one removes it).
-pub fn store_network_secret(secret: &str, store: &dyn SecretStore) {
+/// Keeps `secret` as the network host's secret (an empty one removes it). The caller keeps
+/// using the value either way; the error says why it was not saved (see `save_failure_note`).
+pub fn store_network_secret(secret: &str, store: &dyn SecretStore) -> Result<(), String> {
     let r = if secret.is_empty() {
         store.delete(NETWORK_HOST)
     } else {
         store.set(NETWORK_HOST, secret)
     };
-    if let Err(e) = r {
+    if let Err(e) = &r {
         log::warn!("could not keep the network secret: {e}");
     }
+    r
+}
+
+/// The line under the Secret field in Settings when the last save failed: what failed and what
+/// it means. None when the save worked, which clears an earlier message.
+pub fn save_failure_note(secret: &str, r: &Result<(), String>) -> Option<String> {
+    let why = r.as_ref().err()?;
+    Some(if secret.is_empty() {
+        format!(
+            "Could not remove the saved secret from the system credential store ({why}). \
+             It may come back the next time you start Flexdrum."
+        )
+    } else {
+        format!(
+            "Could not save the secret to the system credential store ({why}). It works until \
+             you quit Flexdrum but is not remembered: enter it again next time."
+        )
+    })
 }
 
 #[cfg(test)]
@@ -167,10 +186,38 @@ mod tests {
     #[test]
     fn clearing_the_field_removes_the_stored_secret() {
         let store = MemoryStore::default();
-        store_network_secret(SECRET, &store);
+        store_network_secret(SECRET, &store).unwrap();
         assert!(store.get(NETWORK_HOST).unwrap().is_some());
-        store_network_secret("", &store);
+        store_network_secret("", &store).unwrap();
         assert_eq!(store.get(NETWORK_HOST).unwrap(), None);
+    }
+
+    #[test]
+    fn a_failed_save_says_what_failed_and_a_good_one_clears_it() {
+        struct Refuse;
+        impl SecretStore for Refuse {
+            fn get(&self, _: &str) -> Result<Option<String>, String> {
+                Ok(None)
+            }
+            fn set(&self, _: &str, _: &str) -> Result<(), String> {
+                Err("access denied".into())
+            }
+            fn delete(&self, _: &str) -> Result<(), String> {
+                Err("access denied".into())
+            }
+        }
+        let r = store_network_secret(SECRET, &Refuse);
+        let note = save_failure_note(SECRET, &r).unwrap();
+        assert!(note.contains("access denied"), "{note}");
+        assert!(note.contains("until you quit"), "{note}");
+        assert!(!note.contains(SECRET));
+        let gone = save_failure_note("", &store_network_secret("", &Refuse)).unwrap();
+        assert!(gone.contains("remove"), "{gone}");
+        let store = MemoryStore::default();
+        assert_eq!(
+            save_failure_note(SECRET, &store_network_secret(SECRET, &store)),
+            None
+        );
     }
 
     /// Touches the real OS store: run by hand with `--ignored` on macOS or Windows.
