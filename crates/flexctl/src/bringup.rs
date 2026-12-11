@@ -54,8 +54,8 @@ pub enum BringupCmd {
         #[arg(long)]
         previews: bool,
     },
-    /// Copy a bundle with the serial number and board ids replaced, as a test fixture, and
-    /// check that the copy still replays.
+    /// Copy a bundle, or a `--record` trace folder, with the serial number and board ids
+    /// replaced, as a test fixture, and check that a bundle's copy still replays.
     Fixture { bundle: PathBuf, out: PathBuf },
     /// Compare two state backups (`state.json`) of one scanner.
     StateDiff { old: PathBuf, new: PathBuf },
@@ -392,10 +392,24 @@ pub fn run(cmd: BringupCmd) -> Result<ExitCode> {
             }
             let what = bringup::redact(&bundle, &out)?;
             if what.is_empty() {
-                println!("no serial number or board id found to replace");
+                // Nothing found is not proof there is nothing: a trace that never read the
+                // Conf page or state backup may still hold the serial elsewhere.
+                eprintln!(
+                    "warning: no serial number or board id found to replace; check the copy \
+                     before sharing it"
+                );
             }
             for w in &what {
                 println!("replaced {w}");
+            }
+            if !out.join("manifest.json").exists() {
+                // A `--record` trace has no session to rerun here: replay it with
+                // `flextight::ReplaySource` and the command that recorded it.
+                println!(
+                    "fixture written to {} (a trace without a bundle)",
+                    out.display()
+                );
+                return Ok(ExitCode::SUCCESS);
             }
             let check =
                 std::env::temp_dir().join(format!("flexdrum-fixture-check-{}", std::process::id()));

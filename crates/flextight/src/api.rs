@@ -648,7 +648,9 @@ impl Session {
         Session::from_candidate(&SimSource::new(config).candidate())
     }
 
-    fn from_candidate(c: &Candidate) -> Result<Session> {
+    /// Connects to a scanner a [`crate::discovery::ScannerSource`] found (a recorded session's
+    /// [`crate::discovery::ReplaySource`], say).
+    pub fn from_candidate(c: &Candidate) -> Result<Session> {
         Ok(Session {
             scanner: c.open()?,
             device: DeviceInfo::new(c),

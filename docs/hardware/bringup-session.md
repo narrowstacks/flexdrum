@@ -257,7 +257,11 @@ Any other `flexctl` command can record its scanner commands the same way: add
 `--record <folder>` (for example `flexctl --record scan-trace scan --frame 60x60x3`). The folder
 gets `trace.jsonl` and `trace.bin`, headed by the command line with the home folder written as
 `~`. It works with real scanners only, and `bringup run` always records into its bundle. Image
-lines are recorded too, so a scan's trace is about as big as its 3F.
+lines are recorded too, so a scan's trace is about as big as its 3F. `flexctl bringup fixture
+<folder> <copy>` redacts such a trace like a bundle; tests replay it as a scanner with
+`flextight::ReplaySource` (see `crates/flextight/tests/replay_scan.rs`, which replays
+`tests/fixtures/848-r185-scan`, recorded with `flexctl --no-app-settings --record <dir> scan
+--frame 60x60x3 --dpi 200 --crop 1,1,0.5,0.5 --export small.jpg`).
 
 The app keeps a backup of each scanner's state too: every time it connects to a real scanner it
 reads the same pages as the kit's `state` step (read-only) and keeps them in

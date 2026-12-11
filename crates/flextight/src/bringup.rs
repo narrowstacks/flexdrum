@@ -970,9 +970,37 @@ fn secrets(bundle: &Path) -> Vec<(&'static str, String)> {
             }
         }
     }
+    out.extend(trace_secrets(bundle));
     out.retain(|(_, v)| v.trim().len() >= 3);
     out.sort();
     out.dedup();
+    out
+}
+
+/// The serial number and board ids in the Conf page replies of a bundle's trace, so a trace
+/// recorded without a state backup (`flexctl --record`) is redacted too.
+fn trace_secrets(bundle: &Path) -> Vec<(&'static str, String)> {
+    let Ok(entries) = crate::trace::load(bundle) else {
+        return Vec::new();
+    };
+    let mut blob = std::fs::File::open(bundle.join(crate::trace::BLOB_FILE)).ok();
+    let mut out = Vec::new();
+    for e in entries.iter().filter(|e| {
+        e.opcode() == Some(0x5A)
+            && unhex(&e.cdb)
+                .and_then(|c| c.get(2).copied())
+                .map(|p| p & 0x3F)
+                == Some(crate::pages::CONF)
+    }) {
+        let Ok(reply) = crate::trace::payload(e, &mut blob) else {
+            continue;
+        };
+        if let Ok(c) = crate::pages::Conf::parse(&reply) {
+            out.push(("serial", c.scanner_id));
+            out.push(("board id", c.mainboard_id));
+            out.push(("board id", c.ccd_board_id));
+        }
+    }
     out
 }
 

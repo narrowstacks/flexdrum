@@ -2,11 +2,13 @@
 //! [`discover`] asks several sources at once and keeps each source's failure next to the
 //! scanners the others found.
 //!
-//! Sources: [`ScsiSource`] (the OS SCSI targets, identified by INQUIRY) and [`SimSource`] (the
-//! simulated 848). A replay source for recorded SCSI traces and a network source are planned.
+//! Sources: [`ScsiSource`] (the OS SCSI targets, identified by INQUIRY), [`SimSource`] (the
+//! simulated 848) and [`ReplaySource`] (a session recorded on a real scanner, played back). A
+//! network source is planned.
 
 use std::fmt;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use flextight_transport::{self as transport, DataPhase, DeviceInfo, ScsiDevice};
 
@@ -14,6 +16,7 @@ use crate::cdb;
 use crate::model::{Inquiry, Model};
 use crate::scanner::Scanner;
 use crate::sim::SimConfig;
+use crate::trace::{self, Replay};
 use crate::{Error, Result};
 
 type Opener = dyn Fn() -> Result<Scanner> + Send + Sync;
@@ -209,6 +212,82 @@ impl ScannerSource for SimSource {
     }
 }
 
+/// A recorded SCSI session (`flexctl --record`, or a bring-up bundle: `trace.jsonl` and
+/// `trace.bin`, see [`crate::trace`]) played back as a scanner, so tests run the driver against
+/// real-hardware answers. Listed as the model its recorded INQUIRY names, marked simulated.
+///
+/// Each [`Candidate::open`] plays the recording from the start; the driver must send exactly the
+/// recorded commands, and the first one that differs fails (see [`ReplaySource::replay`]). The
+/// scanner's clock reads the recorded time of the next command and its waits return at once, so
+/// timed driver logic decides as it did in the session without sleeping.
+#[derive(Clone)]
+pub struct ReplaySource {
+    dir: PathBuf,
+    last: Arc<Mutex<Option<Replay>>>,
+}
+
+impl ReplaySource {
+    pub fn new(dir: impl Into<PathBuf>) -> ReplaySource {
+        ReplaySource {
+            dir: dir.into(),
+            last: Arc::default(),
+        }
+    }
+
+    /// The playback the latest open started, to check it served every command
+    /// ([`Replay::progress`]) and that nothing differed ([`Replay::mismatch`]).
+    pub fn replay(&self) -> Option<Replay> {
+        self.last.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The recorded scanner, from the first INQUIRY in the recording.
+    pub fn candidate(&self) -> Result<Candidate> {
+        let entries = trace::load(&self.dir)?;
+        let raw = entries
+            .iter()
+            .find(|e| e.is_command() && e.opcode() == Some(0x12) && e.error.is_none())
+            .and_then(|e| trace::unhex(e.data.as_deref()?))
+            .ok_or_else(|| Error::Protocol("the recording has no INQUIRY reply".into()))?;
+        let inquiry = Inquiry { raw };
+        let model = Model::from_inquiry(&inquiry).ok_or_else(|| {
+            Error::Unsupported(format!(
+                "{} {} is not a Flextight",
+                inquiry.vendor(),
+                inquiry.product()
+            ))
+        })?;
+        let name = format!("{} {}", inquiry.vendor(), inquiry.product());
+        let (dir, last) = (self.dir.clone(), self.last.clone());
+        Ok(Candidate::new(
+            model,
+            name,
+            replay_id(&self.dir),
+            true,
+            move || {
+                let rp = Replay::open(&dir)?;
+                *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(rp.clone());
+                let mut s = Scanner::open(rp.device())?;
+                s.set_clock(rp.clock());
+                Ok(s)
+            },
+        ))
+    }
+}
+
+/// "replay:" and the recording's folder.
+fn replay_id(dir: &Path) -> String {
+    format!("replay:{}", dir.display())
+}
+
+impl ScannerSource for ReplaySource {
+    fn find(&self) -> Vec<std::result::Result<Candidate, SourceError>> {
+        vec![self.candidate().map_err(|error| SourceError {
+            source: format!("replay {}", self.dir.display()),
+            error,
+        })]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,6 +354,74 @@ mod tests {
             s.detect_holder(&()).unwrap(),
             crate::holders::Detection::Empty
         );
+    }
+
+    fn temp(tag: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("flextight-discovery-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_recorded_session_is_found_and_replayed() {
+        let dir = temp("replay");
+        let rec =
+            trace::Recorder::create(Box::new(Sim848::new(crate::sim::test_chart)), &dir, false)
+                .unwrap();
+        rec.note("flexctl detect");
+        let mut s = Scanner::open(rec.device()).unwrap();
+        let recorded = s.detect_holder(&()).unwrap();
+        drop((s, rec));
+
+        let source = ReplaySource::new(&dir);
+        let d = discover(&[&source]);
+        assert!(d.errors.is_empty(), "{:?}", d.errors);
+        let c = &d.candidates[0];
+        assert_eq!(
+            (c.model, c.name.as_str()),
+            (Model::F848, "Imacon Flextight 848")
+        );
+        assert!(c.simulated && c.id.starts_with("replay:"));
+        // Each open plays the recording from the start.
+        for _ in 0..2 {
+            let mut s = c.open().unwrap();
+            assert_eq!(s.identity().1, "SIM0000848");
+            assert_eq!(s.detect_holder(&()).unwrap(), recorded);
+            let rp = source.replay().unwrap();
+            assert_eq!(rp.mismatch(), None);
+            let (served, total) = rp.progress();
+            assert_eq!(served, total);
+            // Anything past the recording fails.
+            assert!(s.detect_holder(&()).is_err());
+            assert!(source.replay().unwrap().mismatch().is_some());
+        }
+
+        // The serial is found in the trace's own Conf replies and replaced.
+        let red = dir.with_extension("redacted");
+        let _ = std::fs::remove_dir_all(&red);
+        let what = crate::bringup::redact(&dir, &red).unwrap();
+        assert!(what.iter().any(|w| w.starts_with("serial")), "{what:?}");
+        let mut s = ReplaySource::new(&red).candidate().unwrap().open().unwrap();
+        assert_eq!(s.identity().1, "FAKESN0000");
+        assert_eq!(s.detect_holder(&()).unwrap(), recorded);
+        for f in [trace::TRACE_FILE, trace::BLOB_FILE] {
+            let b = std::fs::read(red.join(f)).unwrap();
+            assert!(!b.windows(10).any(|w| w == b"SIM0000848"), "{f}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&red);
+    }
+
+    #[test]
+    fn a_folder_without_a_recording_is_an_error() {
+        let dir = temp("empty");
+        let d = discover(&[&ReplaySource::new(&dir)]);
+        assert!(d.candidates.is_empty());
+        assert_eq!(d.errors.len(), 1);
+        assert!(d.errors[0].source.starts_with("replay "));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
