@@ -17,6 +17,7 @@ use crate::batch::{self, OutputFormat, PlannedJob};
 use crate::icons::IconName;
 use crate::joblog;
 use crate::notify::plain_cause;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
@@ -147,7 +148,7 @@ impl Workspace {
                 ButtonSize::XSmall,
                 cx,
             )
-            .label("Tasks")
+            .label(t!("drawer-tasks"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.tasks.show = true;
                 cx.notify();
@@ -158,11 +159,11 @@ impl Workspace {
             .gap_1()
             .child(tab(
                 "drawer-tab-queue",
-                "Queue",
+                &t!("drawer-queue"),
                 !show_log && !show_tasks,
                 false,
             ))
-            .child(tab("drawer-tab-log", "Log", show_log, true))
+            .child(tab("drawer-tab-log", &t!("drawer-log"), show_log, true))
             .child(tasks_tab);
         // The Queue tab's own buttons.
         let queue_tab = !show_log && !show_tasks;
@@ -178,10 +179,7 @@ impl Workspace {
                 if show_tasks {
                     self.tasks_summary(cx)
                 } else if show_log {
-                    match self.joblog.records.len() {
-                        1 => "1 job".to_string(),
-                        n => format!("{n} jobs"),
-                    }
+                    t!("drawer-jobs", count = self.joblog.records.len())
                 } else {
                     let n = |ph| {
                         self.queue
@@ -199,7 +197,7 @@ impl Workspace {
                     ]
                     .into_iter()
                     .filter(|(c, _)| *c > 0)
-                    .map(|(c, w)| format!("{c} {w}"))
+                    .map(|(c, w)| t!("drawer-count", count = c, what = w))
                     .collect();
                     parts.join(" \u{b7} ")
                 }
@@ -213,7 +211,7 @@ impl Workspace {
                         ButtonSize::XSmall,
                         cx,
                     )
-                    .label(format!("Retry failed ({failed})"))
+                    .label(t!("drawer-retry-failed", count = failed))
                     .unavailable(!self.can_retry())
                     .on_click(cx.listener(|this, _, _, cx| this.retry_failed(cx))),
                 ))
@@ -222,7 +220,7 @@ impl Workspace {
                 d.child(tid(
                     "log-reveal",
                     button("log-reveal", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                        .label("Show file")
+                        .label(t!("drawer-show-file"))
                         .unavailable(!joblog::path(&self.output_dir()).exists())
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.reveal_path(&joblog::path(&this.output_dir()))
@@ -233,7 +231,7 @@ impl Workspace {
                 d.child(tid(
                     "queue-clear",
                     button("queue-clear", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                        .label("Clear finished")
+                        .label(t!("drawer-clear-finished"))
                         .on_click(cx.listener(|this, _, _, cx| this.clear_finished_jobs(cx))),
                 ))
             });
@@ -282,8 +280,8 @@ impl Workspace {
             .pb_2()
             .overflow_y_scroll();
         for (ph, title) in [
-            (Phase::Running, "Running"),
-            (Phase::Queued, "Queued \u{b7} drag to reorder"),
+            (Phase::Running, t!("drawer-running")),
+            (Phase::Queued, t!("drawer-queued")),
         ] {
             let items: Vec<&QueueItem> = self
                 .queue
@@ -293,7 +291,7 @@ impl Workspace {
             if items.is_empty() {
                 continue;
             }
-            list = list.child(group(title));
+            list = list.child(group(&title));
             for q in items {
                 let id = q.id;
                 let key: SharedString = format!("job-{id}").into();
@@ -339,7 +337,7 @@ impl Workspace {
                                 tool_button(
                                     ("job-remove", id as usize),
                                     IconName::X,
-                                    "Remove from queue",
+                                    t!("drawer-remove-job"),
                                 )
                                 .xsmall()
                                 .on_click(
@@ -352,7 +350,7 @@ impl Workspace {
             }
         }
         if !self.bx.items.is_empty() {
-            list = list.child(group("Exports"));
+            list = list.child(group(&t!("drawer-exports")));
             for e in &self.bx.items {
                 let id = e.id;
                 let key: SharedString = format!("export-{id}").into();
@@ -363,16 +361,18 @@ impl Workspace {
                     .unwrap_or_default();
                 let fmt = e.spec.format.label();
                 let (ic, color, line) = match &e.state {
-                    ExportState::Waiting => {
-                        (IconName::Clock, p.muted, format!("{fmt} \u{b7} waiting"))
-                    }
+                    ExportState::Waiting => (
+                        IconName::Clock,
+                        p.muted,
+                        t!("drawer-export-waiting", format = fmt),
+                    ),
                     ExportState::Running => (
                         IconName::LoaderCircle,
                         p.accent,
-                        format!("{fmt} \u{b7} exporting"),
+                        t!("drawer-export-running", format = fmt),
                     ),
                     ExportState::Done => {
-                        let mut l = format!("{file} \u{b7} checked");
+                        let mut l = t!("drawer-export-checked", file = file);
                         if let Some(n) = &e.source_note {
                             l += &format!(" \u{b7} {n}");
                         }
@@ -392,7 +392,7 @@ impl Workspace {
                                 tool_button(
                                     ("export-reveal", id as usize),
                                     IconName::FolderOpen,
-                                    "Show file",
+                                    t!("drawer-show-file"),
                                 )
                                 .xsmall()
                                 .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
@@ -403,7 +403,7 @@ impl Workspace {
             }
         }
         if !ready.is_empty() {
-            list = list.child(group("Ready to scan"));
+            list = list.child(group(&t!("drawer-ready")));
             let out = self.output_format();
             for (n, job) in ready.iter().enumerate() {
                 let warn = job.plan.is_err() || job.note.is_some();
@@ -422,7 +422,7 @@ impl Workspace {
             .filter(|q| self.phase(q, cx) == Phase::Done)
             .collect();
         if !done.is_empty() {
-            list = list.child(group("Done"));
+            list = list.child(group(&t!("drawer-done")));
             for q in done.into_iter().rev() {
                 let id = q.id;
                 let key: SharedString = format!("job-{id}").into();
@@ -441,8 +441,8 @@ impl Workspace {
                         }
                         (IconName::CircleX, p.danger, line)
                     }
-                    JobState::Canceled => (IconName::CircleX, p.muted, "canceled".into()),
-                    _ => (IconName::CircleX, p.muted, "removed".into()),
+                    JobState::Canceled => (IconName::CircleX, p.muted, t!("drawer-job-canceled")),
+                    _ => (IconName::CircleX, p.muted, t!("drawer-job-removed")),
                 };
                 let mut r = row(key.clone(), ic, color, q.name.clone(), line);
                 if let JobState::Done(path) = &q.state {
@@ -456,7 +456,7 @@ impl Workspace {
                                 tool_button(
                                     ("job-reveal", id as usize),
                                     IconName::FolderOpen,
-                                    "Show file",
+                                    t!("drawer-show-file"),
                                 )
                                 .xsmall()
                                 .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
@@ -469,7 +469,7 @@ impl Workspace {
                         tool_button(
                             ("job-save-partial", id as usize),
                             IconName::Save,
-                            "Save partial scan",
+                            t!("drawer-save-partial"),
                         )
                         .xsmall()
                         .on_click(cx.listener(move |this, _, _, cx| this.save_partial(id, cx))),
@@ -478,12 +478,14 @@ impl Workspace {
                 if matches!(q.state, JobState::Failed(_)) {
                     r = r.child(tid(
                         format_args!("job-retry-{id}"),
-                        tool_button(("job-retry", id as usize), IconName::RotateCcw, "Retry")
-                            .xsmall()
-                            .unavailable(!self.can_retry())
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.retry_jobs(&[id], cx)),
-                            ),
+                        tool_button(
+                            ("job-retry", id as usize),
+                            IconName::RotateCcw,
+                            t!("drawer-retry"),
+                        )
+                        .xsmall()
+                        .unavailable(!self.can_retry())
+                        .on_click(cx.listener(move |this, _, _, cx| this.retry_jobs(&[id], cx))),
                     ));
                 }
                 list = list.child(r);
@@ -522,9 +524,14 @@ impl Workspace {
                 .occlude()
                 .map(|d| {
                     if empty {
-                        d.child(header).child(div().px_3().pb_3().text_role(TextRole::Caption, cx).text_color(p.muted).child(
-                            "Nothing to scan yet: preview, then the batch and the queue show here.",
-                        ))
+                        d.child(header).child(
+                            div()
+                                .px_3()
+                                .pb_3()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .child(t!("drawer-empty")),
+                        )
                     } else {
                         d.child(header).child(list)
                     }
@@ -574,10 +581,12 @@ impl Workspace {
         // While a batch runs the chip says which job, not what the next batch would be; the
         // percentage is on the Scan button.
         let label = match run {
-            Some(b) if b.total > 1 => format!("Scanning {}/{}", b.index, b.total),
-            Some(_) => "Scanning".to_string(),
-            None if active > 0 => format!("Batch {jobs} \u{b7} Queue {active} to go"),
-            None => format!("Batch {jobs} \u{b7} Queue {}", self.queue.len()),
+            Some(b) if b.total > 1 => {
+                t!("drawer-chip-scanning-of", index = b.index, total = b.total)
+            }
+            Some(_) => t!("drawer-chip-scanning"),
+            None if active > 0 => t!("drawer-chip-to-go", jobs = jobs, active = active),
+            None => t!("drawer-chip", jobs = jobs, queue = self.queue.len()),
         };
         tid(
             "drawer-toggle",

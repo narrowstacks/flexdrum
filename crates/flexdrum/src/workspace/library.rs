@@ -617,7 +617,7 @@ impl Workspace {
             return;
         };
         self.run_task(
-            Task::new("Library", "Accepting a changed file"),
+            Task::new("Library", t!("library-accepting-change")),
             cx,
             move || lib.accept_current(file),
             |w, r, cx| {

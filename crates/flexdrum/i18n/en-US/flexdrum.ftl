@@ -2265,3 +2265,79 @@ stats-exported = Statistics exported to { $path }
 stats-not-exported = Statistics not exported: { $error }
 stats-reset-done = Statistics reset
 stats-reset-failed = Statistics not reset: { $error }
+
+## Queue drawer
+
+drawer-tasks = Tasks
+drawer-queue = Queue
+drawer-log = Log
+drawer-jobs =
+    { $count ->
+        [one] { $count } job
+       *[other] { $count } jobs
+    }
+# $what: running, queued, ready, done or exporting.
+drawer-count =
+    { $what ->
+        [running] { $count } running
+        [queued] { $count } queued
+        [ready] { $count } ready
+        [done] { $count } done
+       *[exporting] { $count } exporting
+    }
+drawer-retry-failed = Retry failed ({ $count })
+drawer-show-file = Show file
+drawer-clear-finished = Clear finished
+drawer-running = Running
+drawer-queued = Queued · drag to reorder
+drawer-remove-job = Remove from queue
+drawer-exports = Exports
+drawer-export-waiting = { $format } · waiting
+drawer-export-running = { $format } · exporting
+drawer-export-checked = { $file } · checked
+drawer-ready = Ready to scan
+drawer-done = Done
+drawer-job-canceled = canceled
+drawer-job-removed = removed
+drawer-save-partial = Save partial scan
+drawer-retry = Retry
+drawer-empty = Nothing to scan yet: preview, then the batch and the queue show here.
+drawer-chip-scanning-of = Scanning { $index }/{ $total }
+drawer-chip-scanning = Scanning
+drawer-chip-to-go = Batch { $jobs } · Queue { $active } to go
+drawer-chip = Batch { $jobs } · Queue { $queue }
+
+## Background tasks and quitting
+
+task-kind-batch-scan = Batch scan
+task-kind-scanner = Scanner
+task-kind-saving-scans = Saving scans
+task-kind-saving = Saving
+task-kind-importing-firmware = Importing firmware
+task-kind-library = Library
+task-kind-reconnecting = Reconnecting
+task-kind-exporting = Exporting
+task-kind-opening = Opening
+task-kind-matching = Matching
+task-batch-detail = { $index } of { $total }
+task-working = Working
+task-saving-detail =
+    { $count ->
+        [one] { $count } batch scan
+       *[other] { $count } batch scans
+    }
+task-reconnecting-detail = Waiting for the scanner to come back
+task-none = Nothing is running in the background.
+task-nothing-running = Nothing running
+task-count =
+    { $count ->
+        [one] { $count } task
+       *[other] { $count } tasks
+    }
+quit-stopping = Stopping the scanner, then quitting...
+quit-all-done = Everything has finished.
+quit-tasks-running = Background tasks are still running. Quitting stops them: a running scan is canceled and the batch's remaining frames are not scanned.
+quit-keep = Keep Running
+quit-quit = Quit
+quit-stop-and-quit = Stop and Quit
+library-accepting-change = Accepting a changed file
