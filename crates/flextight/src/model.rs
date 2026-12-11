@@ -124,6 +124,11 @@ pub mod f848 {
         (3592, 340718),
         (3059, 393160),
     ];
+    /// The most auto-exposure may choose, in µs at take 1 (divided by the take): longer
+    /// integration than the Mainboard page reports is never used. The line period is this
+    /// integration time plus a little transfer: 25.9 ms per line at take 1 and 6.7 ms at take 4,
+    /// measured on an 848 (2026-12-10).
+    pub const MAX_AUTO_INTEGRATION: u32 = 25000;
     /// White calibration target and pedestal for transmissive scans.
     pub const WHITE_TARGET: f32 = 17406.0;
     pub const PEDESTAL: i32 = 35;

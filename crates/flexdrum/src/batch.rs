@@ -487,18 +487,20 @@ const BYTES_3F_PER_PIXEL: u64 = 6;
 /// two preview IFDs. A few hundred KB on top of the pixels; the size shown is "about".
 const BYTES_3F_OVERHEAD: u64 = 600_000;
 
-/// Time model constants. Everything here is INFERRED, calibrate on hardware: no scan has been
-/// timed on a real Flextight 848 yet.
+/// Time model constants, timed on an 848 (Windows, FireWire, 2026-12-10): a 60x60 preview (take
+/// 4), a 3200 dpi scan and an 8000 dpi scan with autofocus (take 1), all of color negatives.
 pub mod timing {
-    /// The line period follows the CCD integration time. Calibrated film scans settle at some
-    /// multiple of the take's minimum integration time (`f848::INTEGRATION`). inferred, calibrate
-    /// on hardware.
-    pub const INTEGRATION_OVER_MIN: f32 = 4.0;
-    /// Fixed cost per job: carriage and drum move to the frame, focus, window setup.
-    /// inferred, calibrate on hardware.
-    pub const JOB_OVERHEAD_S: f32 = 6.0;
-    /// Once per batch: lamp warm-up and the first drum homing. inferred, calibrate on hardware.
-    pub const BATCH_SETUP_S: f32 = 10.0;
+    /// Each line takes its CCD integration time plus this much transfer: 25.9 ms per line at
+    /// take 1 (integration 25 ms) and 6.7 ms at take 4 (6.25 ms).
+    pub const LINE_TRANSFER_S: f32 = 0.0007;
+    /// Fixed cost per job besides its lines: moves to the frame and window setup (6 to 8 s
+    /// before the first line), then the stop (4 s). Saving the file runs while the next job
+    /// scans, so it is not counted.
+    pub const JOB_OVERHEAD_S: f32 = 10.0;
+    /// The focus sweep before a job that autofocuses.
+    pub const AUTOFOCUS_S: f32 = 13.0;
+    // A cold lamp warms up for about 25 s when it is first switched on; a batch normally
+    // follows a preview, which leaves it warm, so no batch setup time is counted.
 }
 
 /// What the files from a job will contain, for size estimates.
@@ -536,12 +538,14 @@ impl OutputFormat {
     }
 }
 
-/// Typical line period of a take, in seconds. inferred, calibrate on hardware.
+/// Line period of a take, in seconds: the longest integration auto-exposure uses for it
+/// (`f848::MAX_AUTO_INTEGRATION`, what color negatives and most slides get), within the take's
+/// limits, plus the transfer. Thin film exposes for less and scans a little faster.
 fn line_period_s(take: u8) -> f32 {
     let take = take.clamp(1, 4);
     let (min, max) = f848::INTEGRATION[usize::from(take - 1)];
-    let us = (min as f32 * timing::INTEGRATION_OVER_MIN).min(max as f32);
-    us / 1.0e6
+    let us = (f848::MAX_AUTO_INTEGRATION / u32::from(take)).clamp(min, max);
+    us as f32 / 1.0e6 + timing::LINE_TRANSFER_S
 }
 
 /// Seconds spent on dark and white calibration lines for a take, at that take's line period.
@@ -623,7 +627,13 @@ impl PlannedJob {
             bytes_3f: pixel_bytes + BYTES_3F_OVERHEAD,
             bytes_tiff,
             scan_s,
-            job_s: scan_s + timing::JOB_OVERHEAD_S,
+            job_s: scan_s
+                + timing::JOB_OVERHEAD_S
+                + if self.request.autofocus {
+                    timing::AUTOFOCUS_S
+                } else {
+                    0.0
+                },
             warnings,
         })
     }
@@ -635,8 +645,8 @@ pub struct BatchEstimate {
     pub jobs: usize,
     pub bytes_3f: u64,
     pub bytes_tiff: u64,
-    /// Setup once, calibration once per distinct take (the dark and white reference is reused
-    /// between jobs of the same take), then every job.
+    /// Calibration once per distinct take (the dark and white reference is reused between
+    /// jobs of the same take), then every job.
     pub seconds: f32,
     pub warnings: Vec<LimitWarning>,
     /// Bytes of every scan in memory (16-bit RGB), and of the largest: what the memory budget
@@ -700,9 +710,6 @@ pub fn estimate_batch_measured(
                 total.warnings.push(w);
             }
         }
-    }
-    if total.jobs > 0 {
-        total.seconds += timing::BATCH_SETUP_S;
     }
     total
 }
@@ -1371,6 +1378,16 @@ mod estimate_tests {
     }
 
     #[test]
+    fn autofocus_adds_its_sweep_to_the_job() {
+        let mut job = whole(Resolution::Native);
+        let plain = job.estimate(OutputFormat::RGB16).unwrap();
+        job.request.autofocus = true;
+        let focused = job.estimate(OutputFormat::RGB16).unwrap();
+        assert_eq!(focused.scan_s, plain.scan_s);
+        assert!((focused.job_s - plain.job_s - timing::AUTOFOCUS_S).abs() < 1e-3);
+    }
+
+    #[test]
     fn measured_jobs_replace_the_models_time_but_not_setup_or_calibration() {
         let a = whole(Resolution::Native);
         let c = whole(Resolution::Dpi(800.0));
@@ -1381,25 +1398,21 @@ mod estimate_tests {
         let got = estimate_batch_measured(&[a.clone(), a.clone(), c], OutputFormat::RGB16, |d| {
             ((d - native).abs() < 0.5).then_some(20.0)
         });
-        let want = 40.0
-            + ec.job_s
-            + calibration_s(ea.take)
-            + calibration_s(ec.take)
-            + timing::BATCH_SETUP_S;
+        let want = 40.0 + ec.job_s + calibration_s(ea.take) + calibration_s(ec.take);
         assert!((got.seconds - want).abs() < 1e-3);
         let none = estimate_batch_measured(std::slice::from_ref(&a), OutputFormat::RGB16, |_| None);
         assert_eq!(none, estimate_batch(&[a], OutputFormat::RGB16));
     }
 
     #[test]
-    fn line_period_comes_from_the_integration_table_and_is_capped_by_it() {
+    fn line_period_matches_the_848_as_timed() {
+        // 176 s for 6803 lines at take 1, 40 s for 5937 lines at take 4 (timed to the second).
+        assert!((line_period_s(1) * 6803.0 - 176.0).abs() < 2.0);
+        assert!((line_period_s(4) * 5937.0 - 40.0).abs() < 2.0);
         for take in 1..=4u8 {
             let (min, max) = f848::INTEGRATION[usize::from(take - 1)];
             let us = line_period_s(take) * 1.0e6;
-            assert!(
-                us >= min as f32 - 1.0 && us <= max as f32 + 1.0,
-                "take {take}"
-            );
+            assert!(us >= min as f32 && us <= max as f32 + 1000.0, "take {take}");
         }
     }
 
@@ -1412,7 +1425,7 @@ mod estimate_tests {
         let ec = c.estimate(OutputFormat::RGB16).unwrap();
         let one = estimate_batch(std::slice::from_ref(&a), OutputFormat::RGB16);
         assert_eq!(one.jobs, 1);
-        let want = ea.job_s + calibration_s(ea.take) + timing::BATCH_SETUP_S;
+        let want = ea.job_s + calibration_s(ea.take);
         assert!((one.seconds - want).abs() < 1e-3);
         let two = estimate_batch(&[a.clone(), b], OutputFormat::RGB16);
         assert!(
@@ -1420,11 +1433,7 @@ mod estimate_tests {
             "same take shares calibration"
         );
         let mixed = estimate_batch(&[a, c], OutputFormat::RGB16);
-        let want = ea.job_s
-            + ec.job_s
-            + calibration_s(ea.take)
-            + calibration_s(ec.take)
-            + timing::BATCH_SETUP_S;
+        let want = ea.job_s + ec.job_s + calibration_s(ea.take) + calibration_s(ec.take);
         assert!((mixed.seconds - want).abs() < 1e-3);
         assert_eq!(mixed.bytes_3f, ea.bytes_3f + ec.bytes_3f);
     }

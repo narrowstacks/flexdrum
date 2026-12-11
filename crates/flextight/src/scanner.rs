@@ -1541,7 +1541,7 @@ impl Scanner {
                 let t = self
                     .mainboard()?
                     .integration_time
-                    .min(25000 / u32::from(take));
+                    .min(f848::MAX_AUTO_INTEGRATION / u32::from(take));
                 return Ok((t, 0));
             }
             Err(Error::Scanner {
