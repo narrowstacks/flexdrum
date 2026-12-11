@@ -21,11 +21,15 @@ sim
 idle 60
 answer "out:exported frame.tif"
 click-id export
+expect sheet: Some(Export)
+click-id ex-preset-settings
+click-id ex-export
 wait-for Exported
 expect-file "exported frame.tif" II*
 # A cancelled Save writes nothing.
 answer
 click-id export
+click-id ex-export
 idle 30
 expect-no-file "exported frame 2.tif"
 # Output folder Choose (Settings > Output): a folder with a space.

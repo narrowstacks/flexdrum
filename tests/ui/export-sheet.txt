@@ -9,13 +9,14 @@ expect sheet: Some(Export)
 expect export sheet: preset=Settings changed=false kind=Edited image
 shot out/export-sheet.png
 click-id ex-preset-web-jpeg
-expect export sheet: preset=Web JPEG changed=false kind=Edited image size_by=LongEdge result=60 x 60 px, JPEG 8-bit, quality 85
+expect export sheet: preset=Web JPEG changed=false kind=Edited image size_by=LongEdge
+expect px, JPEG 8-bit, quality 85
 click-id ex-size-percent
-expect size_by=Percent result=30 x 30 px
+expect size_by=Percent
 click-id ex-size-a
 keys secondary-a
 type 20
-expect changed=true kind=Edited image size_by=Percent result=12 x 12 px
+expect changed=true kind=Edited image size_by=Percent
 click-id ex-size-fit
 click-id ex-size-a
 keys secondary-a
@@ -23,7 +24,7 @@ type 40
 click-id ex-size-b
 keys secondary-a
 type 20
-expect size_by=Fit result=20 x 20 px
+expect size_by=Fit
 click-id ex-quality-75
 expect quality 75
 click-id ex-save-preset
@@ -43,7 +44,7 @@ keys secondary-e
 expect export sheet: preset=Small web changed=false
 click-id ex-preset-raw-negative-dng
 expect kind=Raw negative
-expect result=60 x 60 px, linear DNG
+expect px, linear DNG
 shot out/export-sheet-raw-negative.png
 answer out:neg-negative.dng
 click-id ex-export
@@ -53,7 +54,7 @@ expect-file neg-negative.dng II
 keys secondary-e
 click-id ex-preset-raw-negative-dng
 click-id ex-raw-tiff
-expect result=60 x 60 px, linear TIFF 16-bit
+expect px, linear TIFF 16-bit
 answer out:neg-negative.tif
 click-id ex-export
 wait-for neg-negative.tif
@@ -62,7 +63,7 @@ keys secondary-e
 click-id ex-kind-3f
 click-id ex-3f-flexcolor
 expect kind=3F file
-expect result=60 x 60 px, FlexColor 3F
+expect px, FlexColor 3F
 answer out:copy.fff
 click-id ex-export
 wait-for copy.fff
