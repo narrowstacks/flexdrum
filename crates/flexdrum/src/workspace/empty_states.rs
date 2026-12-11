@@ -51,17 +51,14 @@ impl Workspace {
                         div()
                             .pt_2()
                             .text_role(TextRole::Title, cx)
-                            .child("No scans in the library yet"),
+                            .child(crate::t!("library-empty-title")),
                     )
                     .child(
                         div()
                             .text_role(TextRole::Body, cx)
                             .text_center()
                             .text_color(p.muted)
-                            .child(
-                                "Import folders of 3F or TIFF scans. Every scan you make or open \
-                         joins the library too.",
-                            ),
+                            .child(crate::t!("library-empty-body")),
                     )
                     .child(
                         div().pt_2().child(tid(
@@ -73,7 +70,7 @@ impl Workspace {
                                 cx,
                             )
                             .icon(icon(IconName::FolderInput))
-                            .label("Import scans...")
+                            .label(crate::t!("library-import-scans"))
                             .loading(busy.is_some())
                             .on_click(cx.listener(|this, _, _, cx| this.choose_library_import(cx))),
                         )),
