@@ -392,7 +392,12 @@ pub fn run(cmd: BringupCmd) -> Result<ExitCode> {
             }
             let what = bringup::redact(&bundle, &out)?;
             if what.is_empty() {
-                println!("no serial number or board id found to replace");
+                // Nothing found is not proof there is nothing: a trace that never read the
+                // Conf page or state backup may still hold the serial elsewhere.
+                eprintln!(
+                    "warning: no serial number or board id found to replace; check the copy \
+                     before sharing it"
+                );
             }
             for w in &what {
                 println!("replaced {w}");
