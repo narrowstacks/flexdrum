@@ -11,6 +11,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, ToggleOn, Unavailable, button, compact_tabs, tab, tool_button,
@@ -35,7 +36,7 @@ impl Workspace {
                 tool_button(
                     "save",
                     IconName::Save,
-                    shortcuts::with_hint("Save 3F", "Save", cx),
+                    shortcuts::with_hint(&t!("toolbar-save"), "Save", cx),
                 )
                 .disabled(!doc)
                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
@@ -44,13 +45,13 @@ impl Workspace {
                 "save-menu",
                 button("save-menu", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::ChevronDown))
-                    .tooltip("Open and save")
+                    .tooltip(t!("toolbar-open-and-save"))
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                         menu.action_context(focus.clone())
-                            .menu("Open 3F or TIFF...", Box::new(Open))
-                            .menu_with_disabled("Save 3F", Box::new(Save), !doc)
+                            .menu(t!("toolbar-open-file"), Box::new(Open))
+                            .menu_with_disabled(t!("toolbar-save"), Box::new(Save), !doc)
                             .menu_with_disabled(
-                                "Save for FlexColor 4.8...",
+                                t!("toolbar-save-for-flexcolor"),
                                 Box::new(SaveForFlexColor),
                                 !doc,
                             )
@@ -68,7 +69,7 @@ impl Workspace {
                 .text_role(TextRole::Title, cx)
                 .font_semibold()
                 .text_color(palette(cx).fg)
-                .child("Flexdrum"),
+                .child(t!("app-wordmark")),
         )
     }
 
@@ -89,7 +90,7 @@ impl Workspace {
                     .child(
                         tab(
                             "mode-scan",
-                            "Scan",
+                            &t!("toolbar-mode-scan"),
                             Some(IconName::ScanLine),
                             !in_library,
                             cx,
@@ -100,7 +101,7 @@ impl Workspace {
                     .child(
                         tab(
                             "library",
-                            "Library",
+                            &t!("toolbar-mode-library"),
                             Some(IconName::LibraryBig),
                             in_library,
                             cx,
@@ -131,12 +132,11 @@ impl Workspace {
                     )
                     .child(control(
                         "disconnect",
-                        tool_button("disconnect", IconName::Unplug, "Disconnect").on_click(
-                            cx.listener(|this, _, _, cx| {
+                        tool_button("disconnect", IconName::Unplug, t!("toolbar-disconnect"))
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.session.send(Command::Disconnect);
                                 cx.notify();
-                            }),
-                        ),
+                            })),
                     ));
             }
             None => {
@@ -146,14 +146,14 @@ impl Workspace {
                         "reconnect",
                         button("reconnect", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::RefreshCw))
-                            .label("Reconnect")
+                            .label(t!("toolbar-reconnect"))
                             .tooltip(if watching {
-                                "Waiting for the scanner to come back. Connect again now"
+                                t!("toolbar-reconnect-waiting")
                             } else {
-                                "Turn the scanner off and on, wait until it is ready, then connect again"
+                                t!("toolbar-reconnect-power-cycle")
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.status = "Reconnecting...".into();
+                                this.status = t!("status-reconnecting");
                                 this.session.send(Command::Reconnect);
                                 cx.notify();
                             })),
@@ -181,7 +181,7 @@ impl Workspace {
                         format_args!("dev-{i}"),
                         button(("dev", i), ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
-                            .label(format!("Connect {}", d.name))
+                            .label(t!("toolbar-connect", scanner = d.name.as_str()))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.connect_device(scanner.clone(), window, cx)
                             })),
@@ -194,8 +194,8 @@ impl Workspace {
                         "dev-net",
                         button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
                             .icon(icon(IconName::Cable))
-                            .label(format!("Connect {host}"))
-                            .tooltip("The scanner host in Settings > Scanning > Network scanner")
+                            .label(t!("toolbar-connect", scanner = host))
+                            .tooltip(t!("toolbar-connect-network-tooltip"))
                             .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
                     ));
                 }
@@ -206,7 +206,7 @@ impl Workspace {
                             "sim",
                             button("sim", ButtonKind::Secondary, ButtonSize::Small, cx)
                                 .icon(icon(IconName::Cpu))
-                                .label("Use simulator")
+                                .label(t!("toolbar-use-simulator"))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.session.send(Command::Connect(Source::Simulator));
                                     cx.notify();
@@ -215,7 +215,7 @@ impl Workspace {
                     })
                     .child(control(
                         "rescan",
-                        tool_button("rescan", IconName::ScanSearch, "Find scanners")
+                        tool_button("rescan", IconName::ScanSearch, t!("toolbar-find-scanners"))
                             .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
                     ));
             }
@@ -227,8 +227,12 @@ impl Workspace {
                 "export",
                 button("export", ButtonKind::Secondary, ButtonSize::Small, cx)
                     .icon(icon(IconName::ImageDown))
-                    .label("Export")
-                    .tooltip(shortcuts::with_hint("Export...", "ExportTiff", cx))
+                    .label(t!("toolbar-export"))
+                    .tooltip(shortcuts::with_hint(
+                        &t!("toolbar-export-tooltip"),
+                        "ExportTiff",
+                        cx,
+                    ))
                     .unavailable(!doc)
                     .on_click(cx.listener(|this, _, window, cx| this.export_selected(window, cx))),
             ))
@@ -240,28 +244,36 @@ impl Workspace {
                         tool_button(
                             "toggle-histogram",
                             IconName::ChartColumn,
-                            shortcuts::with_hint("Histogram", "ToggleHistogram", cx),
+                            shortcuts::with_hint(&t!("toolbar-histogram"), "ToggleHistogram", cx),
                         )
                         .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
                     ))
                     .child(control(
                         "toggle-strip",
-                        tool_button("toggle-strip", IconName::PanelBottom, "Filmstrip")
-                            .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.show_filmstrip = !this.settings.show_filmstrip;
-                                this.save_settings(cx);
-                            })),
+                        tool_button(
+                            "toggle-strip",
+                            IconName::PanelBottom,
+                            t!("toolbar-filmstrip"),
+                        )
+                        .toggle_on(self.settings.show_filmstrip, IconName::PanelBottom, cx)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.show_filmstrip = !this.settings.show_filmstrip;
+                            this.save_settings(cx);
+                        })),
                     ))
                     .child(control(
                         "toggle-right",
-                        tool_button("toggle-right", IconName::PanelRight, "Adjustments panel")
-                            .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.settings.show_right = !this.settings.show_right;
-                                this.save_settings(cx);
-                            })),
+                        tool_button(
+                            "toggle-right",
+                            IconName::PanelRight,
+                            t!("toolbar-adjustments-panel"),
+                        )
+                        .toggle_on(self.settings.show_right, IconName::PanelRight, cx)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.settings.show_right = !this.settings.show_right;
+                            this.save_settings(cx);
+                        })),
                     ))
             })
             .child(control(
@@ -269,7 +281,7 @@ impl Workspace {
                 tool_button(
                     "settings",
                     IconName::Settings,
-                    shortcuts::with_hint("Settings", "Preferences", cx),
+                    shortcuts::with_hint(&t!("toolbar-settings"), "Preferences", cx),
                 )
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.open_sheet(Sheet::Preferences, window, cx)
@@ -324,7 +336,7 @@ impl Workspace {
                     )
                     .child(match &self.connected {
                         Some((n, s)) => format!("{n} {s}"),
-                        None => "Not connected".to_string(),
+                        None => t!("status-not-connected"),
                     }),
             )
             .child(
@@ -337,7 +349,8 @@ impl Workspace {
         if let Some((f, msg)) = self.progress(cx) {
             // A batch's percentage is on the Scan button; previews only show it here.
             if self.batch_progress(cx).is_none() {
-                bar = bar.child(div().child(format!("{msg} {:.0}%", f * 100.0)));
+                let percent = (f * 100.0).round();
+                bar = bar.child(div().child(t!("status-progress", task = msg, percent = percent)));
             }
             bar = bar.child(
                 div()
@@ -374,12 +387,19 @@ fn lost_device_label(name: &str, serial: &str, watching: bool, listed: bool) -> 
     if listed {
         return None;
     }
-    let note = if watching {
-        "not responding"
+    Some(if watching {
+        t!(
+            "toolbar-scanner-not-responding",
+            scanner = name,
+            serial = serial
+        )
     } else {
-        "disconnected"
-    };
-    Some(format!("{name} {serial} ({note})"))
+        t!(
+            "toolbar-scanner-disconnected",
+            scanner = name,
+            serial = serial
+        )
+    })
 }
 
 #[cfg(test)]

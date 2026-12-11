@@ -329,3 +329,43 @@ crop-row-place = { $crop }   { $width } x { $height } cm   at { $x }, { $y }
 
 output-choose-folder = Choose output folder...
 output-show-folder = Show output folder
+
+## Toolbar and status bar
+
+# The wordmark at the left of the toolbar (a message cannot share a term's name).
+app-wordmark = { -app-name }
+toolbar-mode-scan = Scan
+toolbar-mode-library = Library
+toolbar-save = Save 3F
+toolbar-open-and-save = Open and save
+toolbar-open-file = Open 3F or TIFF...
+toolbar-save-for-flexcolor = Save for { -flexcolor } 4.8...
+toolbar-disconnect = Disconnect
+toolbar-reconnect = Reconnect
+toolbar-reconnect-waiting = Waiting for the scanner to come back. Connect again now
+toolbar-reconnect-power-cycle = Turn the scanner off and on, wait until it is ready, then connect again
+# $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
+toolbar-connect = Connect { $scanner }
+toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
+toolbar-use-simulator = Use simulator
+toolbar-find-scanners = Find scanners
+toolbar-export = Export
+toolbar-export-tooltip = Export...
+toolbar-histogram = Histogram
+toolbar-filmstrip = Filmstrip
+toolbar-adjustments-panel = Adjustments panel
+toolbar-settings = Settings
+# A scanner whose connection was lost. $scanner: its name (Flextight 848); $serial: its serial.
+toolbar-scanner-not-responding = { $scanner } { $serial } (not responding)
+toolbar-scanner-disconnected = { $scanner } { $serial } (disconnected)
+
+status-not-connected = Not connected
+status-reconnecting = Reconnecting...
+# A preview's progress. $task: what it is doing (Previewing 35 mm strip...); $percent: 0 to 100.
+status-progress = { $task } { $percent }%
+
+## Empty states
+
+library-empty-title = No scans in the library yet
+library-empty-body = Import folders of 3F or TIFF scans. Every scan you make or open joins the library too.
+library-import-scans = Import scans...
