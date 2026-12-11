@@ -542,7 +542,7 @@ impl Workspace {
                         div()
                             .text_role(TextRole::Body, cx)
                             .numeric()
-                            .child(d.recipe(w, h)),
+                            .child(d.summary(w, h)),
                     ))
                     .when_some(problem.clone(), |b, t| {
                         b.child(

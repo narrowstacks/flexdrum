@@ -1,7 +1,7 @@
 //! The export sheet's rules, without GPUI: the preset being edited (the draft), how its size is
 //! set, and the user's preset list. The sheet (`export_sheet.rs`) only draws these and calls them.
 
-use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
+use flexdrum_imaging::export::{ExportSpec, Format};
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
 
@@ -250,67 +250,6 @@ impl ExportDraft {
                 }
                 t
             }
-        }
-    }
-
-    /// The result as one sentence, for the sheet's footer: "An edited image: JPEG XL 16-bit,
-    /// lossless, 1998 x 3591 px, in ProPhoto, no sharpening."
-    pub fn recipe(&self, w: usize, h: usize) -> String {
-        let spec = self.preset.spec();
-        match (self.kind(), spec) {
-            (OutputKind::File3F { flexcolor }, _) => format!(
-                "A {} 3F file: {w} x {h} px, {}.",
-                if flexcolor { "FlexColor" } else { "Flexdrum" },
-                if flexcolor {
-                    "FlexColor 4.8 can open it"
-                } else {
-                    "with all Flexdrum settings"
-                }
-            ),
-            (OutputKind::Raw | OutputKind::RawNegative, Some(spec)) => format!(
-                "{}: {w} x {h} px, {}.",
-                if self.kind() == OutputKind::Raw {
-                    "A raw positive"
-                } else {
-                    "The raw negative"
-                },
-                if spec.linear {
-                    "linear TIFF 16-bit"
-                } else {
-                    "linear DNG"
-                }
-            ),
-            (_, Some(spec)) => {
-                let (ow, oh) = spec.output_size(w, h);
-                let mut t = format!(
-                    "An edited image: {} {}-bit",
-                    spec.format.label(),
-                    spec.bits()
-                );
-                if spec.format == Format::Jxl && spec.quality() >= 100 {
-                    t.push_str(", lossless");
-                } else if spec.format.has_quality() {
-                    t.push_str(&format!(", quality {}", spec.quality()));
-                }
-                t.push_str(&format!(", {ow} x {oh} px"));
-                let space = if spec.format.srgb_only() {
-                    "sRGB"
-                } else {
-                    self.preset
-                        .space
-                        .map_or("the Settings color space", |o| o.label())
-                };
-                t.push_str(&format!(", in {space}"));
-                if spec.flat {
-                    t.push_str(", flat for grading");
-                }
-                match spec.sharpening {
-                    OutputSharpening::Off => t.push_str(", no sharpening."),
-                    s => t.push_str(&format!(", {} sharpening.", s.label().to_lowercase())),
-                }
-                t
-            }
-            (_, None) => String::new(),
         }
     }
 
@@ -591,27 +530,5 @@ mod tests {
         // No user presets: no empty heading.
         let groups = grouped(&listed(&ExportSettings::default(), &[]), &[]);
         assert!(groups.iter().all(|(g, _)| *g != PresetGroup::User));
-    }
-
-    #[test]
-    fn the_recipe_reads_as_a_sentence() {
-        let (_, d) = draft("Archive JPEG XL");
-        assert_eq!(
-            d.recipe(1998, 3591),
-            "An edited image: JPEG XL 16-bit, lossless, 1998 x 3591 px, in ProPhoto, \
-             no sharpening."
-        );
-        let (_, d) = draft("Web JPEG");
-        assert!(d.recipe(1998, 3591).ends_with(", in sRGB, low sharpening."));
-        let (_, d) = draft("Raw negative TIFF");
-        assert_eq!(
-            d.recipe(1998, 3591),
-            "The raw negative: 1998 x 3591 px, linear TIFF 16-bit."
-        );
-        let (_, d) = draft("FlexColor 3F");
-        assert!(
-            d.recipe(10, 20)
-                .starts_with("A FlexColor 3F file: 10 x 20 px")
-        );
     }
 }
