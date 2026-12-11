@@ -50,7 +50,7 @@ use flexdrum_imaging::metadata::{Credit, parse_keywords};
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow;
 use flexdrum_imaging::workflow::ScanDetails;
-use flexdrum_library::export::{self, ExportJob, Source, Write};
+use flexdrum_library::export::{self, ExportJob, ScanData, Source, Write};
 use flexdrum_library::settings::ExportSettings;
 use flextight::api::{self, LinearScan, ScanSpec, Window};
 use flextight::firmware::FirmwareSet;
@@ -1017,17 +1017,35 @@ struct Written {
 }
 
 impl Written {
-    /// A TIFF-like file at the scan's resolution, its size read back from the file.
-    fn scan_tiff(path: PathBuf, kind: &'static str, dpi: f64, bits: u16) -> Written {
-        let size = flexdrum_imaging::verify::check_written(&path, Format::Tiff).ok();
-        Written {
+    /// A plain output (never linked) written through the one export path, which checks the
+    /// file before it replaces anything: `--tiff`, `--linear`, `--log` and `--dng`.
+    fn plain(
+        doc: &ScanDocument,
+        path: PathBuf,
+        kind: &'static str,
+        write: Write,
+    ) -> Result<(Written, export::Exported)> {
+        let format = if matches!(write, Write::Dng(_)) {
+            "dng"
+        } else {
+            "tiff"
+        };
+        let job = ExportJob {
+            doc,
+            path: &path,
+            write,
+            source: None,
+        };
+        let exported = export::run(&job, None)?;
+        let w = Written {
             path,
             kind,
-            format: "tiff",
-            size,
-            dpi: Some(dpi),
-            bits: Some(bits),
-        }
+            format,
+            size: Some(exported.size),
+            dpi: Some(exported.written.dpi),
+            bits: Some(exported.written.bits),
+        };
+        Ok((w, exported))
     }
 
     fn json(&self) -> serde_json::Value {
@@ -1130,9 +1148,13 @@ fn write_outputs_with(
         if let Some(p) = &out.tiff
             && let Some(p) = place(p, "tif")?
         {
-            doc.export_tiff_with(&p, out.bits, opts)?;
-            eprintln!("wrote {}", p.display());
-            done.add(Written::scan_tiff(p, "tiff", doc.dpi, out.bits))?;
+            let write = Write::Tiff {
+                bits: out.bits,
+                opts,
+            };
+            let (w, exported) = Written::plain(doc, p, "tiff", write)?;
+            roundtrip::wrote(&w.path, &exported);
+            done.add(w)?;
         }
         if let Some(p) = &out.export {
             let spec = export_spec(out, settings, p)?;
@@ -1161,9 +1183,10 @@ fn write_outputs_with(
     if let Some(p) = &out.linear
         && let Some(p) = place(p, "tif")?
     {
-        doc.export_linear_tiff(&p)?;
-        eprintln!("wrote {}", p.display());
-        done.add(Written::scan_tiff(p, "linear", doc.dpi, 16))?;
+        let write = Write::ScanData(ScanData::Linear);
+        let (w, exported) = Written::plain(doc, p, "linear", write)?;
+        roundtrip::wrote(&w.path, &exported);
+        done.add(w)?;
     }
     if let Some(p) = &out.lut
         && let Some(p) = place(p, "cube")?
@@ -1177,6 +1200,7 @@ fn write_outputs_with(
                 .unwrap_or_default(),
         };
         let title = p.file_stem().unwrap_or_default().to_string_lossy();
+        // Not through `export::run`: a `.cube` is text, with no picture to check (module docs).
         let r = lut::export(doc, &p, &title, &opts)?;
         eprintln!(
             "wrote {} ({}-point look LUT; input: the scan's log TIFF, --log; against Flexdrum's \
@@ -1197,9 +1221,10 @@ fn write_outputs_with(
     if let Some(p) = &out.log
         && let Some(p) = place(p, "tif")?
     {
-        doc.export_log_tiff(&p)?;
-        eprintln!("wrote {}", p.display());
-        done.add(Written::scan_tiff(p, "log", doc.dpi, 16))?;
+        let write = Write::ScanData(ScanData::Log);
+        let (w, exported) = Written::plain(doc, p, "log", write)?;
+        roundtrip::wrote(&w.path, &exported);
+        done.add(w)?;
     }
     if let Some(p) = &out.dng
         && let Some(p) = place(p, "dng")?
@@ -1210,33 +1235,28 @@ fn write_outputs_with(
             content: out.dng_content.unwrap_or(settings.spec.dng_content),
             input: resolved.input.clone(),
         };
-        let r = doc.export_dng(&p, &opts)?;
-        for n in &r.notes {
+        let (w, exported) = Written::plain(doc, p, "dng", Write::Dng(&opts))?;
+        for n in &exported.notes {
             eprintln!("note: {n}");
         }
-        eprintln!(
-            "wrote {} ({:?}, {} x {}, black {} white {}, baseline exposure {:+.2}, neutral \
-             {:.3}/{:.3}/{:.3}, {})",
-            p.display(),
-            r.content,
-            r.width,
-            r.height,
-            r.black_level,
-            r.white_level,
-            r.baseline_exposure,
-            r.as_shot_neutral[0],
-            r.as_shot_neutral[1],
-            r.as_shot_neutral[2],
-            r.profile_name
-        );
-        done.add(Written {
-            path: p,
-            kind: "dng",
-            format: "dng",
-            size: Some((r.width as u32, r.height as u32)),
-            dpi: Some(doc.dpi),
-            bits: Some(16),
-        })?;
+        if let Some(r) = &exported.dng {
+            eprintln!(
+                "wrote {} ({:?}, {} x {}, black {} white {}, baseline exposure {:+.2}, neutral \
+                 {:.3}/{:.3}/{:.3}, {})",
+                w.path.display(),
+                r.content,
+                r.width,
+                r.height,
+                r.black_level,
+                r.white_level,
+                r.baseline_exposure,
+                r.as_shot_neutral[0],
+                r.as_shot_neutral[1],
+                r.as_shot_neutral[2],
+                r.profile_name
+            );
+        }
+        done.add(w)?;
     }
     Ok(done.0)
 }

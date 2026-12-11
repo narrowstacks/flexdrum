@@ -991,7 +991,10 @@ settings" below for the list.
 | `--gps`, `--no-gps` | app (off) | Write the roll's coordinates to exports, or leave them out. Place names always go. |
 
 `--export out.jpg` writes a JPEG; `--export-format` is needed only when the extension does not
-say. Exports are written in addition to `--tiff`, so one run can make several files.
+say. Exports are written in addition to `--tiff`, so one run can make several files. Every
+image output (`--tiff`, `--export`, `--linear`, `--log`, `--dng`) is written beside its target,
+read back, and only then put in place, so a bad write never replaces a good file. A `--lut` is
+text and is written directly.
 
 **Color and file details**
 

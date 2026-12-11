@@ -6,13 +6,19 @@
 //! anything, and, when linked,
 //! recorded in the library so an update can tell Flexdrum's file from one retouched elsewhere.
 //! Callers keep only their own concerns: task rows, status text, the batch's trash option.
+//!
+//! `flexctl`'s plain outputs (`--tiff`, `--linear`, `--log`, `--dng`) come through here too:
+//! they are never linked, but they are written beside the target and checked before they
+//! replace it, like every other export. A look LUT (`.cube`) does not: it is text with no
+//! picture to read back, so there is no [`verify::check_written`] for it.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use flexdrum_imaging::ScanDocumentExt;
+use flexdrum_imaging::dng::{DngOptions, DngReport};
 use flexdrum_imaging::document::{ExportOptions, ScanDocument};
-use flexdrum_imaging::export::{ExportSpec, Written};
+use flexdrum_imaging::export::{ExportSpec, Format, Written};
 use flexdrum_imaging::icc::InputProfile;
 use flexdrum_imaging::roundtrip::{self, Render};
 use flexdrum_imaging::verify;
@@ -32,6 +38,36 @@ pub enum Write<'a> {
         render: &'a Render,
         input: Option<Arc<InputProfile>>,
     },
+    /// The current setting as a full-size TIFF with these options
+    /// ([`ScanDocumentExt::export_tiff_with`], `flexctl --tiff`). Never linked.
+    Tiff { bits: u16, opts: &'a ExportOptions },
+    /// The uncorrected scanner data as a 16-bit TIFF (`flexctl --linear` and `--log`). Never
+    /// linked.
+    ScanData(ScanData),
+    /// A linear DNG with these options (`flexctl --dng`); [`Exported::dng`] holds its report.
+    /// Never linked.
+    Dng(&'a DngOptions),
+}
+
+/// How [`Write::ScanData`] encodes the scanner's samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanData {
+    /// Linear ([`ScanDocumentExt::export_linear_tiff`]).
+    Linear,
+    /// The look LUT's log input ([`ScanDocumentExt::export_log_tiff`]).
+    Log,
+}
+
+impl Write<'_> {
+    /// The file format written, for the read-back check.
+    fn format(&self) -> Format {
+        match self {
+            Write::New { spec, .. } => spec.format,
+            Write::Update { render, .. } => render.spec.format,
+            Write::Tiff { .. } | Write::ScanData(_) => Format::Tiff,
+            Write::Dng(_) => Format::Dng,
+        }
+    }
 }
 
 /// The scan file an export is linked to.
@@ -68,6 +104,8 @@ pub struct Exported {
     /// The resolution and depth the export path wrote.
     pub written: Written,
     pub link: Option<Linked>,
+    /// What a [`Write::Dng`] wrote: content, levels and profile.
+    pub dng: Option<DngReport>,
     /// Things that went wrong without failing the export (the library record).
     pub notes: Vec<String>,
 }
@@ -79,10 +117,7 @@ pub struct Exported {
 /// then put in place, so a bad write never replaces a good file (an update, or a new export
 /// that overwrites).
 pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
-    let format = match &job.write {
-        Write::New { spec, .. } => spec.format,
-        Write::Update { render, .. } => render.spec.format,
-    };
+    let format = job.write.format();
     let mut size = None;
     let mut failure = None;
     let mut check = |tmp: &Path| {
@@ -94,28 +129,69 @@ pub fn run(job: &ExportJob, lib: Option<&Library>) -> Result<Exported> {
     if let Some(e) = failure {
         return Err(Error::Check(e));
     }
-    let (written, link) = result?;
+    let (written, link, dng) = result?;
     let size = size.expect("the check ran when the write succeeded");
-    let notes = record(job.path, link.as_ref(), lib);
+    let mut notes = dng.as_ref().map(|r| r.notes.clone()).unwrap_or_default();
+    notes.extend(record(job.path, link.as_ref(), lib));
     Ok(Exported {
         size,
         written,
         link,
+        dng,
         notes,
     })
 }
 
-fn write(
-    job: &ExportJob,
-    lib: Option<&Library>,
-    check: roundtrip::Check,
-) -> Result<(Written, Option<Linked>)> {
+type Wrote = (Written, Option<Linked>, Option<DngReport>);
+
+fn write(job: &ExportJob, lib: Option<&Library>, check: roundtrip::Check) -> Result<Wrote> {
+    let doc = job.doc;
+    let plain = |w: Written| (w, None, None);
     Ok(match (&job.write, job.source) {
-        (Write::New { spec, opts }, None) => {
-            let written =
-                roundtrip::write_then_replace(job.path, |p| job.doc.export(p, spec, opts), check)?;
-            (written, None)
+        (Write::Tiff { .. } | Write::ScanData(_) | Write::Dng(_), Some(_)) => {
+            return Err(Error::Other(
+                "a plain TIFF, scanner data or DNG export is never linked to its scan".into(),
+            ));
         }
+        (Write::Tiff { bits, opts }, None) => {
+            roundtrip::write_then_replace(
+                job.path,
+                |p| doc.export_tiff_with(p, *bits, opts),
+                check,
+            )?;
+            plain(Written {
+                dpi: doc.dpi,
+                bits: *bits,
+            })
+        }
+        (Write::ScanData(data), None) => {
+            roundtrip::write_then_replace(
+                job.path,
+                |p| match data {
+                    ScanData::Linear => doc.export_linear_tiff(p),
+                    ScanData::Log => doc.export_log_tiff(p),
+                },
+                check,
+            )?;
+            plain(Written {
+                dpi: doc.dpi,
+                bits: 16,
+            })
+        }
+        (Write::Dng(opts), None) => {
+            let report =
+                roundtrip::write_then_replace(job.path, |p| doc.export_dng(p, opts), check)?;
+            let written = Written {
+                dpi: doc.dpi,
+                bits: 16,
+            };
+            (written, None, Some(report))
+        }
+        (Write::New { spec, opts }, None) => plain(roundtrip::write_then_replace(
+            job.path,
+            |p| doc.export(p, spec, opts),
+            check,
+        )?),
         (Write::New { spec, opts }, Some(src)) => {
             let sref = source_of(lib, src);
             let done = roundtrip::export_with_origin(job.doc, job.path, spec, opts, &sref, check)?;
@@ -124,7 +200,7 @@ fn write(
                 render: Render::of(spec, opts),
                 scan: sref.scan,
             };
-            (done.written, Some(link))
+            (done.written, Some(link), None)
         }
         (Write::Update { .. }, None) => {
             return Err(Error::Other(
@@ -140,7 +216,7 @@ fn write(
                 render: (*render).clone(),
                 scan: sref.scan,
             };
-            (done.written, Some(link))
+            (done.written, Some(link), None)
         }
     })
 }

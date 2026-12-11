@@ -265,3 +265,99 @@ fn an_update_needs_a_source() {
     assert!(matches!(r, Err(Error::Other(_))));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `flexctl --tiff`, `--linear`, `--log` and `--dng`: each is written, read back and put in
+/// place by the one path, never linked or recorded, and no temporary file is left beside it.
+#[test]
+fn plain_outputs_are_checked_and_never_linked() {
+    use flexdrum_imaging::dng::DngOptions;
+    use flexdrum_library::export::ScanData;
+
+    let (dir, lib, row) = setup("plain");
+    let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
+    let (opts, dng) = (ExportOptions::default(), DngOptions::default());
+    let kinds: [(&str, Write, Format, u16); 5] = [
+        (
+            "tiff8.tif",
+            Write::Tiff {
+                bits: 8,
+                opts: &opts,
+            },
+            Format::Tiff,
+            8,
+        ),
+        (
+            "tiff16.tif",
+            Write::Tiff {
+                bits: 16,
+                opts: &opts,
+            },
+            Format::Tiff,
+            16,
+        ),
+        (
+            "linear.tif",
+            Write::ScanData(ScanData::Linear),
+            Format::Tiff,
+            16,
+        ),
+        ("log.tif", Write::ScanData(ScanData::Log), Format::Tiff, 16),
+        ("raw.dng", Write::Dng(&dng), Format::Dng, 16),
+    ];
+    for (name, write, format, bits) in kinds {
+        let out = dir.join(name);
+        let is_dng = matches!(write, Write::Dng(_));
+        let done = run(
+            &ExportJob {
+                doc: &doc,
+                path: &out,
+                write,
+                source: None,
+            },
+            Some(&lib),
+        )
+        .unwrap();
+        assert_eq!(
+            done.size,
+            flexdrum_imaging::verify::check_written(&out, format).unwrap(),
+            "{name}"
+        );
+        assert_eq!(done.written.bits, bits, "{name}");
+        assert_eq!(done.written.dpi, doc.dpi, "{name}");
+        assert!(done.link.is_none(), "{name}");
+        assert_eq!(done.dng.is_some(), is_dng, "{name}");
+        assert!(lib.export_record(&out).unwrap().is_none(), "{name}");
+        assert!(
+            !dir.join(format!(".{name}.flexdrum-tmp")).exists(),
+            "{name}: temporary file left"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A plain output asked for with a source is refused rather than written unlinked.
+#[test]
+fn a_plain_output_with_a_source_is_refused() {
+    let (dir, lib, row) = setup("plain-source");
+    let doc = flexdrum_imaging::workflow::open_scan_file(&row.path).unwrap();
+    let opts = ExportOptions::default();
+    let out = dir.join("linked.tif");
+    let r = run(
+        &ExportJob {
+            doc: &doc,
+            path: &out,
+            write: Write::Tiff {
+                bits: 16,
+                opts: &opts,
+            },
+            source: Some(Source {
+                path: &row.path,
+                scan: None,
+            }),
+        },
+        Some(&lib),
+    );
+    assert!(matches!(r, Err(Error::Other(_))), "{:?}", r.map(|d| d.size));
+    assert!(!out.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
