@@ -6,6 +6,8 @@ pub mod doc;
 pub mod help;
 pub mod holder_editor;
 pub mod i18n;
+#[cfg(test)]
+mod i18n_style;
 pub mod icons;
 pub mod joblog;
 pub mod labels;

@@ -8,7 +8,11 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 ## Checks
 
-`cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason.
+`cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason. The UI text checks (`cargo test -p flexdrum --lib i18n`) must also pass.
+
+## UI text (ASD-STE100)
+
+All user-facing English (labels, tooltips, info cards, notes, status lines, errors, notifications, help pages) follows ASD-STE100 Simplified Technical English and `docs/style/ui-text.md`: the STE sentence rules, the Flexdrum word list, and the placement rules (label, inline note, tooltip, info card, help). New or changed strings that do not follow it are not merged. Write new strings straight into `en-US` Fluent messages and keep the `cargo test` UI text checks green; an exception needs a `# ste-ignore: <reason>` comment.
 
 ## Code rules (from the 2026-12-07 architecture review, #229 to #237)
 
