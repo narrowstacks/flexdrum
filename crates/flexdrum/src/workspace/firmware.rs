@@ -15,6 +15,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::icons::IconName;
 use crate::session::{Command, Source};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 
@@ -54,7 +55,7 @@ impl FirmwareUi {
             }
             Err(e) => {
                 self.installed = None;
-                self.error = Some(format!("The stored firmware is damaged: {e}"));
+                self.error = Some(t!("firmware-damaged", error = e.to_string()));
             }
         }
     }
@@ -113,7 +114,7 @@ impl Workspace {
         if self.fw.ready() {
             self.session.send(Command::Connect(Source::Device(scanner)));
         } else {
-            self.status = "Import the scanner firmware from FlexColor first.".into();
+            self.status = t!("status-firmware-needed");
             self.open_sheet(Sheet::Firmware, window, cx);
         }
         cx.notify();
@@ -127,9 +128,12 @@ impl Workspace {
     }
 
     fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::FilesOrFolders, "Import", |w, path, cx| {
-            w.import_firmware(path, cx)
-        });
+        pick_path(
+            cx,
+            PickKind::FilesOrFolders,
+            &t!("library-import-button"),
+            |w, path, cx| w.import_firmware(path, cx),
+        );
     }
 
     /// Imports the firmware from a FlexColor download or install in the background.
@@ -137,7 +141,7 @@ impl Workspace {
         if self.fw.importing.is_some() {
             return;
         }
-        self.fw.importing = Some("Starting".into());
+        self.fw.importing = Some(t!("firmware-starting"));
         self.fw.error = None;
         let (tx, rx) = async_channel::unbounded();
         let root = firmware_root();
@@ -163,9 +167,9 @@ impl Workspace {
                                 Ok(()) => {
                                     w.status = match &w.fw.installed {
                                         Some(i) => {
-                                            format!("Scanner firmware: {}", i.manifest.status())
+                                            t!("status-firmware", status = i.manifest.status())
                                         }
-                                        None => "Scanner firmware imported".into(),
+                                        None => t!("status-firmware-imported"),
                                     };
                                 }
                                 Err(e) => w.fw.error = Some(e),
@@ -199,7 +203,11 @@ impl Workspace {
         };
         let mut out = div().v_flex().gap_1p5();
         if let Some(step) = &self.fw.importing {
-            return out.child(line(IconName::LoaderCircle, p.muted, format!("{step}...")));
+            return out.child(line(
+                IconName::LoaderCircle,
+                p.muted,
+                t!("firmware-step", step = step.clone()),
+            ));
         }
         if let Some(e) = &self.fw.error {
             out = out.child(line(IconName::CircleX, p.danger, e.clone()));
@@ -221,10 +229,10 @@ impl Workspace {
                             IconName::TriangleAlert
                         },
                         color,
-                        format!(
-                            "Flextight 848 firmware, {}: {}",
-                            m.status().to_lowercase(),
-                            files.join(", ")
+                        t!(
+                            "firmware-installed",
+                            status = m.status().to_lowercase(),
+                            files = files.join(", ")
                         ),
                     ))
                     .child(
@@ -232,7 +240,7 @@ impl Workspace {
                             .pl_6()
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
-                            .child(format!("From {}", m.source)),
+                            .child(t!("firmware-from", source = m.source.to_string())),
                     );
                 for w in &m.warnings {
                     out = out.child(
@@ -245,11 +253,7 @@ impl Workspace {
                 }
             }
             None if self.fw.error.is_none() => {
-                out = out.child(line(
-                    IconName::Info,
-                    p.muted,
-                    "No firmware imported yet.".into(),
-                ));
+                out = out.child(line(IconName::Info, p.muted, t!("firmware-none")));
             }
             None => {}
         }
@@ -261,7 +265,7 @@ impl Workspace {
             id,
             button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
                 .icon(icon(IconName::HardDriveDownload))
-                .label("Open Hasselblad downloads")
+                .label(t!("firmware-open-downloads"))
                 .tooltip(import::DOWNLOAD_PAGE)
                 .on_click(cx.listener(|_, _, _, cx| cx.open_url(import::DOWNLOAD_PAGE))),
         )
@@ -317,26 +321,30 @@ impl Workspace {
             .v_flex()
             .gap_1()
             .pt_3()
-            .child(div().text_role(TextRole::Body, cx).child(
-                "A Flextight needs its firmware from Hasselblad's FlexColor. It is not included with \
-                 Flexdrum: download FlexColor yourself, and Flexdrum copies only the firmware out \
-                 of it, checks it and keeps it on this computer.",
-            ))
+            .child(
+                div()
+                    .text_role(TextRole::Body, cx)
+                    .child(t!("firmware-intro")),
+            )
             .child(step(
                 "1",
-                "Download FlexColor",
-                "For Mac or Windows. Either works; your computer does not need to match.",
+                &t!("firmware-download"),
+                &t!("firmware-download-note"),
                 Self::download_button("fw-download", cx).into_any_element(),
             ))
             .child(step(
                 "2",
-                "Import the download",
-                "Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed FlexColor.app or FlexColor folder.",
+                &t!("firmware-import"),
+                &t!("firmware-import-note"),
                 tid(
                     "fw-choose",
                     button("fw-choose", ButtonKind::Primary, ButtonSize::Small, cx)
                         .icon(icon(IconName::FolderOpen))
-                        .label(if ready { "Import again..." } else { "Choose installer..." })
+                        .label(if ready {
+                            t!("firmware-import-again")
+                        } else {
+                            t!("firmware-choose-installer")
+                        })
                         .unavailable(busy)
                         .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
                 )
@@ -360,7 +368,7 @@ impl Workspace {
                         div()
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
-                            .child("No scanner? The simulator works without firmware."),
+                            .child(t!("firmware-simulator-note")),
                     )
                     .child(
                         div()
@@ -371,7 +379,7 @@ impl Workspace {
                                     "fw-sim",
                                     button("fw-sim", ButtonKind::Secondary, ButtonSize::Small, cx)
                                         .icon(icon(IconName::Cpu))
-                                        .label("Use simulator")
+                                        .label(t!("firmware-use-simulator"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.session.send(Command::Connect(Source::Simulator));
                                             this.close_sheet(window, cx);
@@ -387,12 +395,17 @@ impl Workspace {
                                     } else {
                                         ButtonKind::Secondary
                                     },
-                                    ButtonSize::Small, cx,
+                                    ButtonSize::Small,
+                                    cx,
                                 )
-                                    .label(if ready { "Done" } else { "Later" })
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
-                                    ),
+                                .label(if ready {
+                                    t!("firmware-done")
+                                } else {
+                                    t!("firmware-later")
+                                })
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
+                                ),
                             )),
                     ),
             )
@@ -414,9 +427,9 @@ impl Workspace {
                 )
                 .icon(icon(IconName::FolderOpen))
                 .label(if self.fw.ready() {
-                    "Re-import..."
+                    t!("firmware-reimport")
                 } else {
-                    "Import..."
+                    t!("library-import")
                 })
                 .on_click(
                     cx.listener(|this, _, window, cx| this.open_sheet(Sheet::Firmware, window, cx)),
@@ -438,20 +451,16 @@ impl Workspace {
             .child(Self::download_button("pref-fw-download", cx));
         div()
             .v_flex()
-            .child(Self::pref_group("Scanner firmware", cx))
+            .child(Self::pref_group(&t!("prefs-firmware-group"), cx))
             .child(Self::pref_row(
-                "Firmware",
+                &t!("prefs-scanner-firmware"),
                 self.firmware_status(cx),
                 Some(
                     div()
                         .v_flex()
                         .gap_1()
                         .child(buttons)
-                        .child(Self::note(
-                            "Needed to connect a real scanner; the simulator works without it. \
-                             Copied from your own FlexColor download, never shipped with Flexdrum.",
-                            cx,
-                        ))
+                        .child(Self::note(t!("prefs-firmware-note"), cx))
                         .into_any_element(),
                 ),
                 cx,

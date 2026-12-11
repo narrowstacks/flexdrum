@@ -16,6 +16,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
@@ -115,7 +116,7 @@ impl Workspace {
         // Linking is opt-in; off, the export is a plain file and the library is not involved.
         let source = self.export_source(i).filter(|_| self.settings.link_exports);
         let lib = self.library.lib.clone();
-        self.status = format!("Exporting {}...", spec.format.label());
+        self.status = t!("status-exporting", name = spec.format.label());
         let format = spec.format.label();
         let task = self.begin_task(
             "Exporting",
@@ -147,8 +148,8 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 w.end_task(task);
                 w.status = match &result {
-                    Ok(_) => format!("Exported {}", path.display()),
-                    Err(e) => format!("Export failed: {e}"),
+                    Ok(_) => t!("status-exported", path = path.display().to_string()),
+                    Err(e) => t!("status-export-error", error = e.to_string()),
                 };
                 if let Ok(done) = result {
                     w.stats_export(&path, format, None, crate::clock::now());
@@ -191,12 +192,12 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let id = self.docs[i].id;
         let Some(t) = self.round.targets.get(&id).cloned() else {
-            self.status = "This document has no linked export; export it, or open an export".into();
+            self.status = t!("status-roundtrip-no-link");
             cx.notify();
             return;
         };
         let lib = self.library.lib.clone();
-        self.status = format!("Checking {}...", file_name(&t.path));
+        self.status = t!("status-roundtrip-checking", name = file_name(&t.path));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let state = cx
@@ -206,7 +207,7 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| match state {
                 ExportState::Unchanged => w.run_update(id, cx),
                 ExportState::Missing => {
-                    w.status = "The linked export is no longer there; export again".into();
+                    w.status = t!("status-roundtrip-gone");
                     cx.notify();
                 }
                 other => {
@@ -217,7 +218,7 @@ impl Workspace {
                     };
                     w.round.prompt = Some((id, why));
                     w.sheet = Some(Sheet::UpdateExport);
-                    w.status = "Update paused: the export may have been edited elsewhere".into();
+                    w.status = t!("status-roundtrip-paused");
                     cx.notify();
                 }
             });
@@ -238,7 +239,7 @@ impl Workspace {
         let source = self.export_source(i);
         let lib = self.library.lib.clone();
         let input = self.input_profile.clone();
-        self.status = format!("Updating {}...", file_name(&t.path));
+        self.status = t!("status-roundtrip-updating", name = file_name(&t.path));
         cx.notify();
         cx.spawn(async move |this, cx| {
             let (path, render) = (t.path.clone(), t.render.clone());
@@ -262,15 +263,17 @@ impl Workspace {
             let _ = this.update(cx, |w, cx| {
                 match result {
                     Ok(done) => {
-                        w.status = format!(
-                            "Updated {} ({} x {} px)",
-                            file_name(&t.path),
-                            done.size.0,
-                            done.size.1
+                        w.status = t!(
+                            "status-roundtrip-updated",
+                            name = file_name(&t.path),
+                            width = done.size.0,
+                            height = done.size.1
                         );
                         w.export_written(id, &t.path, &done);
                     }
-                    Err(e) => w.status = format!("Update failed: {e}"),
+                    Err(e) => {
+                        w.status = t!("status-roundtrip-update-failed", error = e.to_string())
+                    }
                 }
                 cx.notify();
             });
@@ -283,7 +286,7 @@ impl Workspace {
         if let Some(i) = self.selected
             && self.round.targets.remove(&self.docs[i].id).is_some()
         {
-            self.status = "Unlinked the export".into();
+            self.status = t!("status-roundtrip-unlinked");
             cx.notify();
         }
     }
@@ -294,7 +297,7 @@ impl Workspace {
     /// the document to the export so Update export rewrites it.
     pub(super) fn open_export(&mut self, export: PathBuf, origin: Origin, cx: &mut Context<Self>) {
         let lib = self.library.lib.clone();
-        self.status = format!("Opening the source of {}...", file_name(&export));
+        self.status = t!("status-roundtrip-opening", name = file_name(&export));
         cx.notify();
         let link = ExportLink { export, origin };
         cx.spawn(async move |this, cx| {
@@ -328,14 +331,14 @@ impl Workspace {
             other => {
                 let why = match other {
                     Ok(SourceLookup::Found(row)) => {
-                        format!("{} is in the library but its file is offline", row.title())
+                        t!("roundtrip-why-offline", name = row.title())
                     }
                     Err(e) => e,
-                    _ => "it is not in the library and not at its recorded path".into(),
+                    _ => t!("roundtrip-why-missing"),
                 };
-                self.status = format!(
-                    "The source scan of {} is not available",
-                    file_name(&link.export)
+                self.status = t!(
+                    "status-roundtrip-source-missing",
+                    name = file_name(&link.export)
                 );
                 self.round.missing = Some((link, why));
                 self.sheet = Some(Sheet::SourceMissing);
@@ -391,7 +394,13 @@ impl Workspace {
                         w.select(Some(i), cx);
                         w.attach_export(id, link, cx);
                     }
-                    Err(e) => w.status = format!("Could not open {}: {e}", path.display()),
+                    Err(e) => {
+                        w.status = t!(
+                            "status-library-open-failed",
+                            path = path.display().to_string(),
+                            error = e.to_string()
+                        )
+                    }
                 }
                 cx.notify();
             });
@@ -421,20 +430,21 @@ impl Workspace {
         );
         let note = match &link.origin.setting {
             Some(s) if *s != self.docs[i].setting() => {
-                let label = format!("From export {}", file_name(&link.export));
+                let label = t!("roundtrip-step", name = file_name(&link.export));
                 self.docs[i].set_setting_labelled(s.clone(), label);
                 if self.selected == Some(i) {
                     self.after_restore(i, cx);
                 }
-                "its setting is loaded"
+                "loaded"
             }
-            Some(_) => "the scan already has its setting",
-            None => "its setting was too large for the file, so the scan keeps its own",
+            Some(_) => "same",
+            None => "too-large",
         };
-        self.status = format!(
-            "Opened {} from {}: {note}. Update Export (File menu) writes the new render back",
-            self.docs[i].name,
-            file_name(&link.export)
+        self.status = t!(
+            "status-roundtrip-opened",
+            name = self.docs[i].name.clone(),
+            export = file_name(&link.export),
+            setting = note
         );
         cx.notify();
     }
@@ -445,30 +455,35 @@ impl Workspace {
         let Some((link, _)) = self.round.missing.clone() else {
             return;
         };
-        pick_path(cx, PickKind::Files, "Use This Scan", move |w, path, cx| {
-            w.round.missing = None;
-            w.sheet = None;
-            let want = link.origin.source.hash.clone();
-            cx.spawn(async move |this, cx| {
-                let p = path.clone();
-                let same = cx
-                    .background_executor()
-                    .spawn(async move {
-                        want.is_none_or(|h| content_hash(&p).is_ok_and(|now| now == h))
-                    })
-                    .await;
-                let _ = this.update(cx, |w, cx| {
-                    if !same {
-                        log::info!(
-                            "{} differs from the export's recorded source",
-                            path.display()
-                        );
-                    }
-                    w.open_export_source(link, Ok(SourceLookup::Unregistered(path)), cx);
-                });
-            })
-            .detach();
-        });
+        pick_path(
+            cx,
+            PickKind::Files,
+            &t!("roundtrip-use-scan"),
+            move |w, path, cx| {
+                w.round.missing = None;
+                w.sheet = None;
+                let want = link.origin.source.hash.clone();
+                cx.spawn(async move |this, cx| {
+                    let p = path.clone();
+                    let same = cx
+                        .background_executor()
+                        .spawn(async move {
+                            want.is_none_or(|h| content_hash(&p).is_ok_and(|now| now == h))
+                        })
+                        .await;
+                    let _ = this.update(cx, |w, cx| {
+                        if !same {
+                            log::info!(
+                                "{} differs from the export's recorded source",
+                                path.display()
+                            );
+                        }
+                        w.open_export_source(link, Ok(SourceLookup::Unregistered(path)), cx);
+                    });
+                })
+                .detach();
+            },
+        );
     }
 
     // ---- sheets and panel ----------------------------------------------------------------
@@ -484,20 +499,12 @@ impl Workspace {
             .unwrap_or_default();
         let (text, replace) = match self.round.prompt.map(|(_, w)| w) {
             Some(Why::EditedOutside) => (
-                format!(
-                    "{name} was changed in another program since Flexdrum wrote it. Updating \
-                     replaces its pixels with the new render; keywords, ratings and other \
-                     metadata stay."
-                ),
-                "Replace Anyway",
+                t!("roundtrip-edited-outside", name = name.clone()),
+                t!("roundtrip-replace-anyway"),
             ),
             _ => (
-                format!(
-                    "Flexdrum has no record of writing {name} on this computer, so changes made \
-                     in another program cannot be ruled out. Updating replaces its pixels with \
-                     the new render; keywords, ratings and other metadata stay."
-                ),
-                "Update Anyway",
+                t!("roundtrip-unknown-writer", name = name.clone()),
+                t!("roundtrip-update-anyway"),
             ),
         };
         div()
@@ -509,7 +516,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Save as New File exports the render to another name and leaves this file alone."),
+                    .child(t!("roundtrip-save-new-note")),
             )
             .child(
                 div()
@@ -519,22 +526,32 @@ impl Workspace {
                     .pt_2()
                     .child(tid(
                         "update-cancel",
-                        button("update-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.round.prompt = None;
-                                this.close_sheet(window, cx);
-                            })),
+                        button(
+                            "update-cancel",
+                            ButtonKind::Secondary,
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("export-cancel"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.round.prompt = None;
+                            this.close_sheet(window, cx);
+                        })),
                     ))
                     .child(tid(
                         "update-save-new",
-                        button("update-save-new", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Save as New File...")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.round.prompt = None;
-                                this.close_sheet(window, cx);
-                                this.export_selected(window, cx);
-                            })),
+                        button(
+                            "update-save-new",
+                            ButtonKind::Secondary,
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("roundtrip-save-new"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.round.prompt = None;
+                            this.close_sheet(window, cx);
+                            this.export_selected(window, cx);
+                        })),
                     ))
                     .child(tid(
                         "update-replace",
@@ -559,15 +576,17 @@ impl Workspace {
         };
         let src = &link.origin.source;
         let hash = src.hash.as_deref().map_or(String::new(), |h| {
-            format!(" (content {}...)", &h[..h.len().min(12)])
+            let start = h[..h.len().min(12)].to_string();
+            t!("roundtrip-content-hash", hash = start)
         });
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(format!(
-                "{} was made from a scan that is not available: {why}.",
-                file_name(&link.export)
+            .child(div().text_role(TextRole::Body, cx).child(t!(
+                "roundtrip-source-missing",
+                name = file_name(&link.export),
+                why = why.clone()
             )))
             .child(
                 div()
@@ -579,10 +598,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(
-                        "Connect the drive and open the export again, search for the moved file, \
-                         or point Flexdrum at the scan.",
-                    ),
+                    .child(t!("roundtrip-source-missing-help")),
             )
             .child(
                 div()
@@ -598,7 +614,7 @@ impl Workspace {
                             ButtonSize::Small,
                             cx,
                         )
-                        .label("Cancel")
+                        .label(t!("export-cancel"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.round.missing = None;
                             this.close_sheet(window, cx);
@@ -612,7 +628,7 @@ impl Workspace {
                             ButtonSize::Small,
                             cx,
                         )
-                        .label("Find Moved Files...")
+                        .label(t!("roundtrip-find-moved"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.round.missing = None;
                             this.close_sheet(window, cx);
@@ -622,7 +638,7 @@ impl Workspace {
                     .child(tid(
                         "source-locate",
                         button("source-locate", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .label("Locate Scan...")
+                            .label(t!("roundtrip-locate"))
                             .on_click(cx.listener(|this, _, _, cx| this.locate_source(cx))),
                     )),
             )
@@ -661,13 +677,17 @@ impl Workspace {
                         )
                         .child(tid(
                             "export-reveal",
-                            tool_button("export-reveal", IconName::Eye, "Show in Finder")
-                                .xsmall()
-                                .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
+                            tool_button(
+                                "export-reveal",
+                                IconName::Eye,
+                                crate::i18n::reveal_label(),
+                            )
+                            .xsmall()
+                            .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&path))),
                         ))
                         .child(tid(
                             "export-unlink",
-                            tool_button("export-unlink", IconName::X, "Stop linking this export")
+                            tool_button("export-unlink", IconName::X, t!("roundtrip-unlink-tip"))
                                 .xsmall()
                                 .on_click(cx.listener(|this, _, _, cx| this.unlink_export(cx))),
                         )),
@@ -676,16 +696,21 @@ impl Workspace {
                     div()
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
-                        .child(format!(
-                            "{} export; Update Export renders this scan again over the file and keeps its keywords and ratings.",
-                            t.render.spec.format.label()
+                        .child(t!(
+                            "roundtrip-linked-note",
+                            format = t.render.spec.format.label()
                         )),
                 )
                 .child(tid(
                     "update-export",
-                    button("update-export", ButtonKind::Secondary, ButtonSize::Small, cx)
-                        .label("Update Export")
-                        .on_click(cx.listener(|this, _, _, cx| this.update_export(cx))),
+                    button(
+                        "update-export",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(t!("action-update-export"))
+                    .on_click(cx.listener(|this, _, _, cx| this.update_export(cx))),
                 ));
         }
         panel

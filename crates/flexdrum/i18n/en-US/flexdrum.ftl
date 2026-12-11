@@ -1253,3 +1253,75 @@ disk-short =
     } writes about { $need }, and the disk holding { $folder } has { $free } free. That leaves less than the { $spare } { -app-name } keeps spare; if the disk fills up, the file being written fails partway.
 disk-short-help = Free some space, choose another output folder (Settings > Output), or scan fewer crops or at a lower resolution.
 status-disk-canceled = Canceled: not enough disk space
+
+## Linked exports (round trip)
+
+status-export-error = Export failed: { $error }
+status-roundtrip-no-link = This document has no linked export; export it, or open an export
+status-roundtrip-checking = Checking { $name }...
+status-roundtrip-gone = The linked export is no longer there; export again
+status-roundtrip-paused = Update paused: the export may have been edited elsewhere
+status-roundtrip-updating = Updating { $name }...
+status-roundtrip-updated = Updated { $name } ({ $width } x { $height } px)
+status-roundtrip-update-failed = Update failed: { $error }
+status-roundtrip-unlinked = Unlinked the export
+status-roundtrip-opening = Opening the source of { $name }...
+# Why the source scan of an export cannot be opened.
+roundtrip-why-offline = { $name } is in the library but its file is offline
+roundtrip-why-missing = it is not in the library and not at its recorded path
+status-roundtrip-source-missing = The source scan of { $name } is not available
+# A history step: the setting an export was made with.
+roundtrip-step = From export { $name }
+# $setting: what happened to the scan's setting.
+status-roundtrip-opened = Opened { $name } from { $export }: { $setting ->
+        [loaded] its setting is loaded
+        [same] the scan already has its setting
+       *[too-large] its setting was too large for the file, so the scan keeps its own
+    }. Update Export (File menu) writes the new render back
+# Confirm button of the file picker that points to a source scan.
+roundtrip-use-scan = Use This Scan
+roundtrip-edited-outside = { $name } was changed in another program since { -app-name } wrote it. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
+roundtrip-unknown-writer = { -app-name } has no record of writing { $name } on this computer, so changes made in another program cannot be ruled out. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
+roundtrip-replace-anyway = Replace Anyway
+roundtrip-update-anyway = Update Anyway
+roundtrip-save-new-note = Save as New File exports the render to another name and leaves this file alone.
+roundtrip-save-new = Save as New File...
+# Added after a file path: the start of the file's content hash.
+roundtrip-content-hash = { " " }(content { $hash }...)
+roundtrip-source-missing = { $name } was made from a scan that is not available: { $why }.
+roundtrip-source-missing-help = Connect the drive and open the export again, search for the moved file, or point { -app-name } at the scan.
+roundtrip-find-moved = Find Moved Files...
+roundtrip-locate = Locate Scan...
+roundtrip-unlink-tip = Stop linking this export
+roundtrip-linked-note = { $format } export; Update Export renders this scan again over the file and keeps its keywords and ratings.
+
+## Scanner firmware
+
+firmware-damaged = The stored firmware is damaged: { $error }
+status-firmware-needed = Import the scanner firmware from { -flexcolor } first.
+firmware-starting = Starting
+# $status: the firmware set's state, such as "Verified".
+status-firmware = Scanner firmware: { $status }
+status-firmware-imported = Scanner firmware imported
+# $step: what the import is doing now.
+firmware-step = { $step }...
+# $files: the firmware files and their versions.
+firmware-installed = Flextight 848 firmware, { $status }: { $files }
+# $source: the download or folder the firmware came from.
+firmware-from = From { $source }
+firmware-none = No firmware imported yet.
+firmware-open-downloads = Open Hasselblad downloads
+firmware-intro = A Flextight needs its firmware from Hasselblad's { -flexcolor }. It is not included with { -app-name }: download { -flexcolor } yourself, and { -app-name } copies only the firmware out of it, checks it and keeps it on this computer.
+firmware-download = Download { -flexcolor }
+firmware-download-note = For Mac or Windows. Either works; your computer does not need to match.
+firmware-import = Import the download
+firmware-import-note = Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
+firmware-import-again = Import again...
+firmware-choose-installer = Choose installer...
+firmware-simulator-note = No scanner? The simulator works without firmware.
+firmware-use-simulator = Use simulator
+firmware-done = Done
+firmware-later = Later
+firmware-reimport = Re-import...
+prefs-firmware-group = Scanner firmware
+prefs-firmware-note = Needed to connect a real scanner; the simulator works without it. Copied from your own { -flexcolor } download, never shipped with { -app-name }.
