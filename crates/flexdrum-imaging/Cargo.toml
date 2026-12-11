@@ -32,8 +32,9 @@ jpeg-encoder = "0.7"
 png = "0.18"
 # Lossy WebP: libwebp's vendored C source compiled with cc and linked statically (no system lib).
 libwebp-sys = "0.14"
-# AVIF through rav1e (pure Rust). Its x86_64 assembly needs nasm, so only arm64 builds enable
-# the `asm` feature (below); Intel builds use rav1e's Rust code paths.
+# AVIF through rav1e (pure Rust). Its x86_64 assembly needs nasm, and on Windows arm64 MSVC's cl
+# cannot assemble its .S files, so only macOS and Linux arm64 builds enable the `asm` feature
+# (below); the others use rav1e's Rust code paths.
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 # Contact sheets: the built-in font's metrics and outlines, and drawing its text on JPEG pages.
 # Both pure Rust and already in the lockfile (GPUI uses them).
@@ -48,7 +49,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 memmap2 = "0.9"
 bytemuck = "1"
 
-[target.'cfg(target_arch = "aarch64")'.dependencies]
+[target.'cfg(all(target_arch = "aarch64", not(target_os = "windows")))'.dependencies]
 ravif = { version = "0.13", default-features = false, features = ["threading", "asm"] }
 
 [dev-dependencies]

@@ -55,6 +55,9 @@ notarize() { # file
     if [ -n "${NOTARY_PROFILE:-}" ]; then
         result=$(xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait)
     else
+        for v in NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            eval "[ -n \"\${$v:-}\" ]" || { echo "error: $v is empty; notarising with an API key needs NOTARY_KEY_PATH, NOTARY_KEY_ID and NOTARY_ISSUER_ID" >&2; exit 1; }
+        done
         result=$(xcrun notarytool submit "$1" --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" \
             --issuer "$NOTARY_ISSUER_ID" --wait)
     fi
