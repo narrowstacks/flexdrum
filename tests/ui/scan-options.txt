@@ -71,5 +71,6 @@ expect crops=[(0.178,0.012 0.768x0.157 skew=+1.20)
 click-id preview-and-scan
 idle 600
 expect save=Saved
-expect Preview 24x36x6 (3)
+expect Preview 24x36x6 [preview
+expect-not Preview 24x36x6 (
 expect job 6: 24x36x6 6 Done
