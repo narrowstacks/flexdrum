@@ -82,7 +82,15 @@ pub fn request_quit(cx: &mut App) {
     let ws = cx.try_global::<QuitTarget>().and_then(|t| t.0.upgrade());
     match ws {
         Some(ws) => ws.update(cx, |w, cx| w.request_quit(cx)),
-        None => cx.quit(),
+        None => quit_now(cx),
+    }
+}
+
+/// The quit guard has let the app quit: a waiting update installs and relaunches it, else it
+/// quits.
+fn quit_now(cx: &mut App) {
+    if !crate::platform::updater_install_now() {
+        cx.quit();
     }
 }
 
@@ -242,7 +250,7 @@ impl Workspace {
     /// Quit: at once when nothing would be lost, else the quit sheet asks.
     pub(super) fn request_quit(&mut self, cx: &mut Context<Self>) {
         if self.guarding_tasks(cx) == 0 {
-            cx.quit();
+            quit_now(cx);
             return;
         }
         self.sheet = Some(Sheet::QuitWhileBusy);
@@ -281,7 +289,7 @@ impl Workspace {
                     .timer(Duration::from_millis(100))
                     .await;
             }
-            cx.update(|cx| cx.quit());
+            cx.update(quit_now);
         })
         .detach();
     }

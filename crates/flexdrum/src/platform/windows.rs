@@ -704,6 +704,11 @@ pub fn updater_set_auto(on: bool) {
     }
 }
 
+/// WinSparkle installs after the app has quit, so it never waits on the quit.
+pub fn updater_install_now() -> bool {
+    false
+}
+
 pub fn updater_stop() {
     if let Some(api) = winsparkle() {
         // SAFETY: called once, at quit, after `init`.

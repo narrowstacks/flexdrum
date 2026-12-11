@@ -45,6 +45,10 @@ copy it by hand (instructions in the file).
   asks for permission). Flexdrum > Check for Updates is the same on macOS.
 - WinSparkle runs the installer with `/SILENT /SP- /SUPPRESSMSGBOXES /NORESTART
   /CLOSEAPPLICATIONS` (progress only) after asking the app to quit through its usual quit guard.
+- Sparkle's Install and Relaunch goes through the same guard: the updater delegate in
+  `platform/macos.rs` postpones the relaunch and asks the app to quit. When the guard lets it
+  quit, the app hands Sparkle its install block, and Sparkle quits, installs and relaunches. If the
+  person keeps the app open, the update waits for their next quit.
 
 ## Changelog
 
@@ -155,9 +159,9 @@ and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
 - Nothing here has run in CI or on Windows or Linux: the scripts were checked on macOS only
   (shellcheck, actionlint, the appcast round trip with a throwaway key, Sparkle loading in a test
   bundle). The first tagged release is the real test.
-- Sparkle quits the app through `NSApplication terminate:` when installing, which skips Flexdrum's
-  quit guard (unsaved documents, running batch). A Sparkle delegate that postpones installation
-  while work is open would fix it.
+- The Sparkle quit guard path (Install and Relaunch with a batch running, cancelling, quitting
+  later) has not run against a real update: check it with a throwaway key and a local appcast
+  (see "Building locally").
 - `flexctl self-update` and the install scripts were tested on macOS only (a throwaway key,
   `--from` with good, tampered and unsigned zips, `install.sh` from a local folder); `install.ps1`
   has not run.
