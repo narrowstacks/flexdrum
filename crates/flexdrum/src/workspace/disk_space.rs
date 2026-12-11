@@ -9,6 +9,7 @@ use gpui_kit::*;
 use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::batch;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
@@ -60,10 +61,10 @@ impl Workspace {
         };
         self.disk.prompt = Some(DiskPrompt { what, need, free });
         self.sheet = Some(Sheet::DiskSpace);
-        self.status = format!(
-            "Not enough disk space: needs about {}, {} free",
-            batch::format_bytes(need),
-            batch::format_bytes(free)
+        self.status = t!(
+            "status-disk-short",
+            need = batch::format_bytes(need),
+            free = batch::format_bytes(free)
         );
         cx.notify();
         false
@@ -85,31 +86,27 @@ impl Workspace {
             return div();
         };
         let (what, anyway) = match d.what {
-            DiskWhat::Scan => ("This scan", "Scan Anyway"),
-            DiskWhat::Export => ("This export", "Export Anyway"),
+            DiskWhat::Scan => ("scan", t!("disk-scan-anyway")),
+            DiskWhat::Export => ("export", t!("disk-export-anyway")),
         };
         let dir = self.output_dir();
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(format!(
-                "{what} writes about {}, and the disk holding {} has {} free. That leaves less \
-                 than the {} Flexdrum keeps spare; if the disk fills up, the file being \
-                 written fails partway.",
-                batch::format_bytes(d.need),
-                dir.display(),
-                batch::format_bytes(d.free),
-                batch::format_bytes(batch::disk_margin(d.need))
+            .child(div().text_role(TextRole::Body, cx).child(t!(
+                "disk-short",
+                what = what,
+                need = batch::format_bytes(d.need),
+                folder = dir.display().to_string(),
+                free = batch::format_bytes(d.free),
+                spare = batch::format_bytes(batch::disk_margin(d.need))
             )))
             .child(
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(
-                        "Free some space, choose another output folder (Settings > Output), or \
-                         scan fewer crops or at a lower resolution.",
-                    ),
+                    .child(t!("disk-short-help")),
             )
             .child(
                 div()
@@ -120,10 +117,10 @@ impl Workspace {
                     .child(tid(
                         "disk-cancel",
                         button("disk-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Cancel")
+                            .label(t!("export-cancel"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.disk.prompt = None;
-                                this.status = "Canceled: not enough disk space".into();
+                                this.status = t!("status-disk-canceled");
                                 this.close_sheet(window, cx);
                             })),
                     ))

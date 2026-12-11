@@ -21,6 +21,7 @@ use crate::naming::{
     Conflict, Counters, Expansion, NameFields, NamePreset, NamePresets, Place, Target, Template,
     VARS, film_code, peek_name, reserve_named, rotation_code,
 };
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented};
 use flexdrum_library::counters_path;
@@ -74,7 +75,7 @@ impl Workspace {
                 st
             })
         };
-        let name = make(p.name.clone(), "Preset name", window, cx);
+        let name = make(p.name.clone(), &t!("export-preset-name"), window, cx);
         let template = make(p.template.clone(), "{roll}_{frame_no:2}", window, cx);
         let seq = make(
             Counters::load(&counters_path()).seq.to_string(),
@@ -161,7 +162,10 @@ impl Workspace {
 
     fn new_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.editing().template;
-        let name = self.settings.name_presets.create("New preset", &t);
+        let name = self
+            .settings
+            .name_presets
+            .create(&t!("names-new-preset-name"), &t);
         self.presets_changed(cx);
         self.edit_preset(name, window, cx);
     }
@@ -177,7 +181,7 @@ impl Workspace {
     fn delete_preset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.editing().name;
         if self.settings.name_presets.delete(&name) {
-            self.status = format!("Deleted the name preset \"{name}\"");
+            self.status = t!("status-names-deleted", name = name.clone());
             self.presets_changed(cx);
             let next = self.presets().scan_preset().name;
             self.edit_preset(next, window, cx);
@@ -358,10 +362,10 @@ impl Workspace {
         let dir = self.output_dir();
         match self.export_target(i, ext, "", clock::now()) {
             Ok(Target::Skipped(path)) => {
-                self.status = format!(
-                    "Not exported: {} exists (the preset \"{}\" skips existing files)",
-                    path.display(),
-                    p.name
+                self.status = t!(
+                    "status-names-skipped",
+                    path = path.display().to_string(),
+                    preset = p.name.clone()
                 );
                 cx.notify();
             }
@@ -370,7 +374,10 @@ impl Workspace {
                 self.export_to(path, cx);
             }
             Err(e) => {
-                self.status = format!("Export failed: {}: {e}", dir.display());
+                self.status = t!(
+                    "status-export-error",
+                    error = format!("{}: {e}", dir.display())
+                );
                 cx.notify();
             }
         }
@@ -443,14 +450,19 @@ impl Workspace {
         for (i, j) in jobs.iter().enumerate() {
             let name = format!("{}.fff", j.name);
             let note = if seen.contains(&name) {
-                Some("same name as above: gets a number".to_string())
+                Some(t!("names-same-as-above"))
             } else if dir.join(&name).exists() {
                 Some(exists_note(p.conflict))
             } else {
                 None
             };
             seen.push(name.clone());
-            out.push((if i == 0 { "Next scans" } else { "" }, name, note));
+            let label = if i == 0 {
+                t!("names-next-scans")
+            } else {
+                String::new()
+            };
+            out.push((label, name, note));
             let mut f = self.job_fields(i + 1, j, now);
             f.catalog = self
                 .predicted_catalog(i)
@@ -466,7 +478,7 @@ impl Workspace {
             let e = t.expand(&self.doc_fields(i, now));
             let name = e.display(ext);
             let note = dir.join(&name).exists().then(|| exists_note(p.conflict));
-            out.push(("Selected document", name, note));
+            out.push((t!("names-selected-document"), name, note));
             for m in e.missing {
                 if !missing.contains(&m) {
                     missing.push(m);
@@ -475,10 +487,10 @@ impl Workspace {
         }
         if !missing.is_empty() {
             let list: Vec<String> = missing.iter().map(|m| format!("{{{m}}}")).collect();
-            problems.push(format!(
-                "No value for {}: left empty. Give a fallback, e.g. {{{}|none}}.",
-                list.join(", "),
-                missing[0]
+            problems.push(t!(
+                "names-no-value",
+                vars = list.join(", "),
+                first = missing[0]
             ));
         }
         (out, problems)
@@ -496,15 +508,19 @@ impl Workspace {
             let on = preset.name == editing.name;
             let mut tags = Vec::new();
             if preset.name == presets.scans {
-                tags.push("scans");
+                tags.push(t!("names-tag-scans"));
             }
             if preset.name == presets.exports {
-                tags.push("exports");
+                tags.push(t!("names-tag-exports"));
             }
             let label = if tags.is_empty() {
                 preset.name.clone()
             } else {
-                format!("{} ({})", preset.name, tags.join(", "))
+                t!(
+                    "names-preset-tags",
+                    name = preset.name.clone(),
+                    tags = tags.join(", ")
+                )
             };
             let id = SharedString::from(format!("name-preset-{i}"));
             let name = preset.name.clone();
@@ -532,7 +548,7 @@ impl Workspace {
                     })),
             ));
         }
-        let action = |id: &'static str, ic: IconName, label: &'static str, tip: &'static str| {
+        let action = |id: &'static str, ic: IconName, label: String, tip: String| {
             button(id, ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(ic))
                 .label(label)
@@ -546,8 +562,8 @@ impl Workspace {
                 action(
                     "name-new",
                     IconName::Plus,
-                    "New",
-                    "A new preset from this one's template",
+                    t!("names-new"),
+                    t!("names-new-tip"),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.new_preset(window, cx))),
             ))
@@ -556,8 +572,8 @@ impl Workspace {
                 action(
                     "name-dup",
                     IconName::Copy,
-                    "Duplicate",
-                    "Copy this preset to edit it",
+                    t!("names-duplicate"),
+                    t!("names-duplicate-tip"),
                 )
                 .on_click(cx.listener(|this, _, window, cx| this.duplicate_preset(window, cx))),
             ))
@@ -566,8 +582,8 @@ impl Workspace {
                 action(
                     "name-delete",
                     IconName::Trash,
-                    "Delete",
-                    "Delete this preset",
+                    t!("names-delete"),
+                    t!("names-delete-tip"),
                 )
                 .disabled(built_in)
                 .on_click(cx.listener(|this, _, window, cx| this.delete_preset(window, cx))),
@@ -578,8 +594,8 @@ impl Workspace {
                 action(
                     "name-use-scans",
                     IconName::ScanLine,
-                    "Use for scans",
-                    "Batch scans are saved with this preset",
+                    t!("names-use-scans"),
+                    t!("names-use-scans-tip"),
                 )
                 .disabled(presets.scans == editing.name)
                 .on_click(cx.listener(|this, _, _, cx| this.use_preset(true, cx))),
@@ -589,8 +605,8 @@ impl Workspace {
                 action(
                     "name-use-exports",
                     IconName::ImageDown,
-                    "Use for exports",
-                    "Exports and Save As are named with this preset",
+                    t!("names-use-exports"),
+                    t!("names-use-exports-tip"),
                 )
                 .disabled(presets.exports == editing.name)
                 .on_click(cx.listener(|this, _, _, cx| this.use_preset(false, cx))),
@@ -611,10 +627,7 @@ impl Workspace {
                 )
             })
             .when(built_in, |d| {
-                d.child(Workspace::note(
-                    "Built-in presets cannot be changed: Duplicate one to edit it.",
-                    cx,
-                ))
+                d.child(Workspace::note(t!("names-built-in"), cx))
             });
 
         let (preview, problems) = self.name_preview(&editing, clock::now());
@@ -625,11 +638,8 @@ impl Workspace {
             .text_role(TextRole::Caption, cx)
             .numeric();
         if preview.is_empty() && !errors {
-            preview_box = preview_box.child(
-                div()
-                    .text_color(p.muted)
-                    .child("Select a preview or a scan to see its file name here."),
-            );
+            preview_box =
+                preview_box.child(div().text_color(p.muted).child(t!("names-preview-empty")));
         }
         for (label, name, note) in preview {
             preview_box = preview_box.child(
@@ -664,18 +674,19 @@ impl Workspace {
                     .h_flex()
                     .items_start()
                     .gap_2()
-                    .child(div().flex_1().min_w_0().child(Workspace::note(
-                        "Variables in braces; {seq:4} pads to 0042, {date:%Y%m%d} formats a date, \
-                         {stock|none} gives a fallback, / makes a subfolder.",
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Workspace::note(t!("names-template-note"), cx)),
+                    )
                     .child(tid(
                         "name-vars",
                         button("name-vars", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .label(if self.names.show_vars {
-                                "Hide variables"
+                                t!("names-hide-vars")
                             } else {
-                                "All variables"
+                                t!("names-all-vars")
                             })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.names.show_vars = !this.names.show_vars;
@@ -705,11 +716,12 @@ impl Workspace {
             div()
                 .v_flex()
                 .gap_1()
-                .child(div().text_role(TextRole::Caption, cx).text_color(p.warn).child(
-                    "Replace existing files with the same name? Scans and exports with this \
-                     preset will overwrite them without asking again (a file open in Flexdrum is \
-                     never replaced).",
-                ))
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.warn)
+                        .child(t!("names-overwrite-confirm")),
+                )
                 .child(
                     div()
                         .h_flex()
@@ -722,7 +734,7 @@ impl Workspace {
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .label("Replace files")
+                            .label(t!("names-replace-files"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.pick_conflict(Conflict::Overwrite, true, cx)
                             })),
@@ -735,7 +747,7 @@ impl Workspace {
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .label("Cancel")
+                            .label(t!("export-cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.names.confirm_overwrite = false;
                                 cx.notify();
@@ -746,16 +758,9 @@ impl Workspace {
         } else {
             Workspace::note(
                 match editing.conflict {
-                    Conflict::Counter => {
-                        "An existing file is kept; the new one gets a number: \"name 2\"."
-                    }
-                    Conflict::Skip => {
-                        "An existing file is kept and nothing is written: batch scans leave out \
-                         crops whose file exists, exports stop."
-                    }
-                    Conflict::Overwrite => {
-                        "An existing file is replaced (never one open in Flexdrum)."
-                    }
+                    Conflict::Counter => t!("names-conflict-counter"),
+                    Conflict::Skip => t!("names-conflict-skip"),
+                    Conflict::Overwrite => t!("names-conflict-overwrite"),
                 },
                 cx,
             )
@@ -772,34 +777,40 @@ impl Workspace {
                         .child(tid("name-seq", Input::new(&i).small())),
                 )
             })
-            .child(div().flex_1().min_w_0().child(Workspace::note(
-                "The next {seq}; {roll_seq} and {day_seq} count per roll and per day. Counters \
-                 move on only when a file is written.",
-                cx,
-            )));
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Workspace::note(t!("names-seq-note"), cx)),
+            );
 
         div()
             .v_flex()
             .child(Workspace::pref_row(
-                "Presets",
+                &t!("names-presets"),
                 div().v_flex().gap_1().child(list).child(actions),
                 None,
                 cx,
             ))
-            .child(Workspace::pref_row("Name", name_field, None, cx))
-            .child(Workspace::pref_row("Template", template_field, None, cx))
+            .child(Workspace::pref_row(&t!("names-name"), name_field, None, cx))
             .child(Workspace::pref_row(
-                "If the file exists",
+                &t!("names-template"),
+                template_field,
+                None,
+                cx,
+            ))
+            .child(Workspace::pref_row(
+                &t!("names-if-exists"),
                 conflict,
                 Some(conflict_note),
                 cx,
             ))
-            .child(Workspace::pref_row("Next number", seq, None, cx))
+            .child(Workspace::pref_row(&t!("names-next-number"), seq, None, cx))
     }
 }
 
 /// One example in the editor: a label, the file name, a note (exists, duplicate).
-type PreviewLine = (&'static str, String, Option<String>);
+type PreviewLine = (String, String, Option<String>);
 
 /// The variable list shown under the template.
 fn vars_help(cx: &App) -> Div {
@@ -844,11 +855,10 @@ fn vars_help(cx: &App) -> Div {
 
 fn exists_note(c: Conflict) -> String {
     match c {
-        Conflict::Counter => "exists: the new file gets a number",
-        Conflict::Skip => "exists: skipped",
-        Conflict::Overwrite => "exists: replaced",
+        Conflict::Counter => t!("names-exists-counter"),
+        Conflict::Skip => t!("names-exists-skip"),
+        Conflict::Overwrite => t!("names-exists-overwrite"),
     }
-    .into()
 }
 
 /// A template, or FlexColor's when it has errors (the editor shows them).

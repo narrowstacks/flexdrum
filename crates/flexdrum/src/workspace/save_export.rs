@@ -14,6 +14,7 @@ use super::prefs::AppSettings;
 use super::tasks::Task;
 use super::{SaveState, Workspace};
 use crate::doc::Kind;
+use crate::t;
 
 impl Workspace {
     /// Where scans are written: `FLEXDRUM_OUTPUT_DIR`, the chosen folder, or Pictures.
@@ -97,7 +98,7 @@ impl Workspace {
                 .to_string_lossy()
                 .into_owned()
         };
-        let task = Task::new("Exporting", name(&path)).status("Exporting look as LUT...");
+        let task = Task::new("Exporting", name(&path)).status(t!("lut-exporting"));
         let p = path.clone();
         self.run_task(
             task,
@@ -106,15 +107,14 @@ impl Workspace {
             move || lut::export_with_input(&doc, &p, &title, &opts),
             move |w, result, _| {
                 w.status = match result {
-                    Ok(r) => format!(
-                        "Exported look LUT {} with its input {} (Delta E to Flexdrum's \
-                         render: mean {:.2}, max {:.2})",
-                        name(&path),
-                        name(&lut::input_path(&path)),
-                        r.accuracy.mean,
-                        r.accuracy.max
+                    Ok(r) => t!(
+                        "status-lut-exported",
+                        file = name(&path),
+                        input = name(&lut::input_path(&path)),
+                        mean = crate::i18n::decimal(r.accuracy.mean, 2),
+                        max = crate::i18n::decimal(r.accuracy.max, 2)
                     ),
-                    Err(e) => format!("LUT export failed: {e}"),
+                    Err(e) => t!("status-lut-failed", error = e.to_string()),
                 };
             },
         );
@@ -161,9 +161,9 @@ impl Workspace {
                 w.status = match result {
                     Ok(hashes) => {
                         w.library_file_saved(path.clone(), crate::clock::now(), hashes, cx);
-                        format!("Saved {}", path.display())
+                        t!("status-saved", path = path.display().to_string())
                     }
-                    Err(e) => format!("Save failed: {e}"),
+                    Err(e) => t!("status-save-failed", error = e.to_string()),
                 };
                 cx.notify();
             });
@@ -222,16 +222,16 @@ impl Workspace {
                     }
                 }
                 w.status = match result {
-                    Ok(_) => format!("Saved {}", path.display()),
-                    Err(e) => format!("Save failed: {e}"),
+                    Ok(_) => t!("status-saved", path = path.display().to_string()),
+                    Err(e) => t!("status-save-failed", error = e.to_string()),
                 };
             },
         );
     }
 
     pub(super) fn choose_output_dir(&mut self, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::Folders, "Choose", |w, dir, cx| {
-            w.status = format!("Scans now go to {}", dir.display());
+        pick_path(cx, PickKind::Folders, &t!("output-choose"), |w, dir, cx| {
+            w.status = t!("status-output-dir", folder = dir.display().to_string());
             w.settings.output_dir = Some(dir);
             w.save_settings(cx);
         });

@@ -22,6 +22,7 @@ use super::testid::tid;
 use super::{Sheet, Workspace};
 use crate::doc::Kind;
 use crate::joblog::{self, Record, Status};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, checkbox, segment};
 
@@ -102,10 +103,7 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 /// export is ever recorded against a file that is gone from where the library knows it (a
 /// restored 3F is found again by its hash through Relink).
 fn unlinked_note() -> String {
-    format!(
-        "exported without a link (its source is going to the {})",
-        crate::i18n::trash_label()
-    )
+    t!("export-unlinked-note", trash = crate::i18n::trash_label())
 }
 
 fn linked_source<T>(source: Option<T>, trash: Option<&Path>) -> Option<T> {
@@ -193,7 +191,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         if self.export_docs().is_empty() {
-            self.status = "Nothing to export: mark scans in the filmstrip first".into();
+            self.status = t!("status-batch-nothing");
             cx.notify();
             return;
         }
@@ -274,7 +272,7 @@ impl Workspace {
         }
         self.bx.trash = false;
         self.close_sheet(window, cx);
-        self.status = format!("Exporting {queued} document{}...", plural(queued));
+        self.status = t!("status-batch-exporting", count = queued);
         self.peek_drawer(cx);
         self.run_exports(cx);
     }
@@ -314,7 +312,7 @@ impl Workspace {
             self.bx.items[k].state = ExportState::Running;
             self.bx.running = true;
             let item = self.bx.items[k].clone();
-            self.status = format!("Exporting {}...", item.name);
+            self.status = t!("status-exporting", name = item.name.clone());
             cx.spawn(async move |this, cx| {
                 let (path, spec, trash) =
                     (item.path.clone(), item.spec.clone(), item.trash.clone());
@@ -354,11 +352,19 @@ impl Workspace {
                         w.log_export(&done, result.clone().map(|_| ()), crate::clock::now());
                     }
                     w.status = match &result {
-                        Ok(_) => format!("Exported {}", item.path.display()),
-                        Err(e) => format!("Export of {} failed: {e}", item.name),
+                        Ok(_) => t!("status-exported", path = item.path.display().to_string()),
+                        Err(e) => t!(
+                            "status-export-failed",
+                            name = item.name.clone(),
+                            error = e.clone()
+                        ),
                     };
                     if let Some(n) = &note {
-                        w.status += &format!("; {n}");
+                        w.status = t!(
+                            "status-with-note",
+                            status = w.status.clone(),
+                            note = n.clone()
+                        );
                     }
                     if !w.bx.items.iter().any(|e| e.state == ExportState::Waiting) {
                         let failed =
@@ -367,9 +373,7 @@ impl Workspace {
                                 .filter(|e| matches!(e.state, ExportState::Failed(_)))
                                 .count();
                         if failed > 0 {
-                            w.status = format!(
-                                "Batch export done, {failed} failed: see the queue's Log tab"
-                            );
+                            w.status = t!("status-batch-done-failed", failed = failed);
                         }
                     }
                     w.run_exports(cx);
@@ -460,12 +464,18 @@ impl Workspace {
             seg = seg.child(tid(
                 id.clone(),
                 div().min_w(px(96.)).child(
-                    segment(id, &pr.name, None, pr.name == preset.name, false, cx).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.settings.batch.preset = name.clone();
-                            this.save_settings(cx);
-                        }),
-                    ),
+                    segment(
+                        id,
+                        &export_draft::shown_name(&pr.name),
+                        None,
+                        pr.name == preset.name,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.batch.preset = name.clone();
+                        this.save_settings(cx);
+                    })),
                 ),
             ));
         }
@@ -484,50 +494,47 @@ impl Workspace {
         let trash = self.bx.trash;
         let link_exports = self.settings.link_exports;
         let start_label = if trash && sources > 0 {
-            format!(
-                "Export {n}, then move {sources} 3F file{} to the {}",
-                plural(sources),
-                crate::i18n::trash_label()
+            t!(
+                "batch-start-and-move",
+                count = n,
+                sources = sources,
+                trash = crate::i18n::trash_label()
             )
         } else {
-            format!("Export {n}")
+            t!("batch-start", count = n)
         };
         div()
             .v_flex()
             .gap_2()
             .pt_2()
-            .child(div().text_role(TextRole::Body, cx).child(format!(
-                "{n} document{}: {}{}",
-                plural(n),
-                names.join(", "),
-                if more > 0 {
-                    format!(" and {more} more")
-                } else {
-                    String::new()
-                }
-            )))
+            .child(div().text_role(TextRole::Body, cx).child(if more > 0 {
+                t!(
+                    "batch-documents-more",
+                    count = n,
+                    names = names.join(", "),
+                    more = more
+                )
+            } else {
+                t!("batch-documents", count = n, names = names.join(", "))
+            }))
             .child(seg)
-            .child(caption(format!(
-                "{}{}",
-                preset.describe(),
-                if preset.suffix.is_empty() {
-                    String::new()
-                } else {
-                    format!(". Names end in {}", preset.suffix.trim())
-                }
-            )))
-            .child(caption(format!(
-                "Into {}, named by the exports' file name preset. One at a time in the \
-                 background; the queue shows progress and the Log tab every result.",
-                self.output_dir().display()
+            .child(caption(if preset.suffix.is_empty() {
+                preset.describe()
+            } else {
+                t!(
+                    "batch-preset-suffix",
+                    preset = preset.describe(),
+                    suffix = preset.suffix.trim().to_string()
+                )
+            }))
+            .child(caption(t!(
+                "batch-where",
+                folder = self.output_dir().display().to_string()
             )))
             .child(tid(
                 "bx-trash",
                 checkbox("bx-trash")
-                    .label(format!(
-                        "Move each source 3F to the {} once its export is checked",
-                        crate::i18n::trash_label()
-                    ))
+                    .label(t!("batch-move-sources", trash = crate::i18n::trash_label()))
                     .checked(trash)
                     .disabled(sources == 0)
                     .on_click(cx.listener(|this, on: &bool, _, cx| {
@@ -536,21 +543,21 @@ impl Workspace {
                     })),
             ))
             .child(caption(if sources == 0 {
-                "None of these documents has a 3F file on disk.".into()
+                t!("batch-no-sources")
             } else if trash {
-                format!(
-                    "A 3F goes only after its export is written and reads back whole; a failed \
-                     export keeps it. The {} keeps them until you empty it ({sources} of {n} \
-                     have a 3F).{}",
-                    crate::i18n::trash_label(),
-                    if link_exports {
-                        " Those exports are written without a link to their 3F."
-                    } else {
-                        ""
-                    }
-                )
+                let note = t!(
+                    "batch-move-note",
+                    trash = crate::i18n::trash_label(),
+                    sources = sources,
+                    count = n
+                );
+                if link_exports {
+                    t!("batch-move-note-unlinked", note = note)
+                } else {
+                    note
+                }
             } else {
-                "Off: the 3F files stay where they are.".into()
+                t!("batch-move-off")
             }))
             .child(
                 div()
@@ -561,7 +568,7 @@ impl Workspace {
                     .child(tid(
                         "bx-cancel",
                         button("bx-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label("Cancel")
+                            .label(t!("export-cancel"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.close_sheet(window, cx)),
                             ),
@@ -606,10 +613,6 @@ fn export_bytes(spec: &ExportSpec, w: usize, h: usize) -> u64 {
         Format::Jxl => 0.75,
     };
     (px * per_px) as u64 + 64 * 1024
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]

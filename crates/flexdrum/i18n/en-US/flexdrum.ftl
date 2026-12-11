@@ -1105,3 +1105,324 @@ report-base-from-rebate = from the rebate of { $count } frame(s)
 report-base-estimated = estimated from the clearest film
 # $source: report-base-from-rebate or report-base-estimated.
 report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over it, channel mean. Bands: thin under { $thin }, dense over { $dense } D (shadows).
+
+## Export sheet
+
+export-size-full = Full size
+export-size-long = Long edge
+export-size-short = Short edge
+export-size-percent = Percent
+export-size-fit = Fit in box
+export-size-full-tip = Export all pixels of the scan.
+export-size-long-tip = Set the length of the longest side in pixels.
+export-size-short-tip = Set the length of the shortest side in pixels.
+export-size-percent-tip = Set the size as a percent of the scan.
+export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its shape.
+export-summary-flexcolor = { $width } x { $height } px, { -flexcolor } 3F
+export-summary-flexdrum = { $width } x { $height } px, { -app-name } 3F
+export-summary-dng = { $width } x { $height } px, linear DNG
+export-summary-linear-tiff = { $width } x { $height } px, linear TIFF 16-bit
+# $format: a file format such as JPEG; $bits: 8 or 16.
+export-summary = { $width } x { $height } px, { $format } { $bits }-bit
+export-summary-lossless = { $width } x { $height } px, { $format } { $bits }-bit, lossless
+export-summary-quality = { $width } x { $height } px, { $format } { $bits }-bit, quality { $quality }
+export-too-large = { $format } can have at most { $max } pixels on a side. Make the size smaller.
+export-group-start = Start from
+export-group-edited = Edited image
+export-group-raw = Raw
+export-group-3f = 3F file
+export-group-user = Your presets
+export-name-empty = Type a name.
+export-name-builtin = A built-in preset has this name. Type a different name.
+export-lossless = Lossless
+# The first preset: the export choices in Settings > Output as they are.
+export-preset-settings = Settings
+export-preset-name = Preset name
+export-preset-saved = Saved preset { $name }.
+export-preset-deleted = Deleted preset { $name }.
+export-badge-changed = CHANGED
+export-revert = Revert
+export-revert-tip = Go back to the preset as saved.
+export-kind = Kind
+export-3f-flexdrum = { -app-name } 3F
+export-3f-flexcolor = { -flexcolor } 3F
+export-3f-flexcolor-note = { -flexcolor } 4.8 can open this file.
+export-3f-flexdrum-note = Keeps all { -app-name } settings.
+export-3f-type = Type
+export-raw-dng = DNG
+export-raw-dng-tip = A linear DNG with the scanner's color matrices.
+export-raw-tiff = Linear TIFF
+export-raw-tiff-tip = A 16-bit linear TIFF. Use it in tools that do not read DNG.
+export-raw-note = { -app-name } inverts a negative into a linear positive. Slides are as scanned. No size, sharpening or color conversion.
+export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
+export-file-type = File type
+export-result = Result
+export-cancel = Cancel
+export-export = Export...
+export-changed-not-saved = Changed, not saved
+export-save = Save
+export-save-preset = Save as Preset...
+export-save-preset-tip = Keep these choices as a preset with a name.
+export-delete-preset = Delete Preset
+export-format = Format
+export-bits = { $bits }-bit
+export-bit-depth = Bit depth
+export-quality = Quality
+export-size = Size
+export-sharpening = Sharpening
+export-color-space = Color space
+export-avif-srgb = sRGB. AVIF is always sRGB.
+export-space-settings = As in Settings
+
+## Batch export
+
+# $trash: the Trash or the Recycle Bin.
+export-unlinked-note = exported without a link (its source is going to the { $trash })
+status-batch-nothing = Nothing to export: mark scans in the filmstrip first
+status-batch-exporting =
+    { $count ->
+        [one] Exporting { $count } document...
+       *[other] Exporting { $count } documents...
+    }
+status-exporting = Exporting { $name }...
+status-exported = Exported { $path }
+status-export-failed = Export of { $name } failed: { $error }
+# A status line with a note added after it.
+status-with-note = { $status }; { $note }
+status-batch-done-failed = Batch export done, { $failed } failed: see the queue's Log tab
+batch-start-and-move =
+    { $sources ->
+        [one] Export { $count }, then move { $sources } 3F file to the { $trash }
+       *[other] Export { $count }, then move { $sources } 3F files to the { $trash }
+    }
+batch-start = Export { $count }
+# $names: up to four document names, with commas.
+batch-documents =
+    { $count ->
+        [one] { $count } document: { $names }
+       *[other] { $count } documents: { $names }
+    }
+batch-documents-more =
+    { $count ->
+        [one] { $count } document: { $names } and { $more } more
+       *[other] { $count } documents: { $names } and { $more } more
+    }
+# $preset: what the preset writes; $suffix: the end of the file names.
+batch-preset-suffix = { $preset }. Names end in { $suffix }
+batch-where = Into { $folder }, named by the exports' file name preset. One at a time in the background; the queue shows progress and the Log tab every result.
+batch-move-sources = Move each source 3F to the { $trash } once its export is checked
+batch-no-sources = None of these documents has a 3F file on disk.
+batch-move-note = A 3F goes only after its export is written and reads back whole; a failed export keeps it. The { $trash } keeps them until you empty it ({ $sources } of { $count } have a 3F).
+batch-move-note-unlinked = { $note } Those exports are written without a link to their 3F.
+batch-move-off = Off: the 3F files stay where they are.
+
+## Save and LUT export
+
+lut-exporting = Exporting look as LUT...
+# Delta E: the color difference between the LUT and the app's own render.
+status-lut-exported = Exported look LUT { $file } with its input { $input } (Delta E to { -app-name }'s render: mean { $mean }, max { $max })
+status-lut-failed = LUT export failed: { $error }
+status-saved = Saved { $path }
+status-save-failed = Save failed: { $error }
+# Confirm button of the output folder picker.
+output-choose = Choose
+status-output-dir = Scans now go to { $folder }
+
+## Paste, close and disk space sheets
+
+# $groups: the groups of adjustments pasted, such as "tone, color".
+status-pasted = Pasted { $groups } onto { $changed } document(s)
+status-pasted-skipped = Pasted { $groups } onto { $changed } document(s); crops left alone on { $skipped } with a different frame size (see Paste Adjustments Selectively)
+paste-intro = Adjustments of { $from }, onto { $count } selected document(s).
+paste-any-frame = Paste crops onto frames of a different size
+paste-any-frame-note = Crops and orientation move between previews, or between scans, and crops only between the same frame unless that box is checked.
+paste-apply = Paste
+# A list of names with how many more are not shown.
+names-and-more = { $names } and { $more } more
+close-unsaved = { $count } of { $total } document(s) have unsaved changes. Closing discards them.
+close-keep-open = Keep Open
+close-discard = Close Without Saving
+status-disk-short = Not enough disk space: needs about { $need }, { $free } free
+disk-scan-anyway = Scan Anyway
+disk-export-anyway = Export Anyway
+# $what: "scan" or "export". $need, $free and $spare are sizes such as "1.2 GB".
+disk-short =
+    { $what ->
+        [scan] This scan
+       *[export] This export
+    } writes about { $need }, and the disk holding { $folder } has { $free } free. That leaves less than the { $spare } { -app-name } keeps spare; if the disk fills up, the file being written fails partway.
+disk-short-help = Free some space, choose another output folder (Settings > Output), or scan fewer crops or at a lower resolution.
+status-disk-canceled = Canceled: not enough disk space
+
+## Linked exports (round trip)
+
+status-export-error = Export failed: { $error }
+status-roundtrip-no-link = This document has no linked export; export it, or open an export
+status-roundtrip-checking = Checking { $name }...
+status-roundtrip-gone = The linked export is no longer there; export again
+status-roundtrip-paused = Update paused: the export may have been edited elsewhere
+status-roundtrip-updating = Updating { $name }...
+status-roundtrip-updated = Updated { $name } ({ $width } x { $height } px)
+status-roundtrip-update-failed = Update failed: { $error }
+status-roundtrip-unlinked = Unlinked the export
+status-roundtrip-opening = Opening the source of { $name }...
+# Why the source scan of an export cannot be opened.
+roundtrip-why-offline = { $name } is in the library but its file is offline
+roundtrip-why-missing = it is not in the library and not at its recorded path
+status-roundtrip-source-missing = The source scan of { $name } is not available
+# A history step: the setting an export was made with.
+roundtrip-step = From export { $name }
+# $setting: what happened to the scan's setting.
+status-roundtrip-opened = Opened { $name } from { $export }: { $setting ->
+        [loaded] its setting is loaded
+        [same] the scan already has its setting
+       *[too-large] its setting was too large for the file, so the scan keeps its own
+    }. Update Export (File menu) writes the new render back
+# Confirm button of the file picker that points to a source scan.
+roundtrip-use-scan = Use This Scan
+roundtrip-edited-outside = { $name } was changed in another program since { -app-name } wrote it. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
+roundtrip-unknown-writer = { -app-name } has no record of writing { $name } on this computer, so changes made in another program cannot be ruled out. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
+roundtrip-replace-anyway = Replace Anyway
+roundtrip-update-anyway = Update Anyway
+roundtrip-save-new-note = Save as New File exports the render to another name and leaves this file alone.
+roundtrip-save-new = Save as New File...
+# Added after a file path: the start of the file's content hash.
+roundtrip-content-hash = { " " }(content { $hash }...)
+roundtrip-source-missing = { $name } was made from a scan that is not available: { $why }.
+roundtrip-source-missing-help = Connect the drive and open the export again, search for the moved file, or point { -app-name } at the scan.
+roundtrip-find-moved = Find Moved Files...
+roundtrip-locate = Locate Scan...
+roundtrip-unlink-tip = Stop linking this export
+roundtrip-linked-note = { $format } export; Update Export renders this scan again over the file and keeps its keywords and ratings.
+
+## Scanner firmware
+
+firmware-damaged = The stored firmware is damaged: { $error }
+status-firmware-needed = Import the scanner firmware from { -flexcolor } first.
+firmware-starting = Starting
+# $status: the firmware set's state, such as "Verified".
+status-firmware = Scanner firmware: { $status }
+status-firmware-imported = Scanner firmware imported
+# $step: what the import is doing now.
+firmware-step = { $step }...
+# $files: the firmware files and their versions.
+firmware-installed = Flextight 848 firmware, { $status }: { $files }
+# $source: the download or folder the firmware came from.
+firmware-from = From { $source }
+firmware-none = No firmware imported yet.
+firmware-open-downloads = Open Hasselblad downloads
+firmware-intro = A Flextight needs its firmware from Hasselblad's { -flexcolor }. It is not included with { -app-name }: download { -flexcolor } yourself, and { -app-name } copies only the firmware out of it, checks it and keeps it on this computer.
+firmware-download = Download { -flexcolor }
+firmware-download-note = For Mac or Windows. Either works; your computer does not need to match.
+firmware-import = Import the download
+firmware-import-note = Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
+firmware-import-again = Import again...
+firmware-choose-installer = Choose installer...
+firmware-simulator-note = No scanner? The simulator works without firmware.
+firmware-use-simulator = Use simulator
+firmware-done = Done
+firmware-later = Later
+firmware-reimport = Re-import...
+prefs-firmware-group = Scanner firmware
+prefs-firmware-note = Needed to connect a real scanner; the simulator works without it. Copied from your own { -flexcolor } download, never shipped with { -app-name }.
+
+## File name presets
+
+# The default name of a new file name preset; it is saved in Settings.
+names-new-preset-name = New preset
+status-names-deleted = Deleted the name preset "{ $name }"
+status-names-skipped = Not exported: { $path } exists (the preset "{ $preset }" skips existing files)
+names-same-as-above = same name as above: gets a number
+names-next-scans = Next scans
+names-selected-document = Selected document
+# $vars: template variables in braces; $first: the first variable's name, without braces.
+names-no-value = No value for { $vars }: left empty. Give a fallback, e.g. {"{"}{ $first }|none{"}"}.
+names-tag-scans = scans
+names-tag-exports = exports
+# A preset name with what it is used for, such as "FlexColor (scans, exports)".
+names-preset-tags = { $name } ({ $tags })
+names-new = New
+names-new-tip = A new preset from this one's template
+names-duplicate = Duplicate
+names-duplicate-tip = Copy this preset to edit it
+names-delete = Delete
+names-delete-tip = Delete this preset
+names-use-scans = Use for scans
+names-use-scans-tip = Batch scans are saved with this preset
+names-use-exports = Use for exports
+names-use-exports-tip = Exports and Save As are named with this preset
+names-built-in = Built-in presets cannot be changed: Duplicate one to edit it.
+names-preview-empty = Select a preview or a scan to see its file name here.
+# Keep the variables in braces as they are.
+names-template-note = Variables in braces; {"{"}seq:4{"}"} pads to 0042, {"{"}date:%Y%m%d{"}"} formats a date, {"{"}stock|none{"}"} gives a fallback, / makes a subfolder.
+names-hide-vars = Hide variables
+names-all-vars = All variables
+names-overwrite-confirm = Replace existing files with the same name? Scans and exports with this preset will overwrite them without asking again (a file open in { -app-name } is never replaced).
+names-replace-files = Replace files
+names-conflict-counter = An existing file is kept; the new one gets a number: "name 2".
+names-conflict-skip = An existing file is kept and nothing is written: batch scans leave out crops whose file exists, exports stop.
+names-conflict-overwrite = An existing file is replaced (never one open in { -app-name }).
+names-seq-note = The next {"{"}seq{"}"}; {"{"}roll_seq{"}"} and {"{"}day_seq{"}"} count per roll and per day. Counters move on only when a file is written.
+names-presets = Presets
+names-name = Name
+names-template = Template
+names-if-exists = If the file exists
+names-next-number = Next number
+names-exists-counter = exists: the new file gets a number
+names-exists-skip = exists: skipped
+names-exists-overwrite = exists: replaced
+
+## Holder editor
+
+# $name: the aperture's name; $width and $length in millimeters.
+holder-aperture-label = { $name }  { $width } x { $length } mm
+holder-code-invalid = Holder codes are hex, 1000 to 4FFF (as { -flexcolor }'s custom holders).
+holder-overlap = { $first } and { $second } overlap by { $mm } mm
+# $pairs: one or more holder-overlap lines, with semicolons.
+holder-overlap-note = { $pairs }. Split frames overlap like { -flexcolor }'s, so nothing between them is missed.
+holder-deleted = This holder was deleted.
+holder-aperture-row = at { $offset } mm, { $width } x { $length }
+holder-custom = CUSTOM HOLDER
+holder-name = Name
+holder-code = Code
+# Short for hexadecimal, after the holder code field.
+holder-hex = hex
+holder-code-note = With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.
+holder-base-free = Based on { $frame }: any width up to { $max } mm.
+holder-base-fixed = Based on { $frame }: width fixed by that frame's optics.
+holder-base-unknown = Unknown base frame.
+holder-list-under = LIST UNDER
+holder-show-backdrop = Show preview behind apertures
+holder-no-backdrop = No preview yet: press Preview with the holder in the scanner and it appears in the drawing.
+holder-apertures = APERTURES
+holder-add = Add
+holder-no-room = No room for another aperture of this length.
+holder-split = Split into { $n }
+holder-split-tip = Divide this aperture into equal, slightly overlapping frames (like { -flexcolor }'s Split)
+holder-selected = SELECTED APERTURE
+holder-offset = Offset
+holder-width = Width
+holder-length = Length
+holder-drag-note = Drag the aperture in the drawing to move it, or its bottom edge to change its length.
+holder-dismiss = Dismiss
+holder-preview-aperture = Preview this aperture
+holder-delete = Delete holder
+
+## Holder and frame list
+
+holder-frame-dpi = { $dpi } dpi
+holder-edit = Edit holder
+holder-custom-group = Custom holders
+holder-custom-empty = Your own holders and frames appear with the standard ones, under the format you choose.
+holder-new = New from selected
+holder-new-tip = Start a custom holder from the selected frame's size and position
+holder-import = Import { -flexcolor }...
+holder-import-tip = Bring custom frames and holders over from { -flexcolor }'s "FlexColor Frame Preferences.xml"
+# $detected: what holder detection found, such as "Holder: 35 mm strip".
+holder-note-detected = { $detected }. Preview reads the holder again.
+holder-note-auto = Preview reads the holder's code and picks the frame.
+holder-note-manual = Previewing { $frame } as chosen below.
+holder-title = Holder
+holder-auto = Detect holder automatically
+holder-pill = Holder: { $frame }
+holder-pill-auto = Holder: { $frame } (auto)

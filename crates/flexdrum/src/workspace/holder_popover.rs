@@ -11,6 +11,7 @@ use super::Workspace;
 use super::inspector::InspectorTab;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{
@@ -51,7 +52,10 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .numeric()
                     .text_color(row_muted(&p))
-                    .child(format!("{dpi:.0} dpi")),
+                    .child(t!(
+                        "holder-frame-dpi",
+                        dpi = crate::i18n::decimal(f64::from(dpi), 0)
+                    )),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.frame = f;
@@ -129,7 +133,7 @@ impl Workspace {
                             tool_button(
                                 ("edit-holder", id as usize),
                                 IconName::SlidersHorizontal,
-                                "Edit holder",
+                                t!("holder-edit"),
                             )
                             .xsmall()
                             .on_click(cx.listener(
@@ -153,12 +157,24 @@ impl Workspace {
         // New / import, at the end of the list.
         let collapsed = self.collapsed.contains("Custom holders");
         list = list.child(
-            section_header("group-custom", "Custom holders", None, Some(collapsed), cx)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_section("Custom holders", cx))),
+            section_header(
+                "group-custom",
+                &t!("holder-custom-group"),
+                None,
+                Some(collapsed),
+                cx,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_section("Custom holders", cx))),
         );
         if !collapsed {
             if self.profiles.read(cx).store.holders.is_empty() {
-                list = list.child(div().px_2().text_role(TextRole::Caption, cx).text_color(p.muted).child("Your own holders and frames appear with the standard ones, under the format you choose."));
+                list = list.child(
+                    div()
+                        .px_2()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(t!("holder-custom-empty")),
+                );
             }
             list = list.child(
                 div()
@@ -167,24 +183,32 @@ impl Workspace {
                     .gap_1()
                     .px_2()
                     .pt_1()
-                    .child(tid("new-holder", button("new-holder", ButtonKind::Secondary, ButtonSize::XSmall, cx)
+                    .child(tid(
+                        "new-holder",
+                        button("new-holder", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                             .icon(icon(IconName::Plus))
-                            .label("New from selected")
-                            .tooltip("Start a custom holder from the selected frame's size and position")
-                            .on_click(cx.listener(|this, _, window, cx| this.new_holder(window, cx))),))
-                    .child(tid("import-holders", button("import-holders", ButtonKind::Ghost, ButtonSize::XSmall, cx)
+                            .label(t!("holder-new"))
+                            .tooltip(t!("holder-new-tip"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.new_holder(window, cx)),
+                            ),
+                    ))
+                    .child(tid(
+                        "import-holders",
+                        button("import-holders", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .icon(icon(IconName::FolderOpen))
-                            .label("Import FlexColor...")
-                            .tooltip("Bring custom frames and holders over from FlexColor's \"FlexColor Frame Preferences.xml\"")
-                            .on_click(cx.listener(|this, _, _, cx| this.import_holders(cx))),)),
+                            .label(t!("holder-import"))
+                            .tooltip(t!("holder-import-tip"))
+                            .on_click(cx.listener(|this, _, _, cx| this.import_holders(cx))),
+                    )),
             );
         }
 
         let auto = self.settings.auto_detect_holder;
         let note = match (&self.detected, auto) {
-            (Some(d), true) => format!("{d}. Preview reads the holder again."),
-            (None, true) => "Preview reads the holder's code and picks the frame.".to_string(),
-            (_, false) => format!("Previewing {} as chosen below.", self.frame.name),
+            (Some(d), true) => t!("holder-note-detected", detected = d.clone()),
+            (None, true) => t!("holder-note-auto"),
+            (_, false) => t!("holder-note-manual", frame = self.frame.name),
         };
         let warn = auto
             && self
@@ -200,7 +224,7 @@ impl Workspace {
             .bg(p.panel)
             .child(section_header(
                 "holder-head",
-                "Holder",
+                &t!("holder-title"),
                 Some(IconName::Frame),
                 None,
                 cx,
@@ -208,7 +232,7 @@ impl Workspace {
             .child(tid(
                 "auto-holder",
                 checkbox("auto-holder")
-                    .label("Detect holder automatically")
+                    .label(t!("holder-auto"))
                     .checked(auto)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_detect(cx))),
             ))
@@ -260,11 +284,11 @@ impl Workspace {
                 .child(select_content(
                     IconName::Frame,
                     warn,
-                    format!(
-                        "Holder: {}{}",
-                        self.frame.name,
-                        if auto { " (auto)" } else { "" }
-                    ),
+                    if auto {
+                        t!("holder-pill-auto", frame = self.frame.name)
+                    } else {
+                        t!("holder-pill", frame = self.frame.name)
+                    },
                     cx,
                 ))
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_holder_list(cx)))
