@@ -27,11 +27,11 @@ impl Workspace {
                 "cancel",
                 big(button("cancel", ButtonKind::Danger, ButtonSize::Large, cx)
                     .icon(icon(IconName::X))
-                    .label("Cancel")
-                    .tooltip("Cancel (Esc)")
+                    .label(crate::t!("footer-cancel"))
+                    .tooltip(crate::t!("footer-cancel-tooltip"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.session.cancel();
-                        this.status = "Canceling...".into();
+                        this.status = crate::t!("status-canceling");
                         cx.notify();
                     }))),
             )
@@ -41,8 +41,12 @@ impl Workspace {
                 big(
                     button("preview", ButtonKind::Secondary, ButtonSize::Large, cx)
                         .icon(icon(IconName::Eye))
-                        .label("Preview")
-                        .tooltip(shortcuts::with_hint("Preview", "Preview", cx))
+                        .label(crate::t!("footer-preview"))
+                        .tooltip(shortcuts::with_hint(
+                            &crate::t!("footer-preview"),
+                            "Preview",
+                            cx,
+                        ))
                         .unavailable(!can_scan)
                         .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
                 ),
@@ -66,7 +70,7 @@ impl Workspace {
                     None => b.icon(icon(IconName::ScanLine)),
                 })
                 .child(self.scan_button_content(cx))
-                .tooltip(shortcuts::with_hint("Scan", "Scan", cx))
+                .tooltip(shortcuts::with_hint(&crate::t!("footer-scan"), "Scan", cx))
                 .loading(running)
                 .unavailable(!usable)
                 .on_click(cx.listener(|this, _, _, cx| this.start_scan(cx))),
@@ -124,9 +128,8 @@ impl Workspace {
             .target_preview()
             .map_or(0, |i| self.docs[i].crops().len());
         match crops {
-            0 => "Scan frame".to_string(),
-            1 => "Scan 1 crop".to_string(),
-            n => format!("Scan {n} crops"),
+            0 => crate::t!("footer-scan-frame"),
+            n => crate::t!("scan-crops", count = n),
         }
     }
 
@@ -145,10 +148,11 @@ impl Workspace {
             .iter()
             .filter_map(|j| j.plan.as_ref().ok().map(|p| p.dpi))
             .fold(0.0, f32::max);
-        format!(
-            "{} \u{b7} {dpi:.0} dpi \u{b7} {}",
-            self.frame.name,
-            batch::format_bytes(total.bytes_3f)
+        crate::t!(
+            "footer-scan-caption",
+            frame = self.frame.name,
+            dpi = dpi.round(),
+            size = batch::format_bytes(total.bytes_3f)
         )
     }
 }
