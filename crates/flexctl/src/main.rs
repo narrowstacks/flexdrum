@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use flexdrum_acquisition::FitRequest;
 use flexdrum_acquisition::report::ScannerReport;
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::develop::{self, EngineKind, GrayMix};
@@ -707,7 +708,7 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
     }
     let details = flexdrum_acquisition::scan_details(&scan.info, !run.no_serial);
     let frame = scan.info.frame.name;
-    let doc = scan_document(scan, &details, out)?;
+    let doc = scan_document(scan, &details, out, run.spec.preview.then_some(frame))?;
     if run.spec.frame.is_none() {
         eprintln!("frame {frame} (from the holder)");
     }
@@ -747,12 +748,24 @@ fn open_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session>
 }
 
 /// A scan's document, its setting fitted from `out`.
-fn scan_document(scan: LinearScan, details: &ScanDetails, out: &Output) -> Result<ScanDocument> {
+/// `preview_frame` is the holder frame's name when the scan is a preview (`fit_hints`).
+fn scan_document(
+    scan: LinearScan,
+    details: &ScanDetails,
+    out: &Output,
+    preview_frame: Option<&str>,
+) -> Result<ScanDocument> {
     let mut data = scan.data;
     // The API hands 14-bit samples shifted to 16; the 3F keeps them as the scanner sent them.
     data.iter_mut().for_each(|v| *v >>= 2);
     let image = Image::from_interleaved(scan.width as usize, data);
-    let setting = fit_setting(base_setting(out)?, out, &image, Some(scan.dpi))?;
+    let setting = fit_setting(
+        base_setting(out)?,
+        out,
+        &image,
+        Some(scan.dpi),
+        preview_frame,
+    )?;
     Ok(flexdrum_acquisition::finish_scan(
         image,
         details,
@@ -789,7 +802,7 @@ fn scan_failed(
             dng: None,
             ..out.clone()
         };
-        let written = scan_document(p.scan, &details, out)
+        let written = scan_document(p.scan, &details, out, None)
             .and_then(|doc| write_outputs(&doc, &only_3f, output, frame, None));
         match written {
             Ok(w) => {
@@ -968,6 +981,7 @@ fn fit_setting(
     out: &Output,
     image: &Image,
     dpi: Option<f32>,
+    preview_frame: Option<&str>,
 ) -> Result<ImageSetting> {
     let engine = out.engine;
     if out.flexcolor && engine != EngineKind::Classic {
@@ -975,31 +989,25 @@ fn fit_setting(
             "note: FlexColor only understands the classic engine; the file keeps the classic setting"
         );
     }
-    let hints = develop::FitHints {
-        size_cm: dpi
-            .filter(|d| *d > 0.0)
-            .map(|d| flexdrum_acquisition::finish::size_cm(image, d)),
-        ..Default::default()
-    };
-    let mut s = develop::fit_with(s, engine, image, out.preset.is_none(), hints)?;
-    if let Some(r) = out.restore_fade {
-        match develop::restore_fade(&s, r, image, None, hints) {
-            Some(t) => s = t,
-            None => eprintln!(
-                "note: --restore-fade applies to color slides on the Print or Flat engine"
-            ),
-        }
-    }
-    develop::set_gray_mix(
-        &mut s,
-        match out.gray_mix {
+    let size_cm = dpi
+        .filter(|d| *d > 0.0)
+        .map(|d| flexdrum_acquisition::finish::size_cm(image, d));
+    let req = FitRequest {
+        engine,
+        auto_levels: out.preset.is_none(),
+        restore_fade: out.restore_fade,
+        gray_mix: Some(match out.gray_mix {
             GrayMixArg::Luminance => GrayMix::Luminance,
             GrayMixArg::Red => GrayMix::Red,
             GrayMixArg::Green => GrayMix::Green,
             GrayMixArg::Blue => GrayMix::Blue,
-        },
-    );
-    Ok(s)
+        }),
+    };
+    let fitted = flexdrum_acquisition::finish::fit(s, image, size_cm, preview_frame, req)?;
+    for n in &fitted.notes {
+        eprintln!("note: {n}");
+    }
+    Ok(fitted.setting)
 }
 
 /// A file `scan` or `convert` wrote, as `--json` reports it.
@@ -1900,7 +1908,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             );
             if !keep_settings {
                 let base = convert_base_setting(&out, &doc, import.is_some())?;
-                let s = fit_setting(base, &out, &*doc.image.load()?, Some(doc.dpi as f32))?;
+                let s = fit_setting(base, &out, &*doc.image.load()?, Some(doc.dpi as f32), None)?;
                 doc.settings.settings.push(s);
                 doc.settings.current_ix = doc.settings.settings.len() as i64 - 1;
             }

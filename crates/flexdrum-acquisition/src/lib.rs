@@ -7,7 +7,7 @@
 pub mod finish;
 pub mod report;
 
-pub use finish::{FramePlan, ScanLook, finish_scan};
+pub use finish::{FitRequest, FramePlan, ScanLook, finish_scan};
 
 use flexdrum_imaging::provenance::{CropCm, PartialScan};
 use flexdrum_imaging::workflow::{DriverFacts, ScanDetails};
