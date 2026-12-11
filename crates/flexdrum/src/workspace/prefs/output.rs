@@ -44,6 +44,7 @@ fn format_id(f: Format) -> &'static str {
         Format::Jpeg => "jpeg",
         Format::Png => "png",
         Format::WebP => "webp",
+        Format::Jxl => "jxl",
         Format::Avif => "avif",
         Format::Dng => "dng",
     }
@@ -58,6 +59,7 @@ fn format_note(f: Format) -> &'static str {
         Format::WebP => {
             "8-bit, for the web. At most 16383 pixels a side; gray images are written as RGB."
         }
+        Format::Jxl => "8 or 16-bit. Quality 100 is lossless. Not all apps open it yet.",
         Format::Avif => {
             "For the web; always sRGB (whatever the color space below), gray images as RGB. \
              Slow to encode."

@@ -76,3 +76,17 @@ expect export sheet: preset=Settings
 expect presets=0
 keys escape
 expect sheet: None
+# JPEG XL: the Archive preset writes a lossless 16-bit file; a lossy one shows its quality.
+keys secondary-e
+click-id ex-preset-archive-jpeg-xl
+expect px, JPEG XL 16-bit, lossless
+answer out:archive.jxl
+click-id ex-export
+wait-for archive.jxl
+expect-file archive.jxl
+keys secondary-e
+click-id ex-preset-archive-jpeg-xl
+click-id ex-quality-85
+expect px, JPEG XL 16-bit, quality 85
+keys escape
+expect sheet: None

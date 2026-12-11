@@ -20,9 +20,10 @@ use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, segment, segmented};
 
 /// Formats an edited image can have.
-const EDITED_FORMATS: [Format; 5] = [
+const EDITED_FORMATS: [Format; 6] = [
     Format::Tiff,
     Format::Jpeg,
+    Format::Jxl,
     Format::Png,
     Format::WebP,
     Format::Avif,
@@ -38,6 +39,15 @@ const SPACES: [OutputSpace; 4] = [
 
 /// Quality quick picks.
 const QUALITIES: [u8; 4] = [60, 75, 85, 95];
+
+/// What a quick pick of `q` says: quality 100 is lossless in JPEG XL.
+fn quality_label(f: Format, q: u8) -> String {
+    if f == Format::Jxl && q >= 100 {
+        "Lossless".into()
+    } else {
+        q.to_string()
+    }
+}
 
 /// The sheet's state: the draft and its fields.
 #[derive(Default)]
@@ -599,15 +609,26 @@ impl Workspace {
             && let Some(q) = &self.ex.quality
         {
             let mut picks = segmented(cx);
-            for v in QUALITIES {
+            let picks_for: Vec<u8> = if spec.format == Format::Jxl {
+                vec![75, 85, 95, 100]
+            } else {
+                QUALITIES.to_vec()
+            };
+            for v in picks_for {
                 let id = SharedString::from(format!("ex-quality-{v}"));
                 picks = picks.child(tid(
                     id.clone(),
-                    segment(id, &v.to_string(), None, spec.quality() == v, false, cx).on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            this.edit_draft(window, cx, |d, _| d.preset.spec.quality = v)
-                        }),
-                    ),
+                    segment(
+                        id,
+                        &quality_label(spec.format, v),
+                        None,
+                        spec.quality() == v,
+                        false,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.edit_draft(window, cx, |d, _| d.preset.spec.quality = v)
+                    })),
                 ));
             }
             rows = rows.child(Self::ex_row(

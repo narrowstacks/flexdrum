@@ -143,6 +143,18 @@ impl ExportPreset {
                 suffix: String::new(),
             },
             ExportPreset {
+                name: "Archive JPEG XL".into(),
+                kind: OutputKind::Edited,
+                spec: ExportSpec {
+                    format: Format::Jxl,
+                    bits: 16,
+                    quality: 100,
+                    ..d.clone()
+                },
+                space: Some(OutputSpace::ProPhoto),
+                suffix: String::new(),
+            },
+            ExportPreset {
                 name: "Flat positive".into(),
                 kind: OutputKind::Edited,
                 spec: ExportSpec {
@@ -260,7 +272,9 @@ impl ExportPreset {
             _ => {}
         }
         let mut head = format!("{} {}-bit", spec.format.label(), spec.bits());
-        if spec.format.has_quality() {
+        if spec.format == Format::Jxl && spec.quality() >= 100 {
+            head.push_str(" lossless");
+        } else if spec.format.has_quality() {
             head.push_str(&format!(" q{}", spec.quality()));
         }
         let mut parts = vec![head];
@@ -495,6 +509,10 @@ mod tests {
         let d = |n| find(&all, n).unwrap().describe();
         assert_eq!(d("Web JPEG"), "JPEG 8-bit q85, long edge 2048 px, sRGB");
         assert_eq!(d("Raw negative DNG"), "linear DNG, negatives not inverted");
+        assert_eq!(
+            d("Archive JPEG XL"),
+            "JPEG XL 16-bit lossless, full size, ProPhoto"
+        );
         assert_eq!(d("FlexColor 3F"), "FlexColor 3F");
         assert!(d("Flat positive").ends_with(", flat"));
     }

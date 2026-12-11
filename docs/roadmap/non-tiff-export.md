@@ -81,10 +81,12 @@ export and metadata are follow-ups.
 
 ## Follow-ups
 
-- JPEG XL: no fit today. `jxl-encoder` is AGPL, `jpegxl-rs`/`jpegxl-sys` are GPL-3.0 (not
-  usable in this MIT app), and `zune-jpegxl` is lossless-only with no ICC (enumerated sRGB-like
-  spaces only). Options: our own small FFI over libjxl built from `jpegxl-src` (BSD, cmake and
-  C++; check the x86_64 cross build), or ICC support upstream in zune-jpegxl.
+- JPEG XL: done (#484) through `jxl-sys` (MIT or Apache-2.0; it vendors libjxl, BSD, and builds
+  it with cmake, a C++ compiler and libclang for bindgen). `jxl.rs`: 8 or 16-bit, gray or RGB,
+  the export's ICC profile embedded, EXIF and XMP boxes; quality 100 is lossless (the exact
+  samples of a 16-bit PNG), lower qualities use libjxl's quality to distance mapping and code in
+  XYB. `verify` decodes the whole file. Built-in preset Archive JPEG XL (16-bit lossless,
+  ProPhoto). The encoder takes the whole picture, like WebP and AVIF.
 - HEIF/HEIC through macOS ImageIO (`CGImageDestination`), macOS only.
 - AVIF: 10/12-bit input (`encode_raw_planes_10_bit`) from the 14-bit render, Display P3 via CICP
   12 (needs a colr box ravif does not write) or an ICC `prof` box; install `nasm` in release CI

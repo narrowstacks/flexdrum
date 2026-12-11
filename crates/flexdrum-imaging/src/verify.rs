@@ -26,11 +26,19 @@ pub fn check_written(path: &Path, format: Format) -> Result<(u32, u32), String> 
         Format::Jpeg => jpeg(&mut f, len)?,
         Format::WebP => webp(&mut f, len)?,
         Format::Avif => avif(&mut f, len)?,
+        Format::Jxl => jxl(path)?,
     };
     if size.0 == 0 || size.1 == 0 {
         return Err("the header names an empty picture".into());
     }
     Ok(size)
+}
+
+/// JPEG XL: the header libjxl reads, and the whole file decodes.
+fn jxl(path: &Path) -> Result<(u32, u32), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read it back: {e}"))?;
+    let d = crate::jxl::decode(&bytes, true).map_err(|e| e.to_string())?;
+    Ok((d.width as u32, d.height as u32))
 }
 
 fn read_at(f: &mut File, at: u64, n: usize) -> Result<Vec<u8>, String> {

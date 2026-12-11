@@ -265,8 +265,8 @@ struct Output {
     /// Default: the app's setting (16).
     #[arg(long, requires = "export")]
     export_bits: Option<u16>,
-    /// Quality of lossy --export formats (JPEG, WebP, AVIF), 1 to 100. Default: the app's
-    /// setting (90).
+    /// Quality of lossy --export formats (JPEG, WebP, AVIF, JPEG XL), 1 to 100; 100 makes a
+    /// JPEG XL lossless. Default: the app's setting (90).
     #[arg(long, requires = "export")]
     quality: Option<u8>,
     /// Longest side of --export in pixels (never enlarges). Replaces the app's size setting.
@@ -1351,7 +1351,7 @@ fn export_spec(out: &Output, settings: &ExportSettings, path: &Path) -> Result<E
             .and_then(|e| Format::from_extension(&e.to_string_lossy()))
             .ok_or_else(|| {
                 format!(
-                    "{}: unknown export format; use .jpg, .png, .webp, .avif, .tif, .dng or --export-format",
+                    "{}: unknown export format; use .jpg, .jxl, .png, .webp, .avif, .tif, .dng or --export-format",
                     path.display()
                 )
             })?,

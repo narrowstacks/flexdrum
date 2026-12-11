@@ -370,7 +370,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - **Roll cataloging**: roll and frame metadata, film stock database, EXIF/XMP/IPTC, optional GPS
   ([roll-cataloging-and-metadata](roadmap/roll-cataloging-and-metadata.md)).
 - **File name presets** with variables, padded counters, subfolders and conflict policies.
-- **More export formats**: PNG 8/16, WebP, AVIF, with embedded profiles, long-edge resize and
+- **More export formats**: PNG 8/16, WebP, AVIF, JPEG XL (lossy and lossless), with embedded profiles, long-edge resize and
   output sharpening; lossless Deflate TIFF; 8-bit rounding or dither instead of truncation.
 - **BigTIFF** and banded export past FlexColor's 2 GB limit
   ([bigtiff-and-large-scans](roadmap/bigtiff-and-large-scans.md)).

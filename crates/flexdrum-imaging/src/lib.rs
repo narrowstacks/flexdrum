@@ -26,6 +26,7 @@ pub mod helpers;
 pub mod host;
 pub mod icc;
 pub mod it8;
+pub mod jxl;
 pub mod knobs;
 pub mod lut;
 pub mod metadata;
