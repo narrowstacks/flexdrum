@@ -218,6 +218,14 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<String> {
             continue;
         }
         if o.raw != n.raw {
+            // ExtConf also carries the CCD and outside temperatures, which move with every
+            // connect: only its other fields are unit state.
+            if n.page == pages::EXT_CONF
+                && let (Some(a), Some(b)) = (&o.parsed, &n.parsed)
+                && without_temperatures(a) == without_temperatures(b)
+            {
+                continue;
+            }
             let what = match (&o.parsed, &n.parsed) {
                 (Some(a), Some(b)) if a != b => format!("{a} -> {b}"),
                 _ => format!(
@@ -233,6 +241,15 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<String> {
         }
     }
     out
+}
+
+fn without_temperatures(v: &Value) -> Value {
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("ccd_temperature");
+        o.remove("outside_temperature");
+    }
+    v
 }
 
 /// What [`store`] did.
@@ -286,10 +303,51 @@ pub fn store(dir: &Path, snap: &Snapshot, label: &str) -> std::io::Result<Stored
     })
 }
 
+/// Keeps `snap` with the other backups of its scanner: in `root` (the config folder's
+/// `Scanners`), one folder per serial number, named by when it was taken (UTC). The one path for
+/// the app's backup on connect and `flexctl bringup`.
+pub fn keep(root: &Path, snap: &Snapshot) -> std::io::Result<Stored> {
+    if snap.serial.trim().is_empty() {
+        return Err(std::io::Error::other(
+            "the scanner reported no serial number",
+        ));
+    }
+    let dir = root.join(crate::bringup::file_label(&snap.serial));
+    store(&dir, snap, &stamp(snap.taken))
+}
+
+/// Reads the pages FlexColor reads on connect ([`CONNECT_READS`]) and [`keep`]s them: the
+/// backup the app makes each time it connects to a scanner. Read-only.
+pub fn back_up(scanner: &mut Scanner, root: &Path, taken: i64) -> std::io::Result<Stored> {
+    keep(root, &capture(scanner, CONNECT_READS, taken))
+}
+
+/// `YYYYMMDD-HHMMSS` in UTC, for file names.
+fn stamp(t: i64) -> String {
+    let (days, secs) = (t.div_euclid(86_400), t.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y}{m:02}{d:02}-{:02}{:02}{:02}",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sim::{Sim848, test_chart};
+    use crate::trace::unhex;
 
     fn snapshot() -> Snapshot {
         let mut s = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
@@ -347,5 +405,56 @@ mod tests {
         assert_eq!(changed.changes.len(), 1, "{:?}", changed.changes);
         assert!(changed.changes[0].contains("Focus"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stamps_name_files_by_utc_time() {
+        assert_eq!(stamp(0), "19700101-000000");
+        assert_eq!(stamp(1_780_000_000), "20260528-202640");
+    }
+
+    #[test]
+    fn a_temperature_change_is_not_a_state_change() {
+        let old = snapshot();
+        let mut new = old.clone();
+        let x = new
+            .pages
+            .iter_mut()
+            .find(|p| p.page == pages::EXT_CONF)
+            .unwrap();
+        let mut raw = unhex(x.raw.as_deref().unwrap()).unwrap();
+        raw[0x14] = raw[0x14].wrapping_add(3);
+        raw[0x15] = raw[0x15].wrapping_add(2);
+        x.raw = Some(hex(&raw));
+        x.parsed = parse(pages::EXT_CONF, &raw);
+        assert_ne!(
+            x.parsed,
+            old.pages
+                .iter()
+                .find(|p| p.page == pages::EXT_CONF)
+                .unwrap()
+                .parsed
+        );
+        assert!(diff(&old, &new).is_empty(), "{:?}", diff(&old, &new));
+    }
+
+    #[test]
+    fn back_up_keeps_one_folder_per_serial() {
+        let root = std::env::temp_dir().join(format!("flextight-keep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut s = Scanner::open(Box::new(Sim848::new(test_chart))).unwrap();
+        let first = back_up(&mut s, &root, 1_780_000_000).unwrap();
+        let written = first.written.unwrap();
+        assert_eq!(
+            written,
+            root.join("SIM0000848").join("state-20260528-202640.json")
+        );
+        let again = back_up(&mut s, &root, 1_780_000_100).unwrap();
+        assert!(
+            again.written.is_none() && again.changes.is_empty(),
+            "{again:?}"
+        );
+        assert_eq!(again.previous, Some(written));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

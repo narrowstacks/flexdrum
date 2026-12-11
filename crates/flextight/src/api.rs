@@ -629,6 +629,19 @@ impl Session {
         Session::from_candidate(c)
     }
 
+    /// [`Session::open`], with every command the session sends recorded into `dir` (see
+    /// [`crate::discovery::open_recorded`]); `note` heads the trace.
+    pub fn open_recorded(id: &str, dir: &std::path::Path, note: &str) -> Result<Session> {
+        let found = find(false)?;
+        let c = found.iter().find(|c| c.id == id).ok_or_else(|| {
+            Error::Disconnected(format!("no Flextight with id {id:?} is connected"))
+        })?;
+        Ok(Session {
+            scanner: crate::discovery::open_recorded(id, dir, note)?,
+            device: DeviceInfo::new(c),
+        })
+    }
+
     /// Connects to a simulated 848 set up as `config` (holder, image, speed, faults). The
     /// simulator is unstable API, like the config.
     pub fn open_sim(config: SimConfig) -> Result<Session> {

@@ -84,6 +84,64 @@ struct Cli {
     /// line, `{"phase": ..., "fraction": ...}`).
     #[arg(long, global = true, value_enum, default_value = "text")]
     progress: ProgressArg,
+    /// Record every command sent to the scanner into this folder (`trace.jsonl` and
+    /// `trace.bin`, as a bring-up bundle has them), to send with a bug report. Real scanners
+    /// only; `bringup run` always records.
+    #[arg(long, global = true, value_name = "DIR")]
+    record: Option<PathBuf>,
+}
+
+/// `--record`'s folder, set once at start.
+static RECORD: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// The trace folder `--record` asked for, checked against `dev`.
+fn record_dir(dev: &DeviceArgs) -> Result<Option<&'static Path>> {
+    match RECORD.get() {
+        Some(_) if dev.sim => Err("--record records a real scanner, not the simulator".into()),
+        Some(dir) => {
+            eprintln!("recording the scanner's commands into {}", dir.display());
+            Ok(Some(dir.as_path()))
+        }
+        None => Ok(None),
+    }
+}
+
+/// What heads a recorded trace: the command line without `--record` and its folder (a local
+/// path, often with the user's name in it).
+fn record_note() -> String {
+    let line = format!(
+        "flexctl {}",
+        without_record(std::env::args().skip(1)).join(" ")
+    );
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    without_home(&line, &home)
+}
+
+/// `line` with the home folder written as `~`, in either slash style.
+fn without_home(line: &str, home: &str) -> String {
+    if home.len() < 3 {
+        return line.to_string();
+    }
+    line.replace(home, "~")
+        .replace(&home.replace('\\', "/"), "~")
+}
+
+fn without_record(args: impl Iterator<Item = String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut skip = false;
+    for a in args {
+        if std::mem::take(&mut skip) || a.starts_with("--record=") {
+            continue;
+        }
+        if a == "--record" {
+            skip = true;
+            continue;
+        }
+        out.push(a);
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -650,6 +708,7 @@ fn run_scan(run: &ScanRun, progress: &Progress) -> Result<ExitCode> {
 /// The scanner `dev` names as an [`api::Session`]; the simulator plays `sim_faults`
 /// (`SimFaults::apply` spellings).
 fn open_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session> {
+    let record = record_dir(dev)?;
     if dev.sim {
         let config = sim_source().config;
         for f in sim_faults {
@@ -658,6 +717,13 @@ fn open_session(dev: &DeviceArgs, sim_faults: &[String]) -> Result<api::Session>
         return Ok(api::Session::open_sim(config)?);
     }
     let (device, _) = capabilities::find(false, dev.device.as_deref())?;
+    if let Some(dir) = record {
+        return Ok(api::Session::open_recorded(
+            &device.id,
+            dir,
+            &record_note(),
+        )?);
+    }
     Ok(api::Session::open(&device.id)?)
 }
 
@@ -730,6 +796,14 @@ fn scan_failed(
 }
 
 fn open_scanner(dev: &DeviceArgs) -> Result<Scanner> {
+    if let Some(dir) = record_dir(dev)? {
+        let (device, _) = capabilities::find(false, dev.device.as_deref())?;
+        return Ok(flextight::discovery::open_recorded(
+            &device.id,
+            dir,
+            &record_note(),
+        )?);
+    }
     if dev.sim {
         return Ok(sim_source().candidate().open()?);
     }
@@ -1794,6 +1868,13 @@ fn main() -> ExitCode {
     restore_sigpipe();
     self_update::clean_old();
     let mut cli = Cli::parse();
+    if let Some(dir) = cli.record.take() {
+        if matches!(cli.cmd, Cmd::Bringup(_)) {
+            eprintln!("error: bringup records its own trace into its bundle; leave out --record");
+            return ExitCode::FAILURE;
+        }
+        let _ = RECORD.set(dir);
+    }
     let mut logger =
         env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"));
     // A bring-up session logs the driver in detail into its bundle instead of the terminal.
@@ -1834,6 +1915,34 @@ fn today() -> flextight::usage::Date {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_recorded_command_line_hides_the_home_folder() {
+        assert_eq!(
+            without_home(
+                r"scan --out C:/Users/Ann B/x --in C:\Users\Ann B\y",
+                r"C:\Users\Ann B"
+            ),
+            r"scan --out ~/x --in ~\y"
+        );
+        assert_eq!(without_home("info", ""), "info");
+    }
+
+    #[test]
+    fn the_recorded_command_line_leaves_out_the_trace_folder() {
+        let args = [
+            "--record",
+            "/home/me/t",
+            "scan",
+            "--record=/x",
+            "--dpi",
+            "3200",
+        ];
+        assert_eq!(
+            without_record(args.iter().map(|s| s.to_string())),
+            ["scan", "--dpi", "3200"]
+        );
+    }
+
     use super::*;
 
     fn convert(extra: &[&str]) -> Output {

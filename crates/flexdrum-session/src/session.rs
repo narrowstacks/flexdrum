@@ -269,6 +269,7 @@ impl Session {
                 }
                 Some(Command::Connect(source))
             }
+            c @ Command::SetStateBackups(_) => Some(c),
             c => {
                 let Some(link) = remote.as_ref() else {
                     return Some(c);
@@ -580,6 +581,8 @@ struct Worker {
     /// scan without one, so the cause stays in view.
     why: Option<String>,
     policy: CalPolicy,
+    /// Where scanner state backups go ([`Command::SetStateBackups`]).
+    state_backups: Option<std::path::PathBuf>,
 }
 
 impl Worker {
@@ -593,6 +596,7 @@ impl Worker {
             watch: None,
             why: None,
             policy: CalPolicy::default(),
+            state_backups: None,
         }
     }
 
@@ -638,6 +642,7 @@ impl Worker {
                     s.cal_policy = p;
                 }
             }
+            Command::SetStateBackups(dir) => self.state_backups = dir,
             Command::ReadUsage => self.read_usage(),
             Command::Disconnect => {
                 self.scanner = None;
@@ -730,10 +735,15 @@ impl Worker {
     }
 
     fn connect(&mut self, source: Source) {
+        // The simulator has no state of its own worth keeping.
+        let real = !matches!(source, Source::Simulator);
         match open(&source, &self.sim_speed, &self.sim_faults) {
             Ok(s) => {
                 self.attach(s, source, false);
                 self.read_usage();
+                if real {
+                    self.back_up_state();
+                }
             }
             Err(e) => {
                 let error = StepError::Scanner(e);
@@ -834,6 +844,28 @@ impl Worker {
                 why: self.why.clone(),
             },
         });
+    }
+
+    /// Keeps a backup of the scanner's state, read-only, and logs what changed since the last
+    /// one (docs/roadmap/scanner-state-backup.md).
+    fn back_up_state(&mut self) {
+        let (Some(root), Some(s)) = (self.state_backups.clone(), self.scanner.as_mut()) else {
+            return;
+        };
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        match flextight::state::back_up(s, &root, now) {
+            Ok(kept) => {
+                if let Some(p) = &kept.written {
+                    log::info!("scanner state backed up to {}", p.display());
+                }
+                for c in &kept.changes {
+                    log::warn!("scanner state changed since the last backup: {c}");
+                }
+            }
+            Err(e) => log::warn!("could not back up the scanner state: {e}"),
+        }
     }
 
     fn read_usage(&mut self) {

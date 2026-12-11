@@ -1,6 +1,6 @@
 # Scanner state backup on first connect
 
-Status: done-partly (kit and `flexctl`; the app does not back up on connect yet) | Size: S | Group: Scanning and hardware
+Status: done-partly (kit, `flexctl` and the app on connect; the fixed-white buffers are left out) | Size: S | Group: Scanning and hardware
 Depends on: hardware-bring-up-848
 
 ## Goal
@@ -67,8 +67,13 @@ columns, board IDs, firmware versions, fixed white) so nothing unique to the uni
   identical snapshot is not stored; a changed Focus page is reported and stored.
 - `flexctl bringup run` writes `state.json` into its bundle and keeps the copy per serial;
   `flexctl bringup state-diff` compares two snapshots (#204).
+- The app backs up on every connect to a real scanner (`state::back_up`, the same
+  `state::keep` as `flexctl bringup`) and logs what changed since the last backup. ExtConf's CCD
+  and outside temperatures are not compared: they move with every connect, and counting them
+  would keep a new snapshot each time. Settings > Developer > Scanner state reveals the
+  folder (#242). Checked on an 848: a second bring-up an hour after the first kept nothing new.
 
 ## Follow-ups
 
-- Back up on the app's first connect per serial and log a diff on later connects.
-- Fixed-white buffers once their READ is confirmed against a FlexColor trace.
+- Fixed-white buffers once their READ is confirmed against a FlexColor trace. Reflective only;
+  needs a FlexColor trace of a reflective scan, since a wrong guess wedges scsiscan.
