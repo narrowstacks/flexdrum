@@ -1,4 +1,4 @@
-# Scanner state backup on first connect
+# Scanner state backup on connect
 
 Status: done-partly (kit, `flexctl` and the app on connect; the fixed-white buffers are left out) | Size: S | Group: Scanning and hardware
 Depends on: hardware-bring-up-848

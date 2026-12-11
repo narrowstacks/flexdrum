@@ -47,7 +47,8 @@ progress.
 - **Network scanning:** the scanner on one machine (`flexctl serve`, which also runs on
   FireWire-era Intel Macs back to macOS 10.13), the app on another, found on the LAN and paired
   by a short code.
-- **Interface:** a native macOS menu bar, customizable keyboard shortcuts, themes with a choice of
+- **Interface:** a native menu bar on macOS (and a menu bar above the toolbar on Windows and
+  Linux), customizable keyboard shortcuts, themes with a choice of
   brightness, accent color and text size, a performance profile for older Macs, and Finder
   thumbnails and Quick Look previews for 3F files.
 - **Command line:** `flexctl` scans, converts and inspects files, analyzes scans, and manages
