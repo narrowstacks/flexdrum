@@ -27,6 +27,7 @@ use super::tasks::Task;
 use super::testid::tid;
 use crate::doc::{Kind, Step};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{ButtonKind, ButtonSize, button, checkbox};
@@ -91,7 +92,8 @@ impl Workspace {
     }
 
     /// Balances the Print or Flat engine so a film-space area of document `i` comes out
-    /// neutral, as one undo step. `what` names the area in the status line.
+    /// neutral, as one undo step. `what` names the area in the status line: `measured` (the
+    /// densitometer's area) or `picked` (the picker's).
     pub(super) fn neutralize(
         &mut self,
         i: usize,
@@ -130,9 +132,9 @@ impl Workspace {
             true
         });
         self.status = if clamped == balance {
-            format!("Balanced on {what}.")
+            t!("status-balanced", area = what)
         } else {
-            format!("Balanced on {what} as far as the balance sliders reach.")
+            t!("status-balanced-limit", area = what)
         };
         self.pending_slider_sync = true;
         cx.notify();
@@ -143,7 +145,7 @@ impl Workspace {
         if self.neg_ui.picking {
             self.dens.on = false;
             self.tone.tool = None;
-            self.status = "Click a neutral gray or white in the picture.".into();
+            self.status = t!("status-pick-neutral");
         }
         cx.notify();
     }
@@ -180,7 +182,7 @@ impl Workspace {
         if develop::engine(&self.docs[i].setting()) == EngineKind::Classic {
             return self.neutral_pick(i, rect, cx);
         }
-        self.neutralize(i, rect, "the picked area", cx);
+        self.neutralize(i, rect, "picked", cx);
     }
 
     /// Roll fit: over the crops of the selected preview, or over the marked scans. Every frame
@@ -194,7 +196,7 @@ impl Workspace {
         let crops = self.docs[sel].crops().to_vec();
         let (members, fit) = if self.docs[sel].is_preview() {
             if crops.is_empty() {
-                self.status = "Add crops for the frames first: the roll fit covers them.".into();
+                self.status = t!("status-roll-fit-no-crops");
                 return cx.notify();
             }
             let view: Arc<Image> = self.docs[sel].view().clone();
@@ -217,9 +219,7 @@ impl Workspace {
                 })
                 .collect();
             if members.len() < 2 {
-                self.status =
-                    "Mark two or more scans in the filmstrip (Print or Flat) to fit them as a roll."
-                        .into();
+                self.status = t!("status-roll-fit-mark");
                 return cx.notify();
             }
             let views: Vec<(Arc<Image>, (f32, f32))> = members
@@ -247,10 +247,12 @@ impl Workspace {
         self.edit_docs(&members, Step::New, cx, |s| {
             develop::join_roll(s, &id, n, &fit, true)
         });
-        self.status = format!(
-            "Roll {id}: {n} frames share one fit (film base {}).",
-            if fit.rebate_base {
-                "from the rebate"
+        self.status = t!(
+            "status-roll-fit",
+            roll = id.clone(),
+            count = n,
+            base = if fit.rebate_base {
+                "rebate"
             } else {
                 "estimated"
             }
@@ -282,7 +284,7 @@ impl Workspace {
         pick_path(
             cx,
             PickKind::Files,
-            "Choose a reference picture of this frame",
+            &t!("negative-reference-prompt"),
             |w, path, cx| w.match_reference(path, cx),
         );
     }
@@ -298,11 +300,12 @@ impl Workspace {
             return;
         };
         let name = path.file_name().map_or_else(
-            || "the reference".into(),
+            || t!("negative-the-reference"),
             |n| n.to_string_lossy().into_owned(),
         );
         self.neg_ui.matching = true;
-        let task = Task::new("Matching", name.clone()).status(format!("Matching to {name}..."));
+        let task = Task::new("Matching", name.clone())
+            .status(t!("negative-matching-to", name = name.clone()));
         self.run_task(
             task,
             cx,
@@ -315,7 +318,11 @@ impl Workspace {
                 let m = match result {
                     Ok(m) => m,
                     Err(e) => {
-                        w.status = format!("Match to {name} failed: {e}");
+                        w.status = t!(
+                            "status-match-failed",
+                            name = name.clone(),
+                            error = e.to_string()
+                        );
                         return;
                     }
                 };
@@ -340,17 +347,28 @@ impl Workspace {
                 w.edit_docs(&members, Step::New, cx, |s| {
                     develop::take_look(s, &before, &m.params, 1.0)
                 });
-                let whom = if members.len() > 1 {
-                    format!(" on {} frames of the roll", members.len())
-                } else {
-                    String::new()
-                };
-                let note = format!(
-                    "Matched to {name}{whom}: Delta E {:.1} to {:.1} ({}).",
-                    m.before.mean,
-                    m.after.mean,
-                    m.registration.describe()
+                let (before, after) = (
+                    crate::i18n::decimal(f64::from(m.before.mean), 1),
+                    crate::i18n::decimal(f64::from(m.after.mean), 1),
                 );
+                let note = if members.len() > 1 {
+                    t!(
+                        "status-matched-roll",
+                        name = name.clone(),
+                        count = members.len(),
+                        before = before,
+                        after = after,
+                        registration = m.registration.describe()
+                    )
+                } else {
+                    t!(
+                        "status-matched",
+                        name = name.clone(),
+                        before = before,
+                        after = after,
+                        registration = m.registration.describe()
+                    )
+                };
                 w.status = std::iter::once(note.clone())
                     .chain(m.warnings.iter().cloned())
                     .collect::<Vec<_>>()
@@ -371,8 +389,8 @@ impl Workspace {
             "wb-pick",
             button("wb-pick", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Pipette))
-                .label("Pick neutral")
-                .tooltip("Click a gray or white in the picture to balance on it")
+                .label(t!("negative-pick-neutral"))
+                .tooltip(t!("negative-pick-neutral-tip"))
                 .toggle_on(self.neg_ui.picking, IconName::Pipette, cx)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_wb_pick(cx))),
         )
@@ -406,24 +424,21 @@ impl Workspace {
                 .child(t)
         };
         panel = panel.children(self.knob_row(KnobId::Crosstalk, &setting, cx));
-        panel = panel.child(note(format!(
-            "Film base {}.",
-            if params.rebate_base {
-                "sampled from the rebate"
-            } else {
-                "estimated from the clearest film"
-            }
-        )));
+        panel = panel.child(note(if params.rebate_base {
+            t!("negative-base-rebate")
+        } else {
+            t!("negative-base-estimated")
+        }));
         let preview = self.docs[i].is_preview();
         let mut row = div().h_flex().gap_1().pt_1().child(tid(
             "roll-fit",
             button("roll-fit", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Film))
-                .label("Fit roll")
+                .label(t!("negative-fit-roll"))
                 .tooltip(if preview {
-                    "One fit over all crops, shared by every frame scanned from them"
+                    t!("negative-fit-roll-preview-tip")
                 } else {
-                    "One fit over the marked scans, so the frames of a roll match"
+                    t!("negative-fit-roll-tip")
                 })
                 .on_click(cx.listener(|this, _, _, cx| this.fit_roll(cx))),
         ));
@@ -432,7 +447,7 @@ impl Workspace {
             row = row.child(tid(
                 "roll-follow",
                 checkbox("roll-follow")
-                    .label("Use roll fit")
+                    .label(t!("negative-use-roll-fit"))
                     .checked(follow)
                     .disabled(preview)
                     .on_click(
@@ -442,10 +457,14 @@ impl Workspace {
         }
         panel = panel.child(row).child(note(match &params.roll {
             Some(r) if r.follow => {
-                format!("Roll {}: {} frames share this fit.", r.id, r.frames)
+                t!(
+                    "negative-roll-shared",
+                    roll = r.id.clone(),
+                    count = r.frames
+                )
             }
-            Some(r) => format!("Roll {}: this frame uses its own fit.", r.id),
-            None => "Not on a roll: fitted on this image alone.".into(),
+            Some(r) => t!("negative-roll-own", roll = r.id.clone()),
+            None => t!("negative-roll-none"),
         }));
         let roll_look = params.roll.as_ref().is_some_and(|r| r.follow);
         let mut row = div().h_flex().gap_1().pt_1().child(tid(
@@ -453,15 +472,12 @@ impl Workspace {
             button("ref-match", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::Image))
                 .label(if self.neg_ui.matching {
-                    "Matching..."
+                    t!("negative-matching")
                 } else {
-                    "Match reference..."
+                    t!("negative-match")
                 })
                 .disabled(self.neg_ui.matching)
-                .tooltip(
-                    "Fit exposure, balance, contrast and crosstalk to a lab scan or photo of \
-                     this frame",
-                )
+                .tooltip(t!("negative-match-tip"))
                 .on_click(cx.listener(|this, _, _, cx| this.pick_reference(cx))),
         ));
         if roll_look {
@@ -469,7 +485,7 @@ impl Workspace {
             row = row.child(tid(
                 "ref-match-roll",
                 checkbox("ref-match-roll")
-                    .label("Apply to roll")
+                    .label(t!("negative-apply-roll"))
                     .checked(on)
                     .on_click(cx.listener(move |this, _: &bool, _, cx| {
                         this.neg_ui.match_roll = !on;
@@ -482,11 +498,7 @@ impl Workspace {
                 .last_match
                 .get(&self.docs[i].id)
                 .cloned()
-                .unwrap_or_else(|| {
-                    "Turned, cropped or scaled references line up by themselves. A starting \
-                     point: color edits and sharpening in the reference are not matched."
-                        .into()
-                }),
+                .unwrap_or_else(|| t!("negative-match-note")),
         ));
         panel
             .child(
@@ -495,22 +507,15 @@ impl Workspace {
                     button("lut-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::ArrowUpToLine))
                         .label(if roll_look {
-                            "Export roll look as LUT..."
+                            t!("negative-lut-roll")
                         } else {
-                            "Export look as LUT..."
+                            t!("negative-lut")
                         })
-                        .tooltip(
-                            "This develop's color and tone as a .cube 3D LUT, with the scan's \
-                             log TIFF beside it as its input",
-                        )
+                        .tooltip(t!("negative-lut-tip"))
                         .on_click(cx.listener(|this, _, _, cx| this.export_lut_selected(cx))),
                 )),
             )
-            .child(note(
-                "For Resolve, Photoshop, darktable and others, on this scan's log TIFF. \
-                 Sharpening and dust repair are not in a LUT."
-                    .into(),
-            ))
+            .child(note(t!("negative-lut-note")))
     }
 
     /// Lines for the UI test harness's `state`.

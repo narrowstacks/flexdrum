@@ -1639,3 +1639,81 @@ roll-take-off = Take off roll
 roll-scan-on-none = This scan is on no roll.
 roll-assign-many = Put { $count } scans on this roll
 roll-assign = Put on this roll
+
+## Densitometer
+
+dens-crop = Crop { $crop }
+dens-frame = Frame
+status-dens-pins-full = At most { $max } points; remove one first.
+dens-area = Area
+# The output (8-bit) values at a point, in the loupe.
+dens-out = Out
+dens-off-tip = Put the densitometer away (clears points and area)
+dens-tool-tip = Sample in the viewer: click pins a point, drag measures an area
+dens-relative = Over film base (net density)
+dens-peaking = Focus peaking in the loupe
+dens-hide-points = Hide points on the image
+dens-base-area = Base (area)
+dens-base-estimated = Base (est.)
+dens-dmin = Dmin
+dens-dmax = Dmax
+dens-range = Range
+dens-area-clear = Clear the area
+dens-mean = Mean
+dens-set-base = Use as film base
+dens-neutralize = Neutral gray
+dens-neutralize-tip = Balance the Print or Flat engine so this area comes out neutral
+dens-auto-base = Estimate film base again
+dens-points = Points
+dens-pin-remove = Remove this point
+dens-output = output
+dens-empty = Click the image to pin a point (up to { $max }), drag to measure an area. Alt-drag pans.
+# $limit: the density past which the scanner reads only noise.
+dens-note = Scanner RGB density, not Status M. ≤: clipped, the density is at most this. >: past the noise limit, D { $limit }. Dmin and Dmax are the 1st and 99th percentiles. Output: the 8-bit values an export holds there.
+
+## Negative
+
+# $area: measured (the densitometer's area) or picked (the picker's).
+status-balanced = Balanced on { $area ->
+        [measured] the measured area
+       *[picked] the picked area
+    }.
+status-balanced-limit = Balanced on { $area ->
+        [measured] the measured area
+       *[picked] the picked area
+    } as far as the balance sliders reach.
+status-pick-neutral = Click a neutral gray or white in the picture.
+status-roll-fit-no-crops = Add crops for the frames first: the roll fit covers them.
+status-roll-fit-mark = Mark two or more scans in the filmstrip (Print or Flat) to fit them as a roll.
+# $base: rebate or estimated.
+status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $base ->
+        [rebate] from the rebate
+       *[estimated] estimated
+    }).
+negative-reference-prompt = Choose a reference picture of this frame
+negative-the-reference = the reference
+negative-matching-to = Matching to { $name }...
+status-match-failed = Match to { $name } failed: { $error }
+# Delta E: the color difference before and after the match; $registration: how the reference lined up.
+status-matched = Matched to { $name }: Delta E { $before } to { $after } ({ $registration }).
+status-matched-roll = Matched to { $name } on { $count } frames of the roll: Delta E { $before } to { $after } ({ $registration }).
+negative-pick-neutral = Pick neutral
+negative-pick-neutral-tip = Click a gray or white in the picture to balance on it
+negative-base-rebate = Film base sampled from the rebate.
+negative-base-estimated = Film base estimated from the clearest film.
+negative-fit-roll = Fit roll
+negative-fit-roll-preview-tip = One fit over all crops, shared by every frame scanned from them
+negative-fit-roll-tip = One fit over the marked scans, so the frames of a roll match
+negative-use-roll-fit = Use roll fit
+negative-roll-shared = Roll { $roll }: { $count } frames share this fit.
+negative-roll-own = Roll { $roll }: this frame uses its own fit.
+negative-roll-none = Not on a roll: fitted on this image alone.
+negative-matching = Matching...
+negative-match = Match reference...
+negative-match-tip = Fit exposure, balance, contrast and crosstalk to a lab scan or photo of this frame
+negative-apply-roll = Apply to roll
+negative-match-note = Turned, cropped or scaled references line up by themselves. A starting point: color edits and sharpening in the reference are not matched.
+negative-lut-roll = Export roll look as LUT...
+negative-lut = Export look as LUT...
+negative-lut-tip = This develop's color and tone as a .cube 3D LUT, with the scan's log TIFF beside it as its input
+negative-lut-note = For Resolve, Photoshop, darktable and others, on this scan's log TIFF. Sharpening and dust repair are not in a LUT.
