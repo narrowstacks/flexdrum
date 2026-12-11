@@ -338,7 +338,7 @@ impl Workspace {
         let (_, units) = self.unit_scale(c, frame, size);
         let dpi = batch::plan_crop(frame, size, c, &self.scan_options(), &Calibration::DEFAULT)
             .plan
-            .map(|p| format!("{:.0} dpi optical", p.dpi))
+            .map(|p| crate::t!("crop-entry-optical-dpi", dpi = p.dpi.round()))
             .unwrap_or_default();
         let pixels = units == Units::Pixels;
         let u = units.label();
@@ -347,7 +347,7 @@ impl Workspace {
                 .v_flex()
                 .mt_1p5()
                 .child(row(
-                    &format!("Place {u}"),
+                    &crate::t!("crop-entry-place", unit = u.as_str()),
                     &[
                         CropField::Len(CropSide::Left),
                         CropField::Len(CropSide::Top),
@@ -355,7 +355,7 @@ impl Workspace {
                 ))
                 .when(!pixels, |d| {
                     d.child(row(
-                        &format!("Size {u}"),
+                        &crate::t!("crop-entry-size", unit = u.as_str()),
                         &[
                             CropField::Len(CropSide::Width),
                             CropField::Len(CropSide::Height),
@@ -363,7 +363,11 @@ impl Workspace {
                     ))
                 })
                 .child(row(
-                    if pixels { "Size px" } else { "Output px" },
+                    &if pixels {
+                        crate::t!("crop-entry-size-px")
+                    } else {
+                        crate::t!("crop-entry-output-px")
+                    },
                     &[CropField::Px(false), CropField::Px(true)],
                 ))
                 .child(

@@ -25,10 +25,11 @@ impl Workspace {
     pub(super) fn grid_labels(&self) -> [String; 4] {
         let u = self.settings.units;
         match u {
-            Units::Pixels => GRID_CHOICES_PX.map(|v| format!("{v} px")),
+            Units::Pixels => GRID_CHOICES_PX
+                .map(|v| crate::t!("units-grid-spacing", value = v, unit = u.label())),
             u => grid_choices_mm(u).map(|mm| {
                 let v = (u.from_mm(mm, None) * 1000.0).round() / 1000.0;
-                format!("{v} {}", u.label())
+                crate::t!("units-grid-spacing", value = v, unit = u.label())
             }),
         }
     }

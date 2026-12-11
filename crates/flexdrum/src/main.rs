@@ -28,6 +28,8 @@ fn main() {
         gpui_kit::init(cx);
         // The user's look (dark by default, like an image editor) before any window draws.
         let s = workspace::AppSettings::load();
+        // The UI language before any menu or window is built.
+        flexdrum_app::i18n::init(s.language.as_deref());
         workspace::apply_look(&s, cx);
         workspace::bind_keys(cx);
         cx.set_menus(workspace::menus());

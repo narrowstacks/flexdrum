@@ -17,22 +17,23 @@ pub enum Units {
 impl Units {
     pub const ALL: [Units; 4] = [Units::Mm, Units::Cm, Units::Inch, Units::Pixels];
 
-    pub fn label(self) -> &'static str {
+    /// Abbreviation shown after a number ("12.5 mm").
+    pub fn label(self) -> String {
         match self {
-            Units::Mm => "mm",
-            Units::Cm => "cm",
-            Units::Inch => "in",
-            Units::Pixels => "px",
+            Units::Mm => crate::t!("units-mm"),
+            Units::Cm => crate::t!("units-cm"),
+            Units::Inch => crate::t!("units-inch"),
+            Units::Pixels => crate::t!("units-pixels"),
         }
     }
 
     /// Name for Settings.
-    pub fn name(self) -> &'static str {
+    pub fn name(self) -> String {
         match self {
-            Units::Mm => "Millimeters",
-            Units::Cm => "Centimeters",
-            Units::Inch => "Inches",
-            Units::Pixels => "Pixels",
+            Units::Mm => crate::t!("units-mm-name"),
+            Units::Cm => crate::t!("units-cm-name"),
+            Units::Inch => crate::t!("units-inch-name"),
+            Units::Pixels => crate::t!("units-pixels-name"),
         }
     }
 
