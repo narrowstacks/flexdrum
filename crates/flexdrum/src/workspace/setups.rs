@@ -18,6 +18,7 @@ use super::pick::{PickKind, pick_new_path, pick_paths};
 use super::prefs::config_dir;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::tone::row_muted;
 use crate::widgets::{ButtonKind, ButtonSize, SelectionExt, button};
@@ -49,7 +50,7 @@ impl SetupsUi {
             query: String::new(),
             name: None,
             renaming: None,
-            notice: err.map(|e| format!("Setups could not be read: {e}")),
+            notice: err.map(|e| t!("setups-read-failed", error = e.to_string())),
         }
     }
 
@@ -69,7 +70,7 @@ impl Workspace {
         if self.setups.search.is_some() {
             return;
         }
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search setups"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("setups-search")));
         let sub = cx.subscribe(&search, |this: &mut Self, input, ev: &InputEvent, cx| {
             if let InputEvent::Change = ev {
                 this.setups.query = input.read(cx).value().to_string();
@@ -77,7 +78,7 @@ impl Workspace {
             }
         });
         self._subscriptions.push(sub);
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Setup name"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t!("setups-name")));
         let sub = cx.subscribe_in(
             &name,
             window,
@@ -96,7 +97,7 @@ impl Workspace {
 
     fn save_setups(&mut self) {
         if let Err(e) = self.setups.store.save(&config_dir().setups()) {
-            self.setups.notice = Some(format!("Setups could not be saved: {e}"));
+            self.setups.notice = Some(t!("setups-save-failed", error = e.to_string()));
         }
     }
 
@@ -119,7 +120,7 @@ impl Workspace {
         };
         let mut n = 0;
         for i in self.setup_targets() {
-            let label = format!("Setup: {}", setup.name);
+            let label = t!("setups-step", name = setup.name.clone());
             let s = setup.apply(&self.docs[i].setting());
             if self.docs[i].set_setting_labelled(s, label) {
                 self.ensure_render(i, cx);
@@ -135,7 +136,7 @@ impl Workspace {
             }
         }
         self.pending_slider_sync = true;
-        self.status = format!("Applied the setup \"{}\" to {n} document(s)", setup.name);
+        self.status = t!("status-setup-applied", name = setup.name.clone(), count = n);
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -154,7 +155,7 @@ impl Workspace {
             .add(&name, self.docs[i].setting(), PasteGroups::look());
         self.save_setups();
         let name = self.setups.store.get(&id).map(|s| s.name.clone());
-        self.setups.notice = name.map(|n| format!("Saved the setup \"{n}\""));
+        self.setups.notice = name.map(|n| t!("setups-saved", name = n));
         self.setups.selected = Some(id.clone());
         self.start_rename(&id, window, cx);
     }
@@ -181,7 +182,7 @@ impl Workspace {
         match self.setups.store.rename(&id, name) {
             Ok(()) => {
                 self.save_setups();
-                self.setups.notice = Some(format!("Renamed to \"{}\"", name.trim()));
+                self.setups.notice = Some(t!("setups-renamed", name = name.trim()));
             }
             Err(e) => {
                 self.setups.notice = Some(e);
@@ -197,7 +198,7 @@ impl Workspace {
             self.save_setups();
             self.setups.selected = None;
             self.setups.renaming = None;
-            self.setups.notice = name.map(|n| format!("Deleted the setup \"{n}\""));
+            self.setups.notice = name.map(|n| t!("setups-deleted", name = n));
         }
         cx.notify();
     }
@@ -226,12 +227,12 @@ impl Workspace {
         let new = self.setups.store.import(found.setups);
         self.save_setups();
         let mut notice = if n == 0 {
-            format!("No setups found in {from}")
+            t!("setups-none-found", from = from)
         } else {
-            format!("Imported {n} setup(s) from {from} ({new} new)")
+            t!("setups-imported", count = n, from = from, new = new)
         };
         if skipped > 0 {
-            notice += &format!("; {skipped} file(s) could not be read");
+            notice = t!("setups-skipped", notice = notice, skipped = skipped);
         }
         self.setups.notice = Some(notice);
         cx.notify();
@@ -240,36 +241,37 @@ impl Workspace {
     /// Imports FlexColor's setups from its install on this computer.
     fn import_flexcolor_setups(&mut self, cx: &mut Context<Self>) {
         if setups::flexcolor_dirs().is_empty() {
-            self.setups.notice = Some(
-                "FlexColor's setups were not found on this computer: use Import... to choose a \
-                 folder or setup files."
-                    .into(),
-            );
+            self.setups.notice = Some(t!("setups-flexcolor-missing"));
             cx.notify();
             return;
         }
         let found = setups::read_flexcolor();
-        self.import_found(found, "FlexColor", cx);
+        self.import_found(found, &t!("setups-from-flexcolor-name"), cx);
     }
 
     /// Imports setup files or folders of them.
     fn choose_setup_import(&mut self, cx: &mut Context<Self>) {
-        pick_paths(cx, PickKind::FilesOrFolders, "Import", |w, paths, cx| {
-            let mut found = Imported::default();
-            for p in &paths {
-                let f = setups::read_path(p);
-                found.setups.extend(f.setups);
-                found.skipped.extend(f.skipped);
-            }
-            let from = match paths.as_slice() {
-                [one] => one
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                more => format!("{} items", more.len()),
-            };
-            w.import_found(found, &from, cx);
-        });
+        pick_paths(
+            cx,
+            PickKind::FilesOrFolders,
+            &t!("library-import-button"),
+            |w, paths, cx| {
+                let mut found = Imported::default();
+                for p in &paths {
+                    let f = setups::read_path(p);
+                    found.setups.extend(f.setups);
+                    found.skipped.extend(f.skipped);
+                }
+                let from = match paths.as_slice() {
+                    [one] => one
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    more => t!("setups-items", count = more.len()),
+                };
+                w.import_found(found, &from, cx);
+            },
+        );
     }
 
     /// Writes a setup as a FlexColor setup file.
@@ -291,8 +293,12 @@ impl Workspace {
                 .map_err(|e| e.to_string())
                 .and_then(|b| write(b).map_err(|e| e.to_string()));
             w.setups.notice = Some(match result {
-                Ok(()) => format!("Exported to {}", path.display()),
-                Err(e) => format!("Could not export to {}: {e}", path.display()),
+                Ok(()) => t!("setups-exported", path = path.display().to_string()),
+                Err(e) => t!(
+                    "setups-export-failed",
+                    path = path.display().to_string(),
+                    error = e
+                ),
             });
             cx.notify();
         });
@@ -306,13 +312,11 @@ impl Workspace {
         mut panel: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let help = "Named settings to apply to the selected pictures. A setup marked + or - is \
-                    what new positive or negative previews start from. FlexColor's setups develop \
-                    with the FlexColor engine.";
+        let help = t!("setups-help");
         let save = button("setup-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
             .icon(icon(IconName::BookmarkPlus))
-            .label("Save")
-            .tooltip("Save the selected picture's adjustments as a setup")
+            .label(t!("export-save"))
+            .tooltip(t!("setups-save-tip"))
             .disabled(self.selected.is_none())
             .on_click(cx.listener(|this, _, window, cx| this.save_setup(window, cx)));
         let (head, open) = self.header_with_help(
@@ -346,9 +350,9 @@ impl Workspace {
             if folder != Some(s.folder.as_str()) {
                 folder = Some(&s.folder);
                 let label = if s.folder.is_empty() {
-                    "My setups"
+                    t!("setups-mine")
                 } else {
-                    s.folder.as_str()
+                    s.folder.clone()
                 };
                 list = list.child(
                     div()
@@ -356,7 +360,7 @@ impl Workspace {
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
                         .truncate()
-                        .child(label.to_string()),
+                        .child(label),
                 );
             }
             list = list.child(self.setup_row(s, cx));
@@ -366,10 +370,10 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(format!(
-                        "{} more: search to narrow the list",
-                        found.len() - SHOWN
-                    )),
+                    .child({
+                        let more = found.len() - SHOWN;
+                        t!("setups-more", count = more)
+                    }),
             );
         }
         if found.is_empty() {
@@ -377,7 +381,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("No setup matches the search."),
+                    .child(t!("setups-no-match")),
             );
         }
         panel = panel.child(
@@ -405,16 +409,16 @@ impl Workspace {
                         cx,
                     )
                     .icon(icon(IconName::HardDriveDownload))
-                    .label("From FlexColor")
-                    .tooltip("Import the setups of FlexColor installed on this computer")
+                    .label(t!("setups-from-flexcolor"))
+                    .tooltip(t!("setups-from-flexcolor-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.import_flexcolor_setups(cx))),
                 ))
                 .child(tid(
                     "setup-import",
                     button("setup-import", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::FolderInput))
-                        .label("Import...")
-                        .tooltip("Import FlexColor setup files (.xml, .xml_2) or folders of them")
+                        .label(t!("library-import"))
+                        .tooltip(t!("setups-import-tip"))
                         .on_click(cx.listener(|this, _, _, cx| this.choose_setup_import(cx))),
                 )),
         );
@@ -491,9 +495,9 @@ impl Workspace {
         let is_neg = ui.store.default_negative.as_deref() == Some(s.id.as_str());
         let targets = self.setup_targets().len();
         let origin = match s.origin {
-            Origin::BuiltIn => "Flexdrum",
-            Origin::Mine => "Saved from a picture",
-            Origin::FlexColor => "FlexColor",
+            Origin::BuiltIn => t!("setups-origin-built-in"),
+            Origin::Mine => t!("setups-origin-mine"),
+            Origin::FlexColor => t!("setups-origin-flexcolor"),
         };
         let id = s.id.clone();
         let mut box_ = div()
@@ -515,7 +519,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(format!("{origin}. {}", s.summary())),
+                    .child(t!("setups-summary", origin = origin, summary = s.summary())),
             ));
         if ui.renaming.as_deref() == Some(s.id.as_str())
             && let Some(input) = &ui.name
@@ -537,7 +541,7 @@ impl Workspace {
                             ButtonSize::XSmall,
                             cx,
                         )
-                        .label("OK")
+                        .label(t!("setups-ok"))
                         .on_click(cx.listener(|this, _, window, cx| {
                             let v = this
                                 .setups
@@ -552,9 +556,9 @@ impl Workspace {
             );
         }
         let apply_label = if targets > 1 {
-            format!("Apply to {targets}")
+            t!("setups-apply-to", count = targets)
         } else {
-            "Apply".to_string()
+            t!("setups-apply")
         };
         let row1 = div()
             .h_flex()
@@ -564,7 +568,7 @@ impl Workspace {
                 "setup-apply",
                 button("setup-apply", ButtonKind::Primary, ButtonSize::XSmall, cx)
                     .label(apply_label)
-                    .tooltip("Apply to the selected pictures (a preview passes it on to its batch)")
+                    .tooltip(t!("setups-apply-tip"))
                     .disabled(targets == 0)
                     .on_click({
                         let id = id.clone();
@@ -579,11 +583,15 @@ impl Workspace {
                     ButtonSize::XSmall,
                     cx,
                 )
-                .label(if is_pos { "+ Positive" } else { "Positive" })
-                .tooltip(if is_pos {
-                    "New positive previews start from this setup: click to stop"
+                .label(if is_pos {
+                    t!("setups-default-positive-on")
                 } else {
-                    "Start new positive previews from this setup"
+                    t!("setups-default-positive")
+                })
+                .tooltip(if is_pos {
+                    t!("setups-default-positive-on-tip")
+                } else {
+                    t!("setups-default-positive-tip")
                 })
                 .on_click({
                     let id = id.clone();
@@ -598,11 +606,15 @@ impl Workspace {
                     ButtonSize::XSmall,
                     cx,
                 )
-                .label(if is_neg { "- Negative" } else { "Negative" })
-                .tooltip(if is_neg {
-                    "New negative previews start from this setup: click to stop"
+                .label(if is_neg {
+                    t!("setups-default-negative-on")
                 } else {
-                    "Start new negative previews from this setup"
+                    t!("setups-default-negative")
+                })
+                .tooltip(if is_neg {
+                    t!("setups-default-negative-on-tip")
+                } else {
+                    t!("setups-default-negative-tip")
                 })
                 .on_click({
                     let id = id.clone();
@@ -616,7 +628,7 @@ impl Workspace {
             .child(tid(
                 "setup-rename",
                 button("setup-rename", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .label("Rename")
+                    .label(t!("setups-rename"))
                     .disabled(!stored)
                     .on_click({
                         let id = id.clone();
@@ -626,8 +638,8 @@ impl Workspace {
             .child(tid(
                 "setup-export",
                 button("setup-export", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                    .label("Export...")
-                    .tooltip("Save as a FlexColor setup file")
+                    .label(t!("export-export"))
+                    .tooltip(t!("setups-export-tip"))
                     .on_click({
                         let id = id.clone();
                         cx.listener(move |this, _, _, cx| this.export_setup(&id, cx))
@@ -637,7 +649,7 @@ impl Workspace {
                 "setup-delete",
                 button("setup-delete", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::Trash))
-                    .label("Delete")
+                    .label(t!("names-delete"))
                     .disabled(!stored)
                     .on_click(cx.listener(move |this, _, _, cx| this.delete_setup(&id, cx))),
             ));

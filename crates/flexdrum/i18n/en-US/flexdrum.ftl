@@ -1538,3 +1538,52 @@ neutral-save = Save neutral
 neutral-save-tip = Keep this picture's neutral as a preset for other pictures
 neutral-presets = Neutral presets
 tone-auto-on-crop = Auto on each new crop
+
+## Setups
+
+setups-read-failed = Setups could not be read: { $error }
+setups-search = Search setups
+setups-name = Setup name
+setups-save-failed = Setups could not be saved: { $error }
+# A history step: a setup applied to the picture.
+setups-step = Setup: { $name }
+status-setup-applied = Applied the setup "{ $name }" to { $count } document(s)
+setups-saved = Saved the setup "{ $name }"
+setups-renamed = Renamed to "{ $name }"
+setups-deleted = Deleted the setup "{ $name }"
+# $from: a file or folder name, a count of items, or the FlexColor install.
+setups-none-found = No setups found in { $from }
+setups-imported = Imported { $count } setup(s) from { $from } ({ $new } new)
+setups-skipped = { $notice }; { $skipped } file(s) could not be read
+setups-flexcolor-missing = { -flexcolor }'s setups were not found on this computer: use Import... to choose a folder or setup files.
+setups-from-flexcolor-name = { -flexcolor }
+setups-items = { $count } items
+setups-exported = Exported to { $path }
+setups-export-failed = Could not export to { $path }: { $error }
+setups-help = Named settings to apply to the selected pictures. A setup marked + or - is what new positive or negative previews start from. { -flexcolor }'s setups develop with the { -flexcolor } engine.
+setups-save-tip = Save the selected picture's adjustments as a setup
+setups-mine = My setups
+setups-more = { $count } more: search to narrow the list
+setups-no-match = No setup matches the search.
+setups-from-flexcolor = From { -flexcolor }
+setups-from-flexcolor-tip = Import the setups of { -flexcolor } installed on this computer
+setups-import-tip = Import { -flexcolor } setup files (.xml, .xml_2) or folders of them
+setups-origin-built-in = { -app-name }
+setups-origin-mine = Saved from a picture
+setups-origin-flexcolor = { -flexcolor }
+# $origin: where the setup comes from; $summary: what it sets.
+setups-summary = { $origin }. { $summary }
+setups-ok = OK
+setups-apply-to = Apply to { $count }
+setups-apply = Apply
+setups-apply-tip = Apply to the selected pictures (a preview passes it on to its batch)
+setups-default-positive-on = + Positive
+setups-default-positive = Positive
+setups-default-positive-on-tip = New positive previews start from this setup: click to stop
+setups-default-positive-tip = Start new positive previews from this setup
+setups-default-negative-on = - Negative
+setups-default-negative = Negative
+setups-default-negative-on-tip = New negative previews start from this setup: click to stop
+setups-default-negative-tip = Start new negative previews from this setup
+setups-rename = Rename
+setups-export-tip = Save as a { -flexcolor } setup file
