@@ -102,7 +102,7 @@ impl Workspace {
                 })),
             );
         }
-        let rate_hint = t!("prefs-viewer-frame-rate-note", hz = self.native_fps);
+        let rate_info = t!("prefs-viewer-frame-rate", "info", hz = self.native_fps);
 
         let mut cache = segmented(cx);
         for gb in CACHE_GB {
@@ -209,8 +209,9 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-viewer-group-color"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-color-management"),
+                Some(t!("prefs-viewer-color-management", "info")),
                 Self::pref_check(
                     "pref-manage-display",
                     t!("prefs-viewer-manage-display"),
@@ -218,22 +219,21 @@ impl Workspace {
                     |s| s.manage_display = !s.manage_display,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-viewer-color-management-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-cache"),
+                Some(t!("prefs-viewer-cache", "info")),
                 cache,
-                Some(Self::note(t!("prefs-viewer-cache-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-preview-color-accuracy"),
+                Some(t!("prefs-viewer-preview-color-accuracy", "info")),
                 accuracy,
-                Some(Self::note(
-                    t!("prefs-viewer-preview-color-accuracy-note"),
-                    cx,
-                )),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -288,8 +288,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-grid"),
+                Some(t!("prefs-viewer-grid", "info")),
                 Self::stack([
                     Self::pref_check(
                         "pref-grid",
@@ -300,13 +301,14 @@ impl Workspace {
                     ),
                     grid_spacing,
                 ]),
-                Some(Self::note(t!("prefs-viewer-grid-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-units"),
+                Some(t!("prefs-viewer-units", "info")),
                 units,
-                Some(Self::note(t!("prefs-viewer-units-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-viewer-group-panels"), cx))
@@ -344,10 +346,11 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-viewer-frame-rate"),
+                Some(rate_info),
                 rate,
-                Some(Self::note(rate_hint, cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(

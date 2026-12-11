@@ -452,17 +452,11 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-firmware-group"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanner-firmware"),
+                Some(t!("prefs-firmware-group", "info")),
                 self.firmware_status(cx),
-                Some(
-                    div()
-                        .v_flex()
-                        .gap_1()
-                        .child(buttons)
-                        .child(Self::note(t!("prefs-firmware-note"), cx))
-                        .into_any_element(),
-                ),
+                Some(buttons.into_any_element()),
                 cx,
             ))
     }

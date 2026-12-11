@@ -1,5 +1,5 @@
 //! The app's controls and surfaces, each drawn in one place from the theme's tokens: buttons,
-//! checkboxes and switches, segmented controls, tabs, section headers, badges, sliders, cards,
+//! checkboxes and switches, info cards, segmented controls, tabs, section headers, badges, sliders, cards,
 //! popovers, sheets and the viewer's docked bar. Call sites pick a widget and its kind; how it
 //! looks (fill, border, radius) lives here, so a restyle changes one function per widget. This is
 //! the flat look: solid palette fills and 1 px borders. Spacing and heights come from `density`.
@@ -11,6 +11,7 @@ pub mod checkbox;
 pub mod density;
 pub mod dock;
 pub mod glow;
+pub mod info;
 pub mod popover;
 pub mod section_header;
 pub mod segmented;
@@ -29,6 +30,7 @@ pub use checkbox::checkbox;
 pub use density::{Density, density};
 pub use dock::docked_bar;
 pub use glow::{Glow, ScanGlow};
+pub use info::info_button;
 pub use popover::{float, popover_surface, select_chrome, select_content};
 pub use section_header::section_header;
 pub use segmented::{segment, segmented};

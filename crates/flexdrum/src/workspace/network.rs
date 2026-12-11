@@ -336,43 +336,41 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_group(&t!("network-title"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("network-on-lan"),
+                Some(t!("network-on-lan", "info")),
                 found_list,
-                Some(Self::note(t!("network-on-lan-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("network-host"),
+                Some(t!("network-host", "info")),
                 field("pref-net-address", inputs.map(|n| &n.address), false),
-                Some(Self::note(t!("network-host-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("network-secret"),
+                Some(t!("network-secret", "info")),
                 field("pref-net-secret", inputs.map(|n| &n.secret), true),
-                Some(
-                    div()
-                        .v_flex()
-                        .gap_1()
-                        .child(Self::note(t!("network-secret-note"), cx))
-                        .children(inputs.and_then(|n| n.secret_note.clone()).map(|why| {
-                            tid(
-                                "pref-net-secret-note",
-                                div()
-                                    .text_role(TextRole::Caption, cx)
-                                    .text_color(palette(cx).warn)
-                                    .child(why),
-                            )
-                        }))
-                        .into_any_element(),
-                ),
+                inputs.and_then(|n| n.secret_note.clone()).map(|why| {
+                    tid(
+                        "pref-net-secret-note",
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(palette(cx).warn)
+                            .child(why),
+                    )
+                    .into_any_element()
+                }),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("network-pairing-code"),
+                Some(t!("network-pairing-code", "info")),
                 pair_row,
-                Some(Self::note(t!("network-pairing-code-note"), cx)),
+                None,
                 cx,
             ))
     }
