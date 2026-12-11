@@ -12,7 +12,7 @@ use log::{debug, info, warn};
 use crate::calib_cache::{
     BlackOffsetTimer, CalCache, CalData, CalKey, CalPolicy, Clock, SystemClock,
 };
-use crate::calibration::{self, DarkRange, DarkVerdict, Gains};
+use crate::calibration::{self, DarkRange, DarkVerdict, Gains, HolderLight, HolderVerdict};
 use crate::cdb::{self, Cdb, Dir, Window};
 use crate::firmware::{self, FirmwareSet, Target};
 use crate::focus::{self, FocusUse};
@@ -247,8 +247,8 @@ pub struct Scanner {
     /// image READs no longer wait on it (for the rest of this connection).
     pub(crate) line_counter_ignored: bool,
     /// Open-light level of the last holder read that was not suspect, what the next one is
-    /// judged against ([`calibration::holder_white_low`]).
-    holder_white: Option<u16>,
+    /// judged against ([`calibration::HolderLight`]).
+    holder_light: HolderLight,
     /// Warnings for the next scan's [`ScanInfo::warnings`], from a holder read before it.
     pending_warnings: Vec<String>,
 }
@@ -289,7 +289,7 @@ impl Scanner {
             scanner_name,
             serial: String::new(),
             line_counter_ignored: false,
-            holder_white: None,
+            holder_light: HolderLight::default(),
             pending_warnings: Vec::new(),
         };
         // The serial is optional metadata: a scanner that will not report it still scans.
@@ -1454,9 +1454,8 @@ impl Scanner {
             }
         }
         let white = reads.last().map_or(0, |r| r.white);
-        if calibration::holder_white_low(white, self.holder_white) {
+        if let Some(reference) = self.holder_light.first(white) {
             // A dim open light (#321): read once more where the drum is.
-            let reference = self.holder_white.unwrap_or(0);
             warn!(
                 "holder read white {white}, under half the last good read's {reference}; reading again"
             );
@@ -1467,19 +1466,11 @@ impl Scanner {
             }
             let again = read.white;
             reads.push(read);
-            if calibration::holder_white_low(again, self.holder_white) {
-                let w = format!(
-                    "holder read white {again} (first {white}), under half the last good read's \
-                     {reference}: not reusing the dark/white calibration"
-                );
+            if let HolderVerdict::Suspect(w) = self.holder_light.reread(white, again) {
                 warn!("{w}");
                 self.cal_cache.invalidate();
                 self.pending_warnings.push(w);
-                return Ok((detection, reads));
             }
-            self.holder_white = Some(again);
-        } else {
-            self.holder_white = Some(white);
         }
         Ok((detection, reads))
     }

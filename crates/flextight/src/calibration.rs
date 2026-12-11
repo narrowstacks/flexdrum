@@ -109,6 +109,59 @@ pub fn holder_white_low(white: u16, reference: Option<u16>) -> bool {
     reference.is_some_and(|r| f32::from(white) < f32::from(r) * HOLDER_WHITE_MIN_RATIO)
 }
 
+/// The dim holder read rule (#321): each holder read's open-light level is judged against the
+/// last good one. A dim read is read once more; if the reread is fine it becomes the reference,
+/// otherwise the reference stays and the caller drops its cached calibration with the warning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HolderLight {
+    reference: Option<u16>,
+}
+
+/// What [`HolderLight::reread`] decided about a dim read's second try.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HolderVerdict {
+    /// The reread was fine and is now the reference.
+    Keep(u16),
+    /// Dim twice: the reference is unchanged; do not reuse the dark/white calibration, and
+    /// report this warning with the next scan.
+    Suspect(String),
+}
+
+impl HolderLight {
+    /// Open-light level of the last holder read that was not suspect.
+    pub fn reference(&self) -> Option<u16> {
+        self.reference
+    }
+
+    /// Judges a holder read's open-light level `white`. `Some(reference)` when it is dim next to
+    /// the reference and must be read again ([`HolderLight::reread`]); otherwise it becomes the
+    /// reference and this returns `None`.
+    pub fn first(&mut self, white: u16) -> Option<u16> {
+        match self.reference {
+            Some(r) if holder_white_low(white, self.reference) => Some(r),
+            _ => {
+                self.reference = Some(white);
+                None
+            }
+        }
+    }
+
+    /// Judges the reread `again` of a dim read `first` (after [`HolderLight::first`] returned
+    /// `Some`).
+    pub fn reread(&mut self, first: u16, again: u16) -> HolderVerdict {
+        match self.reference {
+            Some(r) if holder_white_low(again, self.reference) => HolderVerdict::Suspect(format!(
+                "holder read white {again} (first {first}), under half the last good read's \
+                 {r}: not reusing the dark/white calibration"
+            )),
+            _ => {
+                self.reference = Some(again);
+                HolderVerdict::Keep(again)
+            }
+        }
+    }
+}
+
 /// Gain table and pedestal (`FinishDarkAndWhiteCalibration` 0x39b79c).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gains {
@@ -232,5 +285,68 @@ mod tests {
         assert!(!holder_white_low(7870, Some(15740)));
         assert!(holder_white_low(7869, Some(15740)));
         assert!(!holder_white_low(4912, None));
+    }
+
+    #[test]
+    fn holder_light_adopts_the_first_read_without_a_reference() {
+        let mut h = HolderLight::default();
+        assert_eq!(h.reference(), None);
+        // Even a very dim first read: nothing to judge it against.
+        assert_eq!(h.first(10), None);
+        assert_eq!(h.reference(), Some(10));
+    }
+
+    #[test]
+    fn holder_light_adopts_a_read_that_is_not_dim() {
+        let mut h = HolderLight::default();
+        h.first(15740);
+        assert_eq!(h.first(7870), None, "exactly half is not dim");
+        assert_eq!(h.reference(), Some(7870));
+        assert_eq!(h.first(16000), None);
+        assert_eq!(h.reference(), Some(16000));
+    }
+
+    #[test]
+    fn holder_light_asks_for_a_reread_of_a_dim_read_and_keeps_the_reference() {
+        let mut h = HolderLight::default();
+        h.first(15740);
+        assert_eq!(h.first(4912), Some(15740));
+        assert_eq!(h.reference(), Some(15740));
+    }
+
+    #[test]
+    fn holder_light_adopts_a_good_reread() {
+        let mut h = HolderLight::default();
+        h.first(15740);
+        assert_eq!(h.first(4912), Some(15740));
+        assert_eq!(h.reread(4912, 15600), HolderVerdict::Keep(15600));
+        assert_eq!(h.reference(), Some(15600));
+    }
+
+    #[test]
+    fn holder_light_flags_a_read_dim_twice_and_keeps_the_reference() {
+        let mut h = HolderLight::default();
+        h.first(15740);
+        assert_eq!(h.first(4912), Some(15740));
+        assert_eq!(
+            h.reread(4912, 5000),
+            HolderVerdict::Suspect(
+                "holder read white 5000 (first 4912), under half the last good read's 15740: \
+                 not reusing the dark/white calibration"
+                    .into()
+            )
+        );
+        assert_eq!(h.reference(), Some(15740));
+        // The next read is still judged against the last good one.
+        assert_eq!(h.first(5000), Some(15740));
+        assert_eq!(h.first(15000), None);
+        assert_eq!(h.reference(), Some(15000));
+    }
+
+    #[test]
+    fn holder_light_reread_without_a_reference_adopts_it() {
+        let mut h = HolderLight::default();
+        assert_eq!(h.reread(0, 42), HolderVerdict::Keep(42));
+        assert_eq!(h.reference(), Some(42));
     }
 }
