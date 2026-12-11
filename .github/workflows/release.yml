@@ -65,7 +65,7 @@ jobs:
   macos-slice:
     name: macOS ${{ matrix.target }}
     needs: version
-    runs-on: macos-15
+    runs-on: macos-26
     strategy:
       matrix:
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
@@ -83,7 +83,7 @@ jobs:
   macos:
     name: macOS universal
     needs: [version, macos-slice]
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       # Step conditions cannot read secrets; these say which are set.
       HAS_CERT: ${{ secrets.APPLE_DEVELOPER_ID_P12_B64 != '' }}
@@ -252,7 +252,7 @@ jobs:
     name: Appcasts and draft release
     needs: [version, macos, windows, linux]
     if: always() && needs.macos.result == 'success'
-    runs-on: macos-15
+    runs-on: macos-26
     permissions:
       contents: write
       # Build provenance attestations (gh attestation verify <file> --repo narrowstacks/flexdrum).
