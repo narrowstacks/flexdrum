@@ -2058,11 +2058,7 @@ accent-system = System
 
 scanner-none = No scanner found. Use the simulator to try things out.
 scanner-none-error = No scanner found ({ $error }). Use the simulator to try things out.
-scanner-found =
-    { $count ->
-        [one] { $count } scanner found.
-       *[other] { $count } scanners found.
-    }
+scanner-found = { $count } scanner(s) found.
 scanner-looking = Looking for scanners...
 scanner-reconnected = Reconnected to { $name } { $serial }.
 scanner-retry-failed = {" "}Retry the failed jobs from the queue.
@@ -2170,11 +2166,7 @@ progress-hours-left = { $h } h { $m } min left
 
 ## Documents and scan start
 
-docs-closed =
-    { $count ->
-        [one] Closed { $count } document
-       *[other] Closed { $count } documents
-    }
+docs-closed = Closed { $count } document(s)
 docs-read-failed = Could not read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Could not open { $path }: { $error }
@@ -2309,11 +2301,7 @@ task-kind-opening = Opening
 task-kind-matching = Matching
 task-batch-detail = { $index } of { $total }
 task-working = Working
-task-saving-detail =
-    { $count ->
-        [one] { $count } batch scan
-       *[other] { $count } batch scans
-    }
+task-saving-detail = { $count } batch scan(s)
 task-reconnecting-detail = Waiting for the scanner to come back
 task-none = Nothing is running in the background.
 task-nothing-running = Nothing running
@@ -2340,11 +2328,7 @@ joblog-exported = exported
 joblog-export-failed = export failed
 joblog-retry = retry
 joblog-empty = No jobs logged yet. Every scan and batch export that ends is added here.
-joblog-retrying =
-    { $count ->
-        [one] Retrying { $count } failed job...
-       *[other] Retrying { $count } failed jobs...
-    }
+joblog-retrying = Retrying { $count } failed job(s)...
 
 ## Keys and shortcuts
 
