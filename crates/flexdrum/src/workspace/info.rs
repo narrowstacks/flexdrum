@@ -218,7 +218,7 @@ mod tests {
         );
         assert_eq!(
             get(&partial).as_deref(),
-            Some("120 of 480 rows: the connection was lost")
+            Some("120 of 480 rows. The connection was lost.")
         );
     }
 
