@@ -25,13 +25,25 @@ impl Workspace {
         if open {
             let mut seg = segmented(cx);
             for (id, label, f) in [
-                ("film-pos", "Positive", Film::Positive),
-                ("film-neg", "Color neg", Film::ColorNegative),
-                ("film-bw", "B&W neg", Film::BwNegative),
-                ("film-bwpos", "B&W pos", Film::BwPositive),
+                ("film-pos", crate::t!("film-short-positive"), Film::Positive),
+                (
+                    "film-neg",
+                    crate::t!("film-short-color-negative"),
+                    Film::ColorNegative,
+                ),
+                (
+                    "film-bw",
+                    crate::t!("film-short-bw-negative"),
+                    Film::BwNegative,
+                ),
+                (
+                    "film-bwpos",
+                    crate::t!("film-short-bw-positive"),
+                    Film::BwPositive,
+                ),
             ] {
                 seg = seg.child(
-                    segment(id, label, None, self.film == f, false, cx)
+                    segment(id, &label, None, self.film == f, false, cx)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_film(f, cx))),
                 );
             }
@@ -39,7 +51,7 @@ impl Workspace {
                 div().pt_1p5().child(tid(
                     "film-auto",
                     checkbox("film-auto")
-                        .label("Auto: pick from each preview")
+                        .label(crate::t!("film-auto"))
                         .checked(self.film_auto)
                         .on_click(
                             cx.listener(|this, on: &bool, _, cx| this.set_film_auto(*on, cx)),
@@ -51,22 +63,22 @@ impl Workspace {
                 // What Auto picked, and that a film type picks by hand.
                 let (text, warn) = match self.film_guess {
                     Some(g) if g.sure => (
-                        format!(
-                            "Picked {} ({}). Pick another film type to override.",
-                            crate::workspace::film_name(g.film),
-                            g.why
+                        crate::t!(
+                            "film-auto-picked",
+                            film = crate::workspace::film_name(g.film),
+                            why = g.why
                         ),
                         false,
                     ),
                     Some(g) => (
-                        format!(
-                            "Could not tell ({}): {} kept.",
-                            g.why,
-                            crate::workspace::film_name(g.film)
+                        crate::t!(
+                            "film-auto-unsure",
+                            why = g.why,
+                            film = crate::workspace::film_name(g.film)
                         ),
                         true,
                     ),
-                    None => ("The next preview picks the film type.".into(), false),
+                    None => (crate::t!("film-auto-waiting"), false),
                 };
                 panel = panel.child(tid(
                     "film-auto-pick",
@@ -139,9 +151,9 @@ impl Workspace {
         if self.selected.is_some() {
             let auto = button("auto", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::WandSparkles))
-                .label("Auto")
+                .label(crate::t!("adjust-auto"))
                 .tooltip(shortcuts::with_hint(
-                    "Fit levels (or film base and ranges) to the selected crop or the whole image",
+                    &crate::t!("adjust-auto-tooltip"),
                     "AutoAdjust",
                     cx,
                 ))
@@ -167,13 +179,17 @@ impl Workspace {
                         let mix = setting.as_ref().map(develop::gray_mix).unwrap_or_default();
                         let mut seg = segmented(cx);
                         for (id, label, m) in [
-                            ("mix-lum", "Luminance", GrayMix::Luminance),
-                            ("mix-red", "Red", GrayMix::Red),
-                            ("mix-green", "Green", GrayMix::Green),
-                            ("mix-blue", "Blue", GrayMix::Blue),
+                            (
+                                "mix-lum",
+                                crate::t!("gray-mix-luminance"),
+                                GrayMix::Luminance,
+                            ),
+                            ("mix-red", crate::t!("gray-mix-red"), GrayMix::Red),
+                            ("mix-green", crate::t!("gray-mix-green"), GrayMix::Green),
+                            ("mix-blue", crate::t!("gray-mix-blue"), GrayMix::Blue),
                         ] {
                             seg =
-                                seg.child(segment(id, label, None, mix == m, false, cx).on_click(
+                                seg.child(segment(id, &label, None, mix == m, false, cx).on_click(
                                     cx.listener(move |this, _, _, cx| this.set_gray_mix(m, cx)),
                                 ));
                         }
@@ -183,7 +199,7 @@ impl Workspace {
                                     .text_role(TextRole::Caption, cx)
                                     .text_color(p.muted)
                                     .pt_1()
-                                    .child("Gray from"),
+                                    .child(crate::t!("gray-mix-title")),
                             )
                             .child(seg);
                     } else {
@@ -203,9 +219,9 @@ impl Workspace {
                             "copy-adj",
                             button("copy-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                                 .icon(icon(IconName::Clipboard))
-                                .label("Copy")
+                                .label(crate::t!("adjust-copy"))
                                 .tooltip(shortcuts::with_hint(
-                                    "Copy adjustments",
+                                    &crate::t!("adjust-copy-tooltip"),
                                     "CopySettings",
                                     cx,
                                 ))
@@ -216,9 +232,9 @@ impl Workspace {
                             "paste-adj",
                             button("paste-adj", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                                 .icon(icon(IconName::ClipboardPaste))
-                                .label("Paste")
+                                .label(crate::t!("adjust-paste"))
                                 .tooltip(shortcuts::with_hint(
-                                    "Paste adjustments onto the selected documents",
+                                    &crate::t!("adjust-paste-tooltip"),
                                     "PasteSettings",
                                     cx,
                                 ))
@@ -228,9 +244,9 @@ impl Workspace {
                         .child(tid(
                             "paste-some",
                             button("paste-some", ButtonKind::Ghost, ButtonSize::XSmall, cx)
-                                .label("Paste some...")
+                                .label(crate::t!("adjust-paste-some"))
                                 .tooltip(shortcuts::with_hint(
-                                    "Choose which groups of adjustments to paste",
+                                    &crate::t!("adjust-paste-some-tooltip"),
                                     "PasteSettingsSelectively",
                                     cx,
                                 ))
@@ -255,13 +271,14 @@ fn fade_note(fade: &develop::Fade) -> String {
         .enumerate()
         .fold((0, 1.0), |a, (c, g)| if g > a.1 { (c, g) } else { a });
     if g < FADED {
-        return "No faded dye found.".into();
+        return crate::t!("fade-none");
     }
-    let dye = ["Cyan", "Magenta", "Yellow"][c];
-    format!(
-        "{dye} dye looks faded: about {:.0} % of its density left.",
-        100.0 / g
-    )
+    let percent = (100.0 / g).round();
+    match c {
+        0 => crate::t!("fade-cyan", percent = percent),
+        1 => crate::t!("fade-magenta", percent = percent),
+        _ => crate::t!("fade-yellow", percent = percent),
+    }
 }
 
 /// Strongest restoration under which a slide counts as unfaded: scene color alone moves the

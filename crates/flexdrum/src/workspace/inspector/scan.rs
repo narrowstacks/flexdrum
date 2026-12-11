@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use crate::batch::{self, CropLook, EngineKind, Film, Resolution};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, SelectionExt, Unavailable, button, checkbox, segment, segmented,
@@ -60,7 +61,7 @@ impl Workspace {
                     div().pt_1p5().child(tid(
                         "zoom",
                         checkbox("zoom")
-                            .label("Zoom lens to crop (true resolution)")
+                            .label(crate::t!("scan-zoom-lens"))
                             .checked(self.zoom)
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                 this.set_zoom(*checked, cx)
@@ -71,13 +72,9 @@ impl Workspace {
                     div().pt_1().child(tid(
                         "autofocus",
                         checkbox("autofocus")
-                            .label("Autofocus before each scan")
+                            .label(crate::t!("scan-autofocus"))
                             .checked(self.settings.autofocus)
-                            .tooltip(
-                                "Sweeps the focus on the crop's most detailed line, as FlexColor's \
-                                 auto focus on final scan. Adds a few seconds per scan. Not yet \
-                                 checked on a real 848.",
-                            )
+                            .tooltip(crate::t!("scan-autofocus-tooltip"))
                             .on_click(cx.listener(|this, checked: &bool, _, cx| {
                                 this.settings.autofocus = *checked;
                                 this.save_settings(cx)
@@ -91,9 +88,9 @@ impl Workspace {
                     "preview-and-scan",
                     button("preview-and-scan", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .icon(icon(IconName::ScanLine))
-                        .label("Preview and scan")
+                        .label(crate::t!("scan-preview-and-scan"))
                         .tooltip(shortcuts::with_hint(
-                            "Preview, then scan the crops at once: for holder after holder",
+                            &crate::t!("scan-preview-and-scan-tooltip"),
                             "PreviewAndScan",
                             cx,
                         ))
@@ -109,10 +106,10 @@ impl Workspace {
     fn size_limit_dropdown(&self, cx: &mut Context<Self>) -> AnyElement {
         let current = self.settings.batch.size_limit_mb;
         let label = match current {
-            None => "No size limit".to_string(),
-            Some(mb) => format!(
-                "Size limit: {}",
-                batch::format_bytes(u64::from(mb) * 1_000_000)
+            None => crate::t!("scan-size-limit-none"),
+            Some(mb) => crate::t!(
+                "scan-size-limit",
+                size = batch::format_bytes(u64::from(mb) * 1_000_000)
             ),
         };
         let this = cx.entity().downgrade();
@@ -131,7 +128,7 @@ impl Workspace {
             menu = menu.min_w(px(200.));
             for limit in SIZE_LIMITS_MB {
                 let name = match limit {
-                    None => "No limit".to_string(),
+                    None => crate::t!("scan-size-limit-off"),
                     Some(mb) => batch::format_bytes(u64::from(mb) * 1_000_000),
                 };
                 let id = format!("size-limit-{}", limit.unwrap_or(0));
@@ -169,7 +166,10 @@ impl Workspace {
         let look = self.docs[i].crops().get(n)?.look;
         let films: Vec<(&'static str, String, Option<Film>)> = std::iter::once((
             "batch",
-            format!("As batch ({})", super::super::film_name(self.film)),
+            crate::t!(
+                "crop-look-as-batch",
+                choice = super::super::film_name(self.film)
+            ),
             None,
         ))
         .chain(
@@ -178,10 +178,13 @@ impl Workspace {
                 .map(|&(k, f)| (k, super::super::film_name(f).to_string(), Some(f))),
         )
         .collect();
-        let engines: Vec<(&'static str, String, Option<EngineKind>)> =
-            std::iter::once(("batch", format!("As batch ({})", self.engine.label()), None))
-                .chain(EngineKind::ALL.map(|e| (e.code(), e.label().to_string(), Some(e))))
-                .collect();
+        let engines: Vec<(&'static str, String, Option<EngineKind>)> = std::iter::once((
+            "batch",
+            crate::t!("crop-look-as-batch", choice = self.engine.label()),
+            None,
+        ))
+        .chain(EngineKind::ALL.map(|e| (e.code(), e.label().to_string(), Some(e))))
+        .collect();
         let film_label = films
             .iter()
             .find(|(_, _, f)| *f == look.film)
@@ -264,7 +267,10 @@ impl Workspace {
                     div()
                         .text_role(TextRole::Caption, cx)
                         .text_color(p.muted)
-                        .child(format!("Crop {} develops as", n + 1)),
+                        .child({
+                            let crop = n + 1;
+                            t!("crop-look-title", crop = crop)
+                        }),
                 )
                 .child(
                     div()
@@ -288,9 +294,9 @@ impl Workspace {
         choices.sort_by(|a, b| a.dpi.total_cmp(&b.dpi));
         let current = self.resolution;
         let label = match current {
-            Resolution::Native => format!("{native:.0} dpi (native)"),
-            Resolution::Dpi(d) => format!("{d:.0} dpi"),
-            Resolution::Percent(p) => format!("{p} % of native"),
+            Resolution::Native => crate::t!("resolution-native", dpi = native.round()),
+            Resolution::Dpi(d) => crate::t!("resolution-dpi", dpi = d.round()),
+            Resolution::Percent(p) => crate::t!("resolution-percent", percent = p),
         };
         let this = cx.entity().downgrade();
         let trigger = select_chrome(
@@ -301,24 +307,34 @@ impl Workspace {
         .child(select_content(
             IconName::ScanLine,
             false,
-            format!("Resolution: {label}"),
+            crate::t!("resolution-button", resolution = label),
             cx,
         ))
         .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
             menu = menu.min_w(px(220.));
             for c in &choices {
                 let (id, meaning) = match c.resolution {
-                    Resolution::Native => ("res-Native".to_string(), "native"),
+                    Resolution::Native => ("res-Native".to_string(), t!("resolution-note-native")),
                     Resolution::Dpi(d) if d > native && !c.enabled => {
-                        (format!("res-{d:.0}"), "needs Zoom lens")
+                        (format!("res-{d:.0}"), t!("resolution-note-needs-zoom"))
                     }
-                    Resolution::Dpi(d) if d > native => (format!("res-{d:.0}"), "optical zoom"),
-                    Resolution::Dpi(d) => (format!("res-{d:.0}"), "lower"),
-                    Resolution::Percent(p) => (format!("res-pct-{p}"), "of native"),
+                    Resolution::Dpi(d) if d > native => {
+                        (format!("res-{d:.0}"), t!("resolution-note-optical-zoom"))
+                    }
+                    Resolution::Dpi(d) => (format!("res-{d:.0}"), t!("resolution-note-lower")),
+                    Resolution::Percent(p) => {
+                        (format!("res-pct-{p}"), t!("resolution-note-of-native"))
+                    }
                 };
                 let name = match c.resolution {
-                    Resolution::Percent(p) => format!("{p} %  ({:.0} dpi)", c.dpi),
-                    _ => format!("{:.0} dpi", c.dpi),
+                    Resolution::Percent(p) => {
+                        t!(
+                            "resolution-percent-choice",
+                            percent = p,
+                            dpi = c.dpi.round()
+                        )
+                    }
+                    _ => t!("resolution-dpi", dpi = c.dpi.round()),
                 };
                 let r = c.resolution;
                 let this = this.clone();
@@ -338,7 +354,7 @@ impl Workspace {
                                     div()
                                         .text_role_with(TextRole::Caption, &p)
                                         .text_color(p.muted)
-                                        .child(meaning),
+                                        .child(meaning.clone()),
                                 ),
                         )
                     })
@@ -362,15 +378,12 @@ impl Workspace {
         let total = self.batch_estimate(&jobs, out);
         let mut hint = match (&self.resolution_note, self.zoom) {
             (Some(n), _) => Some((n.clone(), true)),
-            (None, false) => Some((format!("Up to {:.0} dpi with zoom", batch::MAX_DPI), false)),
-            (None, true) => Some((
-                format!("Zoom: up to {:.0} dpi on a centered crop", batch::MAX_DPI),
-                false,
-            )),
+            (None, false) => Some((t!("readout-zoom-off", dpi = batch::MAX_DPI.round()), false)),
+            (None, true) => Some((t!("readout-zoom-on", dpi = batch::MAX_DPI.round()), false)),
         };
         if total.jobs == 0 {
             return Readout {
-                line: "Nothing to scan with these settings.".into(),
+                line: t!("readout-nothing"),
                 warn: false,
                 hint,
                 sizes: None,
@@ -383,21 +396,32 @@ impl Workspace {
         let lo = dpis.iter().copied().fold(f32::MAX, f32::min);
         let hi = dpis.iter().copied().fold(0.0, f32::max);
         let dpi = if hi - lo < 1.0 {
-            format!("{lo:.0} dpi")
+            t!("resolution-dpi", dpi = lo.round())
         } else {
-            format!("{lo:.0}-{hi:.0} dpi")
+            t!("resolution-dpi-range", low = lo.round(), high = hi.round())
         };
-        let what = match jobs.as_slice() {
-            [job] => job.estimate(out).map_or_else(String::new, |e| {
-                format!(" \u{b7} {} x {} px", e.output.0, e.output.1)
-            }),
-            _ => format!(" \u{b7} {} crops", total.jobs),
+        let size = batch::format_bytes(total.bytes_3f);
+        let time = batch::format_duration(total.seconds);
+        let line = match jobs.as_slice() {
+            [job] => match job.estimate(out) {
+                Some(e) => t!(
+                    "readout-one",
+                    dpi = dpi,
+                    width = e.output.0,
+                    height = e.output.1,
+                    size = size,
+                    time = time
+                ),
+                None => t!("readout-one-unknown", dpi = dpi, size = size, time = time),
+            },
+            _ => t!(
+                "readout-many",
+                dpi = dpi,
+                count = total.jobs,
+                size = size,
+                time = time
+            ),
         };
-        let line = format!(
-            "{dpi}{what} \u{b7} {} \u{b7} ~{}",
-            batch::format_bytes(total.bytes_3f),
-            batch::format_duration(total.seconds)
-        );
         let asked = match self.resolution {
             Resolution::Native | Resolution::Percent(_) => None,
             Resolution::Dpi(d) => Some(d),
@@ -415,9 +439,9 @@ impl Workspace {
             warn = true;
             hint = Some((
                 if jobs.len() == 1 {
-                    format!("Crop off center: no zoom, scans at {lo:.0} dpi")
+                    t!("readout-off-center-one", dpi = lo.round())
                 } else {
-                    format!("{fallbacks} crops off center: scanned without zoom")
+                    t!("readout-off-center-many", count = fallbacks)
                 },
                 true,
             ));
@@ -425,18 +449,18 @@ impl Workspace {
             warn = true;
             hint = Some((
                 if jobs.len() == 1 {
-                    format!("Over the size limit even at {lo:.0} dpi, the lowest step")
+                    t!("readout-over-limit-one", dpi = lo.round())
                 } else {
-                    format!("{over} crops over the size limit even at the lowest step")
+                    t!("readout-over-limit-many", count = over)
                 },
                 true,
             ));
         } else if limited > 0 {
             hint = Some((
                 if jobs.len() == 1 {
-                    format!("Lowered to {lo:.0} dpi to fit the size limit")
+                    t!("readout-lowered-one", dpi = lo.round())
                 } else {
-                    format!("{limited} crops lowered to fit the size limit")
+                    t!("readout-lowered-many", count = limited)
                 },
                 false,
             ));
@@ -447,9 +471,9 @@ impl Workspace {
                 .is_some_and(|i| !self.docs[i].crops().is_empty());
             hint = Some((
                 if self.zoom && !has_crops {
-                    format!("Draw a crop to zoom in: scans at {lo:.0} dpi")
+                    t!("readout-draw-crop", dpi = lo.round())
                 } else {
-                    format!("Crop too wide for {d:.0}: scans at {lo:.0} dpi")
+                    t!("readout-crop-too-wide", asked = d.round(), dpi = lo.round())
                 },
                 true,
             ));
@@ -457,7 +481,7 @@ impl Workspace {
             && self.resolution_note.is_none()
         {
             hint = Some((
-                format!("{d:.0} is not an optical step: scans at {lo:.0} dpi"),
+                t!("readout-not-optical", asked = d.round(), dpi = lo.round()),
                 false,
             ));
         }
@@ -465,10 +489,7 @@ impl Workspace {
         if let Some(free) = self.disk_short_for(total.bytes_3f) {
             warn = true;
             hint = Some((
-                format!(
-                    "Not enough disk space: {} free on the output disk",
-                    batch::format_bytes(free)
-                ),
+                t!("readout-disk-short", free = batch::format_bytes(free)),
                 true,
             ));
         }
@@ -528,10 +549,7 @@ impl Workspace {
             let (head, open) = self.header_with_help(
                 "Crops",
                 IconName::Crop,
-                Some(
-                    "Drag on the preview to add crops. Without crops the whole frame is scanned."
-                        .into(),
-                ),
+                Some(t!("crops-help").into()),
                 None,
                 cx,
             );
@@ -543,7 +561,7 @@ impl Workspace {
                     aspects = aspects.child(
                         segment(
                             SharedString::from(format!("aspect-{label}")),
-                            label,
+                            &aspect_label(label),
                             None,
                             self.aspect == a,
                             a == Aspect::Frame && self.frame_aspect().is_none(),
@@ -556,7 +574,7 @@ impl Workspace {
                 let mut orient = segmented(cx).child(
                     segment(
                         "landscape",
-                        "Landscape",
+                        &t!("crops-landscape"),
                         Some(IconName::RectangleHorizontal),
                         !self.portrait,
                         false,
@@ -567,7 +585,7 @@ impl Workspace {
                 orient = orient.child(
                     segment(
                         "portrait",
-                        "Portrait",
+                        &t!("crops-portrait"),
                         Some(IconName::RectangleVertical),
                         self.portrait,
                         false,
@@ -585,7 +603,11 @@ impl Workspace {
                             tool_button(
                                 "crops-rotate-left",
                                 IconName::RotateCcwSquare,
-                                shortcuts::with_hint("Rotate all crops left", "RotateAllLeft", cx),
+                                shortcuts::with_hint(
+                                    &t!("crops-rotate-all-left"),
+                                    "RotateAllLeft",
+                                    cx,
+                                ),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| this.orient_all(-1, cx))),
@@ -596,7 +618,7 @@ impl Workspace {
                                 "crops-rotate-right",
                                 IconName::RotateCwSquare,
                                 shortcuts::with_hint(
-                                    "Rotate all crops right",
+                                    &t!("crops-rotate-all-right"),
                                     "RotateAllRight",
                                     cx,
                                 ),
@@ -633,17 +655,25 @@ impl Workspace {
                                         let turn = c.orient.label();
                                         let own = [
                                             c.look.film.map(short_film),
-                                            c.look.engine.map(EngineKind::label),
+                                            c.look.engine.map(|e| e.label().to_string()),
                                         ]
                                         .into_iter()
                                         .flatten()
                                         .collect::<Vec<_>>()
                                         .join(", ");
+                                        let tenth = |v: f32| crate::i18n::decimal(v.into(), 1);
+                                        let (crop, x, y) =
+                                            (n + 1, tenth(c.x * wcm), tenth(c.y * hcm));
+                                        let place = t!(
+                                            "crop-row-place",
+                                            crop = crop,
+                                            width = tenth(ow),
+                                            height = tenth(oh),
+                                            x = x,
+                                            y = y
+                                        );
                                         format!(
-                                            "{}   {ow:.1} x {oh:.1} cm   at {:.1}, {:.1}{}{}{}",
-                                            n + 1,
-                                            c.x * wcm,
-                                            c.y * hcm,
+                                            "{place}{}{}{}",
                                             if turn.is_empty() {
                                                 String::new()
                                             } else {
@@ -671,7 +701,7 @@ impl Workspace {
                                                     ("crop-rotl", n),
                                                     IconName::RotateCcw,
                                                     shortcuts::with_hint(
-                                                        "Rotate this crop's scan left",
+                                                        &t!("crop-rotate-left"),
                                                         "RotateLeft",
                                                         cx,
                                                     ),
@@ -688,7 +718,7 @@ impl Workspace {
                                                     ("crop-rotr", n),
                                                     IconName::RotateCw,
                                                     shortcuts::with_hint(
-                                                        "Rotate this crop's scan right",
+                                                        &t!("crop-rotate-right"),
                                                         "RotateRight",
                                                         cx,
                                                     ),
@@ -704,7 +734,7 @@ impl Workspace {
                                                 tool_button(
                                                     ("crop-del", n),
                                                     IconName::Trash,
-                                                    "Remove crop",
+                                                    t!("crop-remove"),
                                                 )
                                                 .xsmall()
                                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -766,14 +796,14 @@ impl Workspace {
                             tool_button(
                                 "out-choose",
                                 IconName::FolderCog,
-                                "Choose output folder...",
+                                t!("output-choose-folder"),
                             )
                             .xsmall()
                             .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
                         ))
                         .child(tid(
                             "out-reveal",
-                            tool_button("out-reveal", IconName::Eye, "Show output folder")
+                            tool_button("out-reveal", IconName::Eye, t!("output-show-folder"))
                                 .xsmall()
                                 .on_click(cx.listener(|this, _, _, cx| this.reveal_output(cx))),
                         )),
@@ -793,11 +823,20 @@ const FILMS: [(&str, Film); 4] = [
 ];
 
 /// The film type as the Develop tab's segments name it.
-fn short_film(f: Film) -> &'static str {
+fn short_film(f: Film) -> String {
     match f {
-        Film::Positive => "Positive",
-        Film::ColorNegative => "Color neg",
-        Film::BwNegative => "B&W neg",
-        Film::BwPositive => "B&W pos",
+        Film::Positive => t!("film-short-positive"),
+        Film::ColorNegative => t!("film-short-color-negative"),
+        Film::BwNegative => t!("film-short-bw-negative"),
+        Film::BwPositive => t!("film-short-bw-positive"),
+    }
+}
+
+/// An aspect preset's name: ratios show as they are, Free and Frame are words.
+fn aspect_label(id: &str) -> String {
+    match id {
+        "Free" => t!("aspect-free"),
+        "Frame" => t!("aspect-frame"),
+        ratio => ratio.to_string(),
     }
 }

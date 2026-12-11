@@ -167,3 +167,165 @@ scan-crops = { $count ->
     [one] Scan { $count } crop
    *[other] Scan { $count } crops
 }
+
+## Inspector (the panel on the right)
+
+inspector-tab-scan = Scan
+inspector-tab-develop = Develop
+inspector-tab-info = Info
+# $count: documents picked in the filmstrip, always 2 or more.
+inspector-documents-selected = { $count ->
+    [one] { $count } document selected
+   *[other] { $count } documents selected
+}
+inspector-apply-to-all = Apply these adjustments to all
+inspector-close-selected = Close selected
+
+# Section titles.
+section-histogram = Histogram
+section-scan = Scan
+section-crops = Crops
+section-linked-export = Linked export
+section-output = Output
+section-film = Film
+section-conversion = Conversion
+section-adjust = Adjust
+section-levels = Levels
+section-curves = Curves
+section-color = Color
+section-negative = Negative
+section-sharpening = Sharpening
+section-dust = Dust
+section-history = History
+section-setups = Setups
+section-densitometer = Densitometer
+section-info = Info
+section-roll = Roll
+
+## Preview and Scan buttons under the inspector
+
+footer-cancel = Cancel
+footer-cancel-tooltip = Cancel (Esc)
+footer-preview = Preview
+footer-scan = Scan
+# The Scan button with no crops (the caption under it names the frame).
+footer-scan-frame = Scan frame
+# What a scan makes. $frame: the holder frame (35 mm strip); $dpi: whole number (3200);
+# $size: the 3F files' total size, already formatted (689 MB).
+footer-scan-caption = { $frame } · { $dpi } dpi · { $size }
+
+## Status line
+
+status-canceling = Canceling...
+
+## Develop tab: film, conversion, adjust
+
+# Film type buttons (short).
+film-short-positive = Positive
+film-short-color-negative = Color neg
+film-short-bw-negative = B&W neg
+film-short-bw-positive = B&W pos
+film-auto = Auto: pick from each preview
+# $film: a film type name (Color negative); $why: the reason, in English for now (orange mask).
+film-auto-picked = Picked { $film } ({ $why }). Pick another film type to override.
+film-auto-unsure = Could not tell ({ $why }): { $film } kept.
+film-auto-waiting = The next preview picks the film type.
+
+adjust-auto = Auto
+adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
+adjust-copy = Copy
+adjust-copy-tooltip = Copy adjustments
+adjust-paste = Paste
+adjust-paste-tooltip = Paste adjustments onto the selected documents
+adjust-paste-some = Paste some...
+adjust-paste-some-tooltip = Choose which groups of adjustments to paste
+
+# Black and white: the channel gray is made from.
+gray-mix-title = Gray from
+gray-mix-luminance = Luminance
+gray-mix-red = Red
+gray-mix-green = Green
+gray-mix-blue = Blue
+
+# Faded-dye restoration. $percent: whole number (60).
+fade-none = No faded dye found.
+fade-cyan = Cyan dye looks faded: about { $percent } % of its density left.
+fade-magenta = Magenta dye looks faded: about { $percent } % of its density left.
+fade-yellow = Yellow dye looks faded: about { $percent } % of its density left.
+
+## Scan section
+
+scan-zoom-lens = Zoom lens to crop (true resolution)
+scan-autofocus = Autofocus before each scan
+scan-autofocus-tooltip = Sweeps the focus on the crop's most detailed line, as { -flexcolor }'s auto focus on final scan. Adds a few seconds per scan. Not yet checked on a real 848.
+scan-preview-and-scan = Preview and scan
+scan-preview-and-scan-tooltip = Preview, then scan the crops at once: for holder after holder
+scan-size-limit-none = No size limit
+# $size: the largest 3F a scan may write, formatted (500 MB).
+scan-size-limit = Size limit: { $size }
+scan-size-limit-off = No limit
+
+# The selected crop's own film type and conversion. $crop: the crop's number (2).
+crop-look-title = Crop { $crop } develops as
+# First choice in each dropdown. $choice: the batch's film type or conversion (Print).
+crop-look-as-batch = As batch ({ $choice })
+
+# Resolution. $dpi: whole number (3200); $percent: whole number (50).
+resolution-native = { $dpi } dpi (native)
+resolution-dpi = { $dpi } dpi
+resolution-percent = { $percent } % of native
+# $low, $high: whole numbers (2040, 3200).
+resolution-dpi-range = { $low }-{ $high } dpi
+resolution-percent-choice = { $percent } %  ({ $dpi } dpi)
+# $resolution: one of the resolution texts above.
+resolution-button = Resolution: { $resolution }
+# What a choice in the resolution menu means.
+resolution-note-native = native
+resolution-note-needs-zoom = needs Zoom lens
+resolution-note-optical-zoom = optical zoom
+resolution-note-lower = lower
+resolution-note-of-native = of native
+
+# The line under the resolution: what Scan would make now. $dpi: a resolution text above;
+# $width, $height: pixels; $count: number of crops; $size: total 3F size (689 MB); $time: the
+# estimated time (2 min).
+readout-one = { $dpi } · { $width } x { $height } px · { $size } · ~{ $time }
+readout-one-unknown = { $dpi } · { $size } · ~{ $time }
+readout-many = { $dpi } · { $count } crops · { $size } · ~{ $time }
+readout-nothing = Nothing to scan with these settings.
+# Hints under the line. $dpi, $asked: whole numbers (3200); $count: number of crops.
+readout-zoom-off = Up to { $dpi } dpi with zoom
+readout-zoom-on = Zoom: up to { $dpi } dpi on a centered crop
+readout-off-center-one = Crop off center: no zoom, scans at { $dpi } dpi
+readout-off-center-many = { $count } crops off center: scanned without zoom
+readout-over-limit-one = Over the size limit even at { $dpi } dpi, the lowest step
+readout-over-limit-many = { $count } crops over the size limit even at the lowest step
+readout-lowered-one = Lowered to { $dpi } dpi to fit the size limit
+readout-lowered-many = { $count } crops lowered to fit the size limit
+readout-draw-crop = Draw a crop to zoom in: scans at { $dpi } dpi
+readout-crop-too-wide = Crop too wide for { $asked }: scans at { $dpi } dpi
+readout-not-optical = { $asked } is not an optical step: scans at { $dpi } dpi
+# $free: free space, formatted (2.1 GB).
+readout-disk-short = Not enough disk space: { $free } free on the output disk
+
+## Crops section
+
+crops-help = Drag on the preview to add crops. Without crops the whole frame is scanned.
+crops-landscape = Landscape
+crops-portrait = Portrait
+crops-rotate-all-left = Rotate all crops left
+crops-rotate-all-right = Rotate all crops right
+crop-rotate-left = Rotate this crop's scan left
+crop-rotate-right = Rotate this crop's scan right
+crop-remove = Remove crop
+# Aspect presets that are words (ratios such as 4:3 show as they are).
+aspect-free = Free
+aspect-frame = Frame
+# A crop in the list. $crop: its number (1); $width, $height: output size in cm, one decimal
+# (4.5); $x, $y: its place on the film in cm, one decimal.
+crop-row-place = { $crop }   { $width } x { $height } cm   at { $x }, { $y }
+
+## Output section
+
+output-choose-folder = Choose output folder...
+output-show-folder = Show output folder

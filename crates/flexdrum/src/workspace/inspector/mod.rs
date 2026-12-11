@@ -38,12 +38,48 @@ impl InspectorTab {
         InspectorTab::Info,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// Stable id for test ids; never shown.
+    pub fn id(self) -> &'static str {
         match self {
             InspectorTab::Scan => "Scan",
             InspectorTab::Develop => "Develop",
             InspectorTab::Info => "Info",
         }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            InspectorTab::Scan => crate::t!("inspector-tab-scan"),
+            InspectorTab::Develop => crate::t!("inspector-tab-develop"),
+            InspectorTab::Info => crate::t!("inspector-tab-info"),
+        }
+    }
+}
+
+/// A collapsible section's title from its id ("Film"). Ids are English and never shown: they
+/// key the collapsed list in settings and the test ids.
+pub(in crate::workspace) fn section_title(id: &str) -> String {
+    match id {
+        "Histogram" => crate::t!("section-histogram"),
+        "Scan" => crate::t!("section-scan"),
+        "Crops" => crate::t!("section-crops"),
+        "Linked export" => crate::t!("section-linked-export"),
+        "Output" => crate::t!("section-output"),
+        "Film" => crate::t!("section-film"),
+        "Conversion" => crate::t!("section-conversion"),
+        "Adjust" => crate::t!("section-adjust"),
+        "Levels" => crate::t!("section-levels"),
+        "Curves" => crate::t!("section-curves"),
+        "Color" => crate::t!("section-color"),
+        "Negative" => crate::t!("section-negative"),
+        "Sharpening" => crate::t!("section-sharpening"),
+        "Dust" => crate::t!("section-dust"),
+        "History" => crate::t!("section-history"),
+        "Setups" => crate::t!("section-setups"),
+        "Densitometer" => crate::t!("section-densitometer"),
+        "Info" => crate::t!("section-info"),
+        "Roll" => crate::t!("section-roll"),
+        other => other.to_string(),
     }
 }
 
@@ -99,7 +135,7 @@ impl Workspace {
         });
         let h = section_header(
             SharedString::from(format!("section-{title}")),
-            title,
+            &section_title(title),
             Some(icon_name),
             Some(collapsed),
             cx,
@@ -144,8 +180,8 @@ impl Workspace {
         for t in InspectorTab::ALL {
             row = row.child(
                 widgets::tab(
-                    SharedString::from(format!("tab-{}", t.label())),
-                    t.label(),
+                    SharedString::from(format!("tab-{}", t.id())),
+                    &t.label(),
                     None,
                     tab == t,
                     cx,
@@ -177,7 +213,10 @@ impl Workspace {
                             .text_role(TextRole::Caption, cx)
                             .numeric()
                             .font_semibold()
-                            .child(format!("{} documents selected", self.marked.len())),
+                            .child(crate::t!(
+                                "inspector-documents-selected",
+                                count = self.marked.len()
+                            )),
                     )
                     .child(
                         div()
@@ -187,7 +226,7 @@ impl Workspace {
                                 "sync",
                                 button("sync", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                                     .icon(icon(IconName::Copy))
-                                    .label("Apply these adjustments to all")
+                                    .label(crate::t!("inspector-apply-to-all"))
                                     .on_click(cx.listener(|this, _, _, cx| this.sync_marked(cx))),
                             ))
                             .child(tid(
@@ -195,7 +234,11 @@ impl Workspace {
                                 tool_button(
                                     "close-marked",
                                     IconName::X,
-                                    shortcuts::with_hint("Close selected", "CloseDocument", cx),
+                                    shortcuts::with_hint(
+                                        &crate::t!("inspector-close-selected"),
+                                        "CloseDocument",
+                                        cx,
+                                    ),
                                 )
                                 .xsmall()
                                 .on_click(

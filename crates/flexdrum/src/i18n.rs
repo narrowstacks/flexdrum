@@ -75,6 +75,13 @@ pub fn available() -> Vec<LanguageIdentifier> {
     all
 }
 
+/// A number shown to the user with `places` decimals ("4.5"). The one place on-screen decimals
+/// are formatted, so the locale's separator can follow later (#479, phase 3); exports, sidecars
+/// and `flexctl` keep their own `.` formatting.
+pub fn decimal(v: f64, places: usize) -> String {
+    format!("{v:.places$}")
+}
+
 /// gpui-component's locale names (`en`, `ja`, `zh-CN`, `pt-BR`) from ours.
 fn component_locale(lang: &LanguageIdentifier) -> String {
     match (lang.language.as_str(), lang.region) {
@@ -261,6 +268,20 @@ mod tests {
     #[test]
     fn loads_english_and_maps_component_locales() {
         assert_eq!(t!("units-mm-name"), "Millimeters");
+        // Plurals and NUMBER options work as the English text expects.
+        assert_eq!(t!("scan-crops", count = 1), "Scan 1 crop");
+        assert_eq!(t!("scan-crops", count = 3), "Scan 3 crops");
+        assert_eq!(
+            t!(
+                "crop-row-place",
+                crop = 2,
+                width = decimal(4.0, 1),
+                height = decimal(3.5, 1),
+                x = decimal(0.0, 1),
+                y = decimal(1.24, 1)
+            ),
+            "2   4.0 x 3.5 cm   at 0.0, 1.2"
+        );
         assert_eq!(available()[0].to_string(), FALLBACK);
         let l = |s: &str| component_locale(&s.parse().unwrap());
         assert_eq!(l("en-US"), "en");
