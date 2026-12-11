@@ -1795,11 +1795,7 @@ contact-file-roll = { $roll } contact sheet
 contact-busy = Contact sheet...
 contact-making = Making a contact sheet...
 contact-progress = Contact sheet: frame { $done } of { $total }
-contact-done =
-    { $count ->
-        [one] Contact sheet: { $count } frame in { $files }
-       *[other] Contact sheet: { $count } frames in { $files }
-    }
+contact-done = Contact sheet: { $count } frame(s) in { $files }
 contact-from-thumbnails = ; { $count } from thumbnails (file missing)
 contact-left-out = ; { $count } left out
 contact-no-scans = no scans to show
@@ -1924,11 +1920,7 @@ adjust-undone = Undone
 adjust-nothing-redo = Nothing to redo
 adjust-redone = Redone
 adjust-copied = Copied the adjustments of { $name }
-adjust-applied =
-    { $count ->
-        [one] Adjustments applied to { $count } document
-       *[other] Adjustments applied to { $count } documents
-    }
+adjust-applied = Adjustments applied to { $count } document(s)
 
 ## Selective color
 
@@ -2025,11 +2017,7 @@ dx-edges = Edge numbers of the crops: { $edges }; scans on the roll take them.
 
 holders-backdrop = Preview: { $name }
 holders-new-name = Custom holder { $n }
-holders-imported =
-    { $count ->
-        [one] Imported { $count } custom holder from { $path }
-       *[other] Imported { $count } custom holders from { $path }
-    }
+holders-imported = Imported { $count } custom holder(s) from { $path }
 holders-import-failed = Could not import { $path }: { $error }
 
 ## Appearance
@@ -2070,11 +2058,7 @@ accent-system = System
 
 scanner-none = No scanner found. Use the simulator to try things out.
 scanner-none-error = No scanner found ({ $error }). Use the simulator to try things out.
-scanner-found =
-    { $count ->
-        [one] { $count } scanner found.
-       *[other] { $count } scanners found.
-    }
+scanner-found = { $count } scanner(s) found.
 scanner-looking = Looking for scanners...
 scanner-reconnected = Reconnected to { $name } { $serial }.
 scanner-retry-failed = {" "}Retry the failed jobs from the queue.
@@ -2182,11 +2166,7 @@ progress-hours-left = { $h } h { $m } min left
 
 ## Documents and scan start
 
-docs-closed =
-    { $count ->
-        [one] Closed { $count } document
-       *[other] Closed { $count } documents
-    }
+docs-closed = Closed { $count } document(s)
 docs-read-failed = Could not read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Could not open { $path }: { $error }
@@ -2321,11 +2301,7 @@ task-kind-opening = Opening
 task-kind-matching = Matching
 task-batch-detail = { $index } of { $total }
 task-working = Working
-task-saving-detail =
-    { $count ->
-        [one] { $count } batch scan
-       *[other] { $count } batch scans
-    }
+task-saving-detail = { $count } batch scan(s)
 task-reconnecting-detail = Waiting for the scanner to come back
 task-none = Nothing is running in the background.
 task-nothing-running = Nothing running
@@ -2352,11 +2328,7 @@ joblog-exported = exported
 joblog-export-failed = export failed
 joblog-retry = retry
 joblog-empty = No jobs logged yet. Every scan and batch export that ends is added here.
-joblog-retrying =
-    { $count ->
-        [one] Retrying { $count } failed job...
-       *[other] Retrying { $count } failed jobs...
-    }
+joblog-retrying = Retrying { $count } failed job(s)...
 
 ## Keys and shortcuts
 
