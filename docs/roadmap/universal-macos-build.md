@@ -7,8 +7,11 @@ Depends on: nothing
 
 - 2026-12-10: `tools/release/macos.sh` signs (hardened runtime, Sparkle and the Quick Look
   extensions inside out), notarises and staples the app and a DMG, and embeds Sparkle for updates;
-  the Release workflow runs it on a tag. Waiting on the Developer ID certificate. See
-  `docs/releasing.md`.
+  the Release workflow runs it on a tag. See `docs/releasing.md`.
+- 2026-12-11: the two architectures build in parallel on separate runners
+  (`tools/release/macos-slice.sh`, #465). A manual dry run of the Release workflow signed the app
+  with the Developer ID certificate, and notarisation was accepted and stapled. Left: the first
+  tagged release and the CI checks below (smoke run per slice, `spctl --assess`).
 
 ## Goal
 
