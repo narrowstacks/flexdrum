@@ -10,6 +10,7 @@ use gpui_kit::*;
 
 use super::model::config_dir;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{segment, tool_button};
 use crate::workspace::Workspace;
@@ -59,14 +60,24 @@ impl Workspace {
                 st
             })
         };
-        let byline = make(credit.byline.unwrap_or_default(), "Your name", window, cx);
-        let copyright = make(
-            credit.copyright.unwrap_or_default(),
-            "(c) 2026 Your name",
+        let byline = make(
+            credit.byline.unwrap_or_default(),
+            &t!("prefs-output-byline-placeholder"),
             window,
             cx,
         );
-        let keywords = make(credit.keywords.join(", "), "film, scan, 35mm", window, cx);
+        let copyright = make(
+            credit.copyright.unwrap_or_default(),
+            &t!("prefs-output-copyright-placeholder"),
+            window,
+            cx,
+        );
+        let keywords = make(
+            credit.keywords.join(", "),
+            &t!("prefs-output-keywords-placeholder"),
+            window,
+            cx,
+        );
         let opt = |v: &str| Some(v.trim().to_string()).filter(|v| !v.is_empty());
         let subs = [
             cx.subscribe_in(
@@ -120,31 +131,21 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_row(
-                "Byline",
+                &t!("prefs-profiles-byline"),
                 field("pref-byline", inputs.map(|c| &c.byline)),
-                Some(Self::note(
-                    "Written as the photographer (EXIF Artist, XMP creator, IPTC by-line) when \
-                     the roll has none.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-profiles-byline-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Copyright",
+                &t!("prefs-profiles-copyright"),
                 field("pref-copyright", inputs.map(|c| &c.copyright)),
-                Some(Self::note(
-                    "Written as the copyright notice when the roll has none.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-profiles-copyright-note"), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Keywords",
+                &t!("prefs-profiles-keywords"),
                 field("pref-keywords", inputs.map(|c| &c.keywords)),
-                Some(Self::note(
-                    "Comma separated; added to the roll's and frame's keywords in every export.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-profiles-keywords-note"), cx)),
                 cx,
             ))
     }
@@ -158,7 +159,7 @@ impl Workspace {
         } else {
             "pref-space-custom"
         };
-        segment(id, "Custom", None, on, false, cx)
+        segment(id, &t!("prefs-output-profile-custom"), None, on, false, cx)
             .on_click(cx.listener(move |this, _, _, cx| this.select_custom_profile(gray, cx)))
     }
 
@@ -195,18 +196,26 @@ impl Workspace {
                     .truncate()
                     .text_role(TextRole::Body, cx)
                     .when(name.is_none(), |d| d.text_color(p.muted))
-                    .child(name.unwrap_or_else(|| "None chosen".into())),
+                    .child(name.unwrap_or_else(|| t!("prefs-output-profile-none-chosen"))),
             )
             .child(tid(
                 choose,
-                tool_button(choose, IconName::FolderOpen, "Choose profile...").on_click(
-                    cx.listener(move |this, _, _, cx| this.choose_output_profile(gray, cx)),
-                ),
+                tool_button(
+                    choose,
+                    IconName::FolderOpen,
+                    t!("prefs-output-choose-profile"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_output_profile(gray, cx))),
             ))
             .when(saved, |d| {
                 d.child(tid(
                     forget,
-                    tool_button(forget, IconName::RotateCcw, "Stop using this profile").on_click(
+                    tool_button(
+                        forget,
+                        IconName::RotateCcw,
+                        t!("prefs-output-forget-profile"),
+                    )
+                    .on_click(
                         cx.listener(move |this, _, _, cx| this.forget_output_profile(gray, cx)),
                     ),
                 ))
@@ -226,13 +235,22 @@ impl Workspace {
 
     /// Asks for a profile file and uses it.
     fn choose_output_profile(&mut self, gray: bool, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::Files, "Use profile", move |w, path, cx| {
-            w.status = match w.use_output_profile(gray, &path, cx) {
-                Ok(name) => format!("Output profile: {name}"),
-                Err(e) => format!("Could not use {}: {e}", path.display()),
-            };
-            cx.notify();
-        });
+        pick_path(
+            cx,
+            PickKind::Files,
+            &t!("prefs-viewer-use-profile"),
+            move |w, path, cx| {
+                w.status = match w.use_output_profile(gray, &path, cx) {
+                    Ok(name) => t!("status-output-profile", profile = name),
+                    Err(e) => t!(
+                        "status-display-profile-failed",
+                        file = path.display().to_string(),
+                        error = e
+                    ),
+                };
+                cx.notify();
+            },
+        );
     }
 
     /// Checks a profile, keeps a copy in the config folder and selects it.

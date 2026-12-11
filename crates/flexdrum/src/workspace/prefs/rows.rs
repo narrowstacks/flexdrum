@@ -88,7 +88,7 @@ impl Workspace {
     /// A switch that flips one setting and saves.
     pub(super) fn pref_check(
         id: &'static str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         f: fn(&mut AppSettings),
         cx: &mut Context<Self>,
@@ -96,7 +96,7 @@ impl Workspace {
         tid(
             id,
             switch(id, cx)
-                .label(label)
+                .label(label.into())
                 .checked(on)
                 .on_click(cx.listener(move |this, _: &bool, _, cx| {
                     f(&mut this.settings);

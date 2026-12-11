@@ -104,7 +104,7 @@ fn source_3f(kind: &Kind) -> Option<PathBuf> {
 fn unlinked_note() -> String {
     format!(
         "exported without a link (its source is going to the {})",
-        crate::platform::trash_label()
+        crate::i18n::trash_label()
     )
 }
 
@@ -126,7 +126,7 @@ fn export_one(
         Ok(_) => match move_to_trash(src) {
             Ok(()) => format!(
                 "source moved to the {}: {}",
-                crate::platform::trash_label(),
+                crate::i18n::trash_label(),
                 src.display()
             ),
             Err(e) => format!("source kept ({e}): {}", src.display()),
@@ -487,7 +487,7 @@ impl Workspace {
             format!(
                 "Export {n}, then move {sources} 3F file{} to the {}",
                 plural(sources),
-                crate::platform::trash_label()
+                crate::i18n::trash_label()
             )
         } else {
             format!("Export {n}")
@@ -526,7 +526,7 @@ impl Workspace {
                 checkbox("bx-trash")
                     .label(format!(
                         "Move each source 3F to the {} once its export is checked",
-                        crate::platform::trash_label()
+                        crate::i18n::trash_label()
                     ))
                     .checked(trash)
                     .disabled(sources == 0)
@@ -542,7 +542,7 @@ impl Workspace {
                     "A 3F goes only after its export is written and reads back whole; a failed \
                      export keeps it. The {} keeps them until you empty it ({sources} of {n} \
                      have a 3F).{}",
-                    crate::platform::trash_label(),
+                    crate::i18n::trash_label(),
                     if link_exports {
                         " Those exports are written without a link to their 3F."
                     } else {

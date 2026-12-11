@@ -92,10 +92,7 @@ pub fn system_accent() -> Option<u32> {
     Some(ch(c.redComponent()) << 16 | ch(c.greenComponent()) << 8 | ch(c.blueComponent()))
 }
 
-pub fn reveal_label() -> &'static str {
-    "Show in Finder"
-}
-
+/// English key; `platform::trash_label` gives the shown name.
 pub fn trash_label() -> &'static str {
     "Trash"
 }

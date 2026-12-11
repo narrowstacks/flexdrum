@@ -12,6 +12,7 @@ use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, Unavailable, button, segment, segmented, tool_button,
@@ -57,7 +58,7 @@ impl Workspace {
             .child(self.maintenance(report.as_ref(), cx));
         if self.stats.db.is_none() {
             return pane
-                .child(Self::pref_group("Statistics", cx))
+                .child(Self::pref_group(&t!("prefs-scanner-group-statistics"), cx))
                 .child(Self::note(
                     format!(
                         "Statistics are not available: {}",
@@ -81,16 +82,15 @@ impl Workspace {
         let connected = self.connected.is_some();
         let serials = self.serial_view();
         let shown = report.map(|r| &r.identity);
-        let mut d = div().v_flex().child(Self::pref_group("Scanner", cx));
+        let mut d = div()
+            .v_flex()
+            .child(Self::pref_group(&t!("prefs-scanner-group-scanner"), cx));
         let Some((id, ident)) = id.filter(|_| connected).zip(shown) else {
             return d
                 .child(Self::pref_row(
-                    "Model",
+                    &t!("prefs-scanner-model"),
                     Self::text("Not connected", cx),
-                    Some(Self::note(
-                        "Connect a scanner or the simulator to see its details.",
-                        cx,
-                    )),
+                    Some(Self::note(t!("prefs-scanner-model-note"), cx)),
                     cx,
                 ))
                 .child(self.holder_rows(cx));
@@ -117,23 +117,24 @@ impl Workspace {
             )
         };
         d = d
-            .child(Self::pref_row("Model", Self::text(model, cx), None, cx))
+            .child(Self::pref_row(
+                &t!("prefs-scanner-model-2"),
+                Self::text(model, cx),
+                None,
+                cx,
+            ))
             .child(tid(
                 "pref-scanner-serial",
                 Self::pref_row(
-                    "Serial number",
+                    &t!("prefs-scanner-serial-number"),
                     Self::text(serial, cx),
-                    (!self.settings.include_serial).then(|| {
-                        Self::note(
-                            "Partly hidden, as in exports: Settings > Scanning > 3F files leaves it out of files.",
-                            cx,
-                        )
-                    }),
+                    (!self.settings.include_serial)
+                        .then(|| Self::note(t!("prefs-scanner-serial-number-note"), cx)),
                     cx,
                 ),
             ))
             .child(Self::pref_row(
-                "Firmware",
+                &t!("prefs-scanner-firmware"),
                 Self::text(
                     if ident.firmware.is_empty() {
                         "Unknown".to_string()
@@ -146,14 +147,14 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Connection",
+                &t!("prefs-scanner-connection"),
                 Self::text(id.connection.clone(), cx),
                 None,
                 cx,
             ))
             .child(self.holder_rows(cx))
             .child(Self::pref_row(
-                "Calibration",
+                &t!("prefs-scanner-calibration"),
                 Self::text(calibration, cx),
                 Some(Self::note(policy, cx)),
                 cx,
@@ -184,7 +185,7 @@ impl Workspace {
                 return d.child(tid(
                     "pref-scanner-usage",
                     Self::pref_row(
-                        "Scanner counters",
+                        &t!("prefs-scanner-scanner-counters"),
                         Self::text(value, cx),
                         Some(Self::note(note, cx)),
                         cx,
@@ -255,13 +256,13 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_row(
-                "Holders",
+                &t!("prefs-scanner-holders"),
                 Self::text(holders, cx),
                 Some(Self::note(film.join(", "), cx)),
                 cx,
             ))
             .child(Self::pref_row(
-                "Resolutions",
+                &t!("prefs-scanner-resolutions"),
                 Self::text(
                     format!("{:.0} to {:.0} dpi", f848::MIN_DPI, f848::MAX_DPI),
                     cx,
@@ -280,7 +281,9 @@ impl Workspace {
 
     fn maintenance(&mut self, report: Option<&ScannerReport>, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
-        let mut d = div().v_flex().child(Self::pref_group("Maintenance", cx));
+        let mut d = div()
+            .v_flex()
+            .child(Self::pref_group(&t!("prefs-scanner-group-maintenance"), cx));
         let lines = |items: Vec<String>, cx: &App| {
             div().v_flex().children(items.into_iter().map(|l| {
                 div()
@@ -368,7 +371,7 @@ impl Workspace {
                 .child(tid(
                     "pref-stats-calibrations",
                     Self::pref_row(
-                        "Calibrations",
+                        &t!("prefs-scanner-calibrations"),
                         Self::text(head, cx),
                         Some(lines(cals, cx).into_any_element()),
                         cx,
@@ -377,7 +380,7 @@ impl Workspace {
                 .child(tid(
                     "pref-stats-problems",
                     Self::pref_row(
-                        "Problems",
+                        &t!("prefs-scanner-problems"),
                         Self::text(summary_line, cx),
                         Some(lines(recent, cx).into_any_element()),
                         cx,
@@ -405,7 +408,7 @@ impl Workspace {
             status
         };
         d.child(Self::pref_row(
-            "Clean every",
+            &t!("prefs-scanner-clean-every"),
             div()
                 .h_flex()
                 .gap_4()
@@ -427,16 +430,10 @@ impl Workspace {
                 div()
                     .v_flex()
                     .gap_1()
-                    .child(Self::note(
-                        "A reminder over the status bar when the drum and glass are due for cleaning; whichever comes first.",
-                        cx,
-                    ))
+                    .child(Self::note(t!("prefs-scanner-clean-every-note"), cx))
                     .child(tid(
                         "pref-clean-official",
-                        Self::note(
-                            "Imacon recommends service every 25,000 scans or every 12 months, whichever comes first (15,000 scans if every scan goes through a feeder; previews count). It gives no fixed cleaning interval.",
-                            cx,
-                        ),
+                        Self::note(t!("prefs-scanner-clean-every-note-2"), cx),
                     ))
                     .child(Self::note(note, cx))
                     .into_any_element(),
@@ -576,21 +573,26 @@ impl Workspace {
 
         let mut d = div()
             .v_flex()
-            .child(Self::pref_group("Statistics", cx))
-            .child(Self::pref_row("Period", period, None, cx))
+            .child(Self::pref_group(
+                &t!("prefs-scanner-group-statistics-2"),
+                cx,
+            ))
             .child(Self::pref_row(
-                "Simulator",
+                &t!("prefs-scanner-period"),
+                period,
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("prefs-scanner-simulator"),
                 Self::pref_check(
                     "pref-stats-sim",
-                    "Include the simulator",
+                    t!("prefs-scanner-stats-sim"),
                     s.include_simulator,
                     |s| s.stats.include_simulator = !s.stats.include_simulator,
                     cx,
                 ),
-                Some(Self::note(
-                    "Simulator passes are always recorded, flagged, and left out unless this is on.",
-                    cx,
-                )),
+                Some(Self::note(t!("prefs-scanner-simulator-note"), cx)),
                 cx,
             ));
         if empty {
@@ -598,7 +600,7 @@ impl Workspace {
                 "pref-stats-empty",
                 Self::pref_row(
                     "",
-                    Self::note("Nothing recorded in this period yet.", cx),
+                    Self::note(t!("prefs-scanner-stats-empty-note"), cx),
                     None,
                     cx,
                 ),
@@ -609,7 +611,7 @@ impl Workspace {
             .child(tid(
                 "pref-stats-time",
                 Self::pref_row(
-                    "Scanning time",
+                    &t!("prefs-scanner-scanning-time"),
                     Self::text(format_seconds(t.scanner_seconds()), cx),
                     Some(Self::note(
                         format!(
@@ -625,7 +627,7 @@ impl Workspace {
             .child(tid(
                 "pref-stats-counts",
                 Self::pref_row(
-                    "Passes",
+                    &t!("prefs-scanner-passes"),
                     Self::text(
                         format!(
                             "{}, {}, {} saved",
@@ -649,7 +651,7 @@ impl Workspace {
                 ),
             ))
             .child(Self::pref_row(
-                "Written",
+                &t!("prefs-scanner-written"),
                 Self::text(
                     format!(
                         "{} in {:.0} megapixels",
@@ -669,7 +671,7 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row(
-                "Per frame",
+                &t!("prefs-scanner-per-frame"),
                 Self::text(
                     format!(
                         "{}, {}",
@@ -683,7 +685,7 @@ impl Workspace {
                 cx,
             ))
             .child(self.stats_chart(&sum, cx))
-            .child(Self::pref_row("Breakdown", by, None, cx))
+            .child(Self::pref_row(&t!("prefs-scanner-breakdown"), by, None, cx))
             .child(self.breakdown_table(s.by, &groups, cx));
         d.child(self.stats_buttons(cx))
     }
@@ -736,12 +738,12 @@ impl Workspace {
                     })
             }));
         Self::pref_row(
-            "Activity",
+            &t!("prefs-scanner-activity"),
             tid(
                 "pref-stats-chart",
                 div().v_flex().gap_1().w_full().child(bars).child(labels),
             ),
-            Some(Self::note("Scans dark, previews light.", cx)),
+            Some(Self::note(t!("prefs-scanner-activity-note"), cx)),
             cx,
         )
     }

@@ -59,10 +59,7 @@ pub fn system_accent() -> Option<u32> {
     None
 }
 
-pub fn reveal_label() -> &'static str {
-    "Show in folder"
-}
-
+/// English key; `platform::trash_label` gives the shown name.
 pub fn trash_label() -> &'static str {
     "Trash"
 }

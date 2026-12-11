@@ -67,7 +67,8 @@ impl SettingsPane {
         SettingsPane::Developer,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// Stable English name for test ids; never shown.
+    pub fn key(self) -> &'static str {
         match self {
             SettingsPane::Appearance => "Appearance",
             SettingsPane::Scanning => "Scanning",
@@ -81,10 +82,25 @@ impl SettingsPane {
         }
     }
 
-    /// The heading over the pane's settings.
-    pub(super) fn title(self) -> &'static str {
+    /// The pane's name in the list.
+    pub fn label(self) -> String {
         match self {
-            SettingsPane::Shortcuts => "Keyboard Shortcuts",
+            SettingsPane::Appearance => crate::t!("prefs-pane-appearance"),
+            SettingsPane::Scanning => crate::t!("prefs-pane-scanning"),
+            SettingsPane::Scanner => crate::t!("prefs-pane-scanner"),
+            SettingsPane::Output => crate::t!("prefs-pane-output"),
+            SettingsPane::Viewer => crate::t!("prefs-pane-viewer"),
+            SettingsPane::Performance => crate::t!("prefs-pane-performance"),
+            SettingsPane::Notifications => crate::t!("prefs-pane-notifications"),
+            SettingsPane::Shortcuts => crate::t!("prefs-pane-shortcuts"),
+            SettingsPane::Developer => crate::t!("prefs-pane-developer"),
+        }
+    }
+
+    /// The heading over the pane's settings.
+    pub(super) fn title(self) -> String {
+        match self {
+            SettingsPane::Shortcuts => crate::t!("prefs-pane-shortcuts-title"),
             p => p.label(),
         }
     }
@@ -382,12 +398,22 @@ impl PerfOverlay {
         PerfOverlay::Full,
     ];
 
-    pub fn label(self) -> &'static str {
+    /// Stable English name for test ids; never shown.
+    pub fn key(self) -> &'static str {
         match self {
             PerfOverlay::Off => "Off",
             PerfOverlay::Fps => "FPS",
             PerfOverlay::Graph => "Graph",
             PerfOverlay::Full => "Full",
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            PerfOverlay::Off => crate::t!("prefs-perf-overlay-off"),
+            PerfOverlay::Fps => crate::t!("prefs-perf-overlay-fps"),
+            PerfOverlay::Graph => crate::t!("prefs-perf-overlay-graph"),
+            PerfOverlay::Full => crate::t!("prefs-perf-overlay-full"),
         }
     }
 }

@@ -113,12 +113,8 @@ pub fn os_version() -> String {
     imp::os_version()
 }
 
-/// The file manager's name in the "Show in ..." button.
-pub fn reveal_label() -> &'static str {
-    imp::reveal_label()
-}
-
-/// What the user calls the Trash: "Recycle Bin" on Windows.
+/// What the user calls the Trash, as an English key: "Recycle Bin" on Windows, "Trash"
+/// elsewhere. `i18n::trash_label` gives the shown name.
 pub fn trash_label() -> &'static str {
     imp::trash_label()
 }

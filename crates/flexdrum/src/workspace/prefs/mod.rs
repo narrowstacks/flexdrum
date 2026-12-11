@@ -18,6 +18,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{self, TextRole, TextRoleExt, palette};
 use crate::widgets::{SelectionExt, sheet_header, sheet_surface, tool_button};
 use crate::workspace::testid::tid;
@@ -103,42 +104,62 @@ impl Workspace {
         };
         let (title, body, width) = match sheet {
             Sheet::Preferences => (
-                "Settings",
+                t!("sheet-settings"),
                 self.preferences(window, cx).into_any_element(),
                 780.,
             ),
-            Sheet::About => ("About", scrolled(self.about(cx)), 420.),
-            Sheet::Firmware => ("Scanner Firmware", scrolled(self.firmware_sheet(cx)), 540.),
+            Sheet::About => (t!("sheet-about"), scrolled(self.about(cx)), 420.),
+            Sheet::Firmware => (
+                t!("sheet-firmware"),
+                scrolled(self.firmware_sheet(cx)),
+                540.,
+            ),
             Sheet::Shortcuts => (
-                "Keyboard Shortcuts",
+                t!("sheet-shortcuts"),
                 scrolled(self.shortcuts_sheet(cx)),
                 600.,
             ),
-            Sheet::PasteSelected => ("Paste Adjustments", scrolled(self.paste_sheet(cx)), 440.),
+            Sheet::PasteSelected => (
+                t!("sheet-paste-adjustments"),
+                scrolled(self.paste_sheet(cx)),
+                440.,
+            ),
             Sheet::CloseUnsaved => (
-                "Unsaved Changes",
+                t!("sheet-unsaved-changes"),
                 scrolled(self.close_unsaved_sheet(cx)),
                 420.,
             ),
             Sheet::UpdateExport => (
-                "Update Export",
+                t!("sheet-update-export"),
                 scrolled(self.update_export_sheet(cx)),
                 460.,
             ),
             Sheet::SourceMissing => (
-                "Source Scan Not Found",
+                t!("sheet-source-missing"),
                 scrolled(self.source_missing_sheet(cx)),
                 460.,
             ),
             // The preset list beside the settings, each scrolling on its own.
-            Sheet::Export => ("Export", self.export_sheet(cx).into_any_element(), 800.),
-            Sheet::BatchExport => ("Export Marked", scrolled(self.batch_export_sheet(cx)), 480.),
+            Sheet::Export => (
+                t!("sheet-export"),
+                self.export_sheet(cx).into_any_element(),
+                800.,
+            ),
+            Sheet::BatchExport => (
+                t!("sheet-export-marked"),
+                scrolled(self.batch_export_sheet(cx)),
+                480.,
+            ),
             Sheet::DiskSpace => (
-                "Not Enough Disk Space",
+                t!("sheet-disk-space"),
                 scrolled(self.disk_space_sheet(cx)),
                 460.,
             ),
-            Sheet::QuitWhileBusy => ("Quit Flexdrum?", scrolled(self.quit_sheet(cx)), 460.),
+            Sheet::QuitWhileBusy => (
+                t!("sheet-quit-while-busy"),
+                scrolled(self.quit_sheet(cx)),
+                460.,
+            ),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")
@@ -150,9 +171,9 @@ impl Workspace {
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                sheet_header(sheet.icon(), title, cx).child(tid(
+                sheet_header(sheet.icon(), &title, cx).child(tid(
                     "sheet-close",
-                    tool_button("sheet-close", IconName::X, "Close (Esc)")
+                    tool_button("sheet-close", IconName::X, t!("sheet-close"))
                         .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
                 )),
             )
@@ -209,7 +230,7 @@ impl Workspace {
             .border_color(p.border);
         for pane in SettingsPane::ALL {
             let selected = pane == current;
-            let id = SharedString::from(format!("pref-pane-{}", pane.label().to_lowercase()));
+            let id = SharedString::from(format!("pref-pane-{}", pane.key().to_lowercase()));
             sidebar = sidebar.child(tid(
                 &id,
                 div()
@@ -261,7 +282,7 @@ impl Workspace {
                 div()
                     .id(SharedString::from(format!(
                         "pref-body-{}",
-                        current.label().to_lowercase()
+                        current.key().to_lowercase()
                     )))
                     .flex_1()
                     .min_h_0()
@@ -286,16 +307,39 @@ impl Workspace {
             .items_center()
             .gap_2()
             .pt_4()
-            .child(div().size(px(56.)).rounded(px(14.)).bg(p.accent).flex().items_center().justify_center().child(theme::icon(IconName::Aperture).size(px(32.)).text_color(p.accent_fg)))
-            .child(div().text_role(TextRole::Title, cx).child("Flexdrum"))
-            .child(div().text_role(TextRole::Caption, cx).numeric().text_color(p.muted).child(format!("Version {}", env!("CARGO_PKG_VERSION"))))
+            .child(
+                div()
+                    .size(px(56.))
+                    .rounded(px(14.))
+                    .bg(p.accent)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        theme::icon(IconName::Aperture)
+                            .size(px(32.))
+                            .text_color(p.accent_fg),
+                    ),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Title, cx)
+                    .child(t!("app-wordmark")),
+            )
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
+                    .text_color(p.muted)
+                    .child(t!("about-version", version = env!("CARGO_PKG_VERSION"))),
+            )
             .child(self.updates_section(cx))
             .child(
                 div()
                     .text_role(TextRole::Body, cx)
                     .text_center()
                     .text_color(p.muted)
-                    .child("Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad."),
+                    .child(t!("about-description")),
             )
             // GPL-3.0 section 0 "Appropriate Legal Notices" for an interactive program.
             .child(
@@ -303,7 +347,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_center()
                     .text_color(p.muted)
-                    .child("Free software under the GNU General Public License, version 3 or later. It comes with no warranty."),
+                    .child(t!("about-license")),
             )
             // jpeg-encoder's IJG license asks for this notice.
             .child(
@@ -311,7 +355,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_center()
                     .text_color(p.muted)
-                    .child("JPEG export is based in part on the work of the Independent JPEG Group."),
+                    .child(t!("about-ijg")),
             )
     }
 }
