@@ -48,7 +48,7 @@ wait-for live: Preview partial rendered
 expect busy: true
 sim-release
 idle 60
-expect doc 0: Preview 60x60 [preview 60x60 / 60x45 crops=[] view=r3]
+expect doc 0: Preview 60x60 / 60x45 [preview 60x60 / 60x45 crops=[] view=r3]
 expect-not crops=[(0.010
 expect [scan
 expect A crop of the previous preview was never scanned and is gone.
