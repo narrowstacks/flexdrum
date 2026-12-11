@@ -32,6 +32,9 @@ jpeg-encoder = "0.7"
 png = "0.18"
 # Lossy WebP: libwebp's vendored C source compiled with cc and linked statically (no system lib).
 libwebp-sys = "0.14"
+# JPEG XL through libjxl (BSD), vendored and built with cmake by jxl-sys (MIT or Apache-2.0),
+# linked statically. Needs cmake, a C++ compiler and libclang (bindgen) on every build host.
+jxl-sys = "0.1"
 # AVIF through rav1e (pure Rust). Its x86_64 assembly needs nasm, and on Windows arm64 MSVC's cl
 # cannot assemble its .S files, so only macOS and Linux arm64 builds enable the `asm` feature
 # (below); the others use rav1e's Rust code paths.

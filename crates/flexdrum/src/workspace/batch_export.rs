@@ -601,6 +601,9 @@ fn export_bytes(spec: &ExportSpec, w: usize, h: usize) -> u64 {
         Format::Tiff | Format::Png => 3.0 * f64::from(spec.bits.min(16)) / 8.0,
         Format::Dng => 6.0,
         Format::Jpeg | Format::WebP | Format::Avif => 0.75,
+        // Lossless is the worst case: a little over half of TIFF's bytes, bounded at TIFF's.
+        Format::Jxl if spec.quality() >= 100 => 3.0 * f64::from(spec.bits.min(16)) / 8.0,
+        Format::Jxl => 0.75,
     };
     (px * per_px) as u64 + 64 * 1024
 }

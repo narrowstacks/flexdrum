@@ -243,7 +243,9 @@ impl ExportDraft {
                     spec.format.label(),
                     spec.bits()
                 );
-                if spec.format.has_quality() {
+                if spec.format == Format::Jxl && spec.quality() >= 100 {
+                    t.push_str(", lossless");
+                } else if spec.format.has_quality() {
                     t.push_str(&format!(", quality {}", spec.quality()));
                 }
                 t

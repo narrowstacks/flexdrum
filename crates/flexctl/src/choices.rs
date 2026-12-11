@@ -106,11 +106,12 @@ pub fn rounding() -> impl TypedValueParser<Value = Rounding8> {
     parser(&ROUNDINGS)
 }
 
-static FORMATS: [Choice<Format>; 6] = [
+static FORMATS: [Choice<Format>; 7] = [
     c("tiff", Format::Tiff),
     c("jpeg", Format::Jpeg),
     c("png", Format::Png),
     c("webp", Format::WebP),
+    c("jxl", Format::Jxl),
     c("avif", Format::Avif),
     ch("dng", Format::Dng, "Same as --dng (uses --dng-content)"),
 ];

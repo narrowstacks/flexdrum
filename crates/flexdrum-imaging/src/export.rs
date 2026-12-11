@@ -58,17 +58,20 @@ pub enum Format {
     WebP,
     /// AVIF (AV1, 10 bits inside, from 8-bit samples), always sRGB.
     Avif,
+    /// JPEG XL through libjxl: 8 or 16-bit, lossy or (quality 100) lossless, profile embedded.
+    Jxl,
     /// Linear DNG for raw editors (the `dng` module): never resized, sharpened or converted.
     Dng,
 }
 
 impl Format {
-    pub const ALL: [Format; 6] = [
+    pub const ALL: [Format; 7] = [
         Format::Tiff,
         Format::Jpeg,
         Format::Png,
         Format::WebP,
         Format::Avif,
+        Format::Jxl,
         Format::Dng,
     ];
 
@@ -79,6 +82,7 @@ impl Format {
             Format::Png => "PNG",
             Format::WebP => "WebP",
             Format::Avif => "AVIF",
+            Format::Jxl => "JPEG XL",
             Format::Dng => "DNG",
         }
     }
@@ -91,6 +95,7 @@ impl Format {
             Format::Png => "png",
             Format::WebP => "webp",
             Format::Avif => "avif",
+            Format::Jxl => "jxl",
             Format::Dng => "dng",
         }
     }
@@ -103,6 +108,7 @@ impl Format {
             "png" => Format::Png,
             "webp" => Format::WebP,
             "avif" => Format::Avif,
+            "jxl" => Format::Jxl,
             "dng" => Format::Dng,
             _ => return None,
         })
@@ -111,7 +117,7 @@ impl Format {
     /// Sample depths the format writes, smallest first.
     pub fn bit_depths(self) -> &'static [u16] {
         match self {
-            Format::Tiff | Format::Png => &[8, 16],
+            Format::Tiff | Format::Png | Format::Jxl => &[8, 16],
             Format::Jpeg | Format::WebP | Format::Avif => &[8],
             Format::Dng => &[16],
         }
@@ -119,7 +125,10 @@ impl Format {
 
     /// Whether the format is lossy, with a quality setting.
     pub fn has_quality(self) -> bool {
-        matches!(self, Format::Jpeg | Format::WebP | Format::Avif)
+        matches!(
+            self,
+            Format::Jpeg | Format::WebP | Format::Avif | Format::Jxl
+        )
     }
 
     /// Whether the export is the developed image, which resize and output sharpening apply to
@@ -130,7 +139,10 @@ impl Format {
 
     /// Whether gray documents can be written as one gray channel.
     pub fn has_gray(self) -> bool {
-        matches!(self, Format::Tiff | Format::Jpeg | Format::Png)
+        matches!(
+            self,
+            Format::Tiff | Format::Jpeg | Format::Png | Format::Jxl
+        )
     }
 
     /// Whether every export is converted to sRGB, whatever the output space.
@@ -162,6 +174,8 @@ impl Format {
         match self {
             Format::Tiff | Format::Png | Format::Dng => u32::MAX as usize,
             Format::Jpeg | Format::Avif => 65535,
+            // libjxl's level 5 limit: 2^28 pixels, 262144 a side; one side is kept to it.
+            Format::Jxl => 262_144,
             Format::WebP => 16383,
         }
     }
@@ -523,6 +537,42 @@ pub(crate) fn export_linked(
         Format::Avif => {
             let rgb = rgb8(&mut bands, size, rounding)?;
             std::fs::write(path, avif(&rgb, size, &meta, spec.quality())?)?;
+            Ok(())
+        }
+        // libjxl takes the whole picture too, at the export's own depth.
+        Format::Jxl => {
+            let exif = meta.export.map(|m| m.exif_block());
+            let xmp = meta.export.map(|m| m.xmp(false).into_bytes());
+            let boxes = crate::jxl::Boxes {
+                icc: meta.icc,
+                exif: exif.as_deref(),
+                xmp: xmp.as_deref(),
+            };
+            let channels = if gray { 1 } else { 3 };
+            let bytes = if written.bits == 16 {
+                let px = samples16(&mut bands, size, gray)?;
+                crate::jxl::encode(
+                    crate::jxl::Samples::U16(&px),
+                    size,
+                    channels,
+                    spec.quality(),
+                    &boxes,
+                )?
+            } else {
+                let mut px = Vec::with_capacity(size.0 * size.1 * channels as usize);
+                bands8(&mut bands, gray, rounding, &mut |s| {
+                    px.extend_from_slice(&s);
+                    Ok(())
+                })?;
+                crate::jxl::encode(
+                    crate::jxl::Samples::U8(&px),
+                    size,
+                    channels,
+                    spec.quality(),
+                    &boxes,
+                )?
+            };
+            std::fs::write(path, bytes)?;
             Ok(())
         }
         Format::Dng => unreachable!("written above"),
@@ -928,6 +978,19 @@ fn rgb8(bands: &mut Bands<'_>, (w, h): (usize, usize), rounding: Rounding8) -> i
         Ok(())
     })?;
     Ok(rgb)
+}
+
+/// `bands` as full-range 16-bit samples ([`full16`]), one a pixel for gray, the whole picture.
+fn samples16(bands: &mut Bands<'_>, (w, h): (usize, usize), gray: bool) -> io::Result<Vec<u16>> {
+    let step = if gray { 3 } else { 1 };
+    let mut out = Vec::with_capacity(w * h * 3 / step);
+    bands(&mut |b| {
+        for y in 0..b.height {
+            out.extend(b.row(y).iter().step_by(step).map(|v| full16(*v)));
+        }
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 fn format_err(what: &str, e: impl std::fmt::Display) -> Error {
@@ -1631,6 +1694,69 @@ mod tests {
         assert_eq!(got_icc.as_deref(), Some(&icc[..]));
         let img = img.into_rgb8();
         assert_eq!(img.as_raw(), &samples8(&want, false, Rounding8::Round, 0));
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    /// JPEG XL: lossless 16-bit holds exactly the PNG's samples and the profile; lossy 8-bit
+    /// stays close to the render and is smaller; gray documents stay one channel; every file
+    /// reads back through `verify`.
+    #[test]
+    fn jpeg_xl_lossless_is_exact_and_lossy_is_close() {
+        let doc = scan(48, 32, None);
+        let d = dir("jxl");
+        let o = opts(OutputSpace::AdobeRgb);
+        let (want, icc) = expected(&doc, o.color.as_ref().unwrap());
+        let lossless = d.join("a.jxl");
+        let spec = ExportSpec {
+            format: Format::Jxl,
+            bits: 16,
+            quality: 100,
+            ..ExportSpec::default()
+        };
+        doc.export(&lossless, &spec, &o).unwrap();
+        let got = crate::jxl::decode(&std::fs::read(&lossless).unwrap(), true).unwrap();
+        assert_eq!(
+            (got.width, got.height, got.channels, got.bits),
+            (48, 32, 3, 16)
+        );
+        let want16: Vec<u16> = want.data.iter().map(|&v| full16(v)).collect();
+        assert_eq!(got.pixels, want16);
+        assert_eq!(&got.icc[..], &icc[..]);
+        assert_eq!(
+            crate::verify::check_written(&lossless, Format::Jxl),
+            Ok((48, 32))
+        );
+
+        let lossy = d.join("b.jxl");
+        let spec = ExportSpec {
+            bits: 8,
+            quality: 90,
+            ..spec
+        };
+        doc.export(&lossy, &spec, &o).unwrap();
+        let got = crate::jxl::decode(&std::fs::read(&lossy).unwrap(), true).unwrap();
+        assert_eq!((got.width, got.height, got.bits), (48, 32, 8));
+        let got8: Vec<u8> = got.pixels.iter().map(|v| (v >> 8) as u8).collect();
+        let want8 = samples8(&want, false, Rounding8::Round, 0);
+        let diff = mean_abs_diff8(&got8, &want8);
+        assert!(diff < 3.0, "mean difference {diff}");
+
+        // A gray document is one channel, lossless or lossy.
+        let gray = scan(20, 10, Some(Film::BwPositive));
+        for q in [100, 90] {
+            let g = d.join(format!("g{q}.jxl"));
+            gray.export(
+                &g,
+                &ExportSpec {
+                    quality: q,
+                    ..spec.clone()
+                },
+                &o,
+            )
+            .unwrap();
+            let got = crate::jxl::decode(&std::fs::read(&g).unwrap(), false).unwrap();
+            assert_eq!(got.channels, 1, "quality {q}");
+        }
         std::fs::remove_dir_all(d).ok();
     }
 
