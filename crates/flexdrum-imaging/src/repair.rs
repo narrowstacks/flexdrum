@@ -195,6 +195,11 @@ impl Marks {
         self.at.len()
     }
 
+    /// The detected spots and the rejected ones ([`crate::dust_edits::count_marked`]).
+    pub fn spots(&self) -> (usize, usize) {
+        crate::dust_edits::count_marked((self.width, self.height), &self.at, &self.states)
+    }
+
     /// The marked pixels in raster order, and their states.
     pub fn into_marked(self) -> (Vec<usize>, Vec<u8>) {
         (self.at, self.states)

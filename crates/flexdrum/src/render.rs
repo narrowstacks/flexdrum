@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use flexdrum_imaging::develop::{self, RepairKey};
 use flexdrum_imaging::document::ScanDocument;
-use flexdrum_imaging::dust_edits;
 use flexdrum_imaging::export::Format;
 use flexdrum_imaging::icc::{
     ColorOptions, Conversion, DisplayProfile, Source, ViewAccuracy, ViewTransform,
@@ -529,7 +528,8 @@ pub struct DustOverlay {
     pub mask: Arc<Mask>,
     /// Pixels the repair marked (before the growing), rejected spots left out.
     pub marked: usize,
-    /// Detected spots, and the rejected ones.
+    /// Detected spots, and the rejected ones, as the repair counted them
+    /// ([`develop::Repaired::spots`]).
     pub spots: (usize, usize),
 }
 
@@ -538,7 +538,8 @@ const YELLOW: [u8; 4] = [0x00, 0xe6, 0xff, 0xff];
 const MAGENTA: [u8; 4] = [0xff, 0x30, 0xf0, 0xff];
 const DIM_RED: [u8; 4] = [0x30, 0x30, 0xa8, 0xff];
 
-pub fn dust_overlay(m: Mask) -> DustOverlay {
+/// The overlay of `m`, the mask a repair counting `spots` used.
+pub fn dust_overlay(m: Mask, spots: (usize, usize)) -> DustOverlay {
     DustOverlay {
         image: new_image(dust_rgba(&m)),
         marked: m
@@ -546,7 +547,7 @@ pub fn dust_overlay(m: Mask) -> DustOverlay {
             .iter()
             .filter(|&&s| s != state::CLEAN && !state::rejected(s))
             .count(),
-        spots: dust_edits::count_spots(&m),
+        spots,
         mask: Arc::new(m),
     }
 }
@@ -964,7 +965,10 @@ pub fn render_view(
         histogram: Arc::new(Histogram::of(&sample, d.gray)),
         clipping: Clipping::new(out.clip(), clip),
         output: Arc::new(sample),
-        dust: d.dust.map(dust_overlay),
+        dust: d
+            .dust
+            .zip(repaired.as_ref())
+            .map(|(m, r)| dust_overlay(m, r.spots)),
     }
 }
 
@@ -1192,7 +1196,8 @@ mod tests {
         m.data[12] = state::DUST;
         m.data[0] = state::SCRATCH;
         m.data[24] = state::BRUSH;
-        let o = dust_overlay(m);
+        let spots = flexdrum_imaging::dust_edits::count_spots(&m);
+        let o = dust_overlay(m, spots);
         assert_eq!(o.marked, 3);
         let px = o.image.as_bytes(0).unwrap();
         let at = |x: usize, y: usize| &px[(y * 5 + x) * 4..(y * 5 + x) * 4 + 4];
@@ -1211,7 +1216,8 @@ mod tests {
         let mut m = Mask::new(7, 7);
         m.data[3 * 7 + 3] = state::DUST | state::REJECTED;
         m.data[3 * 7 + 4] = state::GROWN | state::REJECTED;
-        let o = dust_overlay(m);
+        let spots = flexdrum_imaging::dust_edits::count_spots(&m);
+        let o = dust_overlay(m, spots);
         assert_eq!((o.marked, o.spots), (0, (0, 1)));
         let px = o.image.as_bytes(0).unwrap();
         let at = |x: usize, y: usize| &px[(y * 7 + x) * 4..(y * 7 + x) * 4 + 4];
