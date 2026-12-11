@@ -501,6 +501,6 @@ mod tests {
             ..b
         };
         assert_eq!(one.button_label(), "Scanning 42%");
-        assert_eq!(one.caption(), "estimating time left");
+        assert_eq!(one.caption(), "time left not known yet");
     }
 }
