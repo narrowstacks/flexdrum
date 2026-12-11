@@ -2194,3 +2194,74 @@ scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
 scan-reading-holder = Reading the holder...
 scan-previewing = Previewing { $frame }...
 scan-canceling = Canceling...
+
+## Updates
+
+updates-available-status = Flexdrum { $version } is available: About Flexdrum has the download
+updates-up-to-date-status = Flexdrum is up to date
+updates-failed-status = Could not check for updates: { $error }
+updates-none = This build does not update itself.
+updates-checking = Checking for updates...
+updates-available = Flexdrum { $version } is available.
+updates-up-to-date = Flexdrum is up to date.
+updates-failed = Could not check: { $error }
+updates-check = Check for Updates
+updates-download = Download { $version }
+updates-auto = Check for updates automatically
+
+## Network scanner
+
+# $state: ready, pairing or other-version.
+network-found =
+    { $state ->
+        [other-version] { $name } ({ $address }) - another Flexdrum version
+        [pairing] { $name } ({ $address }) - pairing
+       *[ready] { $name } ({ $address })
+    }
+network-paired = Paired with { $host } at { $address }. Connect it from the device list.
+network-pair-failed = Could not pair with { $address }: { $error }
+network-secret-needed = Enter the scanner host's secret in Settings > Scanning (at least { $min } letters and digits; flexctl serve prints it).
+network-address-placeholder = scanpc.local or 192.168.1.20
+network-type-code = Type the { $digits }-digit code the scanner host shows.
+network-pick-host = Pick a scanner host or type its address first.
+network-pairing-with = Pairing with { $address }...
+network-secret-not-saved = {" "}The secret was not saved: see below.
+network-none-found = None found yet.
+network-pairing = Pairing...
+network-pair = Pair
+network-title = Network scanner
+network-on-lan = On this network
+network-on-lan-note = Scanner hosts started with flexctl serve --lan. Click one to use it.
+network-host = Host
+network-host-note = A computer next to the scanner running flexctl serve. Its name or address, with :port if it is not the default.
+network-secret = Secret
+network-secret-note = The secret the host prints when it starts. The connection is encrypted and the host refuses anyone without it.
+network-pairing-code = Pairing code
+network-pairing-code-note = Instead of the secret: start the host with flexctl serve --lan --pair and type the code it shows. Pairing fills in the secret.
+network-connecting = Connecting to { $address }...
+secret-remove-failed = Could not remove the saved secret from the system credential store ({ $why }). It may come back the next time you start Flexdrum.
+secret-save-failed = Could not save the secret to the system credential store ({ $why }). It works until you quit Flexdrum but is not remembered: enter it again next time.
+
+## Cleaning reminder and statistics files
+
+clean-marked = Marked the drum and glass cleaned
+# $since: cleaning or start.
+clean-due =
+    Time to clean the drum and glass: { $scans ->
+        [one] { $scans } scan
+       *[other] { $scans } scans
+    }, { $days ->
+        [one] { $days } day
+       *[other] { $days } days
+    } { $since ->
+        [cleaning] since the last cleaning.
+       *[start] since statistics began.
+    }
+clean-mark = Mark cleaned
+clean-later = Later
+stats-file-json = Flexdrum statistics.json
+stats-file-csv = Flexdrum statistics.csv
+stats-exported = Statistics exported to { $path }
+stats-not-exported = Statistics not exported: { $error }
+stats-reset-done = Statistics reset
+stats-reset-failed = Statistics not reset: { $error }

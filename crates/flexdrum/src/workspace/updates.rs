@@ -12,6 +12,7 @@ use super::Workspace;
 use super::testid::tid;
 use crate::icons::IconName;
 use crate::platform;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::updates::{self, Outcome};
 use crate::widgets::{ButtonKind, ButtonSize, button, switch};
@@ -105,16 +106,13 @@ impl Workspace {
                 }
                 match &outcome {
                     Outcome::Available(r) => {
-                        w.status = format!(
-                            "Flexdrum {} is available: About Flexdrum has the download",
-                            r.version
-                        );
+                        w.status = t!("updates-available-status", version = r.version.to_string());
                     }
-                    Outcome::UpToDate if user => w.status = "Flexdrum is up to date".into(),
+                    Outcome::UpToDate if user => w.status = t!("updates-up-to-date-status"),
                     Outcome::Failed(e) => {
                         log::warn!("updates: {e}");
                         if user {
-                            w.status = format!("Could not check for updates: {e}");
+                            w.status = t!("updates-failed-status", error = e.to_string());
                         }
                     }
                     Outcome::UpToDate => {}
@@ -140,7 +138,7 @@ impl Workspace {
             return div()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
-                .child("This build does not update itself.")
+                .child(t!("updates-none"))
                 .into_any_element();
         }
         let found = match &self.updates.last {
@@ -148,10 +146,12 @@ impl Workspace {
             _ => None,
         };
         let note = match &self.updates.last {
-            _ if self.updates.checking => Some("Checking for updates...".to_string()),
-            Some(Outcome::Available(r)) => Some(format!("Flexdrum {} is available.", r.version)),
-            Some(Outcome::UpToDate) => Some("Flexdrum is up to date.".into()),
-            Some(Outcome::Failed(e)) => Some(format!("Could not check: {e}")),
+            _ if self.updates.checking => Some(t!("updates-checking")),
+            Some(Outcome::Available(r)) => {
+                Some(t!("updates-available", version = r.version.to_string()))
+            }
+            Some(Outcome::UpToDate) => Some(t!("updates-up-to-date")),
+            Some(Outcome::Failed(e)) => Some(t!("updates-failed", error = e.to_string())),
             None => None,
         };
         div()
@@ -172,7 +172,7 @@ impl Workspace {
                             cx,
                         )
                         .icon(icon(IconName::RefreshCw))
-                        .label("Check for Updates")
+                        .label(t!("updates-check"))
                         .on_click(cx.listener(|this, _, _, cx| this.check_for_updates(true, cx))),
                     ))
                     .when_some(found, |d, r| {
@@ -185,7 +185,7 @@ impl Workspace {
                                 cx,
                             )
                             .icon(icon(IconName::ArrowDownToLine))
-                            .label(format!("Download {}", r.version))
+                            .label(t!("updates-download", version = r.version.to_string()))
                             .tooltip(r.url.clone())
                             .on_click(move |_, _, cx| cx.open_url(&r.url)),
                         ))
@@ -202,7 +202,7 @@ impl Workspace {
             .child(tid(
                 "about-auto-updates",
                 switch("about-auto-updates", cx)
-                    .label("Check for updates automatically")
+                    .label(t!("updates-auto"))
                     .checked(self.settings.check_updates)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_updates(cx))),
             ))

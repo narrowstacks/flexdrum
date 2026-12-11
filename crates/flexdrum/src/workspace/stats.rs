@@ -22,6 +22,7 @@ use crate::clock::{self, Now};
 use crate::icons::IconName;
 use crate::joblog::{self, Record, Status};
 use crate::session::{Step, StepError};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
@@ -445,7 +446,7 @@ impl Workspace {
     pub(super) fn mark_cleaned(&mut self, cx: &mut Context<Self>) {
         self.record_event(EventKind::Cleaned, String::new(), None, clock::now());
         self.stats.dismissed = false;
-        self.status = "Marked the drum and glass cleaned".into();
+        self.status = t!("clean-marked");
         cx.notify();
     }
 
@@ -460,17 +461,12 @@ impl Workspace {
         if self.stats.dismissed {
             return None;
         }
-        let what = if c.cleaned {
-            "since the last cleaning"
-        } else {
-            "since statistics began"
-        };
-        Some(format!(
-            "Time to clean the drum and glass: {} {}, {} day{} {what}.",
-            c.scans,
-            if c.scans == 1 { "scan" } else { "scans" },
-            c.days,
-            if c.days == 1 { "" } else { "s" },
+        let since = if c.cleaned { "cleaning" } else { "start" };
+        Some(t!(
+            "clean-due",
+            scans = c.scans,
+            days = c.days,
+            since = since
         ))
     }
 
@@ -504,7 +500,7 @@ impl Workspace {
                             ButtonSize::XSmall,
                             cx,
                         )
-                        .label("Mark cleaned")
+                        .label(t!("clean-mark"))
                         .on_click(cx.listener(|this, _, _, cx| this.mark_cleaned(cx))),
                     ))
                     .child(tid(
@@ -515,7 +511,7 @@ impl Workspace {
                             ButtonSize::XSmall,
                             cx,
                         )
-                        .label("Later")
+                        .label(t!("clean-later"))
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss_cleaning(cx))),
                     )),
             )
@@ -562,11 +558,11 @@ impl Workspace {
         let view = self.serial_view();
         let dir = self.output_dir();
         let name = if json {
-            "Flexdrum statistics.json"
+            t!("stats-file-json")
         } else {
-            "Flexdrum statistics.csv"
+            t!("stats-file-csv")
         };
-        pick_new_path(cx, &dir, Some(name), move |w, path, cx| {
+        pick_new_path(cx, &dir, Some(&name), move |w, path, cx| {
             let passes = db.passes(None, sim).unwrap_or_default();
             let text = if json {
                 let events = db.events(None, sim).unwrap_or_default();
@@ -576,8 +572,8 @@ impl Workspace {
                 stats::to_csv(&passes, view)
             };
             w.status = match std::fs::write(&path, text) {
-                Ok(()) => format!("Statistics exported to {}", path.display()),
-                Err(e) => format!("Statistics not exported: {e}"),
+                Ok(()) => t!("stats-exported", path = path.display().to_string()),
+                Err(e) => t!("stats-not-exported", error = e.to_string()),
             };
             cx.notify();
         });
@@ -592,8 +588,8 @@ impl Workspace {
         self.stats.confirm_reset = false;
         if let Some(db) = &self.stats.db {
             self.status = match db.reset() {
-                Ok(()) => "Statistics reset".into(),
-                Err(e) => format!("Statistics not reset: {e}"),
+                Ok(()) => t!("stats-reset-done"),
+                Err(e) => t!("stats-reset-failed", error = e.to_string()),
             };
         }
         self.stats_changed(clock::now());
