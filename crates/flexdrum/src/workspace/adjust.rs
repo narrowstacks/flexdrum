@@ -253,7 +253,7 @@ impl Workspace {
             && self.docs[i].rotate_crop(ci, turns, mirror)
         {
             let o = self.docs[i].crops()[ci].orient;
-            let label = o.label();
+            let label = crate::labels::orient(o);
             let crop = ci + 1;
             let how = if label.is_empty() {
                 "upright"

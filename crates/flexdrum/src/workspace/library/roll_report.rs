@@ -574,7 +574,7 @@ impl Workspace {
                 format!("{:.2}", f.mid),
                 format!("{:.2}", f.highlight),
                 format!("{:.2}", f.range()),
-                f.band.map_or("-", Band::label).to_string(),
+                f.band.map_or_else(|| "-".into(), crate::labels::band),
                 f.base.map_or("-".into(), |b| format!("{b:.2}")),
                 format!("{:.1} %", f.clipped * 100.0),
             ];

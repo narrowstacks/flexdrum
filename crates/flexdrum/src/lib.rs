@@ -8,6 +8,7 @@ pub mod holder_editor;
 pub mod i18n;
 pub mod icons;
 pub mod joblog;
+pub mod labels;
 pub mod logging;
 mod memory_budget;
 pub mod naming;

@@ -511,11 +511,11 @@ impl Workspace {
             }))
             .child(seg)
             .child(caption(if preset.suffix.is_empty() {
-                preset.describe()
+                crate::labels::preset_summary(&preset)
             } else {
                 t!(
                     "batch-preset-suffix",
-                    preset = preset.describe(),
+                    preset = crate::labels::preset_summary(&preset),
                     suffix = preset.suffix.trim().to_string()
                 )
             }))

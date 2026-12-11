@@ -118,7 +118,7 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
         v.calibration_reused.map(|reused| {
             if reused {
                 match v.calibration_age_secs {
-                    Some(s) => t!("info-calibration-reused-age", age = provenance::age_text(s)),
+                    Some(s) => t!("info-calibration-reused-age", age = crate::labels::age(s)),
                     None => t!("info-calibration-reused"),
                 }
             } else {

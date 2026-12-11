@@ -303,7 +303,7 @@ impl PlannedJob {
         match &self.plan {
             Ok(p) => {
                 let (w, h) = self.orient.size((p.width, p.lines));
-                let turn = self.orient.label();
+                let turn = crate::labels::orient(self.orient);
                 format!(
                     "{:.0} dpi, {w} x {h} px{}{}",
                     p.dpi,
@@ -341,7 +341,7 @@ impl PlannedJob {
                     format!("{:.0} dpi", p.dpi),
                     format!("{w} x {h}"),
                 ];
-                let turn = self.orient.label();
+                let turn = crate::labels::orient(self.orient);
                 if !turn.is_empty() {
                     parts.push(turn);
                 }

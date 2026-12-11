@@ -70,14 +70,14 @@ impl Workspace {
         self.status = if skipped > 0 {
             t!(
                 "status-pasted-skipped",
-                groups = groups.summary(),
+                groups = crate::labels::paste_groups(groups),
                 changed = changed,
                 skipped = skipped
             )
         } else {
             t!(
                 "status-pasted",
-                groups = groups.summary(),
+                groups = crate::labels::paste_groups(groups),
                 changed = changed
             )
         };
@@ -104,7 +104,7 @@ impl Workspace {
                     .child(tid(
                         &id,
                         checkbox(SharedString::from(id.clone()))
-                            .label(g.label())
+                            .label(crate::labels::paste_group(g))
                             .checked(groups.contains(g))
                             .on_click(cx.listener(move |this, _: &bool, _, cx| {
                                 let on = !this.paste_groups.contains(g);
@@ -117,7 +117,7 @@ impl Workspace {
                             .pl(px(26.))
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
-                            .child(g.detail()),
+                            .child(crate::labels::paste_group_detail(g)),
                     ),
             );
         }

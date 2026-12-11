@@ -284,7 +284,7 @@ impl Workspace {
             "crop-look",
             crop = crop,
             film = super::film_name(film),
-            engine = engine.label(),
+            engine = crate::labels::engine(engine),
             batch = batch
         );
         self.refresh_menus(cx);

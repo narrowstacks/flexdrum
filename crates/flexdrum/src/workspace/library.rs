@@ -1499,7 +1499,7 @@ impl Workspace {
                                     div()
                                         .truncate()
                                         .text_color(if danger { p.danger } else { p.warn })
-                                        .child(pr.status.label()),
+                                        .child(crate::labels::fixity(pr.status)),
                                 ),
                         )
                         .child(tid(
@@ -1821,7 +1821,7 @@ impl Workspace {
                 t!("library-field-verified"),
                 match (r.verified_at, status) {
                     (Some(t), Some(FixityStatus::Ok) | None) => when(t, clock::now()),
-                    (_, Some(st)) => st.label().to_string(),
+                    (_, Some(st)) => crate::labels::fixity(st),
                     (None, _) => t!("library-not-yet"),
                 },
             ))
