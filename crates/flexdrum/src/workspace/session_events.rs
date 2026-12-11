@@ -2,11 +2,9 @@
 
 use std::sync::Arc;
 
-use flexdrum_acquisition::finish::{fit_for, size_cm};
+use flexdrum_acquisition::finish::{self, FitRequest, size_cm};
 use flexdrum_acquisition::{ScanLook, scan_details};
 use flexdrum_imaging::ScanDocumentExt;
-use flexdrum_imaging::detect;
-use flexdrum_imaging::develop::FitHints;
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::workflow;
 use flextight::discovery::{Discovery, ScsiSource};
@@ -176,14 +174,14 @@ impl Workspace {
                     self.guess_film(&image);
                 }
                 let details = scan_details(&info, self.settings.include_serial);
-                let hints = FitHints {
-                    size_cm: Some(size_cm(&image, info.plan.dpi)),
-                    nominal_cm: detect::nominal_from_name(frame.name),
-                    sample: None,
-                };
                 let start = workflow::default_setting(self.film);
                 let start = self.setups.start_setting(self.film, start);
-                let setting = fit_for(self.engine, start, &image, hints);
+                let cm = Some(size_cm(&image, info.plan.dpi));
+                let req = FitRequest::auto(self.engine);
+                let setting = match finish::fit(start.clone(), &image, cm, Some(frame.name), req) {
+                    Ok(f) => f.setting,
+                    Err(_) => start,
+                };
                 let view = Arc::new(image.downscale(self.settings.performance.working_side()));
                 let doc = workflow::document_from_scan(image, &details, setting, header_time(now));
                 // One preview at a time: the new one replaces the previews before it

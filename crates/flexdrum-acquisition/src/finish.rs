@@ -1,9 +1,11 @@
 //! What a received scan becomes: its setting fitted, the batch's turn, skew and catalog applied,
-//! and the 3F document built. The app and `flexctl` both finish scans here.
+//! and the 3F document built. The app and `flexctl` both finish scans here, and both fit a new
+//! scan or preview through [`fit`], which builds the fit's hints the one way.
 
 use flexdrum_imaging::ScanDocumentExt;
 use flexdrum_imaging::catalog::Catalog;
-use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints};
+use flexdrum_imaging::detect;
+use flexdrum_imaging::develop::{self, EngineKind, Film, FitHints, GrayMix};
 use flexdrum_imaging::document::{DateTime, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::negative::NegativeParams;
@@ -31,10 +33,7 @@ impl ScanLook {
     /// The setting for a scan of `size_cm` on the film, fitted on `image`: the scan or any
     /// downscaled copy of it (the fit reads 1024 px), such as its working copy.
     pub fn fit(self, image: &Image, size_cm: (f32, f32)) -> ImageSetting {
-        let hints = FitHints {
-            size_cm: Some(size_cm),
-            ..FitHints::default()
-        };
+        let hints = fit_hints(Some(size_cm), None);
         match self {
             ScanLook::Shared(b) if develop::engine(&b) == EngineKind::Classic => {
                 fit_for(EngineKind::Classic, b, image, FitHints::default())
@@ -134,6 +133,77 @@ pub fn fit_for(
     hints: FitHints,
 ) -> ImageSetting {
     develop::fit_with(s.clone(), engine, image, true, hints).unwrap_or(s)
+}
+
+/// What the fit knows about the film, built the same way for the app and `flexctl`: the image's
+/// size on the film, and for a preview the holder's nominal picture size from its frame name.
+/// A scan gets no nominal size, since it may be a crop smaller than the holder's picture.
+pub fn fit_hints(size_cm: Option<(f32, f32)>, preview_frame: Option<&str>) -> FitHints<'static> {
+    FitHints {
+        size_cm,
+        nominal_cm: preview_frame.and_then(detect::nominal_from_name),
+        sample: None,
+    }
+}
+
+/// How to fit a new scan or preview (see [`fit`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FitRequest {
+    pub engine: EngineKind,
+    /// Re-derive the classic levels; off keeps levels from a preset.
+    pub auto_levels: bool,
+    /// Fade restoration for color slides on Print or Flat (`flexctl --restore-fade`).
+    pub restore_fade: Option<f32>,
+    /// The gray mix to store; `None` leaves the setting's own.
+    pub gray_mix: Option<GrayMix>,
+}
+
+impl FitRequest {
+    /// The app's fit: auto levels on, nothing else.
+    pub fn auto(engine: EngineKind) -> Self {
+        FitRequest {
+            engine,
+            auto_levels: true,
+            restore_fade: None,
+            gray_mix: None,
+        }
+    }
+}
+
+/// A fitted setting, with what the caller should tell the user.
+#[derive(Clone, Debug)]
+pub struct Fitted {
+    pub setting: ImageSetting,
+    pub notes: Vec<String>,
+}
+
+/// `base` fitted on `image` (the scan or any downscaled copy of it) for a new scan or preview.
+/// `size_cm` is the full scan's size on the film ([`size_cm`]), when its dpi is known;
+/// `preview_frame` is the holder
+/// frame's name when the image is a preview. The hints come from [`fit_hints`], so the app and
+/// `flexctl` fit the same frame the same way.
+pub fn fit(
+    base: ImageSetting,
+    image: &Image,
+    size_cm: Option<(f32, f32)>,
+    preview_frame: Option<&str>,
+    req: FitRequest,
+) -> flexdrum_imaging::Result<Fitted> {
+    let hints = fit_hints(size_cm, preview_frame);
+    let mut setting = develop::fit_with(base, req.engine, image, req.auto_levels, hints)?;
+    let mut notes = Vec::new();
+    if let Some(r) = req.restore_fade {
+        match develop::restore_fade(&setting, r, image, None, hints) {
+            Some(s) => setting = s,
+            None => notes.push(
+                "fade restoration applies only to color slides on the Print or Flat engine".into(),
+            ),
+        }
+    }
+    if let Some(mix) = req.gray_mix {
+        develop::set_gray_mix(&mut setting, mix);
+    }
+    Ok(Fitted { setting, notes })
 }
 
 /// Size on the film of an image scanned at `dpi`, cm.
@@ -611,6 +681,52 @@ mod tests {
         // A plan stores its own orientation over the setting's.
         let doc = finish(ScanLook::Fitted(s), Some(&FramePlan::default()));
         assert_eq!(Orient::of_setting(&doc.current()), Orient::IDENTITY);
+    }
+
+    /// The app's preview and flexctl's preview both read the holder's nominal picture size from
+    /// the frame name; a scan, which may be a crop, gets none (#474).
+    #[test]
+    fn only_a_preview_carries_the_holders_nominal_size() {
+        let cm = Some((6.0, 6.0));
+        let preview = fit_hints(cm, Some("60x60x3"));
+        assert_eq!(preview.size_cm, cm);
+        assert_eq!(preview.nominal_cm, Some((5.6, 5.6)));
+        assert_eq!(fit_hints(cm, None).nominal_cm, None);
+        assert_eq!(fit_hints(cm, Some("Transmission")).nominal_cm, None);
+    }
+
+    /// A scan fitted through `fit` with the app's request equals the app's own scan fit
+    /// (`ScanLook::Own`), so flexctl's plain scan and the app's agree.
+    #[test]
+    fn fit_with_the_apps_request_matches_the_apps_scan_fit() {
+        let image = image();
+        let cm = size_cm(&image, details().dpi as f32);
+        for (film, engine) in [
+            (Film::ColorNegative, EngineKind::Print),
+            (Film::Positive, EngineKind::Classic),
+        ] {
+            let start = workflow::default_setting(film);
+            let ours = fit(start, &image, Some(cm), None, FitRequest::auto(engine)).unwrap();
+            let apps = ScanLook::Own { film, engine }.fit(&image, cm);
+            assert_eq!(ours.setting, apps, "{film:?} {engine:?}");
+            assert!(ours.notes.is_empty());
+        }
+    }
+
+    /// flexctl's extras (gray mix, fade restoration) are applied by `fit` too; a fade asked for
+    /// where it does not apply gives a note instead.
+    #[test]
+    fn fit_applies_the_gray_mix_and_notes_a_fade_that_does_not_apply() {
+        let image = image();
+        let req = FitRequest {
+            restore_fade: Some(0.5),
+            gray_mix: Some(GrayMix::Red),
+            ..FitRequest::auto(EngineKind::Classic)
+        };
+        let start = workflow::default_setting(Film::ColorNegative);
+        let f = fit(start, &image, None, None, req).unwrap();
+        assert_eq!(develop::gray_mix(&f.setting), GrayMix::Red);
+        assert_eq!(f.notes.len(), 1, "{:?}", f.notes);
     }
 
     #[test]
