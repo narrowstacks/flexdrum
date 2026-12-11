@@ -780,7 +780,7 @@ impl Workspace {
                         id,
                         lib.history(id)?,
                         lib.scan(id)?.ok_or_else(|| {
-                            flexdrum_library::Error::Other("scan vanished".into())
+                            flexdrum_library::Error::Other(t!("library-scan-vanished"))
                         })?,
                     ))
                 })

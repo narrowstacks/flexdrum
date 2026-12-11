@@ -86,7 +86,7 @@ impl Workspace {
         }
         let p = palette(cx);
         let topic = self.help.topic.and_then(help::topic);
-        let title = topic.map_or("Help topics", |t| t.title);
+        let title = topic.map_or_else(|| crate::t!("help-topics"), |t| t.title.to_string());
         let mut body = div().v_flex().gap_2().p_3();
         match topic {
             Some(t) => {
@@ -110,8 +110,12 @@ impl Workspace {
             .when(topic.is_some(), |d| {
                 d.child(tid(
                     "help-topics",
-                    tool_button("help-topics", IconName::ChevronLeft, "All topics")
-                        .on_click(cx.listener(|this, _, _, cx| this.show_topic(None, cx))),
+                    tool_button(
+                        "help-topics",
+                        IconName::ChevronLeft,
+                        crate::t!("help-all-topics"),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.show_topic(None, cx))),
                 ))
             })
             .child(
@@ -124,7 +128,7 @@ impl Workspace {
             )
             .child(tid(
                 "help-close",
-                tool_button("help-close", IconName::X, "Close help (F1)")
+                tool_button("help-close", IconName::X, crate::t!("help-close"))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_help(cx))),
             ));
         let panel = div()

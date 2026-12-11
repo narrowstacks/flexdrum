@@ -2412,3 +2412,66 @@ keys-reserved = { $keys } may never reach Flexdrum: { $why }.
 keys-use-anyway = Use Anyway
 keys-replace = Replace
 keys-change-in-settings = Change shortcuts in Settings, under Shortcuts.
+
+## Status line odds and ends
+
+# $batch: yes when the crop follows the batch.
+crop-look =
+    { $batch ->
+        [yes] Crop { $crop } scans as { $film }, { $engine } (as the batch)
+       *[no] Crop { $crop } scans as { $film }, { $engine }
+    }
+focusmap-measuring = Measuring focus...
+focusmap-no-texture = Focus map: too little texture to judge
+focusmap-even = Focus map: even across the frame
+help-topics = Help topics
+help-all-topics = All topics
+help-close = Close help (F1)
+nav-resolution-native = Resolution: native ({ $dpi } dpi)
+nav-resolution = Resolution: { $dpi } dpi
+nav-aspect = Crop aspect: { $aspect }
+preview-lost-crops =
+    { $count ->
+        [one] A crop of the previous preview was never scanned and is gone.
+       *[other] { $count } crops of the previous preview were never scanned and are gone.
+    }
+open-nothing-saved = Nothing saved to open yet: export the image first
+open-opened = Opened { $name }
+open-opened-in = Opened { $name } in { $app }
+bx-source-kept = source kept: { $path }
+bx-source-trashed = source moved to the { $trash }: { $path }
+bx-source-kept-error = source kept ({ $error }): { $path }
+bx-skipped-exists = the file exists and the export preset skips it
+bx-same-name = another document of this batch exports to the same name
+bx-doc-closed = the document was closed
+gauge-small = 35 mm
+gauge-medium = medium format
+gauge-large = sheet film
+roll-film-mismatch = The roll's film { $stock } is { $kind }, the scans are set to { $film }.
+roll-break-film = film type changed from { $from } to { $to }
+roll-break-size = film size changed from { $from } to { $to }
+roll-break = New roll: { $what }
+tile-preview-resolution = Preview resolution: scan a crop to see more detail
+library-scan-vanished = scan vanished
+prefs-quality-lower = Lower quality
+prefs-quality-higher = Higher quality
+scanner-usage-not-read = not read yet
+
+## Theme files
+
+theme-err-not-object = a theme file is a JSON object
+theme-err-unknown-base = unknown base "{ $base }" (Black, Dark, Medium or Light)
+theme-err-base-type = "base" is the name of a built-in theme
+theme-err-name-empty = the name is empty
+theme-err-name-long = the name is longer than { $max } characters
+theme-err-name-builtin = "{ $name }" is the name of a built-in theme
+theme-err-radius = radius.{ $what } { $value } is outside 0 to 24
+theme-err-text-size = text size { $size } is outside { $min } to { $max }
+# $what: text, muted, disabled or warnings.
+theme-warn-contrast =
+    { $what ->
+        [muted] muted text on panels is { $ratio }:1 (4.5 is needed)
+        [disabled] disabled text on panels is { $ratio }:1 (4.5 is needed)
+        [warnings] warnings on panels is { $ratio }:1 (4.5 is needed)
+       *[text] text on panels is { $ratio }:1 (4.5 is needed)
+    }

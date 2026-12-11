@@ -812,7 +812,7 @@ impl Workspace {
             collected: Vec::new(),
             busy: false,
             progress: cx.new(|_| Default::default()),
-            status: "Looking for scanners...".into(),
+            status: crate::t!("scanner-looking"),
             updates: Default::default(),
             devices: Vec::new(),
             frame: standard_frame(1),

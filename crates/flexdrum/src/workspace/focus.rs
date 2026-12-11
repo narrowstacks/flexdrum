@@ -150,10 +150,10 @@ impl Workspace {
     /// What the map says, in words: the soft side when one is, as the document is shown.
     fn focus_note(d: &Doc) -> String {
         let Some(f) = &d.focus else {
-            return "Measuring focus...".into();
+            return crate::t!("focusmap-measuring");
         };
         if f.map.judged() == 0 {
-            return "Focus map: too little texture to judge".into();
+            return crate::t!("focusmap-no-texture");
         }
         match f.soft {
             Some(s) => {
@@ -163,7 +163,7 @@ impl Workspace {
                     .map(|f| f.to_uppercase().chain(c).collect())
                     .unwrap_or(m)
             }
-            None => "Focus map: even across the frame".into(),
+            None => crate::t!("focusmap-even"),
         }
     }
 

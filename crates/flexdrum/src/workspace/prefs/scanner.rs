@@ -265,7 +265,7 @@ impl Workspace {
             .stats
             .usage
             .clone()
-            .unwrap_or_else(|| Err("not read yet".into()));
+            .unwrap_or_else(|| Err(crate::t!("scanner-usage-not-read")));
         Some(ScannerReport::from_known(
             &id.name,
             &id.firmware,

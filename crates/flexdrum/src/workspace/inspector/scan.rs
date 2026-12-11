@@ -833,7 +833,7 @@ fn short_film(f: Film) -> String {
 }
 
 /// An aspect preset's name: ratios show as they are, Free and Frame are words.
-fn aspect_label(id: &str) -> String {
+pub(in crate::workspace) fn aspect_label(id: &str) -> String {
     match id {
         "Free" => t!("aspect-free"),
         "Frame" => t!("aspect-frame"),

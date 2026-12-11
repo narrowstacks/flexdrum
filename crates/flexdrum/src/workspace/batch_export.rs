@@ -120,14 +120,18 @@ fn export_one(
 ) -> (Result<Exported, String>, Option<String>) {
     let checked = export::run(job, lib).map_err(|e| e.to_string());
     let note = trash.map(|src| match &checked {
-        Err(_) => format!("source kept: {}", src.display()),
+        Err(_) => crate::t!("bx-source-kept", path = src.display().to_string()),
         Ok(_) => match move_to_trash(src) {
-            Ok(()) => format!(
-                "source moved to the {}: {}",
-                crate::i18n::trash_label(),
-                src.display()
+            Ok(()) => crate::t!(
+                "bx-source-trashed",
+                trash = crate::i18n::trash_label(),
+                path = src.display().to_string()
             ),
-            Err(e) => format!("source kept ({e}): {}", src.display()),
+            Err(e) => crate::t!(
+                "bx-source-kept-error",
+                error = e.to_string(),
+                path = src.display().to_string()
+            ),
         },
     });
     (checked, note)
@@ -230,10 +234,7 @@ impl Workspace {
             self.bx.next = id;
             let d = &self.docs[i];
             let (path, state) = match self.export_target(i, ext, &preset.suffix, now) {
-                Ok(Target::Skipped(p)) => (
-                    p,
-                    ExportState::Failed("the file exists and the export preset skips it".into()),
-                ),
+                Ok(Target::Skipped(p)) => (p, ExportState::Failed(crate::t!("bx-skipped-exists"))),
                 Ok(t) => {
                     let p = t.path().map(Path::to_path_buf).unwrap_or_default();
                     // Two documents named alike must not write one file: the second would
@@ -241,12 +242,7 @@ impl Workspace {
                     if taken.insert(p.clone()) {
                         (p, ExportState::Waiting)
                     } else {
-                        (
-                            p,
-                            ExportState::Failed(
-                                "another document of this batch exports to the same name".into(),
-                            ),
-                        )
+                        (p, ExportState::Failed(crate::t!("bx-same-name")))
                     }
                 }
                 Err(e) => (PathBuf::new(), ExportState::Failed(e.to_string())),
@@ -293,13 +289,9 @@ impl Workspace {
                 return;
             };
             let Some(i) = self.docs.iter().position(|d| d.id == self.bx.items[k].doc) else {
-                self.bx.items[k].state = ExportState::Failed("the document was closed".into());
+                self.bx.items[k].state = ExportState::Failed(crate::t!("bx-doc-closed"));
                 let item = self.bx.items[k].clone();
-                self.log_export(
-                    &item,
-                    Err("the document was closed".into()),
-                    crate::clock::now(),
-                );
+                self.log_export(&item, Err(crate::t!("bx-doc-closed")), crate::clock::now());
                 continue;
             };
             let doc = self.docs[i].doc().clone();

@@ -33,9 +33,12 @@ impl Workspace {
         if let Some(&(d, r)) = next {
             // As if picked in the control: this also clears its snap-back note.
             self.set_resolution(r, cx);
+            let dpi = crate::i18n::decimal(f64::from(d), 0);
             self.status = match r {
-                Resolution::Native => format!("Resolution: native ({d:.0} dpi)"),
-                Resolution::Dpi(_) | Resolution::Percent(_) => format!("Resolution: {d:.0} dpi"),
+                Resolution::Native => crate::t!("nav-resolution-native", dpi = dpi),
+                Resolution::Dpi(_) | Resolution::Percent(_) => {
+                    crate::t!("nav-resolution", dpi = dpi)
+                }
             };
         }
     }
@@ -53,7 +56,10 @@ impl Workspace {
             i = (i + 1) % presets.len();
         }
         let (label, a) = presets[i];
-        self.status = format!("Crop aspect: {label}");
+        self.status = crate::t!(
+            "nav-aspect",
+            aspect = super::inspector::scan::aspect_label(label)
+        );
         self.set_aspect(a, cx);
         cx.notify();
     }

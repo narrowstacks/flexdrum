@@ -103,13 +103,13 @@ pub fn load(dir: &Path) -> UserThemes {
 pub fn parse(text: &str, fallback_name: &str) -> Result<ThemeSpec, String> {
     let mut file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let Value::Object(map) = &mut file else {
-        return Err("a theme file is a JSON object".into());
+        return Err(crate::t!("theme-err-not-object"));
     };
     let base = match map.remove("base") {
         None => Brightness::Dark,
         Some(Value::String(s)) => Brightness::from_label(&s)
-            .ok_or_else(|| format!("unknown base \"{s}\" (Black, Dark, Medium or Light)"))?,
-        Some(_) => return Err("\"base\" is the name of a built-in theme".into()),
+            .ok_or_else(|| crate::t!("theme-err-unknown-base", base = s.as_str()))?,
+        Some(_) => return Err(crate::t!("theme-err-base-type")),
     };
     if !map.contains_key("name") {
         map.insert("name".into(), Value::String(fallback_name.into()));
@@ -141,17 +141,21 @@ fn overlay(base: &mut Value, top: Value) {
 fn validate(spec: &ThemeSpec) -> Result<(), String> {
     let name = spec.name.trim();
     if name.is_empty() {
-        return Err("the name is empty".into());
+        return Err(crate::t!("theme-err-name-empty"));
     }
     if name.chars().count() > 40 {
-        return Err("the name is longer than 40 characters".into());
+        return Err(crate::t!("theme-err-name-long", max = 40));
     }
     if Brightness::from_label(name).is_some() {
-        return Err(format!("\"{name}\" is the name of a built-in theme"));
+        return Err(crate::t!("theme-err-name-builtin", name = name));
     }
     for (what, r) in [("control", spec.radius.control), ("card", spec.radius.card)] {
         if !(0.0..=24.0).contains(&r) {
-            return Err(format!("radius.{what} {r} is outside 0 to 24"));
+            return Err(crate::t!(
+                "theme-err-radius",
+                what = what,
+                value = r.to_string()
+            ));
         }
     }
     let (lo, hi) = TypeScale::RANGE;
@@ -161,7 +165,12 @@ fn validate(spec: &ThemeSpec) -> Result<(), String> {
         .into_iter()
         .find(|s| !(lo..=hi).contains(s))
     {
-        return Err(format!("text size {s} is outside {lo} to {hi}"));
+        return Err(crate::t!(
+            "theme-err-text-size",
+            size = s.to_string(),
+            min = lo.to_string(),
+            max = hi.to_string()
+        ));
     }
     Ok(())
 }
@@ -172,13 +181,14 @@ pub fn warnings(spec: &ThemeSpec) -> Vec<String> {
     let mut out = Vec::new();
     for (what, fg) in [
         ("text", t.fg),
-        ("muted text", t.muted),
-        ("disabled text", t.disabled),
+        ("muted", t.muted),
+        ("disabled", t.disabled),
         ("warnings", spec.semantic.warn),
     ] {
         let r = contrast(fg, s.panel);
         if r < 4.5 {
-            out.push(format!("{what} on panels is {r:.1}:1 (4.5 is needed)"));
+            let ratio = crate::i18n::decimal(f64::from(r), 1);
+            out.push(crate::t!("theme-warn-contrast", what = what, ratio = ratio));
         }
     }
     out
