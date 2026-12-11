@@ -1426,3 +1426,630 @@ holder-title = Holder
 holder-auto = Detect holder automatically
 holder-pill = Holder: { $frame }
 holder-pill-auto = Holder: { $frame } (auto)
+
+## Viewer
+
+status-crop-landscape = Crop orientation: landscape
+status-crop-portrait = Crop orientation: portrait
+# $undo: the Undo shortcut, or the word Undo when it has none.
+status-crop-removed = Crop removed ({ $undo } brings it back)
+# $size: centimeters.
+status-crop-too-small = Crops must be at least { $size } cm across.
+viewer-scan-job = Scan { $job }
+viewer-scanning = Scanning { $name }
+viewer-after = After
+viewer-crop-rotate-left = Rotate this crop's scan left
+viewer-crop-rotate-right = Rotate this crop's scan right
+viewer-crop-flip = Flip this crop's scan left to right
+viewer-rendering = Rendering...
+viewer-preview-rotate-left = Rotate the preview left on screen (crops keep their place on the film)
+viewer-preview-rotate-right = Rotate the preview right on screen (crops keep their place on the film)
+viewer-preview-flip = Flip the preview left to right on screen
+viewer-image-rotate-left = Rotate the image left
+viewer-image-rotate-right = Rotate the image right
+viewer-image-flip = Flip the image left to right
+viewer-zoom-out = Zoom out
+# $key: the zoom in shortcut; $modifier: Cmd or Ctrl.
+viewer-zoom-in = Zoom in ({ $key }, or { $modifier } + scroll)
+viewer-zoom-fit = Fit
+viewer-compare = Before / after (\)
+viewer-clip-shadows = Show clipped shadows in blue (J: both)
+viewer-clip-highlights = Show clipped highlights in red (J: both)
+viewer-focus-map = Focus map: sharpness over the frame, red soft to green sharp
+viewer-grid = Grid overlay
+viewer-histogram = Histogram
+viewer-densitometer = Densitometer: density under the pointer, click to pin a point, drag to measure an area
+viewer-no-scanner = No scanner connected
+viewer-no-scanner-hint = Connect a Flextight, try the simulator, or open a 3F or TIFF file.
+viewer-working = Working...
+viewer-no-holder-hint = Insert a holder and preview again, or turn off holder detection and pick a frame on the left.
+viewer-ready = { $scanner } ready
+viewer-ready-hint = Preview { $frame } to see the film, then drag crops to scan.
+viewer-preview-without-detection = Preview { $frame } without detection
+viewer-open = Open...
+viewer-before-saved = Saved
+viewer-before-defaults = Defaults
+viewer-before = Before
+viewer-hist-output = Output
+viewer-hist-raw = Raw
+viewer-hist-linear-saturated = Linear scan data, saturated
+viewer-hist-linear = Linear scan data
+viewer-hist-shadows-clipped = Shadows clipped
+viewer-hist-shadows = Shadows
+viewer-hist-highlights-clipped = Highlights clipped
+viewer-hist-highlights = Highlights
+
+## Levels and curves
+
+# What Auto corrects on: a crop, or the whole image.
+tone-auto-crop = crop { $crop }
+tone-auto-whole = the whole image
+status-auto-corrected = Auto corrected on { $what }.
+status-auto-unchanged = Auto on { $what }: nothing to change.
+status-pick-shadow = Click the darkest point that should be black.
+status-pick-highlight = Click the lightest point that should be white.
+status-pick-curve = Click the picture to mark its tone on the curve.
+status-pick-hue = Click a color in the picture to correct its hue.
+status-tone-marked = Tone { $value } of 255 marked on the curve.
+# $hue: a color name such as Red.
+status-hue-picked = { $hue } picked: its sliders correct this color.
+status-shadow-picked = Shadow set from the picked point.
+status-highlight-picked = Highlight set from the picked point.
+status-pick-unchanged = The picked point leaves the levels as they are.
+status-neutral-picked = Neutral point set on the picked area.
+status-neutral-unchanged = The picked area is the neutral point already.
+status-curve-full = A curve holds at most { $max } points.
+levels-help = { -flexcolor }'s Shadow and Highlight: the input levels that become black and white, in { -flexcolor }'s 0 to 255. Auto sets them from the histogram of the selected crop. Enhanced shadow detail grays out color noise near black on positives and widens the inversion of negatives.
+levels-rgb = RGB
+levels-red = Red
+levels-green = Green
+levels-blue = Blue
+levels-pick-black = Black
+levels-pick-black-tip = Click the darkest point that should be black (Alt: each channel on its own)
+levels-pick-gray = Gray
+levels-pick-gray-tip = Click a gray in the picture to make it neutral
+levels-pick-white = White
+levels-pick-white-tip = Click the lightest point that should be white (Alt: each channel on its own)
+levels-neutral-point = Neutral point { $red } { $green } { $blue }
+levels-neutral-clear = Clear
+levels-neutral-clear-tip = Remove the neutral point
+levels-cast = Auto removes cast:
+levels-cast-shadow = Shadow
+levels-cast-highlight = Highlight
+levels-enhanced-shadow = Enhanced shadow detail
+curves-help = { -flexcolor }'s gradation curves, 0 to 255. Click the curve to add a point (up to 10), drag to move it, double-click to remove it. RGB shapes all channels; C, M and Y take away from the channel opposite.
+# A curve tab whose curve was changed; $channel is RGB, R, G, B, C, M or Y.
+curves-tab-edited = { $channel }*
+curves-find-tone = Find tone
+curves-find-tone-tip = Click the picture to mark that tone on the curve
+curves-add-point = Add point
+curves-add-point-tip = Add a point on the curve at the marked tone
+curves-reset = Reset
+curves-reset-tip = Make this curve straight again
+curves-points-marked = { $count } points. Marked tone: { $tone }.
+curves-points = { $count } points.
+# The default name of a saved neutral; it is saved in Settings.
+neutral-preset-name = Neutral of { $name }
+status-preset-saved = Saved "{ $name }".
+status-neutral-applied = Neutral from "{ $name }".
+status-preset-no-change = "{ $name }" changes nothing here.
+status-preset-deleted = Deleted "{ $name }".
+neutral-save = Save neutral
+neutral-save-tip = Keep this picture's neutral as a preset for other pictures
+neutral-presets = Neutral presets
+tone-auto-on-crop = Auto on each new crop
+
+## Setups
+
+setups-read-failed = Setups could not be read: { $error }
+setups-search = Search setups
+setups-name = Setup name
+setups-save-failed = Setups could not be saved: { $error }
+# A history step: a setup applied to the picture.
+setups-step = Setup: { $name }
+status-setup-applied = Applied the setup "{ $name }" to { $count } document(s)
+setups-saved = Saved the setup "{ $name }"
+setups-renamed = Renamed to "{ $name }"
+setups-deleted = Deleted the setup "{ $name }"
+# $from: a file or folder name, a count of items, or the FlexColor install.
+setups-none-found = No setups found in { $from }
+setups-imported = Imported { $count } setup(s) from { $from } ({ $new } new)
+setups-skipped = { $notice }; { $skipped } file(s) could not be read
+setups-flexcolor-missing = { -flexcolor }'s setups were not found on this computer: use Import... to choose a folder or setup files.
+setups-from-flexcolor-name = { -flexcolor }
+setups-items = { $count } items
+setups-exported = Exported to { $path }
+setups-export-failed = Could not export to { $path }: { $error }
+setups-help = Named settings to apply to the selected pictures. A setup marked + or - is what new positive or negative previews start from. { -flexcolor }'s setups develop with the { -flexcolor } engine.
+setups-save-tip = Save the selected picture's adjustments as a setup
+setups-mine = My setups
+setups-more = { $count } more: search to narrow the list
+setups-no-match = No setup matches the search.
+setups-from-flexcolor = From { -flexcolor }
+setups-from-flexcolor-tip = Import the setups of { -flexcolor } installed on this computer
+setups-import-tip = Import { -flexcolor } setup files (.xml, .xml_2) or folders of them
+setups-origin-built-in = { -app-name }
+setups-origin-mine = Saved from a picture
+setups-origin-flexcolor = { -flexcolor }
+# $origin: where the setup comes from; $summary: what it sets.
+setups-summary = { $origin }. { $summary }
+setups-ok = OK
+setups-apply-to = Apply to { $count }
+setups-apply = Apply
+setups-apply-tip = Apply to the selected pictures (a preview passes it on to its batch)
+setups-default-positive-on = + Positive
+setups-default-positive = Positive
+setups-default-positive-on-tip = New positive previews start from this setup: click to stop
+setups-default-positive-tip = Start new positive previews from this setup
+setups-default-negative-on = - Negative
+setups-default-negative = Negative
+setups-default-negative-on-tip = New negative previews start from this setup: click to stop
+setups-default-negative-tip = Start new negative previews from this setup
+setups-rename = Rename
+setups-export-tip = Save as a { -flexcolor } setup file
+
+## Roll
+
+roll-field-roll = Roll
+roll-field-camera = Camera
+roll-field-lens = Lens
+roll-field-film = Film
+roll-field-ei = Shot at EI
+roll-field-next-frame = Next frame
+roll-field-format = Format
+roll-field-developer = Developer
+roll-field-lab = Lab
+roll-field-shot = Shot on
+roll-field-place = Place
+# The photographer.
+roll-field-by = By
+roll-field-copyright = Copyright
+roll-field-keywords = Keywords
+roll-field-notes = Notes
+roll-field-frame = Frame
+roll-field-caption = Caption
+roll-hint-ei = box speed
+roll-hint-date = YYYY-MM-DD
+roll-hint-keywords = street, night
+roll-hint-frame-keywords = added to the roll's
+status-roll-save-failed = Could not save the roll: { $error }
+status-roll-new = New roll { $roll }: scans join it until you end it.
+# $save: the Save shortcut.
+status-roll-assigned = { $count } scan(s) on roll { $roll }; save them ({ $save }) to keep it in the files.
+# $kind: the film type; $engine: the develop engine's name.
+status-roll-stock-defaults = { $stock }: { $kind } with the { $engine } engine.
+# $process: such as C-41; $discontinued: yes or no.
+roll-stock-line = { $stock }: { $kind }, ISO { $iso }, { $process }{ $discontinued ->
+        [yes] { " " }(discontinued)
+       *[no] {""}
+    }
+roll-stock-defaults = Use film defaults
+roll-stock-defaults-tip = Film type and engine for this stock, on the selected document
+roll-stock-unknown = Not in the stock list.
+roll-newer = Newer roll
+roll-none = No roll
+roll-older = Older roll
+roll-new-tip = Start a roll; scans join it until you end it
+roll-end-tip = End the roll (new scans join none)
+roll-none-note = Scans join no roll. Start one to number frames and carry camera, film and dates into the files.
+roll-more = More details
+roll-date-format = Dates are YYYY-MM-DD.
+roll-scan-on = This scan is on roll { $roll }.
+roll-take-off = Take off roll
+roll-scan-on-none = This scan is on no roll.
+roll-assign-many = Put { $count } scans on this roll
+roll-assign = Put on this roll
+
+## Densitometer
+
+dens-crop = Crop { $crop }
+dens-frame = Frame
+status-dens-pins-full = At most { $max } points; remove one first.
+dens-area = Area
+# The output (8-bit) values at a point, in the loupe.
+dens-out = Out
+dens-off-tip = Put the densitometer away (clears points and area)
+dens-tool-tip = Sample in the viewer: click pins a point, drag measures an area
+dens-relative = Over film base (net density)
+dens-peaking = Focus peaking in the loupe
+dens-hide-points = Hide points on the image
+dens-base-area = Base (area)
+dens-base-estimated = Base (est.)
+dens-dmin = Dmin
+dens-dmax = Dmax
+dens-range = Range
+dens-area-clear = Clear the area
+dens-mean = Mean
+dens-set-base = Use as film base
+dens-neutralize = Neutral gray
+dens-neutralize-tip = Balance the Print or Flat engine so this area comes out neutral
+dens-auto-base = Estimate film base again
+dens-points = Points
+dens-pin-remove = Remove this point
+dens-output = output
+dens-empty = Click the image to pin a point (up to { $max }), drag to measure an area. Alt-drag pans.
+# $limit: the density past which the scanner reads only noise.
+dens-note = Scanner RGB density, not Status M. ≤: clipped, the density is at most this. >: past the noise limit, D { $limit }. Dmin and Dmax are the 1st and 99th percentiles. Output: the 8-bit values an export holds there.
+
+## Negative
+
+# $area: measured (the densitometer's area) or picked (the picker's).
+status-balanced = Balanced on { $area ->
+        [measured] the measured area
+       *[picked] the picked area
+    }.
+status-balanced-limit = Balanced on { $area ->
+        [measured] the measured area
+       *[picked] the picked area
+    } as far as the balance sliders reach.
+status-pick-neutral = Click a neutral gray or white in the picture.
+status-roll-fit-no-crops = Add crops for the frames first: the roll fit covers them.
+status-roll-fit-mark = Mark two or more scans in the filmstrip (Print or Flat) to fit them as a roll.
+# $base: rebate or estimated.
+status-roll-fit = Roll { $roll }: { $count } frames share one fit (film base { $base ->
+        [rebate] from the rebate
+       *[estimated] estimated
+    }).
+negative-reference-prompt = Choose a reference picture of this frame
+negative-the-reference = the reference
+negative-matching-to = Matching to { $name }...
+status-match-failed = Match to { $name } failed: { $error }
+# Delta E: the color difference before and after the match; $registration: how the reference lined up.
+status-matched = Matched to { $name }: Delta E { $before } to { $after } ({ $registration }).
+status-matched-roll = Matched to { $name } on { $count } frames of the roll: Delta E { $before } to { $after } ({ $registration }).
+negative-pick-neutral = Pick neutral
+negative-pick-neutral-tip = Click a gray or white in the picture to balance on it
+negative-base-rebate = Film base sampled from the rebate.
+negative-base-estimated = Film base estimated from the clearest film.
+negative-fit-roll = Fit roll
+negative-fit-roll-preview-tip = One fit over all crops, shared by every frame scanned from them
+negative-fit-roll-tip = One fit over the marked scans, so the frames of a roll match
+negative-use-roll-fit = Use roll fit
+negative-roll-shared = Roll { $roll }: { $count } frames share this fit.
+negative-roll-own = Roll { $roll }: this frame uses its own fit.
+negative-roll-none = Not on a roll: fitted on this image alone.
+negative-matching = Matching...
+negative-match = Match reference...
+negative-match-tip = Fit exposure, balance, contrast and crosstalk to a lab scan or photo of this frame
+negative-apply-roll = Apply to roll
+negative-match-note = Turned, cropped or scaled references line up by themselves. A starting point: color edits and sharpening in the reference are not matched.
+negative-lut-roll = Export roll look as LUT...
+negative-lut = Export look as LUT...
+negative-lut-tip = This develop's color and tone as a .cube 3D LUT, with the scan's log TIFF beside it as its input
+negative-lut-note = For Resolve, Photoshop, darktable and others, on this scan's log TIFF. Sharpening and dust repair are not in a LUT.
+
+## Info
+
+info-none = No scan information (imported file)
+info-scanner = Scanner
+info-serial = Serial
+info-firmware = Firmware
+info-optical-dpi = Optical dpi
+info-output-dpi = Output dpi
+# The scanner's take: which pass of the scan this is.
+info-take = Take
+info-integration = Integration
+info-shutter = Shutter
+info-white-target = White target
+info-frame = Frame
+info-holder-code = Holder code
+info-crop = Crop
+info-crop-value = { $width } x { $height } cm at { $left }, { $top }
+info-calibration = Calibration
+# $age: how long ago, such as "3 h".
+info-calibration-reused-age = Reused, { $age } old
+info-calibration-reused = Reused
+info-calibration-measured = Measured for this scan
+info-autofocus = Autofocus
+# $steps: a signed number, such as +12.
+info-autofocus-value = moved the lens { $steps } steps
+info-partial = Partial
+info-partial-value = { $rows } of { $planned } rows: the connection was lost
+info-scanned = Scanned
+info-software = Software
+
+## Dust
+
+dust-help = { -flexcolor } finds specks against their surroundings; Auto looks for dust and scratches at every size. { -flexcolor }'s fill blends neighbors along rows or columns; Texture heals from nearby film, grain and all (Auto's default).
+dust-detector-flexcolor = { -flexcolor }
+dust-detector-auto = Auto
+dust-fill-flexcolor = { -flexcolor }
+dust-fill-texture = Texture
+dust-brush-add = Add
+dust-brush-remove = Remove
+dust-size-small = Small
+dust-size-medium = Medium
+dust-size-large = Large
+dust-on = Remove dust
+dust-fill = Fill
+dust-grain = Grain filter
+dust-show = Show dust mask
+dust-off = Off.
+# $spots: dust-spots or dust-spots-rejected.
+dust-spots-note = { $spots } in this view: dust green, scratches yellow, brushed magenta. Click a spot to reject or restore it; shift-drag to reject several.
+dust-spots-pending = Marks show once the view renders.
+dust-brush = Brush
+dust-brush-previews = Brush scans, not previews.
+dust-brush-hint = Drag over the picture to mark or clear dust.
+dust-strokes =
+    { $count ->
+        [one] { $count } stroke.
+       *[other] { $count } strokes.
+    }
+dust-clear-tip = Remove every brush stroke of this scan
+dust-spots =
+    { $count ->
+        [one] { $count } spot
+       *[other] { $count } spots
+    }
+dust-spots-rejected =
+    { $count ->
+        [one] { $count } spot, { $rejected } rejected
+       *[other] { $count } spots, { $rejected } rejected
+    }
+
+## Contact sheet
+
+contact-file = Contact sheet
+contact-file-roll = { $roll } contact sheet
+contact-busy = Contact sheet...
+contact-making = Making a contact sheet...
+contact-progress = Contact sheet: frame { $done } of { $total }
+contact-done = Contact sheet: { $count } frame(s) in { $files }
+contact-from-thumbnails = ; { $count } from thumbnails (file missing)
+contact-left-out = ; { $count } left out
+contact-no-scans = no scans to show
+contact-failed = Contact sheet failed: { $error }
+contact-title = Contact sheet
+# $scope: roll, all or match.
+contact-scope =
+    { $scope ->
+        [roll] This roll's { $count } scans
+        [all] All { $count } scans
+       *[match] The { $count } scans that match
+    }
+contact-layout-35 = 35 mm
+contact-layout-120 = 120
+contact-layout-custom = Custom
+contact-fewer-columns = Fewer columns
+contact-more-columns = More columns
+contact-columns = { $count } columns
+contact-paper-a4 = A4
+contact-paper-letter = Letter
+contact-paper-a3 = A3
+contact-paper-fit = Fit
+contact-portrait = Portrait
+contact-landscape = Landscape
+contact-export = Export contact sheet...
+contact-export-tip = Every scan shown, with frame numbers and the roll's details
+
+## Focus check
+
+focus-too-narrow = The crop is too narrow to check; it scans at the planned focus.
+focus-no-peak = No clear peak: the line checked has too little detail, or the sharpest position is outside the sweep. Autofocus would keep the planned focus.
+focus-at-plan = Sharpest at the planned focus: nothing to correct.
+# $side: above or below.
+focus-offset =
+    { $side ->
+        [above] Sharpest { $steps } steps above the planned focus. Autofocus moves the lens there.
+       *[below] Sharpest { $steps } steps below the planned focus. Autofocus moves the lens there.
+    }
+focus-checking = Checking the focus of crop { $crop }...
+focus-status = Crop { $crop }: { $summary }
+focus-check = Check focus
+focus-check-tip = Sweep the focus on the selected crop without scanning it
+focus-title = Focus of crop { $crop }
+focus-title-failed = Focus check
+focus-close = Close
+focus-running = Calibrating and sweeping the lens...
+focus-untested = Not yet checked on a real 848.
+focus-axis-planned = planned focus
+focus-axis-steps = +{ $steps } steps
+
+## Frame detection
+
+frames-ready-none = Preview ready. No frames found: left uncropped, draw crops or Scan the whole frame.
+frames-ready-unsure = Preview ready. Frame detection unsure of frame { $frames }: left uncropped, check and use Detect frames or draw crops.
+frames-ready-found =
+    { $count ->
+        [one] Preview ready. Found { $count } frame, cropped it.
+       *[other] Preview ready. Found { $count } frames, cropped each.
+    }
+frames-none = No frames found on the preview
+frames-unchanged =
+    { $count ->
+        [one] Found { $count } frame, crops unchanged
+       *[other] Found { $count } frames, crops unchanged
+    }
+frames-added =
+    { $count ->
+        [one] Found { $count } frame, added { $added }
+       *[other] Found { $count } frames, added { $added }
+    }
+frames-found =
+    { $count ->
+        [one] Found { $count } frame
+       *[other] Found { $count } frames
+    }
+frames-straightened = , straightened { $degrees }°
+frames-blank =
+    { $count ->
+        [one] , { $count } blank frame left out
+       *[other] , { $count } blank frames left out
+    }
+frames-unsure = ; check frame { $frames } (unsure)
+frames-detect = Detect frames
+frames-detect-tip = Find the frames on the preview and crop each
+frames-add-tip = Add crops for detected frames that have none yet
+frames-film-base = film base { $mm } mm
+frames-margin = { $mm } mm
+frames-less-base = Less film base
+frames-more-base = More film base
+
+## Adjustments
+
+# $how: upright, flipped or turned. $orient is the crop's orientation.
+adjust-crop-orient =
+    { $how ->
+        [upright] Crop { $crop } scans upright
+        [flipped] Crop { $crop } scans { $orient }
+       *[turned] Crop { $crop } scans turned { $orient }
+    }
+adjust-turn-none = No crops to turn
+# $way: left or right.
+adjust-turned =
+    { $way ->
+        [left]
+            { $count ->
+                [one] Turned { $count } crop left
+               *[other] Turned { $count } crops left
+            }
+       *[right]
+            { $count ->
+                [one] Turned { $count } crop right
+               *[other] Turned { $count } crops right
+            }
+    }
+adjust-turned-previews =
+    { $way ->
+        [left] Turned { $count } crops on { $previews } previews left
+       *[right] Turned { $count } crops on { $previews } previews right
+    }
+adjust-nothing-undo = Nothing to undo
+adjust-undone = Undone
+adjust-nothing-redo = Nothing to redo
+adjust-redone = Redone
+adjust-copied = Copied the adjustments of { $name }
+adjust-applied = Adjustments applied to { $count } document(s)
+
+## Selective color
+
+color-help = FlexColor's selective color correction: pick a hue, then add or remove each color in it. The picker finds the hue of a color in the picture.
+color-apply = Color correction and saturation
+# $hue: red, green, blue, cyan, magenta or yellow.
+color-in-hue =
+    { $hue ->
+        [red] In red, add:
+        [green] In green, add:
+        [blue] In blue, add:
+        [cyan] In cyan, add:
+        [magenta] In magenta, add:
+       *[yellow] In yellow, add:
+    }
+color-pick-hue = Pick hue
+color-pick-hue-tip = Click a color in the picture: its dominant hue is shown for correction
+color-reset-hue = Reset hue
+color-reset-hue-tip = Set this hue's six colors back to 0
+color-picked = Picked
+color-corrected = Corrected
+
+## Scan detail
+
+detail-not-scannable = This crop cannot be scanned, so neither can a detail of it.
+detail-off-screen = The crop is not on screen: pan to it, or zoom out.
+detail-cannot = Cannot scan a detail here: { $error }
+detail-scanning-crop = Scanning a detail of crop { $crop } at { $dpi } dpi...
+detail-scanned = Detail scanned at { $dpi } dpi ({ $width } x { $height } pixels). Zoom in on it to see the scan's pixels.
+detail-scan = Scan detail
+detail-scan-tip = Scan a small area of the selected crop at its final resolution and show it in place: the part on screen when zoomed in, else the crop's middle
+detail-scanning = Scanning detail at { $dpi } dpi...
+detail-label = Detail { $dpi } dpi, { $width } x { $height } px
+detail-remove = Remove the detail
+
+## Sharpening
+
+sharpen-modern-help = Sharpens brightness in linear light. Radius is on the film, so it looks the same at any resolution; view at 100% to judge it. Grain limit leaves detail fainter than that share alone.
+sharpen-usm = Unsharp mask
+sharpen-color-noise = Color noise filter
+sharpen-classic-help = As FlexColor 4.8. Grain limit spares fine grain, Dark limit the shadows. The color noise filter is skipped in small previews.
+
+## Filmstrip
+
+strip-empty = Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several.
+strip-no-crops = no crops yet
+strip-crops =
+    { $count ->
+        [one] { $count } crop
+       *[other] { $count } crops
+    }
+strip-saving = saving...
+strip-not-saved = NOT SAVED
+# $flavor: flexdrum, flexcolor or file. $state: saved, unsaved or none.
+strip-file =
+    { $flavor ->
+        [flexdrum] Flexdrum 3F
+        [flexcolor] FlexColor 3F
+       *[file] File
+    }{ $state ->
+        [saved] , saved
+        [unsaved] , unsaved
+       *[none] {""}
+    }
+strip-preview-badge = PREVIEW
+strip-crop = Crop { $crop }
+
+## DX code
+
+dx-note = DX { $code }: { $stock }.
+dx-note-unknown = DX { $code }: not in the stock list.
+dx-note-unsure = DX { $code } (unsure).
+dx-remembered = DX { $code } is { $stock } from now on.
+dx-save-failed = Could not save the DX number: { $error }
+dx-read = Read DX code
+dx-read-tip = Read the film's DX edge code on the preview's rebate
+dx-none = No DX edge code on the preview.
+dx-codes =
+    { $count ->
+        [one] { $count } code
+       *[other] { $count } codes
+    }
+dx-unconfirmed = {" "}(DX number not confirmed)
+dx-agrees = DX { $code } on the film ({ $reads }) agrees.
+dx-names = DX { $code } on the film ({ $reads }): { $stock }{ $unconfirmed }
+dx-use = Use { $stock }
+dx-use-tip = Set the roll's film and its defaults from the DX code
+dx-unsure = DX { $code } read once ({ $stock }?); not sure enough to suggest.
+dx-unknown = DX { $code } on the film ({ $reads }) is not in the stock list.
+dx-remember = Remember DX { $code } as { $stock }
+dx-edges = Edge numbers of the crops: { $edges }; scans on the roll take them.
+
+## Holders
+
+holders-backdrop = Preview: { $name }
+holders-new-name = Custom holder { $n }
+holders-imported = Imported { $count } custom holder(s) from { $path }
+holders-import-failed = Could not import { $path }: { $error }
+
+## Appearance
+
+appearance-black = Black
+appearance-dark = Dark
+appearance-medium = Medium
+appearance-light = Light
+appearance-text-small = Small
+appearance-text-normal = Normal
+appearance-text-large = Large
+appearance-surround-black = Black
+appearance-surround-dark-gray = Dark gray
+appearance-surround-gray18 = 18% gray
+appearance-themes-folder = Show themes folder
+appearance-reload-themes = Reload themes
+appearance-themes-note = JSON theme files in { $dir } (see docs/theming.md).
+appearance-theme-missing = “{ $name }” is not in the themes folder; showing { $theme }.
+appearance-own-accent = This theme sets its own accent color.
+appearance-surround-note = Around the picture in the viewer, whatever the interface theme.
+appearance-interface = Interface
+appearance-custom-themes = Custom themes
+appearance-accent = Accent color
+appearance-text-size = Text size
+appearance-surround = Viewer surround
+accent-amber = Amber
+accent-orange = Orange
+accent-red = Red
+accent-magenta = Magenta
+accent-purple = Purple
+accent-blue = Blue
+accent-teal = Teal
+accent-green = Green
+accent-graphite = Graphite
+accent-system = System

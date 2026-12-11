@@ -7,6 +7,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use flexdrum_imaging::ScanDocumentExt;
 
@@ -31,7 +32,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("No scan information (imported file)"),
+                    .child(t!("info-none")),
             );
         };
         for (n, (key, value)) in rows.into_iter().enumerate() {
@@ -49,7 +50,7 @@ impl Workspace {
                             .w(px(84.))
                             .flex_shrink_0()
                             .text_color(p.muted)
-                            .child(key),
+                            .child(info_label(key)),
                     )
                     .child(div().flex_1().min_w_0().child(value)),
             );
@@ -58,7 +59,32 @@ impl Workspace {
     }
 }
 
-/// Key and value rows for the Info section; None when the document has no provenance.
+/// The name shown for an Info row, by its English key.
+fn info_label(key: &str) -> String {
+    match key {
+        "Scanner" => t!("info-scanner"),
+        "Serial" => t!("info-serial"),
+        "Firmware" => t!("info-firmware"),
+        "Optical dpi" => t!("info-optical-dpi"),
+        "Output dpi" => t!("info-output-dpi"),
+        "Take" => t!("info-take"),
+        "Integration" => t!("info-integration"),
+        "Shutter" => t!("info-shutter"),
+        "White target" => t!("info-white-target"),
+        "Frame" => t!("info-frame"),
+        "Holder code" => t!("info-holder-code"),
+        "Crop" => t!("info-crop"),
+        "Calibration" => t!("info-calibration"),
+        "Autofocus" => t!("info-autofocus"),
+        "Partial" => t!("info-partial"),
+        "Scanned" => t!("info-scanned"),
+        "Software" => t!("info-software"),
+        other => other.to_string(),
+    }
+}
+
+/// Key and value rows for the Info section, keys in English (see [`info_label`]); None when
+/// the document has no provenance.
 pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)>> {
     let v = doc.provenance()?;
     let mut rows: Vec<(&'static str, String)> = Vec::new();
@@ -77,9 +103,13 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
     add(
         "Crop",
         v.crop_cm.map(|c| {
-            format!(
-                "{:.2} x {:.2} cm at {:.2}, {:.2}",
-                c.width, c.height, c.left, c.top
+            let d = |v: f64| crate::i18n::decimal(v, 2);
+            t!(
+                "info-crop-value",
+                width = d(c.width),
+                height = d(c.height),
+                left = d(c.left),
+                top = d(c.top)
             )
         }),
     );
@@ -87,26 +117,27 @@ pub(super) fn info_rows(doc: &ScanDocument) -> Option<Vec<(&'static str, String)
         "Calibration",
         v.calibration_reused.map(|reused| {
             if reused {
-                let age = v.calibration_age_secs.map_or(String::new(), |s| {
-                    format!(", {} old", provenance::age_text(s))
-                });
-                format!("Reused{age}")
+                match v.calibration_age_secs {
+                    Some(s) => t!("info-calibration-reused-age", age = provenance::age_text(s)),
+                    None => t!("info-calibration-reused"),
+                }
             } else {
-                "Measured for this scan".into()
+                t!("info-calibration-measured")
             }
         }),
     );
     add(
         "Autofocus",
         v.focus_offset
-            .map(|n| format!("moved the lens {n:+.0} steps")),
+            .map(|n| t!("info-autofocus-value", steps = format!("{n:+.0}"))),
     );
     add(
         "Partial",
         v.partial.map(|p| {
-            format!(
-                "{} of {} rows: the connection was lost",
-                p.rows, p.planned_rows
+            t!(
+                "info-partial-value",
+                rows = p.rows,
+                planned = p.planned_rows
             )
         }),
     );

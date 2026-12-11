@@ -104,6 +104,11 @@ pub fn decimal(v: f64, places: usize) -> String {
     format!("{v:.places$}")
 }
 
+/// [`decimal`] with a sign in front, also for zero and positive values.
+pub fn signed(v: f64, places: usize) -> String {
+    format!("{v:+.places$}")
+}
+
 /// gpui-component's locale names (`en`, `ja`, `zh-CN`, `pt-BR`) from ours.
 fn component_locale(lang: &LanguageIdentifier) -> String {
     match (lang.language.as_str(), lang.region) {

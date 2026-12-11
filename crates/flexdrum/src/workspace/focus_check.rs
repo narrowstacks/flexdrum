@@ -8,6 +8,7 @@ use gpui_kit::*;
 use crate::batch;
 use crate::icons::IconName;
 use crate::session::Command;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::popover::{float, popover_surface};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, tool_button};
@@ -53,19 +54,17 @@ pub(super) fn chart(sweep: &Sweep, n: usize) -> Vec<f32> {
 pub(super) fn summary(sweep: &Sweep) -> String {
     match sweep.offset {
         None if sweep.scores.is_empty() => {
-            "The crop is too narrow to check; it scans at the planned focus.".into()
+            t!("focus-too-narrow")
         }
-        None => "No clear peak: the line checked has too little detail, or the sharpest \
-                 position is outside the sweep. Autofocus would keep the planned focus."
-            .into(),
+        None => t!("focus-no-peak"),
         Some(by) if by.abs() <= flextight::focus::STEP => {
-            "Sharpest at the planned focus: nothing to correct.".into()
+            t!("focus-at-plan")
         }
-        Some(by) => format!(
-            "Sharpest {} steps {} the planned focus. Autofocus moves the lens there.",
-            by.abs(),
-            if by > 0 { "above" } else { "below" }
-        ),
+        Some(by) => {
+            let steps = by.abs();
+            let side = if by > 0 { "above" } else { "below" };
+            t!("focus-offset", steps = steps, side = side)
+        }
     }
 }
 
@@ -96,7 +95,8 @@ impl Workspace {
             .send(Command::CheckFocus(job[0].request.clone()));
         self.busy = true;
         self.focus_check = Some(FocusCheck::Running { crop });
-        self.status = format!("Checking the focus of crop {}...", crop + 1);
+        let n = crop + 1;
+        self.status = t!("focus-checking", crop = n);
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -107,7 +107,8 @@ impl Workspace {
             Some(FocusCheck::Running { crop }) => crop,
             _ => 0,
         };
-        self.status = format!("Crop {}: {}", crop + 1, summary(&sweep));
+        let n = crop + 1;
+        self.status = t!("focus-status", crop = n, summary = summary(&sweep));
         self.focus_check = Some(FocusCheck::Done { crop, sweep });
     }
 
@@ -119,8 +120,8 @@ impl Workspace {
                 "check-focus",
                 button("check-focus", ButtonKind::Ghost, ButtonSize::Small, cx)
                     .icon(icon(IconName::Aperture))
-                    .label("Check focus")
-                    .tooltip("Sweep the focus on the selected crop without scanning it")
+                    .label(t!("focus-check"))
+                    .tooltip(t!("focus-check-tip"))
                     .unavailable(!self.can_check_focus())
                     .on_click(cx.listener(|this, _, _, cx| this.check_focus(cx))),
             ))
@@ -132,9 +133,10 @@ impl Workspace {
         let p = palette(cx);
         let title = match check {
             FocusCheck::Running { crop } | FocusCheck::Done { crop, .. } => {
-                format!("Focus of crop {}", crop + 1)
+                let n = crop + 1;
+                t!("focus-title", crop = n)
             }
-            FocusCheck::Failed(_) => "Focus check".into(),
+            FocusCheck::Failed(_) => t!("focus-title-failed"),
         };
         let head = div()
             .h_flex()
@@ -143,7 +145,7 @@ impl Workspace {
             .child(title)
             .child(tid(
                 "focus-check-close",
-                tool_button("focus-check-close", IconName::X, "Close")
+                tool_button("focus-check-close", IconName::X, t!("focus-close"))
                     .xsmall()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.focus_check = None;
@@ -154,7 +156,7 @@ impl Workspace {
             FocusCheck::Running { .. } => div()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
-                .child("Calibrating and sweeping the lens..."),
+                .child(t!("focus-running")),
             FocusCheck::Failed(e) => div()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.warn)
@@ -189,8 +191,8 @@ impl Workspace {
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
                             .child(format!("-{half}"))
-                            .child("planned focus")
-                            .child(format!("+{half} steps")),
+                            .child(t!("focus-axis-planned"))
+                            .child(t!("focus-axis-steps", steps = half)),
                     )
                     .child(div().text_role(TextRole::Caption, cx).child(summary(sweep)))
             }
@@ -211,7 +213,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .child(icon(IconName::Info).xsmall())
-                    .child("Not yet checked on a real 848."),
+                    .child(t!("focus-untested")),
             );
         float(
             div()

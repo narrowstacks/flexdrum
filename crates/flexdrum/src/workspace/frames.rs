@@ -13,6 +13,7 @@ use super::testid::tid;
 use crate::batch::{Crop, Orient};
 use crate::doc::Kind;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, tool_button};
 
@@ -132,23 +133,14 @@ impl Workspace {
             .map(|(n, _)| (n + 1).to_string())
             .collect();
         self.status = if crops.is_empty() {
-            "Preview ready. No frames found: left uncropped, draw crops or Scan the whole frame."
-                .to_string()
+            t!("frames-ready-none")
         } else if !unsure.is_empty() {
-            format!(
-                "Preview ready. Frame detection unsure of frame {}: left uncropped, check and \
-                 use Detect frames or draw crops.",
-                unsure.join(", ")
-            )
+            t!("frames-ready-unsure", frames = unsure.join(", "))
         } else {
             self.docs[i].replace_crops(crops.clone());
             let skew = found.pictures().next().map(|f| f.skew_deg);
             self.read_dx(self.docs[i].id, skew, cx);
-            format!(
-                "Preview ready. Found {} frame{}, cropped each.",
-                crops.len(),
-                plural(crops.len())
-            )
+            t!("frames-ready-found", count = crops.len())
         };
         self.refresh_menus(cx);
     }
@@ -179,22 +171,20 @@ impl Workspace {
         let changed = self.docs[i].replace_crops(all);
         self.crop_sel = None;
         let mut msg = match (crops.len(), changed) {
-            (0, _) => "No frames found on the preview".to_string(),
-            (n, false) => format!("Found {n} frame{}, crops unchanged", plural(n)),
-            (n, true) if add => format!("Found {n} frame{}, added {added}", plural(n)),
-            (n, true) => format!("Found {n} frame{}", plural(n)),
+            (0, _) => t!("frames-none"),
+            (n, false) => t!("frames-unchanged", count = n),
+            (n, true) if add => t!("frames-added", count = n, added = added),
+            (n, true) => t!("frames-found", count = n),
         };
         if let Some(s) = skewed.first() {
-            msg += &format!(", straightened {s:+.2}°");
+            let degrees = crate::i18n::signed(f64::from(*s), 2);
+            msg += &t!("frames-straightened", degrees = degrees);
         }
         if blank > 0 {
-            msg += &format!(
-                ", {blank} blank frame{} left out",
-                if blank == 1 { "" } else { "s" }
-            );
+            msg += &t!("frames-blank", count = blank);
         }
         if !unsure.is_empty() {
-            msg += &format!("; check frame {} (unsure)", unsure.join(", "));
+            msg += &t!("frames-unsure", frames = unsure.join(", "));
         }
         self.status = msg;
         // Read the DX code again along the film's measured skew.
@@ -209,6 +199,7 @@ impl Workspace {
     pub(super) fn detect_row(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let mm = self.settings.frame_margin_mm;
+        let shown = crate::i18n::signed(f64::from(mm), 1);
         div()
             .h_flex()
             .gap_1()
@@ -222,9 +213,9 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::ScanSearch))
-                .label("Detect frames")
+                .label(t!("frames-detect"))
                 .tooltip(shortcuts::with_hint(
-                    "Find the frames on the preview and crop each",
+                    &t!("frames-detect-tip"),
                     "DetectFrames",
                     cx,
                 ))
@@ -239,7 +230,7 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::Plus))
-                .tooltip("Add crops for detected frames that have none yet")
+                .tooltip(t!("frames-add-tip"))
                 .on_click(cx.listener(|this, _, _, cx| this.detect_frames(true, cx))),
             ))
             .child(
@@ -247,19 +238,20 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .numeric()
                     .text_color(p.muted)
-                    .child(format!("film base {mm:+.1} mm")),
+                    .child(t!("frames-film-base", mm = shown.as_str())),
             )
     }
 
     /// Minus and plus around the film base margin in mm.
     pub(super) fn margin_stepper(&self, cx: &mut Context<Self>) -> Div {
         let mm = self.settings.frame_margin_mm;
+        let shown = crate::i18n::signed(f64::from(mm), 1);
         div()
             .h_flex()
             .gap_2()
             .child(tid(
                 "pref-margin-less",
-                tool_button("pref-margin-less", IconName::Minus, "Less film base")
+                tool_button("pref-margin-less", IconName::Minus, t!("frames-less-base"))
                     .disabled(mm <= MARGIN_MM.0)
                     .on_click(cx.listener(|this, _, _, cx| this.step_margin(-MARGIN_STEP, cx))),
             ))
@@ -269,11 +261,11 @@ impl Workspace {
                     .text_role(TextRole::Body, cx)
                     .numeric()
                     .text_center()
-                    .child(format!("{mm:+.1} mm")),
+                    .child(t!("frames-margin", mm = shown.as_str())),
             )
             .child(tid(
                 "pref-margin-more",
-                tool_button("pref-margin-more", IconName::Plus, "More film base")
+                tool_button("pref-margin-more", IconName::Plus, t!("frames-more-base"))
                     .disabled(mm >= MARGIN_MM.1)
                     .on_click(cx.listener(|this, _, _, cx| this.step_margin(MARGIN_STEP, cx))),
             ))
@@ -284,10 +276,6 @@ impl Workspace {
         self.settings.frame_margin_mm = m.clamp(MARGIN_MM.0, MARGIN_MM.1);
         self.save_settings(cx);
     }
-}
-
-fn plural(n: usize) -> &'static str {
-    if n == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]

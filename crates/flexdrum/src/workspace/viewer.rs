@@ -14,6 +14,7 @@ use crate::doc::{self, BeforeKind, Kind, MIN_CROP_CM, Step};
 use crate::icons::IconName;
 use crate::render::{BINS, HistSource, Histogram};
 use crate::session::{Command, LiveTarget, Source};
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{ButtonKind, ButtonSize, button, docked_bar, segment, segmented, tool_button};
@@ -308,14 +309,11 @@ impl Workspace {
 
     /// Swaps the aspect between landscape and portrait (and the selected crop with it).
     pub(super) fn swap_crop_orientation(&mut self, cx: &mut Context<Self>) {
-        self.status = format!(
-            "Crop orientation: {}",
-            if self.portrait {
-                "landscape"
-            } else {
-                "portrait"
-            }
-        );
+        self.status = if self.portrait {
+            t!("status-crop-landscape")
+        } else {
+            t!("status-crop-portrait")
+        };
         self.set_portrait(!self.portrait, cx);
     }
 
@@ -345,9 +343,9 @@ impl Workspace {
         }
         self.docs[i].remove_crop(ci);
         self.crop_sel = None;
-        self.status = format!(
-            "Crop removed ({} brings it back)",
-            shortcuts::shortcut_hint("Undo", cx)
+        self.status = t!(
+            "status-crop-removed",
+            undo = shortcuts::shortcut_hint("Undo", cx)
         );
         self.refresh_menus(cx);
         cx.notify();
@@ -612,7 +610,10 @@ impl Workspace {
                     self.auto_after_new_crop(cx);
                 }
             } else if (c.w > 0.005 || c.h > 0.005) && self.docs[i].is_preview() {
-                self.status = format!("Crops must be at least {MIN_CROP_CM} cm across.");
+                self.status = t!(
+                    "status-crop-too-small",
+                    size = crate::i18n::decimal(f64::from(MIN_CROP_CM), 2)
+                );
             }
         }
         self.end_gesture(cx);
@@ -737,7 +738,7 @@ impl Workspace {
                     .iter()
                     .find(|q| q.id == job)
                     .map(|q| q.name.clone())
-                    .unwrap_or_else(|| format!("Scan {job}"));
+                    .unwrap_or_else(|| t!("viewer-scan-job", job = job));
                 v = v.child(
                     div()
                         .absolute()
@@ -749,7 +750,7 @@ impl Workspace {
                         .bg(gpui_kit::black().opacity(0.6))
                         .text_role(TextRole::Caption, cx)
                         .text_color(gpui_kit::white())
-                        .child(format!("Scanning {name}")),
+                        .child(t!("viewer-scanning", name = name)),
                 );
             }
             return v;
@@ -861,7 +862,7 @@ impl Workspace {
                         .absolute()
                         .left(px(x + w - 48.0))
                         .top(px(y + 8.0))
-                        .child(tag("After")),
+                        .child(tag(&t!("viewer-after"))),
                 );
         }
 
@@ -1025,7 +1026,7 @@ impl Workspace {
                                             ("crop-rotate-left", n),
                                             IconName::RotateCcw,
                                             shortcuts::with_hint(
-                                                "Rotate this crop's scan left",
+                                                &t!("viewer-crop-rotate-left"),
                                                 "RotateLeft",
                                                 cx,
                                             ),
@@ -1043,7 +1044,7 @@ impl Workspace {
                                             ("crop-rotate-right", n),
                                             IconName::RotateCw,
                                             shortcuts::with_hint(
-                                                "Rotate this crop's scan right",
+                                                &t!("viewer-crop-rotate-right"),
                                                 "RotateRight",
                                                 cx,
                                             ),
@@ -1059,7 +1060,7 @@ impl Workspace {
                                             ("crop-flip", n),
                                             IconName::FlipHorizontal2,
                                             shortcuts::with_hint(
-                                                "Flip this crop's scan left to right",
+                                                &t!("viewer-crop-flip"),
                                                 "FlipHorizontal",
                                                 cx,
                                             ),
@@ -1129,7 +1130,7 @@ impl Workspace {
                     .left(px(12.))
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Rendering..."),
+                    .child(t!("viewer-rendering")),
             );
         }
         v = v
@@ -1200,32 +1201,35 @@ impl Workspace {
         let has_doc = self.selected.is_some();
         let rotate_tip = if self.is_preview_selected() {
             [
-                "Rotate the preview left on screen (crops keep their place on the film)",
-                "Rotate the preview right on screen (crops keep their place on the film)",
-                "Flip the preview left to right on screen",
+                t!("viewer-preview-rotate-left"),
+                t!("viewer-preview-rotate-right"),
+                t!("viewer-preview-flip"),
             ]
         } else {
             [
-                "Rotate the image left",
-                "Rotate the image right",
-                "Flip the image left to right",
+                t!("viewer-image-rotate-left"),
+                t!("viewer-image-rotate-right"),
+                t!("viewer-image-flip"),
             ]
         };
         docked_bar("view-controls", cx)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(tid(
                 "zoom-out",
-                tool_button("zoom-out", IconName::ZoomOut, shortcuts::with_hint("Zoom out", "ZoomOut", cx))
-                    .xsmall()
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.zoom_by(1.0 / 2f32.sqrt(), None, cx)),
-                    ),
+                tool_button(
+                    "zoom-out",
+                    IconName::ZoomOut,
+                    shortcuts::with_hint(&t!("viewer-zoom-out"), "ZoomOut", cx),
+                )
+                .xsmall()
+                .on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.0 / 2f32.sqrt(), None, cx))),
             ))
             .child(
                 div()
                     .w(px(44.))
                     .text_center()
-                    .text_role(TextRole::Caption, cx).numeric()
+                    .text_role(TextRole::Caption, cx)
+                    .numeric()
                     .text_color(p.muted)
                     .child(pct),
             )
@@ -1234,44 +1238,64 @@ impl Workspace {
                 tool_button(
                     "zoom-in",
                     IconName::ZoomIn,
-                    format!("Zoom in ({}, or {} + scroll)", shortcuts::shortcut_hint("ZoomIn", cx), shortcuts::MOD_NAME),
+                    t!(
+                        "viewer-zoom-in",
+                        key = shortcuts::shortcut_hint("ZoomIn", cx),
+                        modifier = shortcuts::MOD_NAME
+                    ),
                 )
                 .xsmall()
                 .on_click(cx.listener(|this, _, _, cx| this.zoom_by(2f32.sqrt(), None, cx))),
             ))
             .child(tid(
                 "zoom-fit",
-                tool_button("zoom-fit", IconName::Maximize2, shortcuts::with_hint("Fit", "ZoomFit", cx))
-                    .xsmall()
-                    .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
-                    .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
+                tool_button(
+                    "zoom-fit",
+                    IconName::Maximize2,
+                    shortcuts::with_hint(&t!("viewer-zoom-fit"), "ZoomFit", cx),
+                )
+                .xsmall()
+                .toggle_on(self.view_zoom == 1.0, IconName::Maximize2, cx)
+                .on_click(cx.listener(|this, _, _, cx| this.zoom_fit(cx))),
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(tid(
                 "view-rotate-left",
-                tool_button("view-rotate-left", IconName::RotateCcw, rotate_tip[0])
-                    .xsmall()
-                    .disabled(!has_doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(-1, false, cx))),
+                tool_button(
+                    "view-rotate-left",
+                    IconName::RotateCcw,
+                    rotate_tip[0].clone(),
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(-1, false, cx))),
             ))
             .child(tid(
                 "view-rotate-right",
-                tool_button("view-rotate-right", IconName::RotateCw, rotate_tip[1])
-                    .xsmall()
-                    .disabled(!has_doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(1, false, cx))),
+                tool_button(
+                    "view-rotate-right",
+                    IconName::RotateCw,
+                    rotate_tip[1].clone(),
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(1, false, cx))),
             ))
             .child(tid(
                 "view-flip",
-                tool_button("view-flip", IconName::FlipHorizontal2, rotate_tip[2])
-                    .xsmall()
-                    .disabled(!has_doc)
-                    .on_click(cx.listener(|this, _, _, cx| this.orient_doc(0, true, cx))),
+                tool_button(
+                    "view-flip",
+                    IconName::FlipHorizontal2,
+                    rotate_tip[2].clone(),
+                )
+                .xsmall()
+                .disabled(!has_doc)
+                .on_click(cx.listener(|this, _, _, cx| this.orient_doc(0, true, cx))),
             ))
             .child(div().w(px(1.)).h(px(16.)).mx_1().bg(p.border))
             .child(tid(
                 "compare",
-                tool_button("compare", IconName::Columns2, "Before / after (\\)")
+                tool_button("compare", IconName::Columns2, t!("viewer-compare"))
                     .xsmall()
                     .toggle_on(self.compare.is_some(), IconName::Columns2, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_compare(cx))),
@@ -1281,7 +1305,7 @@ impl Workspace {
                 tool_button(
                     "clip-lo",
                     IconName::ArrowDownToLine,
-                    "Show clipped shadows in blue (J: both)",
+                    t!("viewer-clip-shadows"),
                 )
                 .xsmall()
                 .toggle_on(self.settings.clip_shadows, IconName::ArrowDownToLine, cx)
@@ -1292,7 +1316,7 @@ impl Workspace {
                 tool_button(
                     "clip-hi",
                     IconName::ArrowUpToLine,
-                    "Show clipped highlights in red (J: both)",
+                    t!("viewer-clip-highlights"),
                 )
                 .xsmall()
                 .toggle_on(self.settings.clip_highlights, IconName::ArrowUpToLine, cx)
@@ -1303,11 +1327,7 @@ impl Workspace {
                 tool_button(
                     "focus-map",
                     IconName::Aperture,
-                    shortcuts::with_hint(
-                        "Focus map: sharpness over the frame, red soft to green sharp",
-                        "ToggleFocusMap",
-                        cx,
-                    ),
+                    shortcuts::with_hint(&t!("viewer-focus-map"), "ToggleFocusMap", cx),
                 )
                 .xsmall()
                 .disabled(!has_doc)
@@ -1319,7 +1339,7 @@ impl Workspace {
                 tool_button(
                     "grid",
                     IconName::Grid3x3,
-                    shortcuts::with_hint("Grid overlay", "ToggleGrid", cx),
+                    shortcuts::with_hint(&t!("viewer-grid"), "ToggleGrid", cx),
                 )
                 .xsmall()
                 .disabled(!has_doc)
@@ -1331,34 +1351,33 @@ impl Workspace {
             ))
             .child(tid(
                 "histogram",
-                tool_button("histogram", IconName::ChartColumn, "Histogram")
+                tool_button("histogram", IconName::ChartColumn, t!("viewer-histogram"))
                     .xsmall()
                     .toggle_on(self.settings.show_histogram, IconName::ChartColumn, cx)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_histogram(cx))),
             ))
             .child(tid(
                 "densitometer",
-                tool_button(
-                    "densitometer",
-                    IconName::Pipette,
-                    "Densitometer: density under the pointer, click to pin a point, drag to measure an area",
-                )
-                .xsmall()
-                .disabled(!has_doc)
-                .toggle_on(self.dens.on, IconName::Pipette, cx)
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
+                tool_button("densitometer", IconName::Pipette, t!("viewer-densitometer"))
+                    .xsmall()
+                    .disabled(!has_doc)
+                    .toggle_on(self.dens.on, IconName::Pipette, cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
             ))
     }
 
     fn empty_state(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let (title, hint): (String, String) = match (&self.connected, self.busy, &self.detected) {
-            (None, _, _) => ("No scanner connected".into(), "Connect a Flextight, try the simulator, or open a 3F or TIFF file.".into()),
-            (Some(_), true, _) => ("Working...".into(), self.status.clone()),
+            (None, _, _) => (t!("viewer-no-scanner"), t!("viewer-no-scanner-hint")),
+            (Some(_), true, _) => (t!("viewer-working"), self.status.clone()),
             (Some(_), false, Some(d)) if !d.starts_with("Holder:") => {
-                (d.clone(), "Insert a holder and preview again, or turn off holder detection and pick a frame on the left.".into())
+                (d.clone(), t!("viewer-no-holder-hint"))
             }
-            (Some((n, _)), false, _) => (format!("{n} ready"), format!("Preview {} to see the film, then drag crops to scan.", self.frame.name)),
+            (Some((n, _)), false, _) => (
+                t!("viewer-ready", scanner = n.clone()),
+                t!("viewer-ready-hint", frame = self.frame.name),
+            ),
         };
         let mut buttons = div().h_flex().gap_2().pt_2();
         if self.connected.is_none() {
@@ -1367,7 +1386,7 @@ impl Workspace {
                     "empty-sim",
                     button("empty-sim", ButtonKind::Primary, ButtonSize::Small, cx)
                         .icon(icon(IconName::Cpu))
-                        .label("Use simulator")
+                        .label(t!("toolbar-use-simulator"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.session.send(Command::Connect(Source::Simulator));
                             cx.notify();
@@ -1377,7 +1396,7 @@ impl Workspace {
                     "empty-find",
                     button("empty-find", ButtonKind::Secondary, ButtonSize::Small, cx)
                         .icon(icon(IconName::ScanSearch))
-                        .label("Find scanners")
+                        .label(t!("toolbar-find-scanners"))
                         .on_click(cx.listener(|this, _, _, cx| this.find_scanners(cx))),
                 ));
         } else if !self.busy {
@@ -1385,7 +1404,7 @@ impl Workspace {
                 "empty-preview",
                 button("empty-preview", ButtonKind::Primary, ButtonSize::Small, cx)
                     .icon(icon(IconName::Eye))
-                    .label("Preview")
+                    .label(t!("action-preview"))
                     .on_click(cx.listener(|this, _, _, cx| this.start_preview(cx))),
             ));
             if self.settings.auto_detect_holder
@@ -1397,7 +1416,10 @@ impl Workspace {
                 buttons = buttons.child(tid(
                     "empty-manual",
                     button("empty-manual", ButtonKind::Secondary, ButtonSize::Small, cx)
-                        .label(format!("Preview {} without detection", self.frame.name))
+                        .label(t!(
+                            "viewer-preview-without-detection",
+                            frame = self.frame.name
+                        ))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.toggle_auto_detect(cx);
                             this.start_preview(cx);
@@ -1409,7 +1431,7 @@ impl Workspace {
             "empty-open",
             button("empty-open", ButtonKind::Ghost, ButtonSize::Small, cx)
                 .icon(icon(IconName::FolderOpen))
-                .label("Open...")
+                .label(t!("viewer-open"))
                 .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
         ));
         // Nothing to judge here yet, so the empty viewer gets the style's grain.
@@ -1456,11 +1478,15 @@ impl Workspace {
         let p = palette(cx);
         let mut seg = segmented(cx).w(px(150.));
         for (id, label, kind) in [
-            ("before-saved", "Saved", BeforeKind::Saved),
-            ("before-defaults", "Defaults", BeforeKind::Defaults),
+            ("before-saved", t!("viewer-before-saved"), BeforeKind::Saved),
+            (
+                "before-defaults",
+                t!("viewer-before-defaults"),
+                BeforeKind::Defaults,
+            ),
         ] {
             seg = seg.child(
-                segment(id, label, None, self.before_kind == kind, false, cx)
+                segment(id, &label, None, self.before_kind == kind, false, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_before_kind(kind, cx))),
             );
         }
@@ -1474,7 +1500,11 @@ impl Workspace {
             .border_1()
             .border_color(p.border)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().text_role(TextRole::Caption, cx).child("Before"))
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .child(t!("viewer-before")),
+            )
             .child(seg)
     }
 
@@ -1486,7 +1516,7 @@ impl Workspace {
     ) -> impl IntoElement {
         let p = palette(cx);
         let corner = |id: &'static str,
-                      label: &'static str,
+                      label: String,
                       clipped: bool,
                       on: bool,
                       highlights: bool,
@@ -1523,11 +1553,11 @@ impl Workspace {
         let raw = self.hist_source == HistSource::Raw;
         let mut source_chips = segmented(cx).w(px(112.));
         for (id, label, source) in [
-            ("hist-output", "Output", HistSource::Output),
-            ("hist-raw", "Raw", HistSource::Raw),
+            ("hist-output", t!("viewer-hist-output"), HistSource::Output),
+            ("hist-raw", t!("viewer-hist-raw"), HistSource::Raw),
         ] {
             source_chips = source_chips.child(
-                segment(id, label, None, self.hist_source == source, false, cx)
+                segment(id, &label, None, self.hist_source == source, false, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_hist_source(source, cx))),
             );
         }
@@ -1609,9 +1639,9 @@ impl Workspace {
                             div()
                                 .text_color(if clip_hi { p.warn } else { p.muted })
                                 .child(if clip_hi {
-                                    "Linear scan data, saturated"
+                                    t!("viewer-hist-linear-saturated")
                                 } else {
-                                    "Linear scan data"
+                                    t!("viewer-hist-linear")
                                 }),
                         ))
                     })
@@ -1619,9 +1649,9 @@ impl Workspace {
                         d.child(corner(
                             "hist-lo",
                             if clip_lo {
-                                "Shadows clipped"
+                                t!("viewer-hist-shadows-clipped")
                             } else {
-                                "Shadows"
+                                t!("viewer-hist-shadows")
                             },
                             clip_lo,
                             self.settings.clip_shadows,
@@ -1631,9 +1661,9 @@ impl Workspace {
                         .child(corner(
                             "hist-hi",
                             if clip_hi {
-                                "Highlights clipped"
+                                t!("viewer-hist-highlights-clipped")
                             } else {
-                                "Highlights"
+                                t!("viewer-hist-highlights")
                             },
                             clip_hi,
                             self.settings.clip_highlights,

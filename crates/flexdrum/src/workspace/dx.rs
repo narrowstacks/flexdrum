@@ -12,6 +12,7 @@ use super::Workspace;
 use super::prefs::config_dir;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button};
 
@@ -77,10 +78,11 @@ impl Workspace {
     fn dx_note(&self, r: &DxReading) -> Option<String> {
         let v = r.vote()?;
         let stock = self.roll_ui.stocks.find_dx(v.product);
+        let code = v.product.to_string();
         Some(match (stock, v.confident()) {
-            (Some((s, _)), true) => format!("DX {}: {}.", v.product, s.name),
-            (None, true) => format!("DX {}: not in the stock list.", v.product),
-            (_, false) => format!("DX {} (unsure).", v.product),
+            (Some((s, _)), true) => t!("dx-note", code = code, stock = s.name.as_str()),
+            (None, true) => t!("dx-note-unknown", code = code),
+            (_, false) => t!("dx-note-unsure", code = code),
         })
     }
 
@@ -113,9 +115,13 @@ impl Workspace {
         match stocks::remember_dx(&path, code, &stock) {
             Ok(()) => {
                 self.reload_stocks();
-                self.status = format!("DX {code} is {stock} from now on.");
+                self.status = t!(
+                    "dx-remembered",
+                    code = code.to_string(),
+                    stock = stock.as_str()
+                );
             }
-            Err(e) => self.status = format!("Could not save the DX number: {e}"),
+            Err(e) => self.status = t!("dx-save-failed", error = e.to_string()),
         }
         cx.notify();
     }
@@ -138,8 +144,8 @@ impl Workspace {
                     "roll-dx-read",
                     button("roll-dx-read", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::ScanSearch))
-                        .label("Read DX code")
-                        .tooltip("Read the film's DX edge code on the preview's rebate")
+                        .label(t!("dx-read"))
+                        .tooltip(t!("dx-read-tip"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.read_dx(doc, None, cx);
                         })),
@@ -147,50 +153,56 @@ impl Workspace {
             );
         };
         let Some(vote) = read.reading.vote() else {
-            return Some(out.child(note("No DX edge code on the preview.".into())));
+            return Some(out.child(note(t!("dx-none"))));
         };
         let code = vote.product;
-        let reads = format!(
-            "{} code{}",
-            vote.agree,
-            if vote.agree == 1 { "" } else { "s" }
-        );
+        let reads = t!("dx-codes", count = vote.agree);
         let current = self.roll_ui.stock().map(|s| s.name.clone());
         match self.roll_ui.stocks.find_dx(code) {
             Some((s, verified)) => {
                 let unconfirmed = if verified {
-                    ""
+                    String::new()
                 } else {
-                    " (DX number not confirmed)"
+                    t!("dx-unconfirmed")
                 };
                 if current.as_deref() == Some(s.name.as_str()) {
-                    out = out.child(note(format!("DX {code} on the film ({reads}) agrees.")));
+                    out = out.child(note(t!(
+                        "dx-agrees",
+                        code = code.to_string(),
+                        reads = reads.as_str()
+                    )));
                 } else if vote.confident() {
-                    out = out.child(note(format!(
-                        "DX {code} on the film ({reads}): {}{unconfirmed}",
-                        s.name
+                    out = out.child(note(t!(
+                        "dx-names",
+                        code = code.to_string(),
+                        reads = reads.as_str(),
+                        stock = s.name.as_str(),
+                        unconfirmed = unconfirmed
                     )));
                     let name = s.name.clone();
                     out = out.child(tid(
                         "roll-dx-use",
                         button("roll-dx-use", ButtonKind::Secondary, ButtonSize::XSmall, cx)
                             .icon(icon(IconName::WandSparkles))
-                            .label(format!("Use {}", s.name))
-                            .tooltip("Set the roll's film and its defaults from the DX code")
+                            .label(t!("dx-use", stock = s.name.as_str()))
+                            .tooltip(t!("dx-use-tip"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.use_dx_stock(name.clone(), window, cx)
                             })),
                     ));
                 } else {
-                    out = out.child(note(format!(
-                        "DX {code} read once ({}?); not sure enough to suggest.",
-                        s.name
+                    out = out.child(note(t!(
+                        "dx-unsure",
+                        code = code.to_string(),
+                        stock = s.name.as_str()
                     )));
                 }
             }
             None => {
-                out = out.child(note(format!(
-                    "DX {code} on the film ({reads}) is not in the stock list."
+                out = out.child(note(t!(
+                    "dx-unknown",
+                    code = code.to_string(),
+                    reads = reads.as_str()
                 )));
                 if let Some(name) = current.filter(|_| vote.confident()) {
                     out = out.child(tid(
@@ -201,7 +213,11 @@ impl Workspace {
                             ButtonSize::XSmall,
                             cx,
                         )
-                        .label(format!("Remember DX {code} as {name}"))
+                        .label(t!(
+                            "dx-remember",
+                            code = code.to_string(),
+                            stock = name.as_str()
+                        ))
                         .on_click(cx.listener(move |this, _, _, cx| this.remember_dx(code, cx))),
                     ));
                 }
@@ -215,10 +231,7 @@ impl Workspace {
             .filter_map(|c| read.frame_for(c.y, c.h))
             .collect();
         if !edges.is_empty() {
-            out = out.child(note(format!(
-                "Edge numbers of the crops: {}; scans on the roll take them.",
-                edges.join(", ")
-            )));
+            out = out.child(note(t!("dx-edges", edges = edges.join(", "))));
         }
         Some(out)
     }

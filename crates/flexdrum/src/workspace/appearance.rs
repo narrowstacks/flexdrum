@@ -11,6 +11,7 @@ use super::Workspace;
 use super::prefs::{AppSettings, config_dir};
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{
     self, Accent, Brightness, Look, TextRole, TextRoleExt, TextSize, UserThemes, ViewerSurround,
     palette,
@@ -93,7 +94,7 @@ impl Workspace {
             bright = bright.child(
                 segment(
                     SharedString::from(format!("pref-bright-{}", b.label())),
-                    b.label(),
+                    &b.name(),
                     None,
                     user.is_none() && s.brightness == b,
                     false,
@@ -148,7 +149,7 @@ impl Workspace {
                 tool_button(
                     "pref-themes-open",
                     IconName::FolderOpen,
-                    "Show themes folder",
+                    t!("appearance-themes-folder"),
                 )
                 .on_click(cx.listener(move |_, _, _, cx| {
                     let _ = std::fs::create_dir_all(&dir);
@@ -157,21 +158,26 @@ impl Workspace {
             ))
             .child(tid(
                 "pref-themes-reload",
-                tool_button("pref-themes-reload", IconName::RefreshCw, "Reload themes")
-                    .on_click(cx.listener(|this, _, _, cx| this.reload_themes(cx))),
+                tool_button(
+                    "pref-themes-reload",
+                    IconName::RefreshCw,
+                    t!("appearance-reload-themes"),
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.reload_themes(cx))),
             ));
         let mut notes = div().v_flex().gap_0p5().child(caption(
-            format!(
-                "JSON theme files in {} (see docs/theming.md).",
-                themes.dir.display()
+            t!(
+                "appearance-themes-note",
+                dir = themes.dir.display().to_string()
             ),
             p.muted,
         ));
         if let (Some(name), None) = (s.user_theme.as_deref(), user) {
             notes = notes.child(caption(
-                format!(
-                    "\u{201C}{name}\u{201D} is not in the themes folder; showing {}.",
-                    s.brightness.label()
+                t!(
+                    "appearance-theme-missing",
+                    name = name,
+                    theme = s.brightness.name()
                 ),
                 p.warn,
             ));
@@ -220,18 +226,17 @@ impl Workspace {
                 .pl_1()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
-                .child(s.accent.label()),
+                .child(s.accent.name()),
         );
-        let accent_note = own_accent.then(|| {
-            caption("This theme sets its own accent color.".into(), p.muted).into_any_element()
-        });
+        let accent_note =
+            own_accent.then(|| caption(t!("appearance-own-accent"), p.muted).into_any_element());
 
         let mut text = segmented(cx);
         for t in TextSize::ALL {
             text = text.child(
                 segment(
                     SharedString::from(format!("pref-text-{}", t.label())),
-                    t.label(),
+                    &t.name(),
                     None,
                     s.text_size == t,
                     false,
@@ -248,7 +253,7 @@ impl Workspace {
             surround = surround.child(
                 segment(
                     SharedString::from(format!("pref-surround-{}", v.id())),
-                    v.label(),
+                    &v.label(),
                     None,
                     s.viewer_surround == v,
                     false,
@@ -259,25 +264,32 @@ impl Workspace {
                 })),
             );
         }
-        let surround_note = caption(
-            "Around the picture in the viewer, whatever the interface theme.".into(),
-            p.muted,
-        );
+        let surround_note = caption(t!("appearance-surround-note"), p.muted);
 
         div()
             .v_flex()
             .pt_2()
-            .child(Self::pref_row("Interface", bright, None, cx))
             .child(Self::pref_row(
-                "Custom themes",
+                &t!("appearance-interface"),
+                bright,
+                None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("appearance-custom-themes"),
                 custom,
                 Some(notes.into_any_element()),
                 cx,
             ))
-            .child(Self::pref_row("Accent color", accents, accent_note, cx))
-            .child(Self::pref_row("Text size", text, None, cx))
             .child(Self::pref_row(
-                "Viewer surround",
+                &t!("appearance-accent"),
+                accents,
+                accent_note,
+                cx,
+            ))
+            .child(Self::pref_row(&t!("appearance-text-size"), text, None, cx))
+            .child(Self::pref_row(
+                &t!("appearance-surround"),
                 surround,
                 Some(surround_note.into_any_element()),
                 cx,

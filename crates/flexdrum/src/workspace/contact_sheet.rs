@@ -12,6 +12,7 @@ use super::Workspace;
 use super::pick::pick_new_path;
 use super::testid::tid;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, button, section_header, segment, segmented, tool_button,
@@ -79,8 +80,8 @@ impl Workspace {
                 .map(|(_, label, _)| if label.trim().is_empty() { id } else { label })
         });
         match roll {
-            Some(r) => format!("{r} contact sheet"),
-            None => "Contact sheet".into(),
+            Some(r) => t!("contact-file-roll", roll = r.as_str()),
+            None => t!("contact-file"),
         }
     }
 
@@ -116,8 +117,8 @@ impl Workspace {
         let input = Some(self.input_profile.clone());
         let performance = self.settings.performance;
         let (tx, rx) = async_channel::unbounded::<String>();
-        self.library.busy = Some("Contact sheet...".into());
-        self.status = "Making a contact sheet...".into();
+        self.library.busy = Some(t!("contact-busy"));
+        self.status = t!("contact-making");
         cx.notify();
         cx.spawn(async move |this, cx| {
             while let Ok(msg) = rx.recv().await {
@@ -141,10 +142,10 @@ impl Workspace {
                     performance.long_job(|| {
                         let rows = lib.scans(&filter)?;
                         if rows.is_empty() {
-                            return Err(flexdrum_library::Error::Other("no scans to show".into()));
+                            return Err(flexdrum_library::Error::Other(t!("contact-no-scans")));
                         }
                         lib.export_contact_sheet(&rows, &path, format, &opts, input, &mut |d, t| {
-                            let _ = tx.try_send(format!("Contact sheet: frame {d} of {t}"));
+                            let _ = tx.try_send(t!("contact-progress", done = d, total = t));
                         })
                     })
                 })
@@ -153,27 +154,24 @@ impl Workspace {
                 w.library.busy = None;
                 w.status = match result {
                     Ok(r) => {
-                        let mut s = format!(
-                            "Contact sheet: {} frame(s) in {}",
-                            r.frames,
-                            r.files
-                                .iter()
-                                .map(|f| f.display().to_string())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        );
+                        let files = r
+                            .files
+                            .iter()
+                            .map(|f| f.display().to_string())
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let mut s = t!("contact-done", count = r.frames, files = files);
                         if !r.from_thumbnails.is_empty() {
-                            s += &format!(
-                                "; {} from thumbnails (file missing)",
-                                r.from_thumbnails.len()
-                            );
+                            let count = r.from_thumbnails.len();
+                            s += &t!("contact-from-thumbnails", count = count);
                         }
                         if !r.skipped.is_empty() {
-                            s += &format!("; {} left out", r.skipped.len());
+                            let count = r.skipped.len();
+                            s += &t!("contact-left-out", count = count);
                         }
                         s
                     }
-                    Err(e) => format!("Contact sheet failed: {e}"),
+                    Err(e) => t!("contact-failed", error = e.to_string()),
                 };
                 cx.notify();
             });
@@ -188,15 +186,17 @@ impl Workspace {
         let s = &ui.sheet;
         let mut section = div().v_flex().gap_1p5().child(section_header(
             "lib-sheet",
-            "Contact sheet",
+            &t!("contact-title"),
             Some(IconName::Frame),
             None,
             cx,
         ));
         let what = match &ui.filter.roll {
-            Some(_) => format!("This roll's {} scans", ui.total),
-            None if ui.filter == Filter::default() => format!("All {} scans", ui.total),
-            None => format!("The {} scans that match", ui.total),
+            Some(_) => t!("contact-scope", scope = "roll", count = ui.total),
+            None if ui.filter == Filter::default() => {
+                t!("contact-scope", scope = "all", count = ui.total)
+            }
+            None => t!("contact-scope", scope = "match", count = ui.total),
         };
         section = section.child(
             div()
@@ -209,22 +209,28 @@ impl Workspace {
         let mut layouts = segmented(cx);
         let custom = matches!(s.opts.layout, Layout::Custom { .. });
         for (id, label, layout) in [
-            ("lib-sheet-35", "35 mm", Some(Layout::Strip35)),
-            ("lib-sheet-120", "120", Some(Layout::Medium120)),
-            ("lib-sheet-custom", "Custom", None),
+            (
+                "lib-sheet-35",
+                t!("contact-layout-35"),
+                Some(Layout::Strip35),
+            ),
+            (
+                "lib-sheet-120",
+                t!("contact-layout-120"),
+                Some(Layout::Medium120),
+            ),
+            ("lib-sheet-custom", t!("contact-layout-custom"), None),
         ] {
             let on = match layout {
                 Some(l) => s.opts.layout == l,
                 None => custom,
             };
-            layouts = layouts.child(
-                segment(id, label, None, on, false, cx).on_click(cx.listener(
-                    move |this, _, _, cx| match layout {
-                        Some(l) => this.sheet(|s| s.opts.layout = l, cx),
-                        None => this.step_columns(0, cx),
-                    },
-                )),
-            );
+            layouts = layouts.child(segment(id, &label, None, on, false, cx).on_click(
+                cx.listener(move |this, _, _, cx| match layout {
+                    Some(l) => this.sheet(|s| s.opts.layout = l, cx),
+                    None => this.step_columns(0, cx),
+                }),
+            ));
         }
         section = section.child(layouts);
         if custom {
@@ -235,34 +241,46 @@ impl Workspace {
                     .gap_2()
                     .child(tid(
                         "lib-sheet-cols-less",
-                        tool_button("lib-sheet-cols-less", IconName::Minus, "Fewer columns")
-                            .disabled(n <= COLUMNS.0)
-                            .on_click(cx.listener(|this, _, _, cx| this.step_columns(-1, cx))),
+                        tool_button(
+                            "lib-sheet-cols-less",
+                            IconName::Minus,
+                            t!("contact-fewer-columns"),
+                        )
+                        .disabled(n <= COLUMNS.0)
+                        .on_click(cx.listener(|this, _, _, cx| this.step_columns(-1, cx))),
                     ))
                     .child(
                         div()
                             .text_role(TextRole::Caption, cx)
                             .numeric()
-                            .child(format!("{n} columns")),
+                            .child(t!("contact-columns", count = n)),
                     )
                     .child(tid(
                         "lib-sheet-cols-more",
-                        tool_button("lib-sheet-cols-more", IconName::Plus, "More columns")
-                            .disabled(n >= COLUMNS.1)
-                            .on_click(cx.listener(|this, _, _, cx| this.step_columns(1, cx))),
+                        tool_button(
+                            "lib-sheet-cols-more",
+                            IconName::Plus,
+                            t!("contact-more-columns"),
+                        )
+                        .disabled(n >= COLUMNS.1)
+                        .on_click(cx.listener(|this, _, _, cx| this.step_columns(1, cx))),
                     )),
             );
         }
 
         let mut papers = segmented(cx);
         for (id, label, paper) in [
-            ("lib-sheet-a4", "A4", Paper::A4),
-            ("lib-sheet-letter", "Letter", Paper::Letter),
-            ("lib-sheet-a3", "A3", Paper::A3),
-            ("lib-sheet-fit", "Fit", Paper::Fit),
+            ("lib-sheet-a4", t!("contact-paper-a4"), Paper::A4),
+            (
+                "lib-sheet-letter",
+                t!("contact-paper-letter"),
+                Paper::Letter,
+            ),
+            ("lib-sheet-a3", t!("contact-paper-a3"), Paper::A3),
+            ("lib-sheet-fit", t!("contact-paper-fit"), Paper::Fit),
         ] {
             papers = papers.child(
-                segment(id, label, None, s.opts.paper == paper, false, cx).on_click(
+                segment(id, &label, None, s.opts.paper == paper, false, cx).on_click(
                     cx.listener(move |this, _, _, cx| this.sheet(|s| s.opts.paper = paper, cx)),
                 ),
             );
@@ -272,13 +290,13 @@ impl Workspace {
         let mut orient = segmented(cx);
         let fit = s.opts.paper == Paper::Fit;
         for (id, label, landscape) in [
-            ("lib-sheet-portrait", "Portrait", false),
-            ("lib-sheet-landscape", "Landscape", true),
+            ("lib-sheet-portrait", t!("contact-portrait"), false),
+            ("lib-sheet-landscape", t!("contact-landscape"), true),
         ] {
             orient = orient.child(
                 segment(
                     id,
-                    label,
+                    &label,
                     None,
                     !fit && s.opts.landscape == landscape,
                     fit,
@@ -314,8 +332,8 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::ImageDown))
-                .label("Export contact sheet...")
-                .tooltip("Every scan shown, with frame numbers and the roll's details")
+                .label(t!("contact-export"))
+                .tooltip(t!("contact-export-tip"))
                 .disabled(ui.busy.is_some() || ui.total == 0)
                 .on_click(cx.listener(|this, _, _, cx| this.choose_contact_sheet(cx))),
             )),

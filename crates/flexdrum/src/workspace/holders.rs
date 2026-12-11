@@ -7,6 +7,7 @@ use super::pick::{PickKind, pick_path};
 use crate::batch::Orient;
 use crate::doc::Kind;
 use crate::holder_editor::{Backdrop, EditorEvent, HolderEditor};
+use crate::t;
 
 impl Workspace {
     // ---- custom holders --------------------------------------------------------------------
@@ -68,7 +69,7 @@ impl Workspace {
                         y_offset: frame.aux[1],
                         width: frame.width_mode1,
                         height: frame.height,
-                        label: format!("Preview: {}", frame.name),
+                        label: t!("holders-backdrop", name = frame.name),
                     })
                 }
                 _ => None,
@@ -79,7 +80,7 @@ impl Workspace {
         let base = self.frame;
         let id = self.profiles.update(cx, |p, cx| {
             let n = p.store.holders.len() + 1;
-            let id = p.store.create_from(&base, &format!("Custom holder {n}"));
+            let id = p.store.create_from(&base, &t!("holders-new-name", n = n));
             p.save();
             cx.notify();
             id
@@ -88,19 +89,32 @@ impl Workspace {
     }
 
     pub(super) fn import_holders(&mut self, cx: &mut Context<Self>) {
-        pick_path(cx, PickKind::Files, "Import", |w, path, cx| {
-            let result = w.profiles.update(cx, |p, cx| {
-                let r = p.store.import_flexcolor(&path);
-                p.save();
+        pick_path(
+            cx,
+            PickKind::Files,
+            &t!("library-import-button"),
+            |w, path, cx| {
+                let result = w.profiles.update(cx, |p, cx| {
+                    let r = p.store.import_flexcolor(&path);
+                    p.save();
+                    cx.notify();
+                    r
+                });
+                w.status = match result {
+                    Ok(n) => t!(
+                        "holders-imported",
+                        count = n,
+                        path = path.display().to_string()
+                    ),
+                    Err(e) => t!(
+                        "holders-import-failed",
+                        path = path.display().to_string(),
+                        error = e.to_string()
+                    ),
+                };
                 cx.notify();
-                r
-            });
-            w.status = match result {
-                Ok(n) => format!("Imported {n} custom holder(s) from {}", path.display()),
-                Err(e) => format!("Could not import {}: {e}", path.display()),
-            };
-            cx.notify();
-        });
+            },
+        );
     }
 
     pub(super) fn toggle_auto_detect(&mut self, cx: &mut Context<Self>) {

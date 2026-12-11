@@ -17,6 +17,7 @@ use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::doc::Step;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, checkbox, segment, segmented, switch};
 
@@ -33,10 +34,10 @@ pub(super) enum Brush {
 const SPOT_REACH: f32 = 6.0;
 
 /// Brush diameters offered, in screen points: finer marks need a closer zoom.
-const BRUSH_SIZES: [(&str, &str, f32); 3] = [
-    ("dust-size-s", "Small", 8.0),
-    ("dust-size-m", "Medium", 20.0),
-    ("dust-size-l", "Large", 48.0),
+const BRUSH_SIZES: [(&str, f32); 3] = [
+    ("dust-size-s", 8.0),
+    ("dust-size-m", 20.0),
+    ("dust-size-l", 48.0),
 ];
 
 pub(super) struct DustUi {
@@ -58,7 +59,7 @@ impl Default for DustUi {
         DustUi {
             show: false,
             brush: Brush::Off,
-            size: BRUSH_SIZES[1].2,
+            size: BRUSH_SIZES[1].1,
             stroke: Vec::new(),
             hover: None,
             rejecting: false,
@@ -366,12 +367,7 @@ impl Workspace {
         let (head, open) = self.header_with_help(
             "Dust",
             IconName::ScanSearch,
-            Some(
-                "FlexColor finds specks against their surroundings; Auto looks for dust and \
-                 scratches at every size. FlexColor's fill blends neighbors along rows or columns; \
-                 Texture heals from nearby film, grain and all (Auto's default)."
-                    .into(),
-            ),
+            Some(t!("dust-help").into()),
             None,
             cx,
         );
@@ -384,22 +380,30 @@ impl Workspace {
         let on = d.on;
         let mut seg = segmented(cx);
         for (id, label, det) in [
-            ("dust-classic", "FlexColor", DustDetector::Classic),
-            ("dust-auto", "Auto", DustDetector::Auto),
+            (
+                "dust-classic",
+                t!("dust-detector-flexcolor"),
+                DustDetector::Classic,
+            ),
+            ("dust-auto", t!("dust-detector-auto"), DustDetector::Auto),
         ] {
             seg = seg.child(
-                segment(id, label, None, d.detector == det, !on, cx).on_click(cx.listener(
+                segment(id, &label, None, d.detector == det, !on, cx).on_click(cx.listener(
                     move |this, _, _, cx| this.set_dust(|d| d.detector = det, Step::New, cx),
                 )),
             );
         }
         let mut fills = segmented(cx);
         for (id, label, fill) in [
-            ("dust-fill-flexcolor", "FlexColor", Fill::FlexColor),
-            ("dust-fill-texture", "Texture", Fill::Texture),
+            (
+                "dust-fill-flexcolor",
+                t!("dust-fill-flexcolor"),
+                Fill::FlexColor,
+            ),
+            ("dust-fill-texture", t!("dust-fill-texture"), Fill::Texture),
         ] {
             fills = fills.child(
-                segment(id, label, None, d.fill() == fill, !on, cx).on_click(cx.listener(
+                segment(id, &label, None, d.fill() == fill, !on, cx).on_click(cx.listener(
                     move |this, _, _, cx| this.set_dust(|d| d.fill = Some(fill), Step::New, cx),
                 )),
             );
@@ -409,18 +413,24 @@ impl Workspace {
         let strokes = develop::dust_edits(&setting).map_or(0, |e| e.strokes.len());
         let mut brush = segmented(cx);
         for (id, label, b) in [
-            ("dust-brush-add", "Add", Brush::Add),
-            ("dust-brush-remove", "Remove", Brush::Remove),
+            ("dust-brush-add", t!("dust-brush-add"), Brush::Add),
+            ("dust-brush-remove", t!("dust-brush-remove"), Brush::Remove),
         ] {
             brush = brush.child(
-                segment(id, label, None, self.dust_ui.brush == b, !can_brush, cx)
+                segment(id, &label, None, self.dust_ui.brush == b, !can_brush, cx)
                     .on_click(cx.listener(move |this, _, _, cx| this.set_brush(b, cx))),
             );
         }
         let mut sizes = segmented(cx);
-        for (id, label, size) in BRUSH_SIZES {
+        for (n, (id, size)) in BRUSH_SIZES.into_iter().enumerate() {
+            let label = [
+                t!("dust-size-small"),
+                t!("dust-size-medium"),
+                t!("dust-size-large"),
+            ][n]
+                .clone();
             sizes = sizes.child(
-                segment(id, label, None, self.dust_ui.size == size, !can_brush, cx).on_click(
+                segment(id, &label, None, self.dust_ui.size == size, !can_brush, cx).on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.dust_ui.size = size;
                         cx.notify();
@@ -433,7 +443,7 @@ impl Workspace {
                 div().py_1().child(tid(
                     "dust-on",
                     switch("dust-on", cx)
-                        .label("Remove dust")
+                        .label(t!("dust-on"))
                         .checked(on)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
                             this.set_dust(|d| d.on = !d.on, Step::New, cx)
@@ -447,14 +457,14 @@ impl Workspace {
                     .pt_1()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Fill"),
+                    .child(t!("dust-fill")),
             )
             .child(fills)
             .child(
                 div().py_1().child(tid(
                     "dust-grain",
                     checkbox("dust-grain")
-                        .label("Grain filter")
+                        .label(t!("dust-grain"))
                         .checked(d.grain)
                         .disabled(!on)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
@@ -466,7 +476,7 @@ impl Workspace {
                 div().py_1().child(tid(
                     "dust-show",
                     checkbox("dust-show")
-                        .label("Show dust mask")
+                        .label(t!("dust-show"))
                         .checked(self.dust_ui.show)
                         .disabled(!on)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
@@ -477,13 +487,9 @@ impl Workspace {
             )
             .child(caption(
                 match (on, spots) {
-                    (false, _) => "Off.".to_string(),
-                    (true, Some(n)) => format!(
-                        "{} in this view: dust green, scratches yellow, brushed magenta. Click a \
-                         spot to reject or restore it; shift-drag to reject several.",
-                        spot_count(n)
-                    ),
-                    (true, None) => "Marks show once the view renders.".to_string(),
+                    (false, _) => t!("dust-off"),
+                    (true, Some(n)) => t!("dust-spots-note", spots = spot_count(n)),
+                    (true, None) => t!("dust-spots-pending"),
                 },
                 cx,
             ))
@@ -492,7 +498,7 @@ impl Workspace {
                     .pt_2()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Brush"),
+                    .child(t!("dust-brush")),
             )
             .child(brush)
             .child(div().pt_1().child(sizes))
@@ -503,10 +509,9 @@ impl Workspace {
                     .items_center()
                     .child(caption(
                         match strokes {
-                            0 if !can_brush && on => "Brush scans, not previews.".to_string(),
-                            0 => "Drag over the picture to mark or clear dust.".to_string(),
-                            1 => "1 stroke.".to_string(),
-                            n => format!("{n} strokes."),
+                            0 if !can_brush && on => t!("dust-brush-previews"),
+                            0 => t!("dust-brush-hint"),
+                            n => t!("dust-strokes", count = n),
                         },
                         cx,
                     ))
@@ -518,8 +523,8 @@ impl Workspace {
                             ButtonSize::XSmall,
                             cx,
                         )
-                        .label("Clear")
-                        .tooltip("Remove every brush stroke of this scan")
+                        .label(t!("levels-neutral-clear"))
+                        .tooltip(t!("dust-clear-tip"))
                         .disabled(strokes == 0)
                         .on_click(cx.listener(|this, _, _, cx| this.clear_dust_edits(cx))),
                     )),
@@ -529,13 +534,9 @@ impl Workspace {
 
 /// "214 spots, 3 rejected".
 fn spot_count((live, rejected): (usize, usize)) -> String {
-    let n = match live {
-        1 => "1 spot".to_string(),
-        n => format!("{n} spots"),
-    };
     match rejected {
-        0 => n,
-        r => format!("{n}, {r} rejected"),
+        0 => t!("dust-spots", count = live),
+        r => t!("dust-spots-rejected", count = live, rejected = r),
     }
 }
 

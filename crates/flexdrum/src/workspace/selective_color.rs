@@ -15,6 +15,7 @@ use super::testid::tid;
 use super::tone::ToneTool;
 use crate::doc::Step;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, button, segment, segmented, switch};
 
@@ -82,11 +83,7 @@ impl Workspace {
         let (head, open) = self.header_with_help(
             "Color",
             IconName::Palette,
-            Some(
-                "FlexColor's selective color correction: pick a hue, then add or remove each \
-                 color in it. The picker finds the hue of a color in the picture."
-                    .into(),
-            ),
+            Some(t!("color-help").into()),
             None,
             cx,
         );
@@ -112,7 +109,7 @@ impl Workspace {
                 div().py_1().child(tid(
                     "cc-on",
                     switch("cc-on", cx)
-                        .label("Color correction and saturation")
+                        .label(t!("color-apply"))
                         .checked(c.apply_cc())
                         .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_apply_cc(cx))),
                 )),
@@ -123,7 +120,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .pb_0p5()
-                    .child(format!("In {}, add:", HUES[hue].to_lowercase())),
+                    .child(t!("color-in-hue", hue = HUES[hue].to_lowercase())),
             );
         for added in 0..6 {
             panel = panel.children(self.knob_row(knob_id(hue, added), &setting, cx));
@@ -138,8 +135,8 @@ impl Workspace {
                 "pick-hue",
                 self.pick_button(
                     "pick-hue",
-                    "Pick hue",
-                    "Click a color in the picture: its dominant hue is shown for correction",
+                    t!("color-pick-hue"),
+                    t!("color-pick-hue-tip"),
                     picking,
                     cx,
                 )
@@ -149,13 +146,13 @@ impl Workspace {
                 "cc-reset-hue",
                 button("cc-reset-hue", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                     .icon(icon(IconName::RotateCcw))
-                    .label("Reset hue")
-                    .tooltip("Set this hue's six colors back to 0")
+                    .label(t!("color-reset-hue"))
+                    .tooltip(t!("color-reset-hue-tip"))
                     .on_click(cx.listener(|this, _, _, cx| this.reset_hue(cx))),
             ));
         if let Some(sample) = self.tone.hue_sample {
             let corrected = color::corrected_color(c, sample);
-            let chip = |id: &'static str, label: &'static str, v: [u16; 3]| {
+            let chip = |id: &'static str, label: String, v: [u16; 3]| {
                 tid(
                     id,
                     div()
@@ -177,8 +174,8 @@ impl Workspace {
             };
             row = row
                 .child(div().flex_1())
-                .child(chip("cc-sample", "Picked", sample))
-                .child(chip("cc-corrected", "Corrected", corrected));
+                .child(chip("cc-sample", t!("color-picked"), sample))
+                .child(chip("cc-corrected", t!("color-corrected"), corrected));
         }
         panel.child(row)
     }

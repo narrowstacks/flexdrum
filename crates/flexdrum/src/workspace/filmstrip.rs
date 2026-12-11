@@ -10,6 +10,7 @@ use super::scan_progress::JobPhase;
 use super::testid::tid;
 use super::{Doc, Kind, SaveState, Workspace};
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::SelectionExt;
 use crate::widgets::tone::row_muted;
@@ -79,7 +80,13 @@ impl Workspace {
             .overflow_x_scroll()
             .bg(p.panel);
         if self.docs.is_empty() {
-            return strip.child(div().text_role(TextRole::Caption, cx).text_color(p.muted).px_2().child("Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several."));
+            return strip.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .px_2()
+                    .child(t!("strip-empty")),
+            );
         }
         for (i, d) in self.docs.iter().enumerate() {
             let selected = self.selected == Some(i);
@@ -87,25 +94,27 @@ impl Workspace {
             let id = d.id;
             let (tag, color): (String, Hsla) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => match d.crops().len() {
-                    0 => ("no crops yet".into(), row_muted(&p)),
-                    1 => ("1 crop".into(), p.fg),
-                    n => (format!("{n} crops"), p.fg),
+                    0 => (t!("strip-no-crops"), row_muted(&p)),
+                    n => (t!("strip-crops", count = n), p.fg),
                 },
-                (_, SaveState::Saving) => ("saving...".into(), row_muted(&p)),
-                (_, SaveState::Failed(_)) => ("NOT SAVED".into(), p.danger),
+                (_, SaveState::Saving) => (t!("strip-saving"), row_muted(&p)),
+                (_, SaveState::Failed(_)) => (t!("strip-not-saved"), p.danger),
                 _ => {
                     let badges = self.badges(d, cx);
                     let flavor = match badges.flavor {
-                        Some(Flavor::Flexdrum) => "Flexdrum 3F",
-                        Some(Flavor::FlexColor) => "FlexColor 3F",
-                        None => "File",
+                        Some(Flavor::Flexdrum) => "flexdrum",
+                        Some(Flavor::FlexColor) => "flexcolor",
+                        None => "file",
                     };
                     if badges.unsaved {
-                        (format!("{flavor}, unsaved"), p.warn)
+                        (t!("strip-file", flavor = flavor, state = "unsaved"), p.warn)
                     } else if d.save == SaveState::Saved || d.written.is_some() {
-                        (format!("{flavor}, saved"), p.ok)
+                        (t!("strip-file", flavor = flavor, state = "saved"), p.ok)
                     } else {
-                        (flavor.to_string(), row_muted(&p))
+                        (
+                            t!("strip-file", flavor = flavor, state = "none"),
+                            row_muted(&p),
+                        )
                     }
                 }
             };
@@ -133,7 +142,7 @@ impl Workspace {
             let (badge_icon, badge_text, badge_bg, badge_fg) = match (d.kind(), &d.save) {
                 (Kind::Preview { .. }, _) => (
                     IconName::Eye,
-                    "PREVIEW".to_string(),
+                    t!("strip-preview-badge"),
                     gpui_kit::black().opacity(0.7),
                     gpui_kit::white(),
                 ),
@@ -388,6 +397,7 @@ impl Workspace {
                 .child(format!("{}", n + 1)),
         );
         let thumb = thumb.children(self.job_ring(d.id, Some(c), cx));
+        let crop_no = n + 1;
         let cell = div()
             .id(("crop-cell", i * 1000 + n))
             .relative()
@@ -416,7 +426,7 @@ impl Workspace {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(format!("Crop {}", n + 1)),
+                            .child(t!("strip-crop", crop = crop_no)),
                     ),
             )
             .child(

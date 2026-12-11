@@ -25,6 +25,7 @@ use super::testid::tid;
 use super::{Doc, Workspace};
 use crate::doc::Kind;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::ToggleOn;
 use crate::widgets::{
@@ -173,12 +174,15 @@ impl Workspace {
             && let Some(c) = crops.get(n)
         {
             return Region {
-                label: format!("Crop {}", n + 1),
+                label: {
+                    let crop = n + 1;
+                    t!("dens-crop", crop = crop)
+                },
                 rect: (c.x, c.y, c.w, c.h),
             };
         }
         Region {
-            label: "Frame".into(),
+            label: t!("dens-frame"),
             rect: (0.0, 0.0, 1.0, 1.0),
         }
     }
@@ -270,7 +274,7 @@ impl Workspace {
         let a = o.point((anchor.0.clamp(0.0, 1.0), anchor.1.clamp(0.0, 1.0)));
         if click {
             if self.dens.pins.len() >= MAX_PINS {
-                self.status = format!("At most {MAX_PINS} points; remove one first.");
+                self.status = t!("status-dens-pins-full", max = MAX_PINS);
             } else {
                 self.dens.pins.push(a);
             }
@@ -295,7 +299,7 @@ impl Workspace {
         let (Some(i), Some(a)) = (self.selected, self.dens.area) else {
             return;
         };
-        self.neutralize(i, a, "the measured area", cx);
+        self.neutralize(i, a, "measured", cx);
     }
 
     /// Lines for the UI test harness's `state`.
@@ -407,7 +411,8 @@ impl Workspace {
                 })
         };
         if let Some(a) = self.dens.area {
-            out.push(rect_el(a, Some("Area")).into_any_element());
+            let area = t!("dens-area");
+            out.push(rect_el(a, Some(&area)).into_any_element());
         }
         if let Some(super::Gesture::Sample { anchor, to }) = self.gesture {
             let o = display.inverse();
@@ -601,7 +606,7 @@ impl Workspace {
                             .text_role(TextRole::Caption, cx)
                             .numeric()
                             .text_color(p.muted)
-                            .child("Out")
+                            .child(t!("dens-out"))
                             .children(
                                 o.into_iter()
                                     .filter(|c| !c.is_empty())
@@ -629,19 +634,15 @@ impl Workspace {
         let p = palette(cx);
         let off = tid(
             "dens-off",
-            tool_button(
-                "dens-off",
-                IconName::X,
-                "Put the densitometer away (clears points and area)",
-            )
-            .xsmall()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.dens.on = false;
-                this.dens.hover = None;
-                this.dens.pins.clear();
-                this.dens.area = None;
-                cx.notify();
-            })),
+            tool_button("dens-off", IconName::X, t!("dens-off-tip"))
+                .xsmall()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.dens.on = false;
+                    this.dens.hover = None;
+                    this.dens.pins.clear();
+                    this.dens.area = None;
+                    cx.notify();
+                })),
         );
         let (head, open) = self.header(
             "Densitometer",
@@ -683,14 +684,10 @@ impl Workspace {
                     .pb_1p5()
                     .child(tid(
                         "dens-tool",
-                        tool_button(
-                            "dens-tool",
-                            IconName::Pipette,
-                            "Sample in the viewer: click pins a point, drag measures an area",
-                        )
-                        .xsmall()
-                        .toggle_on(self.dens.on, IconName::Pipette, cx)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
+                        tool_button("dens-tool", IconName::Pipette, t!("dens-tool-tip"))
+                            .xsmall()
+                            .toggle_on(self.dens.on, IconName::Pipette, cx)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_densitometer(cx))),
                     ))
                     .child(div().flex_1().child(seg)),
             )
@@ -698,7 +695,7 @@ impl Workspace {
                 div().py_0p5().child(tid(
                     "dens-relative",
                     checkbox("dens-relative")
-                        .label("Over film base (net density)")
+                        .label(t!("dens-relative"))
                         .checked(self.dens.relative)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
                             this.dens.relative = !this.dens.relative;
@@ -710,7 +707,7 @@ impl Workspace {
                 div().py_0p5().child(tid(
                     "dens-peaking",
                     checkbox("dens-peaking")
-                        .label("Focus peaking in the loupe")
+                        .label(t!("dens-peaking"))
                         .checked(self.focus_ui.peaking)
                         .on_click(
                             cx.listener(|this, _: &bool, _, cx| this.toggle_focus_peaking(cx)),
@@ -721,7 +718,7 @@ impl Workspace {
                 div().py_0p5().child(tid(
                     "dens-hide-points",
                     checkbox("dens-hide-points")
-                        .label("Hide points on the image")
+                        .label(t!("dens-hide-points"))
                         .checked(self.dens.hide_points)
                         .on_click(cx.listener(|this, _: &bool, _, cx| {
                             this.dens.hide_points = !this.dens.hide_points;
@@ -787,7 +784,7 @@ impl Workspace {
             )
         };
         // Color Info: the output values under a point, beneath its densities.
-        let out_row = |id: String, label: &'static str, o: [String; 3]| {
+        let out_row = |id: String, label: String, o: [String; 3]| {
             tid(
                 &id,
                 div()
@@ -806,32 +803,32 @@ impl Workspace {
             )
         };
         let base_label = if s.base_set {
-            "Base (area)"
+            t!("dens-base-area")
         } else {
-            "Base (est.)"
+            t!("dens-base-estimated")
         };
         panel = panel
             .child(head_row(region.label.clone()))
-            .child(row("dens-base".into(), base_label.into(), s.base, None))
+            .child(row("dens-base".into(), base_label, s.base, None))
             .child(row(
                 "dens-dmin".into(),
-                "Dmin".into(),
+                t!("dens-dmin"),
                 self.shown(s.dmin, &s.base),
                 None,
             ))
             .child(row(
                 "dens-dmax".into(),
-                "Dmax".into(),
+                t!("dens-dmax"),
                 self.shown(s.dmax, &s.base),
                 None,
             ))
-            .child(row("dens-range".into(), "Range".into(), s.range, None));
+            .child(row("dens-range".into(), t!("dens-range"), s.range, None));
 
         if let Some(a) = self.dens.area {
             let st = self.dens.stats(d, a);
             let clear = tid(
                 "dens-area-clear",
-                tool_button("dens-area-clear", IconName::X, "Clear the area")
+                tool_button("dens-area-clear", IconName::X, t!("dens-area-clear"))
                     .xsmall()
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.dens.area = None;
@@ -843,16 +840,16 @@ impl Workspace {
                 Adjustments::Negative { .. }
             ) && !develop::is_gray(&d.setting());
             panel = panel
-                .child(head_row("Area".into()))
+                .child(head_row(t!("dens-area")))
                 .child(row(
                     "dens-area-mean".into(),
-                    "Mean".into(),
+                    t!("dens-mean"),
                     self.shown(st.channels.map(|c| c.mean), &s.base),
                     Some(clear.into_any_element()),
                 ))
                 .child(row(
                     "dens-area-range".into(),
-                    "Range".into(),
+                    t!("dens-range"),
                     st.channels.map(|c| c.range()),
                     None,
                 ))
@@ -870,7 +867,7 @@ impl Workspace {
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .label("Use as film base")
+                            .label(t!("dens-set-base"))
                             .on_click(cx.listener(|this, _, _, cx| this.base_from_area(cx))),
                         ))
                         .child(tid(
@@ -881,10 +878,8 @@ impl Workspace {
                                 ButtonSize::XSmall,
                                 cx,
                             )
-                            .label("Neutral gray")
-                            .tooltip(
-                                "Balance the Print or Flat engine so this area comes out neutral",
-                            )
+                            .label(t!("dens-neutralize"))
+                            .tooltip(t!("dens-neutralize-tip"))
                             .unavailable(!modern)
                             .on_click(cx.listener(|this, _, _, cx| this.neutralize_area(cx))),
                         )),
@@ -896,7 +891,7 @@ impl Workspace {
                     "dens-auto-base",
                     button("dens-auto-base", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                         .icon(icon(IconName::RefreshCw))
-                        .label("Estimate film base again")
+                        .label(t!("dens-auto-base"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.dens.base = None;
                             cx.notify();
@@ -906,12 +901,12 @@ impl Workspace {
         }
 
         if !self.dens.pins.is_empty() {
-            panel = panel.child(head_row("Points".into()));
+            panel = panel.child(head_row(t!("dens-points")));
             for (n, f) in self.dens.pins.iter().enumerate() {
                 let r = self.shown(point(&m, d.pixels(), *f, self.dens.radius()), &s.base);
                 let remove = tid(
                     format!("dens-pin-x-{}", n + 1),
-                    tool_button(("dens-pin-x", n), IconName::X, "Remove this point")
+                    tool_button(("dens-pin-x", n), IconName::X, t!("dens-pin-remove"))
                         .xsmall()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if n < this.dens.pins.len() {
@@ -927,25 +922,31 @@ impl Workspace {
                     Some(remove.into_any_element()),
                 ));
                 if let Some(o) = self.output_at(d, *f) {
-                    panel = panel.child(out_row(format!("dens-pin-out-{}", n + 1), "output", o));
+                    panel = panel.child(out_row(
+                        format!("dens-pin-out-{}", n + 1),
+                        t!("dens-output"),
+                        o,
+                    ));
                 }
             }
         }
         if self.dens.pins.is_empty() && self.dens.area.is_none() {
-            panel = panel.child(div().text_role(TextRole::Caption, cx).text_color(p.muted).pt_2().child(
-                "Click the image to pin a point (up to 8), drag to measure an area. Alt-drag pans.",
-            ));
+            panel = panel.child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.muted)
+                    .pt_2()
+                    .child(t!("dens-empty", max = MAX_PINS)),
+            );
         }
         panel.child(
             div()
                 .text_role(TextRole::Caption, cx)
                 .text_color(p.muted)
                 .pt_2()
-                .child(format!(
-                    "Scanner RGB density, not Status M. ≤: clipped, the density is at most this. \
-                 >: past the noise limit, D {:.2}. Dmin and Dmax are the 1st and 99th percentiles. \
-                 Output: the 8-bit values an export holds there.",
-                    m.noise_limit
+                .child(t!(
+                    "dens-note",
+                    limit = crate::i18n::decimal(f64::from(m.noise_limit), 2)
                 )),
         )
     }

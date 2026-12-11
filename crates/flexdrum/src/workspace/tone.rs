@@ -22,6 +22,7 @@ use super::prefs::NeutralPreset;
 use super::testid::tid;
 use crate::doc::Step;
 use crate::icons::IconName;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
     ButtonKind, ButtonSize, ToggleOn, button, checkbox, segment, segmented, tool_button,
@@ -126,17 +127,20 @@ impl Workspace {
         let Some(i) = self.selected else { return };
         let s = self.auto_corrected(i, &self.docs[i].setting());
         let what = match (self.auto_region(i), self.crop_sel) {
-            (Some(_), Some(n)) => format!("crop {}", n + 1),
-            _ => "the whole image".into(),
+            (Some(_), Some(n)) => {
+                let crop = n + 1;
+                t!("tone-auto-crop", crop = crop)
+            }
+            _ => t!("tone-auto-whole"),
         };
         let changed = self.edit_selected(Step::New, cx, |cur| {
             *cur = s;
             true
         });
         self.status = if changed {
-            format!("Auto corrected on {what}.")
+            t!("status-auto-corrected", what = what)
         } else {
-            format!("Auto on {what}: nothing to change.")
+            t!("status-auto-unchanged", what = what)
         };
         self.pending_slider_sync = true;
         cx.notify();
@@ -214,12 +218,11 @@ impl Workspace {
             self.dens.on = false;
             self.neg_ui.picking = false;
             self.status = match t {
-                ToneTool::Shadow => "Click the darkest point that should be black.",
-                ToneTool::Highlight => "Click the lightest point that should be white.",
-                ToneTool::Curve => "Click the picture to mark its tone on the curve.",
-                ToneTool::Hue => "Click a color in the picture to correct its hue.",
-            }
-            .into();
+                ToneTool::Shadow => t!("status-pick-shadow"),
+                ToneTool::Highlight => t!("status-pick-highlight"),
+                ToneTool::Curve => t!("status-pick-curve"),
+                ToneTool::Hue => t!("status-pick-hue"),
+            };
         } else {
             self.tone.marker = None;
         }
@@ -256,7 +259,7 @@ impl Workspace {
                 let dark = self.docs[i].doc().dark_std_dev();
                 let v = tone::curve_input(&s, dark, &patch, k);
                 self.tone.marker = Some(v);
-                self.status = format!("Tone {v} of 255 marked on the curve.");
+                self.status = t!("status-tone-marked", value = v);
             }
             ToneTool::Hue => {
                 self.tone.tool = None;
@@ -264,10 +267,7 @@ impl Workspace {
                 let sample = tone::color_sample(&s.correction, &patch);
                 self.tone.hue = color::dominant_color(sample);
                 self.tone.hue_sample = Some(sample);
-                self.status = format!(
-                    "{} picked: its sliders correct this color.",
-                    color::HUES[self.tone.hue]
-                );
+                self.status = t!("status-hue-picked", hue = color::HUES[self.tone.hue]);
             }
             ToneTool::Shadow | ToneTool::Highlight => {
                 self.tone.tool = None;
@@ -281,11 +281,10 @@ impl Workspace {
                         && tone::pick(&mut s.correction, which, &patch, per_channel)
                 });
                 self.status = match (changed, which) {
-                    (true, Pick::Shadow) => "Shadow set from the picked point.",
-                    (true, _) => "Highlight set from the picked point.",
-                    (false, _) => "The picked point leaves the levels as they are.",
-                }
-                .into();
+                    (true, Pick::Shadow) => t!("status-shadow-picked"),
+                    (true, _) => t!("status-highlight-picked"),
+                    (false, _) => t!("status-pick-unchanged"),
+                };
                 self.pending_slider_sync = true;
             }
         }
@@ -304,9 +303,9 @@ impl Workspace {
             tone::pick(&mut s.correction, Pick::Neutral, &patch, false)
         });
         self.status = if changed {
-            "Neutral point set on the picked area.".into()
+            t!("status-neutral-picked")
         } else {
-            "The picked area is the neutral point already.".into()
+            t!("status-neutral-unchanged")
         };
         cx.notify();
     }
@@ -346,7 +345,7 @@ impl Workspace {
         let s = self.docs[i].setting();
         let mut pts = tone::curve(&s.correction, k);
         if pts.len() >= MAX_POINTS {
-            self.status = format!("A curve holds at most {MAX_POINTS} points.");
+            self.status = t!("status-curve-full", max = MAX_POINTS);
             return cx.notify();
         }
         pts.push(tone::point_on_curve(&s.correction, k, v));
@@ -409,7 +408,7 @@ impl Workspace {
             }
             None => {
                 if pts.len() >= MAX_POINTS {
-                    self.status = format!("A curve holds at most {MAX_POINTS} points.");
+                    self.status = t!("status-curve-full", max = MAX_POINTS);
                     return cx.notify();
                 }
                 let rank = pts.iter().position(|q| q.0 > x).unwrap_or(pts.len());
@@ -477,8 +476,8 @@ impl Workspace {
     pub(super) fn pick_button(
         &self,
         id: &'static str,
-        label: &'static str,
-        tip: &'static str,
+        label: impl Into<SharedString>,
+        tip: impl Into<SharedString>,
         on: bool,
         cx: &mut Context<Self>,
     ) -> Button {
@@ -507,13 +506,7 @@ impl Workspace {
         let (head, open) = self.header_with_help(
             "Levels",
             IconName::Contrast,
-            Some(
-                "FlexColor's Shadow and Highlight: the input levels that become black and white, \
-                 in FlexColor's 0 to 255. Auto sets them from the histogram of the selected crop. \
-                 Enhanced shadow detail grays out color noise near black on positives and widens \
-                 the inversion of negatives."
-                    .into(),
-            ),
+            Some(t!("levels-help").into()),
             None,
             cx,
         );
@@ -526,16 +519,16 @@ impl Workspace {
         if !gray {
             let mut seg = segmented(cx);
             for (n, (id, label)) in [
-                ("lvl-ch-rgb", "RGB"),
-                ("lvl-ch-r", "Red"),
-                ("lvl-ch-g", "Green"),
-                ("lvl-ch-b", "Blue"),
+                ("lvl-ch-rgb", t!("levels-rgb")),
+                ("lvl-ch-r", t!("levels-red")),
+                ("lvl-ch-g", t!("levels-green")),
+                ("lvl-ch-b", t!("levels-blue")),
             ]
             .into_iter()
             .enumerate()
             {
                 seg =
-                    seg.child(segment(id, label, None, ch == n, false, cx).on_click(
+                    seg.child(segment(id, &label, None, ch == n, false, cx).on_click(
                         cx.listener(move |this, _, _, cx| this.set_levels_channel(n, cx)),
                     ));
             }
@@ -555,8 +548,8 @@ impl Workspace {
             "pick-shadow",
             self.pick_button(
                 "pick-shadow",
-                "Black",
-                "Click the darkest point that should be black (Alt: each channel on its own)",
+                t!("levels-pick-black"),
+                t!("levels-pick-black-tip"),
                 tool == Some(ToneTool::Shadow),
                 cx,
             )
@@ -567,8 +560,8 @@ impl Workspace {
                 "pick-neutral",
                 self.pick_button(
                     "pick-neutral",
-                    "Gray",
-                    "Click a gray in the picture to make it neutral",
+                    t!("levels-pick-gray"),
+                    t!("levels-pick-gray-tip"),
                     self.neg_ui.picking,
                     cx,
                 )
@@ -579,8 +572,8 @@ impl Workspace {
             "pick-highlight",
             self.pick_button(
                 "pick-highlight",
-                "White",
-                "Click the lightest point that should be white (Alt: each channel on its own)",
+                t!("levels-pick-white"),
+                t!("levels-pick-white-tip"),
                 tool == Some(ToneTool::Highlight),
                 cx,
             )
@@ -604,17 +597,19 @@ impl Workspace {
                             .text_role(TextRole::Caption, cx)
                             .text_color(p.muted)
                             .numeric()
-                            .child(format!(
-                                "Neutral point {} {} {}",
-                                neutral[0], neutral[1], neutral[2]
+                            .child(t!(
+                                "levels-neutral-point",
+                                red = neutral[0],
+                                green = neutral[1],
+                                blue = neutral[2]
                             )),
                     )
                     .child(tid(
                         "neutral-reset",
                         button("neutral-reset", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                             .icon(icon(IconName::RotateCcw))
-                            .label("Clear")
-                            .tooltip("Remove the neutral point")
+                            .label(t!("levels-neutral-clear"))
+                            .tooltip(t!("levels-neutral-clear-tip"))
                             .on_click(cx.listener(|this, _, _, cx| this.reset_neutral(cx))),
                     )),
             );
@@ -639,12 +634,12 @@ impl Workspace {
                             div()
                                 .text_role(TextRole::Caption, cx)
                                 .text_color(p.muted)
-                                .child("Auto removes cast:"),
+                                .child(t!("levels-cast")),
                         )
                         .child(tid(
                             "cast-shadow",
                             checkbox("cast-shadow")
-                                .label("Shadow")
+                                .label(t!("levels-cast-shadow"))
                                 .checked(rs)
                                 .on_click(cx.listener(|this, _: &bool, _, cx| {
                                     this.set_remove_cast(false, cx)
@@ -653,7 +648,7 @@ impl Workspace {
                         .child(tid(
                             "cast-highlight",
                             checkbox("cast-highlight")
-                                .label("Highlight")
+                                .label(t!("levels-cast-highlight"))
                                 .checked(rh)
                                 .on_click(cx.listener(|this, _: &bool, _, cx| {
                                     this.set_remove_cast(true, cx)
@@ -665,7 +660,7 @@ impl Workspace {
             div().pt_1().child(tid(
                 "enhanced-shadow",
                 checkbox("enhanced-shadow")
-                    .label("Enhanced shadow detail")
+                    .label(t!("levels-enhanced-shadow"))
                     .checked(setting.correction.enhanced_shadow.unwrap_or(false))
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_enhanced_shadow(cx))),
             )),
@@ -686,12 +681,7 @@ impl Workspace {
         let (head, open) = self.header_with_help(
             "Curves",
             IconName::Spline,
-            Some(
-                "FlexColor's gradation curves, 0 to 255. Click the curve to add a point (up to \
-                 10), drag to move it, double-click to remove it. RGB shapes all channels; C, M \
-                 and Y take away from the channel opposite."
-                    .into(),
-            ),
+            Some(t!("curves-help").into()),
             None,
             cx,
         );
@@ -706,7 +696,7 @@ impl Workspace {
             for (n, (id, label)) in CURVE_TABS.into_iter().enumerate() {
                 let edited = !tone::is_identity(&tone::curve(&setting.correction, n));
                 let label = if edited {
-                    format!("{label}*")
+                    t!("curves-tab-edited", channel = label)
                 } else {
                     label.to_string()
                 };
@@ -820,8 +810,8 @@ impl Workspace {
             "pick-curve",
             self.pick_button(
                 "pick-curve",
-                "Find tone",
-                "Click the picture to mark that tone on the curve",
+                t!("curves-find-tone"),
+                t!("curves-find-tone-tip"),
                 self.tone.tool == Some(ToneTool::Curve),
                 cx,
             )
@@ -837,8 +827,8 @@ impl Workspace {
                     cx,
                 )
                 .icon(icon(IconName::Plus))
-                .label("Add point")
-                .tooltip("Add a point on the curve at the marked tone")
+                .label(t!("curves-add-point"))
+                .tooltip(t!("curves-add-point-tip"))
                 .on_click(cx.listener(|this, _, _, cx| this.add_marker_point(cx))),
             ));
         }
@@ -846,14 +836,14 @@ impl Workspace {
             "curve-reset",
             button("curve-reset", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::RotateCcw))
-                .label("Reset")
-                .tooltip("Make this curve straight again")
+                .label(t!("curves-reset"))
+                .tooltip(t!("curves-reset-tip"))
                 .disabled(!edited)
                 .on_click(cx.listener(|this, _, _, cx| this.reset_curve(cx))),
         ));
         let note = match marker {
-            Some(m) => format!("{} points. Marked tone: {m}.", pts.len()),
-            None => format!("{} points.", pts.len()),
+            Some(m) => t!("curves-points-marked", count = pts.len(), tone = m),
+            None => t!("curves-points", count = pts.len()),
         };
         panel.child(row).child(
             div()
@@ -872,7 +862,7 @@ impl Workspace {
             Adjustments::Classic { .. } => (true, tone::neutral(&s.correction).map(|v| v as f32)),
             Adjustments::Negative { balance, .. } => (false, balance),
         };
-        let base = format!("Neutral of {}", self.docs[i].name);
+        let base = t!("neutral-preset-name", name = self.docs[i].name.clone());
         let taken = |n: &str| self.settings.neutral_presets.iter().any(|p| p.name == n);
         let name = (1..)
             .map(|k| {
@@ -884,7 +874,7 @@ impl Workspace {
             })
             .find(|n| !taken(n))
             .unwrap_or(base);
-        self.status = format!("Saved \"{name}\".");
+        self.status = t!("status-preset-saved", name = name.clone());
         self.settings.neutral_presets.push(NeutralPreset {
             name,
             classic,
@@ -920,9 +910,9 @@ impl Workspace {
             _ => false,
         });
         self.status = if changed {
-            format!("Neutral from \"{}\".", p.name)
+            t!("status-neutral-applied", name = p.name.clone())
         } else {
-            format!("\"{}\" changes nothing here.", p.name)
+            t!("status-preset-no-change", name = p.name.clone())
         };
         self.pending_slider_sync = true;
         cx.notify();
@@ -931,7 +921,7 @@ impl Workspace {
     fn delete_neutral_preset(&mut self, n: usize, cx: &mut Context<Self>) {
         if n < self.settings.neutral_presets.len() {
             let p = self.settings.neutral_presets.remove(n);
-            self.status = format!("Deleted \"{}\".", p.name);
+            self.status = t!("status-preset-deleted", name = p.name.clone());
             self.save_settings(cx);
         }
         cx.notify();
@@ -972,7 +962,7 @@ impl Workspace {
                         tool_button(
                             SharedString::from(format!("neutral-preset-del-{n}")),
                             IconName::X,
-                            "Delete this preset",
+                            t!("names-delete-tip"),
                         )
                         .xsmall()
                         .on_click(
@@ -985,8 +975,8 @@ impl Workspace {
             "neutral-save",
             button("neutral-save", ButtonKind::Ghost, ButtonSize::XSmall, cx)
                 .icon(icon(IconName::BookmarkPlus))
-                .label("Save neutral")
-                .tooltip("Keep this picture's neutral as a preset for other pictures")
+                .label(t!("neutral-save"))
+                .tooltip(t!("neutral-save-tip"))
                 .on_click(cx.listener(|this, _, _, cx| this.save_neutral_preset(cx))),
         ));
         div()
@@ -997,7 +987,7 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child("Neutral presets"),
+                    .child(t!("neutral-presets")),
             )
             .child(chips)
     }
@@ -1013,7 +1003,7 @@ impl Workspace {
             div().pt_1().child(tid(
                 "auto-on-crop",
                 checkbox("auto-on-crop")
-                    .label("Auto on each new crop")
+                    .label(t!("tone-auto-on-crop"))
                     .checked(on)
                     .on_click(cx.listener(|this, _: &bool, _, cx| this.toggle_auto_on_crop(cx))),
             )),
