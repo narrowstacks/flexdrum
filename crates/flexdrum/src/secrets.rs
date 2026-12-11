@@ -259,7 +259,8 @@ mod tests {
         );
     }
 
-    /// Touches the real OS store: run by hand with `--ignored` on macOS or Windows.
+    /// Touches the real OS store: run by hand with `--ignored` on macOS, Windows or Linux (with a
+    /// Secret Service running).
     #[test]
     #[ignore]
     fn os_store_round_trip() {

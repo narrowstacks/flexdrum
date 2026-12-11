@@ -108,7 +108,7 @@ holder's (`frames::intern_name`, each distinct name once).
   `spake2` for pairing (#286). Messages use `serde_json`, already in the tree; discovery uses
   `mdns-sd` (no cryptography).
 - `RemoteHost` and the app's network settings print their address only, never the secret.
-  The app keeps the secret in the OS credential store (macOS Keychain, Windows Credential Manager; none on Linux, where it lasts for the session), never in settings.json; an older plain-text secret is moved there on first start (#287).
+  The app keeps the secret in the OS credential store (macOS Keychain, Windows Credential Manager, the Secret Service on Linux; without one running it lasts for the session), never in settings.json; an older plain-text secret is moved there on first start (#287).
 
 ### Latency, bandwidth and buffering
 
