@@ -2341,3 +2341,74 @@ quit-keep = Keep Running
 quit-quit = Quit
 quit-stop-and-quit = Stop and Quit
 library-accepting-change = Accepting a changed file
+
+## Job log
+
+joblog-saved = saved
+joblog-failed = failed
+joblog-canceled = canceled
+joblog-removed = removed
+joblog-exported = exported
+joblog-export-failed = export failed
+joblog-retry = retry
+joblog-empty = No jobs logged yet. Every scan and batch export that ends is added here.
+joblog-retrying =
+    { $count ->
+        [one] Retrying { $count } failed job...
+       *[other] Retrying { $count } failed jobs...
+    }
+
+## Keys and shortcuts
+
+# Why the system keeps a key combination.
+shortcut-reserved =
+    { $why ->
+        [mac-switch-apps] macOS switches apps with it
+        [mac-spotlight] macOS uses it for Spotlight or input sources
+        [mac-screenshots] macOS takes screenshots with it
+        [mac-force-quit] macOS opens Force Quit with it
+        [mac-lock] macOS locks the screen with it
+        [mac-cycle-windows] macOS cycles windows with it
+        [close-windows] the system closes windows with it
+        [switch-windows] the system switches windows with it
+        [windows-key] the system keeps Windows key combinations
+       *[system] the system keeps it
+    }
+key-escape = Esc
+key-space = Space
+key-page-up = Page Up
+key-page-down = Page Down
+# Modifier key names on Windows and Linux.
+key-modifier =
+    { $key ->
+        [ctrl] Ctrl
+        [alt] Alt
+        [shift] Shift
+        [win] Win
+       *[fn] Fn
+    }
+keys-assigned = { $action } is now { $keys }
+keys-reset-all-done = All shortcuts are back to their defaults.
+keys-file-name = Flexdrum Shortcuts.json
+keys-exported = Exported to { $path }
+keys-export-failed = Could not export: { $error }
+keys-imported = Imported { $path }
+keys-imported-skipped = Imported { $path }; skipped actions this version does not have: { $skipped }
+keys-import-failed = Could not import: { $error }
+keys-search = Search
+keys-import = Import shortcuts...
+keys-export = Export shortcuts...
+keys-reset-all = Reset All
+keys-no-match = No action matches the search.
+keys-also = { $keys } is also { $actions }
+keys-press = Press keys...
+keys-none = None
+keys-remove = Remove
+keys-reset-one = Reset to default
+keys-add = Add a shortcut
+keys-not-in-fields = Not while typing in a field
+keys-used-by = { $keys } is used by { $actions }.
+keys-reserved = { $keys } may never reach Flexdrum: { $why }.
+keys-use-anyway = Use Anyway
+keys-replace = Replace
+keys-change-in-settings = Change shortcuts in Settings, under Shortcuts.

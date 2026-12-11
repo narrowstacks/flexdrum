@@ -43,6 +43,18 @@ impl Status {
             Status::ExportFailed => "export failed",
         }
     }
+
+    /// The status as the log list shows it; [`Status::label`] stays the English id.
+    pub fn name(self) -> String {
+        match self {
+            Status::Saved => crate::t!("joblog-saved"),
+            Status::Failed => crate::t!("joblog-failed"),
+            Status::Canceled => crate::t!("joblog-canceled"),
+            Status::Removed => crate::t!("joblog-removed"),
+            Status::Exported => crate::t!("joblog-exported"),
+            Status::ExportFailed => crate::t!("joblog-export-failed"),
+        }
+    }
 }
 
 /// One finished job.

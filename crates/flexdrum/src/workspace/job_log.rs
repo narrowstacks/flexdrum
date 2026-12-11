@@ -18,6 +18,7 @@ use crate::joblog::{self, Record, Status};
 use crate::naming::NameFields;
 use crate::notify::plain_cause;
 use crate::session::ScanJob;
+use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::popover_surface;
 use crate::widgets::tone::row_muted;
@@ -235,7 +236,7 @@ impl Workspace {
         let queue = &self.queue;
         self.partials
             .keep_only(|id| queue.iter().any(|q| q.id == id));
-        self.status = format!("Retrying {} failed job(s)...", jobs.len());
+        self.status = t!("joblog-retrying", count = jobs.len());
         self.launch_batch(first, jobs, cx);
     }
 
@@ -404,9 +405,7 @@ impl Workspace {
                     .py_2()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(
-                        "No jobs logged yet. Every scan and batch export that ends is added here.",
-                    ),
+                    .child(t!("joblog-empty")),
             );
         }
         for r in self.joblog.records.iter().rev() {
@@ -419,7 +418,7 @@ impl Workspace {
             match (&r.error, r.status) {
                 (Some(e), _) => parts.push(e.clone()),
                 (None, Status::Saved) => {}
-                (None, s) => parts.push(s.label().to_string()),
+                (None, s) => parts.push(s.name()),
             }
             if let Some(d) = r.dpi {
                 parts.push(format!("{d:.0} dpi"));
@@ -429,7 +428,7 @@ impl Workspace {
             }
             parts.extend(r.warnings.iter().cloned());
             if r.retry_of.is_some() {
-                parts.push("retry".into());
+                parts.push(t!("joblog-retry"));
             }
             let line = parts.join(" \u{b7} ");
             list = list.child(tid(
