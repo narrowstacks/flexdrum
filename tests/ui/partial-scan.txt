@@ -33,7 +33,7 @@ expect-file-has flexcolor-log.jsonl "warnings":["partial scan: 36 of 3230 rows"]
 # The file says it is partial.
 open out:60x60-60x45 1.fff
 idle 60
-expect info Partial: 36 of 3230 rows: the connection was lost
+expect info Partial: 36 of 3230 rows. The connection was lost.
 click-id drawer-tab-log
 expect-visible log-row-1
 expect-visible log-partial-1

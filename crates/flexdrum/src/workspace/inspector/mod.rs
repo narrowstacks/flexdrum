@@ -7,7 +7,6 @@ pub(in crate::workspace) mod scan;
 
 use flexdrum_imaging::knobs::{KnobId, knob};
 use flexdrum_imaging::settings::ImageSetting;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -19,7 +18,8 @@ use crate::batch::OutputFormat;
 use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{
-    self, ButtonKind, ButtonSize, Fill, button, section_header, slider_row, tabs, tool_button,
+    self, ButtonKind, ButtonSize, Fill, button, info_button, section_header, slider_row, tabs,
+    tool_button,
 };
 
 /// The inspector's tabs: capture, develop, and what is known about the picture.
@@ -111,7 +111,7 @@ impl Workspace {
         self.header_with_help(title, icon_name, None, trailing, cx)
     }
 
-    /// A section header with an info icon whose tooltip carries the section's help text.
+    /// A section header with an info card (ⓘ) that carries the section's help text.
     pub(in crate::workspace) fn header_with_help(
         &self,
         title: &'static str,
@@ -120,16 +120,19 @@ impl Workspace {
         trailing: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> (Div, bool) {
-        let p = palette(cx);
         let collapsed = self.collapsed.contains(title);
         let info = help.map(|help| {
             tid(
                 format_args!("help-{title}"),
                 div()
                     .id(SharedString::from(format!("help-{title}")))
-                    .child(icon(IconName::Info).xsmall().text_color(p.muted))
-                    .tooltip(move |window, cx| Tooltip::new(help.clone()).build(window, cx))
-                    // Hovering explains; a click on the icon must not fold the section.
+                    .child(info_button(
+                        SharedString::from(format!("help-card-{title}")),
+                        &section_title(title),
+                        help,
+                        cx,
+                    ))
+                    // The card explains; a click on the button must not fold the section.
                     .on_click(|_, _, cx| cx.stop_propagation()),
             )
         });

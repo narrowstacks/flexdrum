@@ -39,7 +39,7 @@ click-id pick-hue
 expect picking=true
 click 560 300
 idle 30
-wait-for picked: its sliders correct this color
+wait-for sampled. Its sliders correct this color
 expect picking=false
 expect-not sample=None
 # The simulator's chart is green there.
