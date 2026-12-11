@@ -295,6 +295,21 @@ mod tests {
         assert_eq!(t!("scan-crops", count = 3), "Scan 3 crops");
         assert_eq!(
             t!(
+                "prefs-scanner-problems-summary",
+                failed = 1,
+                failed_shown = "1",
+                lost = 0,
+                lost_shown = "0",
+                errors = 2,
+                errors_shown = "2",
+                focus = 1200,
+                focus_shown = "1,200",
+                period = "30 days"
+            ),
+            "1 failed pass, 0 lost connections, 2 errors, 1,200 focus warnings in 30 days"
+        );
+        assert_eq!(
+            t!(
                 "crop-row-place",
                 crop = 2,
                 width = decimal(4.0, 1),
