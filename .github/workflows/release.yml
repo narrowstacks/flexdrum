@@ -176,12 +176,18 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: tools\release\windows.ps1 -Arch ${{ matrix.arch }}
 
+      # The installer goes up as-is (archive: false takes one file and names the artifact after
+      # it), so the dry run's download is the .exe itself rather than a zip around it.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Flexdrum-*-setup.exe
+          archive: false
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
-          path: |
-            dist/Flexdrum-*-setup.exe
-            dist/flexctl-*-windows-*.zip
+          path: dist/flexctl-*-windows-*.zip
           if-no-files-found: error
 
   linux:
