@@ -1,12 +1,13 @@
-//! The export sheet (File > Export..., Cmd/Ctrl E): pick a preset, see what kind of file it
-//! writes, change format, size and quality, save the result as a preset, then choose where to
-//! write. The rules are in `export_draft.rs`; this file draws them.
+//! The export sheet (File > Export..., Cmd/Ctrl E): pick a preset from the list on the left,
+//! grouped by kind; change its kind, format, size and quality on the right, where only the rows
+//! that apply show; save the result as a preset, then choose where to write. The rules are in `export_draft.rs`; this file draws them.
 
 use flexdrum_imaging::document::Flavor;
 use flexdrum_imaging::export::{Format, OutputSharpening};
 use flexdrum_imaging::icc::OutputSpace;
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -16,8 +17,13 @@ use super::export_draft::{self, ExportDraft, SETTINGS, SizeBy};
 use super::pick::pick_new_path;
 use super::testid::tid;
 use super::{Sheet, Workspace};
+use crate::icons::IconName;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, segment, segmented};
+use crate::widgets::tone::row_muted;
+use crate::widgets::{
+    ButtonKind, ButtonSize, SelectionExt, Unavailable, badge, button, segment, segmented,
+    select_chrome, select_content,
+};
 
 /// Formats an edited image can have.
 const EDITED_FORMATS: [Format; 6] = [
@@ -36,6 +42,9 @@ const SPACES: [OutputSpace; 4] = [
     OutputSpace::ProPhoto,
     OutputSpace::DisplayP3,
 ];
+
+/// Width of the preset list.
+const SIDEBAR_W: f32 = 236.;
 
 /// Quality quick picks.
 const QUALITIES: [u8; 4] = [60, 75, 85, 95];
@@ -332,7 +341,57 @@ impl Workspace {
         Self::pref_row(label, control, None, cx)
     }
 
-    /// The export sheet.
+    /// A popup of `items` (test id, label, value) that changes the draft with `apply`: for lists
+    /// too long for a segmented row (format, size, color space).
+    fn ex_select<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        lead: IconName,
+        items: Vec<(SharedString, &'static str, T)>,
+        current: T,
+        apply: fn(&mut ExportDraft, T, (usize, usize)),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let label = items
+            .iter()
+            .find(|(_, _, v)| *v == current)
+            .map_or("", |(_, l, _)| *l)
+            .to_string();
+        let this = cx.entity().downgrade();
+        let trigger = select_chrome(
+            button(id, ButtonKind::Ghost, ButtonSize::Small, cx),
+            false,
+            cx,
+        )
+        .child(select_content(lead, false, label, cx))
+        .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, _| {
+            menu = menu.min_w(px(180.));
+            for (item_id, name, v) in items.clone() {
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, cx| {
+                        let p = palette(cx);
+                        tid(
+                            item_id.clone(),
+                            div().text_role_with(TextRole::Body, &p).child(name),
+                        )
+                    })
+                    .checked(v == current)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.edit_draft(window, cx, |d, size| apply(d, v, size))
+                        })
+                        .ok();
+                    }),
+                );
+            }
+            menu
+        });
+        tid(id, div().w(px(180.)).child(trigger)).into_any_element()
+    }
+
+    /// The export sheet: the presets on the left, grouped by kind; the chosen one's settings on
+    /// the right, only the rows its kind and format use; the result and the buttons under them.
     pub(in crate::workspace) fn export_sheet(&self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let Some(d) = self.ex.draft.clone() else {
@@ -341,40 +400,29 @@ impl Workspace {
         let list = self.export_list();
         let (w, h) = self.export_scan_size();
         let changed = d.changed(&list);
-        let user = !export_draft::name_problem(&d.from).is_some()
-            && self
-                .settings
-                .export_presets
-                .iter()
-                .any(|q| q.name.eq_ignore_ascii_case(&d.from));
 
-        // Presets, as wrapping chips.
-        let mut chips = div().flex().flex_wrap().gap_1();
-        for pr in &list {
-            let name = pr.name.clone();
-            let label = if pr.name.eq_ignore_ascii_case(&d.from) && changed {
-                format!("{} (changed)", pr.name)
-            } else {
-                pr.name.clone()
-            };
-            chips = chips.child(tid(
-                preset_id(&pr.name),
-                div().min_w(px(96.)).child(
-                    segment(
-                        preset_id(&pr.name),
-                        &label,
-                        None,
-                        pr.name == d.from,
-                        false,
-                        cx,
-                    )
-                    .tooltip(tip(pr.kind.tooltip()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.pick_export_preset(&name, window, cx)
-                    })),
-                ),
-            ));
-        }
+        // The preset's name, and whether it was changed.
+        let from = d.from.clone();
+        let head = div()
+            .h_flex()
+            .gap_2()
+            .pb_1()
+            .child(div().text_role(TextRole::Title, cx).child(d.from.clone()))
+            .when(changed, |b| {
+                b.child(tid(
+                    "ex-changed",
+                    badge("CHANGED", p.accent.opacity(0.14), p.accent_text, cx),
+                ))
+                .child(tid(
+                    "ex-revert",
+                    button("ex-revert", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .label("Revert")
+                        .tooltip("Go back to the preset as saved.")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_export_preset(&from, window, cx)
+                        })),
+                ))
+            });
 
         // What kind of file.
         let mut kinds = segmented(cx);
@@ -393,8 +441,7 @@ impl Workspace {
         let mut body = div()
             .v_flex()
             .gap_2()
-            .pt_2()
-            .child(Self::ex_row("Preset", chips, cx))
+            .child(head)
             .child(Self::ex_row("Kind", kinds, cx));
 
         body = match d.kind() {
@@ -407,13 +454,8 @@ impl Workspace {
                 ] {
                     flavor = flavor.child(tid(
                         id,
-                        segment(id, label, None, flexcolor == fc, false, cx)
-                            .tooltip(tip(if fc {
-                                "FlexColor 4.8 can open this file."
-                            } else {
-                                "Keeps all Flexdrum settings."
-                            }))
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        segment(id, label, None, flexcolor == fc, false, cx).on_click(cx.listener(
+                            move |this, _, window, cx| {
                                 this.edit_draft(window, cx, |d, _| {
                                     d.preset.kind = OutputKind::File3F { flexcolor: fc };
                                     d.preset.suffix = if fc {
@@ -422,10 +464,17 @@ impl Workspace {
                                         String::new()
                                     };
                                 })
-                            })),
+                            },
+                        )),
                     ));
                 }
-                body.child(Self::ex_row("Type", flavor, cx))
+                let note = if flexcolor {
+                    "FlexColor 4.8 can open this file."
+                } else {
+                    "Keeps all Flexdrum settings."
+                };
+                body.child(Self::ex_row("Type", div().w(px(280.)).child(flavor), cx))
+                    .child(Self::ex_row("", Self::note(note, cx), cx))
             }
             OutputKind::Raw | OutputKind::RawNegative => {
                 let mut file = segmented(cx);
@@ -459,38 +508,192 @@ impl Workspace {
                     "The negative as scanned. Flexdrum does not invert it. Use this file in \
                      Negative Lab Pro or a raw editor."
                 };
-                body.child(Self::ex_row("File type", file, cx))
-                    .child(Self::note(note, cx))
+                body.child(Self::ex_row("File type", div().w(px(240.)).child(file), cx))
+                    .child(Self::ex_row("", Self::note(note, cx), cx))
             }
         };
+        body = body.when_some(self.ex.notice.clone(), |b, t| b.child(Self::note(t, cx)));
 
+        // The result, and the buttons.
         let problem = d.problem(w, h);
-        body = body
+        let footer = div()
+            .flex_shrink_0()
+            .h_flex()
+            .items_end()
+            .gap_2()
+            .px_5()
+            .py_3()
+            .border_t_1()
+            .border_color(p.border)
             .child(
                 div()
-                    .text_role(TextRole::Body, cx)
-                    .child(format!("Result: {}", d.summary(w, h))),
+                    .flex_1()
+                    .min_w_0()
+                    .v_flex()
+                    .gap_0p5()
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .child("Result"),
+                    )
+                    .child(tid(
+                        "ex-result",
+                        div()
+                            .text_role(TextRole::Body, cx)
+                            .numeric()
+                            .child(d.recipe(w, h)),
+                    ))
+                    .when_some(problem.clone(), |b, t| {
+                        b.child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.danger)
+                                .child(t),
+                        )
+                    }),
             )
-            .when_some(problem.clone(), |b, t| {
-                b.child(
-                    div()
-                        .text_role(TextRole::Caption, cx)
-                        .text_color(p.danger)
-                        .child(t),
-                )
-            });
+            .child(tid(
+                "ex-cancel",
+                button("ex-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .label("Cancel")
+                    .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+            ))
+            .child(tid(
+                "ex-export",
+                button("ex-export", ButtonKind::Primary, ButtonSize::Small, cx)
+                    .label("Export...")
+                    .unavailable(problem.is_some())
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.export_from_sheet(window, cx)),
+                    ),
+            ));
 
-        // Save as preset.
+        let content = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .v_flex()
+            .child(
+                div()
+                    .id("ex-body")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_5()
+                    .pt_4()
+                    .pb_4()
+                    .child(body),
+            )
+            .child(footer);
+        div()
+            .flex_1()
+            .min_h_0()
+            .h_flex()
+            .items_start()
+            .child(self.export_presets(&d, &list, changed, cx))
+            .child(content)
+    }
+
+    /// The preset list: one row per preset under its kind's heading, each with what it writes;
+    /// under it, Save as Preset and, for one of the user's own, Delete Preset.
+    fn export_presets(
+        &self,
+        d: &ExportDraft,
+        list: &[ExportPreset],
+        changed: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = palette(cx);
+        let user = self
+            .settings
+            .export_presets
+            .iter()
+            .any(|q| q.name.eq_ignore_ascii_case(&d.from));
+        let mut rows = div()
+            .id("ex-presets")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .v_flex()
+            .gap_0p5()
+            .p_2();
+        for (group, items) in export_draft::grouped(list, &self.settings.export_presets) {
+            rows = rows.child(
+                div()
+                    .px_2()
+                    .pt_2()
+                    .pb_0p5()
+                    .text_role(TextRole::Caption, cx)
+                    .font_semibold()
+                    .text_color(p.muted)
+                    .child(group.label().to_uppercase()),
+            );
+            for pr in items {
+                let selected = pr.name == d.from;
+                let id = preset_id(&pr.name);
+                let name = pr.name.clone();
+                let what = if selected && changed {
+                    "Changed, not saved".to_string()
+                } else {
+                    pr.describe()
+                };
+                rows = rows.child(tid(
+                    id.clone(),
+                    div()
+                        .id(id)
+                        .v_flex()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.))
+                        .selected_row(selected, cx)
+                        .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
+                        .tooltip(tip(pr.kind.tooltip()))
+                        .child(
+                            div()
+                                .text_role(TextRole::Body, cx)
+                                .text_color(p.fg)
+                                .when(selected, |t| t.font_semibold())
+                                .truncate()
+                                .child(pr.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(if selected && changed {
+                                    p.accent_text
+                                } else {
+                                    row_muted(&p)
+                                })
+                                .truncate()
+                                .child(what),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.pick_export_preset(&name, window, cx)
+                        })),
+                ));
+            }
+        }
+
+        // Save as preset, and delete one of the user's.
+        let mut actions = div()
+            .flex_shrink_0()
+            .v_flex()
+            .gap_1()
+            .p_2()
+            .border_t_1()
+            .border_color(p.border);
         if self.ex.naming
             && let Some(name) = &self.ex.name
         {
-            body = body.child(
+            actions = actions.child(
                 div()
                     .h_flex()
-                    .gap_2()
+                    .gap_1()
                     .child(
                         div()
                             .flex_1()
+                            .min_w_0()
                             .child(tid("ex-name", Input::new(name).xsmall())),
                     )
                     .child(tid(
@@ -509,13 +712,8 @@ impl Workspace {
                     )),
             );
         }
-        body = body.when_some(self.ex.notice.clone(), |b, t| b.child(Self::note(t, cx)));
-
-        body.child(
-            div()
-                .h_flex()
-                .gap_2()
-                .pt_2()
+        actions =
+            actions
                 .child(tid(
                     "ex-save-preset",
                     button(
@@ -538,52 +736,41 @@ impl Workspace {
                 .when(user, |b| {
                     b.child(tid(
                         "ex-delete-preset",
-                        button(
-                            "ex-delete-preset",
-                            ButtonKind::Secondary,
-                            ButtonSize::Small,
-                            cx,
-                        )
-                        .label("Delete Preset")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| {
+                        button("ex-delete-preset", ButtonKind::Ghost, ButtonSize::Small, cx)
+                            .label("Delete Preset")
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 this.delete_export_preset(window, cx)
-                            }),
-                        ),
+                            })),
                     ))
-                })
-                .child(div().flex_1())
-                .child(tid(
-                    "ex-cancel",
-                    button("ex-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
-                ))
-                .child(tid(
-                    "ex-export",
-                    button("ex-export", ButtonKind::Primary, ButtonSize::Small, cx)
-                        .label("Export...")
-                        .unavailable(problem.is_some())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.export_from_sheet(window, cx)),
-                        ),
-                )),
-        )
+                });
+
+        div()
+            .w(px(SIDEBAR_W))
+            .h_full()
+            .flex_shrink_0()
+            .v_flex()
+            .bg(p.app)
+            .border_r_1()
+            .border_color(p.border)
+            .child(rows)
+            .child(actions)
     }
 
-    /// Format, depth, quality, size, sharpening and color of an edited image.
+    /// Format, depth, quality, size, sharpening and color of an edited image: popups for the
+    /// long lists, and only the rows the format uses.
     fn edited_rows(&self, d: &ExportDraft, cx: &mut Context<Self>) -> Div {
         let spec = d.spec().clone();
-        let mut format = segmented(cx);
-        for f in EDITED_FORMATS {
-            let id = SharedString::from(format!("ex-format-{}", format_id(f)));
-            format = format.child(tid(
-                id.clone(),
-                segment(id, f.label(), None, spec.format == f, false, cx).on_click(cx.listener(
-                    move |this, _, window, cx| this.edit_draft(window, cx, |d, _| d.set_format(f)),
-                )),
-            ));
-        }
+        let format = self.ex_select(
+            "ex-format",
+            IconName::Image,
+            EDITED_FORMATS
+                .into_iter()
+                .map(|f| (format!("ex-format-{}", format_id(f)).into(), f.label(), f))
+                .collect(),
+            spec.format,
+            |d, f, _| d.set_format(f),
+            cx,
+        );
         let mut rows = div()
             .v_flex()
             .gap_1()
@@ -602,7 +789,7 @@ impl Workspace {
                     ),
                 ));
             }
-            rows = rows.child(Self::ex_row("Bit depth", bits, cx));
+            rows = rows.child(Self::ex_row("Bit depth", div().w(px(180.)).child(bits), cx));
         }
 
         if spec.format.has_quality()
@@ -646,21 +833,20 @@ impl Workspace {
             ));
         }
 
-        // Size.
+        // Size: how, then the numbers on the same row.
         let by = d.size_by();
-        let mut size = segmented(cx);
-        for m in SizeBy::ALL {
-            let id = SharedString::from(format!("ex-size-{}", m.key()));
-            size = size.child(tid(
-                id.clone(),
-                segment(id, m.label(), None, by == m, false, cx)
-                    .tooltip(tip(m.tooltip()))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.edit_draft(window, cx, |d, (w, h)| d.set_size_by(m, w, h))
-                    })),
-            ));
-        }
-        rows = rows.child(Self::ex_row("Size", size, cx));
+        let size = self.ex_select(
+            "ex-size",
+            IconName::Maximize,
+            SizeBy::ALL
+                .into_iter()
+                .map(|m| (format!("ex-size-{}", m.key()).into(), m.label(), m))
+                .collect(),
+            by,
+            |d, m, (w, h)| d.set_size_by(m, w, h),
+            cx,
+        );
+        let mut size_row = div().h_flex().gap_2().child(size);
         if by != SizeBy::Full
             && let (Some(a), Some(b)) = (&self.ex.size_a, &self.ex.size_b)
         {
@@ -670,32 +856,32 @@ impl Workspace {
                     .text_color(palette(cx).muted)
                     .child(t)
             };
-            let mut fields = div().h_flex().gap_2().child(
+            size_row = size_row.child(
                 div()
-                    .w(px(80.))
+                    .w(px(72.))
                     .child(tid("ex-size-a", Input::new(a).xsmall())),
             );
-            fields = if by == SizeBy::Fit {
-                fields
+            size_row = if by == SizeBy::Fit {
+                size_row
                     .child(unit("x"))
                     .child(
                         div()
-                            .w(px(80.))
+                            .w(px(72.))
                             .child(tid("ex-size-b", Input::new(b).xsmall())),
                     )
                     .child(unit("px"))
             } else if by == SizeBy::Percent {
-                fields.child(unit("%"))
+                size_row.child(unit("%"))
             } else {
-                fields.child(unit("px"))
+                size_row.child(unit("px"))
             };
-            let label = match by {
-                SizeBy::Fit => "Width x height",
-                SizeBy::Percent => "Percent",
-                _ => "Pixels",
-            };
-            rows = rows.child(Self::ex_row(label, fields, cx));
         }
+        rows = rows.child(Self::pref_row(
+            "Size",
+            size_row,
+            Some(Self::note(by.tooltip(), cx)),
+            cx,
+        ));
 
         let mut sharpen = segmented(cx);
         for s in OutputSharpening::ALL {
@@ -709,35 +895,41 @@ impl Workspace {
                 ),
             ));
         }
-        rows = rows.child(Self::ex_row("Sharpening", sharpen, cx));
+        rows = rows.child(Self::ex_row(
+            "Sharpening",
+            div().w(px(320.)).child(sharpen),
+            cx,
+        ));
 
-        let mut space = segmented(cx);
-        let current = d.preset.space;
-        for o in SPACES.into_iter().map(Some).chain([None]) {
-            let label = o.map_or("Settings", |o| o.label());
-            let id = SharedString::from(format!("ex-space-{}", o.map_or("settings", space_id)));
-            space = space.child(tid(
-                id.clone(),
-                segment(
-                    id,
-                    label,
-                    None,
-                    current == o,
-                    spec.format.srgb_only() && o.is_some() && o != Some(OutputSpace::Srgb),
-                    cx,
-                )
-                .when(o.is_none(), |s| {
-                    s.tooltip(tip("Use the color space in Settings > Output."))
-                })
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.edit_draft(window, cx, |d, _| d.preset.space = o)
-                })),
+        // AVIF is always sRGB: no choice to offer.
+        if spec.format.srgb_only() {
+            return rows.child(Self::ex_row(
+                "Color space",
+                Self::note("sRGB. AVIF is always sRGB.", cx),
+                cx,
             ));
         }
+        let space = self.ex_select(
+            "ex-space",
+            IconName::Palette,
+            std::iter::once((
+                SharedString::from("ex-space-settings"),
+                "As in Settings",
+                None,
+            ))
+            .chain(SPACES.into_iter().map(|o| {
+                (
+                    SharedString::from(format!("ex-space-{}", space_id(o))),
+                    o.label(),
+                    Some(o),
+                )
+            }))
+            .collect(),
+            d.preset.space,
+            |d, o, _| d.preset.space = o,
+            cx,
+        );
         rows.child(Self::ex_row("Color space", space, cx))
-            .when(spec.format.srgb_only(), |r| {
-                r.child(Self::note("AVIF is always sRGB.", cx))
-            })
     }
 }
 

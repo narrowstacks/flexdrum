@@ -1,7 +1,7 @@
 //! The export sheet's rules, without GPUI: the preset being edited (the draft), how its size is
 //! set, and the user's preset list. The sheet (`export_sheet.rs`) only draws these and calls them.
 
-use flexdrum_imaging::export::{ExportSpec, Format};
+use flexdrum_imaging::export::{ExportSpec, Format, OutputSharpening};
 use flexdrum_library::presets::{self, ExportPreset, OutputKind};
 use flexdrum_library::settings::ExportSettings;
 
@@ -253,6 +253,67 @@ impl ExportDraft {
         }
     }
 
+    /// The result as one sentence, for the sheet's footer: "An edited image: JPEG XL 16-bit,
+    /// lossless, 1998 x 3591 px, in ProPhoto, no sharpening."
+    pub fn recipe(&self, w: usize, h: usize) -> String {
+        let spec = self.preset.spec();
+        match (self.kind(), spec) {
+            (OutputKind::File3F { flexcolor }, _) => format!(
+                "A {} 3F file: {w} x {h} px, {}.",
+                if flexcolor { "FlexColor" } else { "Flexdrum" },
+                if flexcolor {
+                    "FlexColor 4.8 can open it"
+                } else {
+                    "with all Flexdrum settings"
+                }
+            ),
+            (OutputKind::Raw | OutputKind::RawNegative, Some(spec)) => format!(
+                "{}: {w} x {h} px, {}.",
+                if self.kind() == OutputKind::Raw {
+                    "A raw positive"
+                } else {
+                    "The raw negative"
+                },
+                if spec.linear {
+                    "linear TIFF 16-bit"
+                } else {
+                    "linear DNG"
+                }
+            ),
+            (_, Some(spec)) => {
+                let (ow, oh) = spec.output_size(w, h);
+                let mut t = format!(
+                    "An edited image: {} {}-bit",
+                    spec.format.label(),
+                    spec.bits()
+                );
+                if spec.format == Format::Jxl && spec.quality() >= 100 {
+                    t.push_str(", lossless");
+                } else if spec.format.has_quality() {
+                    t.push_str(&format!(", quality {}", spec.quality()));
+                }
+                t.push_str(&format!(", {ow} x {oh} px"));
+                let space = if spec.format.srgb_only() {
+                    "sRGB"
+                } else {
+                    self.preset
+                        .space
+                        .map_or("the Settings color space", |o| o.label())
+                };
+                t.push_str(&format!(", in {space}"));
+                if spec.flat {
+                    t.push_str(", flat for grading");
+                }
+                match spec.sharpening {
+                    OutputSharpening::Off => t.push_str(", no sharpening."),
+                    s => t.push_str(&format!(", {} sharpening.", s.label().to_lowercase())),
+                }
+                t
+            }
+            (_, None) => String::new(),
+        }
+    }
+
     /// Why the export of a `w` x `h` scan cannot be written as set, if it cannot.
     pub fn problem(&self, w: usize, h: usize) -> Option<String> {
         let spec = self.preset.spec()?;
@@ -270,6 +331,73 @@ impl ExportDraft {
     pub fn settings(&self, base: &ExportSettings) -> ExportSettings {
         base.with_preset(&self.preset)
     }
+}
+
+/// A heading in the sheet's preset list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetGroup {
+    /// Settings > Output as it is.
+    Start,
+    Edited,
+    /// Both raw kinds: positive and negative.
+    Raw,
+    File3F,
+    /// The user's own presets, whatever their kind.
+    User,
+}
+
+impl PresetGroup {
+    pub const ALL: [PresetGroup; 5] = [
+        PresetGroup::Start,
+        PresetGroup::Edited,
+        PresetGroup::Raw,
+        PresetGroup::File3F,
+        PresetGroup::User,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PresetGroup::Start => "Start from",
+            PresetGroup::Edited => "Edited image",
+            PresetGroup::Raw => "Raw",
+            PresetGroup::File3F => "3F file",
+            PresetGroup::User => "Your presets",
+        }
+    }
+
+    fn of(p: &ExportPreset, user: &[ExportPreset]) -> PresetGroup {
+        if p.name == SETTINGS {
+            PresetGroup::Start
+        } else if user.iter().any(|u| u.name.eq_ignore_ascii_case(&p.name)) {
+            PresetGroup::User
+        } else {
+            match p.kind {
+                OutputKind::Edited => PresetGroup::Edited,
+                OutputKind::Raw | OutputKind::RawNegative => PresetGroup::Raw,
+                OutputKind::File3F { .. } => PresetGroup::File3F,
+            }
+        }
+    }
+}
+
+/// `list` under the sheet's headings, in list order within each; empty headings are left out.
+/// `user` is the user's presets, which get a heading of their own.
+pub fn grouped(
+    list: &[ExportPreset],
+    user: &[ExportPreset],
+) -> Vec<(PresetGroup, Vec<ExportPreset>)> {
+    PresetGroup::ALL
+        .into_iter()
+        .map(|g| {
+            let items: Vec<ExportPreset> = list
+                .iter()
+                .filter(|p| PresetGroup::of(p, user) == g)
+                .cloned()
+                .collect();
+            (g, items)
+        })
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
 }
 
 /// The presets the sheet lists: Settings' own choices first, then the built-ins, then the user's.
@@ -433,5 +561,57 @@ mod tests {
         );
         assert!(delete_user(&mut user, "INSTAGRAM"));
         assert!(!delete_user(&mut user, "Instagram"));
+    }
+
+    #[test]
+    fn presets_group_by_kind_with_the_users_last() {
+        let mine = ExportPreset {
+            name: "Small web".into(),
+            ..ExportPreset::builtins()[0].clone()
+        };
+        let list = listed(&ExportSettings::default(), std::slice::from_ref(&mine));
+        let groups = grouped(&list, std::slice::from_ref(&mine));
+        let names = |g: PresetGroup| -> Vec<String> {
+            groups
+                .iter()
+                .find(|(h, _)| *h == g)
+                .map(|(_, v)| v.iter().map(|p| p.name.clone()).collect())
+                .unwrap_or_default()
+        };
+        let heads: Vec<PresetGroup> = groups.iter().map(|(g, _)| *g).collect();
+        assert_eq!(heads, PresetGroup::ALL.to_vec());
+        assert_eq!(names(PresetGroup::Start), [SETTINGS]);
+        assert_eq!(
+            names(PresetGroup::Raw),
+            ["Raw DNG", "Raw negative DNG", "Raw negative TIFF"]
+        );
+        assert_eq!(names(PresetGroup::File3F), ["3F", "FlexColor 3F"]);
+        assert_eq!(names(PresetGroup::User), ["Small web"]);
+        assert!(!names(PresetGroup::Edited).contains(&"Small web".to_string()));
+        // No user presets: no empty heading.
+        let groups = grouped(&listed(&ExportSettings::default(), &[]), &[]);
+        assert!(groups.iter().all(|(g, _)| *g != PresetGroup::User));
+    }
+
+    #[test]
+    fn the_recipe_reads_as_a_sentence() {
+        let (_, d) = draft("Archive JPEG XL");
+        assert_eq!(
+            d.recipe(1998, 3591),
+            "An edited image: JPEG XL 16-bit, lossless, 1998 x 3591 px, in ProPhoto, \
+             no sharpening."
+        );
+        let (_, d) = draft("Web JPEG");
+        assert!(d.recipe(1998, 3591).ends_with(", in sRGB, low sharpening."));
+        let (_, d) = draft("Raw negative TIFF");
+        assert_eq!(
+            d.recipe(1998, 3591),
+            "The raw negative: 1998 x 3591 px, linear TIFF 16-bit."
+        );
+        let (_, d) = draft("FlexColor 3F");
+        assert!(
+            d.recipe(10, 20)
+                .starts_with("A FlexColor 3F file: 10 x 20 px")
+        );
     }
 }
