@@ -272,6 +272,73 @@ impl ExportDraft {
     }
 }
 
+/// A heading in the sheet's preset list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetGroup {
+    /// Settings > Output as it is.
+    Start,
+    Edited,
+    /// Both raw kinds: positive and negative.
+    Raw,
+    File3F,
+    /// The user's own presets, whatever their kind.
+    User,
+}
+
+impl PresetGroup {
+    pub const ALL: [PresetGroup; 5] = [
+        PresetGroup::Start,
+        PresetGroup::Edited,
+        PresetGroup::Raw,
+        PresetGroup::File3F,
+        PresetGroup::User,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PresetGroup::Start => "Start from",
+            PresetGroup::Edited => "Edited image",
+            PresetGroup::Raw => "Raw",
+            PresetGroup::File3F => "3F file",
+            PresetGroup::User => "Your presets",
+        }
+    }
+
+    fn of(p: &ExportPreset, user: &[ExportPreset]) -> PresetGroup {
+        if p.name == SETTINGS {
+            PresetGroup::Start
+        } else if user.iter().any(|u| u.name.eq_ignore_ascii_case(&p.name)) {
+            PresetGroup::User
+        } else {
+            match p.kind {
+                OutputKind::Edited => PresetGroup::Edited,
+                OutputKind::Raw | OutputKind::RawNegative => PresetGroup::Raw,
+                OutputKind::File3F { .. } => PresetGroup::File3F,
+            }
+        }
+    }
+}
+
+/// `list` under the sheet's headings, in list order within each; empty headings are left out.
+/// `user` is the user's presets, which get a heading of their own.
+pub fn grouped(
+    list: &[ExportPreset],
+    user: &[ExportPreset],
+) -> Vec<(PresetGroup, Vec<ExportPreset>)> {
+    PresetGroup::ALL
+        .into_iter()
+        .map(|g| {
+            let items: Vec<ExportPreset> = list
+                .iter()
+                .filter(|p| PresetGroup::of(p, user) == g)
+                .cloned()
+                .collect();
+            (g, items)
+        })
+        .filter(|(_, items)| !items.is_empty())
+        .collect()
+}
+
 /// The presets the sheet lists: Settings' own choices first, then the built-ins, then the user's.
 pub fn listed(settings: &ExportSettings, user: &[ExportPreset]) -> Vec<ExportPreset> {
     let mut all = vec![ExportPreset::from_settings(SETTINGS, settings)];
@@ -433,5 +500,35 @@ mod tests {
         );
         assert!(delete_user(&mut user, "INSTAGRAM"));
         assert!(!delete_user(&mut user, "Instagram"));
+    }
+
+    #[test]
+    fn presets_group_by_kind_with_the_users_last() {
+        let mine = ExportPreset {
+            name: "Small web".into(),
+            ..ExportPreset::builtins()[0].clone()
+        };
+        let list = listed(&ExportSettings::default(), std::slice::from_ref(&mine));
+        let groups = grouped(&list, std::slice::from_ref(&mine));
+        let names = |g: PresetGroup| -> Vec<String> {
+            groups
+                .iter()
+                .find(|(h, _)| *h == g)
+                .map(|(_, v)| v.iter().map(|p| p.name.clone()).collect())
+                .unwrap_or_default()
+        };
+        let heads: Vec<PresetGroup> = groups.iter().map(|(g, _)| *g).collect();
+        assert_eq!(heads, PresetGroup::ALL.to_vec());
+        assert_eq!(names(PresetGroup::Start), [SETTINGS]);
+        assert_eq!(
+            names(PresetGroup::Raw),
+            ["Raw DNG", "Raw negative DNG", "Raw negative TIFF"]
+        );
+        assert_eq!(names(PresetGroup::File3F), ["3F", "FlexColor 3F"]);
+        assert_eq!(names(PresetGroup::User), ["Small web"]);
+        assert!(!names(PresetGroup::Edited).contains(&"Small web".to_string()));
+        // No user presets: no empty heading.
+        let groups = grouped(&listed(&ExportSettings::default(), &[]), &[]);
+        assert!(groups.iter().all(|(g, _)| *g != PresetGroup::User));
     }
 }

@@ -130,7 +130,8 @@ impl Workspace {
                 scrolled(self.source_missing_sheet(cx)),
                 460.,
             ),
-            Sheet::Export => ("Export", scrolled(self.export_sheet(cx)), 560.),
+            // The preset list beside the settings, each scrolling on its own.
+            Sheet::Export => ("Export", self.export_sheet(cx).into_any_element(), 800.),
             Sheet::BatchExport => ("Export Marked", scrolled(self.batch_export_sheet(cx)), 480.),
             Sheet::DiskSpace => (
                 "Not Enough Disk Space",
@@ -145,6 +146,7 @@ impl Workspace {
             .w(px(width))
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
+            .when(sheet == Sheet::Export, |d| d.h(px(560.)))
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(

@@ -11,12 +11,14 @@ shot out/export-sheet.png
 click-id ex-preset-web-jpeg
 expect export sheet: preset=Web JPEG changed=false kind=Edited image size_by=LongEdge
 expect px, JPEG 8-bit, quality 85
+click-id ex-size
 click-id ex-size-percent
 expect size_by=Percent
 click-id ex-size-a
 keys secondary-a
 type 20
 expect changed=true kind=Edited image size_by=Percent
+click-id ex-size
 click-id ex-size-fit
 click-id ex-size-a
 keys secondary-a
