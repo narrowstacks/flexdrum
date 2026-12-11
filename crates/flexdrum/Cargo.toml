@@ -57,6 +57,13 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Secrets in the Secret Service (GNOME Keyring, KWallet) over D-Bus (src/platform/linux.rs).
+# Same version and features as GPUI's Linux backend, and futures-lite to wait on it; both are
+# already in the lockfile, so nothing new is built.
+[target.'cfg(target_os = "linux")'.dependencies]
+oo7 = { version = "0.6", default-features = false, features = ["async-std", "native_crypto"] }
+futures-lite = "2"
+
 # Physical memory and CPU clocks (src/platform/windows.rs) and free disk space
 # (src/platform/disk.rs), Credential Manager secrets, the display profile and refresh rate,
 # the accent color, the Recycle Bin and notifications; same version as the transport.

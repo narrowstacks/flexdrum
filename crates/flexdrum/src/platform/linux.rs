@@ -80,19 +80,100 @@ pub fn notification_events() -> Option<async_channel::Receiver<super::Notificati
 
 pub fn set_badge(_failed: u32) {}
 
-/// No credential store code on Linux (no common one to rely on): secrets are not kept between
-/// runs, the app holds them in memory for the session.
-pub fn secret_get(_account: &str) -> Result<Option<String>, String> {
-    Err("no credential store on Linux".into())
+// Secrets live in the freedesktop Secret Service (GNOME Keyring, KWallet) over D-Bus, through
+// oo7 as GPUI uses it. Items are found by the `service` and `account` attributes, the names the
+// macOS Keychain uses. The calls block the caller, as the Keychain's do, and the keyring may ask
+// to be unlocked first.
+
+const SECRET_SERVICE: &str = "Flexdrum";
+
+fn secret_attributes(account: &str) -> [(&'static str, &str); 2] {
+    [("service", SECRET_SERVICE), ("account", account)]
 }
 
-pub fn secret_set(_account: &str, _secret: &str) -> Result<(), String> {
-    Err("Flexdrum has no credential store on Linux yet".into())
+/// The default collection; Err when no Secret Service is running.
+async fn connect() -> Result<oo7::Keyring, String> {
+    oo7::Keyring::new()
+        .await
+        .map_err(|e| format!("no Secret Service (GNOME Keyring or KWallet) is running: {e}"))
 }
 
-/// Nothing can be stored, so there is nothing to remove.
-pub fn secret_delete(_account: &str) -> Result<(), String> {
-    Ok(())
+/// Unlocks it, which may show the desktop's unlock prompt.
+async fn unlock(keyring: &oo7::Keyring) -> Result<(), String> {
+    keyring
+        .unlock()
+        .await
+        .map_err(|e| format!("the keyring is locked: {e}"))
+}
+
+/// The default collection, unlocked; Err says why there is none to use.
+async fn keyring() -> Result<oo7::Keyring, String> {
+    let keyring = connect().await?;
+    unlock(&keyring).await?;
+    Ok(keyring)
+}
+
+/// None when the secret is not stored, and also when no Secret Service is running: nothing can
+/// be stored then, and a machine without one (a minimal desktop) should not warn at every start.
+/// Saving reports it instead.
+pub fn secret_get(account: &str) -> Result<Option<String>, String> {
+    futures_lite::future::block_on(async {
+        let keyring = match connect().await {
+            Ok(k) => k,
+            Err(e) => {
+                log::info!("secrets last for the session: {e}");
+                return Ok(None);
+            }
+        };
+        // A keyring left locked (its prompt dismissed) is an error, not an empty store.
+        unlock(&keyring).await?;
+        let items = keyring
+            .search_items(&secret_attributes(account))
+            .await
+            .map_err(|e| format!("Secret Service: {e}"))?;
+        let Some(item) = items.first() else {
+            return Ok(None);
+        };
+        item.unlock()
+            .await
+            .map_err(|e| format!("Secret Service: {e}"))?;
+        let secret = item
+            .secret()
+            .await
+            .map_err(|e| format!("Secret Service: {e}"))?;
+        String::from_utf8(secret.to_vec())
+            .map(Some)
+            .map_err(|e| format!("Secret Service: {e}"))
+    })
+}
+
+pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
+    futures_lite::future::block_on(async {
+        keyring()
+            .await?
+            .create_item(
+                &format!("{SECRET_SERVICE} ({account})"),
+                &secret_attributes(account),
+                secret.as_bytes(),
+                true,
+            )
+            .await
+            .map_err(|e| format!("Secret Service: {e}"))
+    })
+}
+
+/// With no Secret Service running nothing can be stored, so there is nothing to remove.
+pub fn secret_delete(account: &str) -> Result<(), String> {
+    futures_lite::future::block_on(async {
+        let Ok(keyring) = connect().await else {
+            return Ok(());
+        };
+        unlock(&keyring).await?;
+        keyring
+            .delete(&secret_attributes(account))
+            .await
+            .map_err(|e| format!("Secret Service: {e}"))
+    })
 }
 
 /// Not on Linux: lowering a thread's nice value cannot be undone without privileges.
