@@ -1325,3 +1325,49 @@ firmware-later = Later
 firmware-reimport = Re-import...
 prefs-firmware-group = Scanner firmware
 prefs-firmware-note = Needed to connect a real scanner; the simulator works without it. Copied from your own { -flexcolor } download, never shipped with { -app-name }.
+
+## File name presets
+
+# The default name of a new file name preset; it is saved in Settings.
+names-new-preset-name = New preset
+status-names-deleted = Deleted the name preset "{ $name }"
+status-names-skipped = Not exported: { $path } exists (the preset "{ $preset }" skips existing files)
+names-same-as-above = same name as above: gets a number
+names-next-scans = Next scans
+names-selected-document = Selected document
+# $vars: template variables in braces; $first: the first variable's name, without braces.
+names-no-value = No value for { $vars }: left empty. Give a fallback, e.g. {"{"}{ $first }|none{"}"}.
+names-tag-scans = scans
+names-tag-exports = exports
+# A preset name with what it is used for, such as "FlexColor (scans, exports)".
+names-preset-tags = { $name } ({ $tags })
+names-new = New
+names-new-tip = A new preset from this one's template
+names-duplicate = Duplicate
+names-duplicate-tip = Copy this preset to edit it
+names-delete = Delete
+names-delete-tip = Delete this preset
+names-use-scans = Use for scans
+names-use-scans-tip = Batch scans are saved with this preset
+names-use-exports = Use for exports
+names-use-exports-tip = Exports and Save As are named with this preset
+names-built-in = Built-in presets cannot be changed: Duplicate one to edit it.
+names-preview-empty = Select a preview or a scan to see its file name here.
+# Keep the variables in braces as they are.
+names-template-note = Variables in braces; {"{"}seq:4{"}"} pads to 0042, {"{"}date:%Y%m%d{"}"} formats a date, {"{"}stock|none{"}"} gives a fallback, / makes a subfolder.
+names-hide-vars = Hide variables
+names-all-vars = All variables
+names-overwrite-confirm = Replace existing files with the same name? Scans and exports with this preset will overwrite them without asking again (a file open in { -app-name } is never replaced).
+names-replace-files = Replace files
+names-conflict-counter = An existing file is kept; the new one gets a number: "name 2".
+names-conflict-skip = An existing file is kept and nothing is written: batch scans leave out crops whose file exists, exports stop.
+names-conflict-overwrite = An existing file is replaced (never one open in { -app-name }).
+names-seq-note = The next {"{"}seq{"}"}; {"{"}roll_seq{"}"} and {"{"}day_seq{"}"} count per roll and per day. Counters move on only when a file is written.
+names-presets = Presets
+names-name = Name
+names-template = Template
+names-if-exists = If the file exists
+names-next-number = Next number
+names-exists-counter = exists: the new file gets a number
+names-exists-skip = exists: skipped
+names-exists-overwrite = exists: replaced
