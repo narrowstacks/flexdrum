@@ -25,7 +25,7 @@ expect connected: no
 expect status: Connection to the scanner lost. Scan 3 failed: FPGA - hardware error (scanner error 0400). Turn the scanner off and on.
 expect Flexdrum connects again when the scanner is available.
 expect reconnect: watching
-expect task: Reconnecting | Waiting for the scanner to come back (no quit warning)
+expect task: Reconnecting | Waiting for the scanner (no quit warning)
 expect-visible reconnect
 # The lost scanner stays in the device list, greyed, with a note.
 expect-visible dev-lost
