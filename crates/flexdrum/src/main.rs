@@ -1,23 +1,34 @@
 //! Flexdrum: one window for previewing, batch scanning and converting Flextight scans.
 //! Nothing in the app is OS specific; the transport crate chooses the SCSI backend per platform.
 //!
-//! Usage: `flexdrum [--simulator] [FILE...]`. `--simulator` connects the built-in Flextight 848
-//! simulator and takes a preview; files (3F or TIFF) are opened as documents.
+//! Usage: `flexdrum [--simulator] [--new-instance] [FILE...]`. `--simulator` connects the
+//! built-in Flextight 848 simulator and takes a preview; files (3F or TIFF) are opened as
+//! documents. When Flexdrum already runs, the files go to that copy and this one exits, unless
+//! `--new-instance` is given (see `flexdrum_app::single_instance`).
 
 use std::path::PathBuf;
 
-use flexdrum_app::workspace;
+use flexdrum_app::{single_instance, workspace};
 
 fn main() {
-    flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
+    let config = flexdrum_library::ConfigDir::resolve();
+    flexdrum_app::logging::init(Some(config.logs()));
     let mut simulator = false;
+    let mut new_instance = false;
     let mut files = Vec::new();
     for arg in std::env::args_os().skip(1) {
         if arg == "--simulator" {
             simulator = true;
+        } else if arg == single_instance::NEW_INSTANCE_FLAG {
+            new_instance = true;
         } else {
             files.push(PathBuf::from(arg));
         }
+    }
+    // A double-click on a scan while Flexdrum runs: the running copy opens it.
+    if !new_instance && !single_instance::claim(&files, config.root(), workspace::queue_open_paths)
+    {
+        return;
     }
     let app = gpui_kit::application().with_assets(flexdrum_app::icons::Assets);
     // Open With, Lightroom's Edit In and drops on the Dock icon arrive as URLs.
