@@ -111,7 +111,7 @@ pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use main_window::{open_main_window, reset_menus_when_closed, show_main_window};
 pub use menus::{MOD, bind_keys, menus};
-pub use open_urls::{listen_for_open_requests, queue_open_urls};
+pub use open_urls::{listen_for_open_requests, queue_open_paths, queue_open_urls};
 use prefs::config_dir;
 pub use prefs::{AppSettings, NetworkSettings};
 

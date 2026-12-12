@@ -720,3 +720,156 @@ mod tests {
         assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
     }
 }
+
+// One running copy: the first instance of the named pipe `\\.\pipe\<name>` is the claim
+// (FILE_FLAG_FIRST_PIPE_INSTANCE), held until the process exits. Only this user can write to it
+// (the default pipe DACL gives others read access only), and remote clients are refused.
+
+pub fn claim_instance(
+    name: &str,
+    _dir: &std::path::Path,
+    message: &[u8],
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) -> super::InstanceClaim {
+    use super::InstanceClaim;
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+
+    let pipe = pipe_name(name);
+    let wide = wide(std::ffi::OsStr::new(&pipe));
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide.as_ptr(),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            64 * 1024,
+            0,
+            std::ptr::null(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        // SAFETY: reads this thread's last error.
+        let code = unsafe { GetLastError() };
+        if code != ERROR_ACCESS_DENIED {
+            return InstanceClaim::Unavailable(format!("{pipe}: Windows error {code}"));
+        }
+        // Another process has the first instance.
+        return match send(&pipe, message) {
+            Ok(()) => InstanceClaim::Forwarded,
+            Err(e) => InstanceClaim::Unavailable(format!("{pipe}: {e}")),
+        };
+    }
+    // The handle crosses to the listener thread as an integer (a raw pointer is not Send).
+    let handle = handle as usize;
+    std::thread::Builder::new()
+        .name("one-copy".into())
+        .spawn(move || listen(handle as _, on_message))
+        .map_or_else(
+            |e| InstanceClaim::Unavailable(format!("listener thread: {e}")),
+            |_| InstanceClaim::First,
+        )
+}
+
+/// Serves the pipe instance `handle` for the life of the process: one client at a time, read to
+/// the end, then disconnected for the next.
+fn listen(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) {
+    use std::io::Read;
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, GetLastError};
+    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
+
+    // Reads through std; ManuallyDrop keeps the handle open after each client.
+    // SAFETY: `handle` is a valid pipe handle this thread owns for the life of the process.
+    let mut pipe = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_handle(handle) });
+    loop {
+        // SAFETY: a synchronous pipe handle, no OVERLAPPED.
+        let connected = unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } != 0
+            // SAFETY: reads this thread's last error.
+            || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+        if connected {
+            let mut msg = Vec::new();
+            let max = super::MAX_INSTANCE_MESSAGE as u64;
+            // A client that closes its end reads as the end of the message (ERROR_BROKEN_PIPE,
+            // which std reads as end of file).
+            match (&mut *pipe).take(max).read_to_end(&mut msg) {
+                Ok(_) => on_message(msg),
+                Err(e) => log::warn!("one running copy: read a launch request: {e}"),
+            }
+        } else {
+            log::warn!("one running copy: {}", std::io::Error::last_os_error());
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // SAFETY: disconnects the client (if any) from a handle this thread owns.
+        unsafe { DisconnectNamedPipe(handle) };
+    }
+}
+
+/// Writes `message` to the running copy, and lets it take the foreground (Windows gives focus
+/// only to the process the user started, which is this one). The one pipe instance serves one
+/// launch at a time, so a busy pipe is waited for.
+fn send(pipe: &str, message: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
+    // SAFETY: no pointers.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let wide = wide(std::ffi::OsStr::new(pipe));
+    let mut tries = 0;
+    let mut file = loop {
+        match std::fs::OpenOptions::new().write(true).open(pipe) {
+            Ok(f) => break f,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && tries < 10 => {
+                tries += 1;
+                // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+                unsafe { WaitNamedPipeW(wide.as_ptr(), 500) };
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    file.write_all(message)?;
+    file.flush()
+}
+
+/// `\\.\pipe\<name>`, with the user's name so two users on one PC each have their own copy.
+fn pipe_name(name: &str) -> String {
+    let user: String = std::env::var("USERNAME")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    format!(r"\\.\pipe\{name}-{user}")
+}
+
+/// UTF-16 code units, little-endian: Windows paths can hold unpaired surrogates.
+pub fn path_to_bytes(path: &std::path::Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    Some(std::ffi::OsString::from_wide(&units).into())
+}
