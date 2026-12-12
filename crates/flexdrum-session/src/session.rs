@@ -298,6 +298,23 @@ impl Session {
         }
     }
 
+    /// Sends a firmware set (`files`, imported from `source`) to the scanner host; false when
+    /// no host is the scanner. The answer is an [`Event::HostFirmware`] or an [`Event::Error`]
+    /// of [`Step::SendFirmware`].
+    pub fn send_firmware(
+        &self,
+        source: &str,
+        files: &[(flextight::firmware::import::Role, Vec<u8>)],
+    ) -> bool {
+        match self.remote.lock().unwrap().as_ref() {
+            Some(link) if !link.closed() => {
+                link.send_firmware(source, files);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a scanner host is the scanner (connected, connecting or lost).
     pub fn is_remote(&self) -> bool {
         self.remote
@@ -1195,6 +1212,7 @@ mod tests {
             Event::Usage(_) => "Usage",
             Event::FocusChecked(_) => "FocusChecked",
             Event::Detail { .. } => "Detail",
+            Event::HostFirmware(_) => "HostFirmware",
         }
     }
 
@@ -1446,7 +1464,8 @@ mod tests {
                 Event::Rows(_)
                 | Event::Progress { .. }
                 | Event::HolderDetected { .. }
-                | Event::Usage(_) => {
+                | Event::Usage(_)
+                | Event::HostFirmware(_) => {
                     continue;
                 }
             });

@@ -1,5 +1,6 @@
 //! Files the OS asks the running app to open (Open With, Lightroom's Edit In, a drop on the Dock
-//! icon): macOS hands them over as `file://` URLs, possibly before the window exists.
+//! icon): macOS hands them over as `file://` URLs, possibly before the window exists. A second
+//! launch on any OS hands its files over through `crate::single_instance`.
 
 use std::path::PathBuf;
 
@@ -27,13 +28,26 @@ pub fn queue_open_urls(urls: Vec<String>) {
     }
 }
 
-/// Opens the files the OS hands the running app (see [`queue_open_urls`]) in the main window,
-/// which opens first when the user closed it. Called once, at launch.
+/// Files a second launch of the app handed to this one (see `crate::single_instance`); none
+/// only brings the main window to the front. Callable from any thread.
+pub fn queue_open_paths(paths: Vec<PathBuf>) {
+    let _ = open_queue().0.try_send(paths);
+}
+
+/// Opens the files the OS hands the running app (see [`queue_open_urls`] and
+/// [`queue_open_paths`]) in the main window, which opens first when the user closed it; with no
+/// files, brings the main window to the front. Called once, at launch.
 pub fn listen_for_open_requests(cx: &mut App) {
     let rx = open_queue().1.clone();
     cx.spawn(async move |cx| {
         while let Ok(paths) = rx.recv().await {
-            cx.update(|cx| super::main_window::open_files(paths, cx));
+            cx.update(|cx| {
+                if paths.is_empty() {
+                    super::main_window::show_main_window(cx);
+                } else {
+                    super::main_window::open_files(paths, cx);
+                }
+            });
         }
     })
     .detach();

@@ -16,7 +16,11 @@ use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
 use super::{ClientId, RemoteHost};
-use crate::{Command, Event, JobFailure, LiveTarget, RowBand, Step, StepError};
+use crate::{Command, Event, HostFirmware, JobFailure, LiveTarget, RowBand, Step, StepError};
+use flextight::firmware::import::Role;
+
+/// A request to the host and its payload (empty but for [`ToHost::SendFirmware`]).
+type Request = (ToHost, Vec<u8>);
 
 /// How long connecting to a host may take.
 const DIAL: Duration = Duration::from_secs(5);
@@ -53,7 +57,7 @@ struct Shared {
     events: async_channel::Sender<Event>,
     track: Mutex<Track>,
     /// To the host, for confirming results as they arrive.
-    requests: mpsc::Sender<ToHost>,
+    requests: mpsc::Sender<Request>,
     /// Why the connection could not be made, for a caller that wants more than the message.
     dial_error: Mutex<Option<LinkError>>,
     /// What the host said about itself in its Welcome: its flexctl and its features.
@@ -65,6 +69,8 @@ struct Shared {
 struct Peer {
     info: Option<HostInfo>,
     features: Vec<String>,
+    /// Its scanner firmware, as it last said.
+    firmware: Option<HostFirmware>,
 }
 
 /// The step a command is, for the error that answers it without the host.
@@ -82,7 +88,7 @@ fn step_of(c: &Command) -> Option<Step> {
 /// A connection to a scanner host, made in the background.
 pub struct Link {
     shared: Arc<Shared>,
-    requests: mpsc::Sender<ToHost>,
+    requests: mpsc::Sender<Request>,
 }
 
 impl Link {
@@ -185,7 +191,7 @@ impl Link {
         t.queued.extend(jobs);
         t.busy |= busy;
         drop(t);
-        let _ = self.requests.send(r);
+        let _ = self.requests.send((r, Vec::new()));
     }
 
     /// Why the host cannot take `r`: it was added after the major version, and the host does
@@ -211,10 +217,40 @@ impl Link {
         self.shared.peer.lock().unwrap().info.clone()
     }
 
+    /// The host's scanner firmware, as it last said; None before its Welcome or from a host
+    /// without [`compat::FIRMWARE`].
+    pub fn host_firmware(&self) -> Option<HostFirmware> {
+        self.shared.peer.lock().unwrap().firmware.clone()
+    }
+
+    /// Sends a firmware set (`files`, imported from `source`) for the host to check and keep.
+    /// The host answers with [`Event::HostFirmware`]; without a connection, or from a host
+    /// that cannot take it, an [`Event::Error`] of [`Step::SendFirmware`] answers instead.
+    pub fn send_firmware(&self, source: &str, files: &[(Role, Vec<u8>)]) {
+        let (r, payload) = wire::send_firmware(source, files);
+        let during = Step::SendFirmware;
+        if let Phase::Lost(why) = &self.shared.track.lock().unwrap().phase {
+            return self.shared.emit(Event::Error {
+                during,
+                error: StepError::Unreachable {
+                    address: self.shared.host.address.clone(),
+                    why: why.clone(),
+                },
+            });
+        }
+        if let Some(lacks) = self.lacks(&r) {
+            return self.shared.emit(Event::Error {
+                during,
+                error: StepError::Incompatible(lacks),
+            });
+        }
+        let _ = self.requests.send((r, payload));
+    }
+
     /// Sends a call that has no command (cancel, skip, reorder) while connected.
     pub fn call(&self, r: ToHost) {
         if self.shared.track.lock().unwrap().phase == Phase::Open && self.lacks(&r).is_none() {
-            let _ = self.requests.send(r);
+            let _ = self.requests.send((r, Vec::new()));
         }
     }
 
@@ -290,6 +326,7 @@ fn dial(
                     held,
                     info,
                     features,
+                    firmware,
                 },
                 _,
             ) => Ok((
@@ -299,7 +336,11 @@ fn dial(
                 Welcome {
                     name: host,
                     held,
-                    peer: Peer { info, features },
+                    peer: Peer {
+                        info,
+                        features,
+                        firmware,
+                    },
                 },
             )),
             (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
@@ -325,7 +366,7 @@ impl Shared {
     }
 
     /// Connects, then sends requests (and a heartbeat when there are none) until the link ends.
-    fn run(self: Arc<Self>, rx: mpsc::Receiver<ToHost>) {
+    fn run(self: Arc<Self>, rx: mpsc::Receiver<Request>) {
         let progress = |e| {
             if self.track.lock().unwrap().phase == Phase::Open {
                 self.emit(e);
@@ -339,6 +380,9 @@ impl Shared {
                     peer.info.as_ref().map_or("?", |i| i.version.as_str()),
                     peer.features
                 );
+                if let Some(f) = &peer.firmware {
+                    self.emit(Event::HostFirmware(f.clone()));
+                }
                 *self.peer.lock().unwrap() = peer;
                 if !held.is_empty() {
                     log::info!("collecting scans {held:?}, finished while the connection was down");
@@ -361,15 +405,15 @@ impl Shared {
             .spawn(move || s.read(opener))
             .expect("spawn the network reader thread");
         loop {
-            let r = match rx.recv_timeout(HEARTBEAT) {
+            let (r, payload) = match rx.recv_timeout(HEARTBEAT) {
                 Ok(r) => r,
-                Err(RecvTimeoutError::Timeout) => ToHost::Ping,
+                Err(RecvTimeoutError::Timeout) => (ToHost::Ping, Vec::new()),
                 Err(RecvTimeoutError::Disconnected) => break,
             };
             if self.track.lock().unwrap().phase != Phase::Open {
                 break;
             }
-            if let Err(e) = sealer.send(&r, &[]) {
+            if let Err(e) = sealer.send(&r, &payload) {
                 self.lose(e.to_string());
                 break;
             }
@@ -451,7 +495,7 @@ impl Shared {
                     };
                     self.emit(e);
                     if let Some(job) = received {
-                        let _ = self.requests.send(ToHost::Received(job));
+                        let _ = self.requests.send((ToHost::Received(job), Vec::new()));
                     }
                     if end {
                         t.phase = Phase::Closed;
@@ -486,6 +530,11 @@ impl Shared {
                     }
                 }
                 Ok((ToClient::Ping, _)) => {}
+                Ok((ToClient::Firmware(f), _)) => {
+                    drop(t);
+                    self.peer.lock().unwrap().firmware = Some(f.clone());
+                    self.emit(Event::HostFirmware(f));
+                }
                 Ok((other, _)) => {
                     drop(t);
                     return self.lose(format!("unexpected {other:?}"));

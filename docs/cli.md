@@ -402,7 +402,7 @@ The session plan for the first hardware run is
 ### serve
 
 ```sh
-flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME] [--no-remote-update]
+flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME] [--no-remote-update] [--no-remote-firmware]
 ```
 
 Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
@@ -423,6 +423,12 @@ differ, the app says which one to update and how. For a standalone `flexctl` (th
 or `self-update`), the app's Update Host button runs `flexctl self-update` on the host, with the
 secret and while no app is connected, and `serve` starts again on the new binary with the same
 arguments. `--no-remote-update` refuses that.
+
+When the host has no scanner firmware, the app can send the firmware it imported (Send to Host in
+the firmware sheet or in Settings > Scanning). The host checks the files as `flexctl firmware
+import` does and stores them in its own config folder. It refuses them while it scans, and never
+replaces a verified set with files that are not a known release. `--no-remote-firmware` refuses
+firmware from apps.
 
 ## File commands
 
