@@ -28,7 +28,7 @@ wait-for status: Paired with test host at 127.0.0.1:
 expect secret=set
 shot network-paired.png
 keys escape
-# The paired secret connects.
-click-id dev-net
+# The paired secret connects: the found host's toolbar button now connects (it sorts after Old-iMac).
+click-id dev-host-1
 wait-for connected: Imacon Flextight 848
 expect remote=true
