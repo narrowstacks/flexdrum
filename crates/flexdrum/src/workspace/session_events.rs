@@ -324,6 +324,16 @@ impl Workspace {
                     self.start_scan(cx);
                 }
             }
+            Event::Error {
+                error: crate::session::StepError::Incompatible(m),
+                ..
+            } => {
+                self.live = None;
+                self.busy = false;
+                self.set_progress(None, cx);
+                self.host_incompatible(m);
+                self.refresh_menus(cx);
+            }
             Event::Error { during, error } => {
                 let e = crate::labels::step_error(during, &error);
                 self.stats_error(during, &error, &e, now);

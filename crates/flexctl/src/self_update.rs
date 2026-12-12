@@ -16,6 +16,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 
 use clap::Args;
+use flexdrum_session::remote::compat::Install;
 use flexdrum_update::{FEED_BASE, PUBLIC_KEY, compare_versions, feed_url, http_get, verify};
 use sha2::{Digest, Sha256};
 
@@ -181,22 +182,30 @@ fn write_error(exe: &Path, e: std::io::Error) -> crate::Error {
 }
 
 /// Who installed and updates a copy at `exe`, if not the user by hand. `sibling` says whether a
-/// file of that name sits next to it.
+/// file of that name sits next to it. The same rule tells the app how to update a host
+/// ([`Install::of`]).
 fn managed_by(exe: &Path, sibling: impl Fn(&str) -> bool) -> Option<&'static str> {
-    let path = exe.to_string_lossy().replace('\\', "/");
-    if path.contains(".app/Contents/") {
-        Some("Flexdrum.app; the app updates it (Check for Updates)")
-    } else if path.contains("/Cellar/") || path.contains("/Caskroom/") {
-        Some("Homebrew; update it with `brew upgrade`")
-    } else if path.starts_with("/usr/bin/") || path.starts_with("/usr/lib/") {
-        Some("a system package; update it with your package manager (apt)")
-    } else if path.starts_with("/tmp/.mount_") {
-        Some("an AppImage; download the new AppImage instead")
-    } else if sibling("unins000.exe") {
-        Some("the Flexdrum installer; the app updates it (Check for Updates)")
-    } else {
-        None
+    match Install::of(exe, sibling) {
+        Install::App if exe.to_string_lossy().contains(".app/Contents/") => {
+            Some("Flexdrum.app; the app updates it (Check for Updates)")
+        }
+        Install::App => Some("the Flexdrum installer; the app updates it (Check for Updates)"),
+        Install::Homebrew => Some("Homebrew; update it with `brew upgrade --cask flexctl`"),
+        Install::SystemPackage => {
+            Some("a system package; install the new package from the releases page")
+        }
+        Install::AppImage => Some("an AppImage; download the new AppImage instead"),
+        Install::Standalone | Install::Unknown => None,
     }
+}
+
+/// How the running flexctl was installed, for the app's Update Host.
+pub fn install_kind() -> Install {
+    let Ok(exe) = std::env::current_exe() else {
+        return Install::Unknown;
+    };
+    let exe = fs::canonicalize(&exe).unwrap_or(exe);
+    Install::of(&exe, |name| exe.with_file_name(name).exists())
 }
 
 /// This machine's name in `flexctl.json`: `macos` (one universal zip), `windows-x64`,

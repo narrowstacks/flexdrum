@@ -307,6 +307,8 @@ pub enum StepError<E = flextight::Error> {
     Unreachable { address: String, why: String },
     /// The scanner host's image did not arrive whole.
     Incomplete,
+    /// The scanner host and this app cannot work together: one must be updated.
+    Incompatible(crate::compat::Mismatch),
 }
 
 impl<E> StepError<E> {
@@ -319,6 +321,7 @@ impl<E> StepError<E> {
             StepError::NoScannerOnHost => StepError::NoScannerOnHost,
             StepError::Unreachable { address, why } => StepError::Unreachable { address, why },
             StepError::Incomplete => StepError::Incomplete,
+            StepError::Incompatible(m) => StepError::Incompatible(m),
         }
     }
 }
@@ -335,6 +338,7 @@ impl<E: std::fmt::Display> StepError<E> {
             StepError::NoScannerOnHost => format!("{failed}: the host has no scanner"),
             StepError::Unreachable { address, why } => format!("{failed} to {address}: {why}"),
             StepError::Incomplete => format!("{failed}: {INCOMPLETE}"),
+            StepError::Incompatible(m) => format!("{failed}: {m}"),
         }
     }
 }

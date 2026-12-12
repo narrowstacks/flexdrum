@@ -75,6 +75,11 @@ impl Workspace {
         }
     }
 
+    /// Sparkle or WinSparkle runs the updates (else our own check, shown in About).
+    pub(super) fn native_updater(&self) -> bool {
+        self.updates.native
+    }
+
     /// Whether this build can update at all (the menu item and About sheet read it).
     pub(super) fn updates_available(&self) -> bool {
         updates::feed_url().is_some() && updates::PUBLIC_KEY.is_some()

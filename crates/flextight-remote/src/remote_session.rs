@@ -108,7 +108,7 @@ pub fn link_error(e: LinkError) -> Error {
         LinkError::Busy(who) => Error::Busy(who),
         LinkError::Protocol(_) => Error::Host(e.to_string()),
         LinkError::NotFlexdrum
-        | LinkError::Version { .. }
+        | LinkError::Incompatible(_)
         | LinkError::Refused
         | LinkError::NotPairing
         | LinkError::WrongCode => Error::Refused(e.to_string()),
@@ -139,6 +139,7 @@ fn step_error(during: Step, e: StepError) -> Error {
         | StepError::NoScannerOnHost
         | StepError::Unreachable { .. } => Error::Connection(text),
         StepError::Incomplete => Error::Host(text),
+        StepError::Incompatible(_) => Error::Refused(text),
     }
 }
 

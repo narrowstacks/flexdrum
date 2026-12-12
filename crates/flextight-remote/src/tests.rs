@@ -81,7 +81,7 @@ fn pair() -> (TcpStream, TcpStream) {
 #[test]
 fn every_message_survives_the_trip() {
     let (c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).map(|x| (x, h)));
+    let t = thread::spawn(move || wire::host_handshake(&h, &secret(), &info()).map(|x| (x, h)));
     let (mut tx, mut rx) = wire::client_handshake(&c, &secret()).unwrap();
     let ((mut htx, mut hrx), _h) = t.join().unwrap().unwrap();
     let frame = FRAMES_848[3];
@@ -104,7 +104,7 @@ fn every_message_survives_the_trip() {
         ToHost::Skip(7),
         ToHost::Reorder(vec![3, 1]),
         ToHost::Ping,
-        ToHost::Identify(crate::ClientId::generate()),
+        ToHost::identify(crate::ClientId::generate()),
         ToHost::Received(5),
     ];
     for r in &requests {
@@ -195,7 +195,7 @@ fn every_message_survives_the_trip() {
 #[test]
 fn messages_over_the_limit_are_refused_both_ways() {
     let (c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).map(|x| (x, h)));
+    let t = thread::spawn(move || wire::host_handshake(&h, &secret(), &info()).map(|x| (x, h)));
     let (mut tx, _rx) = wire::client_handshake(&c, &secret()).unwrap();
     let ((_htx, mut hrx), _h) = t.join().unwrap().unwrap();
     let big = vec![0u8; wire::MAX_MESSAGE];
@@ -211,10 +211,17 @@ fn messages_over_the_limit_are_refused_both_ways() {
     ));
 }
 
+fn info() -> crate::compat::HostInfo {
+    crate::compat::HostInfo {
+        version: "0.1.0".into(),
+        install: crate::compat::Install::Standalone,
+    }
+}
+
 #[test]
-fn another_protocol_version_is_refused_with_both_versions() {
+fn another_major_version_is_refused_with_the_hosts_info() {
     let (mut c, h) = pair();
-    let t = thread::spawn(move || wire::host_handshake(&h, &secret()).err());
+    let t = thread::spawn(move || wire::host_handshake(&h, &secret(), &info()).err());
     let mut hello = *b"FXDR\0\0\0\0";
     hello[4..6].copy_from_slice(&(wire::VERSION + 1).to_be_bytes());
     c.write_all(&hello).unwrap();
@@ -226,29 +233,58 @@ fn another_protocol_version_is_refused_with_both_versions() {
         1,
         "version status"
     );
-    let err = t.join().unwrap().unwrap();
-    assert!(matches!(err, LinkError::Version { .. }), "{err:?}");
-    assert!(err.to_string().contains("same Flexdrum version"));
-
-    // And the client says why when the host speaks another version.
-    let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
-    let fake = thread::spawn(move || {
-        let (mut s, _) = l.accept().unwrap();
-        let mut h = [0u8; 8];
-        s.read_exact(&mut h).unwrap();
-        let mut reply = *b"FXDR\0\0\0\x01";
-        reply[4..6].copy_from_slice(&(wire::VERSION + 1).to_be_bytes());
-        s.write_all(&reply).unwrap();
-    });
-    let c = TcpStream::connect(addr).unwrap();
-    wire::prepare(&c).unwrap();
-    let err = wire::client_handshake(&c, &secret()).err().unwrap();
-    assert!(
-        matches!(err, LinkError::Version { theirs, .. } if theirs == wire::VERSION + 1),
-        "{err:?}"
+    // Then the host's info, in one frame.
+    let mut len = [0u8; 2];
+    c.read_exact(&mut len).unwrap();
+    let mut json = vec![0u8; usize::from(u16::from_be_bytes(len))];
+    c.read_exact(&mut json).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<crate::compat::HostInfo>(&json).unwrap(),
+        info()
     );
-    fake.join().unwrap();
+    let err = t.join().unwrap().unwrap();
+    assert!(matches!(err, LinkError::Incompatible(_)), "{err:?}");
+
+    // A newer client against this host: the host is the one to update, with its command.
+    let (c, h) = pair();
+    let t = thread::spawn(move || wire::host_handshake(&h, &secret(), &info()).err());
+    let err = wire::client_hello_as(&c, wire::Intent::Connect, None, wire::VERSION + 1).err();
+    t.join().unwrap();
+    let Some(LinkError::Incompatible(m)) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(m.host, Some(info()));
+    assert_eq!(m.update(), crate::compat::Update::Host);
+    assert_eq!(m.host_command(), Some("flexctl self-update"));
+
+    // A host too old to send its info (version 5 and before): the client still says which
+    // end to update.
+    for (theirs, update) in [
+        (wire::VERSION - 1, crate::compat::Update::Host),
+        (wire::VERSION + 1, crate::compat::Update::App),
+    ] {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let fake = thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut h = [0u8; 8];
+            s.read_exact(&mut h).unwrap();
+            let mut reply = *b"FXDR\0\0\0\x01";
+            reply[4..6].copy_from_slice(&theirs.to_be_bytes());
+            s.write_all(&reply).unwrap();
+        });
+        let c = TcpStream::connect(addr).unwrap();
+        wire::prepare(&c).unwrap();
+        let err = wire::client_handshake(&c, &secret()).err().unwrap();
+        let LinkError::Incompatible(m) = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            (m.theirs, m.host.clone(), m.update()),
+            (theirs, None, update)
+        );
+        fake.join().unwrap();
+    }
 }
 
 #[test]

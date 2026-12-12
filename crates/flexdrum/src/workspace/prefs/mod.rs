@@ -160,6 +160,11 @@ impl Workspace {
                 scrolled(self.quit_sheet(cx)),
                 460.,
             ),
+            Sheet::HostCompat => (
+                t!("sheet-host-compat"),
+                scrolled(self.host_compat_sheet(cx)),
+                480.,
+            ),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")

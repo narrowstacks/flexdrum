@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use super::compat::{self, HostInfo, Mismatch};
 use super::wire::{
     self, Assembly, HEARTBEAT, LinkError, Opener, Sealer, ToClient, ToHost, incoming,
 };
@@ -55,6 +56,27 @@ struct Shared {
     requests: mpsc::Sender<ToHost>,
     /// Why the connection could not be made, for a caller that wants more than the message.
     dial_error: Mutex<Option<LinkError>>,
+    /// What the host said about itself in its Welcome: its flexctl and its features.
+    peer: Mutex<Peer>,
+}
+
+/// The host as its Welcome describes it.
+#[derive(Default)]
+struct Peer {
+    info: Option<HostInfo>,
+    features: Vec<String>,
+}
+
+/// The step a command is, for the error that answers it without the host.
+fn step_of(c: &Command) -> Option<Step> {
+    match c {
+        Command::Preview { .. } => Some(Step::Preview),
+        Command::Scan(_) => Some(Step::Scan),
+        Command::ReadUsage => Some(Step::ReadUsage),
+        Command::CheckFocus(_) => Some(Step::CheckFocus),
+        Command::Detail(_) => Some(Step::Detail),
+        _ => None,
+    }
 }
 
 /// A connection to a scanner host, made in the background.
@@ -79,6 +101,7 @@ impl Link {
             events,
             requests: tx.clone(),
             dial_error: Mutex::new(None),
+            peer: Mutex::new(Peer::default()),
             track: Mutex::new(Track {
                 phase: Phase::Open,
                 queued: Vec::new(),
@@ -118,15 +141,8 @@ impl Link {
     /// session answers without a scanner.
     pub fn command(&self, c: Command) {
         let mut t = self.shared.track.lock().unwrap();
+        let during = step_of(&c);
         if let Phase::Lost(why) = &t.phase {
-            let during = match c {
-                Command::Preview { .. } => Some(Step::Preview),
-                Command::Scan(_) => Some(Step::Scan),
-                Command::ReadUsage => Some(Step::ReadUsage),
-                Command::CheckFocus(_) => Some(Step::CheckFocus),
-                Command::Detail(_) => Some(Step::Detail),
-                _ => None,
-            };
             if let Some(during) = during {
                 let why = Some(why.clone());
                 drop(t);
@@ -144,21 +160,60 @@ impl Link {
             }
             return;
         }
-        match &c {
-            Command::Scan(jobs) => {
-                t.queued.extend(jobs.iter().map(|j| j.id));
-                t.busy = true;
+        let jobs: Vec<u64> = match &c {
+            Command::Scan(jobs) => jobs.iter().map(|j| j.id).collect(),
+            _ => Vec::new(),
+        };
+        let busy = matches!(
+            c,
+            Command::Scan(_)
+                | Command::Preview { .. }
+                | Command::CheckFocus(_)
+                | Command::Detail(_)
+        );
+        let r = ToHost::command(c);
+        if let Some(lacks) = self.lacks(&r) {
+            drop(t);
+            if let Some(during) = during {
+                self.shared.emit(Event::Error {
+                    during,
+                    error: StepError::Incompatible(lacks),
+                });
             }
-            Command::Preview { .. } | Command::CheckFocus(_) | Command::Detail(_) => t.busy = true,
-            _ => {}
+            return;
         }
+        t.queued.extend(jobs);
+        t.busy |= busy;
         drop(t);
-        let _ = self.requests.send(ToHost::command(c));
+        let _ = self.requests.send(r);
+    }
+
+    /// Why the host cannot take `r`: it was added after the major version, and the host does
+    /// not list its feature.
+    fn lacks(&self, r: &ToHost) -> Option<Mismatch> {
+        let feature = r.feature()?;
+        let peer = self.shared.peer.lock().unwrap();
+        (!compat::has(&peer.features, feature)).then(|| Mismatch {
+            ours: wire::VERSION,
+            theirs: wire::VERSION,
+            host: peer.info.clone(),
+            feature: Some(feature.to_string()),
+        })
+    }
+
+    /// Whether the host lists `feature`, for the app to offer only what the host can do.
+    pub fn host_has(&self, feature: &str) -> bool {
+        compat::has(&self.shared.peer.lock().unwrap().features, feature)
+    }
+
+    /// The host's flexctl, as its Welcome said; None before it or from an older host.
+    pub fn host_info(&self) -> Option<HostInfo> {
+        self.shared.peer.lock().unwrap().info.clone()
     }
 
     /// Sends a call that has no command (cancel, skip, reorder) while connected.
     pub fn call(&self, r: ToHost) {
-        if self.shared.track.lock().unwrap().phase == Phase::Open {
+        if self.shared.track.lock().unwrap().phase == Phase::Open && self.lacks(&r).is_none() {
             let _ = self.requests.send(r);
         }
     }
@@ -210,19 +265,43 @@ pub(crate) fn tcp(address: &str) -> Result<TcpStream, LinkError> {
     })))
 }
 
+/// The host's Welcome.
+struct Welcome {
+    name: String,
+    held: Vec<u64>,
+    peer: Peer,
+}
+
 /// Connects and says who this client is. While the host finishes a scan this client's last
 /// connection left, how far it got shows as progress.
 fn dial(
     host: &RemoteHost,
     id: ClientId,
     emit: impl Fn(Event),
-) -> Result<(TcpStream, Sealer, Opener, String, Vec<u64>), LinkError> {
+) -> Result<(TcpStream, Sealer, Opener, Welcome), LinkError> {
     let s = tcp(&host.address)?;
     let (mut sealer, mut opener) = wire::client_handshake(&s, &host.secret)?;
-    sealer.send(&ToHost::Identify(id), &[])?;
+    sealer.send(&ToHost::identify(id), &[])?;
     loop {
         return match opener.recv::<ToClient>()? {
-            (ToClient::Welcome { host, held }, _) => Ok((s, sealer, opener, host, held)),
+            (
+                ToClient::Welcome {
+                    host,
+                    held,
+                    info,
+                    features,
+                },
+                _,
+            ) => Ok((
+                s,
+                sealer,
+                opener,
+                Welcome {
+                    name: host,
+                    held,
+                    peer: Peer { info, features },
+                },
+            )),
             (ToClient::Busy(who), _) => Err(LinkError::Busy(who)),
             (ToClient::Ping, _) => continue,
             (ToClient::Finishing { job, fraction }, _) => {
@@ -253,8 +332,14 @@ impl Shared {
             }
         };
         let (stream, mut sealer, opener) = match dial(&self.host, self.id, progress) {
-            Ok((stream, sealer, opener, name, held)) => {
-                log::info!("connected to scanner host {name} at {}", self.host.address);
+            Ok((stream, sealer, opener, Welcome { name, held, peer })) => {
+                log::info!(
+                    "connected to scanner host {name} at {} (flexctl {}, features {:?})",
+                    self.host.address,
+                    peer.info.as_ref().map_or("?", |i| i.version.as_str()),
+                    peer.features
+                );
+                *self.peer.lock().unwrap() = peer;
                 if !held.is_empty() {
                     log::info!("collecting scans {held:?}, finished while the connection was down");
                 }
@@ -302,9 +387,12 @@ impl Shared {
         } else {
             Step::Connect
         };
-        let error = StepError::Unreachable {
-            address: self.host.address.clone(),
-            why: e.to_string(),
+        let error = match &e {
+            LinkError::Incompatible(m) => StepError::Incompatible(m.clone()),
+            _ => StepError::Unreachable {
+                address: self.host.address.clone(),
+                why: e.to_string(),
+            },
         };
         let what = error.describe(during);
         if t.reconnect {

@@ -56,7 +56,13 @@ fn browser() -> Browser {
 
 /// How a found host is listed.
 fn found_label(h: &FoundHost) -> String {
-    let state = if !h.compatible() {
+    use flexdrum_session::remote::compat::Update;
+    let state = if let Some(update) = h.update() {
+        match update {
+            Update::Host => "host-old",
+            Update::App => "app-old",
+        }
+    } else if !h.compatible() {
         "other-version"
     } else if h.pairing {
         "pairing"

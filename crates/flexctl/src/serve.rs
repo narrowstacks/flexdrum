@@ -6,8 +6,9 @@ use std::path::PathBuf;
 
 use clap::Args;
 use flexdrum_library::ConfigDir;
+use flexdrum_session::remote::compat::{HostInfo, Install};
 use flexdrum_session::remote::discovery::Advertiser;
-use flexdrum_session::remote::host::{HoldConfig, Host, HostConfig, HostSource};
+use flexdrum_session::remote::host::{HoldConfig, Host, HostConfig, HostSource, RemoteUpdate};
 use flexdrum_session::remote::pairing::{
     MAX_FAILURES, PAIR_WINDOW, PairingCode, PairingEnd, PairingStatus,
 };
@@ -42,9 +43,17 @@ pub struct ServeArgs {
     /// The name apps show for this host (default: the computer's name).
     #[arg(long)]
     name: Option<String>,
+    /// Refuse the app's Update Host. Without it, an app with the secret can make a standalone
+    /// flexctl update itself (`self-update`, signed releases only) and start again.
+    #[arg(long)]
+    no_remote_update: bool,
 }
 
 pub fn run(a: ServeArgs) -> Result<()> {
+    let install = crate::self_update::install_kind();
+    let update = (!a.no_remote_update && install == Install::Standalone)
+        .then(remote_update)
+        .flatten();
     let config = ConfigDir::resolve();
     let path = a
         .secret_file
@@ -74,6 +83,8 @@ pub fn run(a: ServeArgs) -> Result<()> {
         sim_speed: SimSpeed::from_env(SimSpeed::REALISTIC),
         pairing: code.clone(),
         hold: HoldConfig::new(Spill::new(config.spill(), spill::MEMORY_BOUND)),
+        info: HostInfo::this(install),
+        update,
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
     let what = if a.sim {
@@ -115,6 +126,54 @@ pub fn run(a: ServeArgs) -> Result<()> {
     }
     host.wait();
     Ok(())
+}
+
+/// The app's Update Host for this standalone flexctl: `flexctl self-update`, then this program
+/// again with the same arguments. The path is read now: after the update it names the new file.
+fn remote_update() -> Option<RemoteUpdate> {
+    let exe = std::env::current_exe().ok()?;
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let run_exe = exe.clone();
+    Some(RemoteUpdate {
+        run: std::sync::Arc::new(move || {
+            eprintln!("The Flexdrum app asked for an update; running flexctl self-update.");
+            let out = std::process::Command::new(&run_exe)
+                .arg("self-update")
+                .output()
+                .map_err(|e| format!("cannot run {}: {e}", run_exe.display()))?;
+            let said = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+            if out.status.success() {
+                Ok(said(&out.stdout))
+            } else {
+                Err(said(&out.stderr))
+            }
+        }),
+        restart: std::sync::Arc::new(move || {
+            eprintln!("Starting again on the new flexctl.");
+            let e = restart(&exe, &args);
+            eprintln!("Could not start the new flexctl ({e}); start flexctl serve again.");
+            std::process::exit(1);
+        }),
+    })
+}
+
+/// Replaces this process with `exe args` (the same process id, so a service manager keeps
+/// it). Returns only on failure.
+#[cfg(unix)]
+fn restart(exe: &std::path::Path, args: &[std::ffi::OsString]) -> std::io::Error {
+    use std::os::unix::process::CommandExt;
+    std::process::Command::new(exe).args(args).exec()
+}
+
+/// Windows cannot replace a running process: starts `exe args` in this console and ends this
+/// one. Returns only on failure.
+#[cfg(windows)]
+fn restart(exe: &std::path::Path, args: &[std::ffi::OsString]) -> std::io::Error {
+    match std::process::Command::new(exe).args(args).spawn() {
+        Ok(_) => std::process::exit(0),
+        Err(e) => e,
+    }
 }
 
 /// Reports how pairing mode ends, and stops announcing it.

@@ -35,6 +35,7 @@ mod grid;
 mod help_panel;
 mod holder_popover;
 mod holders;
+mod host_compat;
 mod info;
 mod inspector;
 mod job_failure;
@@ -443,6 +444,8 @@ enum Sheet {
     DiskSpace,
     /// Quitting while background tasks run.
     QuitWhileBusy,
+    /// The scanner host and this app cannot work together: which one to update, and how.
+    HostCompat,
 }
 
 impl Sheet {
@@ -457,6 +460,7 @@ impl Sheet {
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
+            Sheet::HostCompat => IconName::TriangleAlert,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -599,6 +603,8 @@ pub struct Workspace {
     ex: export_sheet::ExportUi,
     /// The free disk space check's held-back start.
     disk: disk_space::DiskState,
+    /// The scanner host and this app cannot work together: which to update.
+    host_compat: host_compat::HostCompat,
     /// The batch log as read from the output folder, and the queue popover's tab.
     joblog: job_log::LogState,
     /// Job notifications: what to tell the user, and what was told.
@@ -874,6 +880,7 @@ impl Workspace {
             bx: Default::default(),
             ex: Default::default(),
             disk: Default::default(),
+            host_compat: Default::default(),
             joblog: Default::default(),
             notify: Default::default(),
             scan_run: None,

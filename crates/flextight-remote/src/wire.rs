@@ -19,10 +19,13 @@ use serde::{Deserialize, Serialize};
 use snow::StatelessTransportState;
 
 use super::{ClientId, Secret};
+use crate::compat::{self, HostInfo, Mismatch};
 use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, StepError};
 
-/// Protocol version. Both ends must speak the same one: a host and an app from different
-/// Flexdrum versions refuse each other with a clear message instead of misreading messages.
+/// The protocol's major version. Both ends must speak the same one; it goes up only for a
+/// change an older end cannot work with. An addition is a feature instead ([`crate::compat`]),
+/// so the app and the host can be updated apart. A host refuses another major version with
+/// its [`HostInfo`], so the app can say which end to update and how.
 /// 2: the client says who it is first, the host keeps scans for a client whose connection
 /// dropped (`Identify`, `Finishing`, `Welcome.held`, `Received`), and the client's hello says
 /// whether it connects or pairs by code (#286).
@@ -31,17 +34,25 @@ use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, Step
 /// 4: Check focus (`CheckFocus`, `FocusChecked`) and the autofocus fields on scan requests
 /// and results (#389).
 /// 5: Detail view (`Detail`, its live target and step).
-pub const VERSION: u16 = 5;
+/// 6: features and versions after the handshake (`Identify`, `Welcome`), and the host's
+/// [`HostInfo`] after a VERSION refusal. Additions from here on are features.
+pub const VERSION: u16 = 6;
 
 /// First bytes of the hello, so a connection from something that is not Flexdrum fails at once.
 const MAGIC: [u8; 4] = *b"FXDR";
 /// Hello statuses. A client sends OK to connect or PAIR to pair by code; a host answers OK, or
-/// VERSION, NOT_PAIRING or PAIR_BUSY and closes.
+/// VERSION, NOT_PAIRING or PAIR_BUSY and closes. VERSION is followed by one plain frame: the
+/// host's [`HostInfo`] as JSON (none from a host older than version 6).
 pub(crate) const HELLO_OK: u16 = 0;
 const HELLO_VERSION: u16 = 1;
 pub(crate) const HELLO_PAIR: u16 = 2;
 pub const HELLO_NOT_PAIRING: u16 = 3;
 pub const HELLO_PAIR_BUSY: u16 = 4;
+/// A client asks the host to update its flexctl ([`crate::update`]); the host answers UPDATE
+/// and goes on, or UPDATE_NO and its refusal. The only hello a host takes from any major
+/// version, so its bytes and the steps after it never change.
+pub(crate) const HELLO_UPDATE: u16 = 5;
+pub(crate) const HELLO_UPDATE_NO: u16 = 6;
 
 /// What a client's hello asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +61,8 @@ pub enum Intent {
     Connect,
     /// Pair by the code the host shows, to be given the secret.
     Pair,
+    /// Update the host's flexctl ([`crate::update`]). `theirs`: the client's major version.
+    Update { theirs: u16 },
 }
 
 /// Largest message either end accepts (a header and its row data); bigger ones end the
@@ -82,11 +95,8 @@ pub enum LinkError {
     Io(io::Error),
     /// The other end is not a Flexdrum host or client.
     NotFlexdrum,
-    /// Protocol versions differ.
-    Version {
-        ours: u16,
-        theirs: u16,
-    },
+    /// The host and this app cannot work together: one of them must be updated.
+    Incompatible(Mismatch),
     /// The host refused the secret.
     Refused,
     /// The host serves another client.
@@ -107,11 +117,7 @@ impl std::fmt::Display for LinkError {
             }
             LinkError::Io(e) => write!(f, "{e}"),
             LinkError::NotFlexdrum => write!(f, "not a Flexdrum scanner host"),
-            LinkError::Version { ours, theirs } => write!(
-                f,
-                "the host speaks network protocol {theirs} and this Flexdrum speaks {ours}; \
-                 run the same Flexdrum version on both machines"
-            ),
+            LinkError::Incompatible(m) => write!(f, "{m}"),
             LinkError::Refused => write!(f, "the host refused the secret; check it on the host"),
             LinkError::Busy(who) => write!(f, "the host is busy: {who}"),
             LinkError::NotPairing => write!(
@@ -221,7 +227,7 @@ pub fn hello(status: u16) -> [u8; 8] {
 }
 
 /// Reads a hello: its version and status.
-fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkError> {
+pub(crate) fn read_hello(s: &TcpStream, until: Option<Instant>) -> Result<(u16, u16), LinkError> {
     let mut h = [0u8; 8];
     read_full(s, &mut h, until)?;
     if h[..4] != MAGIC {
@@ -258,22 +264,60 @@ pub(crate) fn client_hello(
     intent: Intent,
     until: Option<Instant>,
 ) -> Result<(), LinkError> {
-    (&*s).write_all(&hello(match intent {
+    client_hello_as(s, intent, until, VERSION)
+}
+
+/// [`client_hello`] from a client of major version `ours` (tests try other versions).
+pub(crate) fn client_hello_as(
+    s: &TcpStream,
+    intent: Intent,
+    until: Option<Instant>,
+    ours: u16,
+) -> Result<(), LinkError> {
+    let mut h = hello(match intent {
         Intent::Connect => HELLO_OK,
         Intent::Pair => HELLO_PAIR,
-    }))?;
+        Intent::Update { .. } => HELLO_UPDATE,
+    });
+    h[4..6].copy_from_slice(&ours.to_be_bytes());
+    (&*s).write_all(&h)?;
     let (theirs, status) = read_hello(s, until)?;
-    if status == HELLO_VERSION || theirs != VERSION {
-        return Err(LinkError::Version {
-            ours: VERSION,
+    if status == HELLO_VERSION || theirs != ours {
+        return Err(LinkError::Incompatible(Mismatch {
+            ours,
             theirs,
-        });
+            host: refusal_info(s, until),
+            feature: None,
+        }));
     }
     match status {
         HELLO_NOT_PAIRING => Err(LinkError::NotPairing),
         HELLO_PAIR_BUSY => Err(LinkError::Busy("another app is pairing with it".into())),
         _ => Ok(()),
     }
+}
+
+/// How long a client waits for the [`HostInfo`] after a VERSION refusal. A host older than
+/// version 6 sends none and closes.
+const INFO_WAIT: Duration = Duration::from_secs(2);
+
+/// The [`HostInfo`] after a host's VERSION refusal, when it sent one.
+fn refusal_info(s: &TcpStream, until: Option<Instant>) -> Option<HostInfo> {
+    let soon = Instant::now() + INFO_WAIT;
+    let until = until.map_or(soon, |u| u.min(soon));
+    let bytes = read_frame(s, MAX_HANDSHAKE, Some(until)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// The host's VERSION refusal: the hello, then its [`HostInfo`].
+fn refusal(info: &HostInfo) -> Vec<u8> {
+    let mut out = hello(HELLO_VERSION).to_vec();
+    if let Ok(json) = serde_json::to_vec(info)
+        && json.len() <= MAX_HANDSHAKE
+    {
+        frame(&mut out, &json);
+    }
+    out
 }
 
 /// The client's side of opening a connection: the hello, then the handshake proving both ends
@@ -311,17 +355,23 @@ pub(crate) fn noise_initiator(
 }
 
 /// The host's first step: the client's hello and what it asks for, and the time the handshake
-/// must be done by. Another protocol version is answered and refused here; the host answers
-/// the rest.
-pub fn host_hello(s: &TcpStream) -> Result<(Intent, Instant), LinkError> {
+/// must be done by. Another major version is refused here, with `info` so the client can say
+/// which end to update; the host answers the rest.
+pub fn host_hello(s: &TcpStream, info: &HostInfo) -> Result<(Intent, Instant), LinkError> {
     let until = Instant::now() + HANDSHAKE;
     let (theirs, status) = read_hello(s, Some(until))?;
+    if status == HELLO_UPDATE {
+        return Ok((Intent::Update { theirs }, until));
+    }
     if theirs != VERSION {
-        let _ = (&*s).write_all(&hello(HELLO_VERSION));
-        return Err(LinkError::Version {
+        let _ = (&*s).write_all(&refusal(info));
+        // From the host's side: `ours` is the host's version.
+        return Err(LinkError::Incompatible(Mismatch {
             ours: VERSION,
             theirs,
-        });
+            host: None,
+            feature: None,
+        }));
     }
     let intent = if status == HELLO_PAIR {
         Intent::Pair
@@ -332,12 +382,20 @@ pub fn host_hello(s: &TcpStream) -> Result<(Intent, Instant), LinkError> {
 }
 
 /// The host's side of a connection without pairing: [`host_hello`], then [`host_connect`].
-pub fn host_handshake(s: &TcpStream, secret: &Secret) -> Result<(Sealer, Opener), LinkError> {
-    match host_hello(s)? {
+pub fn host_handshake(
+    s: &TcpStream,
+    secret: &Secret,
+    info: &HostInfo,
+) -> Result<(Sealer, Opener), LinkError> {
+    match host_hello(s, info)? {
         (Intent::Connect, until) => host_connect(s, secret, until),
         (Intent::Pair, _) => {
             let _ = (&*s).write_all(&hello(HELLO_NOT_PAIRING));
             Err(LinkError::NotPairing)
+        }
+        (Intent::Update { .. }, _) => {
+            crate::update::host_refuse(s, info, crate::update::Refusal::Off);
+            Err(LinkError::Protocol("an update request".into()))
         }
     }
 }
@@ -510,8 +568,15 @@ impl Opener {
 /// Client to host: the session's commands and calls.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToHost {
-    /// The first message after the handshake: which client this is.
-    Identify(ClientId),
+    /// The first message after the handshake: which client this is, its version and its
+    /// [`compat::FEATURES`].
+    Identify {
+        id: ClientId,
+        #[serde(default)]
+        version: String,
+        #[serde(default)]
+        features: Vec<String>,
+    },
     /// Job `job`'s result (its scan, or its partial scan and failure) arrived whole; the host
     /// can let go of it.
     Received(u64),
@@ -535,6 +600,37 @@ pub enum ToHost {
 }
 
 impl ToHost {
+    /// The client's first message: `id`, with this build's version and features.
+    pub fn identify(id: ClientId) -> ToHost {
+        ToHost::Identify {
+            id,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            features: compat::features(),
+        }
+    }
+
+    /// The [`compat::FEATURES`] name the host must list for this message, for a message added
+    /// after the major version. The client does not send it to a host without that feature.
+    pub fn feature(&self) -> Option<&'static str> {
+        match self {
+            ToHost::Identify { .. }
+            | ToHost::Received(_)
+            | ToHost::Connect
+            | ToHost::Reconnect
+            | ToHost::Disconnect
+            | ToHost::Preview { .. }
+            | ToHost::Scan(_)
+            | ToHost::SetCalPolicy(_)
+            | ToHost::ReadUsage
+            | ToHost::CheckFocus(_)
+            | ToHost::Detail(_)
+            | ToHost::Cancel
+            | ToHost::Skip(_)
+            | ToHost::Reorder(_)
+            | ToHost::Ping => None,
+        }
+    }
+
     pub fn command(c: Command) -> ToHost {
         match c {
             Command::Connect(_) => ToHost::Connect,
@@ -557,10 +653,15 @@ impl ToHost {
 #[allow(clippy::large_enum_variant)] // One message at a time; boxing would only add a step.
 pub enum ToClient {
     /// The host serves this client. `held`: jobs whose results the host kept after this
-    /// client's connection dropped; their rows and events follow at once.
+    /// client's connection dropped; their rows and events follow at once. `info` and
+    /// `features`: the host's flexctl and its [`compat::FEATURES`].
     Welcome {
         host: String,
         held: Vec<u64>,
+        #[serde(default)]
+        info: Option<HostInfo>,
+        #[serde(default)]
+        features: Vec<String>,
     },
     /// Before Welcome: the host is still finishing job `job` for this client, whose connection
     /// dropped mid-scan.
@@ -1082,15 +1183,18 @@ mod tests {
 
     #[test]
     fn hellos_and_keys_are_unchanged() {
-        assert_eq!(VERSION, 5);
-        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x05\0\0");
-        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x05\0\x02");
-        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x05\0\x01");
-        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x05\0\x03");
-        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x05\0\x04");
+        assert_eq!(VERSION, 6);
+        assert_eq!(&hello(HELLO_OK), b"FXDR\0\x06\0\0");
+        assert_eq!(&hello(HELLO_PAIR), b"FXDR\0\x06\0\x02");
+        assert_eq!(&hello(HELLO_VERSION), b"FXDR\0\x06\0\x01");
+        assert_eq!(&hello(HELLO_NOT_PAIRING), b"FXDR\0\x06\0\x03");
+        assert_eq!(&hello(HELLO_PAIR_BUSY), b"FXDR\0\x06\0\x04");
+        // Update Host's hellos: every major version from 6 on must keep these.
+        assert_eq!(&hello(HELLO_UPDATE), b"FXDR\0\x06\0\x05");
+        assert_eq!(&hello(HELLO_UPDATE_NO), b"FXDR\0\x06\0\x06");
         assert_eq!(
             prologue(hello(HELLO_OK), hello(HELLO_OK)),
-            b"flexdrumFXDR\0\x05\0\0FXDR\0\x05\0\0"
+            b"flexdrumFXDR\0\x06\0\0FXDR\0\x06\0\0"
         );
         let psk = Secret::parse("TEST1-SECRT-FOR22-THE33-HOST4")
             .unwrap()
@@ -1122,7 +1226,11 @@ mod tests {
         };
         let id = ClientId([7; 16]);
         let got: Vec<String> = [
-            ToHost::Identify(id),
+            ToHost::Identify {
+                id,
+                version: "0.1.0".into(),
+                features: vec!["detail".into()],
+            },
             ToHost::Received(5),
             ToHost::Connect,
             ToHost::Reconnect,
@@ -1147,7 +1255,7 @@ mod tests {
         .map(json)
         .collect();
         let want = vec![
-            r#"{"Identify":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#,
+            r#"{"Identify":{"id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7],"version":"0.1.0","features":["detail"]}}"#,
             r#"{"Received":5}"#,
             r#""Connect""#,
             r#""Reconnect""#,
@@ -1172,6 +1280,11 @@ mod tests {
             ToClient::Welcome {
                 host: "scanpc".into(),
                 held: vec![3],
+                info: Some(HostInfo {
+                    version: "0.1.0".into(),
+                    install: compat::Install::Standalone,
+                }),
+                features: vec!["detail".into()],
             },
             ToClient::Finishing {
                 job: 3,
@@ -1254,7 +1367,7 @@ mod tests {
         .map(json)
         .collect();
         let want = vec![
-            r#"{"Welcome":{"host":"scanpc","held":[3]}}"#,
+            r#"{"Welcome":{"host":"scanpc","held":[3],"info":{"version":"0.1.0","install":"standalone"},"features":["detail"]}}"#,
             r#"{"Finishing":{"job":3,"fraction":0.5}}"#,
             r#"{"Busy":"someone"}"#,
             r#"{"Rows":{"target":{"Job":4},"width":1000,"total":100,"first":16,"live":true}}"#,
@@ -1436,6 +1549,12 @@ mod tests {
                 why: "refused".into(),
             },
             StepError::Incomplete,
+            StepError::Incompatible(Mismatch {
+                ours: 6,
+                theirs: 5,
+                host: None,
+                feature: None,
+            }),
         ];
         all.extend(every_driver_error().into_iter().map(StepError::Scanner));
         for e in all {
@@ -1445,7 +1564,8 @@ mod tests {
                 | StepError::NothingToReconnect
                 | StepError::NoScannerOnHost
                 | StepError::Unreachable { .. }
-                | StepError::Incomplete => {}
+                | StepError::Incomplete
+                | StepError::Incompatible(_) => {}
             }
             let text = e.describe(Step::Connect);
             let back: StepError = through(e.map(|e| WireError::from(&e))).map(Into::into);
