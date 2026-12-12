@@ -19,9 +19,11 @@ use std::time::{Duration, Instant};
 use flextight::ScsiSource;
 use flextight::sim::SimSpeed;
 
+use super::compat::{self, HostInfo, Install};
 pub use super::held::HoldConfig;
 use super::held::{HeldScan, Kept, Store};
 use super::pairing::{self, PAIR_WINDOW, PairingCode, PairingMode, PairingStatus};
+use super::update::{self as remote_update, Refusal};
 use super::wire::{
     self, HEARTBEAT, Intent, LinkError, Opener, Outgoing, RowsSent, Sealer, ToClient, ToHost,
     WireEvent,
@@ -57,6 +59,25 @@ pub struct HostConfig {
     pub pairing: Option<PairingCode>,
     /// Scans finished for a client whose connection dropped.
     pub hold: HoldConfig,
+    /// The flexctl serving and how it was installed, for clients of another major version.
+    pub info: HostInfo,
+    /// How the app's Update Host updates this flexctl; None refuses it.
+    pub update: Option<RemoteUpdate>,
+}
+
+/// How the host updates its own flexctl for the app's Update Host.
+#[derive(Clone)]
+pub struct RemoteUpdate {
+    /// Updates the program on disk: what it printed, or why it failed.
+    pub run: Arc<dyn Fn() -> Result<String, String> + Send + Sync>,
+    /// Starts the new program in place of this one, after the app has the outcome.
+    pub restart: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl std::fmt::Debug for RemoteUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RemoteUpdate")
+    }
 }
 
 /// A running host.
@@ -79,6 +100,8 @@ struct Inner {
     /// Connections in their hello or handshake.
     pending: AtomicUsize,
     pairing: Mutex<Option<PairingMode>>,
+    /// An update of this flexctl is running.
+    updating: AtomicBool,
 }
 
 /// Where the session's events go (the client's writer, the finisher, a drain, or nowhere), and
@@ -134,6 +157,7 @@ impl Host {
             finishing: Mutex::new(None),
             stop: AtomicBool::new(false),
             pending: AtomicUsize::new(0),
+            updating: AtomicBool::new(false),
         });
         let pump = inner.clone();
         thread::Builder::new()
@@ -258,8 +282,13 @@ impl Inner {
             log::warn!("too many connections at once; closed {peer}");
             return;
         }
-        let shaken = match wire::host_hello(&stream) {
+        let shaken = match wire::host_hello(&stream, &self.config.info) {
             Ok((Intent::Connect, until)) => wire::host_connect(&stream, &self.config.secret, until),
+            Ok((intent @ Intent::Update { .. }, until)) => {
+                self.remote_update(&stream, peer, intent, until);
+                self.pending.fetch_sub(1, Ordering::Relaxed);
+                return;
+            }
             Ok((Intent::Pair, until)) => {
                 self.pair(&stream, peer, until);
                 self.pending.fetch_sub(1, Ordering::Relaxed);
@@ -280,7 +309,17 @@ impl Inner {
             }
         };
         let id = match opener.recv::<ToHost>() {
-            Ok((ToHost::Identify(id), _)) => id,
+            Ok((
+                ToHost::Identify {
+                    id,
+                    version,
+                    features,
+                },
+                _,
+            )) => {
+                log::info!("{peer} runs Flexdrum {version} with features {features:?}");
+                id
+            }
             Ok((other, _)) => {
                 log::warn!("{peer} sent {other:?} before saying who it is");
                 sealer.shutdown();
@@ -308,6 +347,44 @@ impl Inner {
         self.settle();
         *self.client.lock().unwrap() = None;
         log::info!("{peer} left; ready for the next client");
+    }
+
+    /// The app's Update Host from `peer`: refused unless this flexctl is a standalone copy, the
+    /// host allows it and no client is served. On success the host starts again on the new
+    /// flexctl.
+    fn remote_update(&self, stream: &TcpStream, peer: SocketAddr, intent: Intent, until: Instant) {
+        let info = &self.config.info;
+        let refusal = match &self.config.update {
+            None => Some(Refusal::Off),
+            Some(_) if info.install != Install::Standalone => Some(Refusal::Managed),
+            Some(_)
+                if self.client.lock().unwrap().is_some()
+                    || self.finishing.lock().unwrap().is_some()
+                    || self.updating.swap(true, Ordering::SeqCst) =>
+            {
+                Some(Refusal::Busy)
+            }
+            Some(_) => None,
+        };
+        if let Some(why) = refusal {
+            log::info!("{peer} asked to update flexctl; refused ({why:?})");
+            return remote_update::host_refuse(stream, info, why);
+        }
+        let Some(update) = self.config.update.clone() else {
+            return;
+        };
+        log::info!("{peer} asked to update flexctl {}", info.version);
+        let run = update.run.clone();
+        match remote_update::host_update(stream, &self.config.secret, intent, until, move || run())
+        {
+            Ok(Ok(said)) => {
+                log::info!("flexctl updated: {said}; starting again");
+                (update.restart)();
+            }
+            Ok(Err(why)) => log::warn!("the update failed: {why}"),
+            Err(e) => log::warn!("update request from {peer} failed: {e}"),
+        }
+        self.updating.store(false, Ordering::SeqCst);
     }
 
     /// One pairing attempt by `peer`; the connection closes after it either way.
@@ -421,6 +498,8 @@ impl Inner {
         let welcome = ToClient::Welcome {
             host: self.config.name.clone(),
             held: held.iter().map(|h| h.job).collect(),
+            info: Some(self.config.info.clone()),
+            features: compat::features(),
         };
         if sealer.send(&welcome, &[]).is_err() {
             return None;
@@ -544,7 +623,7 @@ impl Inner {
                 sent.lock().unwrap().retain(|k| k.job != job);
                 self.held.lock().unwrap().received(id, job);
             }
-            ToHost::Identify(_) | ToHost::Ping => {}
+            ToHost::Identify { .. } | ToHost::Ping => {}
         }
     }
 

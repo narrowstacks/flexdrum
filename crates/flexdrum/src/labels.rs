@@ -240,6 +240,17 @@ pub fn step_error<E: std::fmt::Display>(step: Step, e: &StepError<E>) -> String 
             failed = failed,
             error = t!("failure-incomplete")
         ),
+        StepError::Incompatible(m) => incompatible(m),
+    }
+}
+
+/// Which end to update when the scanner host and this app cannot work together.
+pub fn incompatible(m: &flexdrum_session::remote::compat::Mismatch) -> String {
+    use flexdrum_session::remote::compat::Update;
+    match (m.update(), &m.feature) {
+        (Update::Host, Some(_)) => t!("host-compat-status-feature"),
+        (Update::Host, None) => t!("host-compat-status-host-old"),
+        (Update::App, _) => t!("host-compat-status-app-old"),
     }
 }
 

@@ -2,6 +2,8 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,6 +29,13 @@ fn secret() -> Secret {
     Secret::parse(SECRET).unwrap()
 }
 
+fn test_info() -> super::compat::HostInfo {
+    super::compat::HostInfo {
+        version: "0.1.0".into(),
+        install: super::compat::Install::Standalone,
+    }
+}
+
 fn host(speed: f32) -> Host {
     host_holding(speed, in_memory())
 }
@@ -40,6 +49,8 @@ fn host_holding(speed: f32, hold: HoldConfig) -> Host {
         sim_speed: SimSpeed::new(speed),
         pairing: None,
         hold,
+        info: test_info(),
+        update: None,
     })
     .unwrap()
 }
@@ -774,6 +785,8 @@ fn pairing_host(code: &str) -> Host {
         sim_speed: SimSpeed::new(0.0),
         pairing: Some(PairingCode::parse(code).unwrap()),
         hold: in_memory(),
+        info: test_info(),
+        update: None,
     })
     .unwrap()
 }
@@ -1075,4 +1088,118 @@ fn a_remote_session_whose_connection_dropped_between_calls_says_so() {
     assert!(start.elapsed() < Duration::from_secs(15), "no hang");
     let again = remote.detect_holder(&mut ()).unwrap_err();
     assert!(again.connection_lost(), "{again:?}");
+}
+
+fn remote_host(addr: SocketAddr, secret: &str) -> RemoteHost {
+    RemoteHost {
+        address: addr.to_string(),
+        secret: Secret::parse(secret).unwrap(),
+    }
+}
+
+/// A host whose Update Host only counts: how often it updated and restarted.
+fn updating_host(
+    install: super::compat::Install,
+    outcome: Result<String, String>,
+) -> (Host, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let ran = Arc::new(AtomicUsize::new(0));
+    let restarted = Arc::new(AtomicUsize::new(0));
+    let (r, re) = (ran.clone(), restarted.clone());
+    let host = Host::start(HostConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        secret: secret(),
+        source: HostSource::Simulator,
+        name: "test host".into(),
+        sim_speed: SimSpeed::new(0.0),
+        pairing: None,
+        hold: in_memory(),
+        info: super::compat::HostInfo {
+            version: "0.1.0".into(),
+            install,
+        },
+        update: Some(super::host::RemoteUpdate {
+            run: Arc::new(move || {
+                r.fetch_add(1, Ordering::SeqCst);
+                outcome.clone()
+            }),
+            restart: Arc::new(move || {
+                re.fetch_add(1, Ordering::SeqCst);
+            }),
+        }),
+    })
+    .unwrap();
+    (host, ran, restarted)
+}
+
+#[test]
+fn update_host_runs_the_update_then_restarts() {
+    use super::compat::Install;
+    use super::update::{self, Refusal, UpdateError};
+    let (host, ran, restarted) =
+        updating_host(Install::Standalone, Ok("flexctl 0.1.0 -> 0.2.0".into()));
+    let target = remote_host(host.addr(), SECRET);
+    let said = timed(move || update::update_host(&target)).unwrap();
+    assert_eq!(said, "flexctl 0.1.0 -> 0.2.0");
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+    // The restart comes after the app has the outcome.
+    let until = Instant::now() + Duration::from_secs(5);
+    while restarted.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(restarted.load(Ordering::SeqCst), 1);
+
+    // A wrong secret is refused before anything runs.
+    let wrong = remote_host(host.addr(), "WRONG-SECRT-FOR22-THE33-HOST4");
+    let err = timed(move || update::update_host(&wrong)).unwrap_err();
+    assert!(
+        matches!(err, UpdateError::Link(LinkError::Refused)),
+        "{err:?}"
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+
+    // A failed update says why and does not restart.
+    let (host, _, restarted) = updating_host(Install::Standalone, Err("no network".into()));
+    let target = remote_host(host.addr(), SECRET);
+    let err = timed(move || update::update_host(&target)).unwrap_err();
+    assert!(
+        matches!(&err, UpdateError::Failed(m) if m == "no network"),
+        "{err:?}"
+    );
+    assert_eq!(restarted.load(Ordering::SeqCst), 0);
+
+    // A copy the app or a package manager owns is refused, with how it was installed.
+    let (host, ran, _) = updating_host(Install::Homebrew, Ok(String::new()));
+    let target = remote_host(host.addr(), SECRET);
+    let err = timed(move || update::update_host(&target)).unwrap_err();
+    let UpdateError::Refused(r) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(
+        (r.why, r.host.install),
+        (Refusal::Managed, Install::Homebrew)
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn update_host_is_refused_when_off_or_busy() {
+    use super::update::{self, Refusal, UpdateError};
+    let off = host(0.0);
+    let target = remote_host(off.addr(), SECRET);
+    let err = timed(move || update::update_host(&target)).unwrap_err();
+    assert!(
+        matches!(&err, UpdateError::Refused(r) if r.why == Refusal::Off),
+        "{err:?}"
+    );
+
+    let (host, ran, _) = updating_host(super::compat::Install::Standalone, Ok(String::new()));
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    connect(&session, &events, remote(host.addr(), SECRET));
+    let target = remote_host(host.addr(), SECRET);
+    let err = timed(move || update::update_host(&target)).unwrap_err();
+    assert!(
+        matches!(&err, UpdateError::Refused(r) if r.why == Refusal::Busy),
+        "{err:?}"
+    );
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
 }

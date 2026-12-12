@@ -2314,9 +2314,11 @@ updates-auto = Check for updates automatically
 
 ## Network scanner
 
-# $state: ready, pairing or other-version.
+# $state: ready, pairing, host-old (update flexctl on the host), app-old (update this app) or other-version.
 network-found =
     { $state ->
+        [host-old] { $name } ({ $address }) - update flexctl on the host
+        [app-old] { $name } ({ $address }) - update { -app-name }
         [other-version] { $name } ({ $address }) - another Flexdrum version
         [pairing] { $name } ({ $address }) - pairing
        *[ready] { $name } ({ $address })
@@ -2344,6 +2346,39 @@ network-pairing-code = Pairing code
 network-connecting = Connecting to { $address }...
 secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
 secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }. Type it again the next time.
+
+## Scanner host and app versions (the Update Needed sheet)
+
+sheet-host-compat = Update Needed
+host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.
+host-compat-status-app-old = { -app-name } is too old for the scanner host. Update { -app-name }.
+host-compat-status-feature = The flexctl on the scanner host cannot do this command. Update flexctl on the host.
+# $version: the host's flexctl version, for example 0.1.0, or ? when the host does not tell.
+host-compat-host-old = The scanner host has flexctl { $version }. This version is too old for this { -app-name }.
+# $version: the host's flexctl version, for example 0.2.0. $ours: this app's version, for example 0.1.0.
+host-compat-app-old = The scanner host has flexctl { $version }. { -app-name } { $ours } is too old for this host.
+# $version: the host's flexctl version, for example 0.1.0.
+host-compat-feature = The scanner host has flexctl { $version }. This version cannot do this command.
+host-compat-how-command = Run this command on the scanner host.
+host-compat-how-command-remote = Run this command on the scanner host, or click Update Host. After the update, flexctl starts again.
+host-compat-how-host-app = On the scanner host, open { -app-name } and click Check for Updates.
+host-compat-how-package = On the scanner host, install the new package from the releases page.
+host-compat-how-unknown = On the scanner host, install the new flexctl from the releases page. Then start flexctl serve again.
+host-compat-how-this-app = Click Check for Updates to update { -app-name }.
+host-compat-copy = Copy Command
+host-compat-copied = Command copied
+host-compat-releases = Open Releases Page
+host-compat-update-host = Update Host
+host-compat-updating-label = Updating...
+host-compat-updating = Updating flexctl on the scanner host...
+host-compat-updated = The scanner host has the new flexctl. Connect again after a few seconds.
+host-compat-refused-off = The scanner host does not accept updates from { -app-name }. Run the command on the host.
+host-compat-refused-busy = The scanner host is in use. Click Update Host again after the scan.
+host-compat-refused-managed = A package manager or { -app-name } controls flexctl on the scanner host. Update flexctl on the host manually.
+host-compat-not-supported = This flexctl cannot update itself from { -app-name }. Run the command on the scanner host.
+# $error: what flexctl said, in English, for example "no network".
+host-compat-update-failed = The update failed: { $error }
+host-compat-check-updates = Check for Updates
 
 ## Cleaning reminder and statistics files
 

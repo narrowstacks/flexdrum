@@ -56,7 +56,13 @@ fn browser() -> Browser {
 
 /// How a found host is listed.
 fn found_label(h: &FoundHost) -> String {
-    let state = if !h.compatible() {
+    use flexdrum_session::remote::compat::Update;
+    let state = if let Some(update) = h.update() {
+        match update {
+            Update::Host => "host-old",
+            Update::App => "app-old",
+        }
+    } else if !h.compatible() {
         "other-version"
     } else if h.pairing {
         "pairing"
@@ -472,7 +478,13 @@ mod tests {
             pairing: true,
         };
         assert_eq!(found_label(&h), "Scan PC (192.168.1.20:48848) - pairing");
+        // An older host: update its flexctl. A newer one: update this app.
         h.version = Some(1);
+        assert!(found_label(&h).ends_with("update flexctl on the host"));
+        h.version = Some(flexdrum_session::remote::wire::VERSION + 1);
+        assert!(found_label(&h).ends_with("update Flexdrum"));
+        // A host that did not say its version.
+        h.version = None;
         assert!(found_label(&h).ends_with("another Flexdrum version"));
     }
 

@@ -35,14 +35,15 @@ keeps it for the app to collect when it reconnects. #286: hosts are found on the
   pairing code field with Pair, which fills in the secret. A "Connect HOST" button sits in the toolbar's device
   list while no scanner is connected. The status line says "Connected to ... on HOST".
 
-### Protocol (version 3)
+### Protocol (major version 6)
 
 One TCP connection per client session, default port 48848.
 
-1. **Hello** (plain): each side sends 8 bytes, `FXDR`, the protocol version (u16 big-endian) and a
-   status. The client's status is 0 to connect or 2 to pair by code. A host that speaks another
-   version answers with status 1 and closes; both ends report "the host speaks network protocol
-   N and this Flexdrum speaks M; run the same Flexdrum version on both machines". A host not in
+1. **Hello** (plain): each side sends 8 bytes, `FXDR`, the protocol's major version (u16
+   big-endian) and a status. The client's status is 0 to connect, 2 to pair by code or 5 for
+   Update Host (see Compatibility). A host that speaks another major version answers with status
+   1, then one frame with its `HostInfo` (flexctl version and install kind, JSON), and closes.
+   The app then says which end is older and how to update it. A host not in
    pairing mode answers a pairing hello with 3, one busy with another pairing with 4. Anything
    else on the port fails at the magic bytes.
 2. **Handshake**: Noise `NNpsk0_25519_ChaChaPoly_SHA256` (the `snow` crate), with both hellos as the
@@ -64,6 +65,7 @@ One TCP connection per client session, default port 48848.
    failures typed: `JobFailed` carries a `JobFailure` and `Error` a `Step` and a `StepError`,
    their scanner errors as `WireError` (a copy of the driver's error), so nothing parses error
    text back. A version 3 end and a version 2 end refuse each other the same way.
+   Version 6 adds the features and versions after the handshake (below).
 4. **Images**: rows travel only once. Live bands go out as `Rows { live: true }` in pieces of at
    most 4 MiB; when a preview or scan finishes, the host sends whatever rows were not sent live
    (`live: false`) and then the event with the image's width and height. The client assembles
@@ -71,6 +73,30 @@ One TCP connection per client session, default port 48848.
    fails the job ("the image did not arrive whole from the scanner host") instead of saving a
    wrong file. 3F files are assembled and written on the client; the host never writes scan
    files.
+
+### Compatibility
+
+The user updates the app or the host only when they truly no longer fit (`flextight-remote`'s
+`compat` module):
+
+- The major version goes up only for a change an older end cannot work with: the hello, the
+  handshake, or a message changed or removed.
+- An addition (a new command, event or field) leaves it alone. A new command or event gets a
+  name in `compat::FEATURES`; the client's `Identify` and the host's `Welcome` carry each end's
+  version and feature list, and an end sends the new message only to a peer that lists it
+  (`ToHost::feature`). A command the host lacks fails at once with `StepError::Incompatible`.
+  New fields are `#[serde(default)]`; serde skips fields it does not know.
+- On a major mismatch the app shows the Update Needed sheet. Host older: the command for the
+  host's install kind (`flexctl self-update`, `brew upgrade --cask flexctl`), the app's Check for
+  Updates on the host, or the releases page. App older: Check for Updates (Sparkle,
+  WinSparkle, or the Linux check).
+- **Update Host** (hello status 5): a host takes this hello from any major version from 6 on,
+  so its steps never change. The host answers 5 and runs a Noise handshake with the secret
+  (prologue `flexdrum-update` and both hellos as sent), or 6 and a JSON `Refused` (why: off,
+  managed or busy, and its `HostInfo`). After the handshake it runs `flexctl self-update`
+  (signed releases only), sends `Working` every 2 s and then `Done`, and starts again on the
+  new binary with the same arguments (`exec` on macOS and Linux). Only a standalone flexctl,
+  only with no client connected, and never with `serve --no-remote-update`.
 
 `Frame` names travel as text; the host keeps a standard frame's own name and interns a custom
 holder's (`frames::intern_name`, each distinct name once).
@@ -165,10 +191,10 @@ holder's (`frames::intern_name`, each distinct name once).
 
 A host started with `--lan` advertises `_flexdrum._tcp` over mDNS/DNS-SD (`mdns-sd`, pure Rust on
 std sockets; no Bonjour SDK, so the same code runs on macOS, Windows and old Intel Macs) with
-TXT `v` (protocol version), `name` and `pair` (1 while in pairing mode; flexctl re-announces 0
+TXT `v` (major protocol version), `name` and `pair` (1 while in pairing mode; flexctl re-announces 0
 when pairing ends). Without `--lan` it does not advertise. The app browses while running once
 Settings has been opened and lists each host with its address (a routable IPv4 address first,
-then IPv6, never link-local), marked "pairing" or "another Flexdrum version". Manual entry stays.
+then IPv6, never link-local), marked "pairing", "update flexctl on the host" or "update Flexdrum". Manual entry stays.
 UI-test builds never browse; the harness injects hosts (`net-found`). Firewalls: mDNS is UDP 5353
 multicast; Windows Defender Firewall asks to allow flexctl on first `--lan` start (it already
 had to for the TCP port), and macOS asks for Local Network access for the app the first time it

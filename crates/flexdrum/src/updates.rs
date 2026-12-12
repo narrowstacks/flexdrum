@@ -17,6 +17,12 @@ pub fn feed_url() -> Option<String> {
     flexdrum_update::feed_url(crate::platform::APPCAST)
 }
 
+/// The latest release's page, when this build has a feed (`.../releases/latest/download`).
+pub fn releases_page() -> Option<String> {
+    let base = flexdrum_update::FEED_BASE?.trim_end_matches('/');
+    Some(base.strip_suffix("/download").unwrap_or(base).to_string())
+}
+
 /// How often automatic checks run (Sparkle's and WinSparkle's default too).
 pub const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 

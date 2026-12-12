@@ -28,9 +28,14 @@ pub struct FoundHost {
 }
 
 impl FoundHost {
-    /// It speaks this Flexdrum's protocol.
+    /// It speaks this Flexdrum's major protocol version.
     pub fn compatible(&self) -> bool {
         self.version == Some(VERSION)
+    }
+
+    /// Which end to update to use it: None when compatible or when it did not say.
+    pub fn update(&self) -> Option<crate::compat::Update> {
+        crate::compat::update_for(VERSION, self.version?)
     }
 }
 

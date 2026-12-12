@@ -6,10 +6,12 @@
 //! protocol: docs/roadmap/network-scanning.md in the Flexdrum repository.
 
 pub mod client;
+pub mod compat;
 pub mod discovery;
 mod messages;
 pub mod pairing;
 mod remote_session;
+pub mod update;
 pub mod wire;
 
 use serde::{Deserialize, Serialize};

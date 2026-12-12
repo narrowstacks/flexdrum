@@ -1369,6 +1369,10 @@ impl Harness {
                         flexdrum_library::ConfigDir::resolve().spill(),
                         spill::MEMORY_BOUND,
                     )),
+                    info: flexdrum_session::remote::compat::HostInfo::this(
+                        flexdrum_session::remote::compat::Install::Standalone,
+                    ),
+                    update: None,
                 })
                 .map_err(|e| format!("host-start: {e}"))?;
                 let address = host.addr().to_string();

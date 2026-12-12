@@ -402,7 +402,7 @@ The session plan for the first hardware run is
 ### serve
 
 ```sh
-flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME]
+flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-secret] [--name NAME] [--no-remote-update]
 ```
 
 Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
@@ -417,6 +417,12 @@ pairs, after a few wrong codes, or after five minutes. The link is encrypted. Sc
 on the host. If the network drops mid-scan, the host finishes that scan and keeps it (in a temp
 file when large) for up to 12 hours, until the app reconnects and collects it. Runs until
 stopped. See `docs/roadmap/network-scanning.md`.
+
+The app and the host only need the same major protocol version, not the same release. When they
+differ, the app says which one to update and how. For a standalone `flexctl` (the install script
+or `self-update`), the app's Update Host button runs `flexctl self-update` on the host, with the
+secret and while no app is connected, and `serve` starts again on the new binary with the same
+arguments. `--no-remote-update` refuses that.
 
 ## File commands
 
