@@ -672,7 +672,6 @@ impl Workspace {
                         .rounded(px(6.))
                         .selected_row(selected, cx)
                         .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
-                        .tooltip(tip(crate::labels::output_kind_tip(pr.kind)))
                         .child(
                             div()
                                 .text_role(TextRole::Body, cx)
