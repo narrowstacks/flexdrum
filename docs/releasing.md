@@ -79,7 +79,8 @@ changes land, and that heading is renamed to the version when it ships.
    `WINDOWS_SIGN_PFX_PASSWORD`, or Azure Artifact Signing → `AZURE_SIGNING_ENDPOINT`,
    `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
    `AZURE_CLIENT_SECRET`. `tools/release/sign.ps1` signs both programs, and Inno Setup calls it to
-   sign the setup and its uninstaller. Unsigned installers work but SmartScreen warns.
+   sign the setup and its uninstaller. `windows.ps1` also signs
+   `install.ps1`, which the release publishes in place of the unsigned copy. Unsigned installers work but SmartScreen warns.
 4. **Make the repository public** before the first release that should update, or the apps get 404
    from `releases/latest`.
 

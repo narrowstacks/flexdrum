@@ -1,7 +1,7 @@
 # Builds the Windows release for one architecture: flexdrum.exe and flexctl.exe (signed when a
 # certificate is set up) with WinSparkle.dll, in dist\Flexdrum-<version>-windows-<arch>-setup.exe
-# (Inno Setup 7), and flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip. See
-# docs/releasing.md.
+# (Inno Setup 7), flexctl.exe alone in dist\flexctl-<version>-windows-<arch>.zip, and the signed
+# dist\install.ps1. See docs/releasing.md.
 #
 #   pwsh tools\release\windows.ps1 -Arch x64      (or arm64)
 #
@@ -104,6 +104,12 @@ Invoke-Sign @((Join-Path $stage 'flexdrum.exe'), (Join-Path $stage 'flexctl.exe'
 $cliZip = "dist\flexctl-$version-windows-$Arch.zip"
 Remove-Item $cliZip -ErrorAction SilentlyContinue
 Compress-Archive (Join-Path $stage 'flexctl.exe') $cliZip
+
+# The flexctl install script, signed: a downloaded copy carries the internet mark, and
+# PowerShell's default RemoteSigned policy runs it only with a signature (`irm ... | iex` is not
+# checked). The release publishes this copy; any change to the file after signing breaks it.
+Copy-Item 'packaging\install\install.ps1' 'dist\install.ps1' -Force
+Invoke-Sign @('dist\install.ps1')
 
 Step 'Building the installer'
 $isccArgs = @('/Q', "/DAppVersion=$version", "/DArch=$Arch", "/DSourceDir=$(Resolve-Path $stage)")
