@@ -64,7 +64,7 @@ expect after_preview=true
 keys escape
 click-id preview
 idle 120
-expect status: Preview ready. Found 6 frames, cropped each.
+expect status: Preview ready. Found 6 frames and cropped each frame.
 shot detect-after-preview.png
 expect crops=[(0.178,0.012 0.768x0.157 skew=+1.20)
 # Preview and scan: a new preview, then its six detected frames scan unattended.

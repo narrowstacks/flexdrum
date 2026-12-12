@@ -53,7 +53,7 @@ wait-for live: Job(2) partial rendered
 host-drop
 idle 60
 expect connected: no
-expect status: Scanner connection lost. Lost the connection to the scanner host 127.0.0.1:
+expect status: Connection to the scanner lost. Lost the connection to the scanner host 127.0.0.1:
 expect reconnect: manual
 expect Failed("the connection to the scanner host was lost
 expect-visible reconnect

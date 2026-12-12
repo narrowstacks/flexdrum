@@ -225,11 +225,11 @@ film-short-positive = Positive
 film-short-color-negative = Color neg
 film-short-bw-negative = B&W neg
 film-short-bw-positive = B&W pos
-film-auto = Auto: pick from each preview
+film-auto = Auto: select from each preview
 # $film: a film type name (Color negative); $why: the reason, in English for now (orange mask).
-film-auto-picked = Picked { $film } ({ $why }). Pick another film type to override.
-film-auto-unsure = Could not tell ({ $why }): { $film } kept.
-film-auto-waiting = The next preview picks the film type.
+film-auto-picked = Selected { $film } ({ $why }). To use a different film type, select it.
+film-auto-unsure = Not sure ({ $why }). { $film } stays.
+film-auto-waiting = The next preview selects the film type.
 
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image
@@ -238,7 +238,7 @@ adjust-copy-tooltip = Copy adjustments
 adjust-paste = Paste
 adjust-paste-tooltip = Paste adjustments onto the selected documents
 adjust-paste-some = Paste some...
-adjust-paste-some-tooltip = Choose which groups of adjustments to paste
+adjust-paste-some-tooltip = Select the groups of adjustments to paste
 
 # Black and white: the channel gray is made from.
 gray-mix-title = Gray from
@@ -257,9 +257,9 @@ fade-yellow = Yellow dye looks faded: about { $percent } % of its density left.
 
 scan-zoom-lens = Zoom lens to crop (true resolution)
 scan-autofocus = Autofocus before each scan
-scan-autofocus-tooltip = Sweeps the focus on the crop's most detailed line, as { -flexcolor }'s auto focus on final scan. Adds a few seconds per scan. Not yet checked on a real 848.
+scan-autofocus-tooltip = Finds the best focus on the line of the crop with the most detail, as the { -flexcolor } autofocus does. Each scan takes a few seconds longer. Not tested on a real 848 yet.
 scan-preview-and-scan = Preview and scan
-scan-preview-and-scan-tooltip = Preview, then scan the crops at once: for holder after holder
+scan-preview-and-scan-tooltip = Make a preview, then scan its crops immediately. Use it to scan one holder after another.
 scan-size-limit-none = No size limit
 # $size: the largest 3F a scan may write, formatted (500 MB).
 scan-size-limit = Size limit: { $size }
@@ -310,7 +310,7 @@ readout-disk-short = Not enough disk space: { $free } free on the output disk
 
 ## Crops section
 
-crops-help = Drag on the preview to add crops. Without crops the whole frame is scanned.
+crops-help = Drag on the preview to add crops. If there are no crops, { -app-name } scans the full frame.
 crops-landscape = Landscape
 crops-portrait = Portrait
 crops-rotate-all-left = Rotate all crops left
@@ -342,8 +342,8 @@ toolbar-open-file = Open 3F or TIFF...
 toolbar-save-for-flexcolor = Save for { -flexcolor } 4.8...
 toolbar-disconnect = Disconnect
 toolbar-reconnect = Reconnect
-toolbar-reconnect-waiting = Waiting for the scanner to come back. Connect again now
-toolbar-reconnect-power-cycle = Turn the scanner off and on, wait until it is ready, then connect again
+toolbar-reconnect-waiting = Connect again now. { -app-name } waits for the scanner.
+toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is ready, connect again.
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
 toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
@@ -367,7 +367,7 @@ status-progress = { $task } { $percent }%
 ## Empty states
 
 library-empty-title = No scans in the library yet
-library-empty-body = Import folders of 3F or TIFF scans. Every scan you make or open joins the library too.
+library-empty-body = Import folders of 3F or TIFF scans. Each scan that you make or open also goes into the library.
 library-import-scans = Import scans...
 
 ## Sheets (dialogs over the window)
@@ -1385,10 +1385,10 @@ names-exists-overwrite = exists: replaced
 
 # $name: the aperture's name; $width and $length in millimeters.
 holder-aperture-label = { $name }  { $width } x { $length } mm
-holder-code-invalid = Holder codes are hex, 1000 to 4FFF (as { -flexcolor }'s custom holders).
+holder-code-invalid = A holder code is a hex number from 1000 to 4FFF, as for { -flexcolor } custom holders.
 holder-overlap = { $first } and { $second } overlap by { $mm } mm
 # $pairs: one or more holder-overlap lines, with semicolons.
-holder-overlap-note = { $pairs }. Split frames overlap like { -flexcolor }'s, so nothing between them is missed.
+holder-overlap-note = { $pairs }. Split frames overlap as in { -flexcolor }, so no film between them is lost.
 holder-deleted = This holder was deleted.
 holder-aperture-row = at { $offset } mm, { $width } x { $length }
 holder-custom = CUSTOM HOLDER
@@ -1396,24 +1396,24 @@ holder-name = Name
 holder-code = Code
 # Short for hexadecimal, after the holder code field.
 holder-hex = hex
-holder-code-note = With the code printed on your holder, automatic detection picks this profile. Leave empty to choose it by hand.
-holder-base-free = Based on { $frame }: any width up to { $max } mm.
-holder-base-fixed = Based on { $frame }: width fixed by that frame's optics.
+holder-code-note = Type the code on the holder for automatic detection. If empty, select this profile manually.
+holder-base-free = Based on { $frame }. Any width up to { $max } mm.
+holder-base-fixed = Based on { $frame }. The optics of that frame set the width.
 holder-base-unknown = Unknown base frame.
 holder-list-under = LIST UNDER
 holder-show-backdrop = Show preview behind apertures
-holder-no-backdrop = No preview yet: press Preview with the holder in the scanner and it appears in the drawing.
+holder-no-backdrop = No preview. Put the holder in the scanner and click Preview.
 holder-apertures = APERTURES
 holder-add = Add
-holder-no-room = No room for another aperture of this length.
+holder-no-room = No space for another aperture of this length.
 holder-split = Split into { $n }
-holder-split-tip = Divide this aperture into equal, slightly overlapping frames (like { -flexcolor }'s Split)
+holder-split-tip = Divide this aperture into equal frames that overlap a little, as Split in { -flexcolor } does
 holder-selected = SELECTED APERTURE
 holder-offset = Offset
 holder-width = Width
 holder-length = Length
-holder-drag-note = Drag the aperture in the drawing to move it, or its bottom edge to change its length.
-holder-dismiss = Dismiss
+holder-drag-note = Drag the aperture in the drawing to move it. Drag its bottom edge to change its length.
+holder-dismiss = Close
 holder-preview-aperture = Preview this aperture
 holder-delete = Delete holder
 
@@ -1422,15 +1422,15 @@ holder-delete = Delete holder
 holder-frame-dpi = { $dpi } dpi
 holder-edit = Edit holder
 holder-custom-group = Custom holders
-holder-custom-empty = Your own holders and frames appear with the standard ones, under the format you choose.
+holder-custom-empty = Your holders and frames show with the standard ones, under the format that you select.
 holder-new = New from selected
-holder-new-tip = Start a custom holder from the selected frame's size and position
+holder-new-tip = Start a custom holder from the size and position of the selected frame
 holder-import = Import { -flexcolor }...
-holder-import-tip = Bring custom frames and holders over from { -flexcolor }'s "FlexColor Frame Preferences.xml"
+holder-import-tip = Import custom frames and holders from the { -flexcolor } file "FlexColor Frame Preferences.xml"
 # $detected: what holder detection found, such as "Holder: 35 mm strip".
 holder-note-detected = { $detected }. Preview reads the holder again.
-holder-note-auto = Preview reads the holder's code and picks the frame.
-holder-note-manual = Previewing { $frame } as chosen below.
+holder-note-auto = Preview reads the code of the holder and selects the frame.
+holder-note-manual = Preview uses { $frame }, as selected below.
 holder-title = Holder
 holder-auto = Detect holder automatically
 holder-pill = Holder: { $frame }
@@ -1443,7 +1443,7 @@ status-crop-portrait = Crop orientation: portrait
 # $undo: the Undo shortcut, or the word Undo when it has none.
 status-crop-removed = Crop removed ({ $undo } brings it back)
 # $size: centimeters.
-status-crop-too-small = Crops must be at least { $size } cm across.
+status-crop-too-small = A crop must be at least { $size } cm across.
 viewer-scan-job = Scan { $job }
 viewer-scanning = Scanning { $name }
 viewer-after = After
@@ -1464,16 +1464,16 @@ viewer-zoom-fit = Fit
 viewer-compare = Before / after (\)
 viewer-clip-shadows = Show clipped shadows in blue (J: both)
 viewer-clip-highlights = Show clipped highlights in red (J: both)
-viewer-focus-map = Focus map: sharpness over the frame, red soft to green sharp
+viewer-focus-map = Focus map: sharpness across the frame, from red (soft) to green (sharp)
 viewer-grid = Grid overlay
 viewer-histogram = Histogram
-viewer-densitometer = Densitometer: density under the pointer, click to pin a point, drag to measure an area
+viewer-densitometer = Densitometer: density under the pointer. Click to pin a point. Drag to measure an area.
 viewer-no-scanner = No scanner connected
-viewer-no-scanner-hint = Connect a Flextight, try the simulator, or open a 3F or TIFF file.
+viewer-no-scanner-hint = Connect a Flextight, use the simulator, or open a 3F or TIFF file.
 viewer-working = Working...
-viewer-no-holder-hint = Insert a holder and preview again, or turn off holder detection and pick a frame on the left.
+viewer-no-holder-hint = Put a holder in the scanner, then do the preview again. Or turn off holder detection and select a frame at the left.
 viewer-ready = { $scanner } ready
-viewer-ready-hint = Preview { $frame } to see the film, then drag crops to scan.
+viewer-ready-hint = Make a preview of { $frame } to see the film. Then drag crops to scan.
 viewer-preview-without-detection = Preview { $frame } without detection
 viewer-open = Open...
 viewer-before-saved = Saved
@@ -1857,13 +1857,12 @@ focus-axis-steps = +{ $steps } steps
 
 ## Frame detection
 
-frames-ready-none = Preview ready. No frames found: left uncropped, draw crops or Scan the whole frame.
-frames-ready-unsure = Preview ready. Frame detection unsure of frame { $frames }: left uncropped, check and use Detect frames or draw crops.
-frames-ready-found =
-    { $count ->
-        [one] Preview ready. Found { $count } frame, cropped it.
-       *[other] Preview ready. Found { $count } frames, cropped each.
-    }
+frames-ready-none = Preview ready. No frames found. Draw crops, or scan the full frame.
+frames-ready-unsure = Preview ready. Frame detection is not sure of frame { $frames }. Check the preview, then use Detect frames or draw crops.
+frames-ready-found = { $count ->
+    [one] Preview ready. Found { $count } frame and cropped it.
+   *[other] Preview ready. Found { $count } frames and cropped each frame.
+}
 frames-none = No frames found on the preview
 frames-unchanged =
     { $count ->
@@ -1886,10 +1885,10 @@ frames-blank =
         [one] , { $count } blank frame left out
        *[other] , { $count } blank frames left out
     }
-frames-unsure = ; check frame { $frames } (unsure)
+frames-unsure = , not sure of frame { $frames }
 frames-detect = Detect frames
-frames-detect-tip = Find the frames on the preview and crop each
-frames-add-tip = Add crops for detected frames that have none yet
+frames-detect-tip = Find the frames on the preview and crop each frame
+frames-add-tip = Add crops for detected frames that have no crop
 frames-film-base = film base { $mm } mm
 frames-margin = { $mm } mm
 frames-less-base = Less film base
@@ -1974,8 +1973,12 @@ sharpen-classic-help = As FlexColor 4.8. Grain limit spares fine grain, Dark lim
 
 ## Filmstrip
 
-strip-empty = Previews and scans appear here. Click to show one; Cmd/Ctrl-click or Shift-click to pick several.
-strip-no-crops = no crops yet
+# $os: macos or other (i18n::os).
+strip-empty = Your previews and scans show here. To select more than one, hold { $os ->
+    [macos] ⌘
+   *[other] Ctrl
+} or Shift and click.
+strip-no-crops = no crops
 strip-crops =
     { $count ->
         [one] { $count } crop
@@ -2026,7 +2029,10 @@ dx-edges = Edge numbers of the crops: { $edges }; scans on the roll take them.
 
 holders-backdrop = Preview: { $name }
 holders-new-name = Custom holder { $n }
-holders-imported = Imported { $count } custom holder(s) from { $path }
+holders-imported = Imported { $count ->
+    [one] { $count } custom holder
+   *[other] { $count } custom holders
+} from { $path }
 holders-import-failed = Could not import { $path }: { $error }
 
 ## Appearance
@@ -2065,32 +2071,35 @@ accent-system = System
 
 ## Scanner connection and scan events
 
-scanner-none = No scanner found. Use the simulator to try things out.
-scanner-none-error = No scanner found ({ $error }). Use the simulator to try things out.
-scanner-found = { $count } scanner(s) found.
+scanner-none = No scanner found. Use the simulator to try { -app-name }.
+scanner-none-error = No scanner found ({ $error }). Use the simulator to try { -app-name }.
+scanner-found = { $count ->
+    [one] { $count } scanner found.
+   *[other] { $count } scanners found.
+}
 scanner-looking = Looking for scanners...
 scanner-reconnected = Reconnected to { $name } { $serial }.
 scanner-retry-failed = {" "}Retry the failed jobs from the queue.
 scanner-connected = Connected to { $name } { $serial }
 scanner-on-host = {" "}on { $address }
-scanner-lost-watching = Scanner connection lost. { $reason } Flexdrum reconnects when it is back.
-scanner-lost = Scanner connection lost. { $reason }
+scanner-lost-watching = Connection to the scanner lost. { $reason } { -app-name } connects again when the scanner is available.
+scanner-lost = Connection to the scanner lost. { $reason }
 scanner-disconnected = Disconnected
 holder-detected = Holder: { $name }
-holder-empty = No holder inserted
+holder-empty = No holder in the scanner
 holder-unreadable = Holder not recognized
 holder-unknown-code = Unknown holder code { $code }
-holder-previewing = Detected { $name }; previewing...
-holder-empty-hint = { $what }. Insert a holder, or turn off holder detection to pick a frame by hand.
-holder-unreadable-hint = { $what }. Carefully remove the holder, check that its code strip is clean, insert it again and preview again; or turn off holder detection to pick a frame by hand.
-holder-unknown-hint = { $what }. Add it as a custom holder, or turn off holder detection to pick a frame by hand.
+holder-previewing = Detected { $name }. Previewing...
+holder-empty-hint = { $what }. Put a holder in the scanner, or turn off holder detection and select a frame manually.
+holder-unreadable-hint = { $what }. Remove the holder carefully and make sure that its code strip is clean. Put the holder in again and do the preview again. Or turn off holder detection and select a frame manually.
+holder-unknown-hint = { $what }. Add the holder as a custom holder, or turn off holder detection and select a frame manually.
 holder-changed = The holder changed. { $message }
 doc-preview-name = Preview { $frame }
-status-preview-ready = Preview ready. Drag on the image to add crops, then Scan.
+status-preview-ready = Preview ready. Drag on the image to add crops, then click Scan.
 job-warning-recalibrated = recalibrated
-job-warning-no-focus-peak = autofocus found no detail: planned focus
+job-warning-no-focus-peak = autofocus found no detail, planned focus used
 scan-collected = finished on the scanner host while the network was down
-scan-collected-saving = Scan { $job } { $collected }; saving...
+scan-collected-saving = Scan { $job } { $collected }. Saving...
 scan-collected-note = {" "}({ $collected })
 scan-collected-list =
     { $count ->
@@ -2121,8 +2130,8 @@ scan-save-failed =
        *[scan] Scan { $job } NOT saved ({ $path }): { $error }
     }
 # $why: the reason, in English for now.
-status-film-auto-picked = Film: Auto picked { $film } ({ $why }).
-status-film-auto-unsure = Film: Auto could not tell ({ $why }), kept { $film }.
+status-film-auto-picked = Film: Auto selected { $film } ({ $why }).
+status-film-auto-unsure = Film: Auto is not sure ({ $why }). { $film } stays.
 partial-received = { $rows } of { $planned } rows received
 partial-held = { $rows } of { $planned } rows received, not saved
 partial-saving = saving the partial scan
@@ -2168,14 +2177,17 @@ duration-hours-minutes = { $h } h { $m } min
 ## Scan progress
 
 progress-scanning = Scanning { $percent }%
-progress-estimating = estimating time left
+progress-estimating = time left not known yet
 progress-under-minute = under 1 min left
 progress-minutes-left = { $m } min left
 progress-hours-left = { $h } h { $m } min left
 
 ## Documents and scan start
 
-docs-closed = Closed { $count } document(s)
+docs-closed = Closed { $count ->
+    [one] { $count } document
+   *[other] { $count } documents
+}
 docs-read-failed = Could not read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Could not open { $path }: { $error }

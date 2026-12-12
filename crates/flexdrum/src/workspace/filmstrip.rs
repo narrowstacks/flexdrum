@@ -85,7 +85,7 @@ impl Workspace {
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
                     .px_2()
-                    .child(t!("strip-empty")),
+                    .child(t!("strip-empty", os = crate::i18n::os())),
             );
         }
         for (i, d) in self.docs.iter().enumerate() {
