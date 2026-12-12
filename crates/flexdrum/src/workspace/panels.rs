@@ -65,6 +65,7 @@ impl Render for Workspace {
         if self.scan_spinner.is_none() {
             self.scan_spinner = Some(cx.new(|_| crate::widgets::ScanSpinner::default()));
         }
+        let file_drop = self.file_drop_layer(cx);
         let r = self.regions.as_ref().expect("regions made above");
         // Layered cards: every region is a rounded card on the darker window ground, with gaps
         // instead of divider lines. Rich draws the inspector's cards translucent but takes the same
@@ -153,7 +154,9 @@ impl Render for Workspace {
                 |d| d.child(r.drawer()),
             )
             .children(holder)
-            .children(sheet);
+            .children(sheet)
+            .children(file_drop);
+        let body = self.file_drop_target(body, cx);
         self.action_handlers(body, cx)
     }
 }

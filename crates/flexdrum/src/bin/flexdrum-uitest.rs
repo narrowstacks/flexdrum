@@ -1043,6 +1043,43 @@ impl Harness {
                 let m = Self::modifiers(parts)?;
                 self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]), m);
             }
+            // Files from another application: "file-drag X Y PATH..." enters the window with
+            // them (paths under the output folder), "file-drop X Y" releases them, "file-leave"
+            // takes them out again.
+            "file-drag" => {
+                let mut parts = rest.split_whitespace();
+                let mut n = [0f32; 2];
+                for v in &mut n {
+                    *v = parts
+                        .next()
+                        .ok_or("file-drag X Y PATH...")?
+                        .parse()
+                        .map_err(|e| format!("file-drag: {e}"))?;
+                }
+                let paths: Vec<_> = parts.map(output_path).collect();
+                let position = Self::point(n[0], n[1]);
+                self.cx.simulate_event(
+                    w,
+                    FileDropEvent::Entered {
+                        position,
+                        paths: ExternalPaths(paths.into()),
+                    },
+                );
+                self.cx
+                    .simulate_event(w, FileDropEvent::Pending { position });
+                self.pump(20);
+            }
+            "file-drop" => {
+                let n = nums()?;
+                let position = Self::point(n[0], n[1]);
+                self.cx
+                    .simulate_event(w, FileDropEvent::Submit { position });
+                self.pump(50);
+            }
+            "file-leave" => {
+                self.cx.simulate_event(w, FileDropEvent::Exited);
+                self.pump(20);
+            }
             "double-click" => {
                 let n = nums()?;
                 let at = Self::point(n[0], n[1]);

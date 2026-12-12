@@ -405,6 +405,9 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   scanner backends, for a scanner on this machine or on a scanner host (`Session.connect`,
   `pair`, `list_hosts`) (`crates/flextight-py`; simulator only so far).
 - **Universal macOS build** and Linux/Windows transports.
+- **Drag files onto the window** on every OS: 3F, TIFF and exports open like File > Open (a
+  folder opens the scans directly in it); in the Library, scans and folders are imported
+  (`app/workspace/file_drop.rs`).
 
 ## Open questions and unverified items
 
@@ -494,3 +497,5 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-09: FC-CAL-04 status column set to `done` to match its Changelog line (#405); dates of the
   848 check corrected from 2026-12-10 (UTC) to 2026-12-09. No count changed (the Summary already
   counted it as done).
+- 2026-12-12: Beyond FlexColor: files dragged onto the window open, or go into the Library. No
+  count changed.
