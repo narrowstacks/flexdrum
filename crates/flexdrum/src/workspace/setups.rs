@@ -448,7 +448,7 @@ impl Workspace {
         if ui.store.default_negative.as_deref() == Some(s.id.as_str()) {
             marks.push('-');
         }
-        let summary = SharedString::from(s.summary());
+        let summary = SharedString::from(crate::labels::setup_summary(s));
         let id = s.id.clone();
         let row = row_id(&s.id);
         tid(
@@ -519,7 +519,11 @@ impl Workspace {
                 div()
                     .text_role(TextRole::Caption, cx)
                     .text_color(p.muted)
-                    .child(t!("setups-summary", origin = origin, summary = s.summary())),
+                    .child(t!(
+                        "setups-summary",
+                        origin = origin,
+                        summary = crate::labels::setup_summary(s)
+                    )),
             ));
         if ui.renaming.as_deref() == Some(s.id.as_str())
             && let Some(input) = &ui.name

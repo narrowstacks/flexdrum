@@ -66,14 +66,14 @@ impl Workspace {
                         crate::t!(
                             "film-auto-picked",
                             film = crate::workspace::film_name(g.film),
-                            why = g.why
+                            why = crate::labels::film_clue(g.why)
                         ),
                         false,
                     ),
                     Some(g) => (
                         crate::t!(
                             "film-auto-unsure",
-                            why = g.why,
+                            why = crate::labels::film_clue(g.why),
                             film = crate::workspace::film_name(g.film)
                         ),
                         true,

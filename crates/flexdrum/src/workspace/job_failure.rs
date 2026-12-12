@@ -18,7 +18,7 @@ pub(super) enum Failure {
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Failure::Session(e) => e.fmt(f),
+            Failure::Session(e) => f.write_str(&crate::labels::job_failure(e)),
             Failure::NotSaved(m) => f.write_str(m),
         }
     }
@@ -53,7 +53,11 @@ pub(super) fn job_failed(job: u64, failure: JobFailure) -> (JobState, Option<Str
             (JobState::Failed(Failure::Session(Arc::new(f))), None)
         }
         f @ (JobFailure::HostLost { .. } | JobFailure::Incomplete | JobFailure::Scanner(_)) => {
-            let status = crate::t!("job-failed", job = job, error = f.to_string());
+            let status = crate::t!(
+                "job-failed",
+                job = job,
+                error = crate::labels::job_failure(&f)
+            );
             (
                 JobState::Failed(Failure::Session(Arc::new(f))),
                 Some(status),
@@ -108,10 +112,7 @@ mod tests {
             (
                 JobFailure::Incomplete,
                 failed(JobFailure::Incomplete),
-                Some(
-                    "Scan 3 failed: the image did not arrive whole from the scanner host"
-                        .to_string(),
-                ),
+                Some("Scan 3 failed: the image from the scanner host is not complete".to_string()),
             ),
             (
                 JobFailure::Scanner(E::Disconnected("cable".into())),

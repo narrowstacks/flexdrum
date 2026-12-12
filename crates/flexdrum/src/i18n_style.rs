@@ -275,6 +275,41 @@ fn english_follows_the_ui_text_style() {
     );
 }
 
+/// The help topics under `docs/help/` follow the same sentence and word rules.
+#[test]
+fn help_follows_the_ui_text_style() {
+    use crate::help::{self, Block};
+    let mut failures = Vec::new();
+    for topic in help::topics() {
+        let variants: Vec<String> = help::blocks(topic.body)
+            .into_iter()
+            .map(|b| match b {
+                Block::Heading(t) | Block::Paragraph(t) | Block::Bullet(t) => t,
+                Block::Topic { label, .. } | Block::Link { label, .. } => label,
+            })
+            .chain([topic.title.to_string()])
+            .collect();
+        let text = Text {
+            id: topic.id.to_string(),
+            attr: None,
+            variants,
+        };
+        let p = problems(&[&text]);
+        if !p.is_empty() {
+            failures.push(format!(
+                "docs/help/{}.md:\n    {}",
+                text.id,
+                p.join("\n    ")
+            ));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "help text breaks docs/style/ui-text.md:\n{}",
+        failures.join("\n")
+    );
+}
+
 /// Advisory only: likely passive voice and -ing words. Run with `--nocapture` to see them.
 #[test]
 fn english_style_advisories() {

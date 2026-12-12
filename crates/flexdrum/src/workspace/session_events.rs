@@ -325,7 +325,7 @@ impl Workspace {
                 }
             }
             Event::Error { during, error } => {
-                let e = error.describe(during);
+                let e = crate::labels::step_error(during, &error);
                 self.stats_error(during, &error, &e, now);
                 self.scan_after_preview = None;
                 self.live = None;
@@ -586,8 +586,16 @@ impl Workspace {
 pub(super) fn film_auto_note(g: &flexdrum_imaging::film_guess::FilmGuess) -> String {
     let film = crate::workspace::film_name(g.film);
     if g.sure {
-        t!("status-film-auto-picked", film = film, why = g.why)
+        t!(
+            "status-film-auto-picked",
+            film = film,
+            why = crate::labels::film_clue(g.why)
+        )
     } else {
-        t!("status-film-auto-unsure", film = film, why = g.why)
+        t!(
+            "status-film-auto-unsure",
+            film = film,
+            why = crate::labels::film_clue(g.why)
+        )
     }
 }

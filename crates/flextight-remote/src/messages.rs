@@ -194,7 +194,7 @@ const HOLDER_CHANGED: &str = "not scanned: the holder changed";
 const HOST_LOST: &str = "the connection to the scanner host was lost";
 
 /// Why a scan or preview fails on the client when its rows did not all arrive.
-const INCOMPLETE: &str = "the image did not arrive whole from the scanner host";
+const INCOMPLETE: &str = "the image from the scanner host is not complete";
 
 /// Why a batch job was not scanned, as [`Event::JobFailed`] carries it. Code matches the
 /// variant; `Display` is the text the user reads (the status line, the batch log). `E` is the
@@ -277,17 +277,17 @@ pub enum Step {
 }
 
 impl Step {
-    /// "Could not connect", "Preview failed": what the text of a failure in this step starts with.
+    /// "Cannot connect", "Preview failed": what the text of a failure in this step starts with.
     fn failed(self) -> &'static str {
         match self {
-            Step::Connect => "Could not connect",
-            Step::Reconnect => "Could not reconnect",
-            Step::HolderRead => "Reading the holder failed",
+            Step::Connect => "Cannot connect",
+            Step::Reconnect => "Cannot reconnect",
+            Step::HolderRead => "Cannot read the holder",
             Step::Preview => "Preview failed",
             Step::Scan => "Scan failed",
-            Step::ReadUsage => "Reading the usage log failed",
-            Step::CheckFocus => "Checking the focus failed",
-            Step::Detail => "Scanning the detail failed",
+            Step::ReadUsage => "Cannot read the usage log",
+            Step::CheckFocus => "Cannot check the focus",
+            Step::Detail => "Cannot scan the detail",
         }
     }
 }
@@ -332,7 +332,7 @@ impl<E: std::fmt::Display> StepError<E> {
             StepError::NoScanner { why: None } => "No scanner connected".into(),
             StepError::NoScanner { why: Some(w) } => format!("No scanner connected. {w}"),
             StepError::NothingToReconnect => "No scanner to reconnect to".into(),
-            StepError::NoScannerOnHost => format!("{failed}: no scanner found on the host"),
+            StepError::NoScannerOnHost => format!("{failed}: the host has no scanner"),
             StepError::Unreachable { address, why } => format!("{failed} to {address}: {why}"),
             StepError::Incomplete => format!("{failed}: {INCOMPLETE}"),
         }

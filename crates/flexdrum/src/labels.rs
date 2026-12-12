@@ -5,13 +5,17 @@ use flexdrum_imaging::develop::EngineKind;
 use flexdrum_imaging::export::Format;
 use flexdrum_imaging::export::OutputSharpening;
 use flexdrum_imaging::exposure::Band;
+use flexdrum_imaging::film_guess::Clue;
 use flexdrum_imaging::icc::{GrayOutput, OutputSpace};
 use flexdrum_imaging::naming::Conflict;
 use flexdrum_imaging::orient::Orient;
 use flexdrum_imaging::paste::{PasteGroup, PasteGroups};
+use flexdrum_imaging::reference::Registration;
+use flexdrum_imaging::setups::{Setup, Slider, SummaryPart};
 use flexdrum_imaging::stocks::StockType;
 use flexdrum_library::FixityStatus;
 use flexdrum_library::presets::{ExportPreset, OutputKind};
+use flexdrum_session::{JobFailure, Step, StepError};
 
 use crate::t;
 
@@ -200,6 +204,142 @@ pub fn hue(n: usize) -> String {
     }
 }
 
+/// What the text of a failure in session step `s` starts with: "Cannot connect".
+fn step_failed(s: Step) -> String {
+    match s {
+        Step::Connect => t!("step-failed-connect"),
+        Step::Reconnect => t!("step-failed-reconnect"),
+        Step::HolderRead => t!("step-failed-holder-read"),
+        Step::Preview => t!("step-failed-preview"),
+        Step::Scan => t!("step-failed-scan"),
+        Step::ReadUsage => t!("step-failed-read-usage"),
+        Step::CheckFocus => t!("step-failed-check-focus"),
+        Step::Detail => t!("step-failed-detail"),
+    }
+}
+
+/// A failed session step, for the status line. The app's [`StepError::describe`].
+pub fn step_error<E: std::fmt::Display>(step: Step, e: &StepError<E>) -> String {
+    let failed = step_failed(step);
+    match e {
+        StepError::Scanner(e) => t!("step-error", failed = failed, error = e.to_string()),
+        StepError::NoScanner { why: None } => t!("step-error-no-scanner"),
+        StepError::NoScanner { why: Some(w) } => {
+            t!("step-error-no-scanner-why", why = w.as_str())
+        }
+        StepError::NothingToReconnect => t!("step-error-nothing-to-reconnect"),
+        StepError::NoScannerOnHost => t!("step-error-no-scanner-on-host", failed = failed),
+        StepError::Unreachable { address, why } => t!(
+            "step-error-unreachable",
+            failed = failed,
+            address = address.as_str(),
+            why = why.as_str()
+        ),
+        StepError::Incomplete => t!(
+            "step-error",
+            failed = failed,
+            error = t!("failure-incomplete")
+        ),
+    }
+}
+
+/// Why a batch job was not scanned, as the queue and the status line show it. The app's
+/// `Display` of [`JobFailure`].
+pub fn job_failure<E: std::fmt::Display>(f: &JobFailure<E>) -> String {
+    match f {
+        JobFailure::Canceled => t!("failure-canceled"),
+        JobFailure::Removed => t!("failure-removed"),
+        JobFailure::HolderChanged { message } => {
+            t!("failure-holder-changed", message = message.as_str())
+        }
+        JobFailure::NotScanned => t!("failure-not-scanned"),
+        JobFailure::HostLost { why } => t!("failure-host-lost", why = why.as_str()),
+        JobFailure::Incomplete => t!("failure-incomplete"),
+        JobFailure::Scanner(e) => e.to_string(),
+    }
+}
+
+/// How a color reference lies on the scan, for the match status line: "turned 90 degrees,
+/// mirrored, covers 64% of the scan". The app's [`Registration::describe`].
+pub fn registration(r: &Registration) -> String {
+    use crate::i18n::{decimal, signed};
+    let mut parts = Vec::new();
+    if r.quarter_turns != 0 {
+        let degrees = u32::from(r.quarter_turns) * 90;
+        parts.push(t!("registration-turned", degrees = degrees));
+    }
+    if r.mirrored {
+        parts.push(t!("registration-mirrored"));
+    }
+    if r.angle_deg.abs() >= 0.1 {
+        parts.push(t!(
+            "registration-tilted",
+            degrees = signed(f64::from(r.angle_deg), 1)
+        ));
+    }
+    parts.push(t!(
+        "registration-covers",
+        percent = decimal(f64::from(r.coverage) * 100.0, 0)
+    ));
+    parts.join(", ")
+}
+
+/// Why Film type Auto picked a film, or why it made no guess.
+pub fn film_clue(c: Clue) -> String {
+    match c {
+        Clue::OrangeBase => t!("film-clue-orange-base"),
+        Clue::NeutralFilm => t!("film-clue-neutral"),
+        Clue::NoOrangeMask => t!("film-clue-no-mask"),
+        Clue::TooLittleFilm => t!("film-clue-too-little"),
+    }
+}
+
+/// What applying a setup sets, in a line: shown in the setups list. The app's
+/// [`Setup::summary`].
+pub fn setup_summary(s: &Setup) -> String {
+    let parts: Vec<String> = s.summary_parts().iter().map(setup_part).collect();
+    if parts.is_empty() {
+        return t!("setup-part-nothing");
+    }
+    let mut line = parts.join(", ");
+    if let Some(first) = line.chars().next() {
+        line = first.to_uppercase().collect::<String>() + &line[first.len_utf8()..];
+    }
+    line
+}
+
+fn setup_part(p: &SummaryPart) -> String {
+    use crate::i18n::decimal;
+    match *p {
+        SummaryPart::Film(f) => crate::workspace::film_name(f),
+        SummaryPart::Engine(e) => t!("setup-part-engine", engine = engine(e)),
+        SummaryPart::Slider(slider, v) => {
+            let value = if v == 0 { "0".into() } else { format!("{v:+}") };
+            match slider {
+                Slider::Brightness => t!("setup-part-brightness", value = value),
+                Slider::Contrast => t!("setup-part-contrast", value = value),
+                Slider::Saturation => t!("setup-part-saturation", value = value),
+            }
+        }
+        SummaryPart::Levels => t!("setup-part-levels"),
+        SummaryPart::Curves { curved: true } => t!("setup-part-curves"),
+        SummaryPart::Curves { curved: false } => t!("setup-part-straight-curves"),
+        SummaryPart::ColorCorrection => t!("setup-part-color-correction"),
+        SummaryPart::NoSharpening => t!("setup-part-no-sharpening"),
+        SummaryPart::Sharpening { amount, radius_px } => t!(
+            "setup-part-sharpening",
+            amount = amount,
+            radius = decimal(f64::from(radius_px), 1)
+        ),
+        SummaryPart::ColorNoise => t!("setup-part-color-noise"),
+        SummaryPart::ModernSharpening { amount, radius_um } => t!(
+            "setup-part-modern-sharpening",
+            amount = decimal(f64::from(amount), 0),
+            radius = decimal(f64::from(radius_um), 0)
+        ),
+    }
+}
+
 /// What a file name preset does when the file exists.
 pub fn conflict(c: Conflict) -> String {
     match c {
@@ -271,6 +411,74 @@ pub fn preset_summary(p: &ExportPreset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn english_sentences_match_the_shared_english() {
+        use flexdrum_imaging::film_guess::Clue;
+        for c in [
+            Clue::OrangeBase,
+            Clue::NeutralFilm,
+            Clue::NoOrangeMask,
+            Clue::TooLittleFilm,
+        ] {
+            assert_eq!(film_clue(c), c.as_str());
+        }
+        for s in flexdrum_imaging::setups::builtins() {
+            assert_eq!(setup_summary(s), s.summary(), "{}", s.name);
+        }
+        let steps = [
+            Step::Connect,
+            Step::Reconnect,
+            Step::HolderRead,
+            Step::Preview,
+            Step::Scan,
+            Step::ReadUsage,
+            Step::CheckFocus,
+            Step::Detail,
+        ];
+        let errors: [StepError<String>; 7] = [
+            StepError::Scanner("x".into()),
+            StepError::NoScanner { why: None },
+            StepError::NoScanner {
+                why: Some("y".into()),
+            },
+            StepError::NothingToReconnect,
+            StepError::NoScannerOnHost,
+            StepError::Unreachable {
+                address: "10.0.0.2".into(),
+                why: "z".into(),
+            },
+            StepError::Incomplete,
+        ];
+        for step in steps {
+            for e in &errors {
+                assert_eq!(step_error(step, e), e.describe(step));
+            }
+        }
+        let failures: [JobFailure<String>; 7] = [
+            JobFailure::Canceled,
+            JobFailure::Removed,
+            JobFailure::HolderChanged {
+                message: "m".into(),
+            },
+            JobFailure::NotScanned,
+            JobFailure::HostLost { why: "w".into() },
+            JobFailure::Incomplete,
+            JobFailure::Scanner("s".into()),
+        ];
+        for f in &failures {
+            assert_eq!(job_failure(f), f.to_string());
+        }
+        let r = Registration {
+            quarter_turns: 1,
+            mirrored: true,
+            angle_deg: 1.25,
+            center: (0.5, 0.5),
+            coverage: 0.64,
+            score: 0.9,
+        };
+        assert_eq!(registration(&r), r.describe());
+    }
 
     #[test]
     fn english_names_match_the_shared_labels() {

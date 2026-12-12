@@ -2,9 +2,9 @@
 title: Welcome
 elements:
 ---
-Flexdrum help is a placeholder for now. The topics will be written once the features and the interface settle.
+The help topics are not complete. We write them when the features and the interface are stable.
 
-Press F1 over any part of the window to see help for it, or open Help > Flexdrum Help.
+To see help for a part of the window, put the pointer on it and press F1. You can also select Help > Flexdrum Help.
 
 - [The viewer](help:viewer)
 - [Keyboard shortcuts and settings](help:shortcuts)

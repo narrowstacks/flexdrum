@@ -175,7 +175,7 @@ impl Workspace {
         .chain(
             FILMS
                 .iter()
-                .map(|&(k, f)| (k, super::super::film_name(f).to_string(), Some(f))),
+                .map(|&(k, f)| (k, super::super::film_name(f), Some(f))),
         )
         .collect();
         let engines: Vec<(&'static str, String, Option<EngineKind>)> = std::iter::once((

@@ -301,7 +301,7 @@ fn focus_check_and_autofocus_scans_work_over_the_network_as_locally() {
     preview_req.preview = true;
     session.send(Command::CheckFocus(preview_req));
     let e = checked(&events).unwrap_err();
-    assert!(e.starts_with("Checking the focus failed"), "{e}");
+    assert!(e.starts_with("Cannot check the focus"), "{e}");
 }
 
 /// What a session answers to a detail scan, up to Idle: the image, or the error's text.
