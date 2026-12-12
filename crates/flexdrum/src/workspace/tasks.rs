@@ -110,6 +110,7 @@ impl Workspace {
     /// Routes closing the window through the quit guard (Quit finds the workspace through
     /// [`main_window`](super::main_window)).
     pub(super) fn install_quit_guard(window: &mut Window, cx: &mut Context<Self>) {
+        super::main_window::register(cx.weak_entity(), window.window_handle(), cx);
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
             weak.upgrade()

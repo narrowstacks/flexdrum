@@ -51,6 +51,14 @@ pub(super) fn workspace(cx: &App) -> Option<Entity<Workspace>> {
     cx.try_global::<MainWindow>()?.workspace.as_ref()?.upgrade()
 }
 
+/// Notes the main window's workspace, from `Workspace::new` (so the UI test harness, which
+/// builds its own window, has one too).
+pub(super) fn register(workspace: WeakEntity<Workspace>, window: AnyWindowHandle, cx: &mut App) {
+    let main = cx.default_global::<MainWindow>();
+    main.window = Some(window);
+    main.workspace = Some(workspace);
+}
+
 /// Opens the main window with `files` (3F or TIFF). `simulator` connects the built-in simulator
 /// and takes a preview.
 pub fn open_main_window(files: Vec<PathBuf>, simulator: bool, cx: &mut App) {
@@ -68,7 +76,7 @@ pub fn open_main_window(files: Vec<PathBuf>, simulator: bool, cx: &mut App) {
         ..TitleBar::window_options()
     };
     let opening = gpui_kit::open_window(options, cx, move |window, cx| {
-        let ws = cx.new(|cx| {
+        cx.new(|cx| {
             let mut w = Workspace::new(window, cx);
             if !files.is_empty() {
                 w.open_paths(files, cx);
@@ -77,11 +85,7 @@ pub fn open_main_window(files: Vec<PathBuf>, simulator: bool, cx: &mut App) {
                 w.demo(cx);
             }
             w
-        });
-        let main = cx.default_global::<MainWindow>();
-        main.window = Some(window.window_handle());
-        main.workspace = Some(ws.downgrade());
-        ws
+        })
     });
     cx.spawn(async move |cx| {
         let opened = opening.await;
