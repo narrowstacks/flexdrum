@@ -713,14 +713,6 @@ pub fn updater_stop() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn dwm_colors_are_abgr() {
-        assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
-    }
-}
-
 // One running copy: the first instance of the named pipe `\\.\pipe\<name>` is the claim
 // (FILE_FLAG_FIRST_PIPE_INSTANCE), held until the process exits. Only this user can write to it
 // (the default pipe DACL gives others read access only), and remote clients are refused.
@@ -864,12 +856,18 @@ pub fn path_to_bytes(path: &std::path::Path) -> Vec<u8> {
 
 pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    if bytes.len() % 2 != 0 {
+    if !bytes.len().is_multiple_of(2) {
         return None;
     }
-    let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-        .collect();
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let units: Vec<u16> = pairs.iter().map(|&c| u16::from_le_bytes(c)).collect();
     Some(std::ffi::OsString::from_wide(&units).into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dwm_colors_are_abgr() {
+        assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
+    }
 }
