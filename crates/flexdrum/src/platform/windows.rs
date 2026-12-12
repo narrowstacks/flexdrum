@@ -724,7 +724,9 @@ pub fn claim_instance(
     on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
 ) -> super::InstanceClaim {
     use super::InstanceClaim;
-    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, GetLastError, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND,
     };
@@ -750,10 +752,11 @@ pub fn claim_instance(
     if handle == INVALID_HANDLE_VALUE {
         // SAFETY: reads this thread's last error.
         let code = unsafe { GetLastError() };
-        if code != ERROR_ACCESS_DENIED {
+        // Another copy has the pipe: access denied for the first-instance flag, or busy when its
+        // one instance already exists (Windows checks the instance count first).
+        if code != ERROR_ACCESS_DENIED && code != ERROR_PIPE_BUSY {
             return InstanceClaim::Unavailable(format!("{pipe}: Windows error {code}"));
         }
-        // Another process has the first instance.
         return match send(&pipe, message) {
             Ok(()) => InstanceClaim::Forwarded,
             Err(e) => InstanceClaim::Unavailable(format!("{pipe}: {e}")),
