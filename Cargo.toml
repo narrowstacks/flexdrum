@@ -26,6 +26,11 @@ plist = "1"
 [profile.release]
 lto = "thin"
 
+# Line numbers in backtraces without full debug info: cold builds about a third faster and
+# smaller target dirs. For a debugger, override with CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+
 # Image processing is unusably slow unoptimised; keep debug builds responsive.
 [profile.dev.package.flexdrum-imaging]
 opt-level = 3
