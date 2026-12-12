@@ -30,7 +30,7 @@ env:
 jobs:
   changes:
     name: Changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       lint: ${{ steps.f.outputs.lint }}
       linux: ${{ steps.f.outputs.linux }}
@@ -81,7 +81,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.lint == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +104,7 @@ jobs:
     name: Test Linux
     needs: [changes, lint]
     if: needs.changes.outputs.linux == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
