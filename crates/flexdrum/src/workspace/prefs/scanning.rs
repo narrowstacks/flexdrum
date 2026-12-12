@@ -103,8 +103,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-batch"),
+                Some(t!("prefs-scanning-batch", "info")),
                 Self::pref_check(
                     "pref-check-holder",
                     t!("prefs-scanning-check-holder"),
@@ -112,7 +113,7 @@ impl Workspace {
                     |s| s.check_holder = !s.check_holder,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-batch-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -121,21 +122,20 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-negative-conversion"),
+                Some(t!("prefs-scanning-negative-conversion", "info")),
                 engine,
-                Some(Self::note(
-                    t!("prefs-scanning-negative-conversion-note"),
-                    cx,
-                )),
+                None,
                 cx,
             ))
             .child(Self::pref_group(
                 &t!("prefs-scanning-group-calibration"),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-every-scan"),
+                Some(t!("prefs-scanning-every-scan", "info")),
                 Self::pref_check(
                     "pref-cal-every",
                     t!("prefs-scanning-cal-every"),
@@ -143,7 +143,7 @@ impl Workspace {
                     |s| s.calibrate_every_scan = !s.calibrate_every_scan,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-every-scan-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -156,8 +156,9 @@ impl Workspace {
                 &t!("prefs-scanning-group-saved-files"),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-3f-files"),
+                Some(t!("prefs-scanning-3f-files", "info")),
                 Self::pref_check(
                     "pref-serial",
                     t!("prefs-scanning-serial"),
@@ -165,7 +166,7 @@ impl Workspace {
                     |s| s.include_serial = !s.include_serial,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-3f-files-note"), cx)),
+                None,
                 cx,
             ))
             .when(self.simulated, |d| {
@@ -178,8 +179,9 @@ impl Workspace {
                     ))
             })
             .child(Self::pref_group(&t!("prefs-scanning-group-negatives"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-batch-fit"),
+                Some(t!("prefs-scanning-batch-fit", "info")),
                 Self::pref_check(
                     "pref-fit-each-scan-alone",
                     t!("prefs-scanning-fit-each-scan-alone"),
@@ -187,15 +189,16 @@ impl Workspace {
                     |s| s.batch.fit_each_scan_alone = !s.batch.fit_each_scan_alone,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-batch-fit-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_group(
                 &t!("prefs-scanning-group-frame-detection"),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-after-preview"),
+                Some(t!("prefs-scanning-after-preview", "info")),
                 Self::pref_check(
                     "pref-detect-after-preview",
                     t!("prefs-scanning-detect-after-preview"),
@@ -203,17 +206,19 @@ impl Workspace {
                     |s| s.batch.detect_after_preview = !s.batch.detect_after_preview,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-after-preview-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-keep-film-base"),
+                Some(t!("prefs-scanning-keep-film-base", "info")),
                 self.margin_stepper(cx),
-                Some(Self::note(t!("prefs-scanning-keep-film-base-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanning-skew"),
+                Some(t!("prefs-scanning-skew", "info")),
                 Self::pref_check(
                     "pref-straighten",
                     t!("prefs-scanning-straighten"),
@@ -221,7 +226,7 @@ impl Workspace {
                     |s| s.straighten_frames = !s.straighten_frames,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanning-skew-note"), cx)),
+                None,
                 cx,
             ))
             .child(self.network_rows(cx))

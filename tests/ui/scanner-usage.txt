@@ -15,7 +15,7 @@ expect-visible pref-scanner-film-scans
 shot scanner-usage.png
 scroll-to pref-scanner-service
 expect-visible pref-scanner-service
-expect-visible pref-clean-official
+expect-visible pref-clean-status
 shot scanner-service.png
 # The preset sets the reminder to a year and leaves the scan count alone.
 expect clean_scans=0 clean_days=0

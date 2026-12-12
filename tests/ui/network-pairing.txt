@@ -15,7 +15,7 @@ expect secret=none
 click-id pref-net-code
 type 1111 2222
 click-id pref-net-pair
-wait-for status: Could not pair with 127.0.0.1:
+wait-for status: Cannot pair with 127.0.0.1:
 expect the code does not match
 expect secret=none
 # The right code pairs and fills in the secret.

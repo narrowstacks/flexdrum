@@ -167,10 +167,11 @@ impl Workspace {
                 })),
             );
         }
-        let rows = div().v_flex().child(Self::pref_row(
+        let rows = div().v_flex().child(Self::pref_row_info(
             &t!("prefs-output-size-by"),
+            Some(t!("prefs-output-size-by", "info")),
             by,
-            Some(Self::note(t!("prefs-output-size-by-note"), cx)),
+            None,
             cx,
         ));
         match s.size_mode {
@@ -260,11 +261,7 @@ impl Workspace {
                     &t!("prefs-output-resolution"),
                     ppi,
                     Some(Self::note(
-                        format!(
-                            "{px} pixels on the long edge, written to the file as {} ppi. The \
-                                 unit follows Settings > Viewer.",
-                            s.print_ppi
-                        ),
+                        t!("prefs-output-resolution-note", px = px, ppi = s.print_ppi),
                         cx,
                     )),
                     cx,
@@ -605,8 +602,9 @@ impl Workspace {
                 folder_note,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-3f-files"),
+                Some(t!("prefs-output-3f-files", "info")),
                 Self::pref_check(
                     "pref-max-compat",
                     t!("prefs-output-max-compat"),
@@ -614,7 +612,7 @@ impl Workspace {
                     |s| s.max_flexcolor_compat = !s.max_flexcolor_compat,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-output-3f-files-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-output-group-file-names"), cx))
@@ -627,10 +625,11 @@ impl Workspace {
                 cx,
             ))
             .when(spec.format == Format::Dng, |d| {
-                d.child(Self::pref_row(
+                d.child(Self::pref_row_info(
                     &t!("prefs-output-negatives"),
+                    Some(t!("prefs-output-negatives", "info")),
                     dng_content,
-                    Some(Self::note(t!("prefs-output-negatives-note"), cx)),
+                    None,
                     cx,
                 ))
             })
@@ -651,18 +650,20 @@ impl Workspace {
                 ))
             })
             .when(eight_bit, |d| {
-                d.child(Self::pref_row(
+                d.child(Self::pref_row_info(
                     &t!("prefs-output-8-bit-samples"),
+                    Some(t!("prefs-output-8-bit-samples", "info")),
                     rounding,
-                    Some(Self::note(t!("prefs-output-8-bit-samples-note"), cx)),
+                    None,
                     cx,
                 ))
             })
             .when(rendered, |d| {
-                d.child(self.size_rows(size, cx)).child(Self::pref_row(
+                d.child(self.size_rows(size, cx)).child(Self::pref_row_info(
                     &t!("prefs-output-output-sharpening"),
+                    Some(t!("prefs-output-output-sharpening", "info")),
                     out_sharpen,
-                    Some(Self::note(t!("prefs-output-output-sharpening-note"), cx)),
+                    None,
                     cx,
                 ))
             })
@@ -680,8 +681,9 @@ impl Workspace {
                     cx,
                 ))
             })
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-location"),
+                Some(t!("prefs-output-location", "info")),
                 Self::pref_check(
                     "pref-gps",
                     t!("prefs-output-gps"),
@@ -689,11 +691,12 @@ impl Workspace {
                     |s| s.export.gps = !s.export.gps,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-output-location-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-round-trip-editing"),
+                Some(t!("prefs-output-round-trip-editing", "info")),
                 Self::pref_check(
                     "pref-link-exports",
                     t!("prefs-output-link-exports"),
@@ -701,13 +704,14 @@ impl Workspace {
                     |s| s.link_exports = !s.link_exports,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-output-round-trip-editing-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-open-exports-in"),
+                Some(t!("prefs-output-open-exports-in", "info")),
                 open_with_row,
-                Some(Self::note(t!("prefs-output-open-exports-in-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -725,10 +729,11 @@ impl Workspace {
             .child(Self::pref_group(&t!("prefs-output-group-credit"), cx))
             .child(self.credit_rows(cx))
             .child(Self::pref_group(&t!("prefs-output-group-color"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-output-color-space"),
+                Some(t!("prefs-output-color-space", "info")),
                 space,
-                Some(Self::note(t!("prefs-output-color-space-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(

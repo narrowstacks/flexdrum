@@ -149,10 +149,11 @@ impl Workspace {
         div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-dev-group-performance"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-overlay"),
+                Some(t!("prefs-dev-overlay", "info")),
                 overlay,
-                Some(Self::note(t!("prefs-dev-overlay-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -168,8 +169,9 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-dev-group-viewer"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-tiles"),
+                Some(t!("prefs-dev-tiles", "info")),
                 Self::pref_check(
                     "pref-dev-tiles",
                     t!("prefs-dev-tiles-check"),
@@ -177,7 +179,7 @@ impl Workspace {
                     |s| s.dev.tile_bounds = !s.dev.tile_bounds,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-dev-tiles-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -193,20 +195,23 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-dev-group-log"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-level"),
+                Some(t!("prefs-dev-level", "info")),
                 level,
-                Some(Self::note(t!("prefs-dev-level-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-detail-for"),
+                Some(t!("prefs-dev-detail-for", "info")),
                 areas,
-                Some(Self::note(t!("prefs-dev-detail-for-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-scsi"),
+                Some(t!("prefs-dev-scsi", "info")),
                 Self::pref_check(
                     "pref-log-scsi",
                     t!("prefs-dev-scsi-check"),
@@ -214,7 +219,7 @@ impl Workspace {
                     |s| s.dev.log.scsi_trace = !s.dev.log.scsi_trace,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-dev-scsi-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -242,14 +247,16 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-diagnostics"),
+                Some(t!("prefs-dev-diagnostics", "info")),
                 diag_buttons,
-                Some(Self::note(t!("prefs-dev-diagnostics-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-dev-scanner-state"),
+                Some(t!("prefs-dev-scanner-state", "info")),
                 tid(
                     "pref-scanner-backups",
                     button(
@@ -262,7 +269,7 @@ impl Workspace {
                     .unavailable(!backups.is_dir())
                     .on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&backups))),
                 ),
-                Some(Self::note(t!("prefs-dev-scanner-state-note"), cx)),
+                None,
                 cx,
             ))
     }

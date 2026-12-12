@@ -5,7 +5,7 @@ use gpui_kit::*;
 
 use super::model::AppSettings;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::switch;
+use crate::widgets::{info_button, switch};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -18,6 +18,18 @@ impl Workspace {
     /// control. The label lines up with the control's first line whatever the control's height.
     pub(in crate::workspace) fn pref_row(
         label: &str,
+        control: impl IntoElement,
+        note: Option<AnyElement>,
+        cx: &App,
+    ) -> Div {
+        Self::pref_row_info(label, None, control, note, cx)
+    }
+
+    /// [`pref_row`](Self::pref_row) with an info card: an ⓘ button after the label that opens
+    /// `info`, the setting's "how it works" text (`docs/style/ui-text.md`).
+    pub(in crate::workspace) fn pref_row_info(
+        label: &str,
+        info: Option<String>,
         control: impl IntoElement,
         note: Option<AnyElement>,
         cx: &App,
@@ -36,8 +48,17 @@ impl Workspace {
                     .h_flex()
                     .justify_end()
                     .text_role(TextRole::Label, cx)
+                    .gap_1()
                     .text_color(p.muted)
-                    .child(label.to_string()),
+                    .child(label.to_string())
+                    .children(info.map(|text| {
+                        info_button(
+                            ElementId::Name(format!("pref-info-{label}").into()),
+                            label,
+                            text,
+                            cx,
+                        )
+                    })),
             )
             .child(
                 div()

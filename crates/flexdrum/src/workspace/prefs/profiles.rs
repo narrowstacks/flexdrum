@@ -130,22 +130,25 @@ impl Workspace {
         let inputs = self.credit_inputs.as_ref();
         div()
             .v_flex()
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-profiles-byline"),
+                Some(t!("prefs-profiles-byline", "info")),
                 field("pref-byline", inputs.map(|c| &c.byline)),
-                Some(Self::note(t!("prefs-profiles-byline-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-profiles-copyright"),
+                Some(t!("prefs-profiles-copyright", "info")),
                 field("pref-copyright", inputs.map(|c| &c.copyright)),
-                Some(Self::note(t!("prefs-profiles-copyright-note"), cx)),
+                None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-profiles-keywords"),
+                Some(t!("prefs-profiles-keywords", "info")),
                 field("pref-keywords", inputs.map(|c| &c.keywords)),
-                Some(Self::note(t!("prefs-profiles-keywords-note"), cx)),
+                None,
                 cx,
             ))
     }

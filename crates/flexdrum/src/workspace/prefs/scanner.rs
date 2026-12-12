@@ -478,25 +478,15 @@ impl Workspace {
         } else {
             status
         };
-        d.child(Self::pref_row(
+        d.child(Self::pref_row_info(
             &t!("prefs-scanner-clean-every"),
+            Some(t!("prefs-scanner-clean-every", "info")),
             div()
                 .h_flex()
                 .gap_4()
                 .child(self.clean_stepper("pref-clean-scans", s.clean_every_scans, true, cx))
                 .child(self.clean_stepper("pref-clean-days", s.clean_every_days, false, cx)),
-            Some(
-                div()
-                    .v_flex()
-                    .gap_1()
-                    .child(Self::note(t!("prefs-scanner-clean-every-note"), cx))
-                    .child(tid(
-                        "pref-clean-official",
-                        Self::note(t!("prefs-scanner-clean-every-note-2"), cx),
-                    ))
-                    .child(Self::note(note, cx))
-                    .into_any_element(),
-            ),
+            Some(tid("pref-clean-status", Self::note(note, cx)).into_any_element()),
             cx,
         ))
         .child(Self::pref_row(
@@ -646,8 +636,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-scanner-simulator"),
+                Some(t!("prefs-scanner-simulator", "info")),
                 Self::pref_check(
                     "pref-stats-sim",
                     t!("prefs-scanner-stats-sim"),
@@ -655,7 +646,7 @@ impl Workspace {
                     |s| s.stats.include_simulator = !s.stats.include_simulator,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-scanner-simulator-note"), cx)),
+                None,
                 cx,
             ));
         if empty {

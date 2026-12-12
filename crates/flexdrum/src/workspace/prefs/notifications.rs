@@ -44,8 +44,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-notifications-stall"),
+                Some(t!("prefs-notifications-stall", "info")),
                 Self::pref_check(
                     "pref-notify-stalled",
                     t!("prefs-notifications-notify-stalled"),
@@ -53,7 +54,7 @@ impl Workspace {
                     |s| s.notify.stalled = !s.notify.stalled,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-notifications-stall-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -74,8 +75,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-notifications-holder"),
+                Some(t!("prefs-notifications-holder", "info")),
                 Self::pref_check(
                     "pref-notify-holder",
                     t!("prefs-notifications-notify-holder"),
@@ -83,7 +85,7 @@ impl Workspace {
                     |s| s.notify.holder = !s.notify.holder,
                     cx,
                 ),
-                Some(Self::note(t!("prefs-notifications-holder-note"), cx)),
+                None,
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-notifications-group-how"), cx))
@@ -111,8 +113,9 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-notifications-when-a-batch-ends"),
+                Some(t!("prefs-notifications-when-a-batch-ends", "info")),
                 Self::pref_check(
                     "pref-finish-sound",
                     t!("prefs-notifications-finish-sound"),
@@ -120,10 +123,7 @@ impl Workspace {
                     |s| s.notify.finish_sound = !s.notify.finish_sound,
                     cx,
                 ),
-                Some(Self::note(
-                    t!("prefs-notifications-when-a-batch-ends-note"),
-                    cx,
-                )),
+                None,
                 cx,
             ))
             .child(Self::pref_row(
@@ -142,15 +142,13 @@ impl Workspace {
                 &t!("prefs-notifications-group-privacy"),
                 cx,
             ))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-notifications-sent-off-this-mac"),
+                Some(t!("prefs-notifications-sent-off-this-mac", "info")),
                 div()
                     .text_role(TextRole::Body, cx)
                     .child(t!("prefs-notifications-nothing")),
-                Some(Self::note(
-                    t!("prefs-notifications-sent-off-this-mac-note"),
-                    cx,
-                )),
+                None,
                 cx,
             ));
         if let Some(p) = self.notification_problem() {

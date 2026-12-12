@@ -16,7 +16,8 @@ struct ProfileSetting {
     labels: [fn() -> String; 2],
     get: fn(&Performance) -> Level,
     set: fn(&mut Performance, Level),
-    note: fn() -> String,
+    /// The setting's info card.
+    info: fn() -> String,
 }
 
 const PROFILE_SETTINGS: [ProfileSetting; 7] = [
@@ -29,7 +30,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.working_size,
         set: |p, l| p.working_size = l,
-        note: || t!("prefs-performance-working-note"),
+        info: || t!("prefs-performance-working", "info"),
     },
     ProfileSetting {
         id: "tiles",
@@ -40,7 +41,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.tile_cache,
         set: |p, l| p.tile_cache = l,
-        note: || t!("prefs-performance-tiles-note"),
+        info: || t!("prefs-performance-tiles", "info"),
     },
     ProfileSetting {
         id: "memory",
@@ -51,7 +52,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.scan_memory,
         set: |p, l| p.scan_memory = l,
-        note: || t!("prefs-performance-memory-note"),
+        info: || t!("prefs-performance-memory", "info"),
     },
     ProfileSetting {
         id: "threads",
@@ -62,7 +63,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.threads,
         set: |p, l| p.threads = l,
-        note: || t!("prefs-performance-threads-note"),
+        info: || t!("prefs-performance-threads", "info"),
     },
     ProfileSetting {
         id: "live",
@@ -73,7 +74,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.live_rate,
         set: |p, l| p.live_rate = l,
-        note: || t!("prefs-performance-live-note"),
+        info: || t!("prefs-performance-live", "info"),
     },
     ProfileSetting {
         id: "animation",
@@ -84,7 +85,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.animation,
         set: |p, l| p.animation = l,
-        note: || t!("prefs-performance-animation-note"),
+        info: || t!("prefs-performance-animation", "info"),
     },
     ProfileSetting {
         id: "jpeg",
@@ -95,7 +96,7 @@ const PROFILE_SETTINGS: [ProfileSetting; 7] = [
         ],
         get: |p| p.jpeg,
         set: |p, l| p.jpeg = l,
-        note: || t!("prefs-performance-jpeg-note"),
+        info: || t!("prefs-performance-jpeg", "info"),
     },
 ];
 
@@ -161,8 +162,9 @@ impl Workspace {
         let mut pane = div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-performance-group-profile"), cx))
-            .child(Self::pref_row(
+            .child(Self::pref_row_info(
                 &t!("prefs-performance-profile"),
+                Some(t!("prefs-performance-profile", "info")),
                 profile,
                 Some(Self::note(profile_note, cx)),
                 cx,
@@ -195,32 +197,33 @@ impl Workspace {
                     })),
                 );
             }
-            pane = pane.child(Self::pref_row(
+            pane = pane.child(Self::pref_row_info(
                 &(k.title)(),
+                Some((k.info)()),
                 control,
-                Some(Self::note((k.note)(), cx)),
+                None,
                 cx,
             ));
         }
-        pane.child(Self::pref_row(
+        pane.child(Self::pref_row_info(
             &t!("prefs-performance-effects-quality"),
+            Some(t!("prefs-performance-effects-quality", "info")),
             self.effects_quality_control(cx),
-            Some(Self::note(t!("prefs-performance-effects-quality-note"), cx)),
+            None,
             cx,
         ))
-        .child(Self::pref_row(
+        .child(Self::pref_row_info(
             &t!("prefs-performance-scan-line"),
+            Some(t!("prefs-performance-scan-line", "info")),
             self.glow_line_switch(cx),
-            Some(Self::note(t!("prefs-performance-scan-line-note"), cx)),
+            None,
             cx,
         ))
-        .child(Self::pref_row(
+        .child(Self::pref_row_info(
             &t!("prefs-performance-preview-color-accuracy"),
+            Some(t!("prefs-performance-preview-color-accuracy", "info")),
             self.view_accuracy_control(cx),
-            Some(Self::note(
-                t!("prefs-performance-preview-color-accuracy-note"),
-                cx,
-            )),
+            None,
             cx,
         ))
     }
