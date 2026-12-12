@@ -7,10 +7,11 @@ use std::time::UNIX_EPOCH;
 
 use flexdrum_imaging::catalog::{Catalog, StoredRoll, next_frame_no};
 use flexdrum_imaging::develop::{self, Film};
-use flexdrum_imaging::document::{PixelEncoding, ScanDocument, SourceInfo};
+use flexdrum_imaging::document::{PixelEncoding, ScanDocument, SourceInfo, read_settings};
 use flexdrum_imaging::hash::FileHashes;
+use flexdrum_imaging::helpers::gray_flexcolor;
 use flexdrum_imaging::image::Image;
-use flexdrum_imaging::settings::{ImageSetting, SettingsList};
+use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::tiff::{TiffFile, tag};
 use flexdrum_imaging::workflow;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -31,6 +32,16 @@ pub struct Thumb {
     pub rgb: Vec<u8>,
 }
 
+/// `img` with every pixel made gray as FlexColor's Gray Modes do, when `s` has a gray Mode.
+fn gray_if_gray_mode(mut img: Image, s: &ImageSetting) -> Image {
+    if develop::is_gray(s) {
+        for p in img.data.as_chunks_mut::<3>().0 {
+            *p = [gray_flexcolor(p); 3];
+        }
+    }
+    img
+}
+
 impl Thumb {
     /// From a developed (display-encoded, 14-bit) image, scaled to [`THUMB_SIDE`].
     pub fn from_developed(img: &Image) -> Thumb {
@@ -46,7 +57,9 @@ impl Thumb {
         }
     }
 
-    /// From 8-bit RGB of any size, turned as `setting` asks and scaled to fit [`THUMB_SIDE`].
+    /// From 8-bit RGB of any size, turned (and for a gray Mode made gray) as `setting` asks and
+    /// scaled to fit [`THUMB_SIDE`]. A 3F's stored thumbnail is from before FlexColor's gray
+    /// conversion, so a B&W scan's thumbnail keeps the film's slight color until this.
     pub fn from_rgb8(
         width: usize,
         height: usize,
@@ -65,7 +78,7 @@ impl Thumb {
                 .collect(),
         };
         let img = match setting {
-            Some(s) => develop::orient_image(img, s),
+            Some(s) => develop::orient_image(gray_if_gray_mode(img, s), s),
             None => img,
         };
         Some(Thumb::from_developed(&img))
@@ -203,19 +216,7 @@ pub fn scan_info(path: &Path) -> Result<ScanInfo> {
             setting: cur,
         });
     }
-    let settings = match ifd0.get(tag::SETTINGS_XML) {
-        Some(e) if e.bytes.len() >= 4 => {
-            let n = o.read_u32(&e.bytes[..4]) as usize;
-            e.bytes
-                .get(4..4 + n)
-                .and_then(|xml| SettingsList::from_xml(xml).ok())
-                .unwrap_or_default()
-        }
-        _ => ifd0
-            .get(tag::SETTINGS_BINARY)
-            .and_then(|e| SettingsList::from_binary(o, &e.bytes).ok())
-            .unwrap_or_default(),
-    };
+    let settings = read_settings(o, &ifd0, path).unwrap_or_default();
     let setting = settings.current().cloned().unwrap_or_else(|| {
         ImageSetting::new(
             "Default",
@@ -823,4 +824,28 @@ fn insert_scan(db: &Connection, file: i64, path: &Path, info: &ScanInfo, now: i6
     )?;
     db.execute("UPDATE scans SET history_seq = 1 WHERE id = ?1", [id])?;
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flexdrum_imaging::settings::ImageCorrection;
+
+    #[test]
+    fn gray_mode_thumbnails_are_gray() {
+        // A slightly green 8-bit thumbnail, as FlexColor stores one for a B&W scan.
+        let rgb: Vec<u8> = [120u8, 130, 112].repeat(40 * 30);
+        let bw = ImageSetting::new("BW", ImageCorrection::bw_negative());
+        let t = Thumb::from_rgb8(40, 30, &rgb, Some(&bw)).unwrap();
+        assert!(
+            t.rgb
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|p| p[0] == p[1] && p[1] == p[2])
+        );
+        let color = ImageSetting::new("C", ImageCorrection::color_negative());
+        let t = Thumb::from_rgb8(40, 30, &rgb, Some(&color)).unwrap();
+        assert_ne!(t.rgb[0], t.rgb[1]);
+    }
 }
