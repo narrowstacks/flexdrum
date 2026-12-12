@@ -1,0 +1,33 @@
+# Scanner firmware for a scanner host that has none: the host reports its firmware when the app
+# connects, and the app sends the set it imported (Send to Host), which the host checks and
+# keeps. The fixture is made-up files that pass the structural checks (never real firmware).
+host-start TEST1-SECRT-FOR22-THE33-HOST4 firmware
+keys secondary-,
+click-id pref-pane-connect
+scroll-to pref-net-secret
+click-id pref-net-secret
+type TEST1-SECRT-FOR22-THE33-HOST4
+keys escape
+click-id dev-net
+wait-for connected: Imacon Flextight 848
+expect remote=true
+expect host firmware: none accepts=true error=None
+# This computer has no set yet, so there is nothing to send.
+keys secondary-,
+scroll-to pref-fw-send-host
+expect-visible pref-fw-send-host
+shot network-firmware-settings-none.png
+click-id pref-fw-import
+expect sheet: Some(Firmware)
+expect-visible fw-send-host
+firmware-fixture fw-fixture
+import-firmware fw-fixture
+wait-for firmware: Checked (not a known release) R185 v10 v3
+shot network-firmware-sheet.png
+click-id fw-send-host
+wait-for host firmware: Checked (not a known release) accepts=true error=None
+expect host firmware sending: false
+expect status: The scanner host has the firmware: Checked (not a known release)
+shot network-firmware-sent.png
+click-id fw-done
+expect sheet: None

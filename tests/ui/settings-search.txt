@@ -1,0 +1,40 @@
+# Settings search: the field at the top of the sidebar lists the settings that match, by label
+# or by the words of their info card, each with its pane. A result opens its pane, marks the
+# row and scrolls it into view. Clearing the field shows the panes again.
+sim
+idle 60
+keys secondary-,
+expect settings pane: Connect
+click-id pref-search
+type gray profile
+expect-visible pref-hit-0
+expect-hidden pref-pane-connect
+shot settings-search.png
+click-id pref-hit-0
+expect settings pane: Color
+expect-visible pref-gray-22
+shot settings-search-hit.png
+# A word only an info card holds finds the row too.
+click-id pref-search
+keys secondary-a
+type encrypted
+click-id pref-hit-0
+expect settings pane: Connect
+# Enter opens the first match.
+click-id pref-search
+keys secondary-a
+type sharpening
+keys enter
+expect settings pane: Export
+expect-visible pref-out-sharpen-standard
+# Nothing matches: a note says so.
+click-id pref-search
+keys secondary-a
+type zzzz
+expect-hidden pref-hit-0
+# Empty again: the panes come back.
+keys secondary-a
+keys backspace
+expect-visible pref-pane-connect
+keys escape
+expect sheet: None

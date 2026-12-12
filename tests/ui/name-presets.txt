@@ -15,7 +15,7 @@ click-id roll-stock
 type portra 400
 expect roll: 2026-050
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 expect names: scans=Default exports=Document name editing=Default template={frame} {n} conflict=counter
 # A new preset starts from the shown one's template.
 click-id name-new

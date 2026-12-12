@@ -51,6 +51,8 @@ fn host_holding(speed: f32, hold: HoldConfig) -> Host {
         hold,
         info: test_info(),
         update: None,
+        firmware: None,
+        accept_firmware: false,
     })
     .unwrap()
 }
@@ -787,6 +789,8 @@ fn pairing_host(code: &str) -> Host {
         hold: in_memory(),
         info: test_info(),
         update: None,
+        firmware: None,
+        accept_firmware: false,
     })
     .unwrap()
 }
@@ -1126,6 +1130,8 @@ fn updating_host(
                 re.fetch_add(1, Ordering::SeqCst);
             }),
         }),
+        firmware: None,
+        accept_firmware: false,
     })
     .unwrap();
     (host, ran, restarted)
@@ -1202,4 +1208,120 @@ fn update_host_is_refused_when_off_or_busy() {
         "{err:?}"
     );
     assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
+/// A host keeping its firmware in `root`, taking firmware from apps or not.
+fn firmware_host(root: &std::path::Path, accept: bool) -> Host {
+    Host::start(HostConfig {
+        bind: "127.0.0.1:0".parse().unwrap(),
+        secret: secret(),
+        source: HostSource::Simulator,
+        name: "test host".into(),
+        sim_speed: SimSpeed::new(0.0),
+        pairing: None,
+        hold: in_memory(),
+        info: test_info(),
+        update: None,
+        firmware: Some(root.to_path_buf()),
+        accept_firmware: accept,
+    })
+    .unwrap()
+}
+
+/// The next firmware report, failing on an error.
+fn host_firmware(events: &async_channel::Receiver<Event>) -> crate::HostFirmware {
+    loop {
+        match recv(events) {
+            Event::HostFirmware(f) => return f,
+            Event::Error { during, error } => panic!("{}", error.describe(during)),
+            _ => {}
+        }
+    }
+}
+
+/// A checked synthetic set, as the app keeps it, and its files.
+fn app_firmware(name: &str) -> (String, Vec<(flextight::firmware::import::Role, Vec<u8>)>) {
+    use flextight::firmware::import;
+    let src = scratch(&format!("{name}-src"));
+    let root = scratch(&format!("{name}-app"));
+    import::write_synthetic_848(&src, 185).unwrap();
+    import::import(&src, &root, &mut |_: &str| {}).unwrap();
+    let inst = import::installed(&root).unwrap().unwrap();
+    let files = import::installed_files(&inst).unwrap();
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&root);
+    (inst.manifest.source, files)
+}
+
+#[test]
+fn an_app_sends_its_firmware_to_a_host_that_has_none() {
+    let root = scratch("fw-host");
+    let host = firmware_host(&root, true);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    session.send(Command::Connect(remote(host.addr(), SECRET)));
+    // The Welcome says the host has none and takes a set.
+    let first = host_firmware(&events);
+    assert_eq!(first.installed, None);
+    assert_eq!(first.error, None);
+    assert!(first.accepts);
+    let (source, files) = app_firmware("fw-send");
+    assert!(session.send_firmware(&source, &files));
+    let after = host_firmware(&events);
+    assert_eq!(after.error, None);
+    let m = after.installed.expect("the host keeps the set");
+    assert_eq!(m.source, source);
+    assert_eq!(m.status(), "Checked (not a known release)");
+    // Stored on the host as a local import is.
+    let stored = flextight::firmware::import::installed(&root)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.manifest, m);
+    // A broken set is refused and the stored one stays.
+    let mut broken = files.clone();
+    broken[1].1.truncate(10);
+    assert!(session.send_firmware(&source, &broken));
+    let refused = host_firmware(&events);
+    assert!(refused.error.unwrap().contains("P3Main.bit"));
+    assert_eq!(refused.installed, Some(m));
+    session.send(Command::Disconnect);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_host_can_refuse_firmware_from_apps() {
+    let root = scratch("fw-refuse");
+    let host = firmware_host(&root, false);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    session.send(Command::Connect(remote(host.addr(), SECRET)));
+    assert!(!host_firmware(&events).accepts);
+    let (source, files) = app_firmware("fw-refuse");
+    assert!(session.send_firmware(&source, &files));
+    let after = host_firmware(&events);
+    assert_eq!(after.installed, None);
+    assert!(after.error.unwrap().contains("does not take firmware"));
+    assert!(
+        flextight::firmware::import::installed(&root)
+            .unwrap()
+            .is_none()
+    );
+    session.send(Command::Disconnect);
+    drop(host);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_host_that_keeps_no_firmware_says_nothing() {
+    // The test hosts keep no firmware, as a host older than the firmware feature: no report.
+    let host = host(0.0);
+    let (session, events) = Session::start_with(SimSpeed::new(0.0));
+    session.send(Command::Connect(remote(host.addr(), SECRET)));
+    loop {
+        match recv(&events) {
+            Event::HostFirmware(f) => panic!("unexpected {f:?}"),
+            Event::Connected { .. } => break,
+            _ => {}
+        }
+    }
+    session.send(Command::Disconnect);
 }

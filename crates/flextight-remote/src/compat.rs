@@ -26,7 +26,11 @@ use serde::{Deserialize, Serialize};
 
 /// The additions to the current major version this build has. Empty at a major version's start;
 /// a new command or event adds its name here, and the end that sends it checks the peer has it.
-pub const FEATURES: &[&str] = &[];
+pub const FEATURES: &[&str] = &[FIRMWARE];
+
+/// The host reports its scanner firmware (`Welcome.firmware`, `ToClient::Firmware`) and takes
+/// a set from the app (`ToHost::SendFirmware`).
+pub const FIRMWARE: &str = "firmware";
 
 /// This build's [`FEATURES`], as a message carries them.
 pub fn features() -> Vec<String> {

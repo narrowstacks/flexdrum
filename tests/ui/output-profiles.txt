@@ -1,11 +1,11 @@
-# Settings > Output: a custom RGB and gray output profile (chosen through the file prompt, kept as
+# Settings > Color and Settings > Export: a custom RGB and gray output profile (chosen through the file prompt, kept as
 # a copy in the config folder), the default byline, copyright and keywords, and roll keywords. A
 # JPEG export carries the profile and the credit.
 sim
 idle 60
 keys secondary-,
-click-id pref-pane-output
-expect settings pane: Output
+click-id pref-pane-color
+expect settings pane: Color
 scroll-to pref-choose-output-profile
 expect output profiles: rgb=None gray=None
 # Custom RGB: the segment asks for a file the first time.
@@ -28,6 +28,7 @@ click-id pref-gray-custom
 expect output profiles: rgb=Some("Test wide gamut RGB") gray=Some("Test gray gamma 1.8")
 shot output-profiles.png
 # Default credit.
+click-id pref-pane-export
 scroll-to pref-byline
 click-id pref-byline
 type D. Default
@@ -42,7 +43,7 @@ click-id pref-format-jpeg
 # Everything persists across a restart.
 restart
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 expect output profiles: rgb=Some("Test wide gamut RGB") gray=Some("Test gray gamma 1.8")
 expect credit: byline=Some("D. Default")
 keys escape
@@ -69,7 +70,7 @@ scroll-to roll-keywords
 shot roll-keywords.png
 # Forgetting a profile falls back to the default space.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-color
 scroll-to pref-forget-output-profile
 click-id pref-forget-output-profile
 expect color: rgb=AdobeRgb

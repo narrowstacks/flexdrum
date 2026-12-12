@@ -8,7 +8,7 @@ idle 60
 expect info Calibration: Reused
 keys secondary-,
 expect sheet: Some(Preferences)
-click-id pref-pane-scanning
+click-id pref-pane-scan
 shot prefs-scanner.png
 click-id pref-cal-every
 expect calibrate_every_scan=true
@@ -19,6 +19,7 @@ click-id pref-idle-less
 click-id pref-idle-less
 click-id pref-idle-less
 expect idle_minutes=9
+click-id pref-pane-export
 click-id pref-serial
 expect include_serial=false
 keys escape
@@ -29,7 +30,9 @@ expect info Calibration: Measured for this scan
 expect-not info Serial
 # Turning both back restores the defaults.
 keys secondary-,
+click-id pref-pane-scan
 click-id pref-cal-every
+click-id pref-pane-export
 click-id pref-serial
 expect scanner prefs: calibrate_every_scan=false idle_minutes=9 include_serial=true
 keys escape

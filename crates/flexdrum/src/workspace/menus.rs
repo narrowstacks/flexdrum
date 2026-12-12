@@ -37,6 +37,7 @@ declare_actions! {
     "Flexdrum" Preferences crate::t!("action-preferences");
     "Flexdrum" ToggleHelp crate::t!("action-toggle-help");
     "Flexdrum" ShowShortcuts crate::t!("action-show-shortcuts");
+    "Flexdrum" ShowWelcomeGuide crate::t!("action-show-welcome-guide");
     "Flexdrum" HideApp crate::t!("action-hide-app");
     "Flexdrum" HideOthers crate::t!("action-hide-others");
     "Flexdrum" ShowAll crate::t!("action-show-all");
@@ -433,6 +434,7 @@ impl Workspace {
             vec![
                 menu_item(ToggleHelp).checked(self.help.is_open()),
                 menu_item(ShowShortcuts),
+                dialog_item(ShowWelcomeGuide),
             ],
         );
         let menus = vec![app, file, edit, scanner, image, view, window, help];
@@ -475,6 +477,8 @@ impl Workspace {
             cx
         ));
         let d = on!(d, ToggleHelp, |this, window, cx| this.toggle_help(cx));
+        let d = on!(d, ShowWelcomeGuide, |this, window, cx| this
+            .open_setup(window, cx));
         let d = on!(d, Open, |this, window, cx| this.open_files(cx));
         let d = on!(d, Save, |this, window, cx| this.save(cx));
         let d = on!(d, SaveAs, |this, window, cx| this

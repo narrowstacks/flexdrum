@@ -7,7 +7,7 @@ use flexdrum_library::settings::ExportSettings;
 
 use crate::t;
 
-/// The first preset in the list: the export choices in Settings > Output as they are.
+/// The first preset in the list: the export choices in Settings > Export as they are.
 pub const SETTINGS: &str = "Settings";
 
 /// A preset's name as shown: the Settings entry is named in the app's language; other names
@@ -298,7 +298,7 @@ impl ExportDraft {
 /// A heading in the sheet's preset list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresetGroup {
-    /// Settings > Output as it is.
+    /// Settings > Export as it is.
     Start,
     Edited,
     /// Both raw kinds: positive and negative.

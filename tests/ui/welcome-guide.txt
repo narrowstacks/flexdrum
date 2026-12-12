@@ -1,0 +1,59 @@
+# The welcome guide: one question at a time, what runs under the question, and the Status panel
+# beside it. A local scanner gets the firmware step; a network scanner gets pairing first.
+# env: FLEXDRUM_SKIP_ONBOARDING=0
+expect sheet: Some(Setup)
+expect-visible setup-choice-local
+expect-visible setup-choice-network
+expect-visible setup-choice-none
+expect-visible setup-status
+shot welcome-guide-connection.png
+# On This Computer: the firmware question, with Back.
+click-id setup-choice-local
+expect-visible setup-fw-choose
+expect-visible setup-fw-download
+expect-visible setup-back
+shot welcome-guide-firmware.png
+firmware-fixture fw-fixture
+import-firmware fw-fixture
+wait-for real scanner: enabled
+expect-visible setup-look
+expect-visible setup-continue
+shot welcome-guide-firmware-done.png
+click-id setup-continue
+expect-visible setup-folder-use
+shot welcome-guide-output.png
+click-id setup-folder-use
+expect-visible setup-files-yes
+expect-visible setup-files-no
+shot welcome-guide-files.png
+click-id setup-files-no
+expect-visible setup-notify
+expect-visible setup-open
+shot welcome-guide-done.png
+# Back on the last page is not there; Esc closes the guide.
+keys escape
+expect sheet: None
+# Help > Welcome Guide and Settings open it again at the first question.
+keys secondary-,
+click-id pref-pane-connect
+scroll-to pref-welcome-guide
+click-id pref-welcome-guide
+expect sheet: Some(Setup)
+expect-visible setup-choice-network
+# On Another Computer: pairing first, then the host's firmware.
+host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
+click-id setup-choice-network
+expect-visible setup-back
+net-found Scan-PC host pair
+click-id setup-host-0
+expect-visible pair-code
+click-id pair-code
+type 2468 1357
+shot welcome-guide-pairing.png
+click-id pair-go
+wait-for connected: Imacon Flextight 848
+expect remote=true
+expect-visible setup-fw-choose
+shot welcome-guide-network-firmware.png
+click-id setup-back
+expect-visible setup-host-0

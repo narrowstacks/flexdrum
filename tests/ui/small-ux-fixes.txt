@@ -21,7 +21,7 @@ expect-hidden empty-sim
 click-id section-output
 click-id names-link
 expect sheet: Some(Preferences)
-expect settings pane: Output
+expect settings pane: Export
 shot small-fixes-names-link-output.png
 keys escape
 expect sheet: None

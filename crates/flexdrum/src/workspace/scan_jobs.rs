@@ -77,7 +77,9 @@ impl Workspace {
     }
 
     pub(super) fn can_scan(&self) -> bool {
-        self.connected.is_some() && !self.busy && (self.simulated || self.fw.ready())
+        self.connected.is_some()
+            && !self.busy
+            && (self.simulated || self.fw.usable(self.session.is_remote()))
     }
 
     /// The crops a scan would make: the target preview's, or its whole frame (turned as the

@@ -169,7 +169,7 @@ pub fn set_badge(failed: u32) {
     imp::set_badge(failed)
 }
 
-/// Opens `file` in `app` (an application the user chose in Settings > Output: a bundle on macOS,
+/// Opens `file` in `app` (an application the user chose in Settings > Export: a bundle on macOS,
 /// a program elsewhere), or in the file's default application when `app` is None. Returns
 /// once the program has been started.
 pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
@@ -264,4 +264,76 @@ pub fn updater_install_now() -> bool {
 /// Shuts the updater down, at quit (WinSparkle asks for it; the others need nothing).
 pub fn updater_stop() {
     imp::updater_stop()
+}
+
+// The app that opens 3F scans (.fff and .3f) when the user double-clicks one. macOS lets an app
+// set it (LaunchServices). Windows 10 and 11 do not: the app registers itself and opens Settings
+// > Default apps, where the user picks it. Linux writes the user's mimeapps.list.
+
+/// What [`open_scans_here`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanDefault {
+    /// The OS now opens 3F scans in Flexdrum.
+    Set,
+    /// The OS lets only the user choose: its settings are open, and the user must pick Flexdrum.
+    UserMustChoose,
+}
+
+/// True where the OS lets only the user set the default (Windows): [`open_scans_here`] opens
+/// the OS settings, and the button says so.
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = imp::DEFAULT_APP_IN_OS_SETTINGS;
+
+/// True when the OS opens 3F scans in Flexdrum, false when it opens them in another app or in
+/// none, None when it cannot tell (for example a build that does not run from its app bundle).
+pub fn opens_scans() -> Option<bool> {
+    imp::opens_scans()
+}
+
+/// Makes Flexdrum the app that opens 3F scans, or, where the OS lets only the user choose,
+/// registers it and opens the OS's settings for the user. It can wait on a child process or the
+/// OS for a moment, so call it off the UI thread.
+pub fn open_scans_here() -> Result<ScanDefault, String> {
+    imp::open_scans_here()
+}
+
+// One running copy (see `crate::single_instance`). macOS and Linux use a Unix socket beside a
+// lock file (`posix.rs`), in `$XDG_RUNTIME_DIR` when it is set and otherwise in the config
+// folder. Windows uses a named pipe; the pipe itself is the claim.
+
+/// How this process's claim to be the one running copy went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstanceClaim {
+    /// No other copy runs. This one now listens, and calls `on_message` for each later launch.
+    First,
+    /// Another copy runs and took the message: this process should exit.
+    Forwarded,
+    /// Neither worked (the reason says why): run as usual, without listening.
+    Unavailable(String),
+}
+
+/// Largest message the running copy reads from a later launch.
+pub const MAX_INSTANCE_MESSAGE: usize = 1 << 20;
+
+/// Claims the one running copy called `name`, or sends `message` to the copy that has the claim.
+/// `dir` is a folder of the user's own for the socket where the OS needs one. `on_message` is
+/// called on a background thread with each message a later launch sends, at most
+/// [`MAX_INSTANCE_MESSAGE`] bytes.
+pub fn claim_instance(
+    name: &str,
+    dir: &Path,
+    message: &[u8],
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) -> InstanceClaim {
+    imp::claim_instance(name, dir, message, on_message)
+}
+
+/// A path as bytes that [`path_from_bytes`] turns back into the same path on this OS, including
+/// names that are not valid Unicode.
+pub fn path_to_bytes(path: &Path) -> Vec<u8> {
+    imp::path_to_bytes(path)
+}
+
+/// The path [`path_to_bytes`] gave `bytes`, or None when they cannot be one.
+pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    imp::path_from_bytes(bytes)
 }

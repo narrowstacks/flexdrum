@@ -2,7 +2,12 @@
 
 use gpui_kit::Window;
 
-pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
+pub use super::posix::{
+    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
+    thread_cpu_time,
+};
+
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 
 pub const MAC: bool = false;
 
@@ -195,3 +200,251 @@ pub fn updater_install_now() -> bool {
 }
 
 pub fn updater_stop() {}
+
+// The application for 3F scans: the freedesktop way, as `xdg-mime default` does it, without
+// needing xdg-utils. The scan type comes from packaging/linux/org.flexdrum.Flexdrum.xml (the
+// .deb installs it for everyone, this code for the user), the default from the user's
+// mimeapps.list, and the application from org.flexdrum.Flexdrum.desktop (the .deb's, or one this
+// code writes for an AppImage or a build from source).
+
+use std::path::{Path, PathBuf};
+
+const SCAN_MIME: &str = "image/x-hasselblad-3f";
+const MIME_PACKAGE: &str = include_str!("../../../../packaging/linux/org.flexdrum.Flexdrum.xml");
+const MIME_FILE: &str = "org.flexdrum.Flexdrum.xml";
+const DESKTOP_ID: &str = "org.flexdrum.Flexdrum.desktop";
+const DEFAULTS: &str = "Default Applications";
+const ADDED: &str = "Added Associations";
+
+fn home_dir(var: &str, fallback: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(fallback)))
+}
+
+fn data_home() -> Option<PathBuf> {
+    home_dir("XDG_DATA_HOME", ".local/share")
+}
+
+fn mimeapps_list() -> Option<PathBuf> {
+    home_dir("XDG_CONFIG_HOME", ".config").map(|c| c.join("mimeapps.list"))
+}
+
+/// The system data folders, where a package puts its desktop file.
+fn data_dirs() -> Vec<PathBuf> {
+    let dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    dirs.split(':')
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// The first application in `list`'s `section` for `mime`.
+fn mimeapps_first(list: &str, section: &str, mime: &str) -> Option<String> {
+    let mut inside = false;
+    for line in list.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == format!("[{section}]");
+        } else if inside
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == mime
+        {
+            return value
+                .split(';')
+                .map(str::trim)
+                .find(|v| !v.is_empty())
+                .map(str::to_string);
+        }
+    }
+    None
+}
+
+/// `list` with `app` first for `mime` in `section`, keeping the other entries and the other
+/// applications for that type.
+fn mimeapps_put_first(list: &str, section: &str, mime: &str, app: &str) -> String {
+    let header = format!("[{section}]");
+    let mut out: Vec<String> = Vec::new();
+    let mut inside = false;
+    let mut seen_section = false;
+    let mut done = false;
+    let entry = |rest: &[&str]| {
+        let mut apps = vec![app];
+        apps.extend(rest.iter().copied().filter(|a| !a.is_empty() && *a != app));
+        format!("{mime}={};", apps.join(";"))
+    };
+    for raw in list.lines() {
+        let line = raw.trim();
+        if line.starts_with('[') {
+            if inside && !done {
+                out.push(entry(&[]));
+                done = true;
+            }
+            inside = line == header;
+            seen_section |= inside;
+        } else if inside
+            && !done
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == mime
+        {
+            let rest: Vec<&str> = value.split(';').map(str::trim).collect();
+            out.push(entry(&rest));
+            done = true;
+            continue;
+        }
+        out.push(raw.to_string());
+    }
+    if inside && !done {
+        out.push(entry(&[]));
+    } else if !seen_section {
+        if out.last().is_some_and(|l| !l.trim().is_empty()) {
+            out.push(String::new());
+        }
+        out.push(header);
+        out.push(entry(&[]));
+    }
+    let mut s = out.join("\n");
+    s.push('\n');
+    s
+}
+
+/// The desktop file for this program when no package installed one: the AppImage itself when
+/// running from one, otherwise this executable.
+fn desktop_entry(exec: &Path) -> String {
+    let template = include_str!("../../../../packaging/linux/flexdrum.desktop");
+    let exec = exec.display().to_string();
+    // The Exec key quotes its program (Desktop Entry spec, "The Exec key").
+    let quoted = format!(
+        "\"{}\"",
+        exec.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('`', "\\`")
+            .replace('$', "\\$")
+    );
+    template
+        .lines()
+        .map(|l| {
+            if l.starts_with("Exec=") {
+                format!("Exec={quoted} %F")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+pub fn opens_scans() -> Option<bool> {
+    let list = std::fs::read_to_string(mimeapps_list()?).unwrap_or_default();
+    Some(mimeapps_first(&list, DEFAULTS, SCAN_MIME).as_deref() == Some(DESKTOP_ID))
+}
+
+pub fn open_scans_here() -> Result<super::ScanDefault, String> {
+    let data = data_home().ok_or("HOME is not set")?;
+    // The scan type, for this user.
+    let mime_dir = data.join("mime");
+    let package = mime_dir.join("packages").join(MIME_FILE);
+    write_file(&package, MIME_PACKAGE)?;
+    match std::process::Command::new("update-mime-database")
+        .arg(&mime_dir)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(s) if !s.success() => log::warn!("update-mime-database: {s}"),
+        Err(e) => log::warn!("update-mime-database: {e}"),
+        Ok(_) => {}
+    }
+    // The application: a package's desktop file, or one for this program.
+    let apps = data.join("applications");
+    let user_desktop = apps.join(DESKTOP_ID);
+    let packaged = data_dirs()
+        .iter()
+        .any(|d| d.join("applications").join(DESKTOP_ID).is_file());
+    if !packaged || user_desktop.is_file() {
+        let exec = std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .or_else(|| std::env::current_exe().ok())
+            .ok_or("cannot find the program file")?;
+        write_file(&user_desktop, &desktop_entry(&exec))?;
+    }
+    // The default.
+    let list_path = mimeapps_list().ok_or("HOME is not set")?;
+    let list = match std::fs::read_to_string(&list_path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}", list_path.display())),
+    };
+    let list = mimeapps_put_first(&list, ADDED, SCAN_MIME, DESKTOP_ID);
+    let list = mimeapps_put_first(&list, DEFAULTS, SCAN_MIME, DESKTOP_ID);
+    write_file(&list_path, &list)?;
+    Ok(super::ScanDefault::Set)
+}
+
+fn write_file(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_list_gets_the_section_and_the_default() {
+        let s = mimeapps_put_first("", DEFAULTS, SCAN_MIME, DESKTOP_ID);
+        assert_eq!(
+            s,
+            "[Default Applications]\nimage/x-hasselblad-3f=org.flexdrum.Flexdrum.desktop;\n"
+        );
+        assert_eq!(
+            mimeapps_first(&s, DEFAULTS, SCAN_MIME).as_deref(),
+            Some(DESKTOP_ID)
+        );
+    }
+
+    #[test]
+    fn flexdrum_goes_first_and_the_other_entries_stay() {
+        let list = "[Added Associations]\ntext/plain=a.desktop;\n\n[Default Applications]\nimage/png=b.desktop;\nimage/x-hasselblad-3f=other.desktop;org.flexdrum.Flexdrum.desktop;\n\n[Removed Associations]\nx/y=c.desktop;\n";
+        let s = mimeapps_put_first(list, DEFAULTS, SCAN_MIME, DESKTOP_ID);
+        assert!(s.contains("image/png=b.desktop;\n"));
+        assert!(s.contains("image/x-hasselblad-3f=org.flexdrum.Flexdrum.desktop;other.desktop;\n"));
+        assert!(s.contains("[Removed Associations]\nx/y=c.desktop;"));
+        assert!(s.contains("text/plain=a.desktop;"));
+        assert_eq!(
+            mimeapps_first(&s, DEFAULTS, SCAN_MIME).as_deref(),
+            Some(DESKTOP_ID)
+        );
+        // Only the section asked for changes.
+        assert_eq!(mimeapps_first(&s, ADDED, SCAN_MIME), None);
+    }
+
+    #[test]
+    fn a_missing_entry_goes_at_the_end_of_its_section() {
+        let list = "[Default Applications]\nimage/png=b.desktop;\n[Removed Associations]\nx/y=c.desktop;\n";
+        let s = mimeapps_put_first(list, DEFAULTS, SCAN_MIME, DESKTOP_ID);
+        assert_eq!(
+            s,
+            "[Default Applications]\nimage/png=b.desktop;\nimage/x-hasselblad-3f=org.flexdrum.Flexdrum.desktop;\n[Removed Associations]\nx/y=c.desktop;\n"
+        );
+    }
+
+    #[test]
+    fn the_desktop_entry_quotes_the_program() {
+        let e = desktop_entry(Path::new("/home/a b/Flexdrum.AppImage"));
+        assert!(e.contains("\nExec=\"/home/a b/Flexdrum.AppImage\" %F\n"));
+        assert!(e.contains("MimeType=image/x-hasselblad-3f;"));
+    }
+
+    #[test]
+    fn the_mime_package_covers_both_extensions() {
+        assert!(MIME_PACKAGE.contains(SCAN_MIME));
+        assert!(MIME_PACKAGE.contains("*.fff") && MIME_PACKAGE.contains("*.3f"));
+    }
+}

@@ -4,7 +4,12 @@ use gpui_kit::Window;
 use objc2_app_kit::{NSColor, NSColorSpace, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
+pub use super::posix::{
+    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
+    thread_cpu_time,
+};
+
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 
 pub const MAC: bool = true;
 
@@ -480,3 +485,72 @@ pub fn updater_install_now() -> bool {
 }
 
 pub fn updater_stop() {}
+
+// The app for 3F scans: LaunchServices' default handler for both scan types, which the app
+// bundle declares in CFBundleDocumentTypes (tools/build-universal.sh). The LS calls are
+// deprecated since macOS 12 but still work, and NSWorkspace's replacement needs macOS 12.
+
+/// ".fff" (the system's type) and ".3f" (declared by the app bundle).
+const SCAN_TYPES: [&str; 2] = ["com.hasselblad.fff-raw-image", "org.flexdrum.3f-scan"];
+/// kLSRolesAll: viewer, editor and shell.
+const LS_ROLES_ALL: u32 = 0xFFFF_FFFF;
+
+#[link(name = "CoreServices", kind = "framework")]
+unsafe extern "C" {
+    fn LSSetDefaultRoleHandlerForContentType(
+        content_type: *const std::ffi::c_void,
+        role: u32,
+        handler: *const std::ffi::c_void,
+    ) -> i32;
+    fn LSCopyDefaultRoleHandlerForContentType(
+        content_type: *const std::ffi::c_void,
+        role: u32,
+    ) -> *mut std::ffi::c_void;
+}
+
+/// The bundle id when the app runs from its bundle (not from `cargo run`).
+fn bundle_id() -> Option<String> {
+    NSBundle::mainBundle()
+        .bundleIdentifier()
+        .map(|s| s.to_string())
+}
+
+/// The default handler's bundle id for one content type, if there is one.
+fn scan_handler(uti: &str) -> Option<String> {
+    let uti = NSString::from_str(uti);
+    // SAFETY: NSString is toll-free bridged to CFString. The result follows the Copy rule, so
+    // Retained takes over the one reference it holds.
+    unsafe {
+        let p = LSCopyDefaultRoleHandlerForContentType(Retained::as_ptr(&uti).cast(), LS_ROLES_ALL);
+        Retained::<NSString>::from_raw(p.cast()).map(|s| s.to_string())
+    }
+}
+
+pub fn opens_scans() -> Option<bool> {
+    let me = bundle_id()?;
+    Some(
+        SCAN_TYPES
+            .iter()
+            .all(|t| scan_handler(t).is_some_and(|h| h.eq_ignore_ascii_case(&me))),
+    )
+}
+
+pub fn open_scans_here() -> Result<super::ScanDefault, String> {
+    let me = bundle_id().ok_or("Flexdrum does not run from its app bundle")?;
+    let handler = NSString::from_str(&me);
+    for t in SCAN_TYPES {
+        let uti = NSString::from_str(t);
+        // SAFETY: two valid NSStrings, bridged to CFString; LaunchServices copies them.
+        let err = unsafe {
+            LSSetDefaultRoleHandlerForContentType(
+                Retained::as_ptr(&uti).cast(),
+                LS_ROLES_ALL,
+                Retained::as_ptr(&handler).cast(),
+            )
+        };
+        if err != 0 {
+            return Err(format!("LaunchServices error {err} for {t}"));
+        }
+    }
+    Ok(super::ScanDefault::Set)
+}

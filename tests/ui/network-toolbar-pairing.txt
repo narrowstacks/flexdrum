@@ -1,0 +1,34 @@
+# A scanner host found on the network shows in the toolbar before it is paired. Clicking it opens
+# the pairing sheet: a wrong code is refused in the sheet, the right one pairs, closes the sheet
+# and connects. The Network scanner settings are at the top of Settings > Scanning.
+host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
+expect secret=none
+net-found Scan-PC host pair
+expect found=1
+expect-visible dev-host-0
+shot network-toolbar-found.png
+click-id dev-host-0
+expect-visible pair-code
+expect-visible pair-host-name
+# A wrong code is refused, and the sheet says why.
+click-id pair-code
+type 1111 2222
+click-id pair-go
+wait-for status: Cannot pair with 127.0.0.1:
+expect-visible pair-error
+expect secret=none
+# The right code (Enter pairs) connects at once.
+click-id pair-code
+keys secondary-a
+type 2468 1357
+shot network-pair-sheet.png
+keys enter
+wait-for connected: Imacon Flextight 848
+expect secret=set
+expect remote=true
+# Network scanner is the first group of Settings > Scanning, with no scroll.
+click-id disconnect
+keys secondary-,
+click-id pref-pane-connect
+expect-visible pref-net-pair
+shot network-settings-top.png

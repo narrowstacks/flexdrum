@@ -6,6 +6,7 @@ sim
 idle 60
 expect style: setting=Rich drawn=Rich
 keys secondary-,
+click-id pref-pane-application
 click-id pref-text-large
 keys escape
 save-bounds inspector viewer-card viewer-image tab-scan tab-develop tab-info section-scan holder-pill res-dropdown res-readout zoom preview scan

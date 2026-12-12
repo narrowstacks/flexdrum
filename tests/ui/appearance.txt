@@ -4,7 +4,8 @@
 sim
 idle 60
 keys secondary-,
-expect settings pane: Appearance
+click-id pref-pane-application
+expect settings pane: Application
 expect look: Dark Amber Normal theme=None surround=DarkGray
 # Rich is hidden for now: Flat is the default and Settings has no Style choice.
 expect style: setting=Flat drawn=Flat

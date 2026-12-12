@@ -14,3 +14,7 @@ DerivedData/
 
 # Python bytecode (tools/release/*.py import each other)
 __pycache__/
+
+.env
+.env.*
+!.env.example

@@ -1,0 +1,28 @@
+# Files dragged onto the window from another application. Over the scan workspace, scans open
+# like File > Open, a folder opens the scans directly in it, and other files are skipped with a
+# status line. Over the library, scans and folders are imported.
+library-fixture scans
+expect-not doc 0:
+# A drag over the window shows the highlight; a drag that leaves removes it.
+file-drag 600 400 scans/loose.fff
+shot file-drop-open.png
+file-leave
+file-drag 600 400 scans/loose.fff notes.txt
+file-drop 600 400
+wait-for doc 0: loose
+expect status: 1 item is not a scan and did not open.
+expect-not 2026-041 01 [scan
+# A folder opens the scans in it, not in its subfolders.
+file-drag 600 400 scans/2026-041
+file-drop 600 400
+wait-for doc 3: 2026-041 03
+expect-not 2026-042
+# In the library, a release imports the scans in the folder and its subfolders (the 4 open
+# scans are in the library already).
+click-id library
+expect library: ok open=true
+file-drag 600 400 scans
+shot file-drop-import.png
+file-drop 600 400
+wait-for Library: 2 added, 0 updated, 4 unchanged
+expect scans=6 rolls=2

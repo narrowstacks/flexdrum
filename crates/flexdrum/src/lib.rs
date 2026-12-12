@@ -21,6 +21,7 @@ pub mod platform;
 pub mod render;
 pub mod scan_cache;
 pub mod secrets;
+pub mod single_instance;
 pub use flexdrum_session as session;
 pub mod theme;
 pub mod tiles;

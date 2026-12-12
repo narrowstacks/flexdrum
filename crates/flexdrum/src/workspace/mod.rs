@@ -24,6 +24,8 @@ mod dx;
 mod empty_states;
 mod export_draft;
 mod export_sheet;
+mod file_default;
+mod file_drop;
 mod filmstrip;
 mod firmware;
 mod focus;
@@ -51,6 +53,7 @@ mod nav_shortcuts;
 mod negative;
 mod network;
 mod notifications;
+mod onboarding;
 mod one_preview;
 mod open_in_app;
 mod open_urls;
@@ -71,6 +74,7 @@ mod scan_progress;
 mod selective_color;
 mod session_events;
 mod settings_links;
+mod setup_sheet;
 mod setups;
 mod sharpening;
 mod shortcut_editor;
@@ -111,7 +115,7 @@ pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use main_window::{open_main_window, reset_menus_when_closed, show_main_window};
 pub use menus::{MOD, bind_keys, menus};
-pub use open_urls::{listen_for_open_requests, queue_open_urls};
+pub use open_urls::{listen_for_open_requests, queue_open_paths, queue_open_urls};
 use prefs::config_dir;
 pub use prefs::{AppSettings, NetworkSettings};
 
@@ -430,6 +434,8 @@ enum Sheet {
     Shortcuts,
     /// Scanner firmware onboarding and import.
     Firmware,
+    /// The welcome guide: one question at a time (`setup_sheet.rs`).
+    Setup,
     /// Choosing which groups of the copied adjustments to paste.
     PasteSelected,
     /// Closing documents with unsaved changes: keep them open, or discard.
@@ -448,6 +454,8 @@ enum Sheet {
     QuitWhileBusy,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
+    /// Pairing with a scanner host found on the network, by the code that it shows.
+    Pair,
 }
 
 impl Sheet {
@@ -458,11 +466,13 @@ impl Sheet {
             Sheet::Preferences => IconName::Settings,
             Sheet::Shortcuts => IconName::Keyboard,
             Sheet::Firmware => IconName::Cpu,
+            Sheet::Setup => IconName::Scan,
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
+            Sheet::Pair => IconName::Wifi,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -570,6 +580,8 @@ pub struct Workspace {
     resolution_note: Option<String>,
     /// The holder and frame list is open over the window (from the toolbar's holder pill).
     holder_open: bool,
+    /// Files from another application are dragged over the window (`file_drop`).
+    file_drag: bool,
     /// The help panel beside the inspector.
     help: help_panel::HelpState,
     /// The menu bar above the toolbar on Windows and Linux, which have no native one; None on
@@ -651,6 +663,9 @@ pub struct Workspace {
     setups: setups::SetupsUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
+    /// The application that opens 3F scans on a double-click (Settings > Export).
+    scan_default: file_default::ScanDefaultUi,
+    setup: setup_sheet::SetupUi,
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
@@ -661,6 +676,7 @@ pub struct Workspace {
     /// The default byline, copyright and keywords fields in Settings.
     credit_inputs: Option<prefs::CreditInputs>,
     network_inputs: Option<network::NetworkInputs>,
+    settings_search: prefs::SettingsSearch,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
     /// A slider per adjustment knob (`flexdrum_imaging::knobs`).
@@ -776,6 +792,10 @@ impl Workspace {
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             this.refresh_display(window, cx);
             this.follow_system_accent(cx);
+            // The user can change the application for 3F scans in the OS settings.
+            if window.is_window_active() && this.output_pane_open() {
+                this.check_scan_default(cx);
+            }
             // Live effects paused in the background (on Intel) start again.
             this.ensure_live_ticker(cx);
         }));
@@ -861,6 +881,7 @@ impl Workspace {
             zoom: false,
             resolution_note: None,
             holder_open: false,
+            file_drag: false,
             help: Default::default(),
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
@@ -913,12 +934,15 @@ impl Workspace {
             library,
             setups: setups::SetupsUi::load(),
             fw: firmware::FirmwareUi::load(),
+            scan_default: Default::default(),
+            setup: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
             pane_focus: cx.focus_handle(),
             names: Default::default(),
             credit_inputs: None,
             network_inputs: None,
+            settings_search: Default::default(),
             key_edit: Default::default(),
             sliders,
             syncing_sliders: false,
@@ -935,6 +959,8 @@ impl Workspace {
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
         ws.start_updates(cx);
+        // Look for scanner hosts on the network from the start, for the toolbar.
+        ws.ensure_network_inputs(window, cx);
         ws
     }
 

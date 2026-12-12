@@ -12,3 +12,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 fff-format.workspace = true
 log.workspace = true
+
+[dev-dependencies]
+# Only to check that the gray weights agree with the app's; the extensions do not link it.
+flexdrum-imaging.workspace = true

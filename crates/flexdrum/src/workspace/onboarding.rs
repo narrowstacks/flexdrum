@@ -1,0 +1,226 @@
+//! The welcome guide asks one question at a time: where the scanner is, then firmware or pairing,
+//! the output folder, the 3F file default, and a last page. This module holds which question
+//! shows and where Back and Skip go. Plain data, so it tests without GPUI; the sheet that draws
+//! it is `setup_sheet.rs`.
+
+/// One question of the welcome guide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Question {
+    /// Where is the scanner?
+    #[default]
+    Connection,
+    /// Local scanner: import the firmware and find the scanner.
+    Firmware,
+    /// Network scanner: pair with the host (then Firmware, sent to the host).
+    Pairing,
+    /// Where scans go.
+    Output,
+    /// Open .fff and .3f files here.
+    Files,
+    /// The last page.
+    Done,
+}
+
+impl Question {
+    /// The test id part for this question.
+    pub(super) fn id(self) -> &'static str {
+        match self {
+            Question::Connection => "connection",
+            Question::Firmware => "firmware",
+            Question::Pairing => "pairing",
+            Question::Output => "output",
+            Question::Files => "files",
+            Question::Done => "done",
+        }
+    }
+
+    /// The step number in "Step N of 4", or `None` on the last page.
+    pub(super) fn number(self) -> Option<usize> {
+        match self {
+            Question::Connection => Some(1),
+            Question::Firmware | Question::Pairing => Some(2),
+            Question::Output => Some(3),
+            Question::Files => Some(4),
+            Question::Done => None,
+        }
+    }
+}
+
+/// The answer to the first question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Link {
+    /// FireWire or SCSI on this computer.
+    Local,
+    /// A host that runs `flexctl serve`.
+    Network,
+    /// No scanner now: files and the simulator.
+    NoScanner,
+}
+
+/// Where the user is in the guide.
+#[derive(Clone, Debug, Default)]
+pub(super) struct SetupFlow {
+    question: Question,
+    link: Option<Link>,
+}
+
+impl SetupFlow {
+    pub(super) fn question(&self) -> Question {
+        self.question
+    }
+
+    pub(super) fn link(&self) -> Option<Link> {
+        self.link
+    }
+
+    /// The answer to the first question. No scanner skips step 2.
+    pub(super) fn choose(&mut self, link: Link) {
+        self.link = Some(link);
+        self.question = match link {
+            Link::Local => Question::Firmware,
+            Link::Network => Question::Pairing,
+            Link::NoScanner => Question::Output,
+        };
+    }
+
+    /// The question after this one. Skip and each question's own buttons go here.
+    pub(super) fn next(&mut self) {
+        self.question = match self.question {
+            Question::Connection => {
+                // Skip on the first question: no scanner for now.
+                self.link = Some(Link::NoScanner);
+                Question::Output
+            }
+            // A network scanner gets the firmware from this computer too.
+            Question::Pairing => Question::Firmware,
+            Question::Firmware => Question::Output,
+            Question::Output => Question::Files,
+            Question::Files | Question::Done => Question::Done,
+        };
+    }
+
+    pub(super) fn back(&mut self) {
+        self.question = match self.question {
+            Question::Connection | Question::Pairing => Question::Connection,
+            Question::Firmware => match self.link {
+                Some(Link::Network) => Question::Pairing,
+                _ => Question::Connection,
+            },
+            Question::Output => match self.link {
+                Some(Link::Local | Link::Network) => Question::Firmware,
+                _ => Question::Connection,
+            },
+            Question::Files => Question::Output,
+            Question::Done => Question::Files,
+        };
+    }
+
+    /// Back shows on every question but the first and the last page.
+    pub(super) fn can_back(&self) -> bool {
+        !matches!(self.question, Question::Connection | Question::Done)
+    }
+
+    /// Skip shows on every question; the last page only closes.
+    pub(super) fn can_skip(&self) -> bool {
+        self.question != Question::Done
+    }
+
+    /// The four segments of the progress bar: done, current, or to do.
+    pub(super) fn segments(&self) -> [Segment; 4] {
+        let at = self.question.number().map_or(4, |n| n - 1);
+        std::array::from_fn(|i| match i.cmp(&at) {
+            std::cmp::Ordering::Less => Segment::Done,
+            std::cmp::Ordering::Equal => Segment::Current,
+            std::cmp::Ordering::Greater => Segment::ToDo,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Segment {
+    Done,
+    Current,
+    ToDo,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_selects_step_two() {
+        for (link, q) in [
+            (Link::Local, Question::Firmware),
+            (Link::Network, Question::Pairing),
+            (Link::NoScanner, Question::Output),
+        ] {
+            let mut f = SetupFlow::default();
+            f.choose(link);
+            assert_eq!(f.question(), q);
+            assert_eq!(f.link(), Some(link));
+        }
+    }
+
+    #[test]
+    fn next_walks_to_done_and_stops() {
+        let mut f = SetupFlow::default();
+        f.choose(Link::Local);
+        let mut seen = vec![f.question()];
+        for _ in 0..4 {
+            f.next();
+            seen.push(f.question());
+        }
+        assert_eq!(
+            seen,
+            [
+                Question::Firmware,
+                Question::Output,
+                Question::Files,
+                Question::Done,
+                Question::Done
+            ]
+        );
+        assert!(!f.can_skip() && !f.can_back());
+    }
+
+    #[test]
+    fn skip_on_the_first_question_means_no_scanner() {
+        let mut f = SetupFlow::default();
+        f.next();
+        assert_eq!(f.question(), Question::Output);
+        assert_eq!(f.link(), Some(Link::NoScanner));
+        f.back();
+        assert_eq!(f.question(), Question::Connection);
+    }
+
+    #[test]
+    fn back_returns_to_the_page_the_answer_selected() {
+        let mut f = SetupFlow::default();
+        f.choose(Link::Network);
+        f.next();
+        assert_eq!(f.question(), Question::Firmware);
+        f.next();
+        assert_eq!(f.question(), Question::Output);
+        f.back();
+        assert_eq!(f.question(), Question::Firmware);
+        f.back();
+        assert_eq!(f.question(), Question::Pairing);
+        f.back();
+        assert_eq!(f.question(), Question::Connection);
+        assert!(!f.can_back());
+    }
+
+    #[test]
+    fn segments_follow_the_step_number() {
+        use Segment::*;
+        let mut f = SetupFlow::default();
+        assert_eq!(f.segments(), [Current, ToDo, ToDo, ToDo]);
+        f.choose(Link::Local);
+        assert_eq!(f.segments(), [Done, Current, ToDo, ToDo]);
+        f.next();
+        f.next();
+        f.next();
+        assert_eq!(f.question(), Question::Done);
+        assert_eq!(f.segments(), [Done; 4]);
+    }
+}

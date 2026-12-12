@@ -68,10 +68,12 @@
 //!                          which a fast scan could run on
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   host-start SECRET      start a scanner host (the simulator, at the app's sim speed) on this
-//!                          machine with SECRET and put its address in Settings > Scanning >
+//!                          machine with SECRET and put its address in Settings > Connect >
 //!                          Network scanner; from then on `sim-hold`, `sim-step`, `sim-release`
 //!                          and `sim-fault` act on the host's simulator
 //!   host-start SECRET pair=CODE  the same, in pairing mode with CODE (8 digits)
+//!   host-start SECRET firmware  the same, keeping scanner firmware (none at first) that the app
+//!                          can send it
 //!   net-found NAME ADDRESS [pair]  as if mDNS found a scanner host NAME at ADDRESS (`host`:
 //!                          the one `host-start` started), in pairing mode with `pair`;
 //!                          Settings must have been opened once
@@ -160,6 +162,7 @@
 //!                          scrolls its panel first when needed
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
+//!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
 //!   expect-same-size A B   fail unless A and B are drawn at the same width and height
 //!   style rich|flat        switch the style (Settings no longer offers Rich; this turns it on)
@@ -860,6 +863,16 @@ impl Harness {
                     ));
                 }
             }
+            "expect-whole" => {
+                let id = rest.trim();
+                let placed = self.placed_soon(id)?;
+                if !Self::fully_in_view(&placed) {
+                    return Err(format!(
+                        "{id} is cut off: drawn at {:?} but clipped to {:?}",
+                        placed.bounds, placed.clip
+                    ));
+                }
+            }
             "expect-left-of" => {
                 let usage = "expect-left-of A B";
                 let mut ids = rest.split_whitespace();
@@ -1042,6 +1055,43 @@ impl Harness {
                 }
                 let m = Self::modifiers(parts)?;
                 self.drag_between(Self::point(n[0], n[1]), Self::point(n[2], n[3]), m);
+            }
+            // Files from another application: "file-drag X Y PATH..." enters the window with
+            // them (paths under the output folder), "file-drop X Y" releases them, "file-leave"
+            // takes them out again.
+            "file-drag" => {
+                let mut parts = rest.split_whitespace();
+                let mut n = [0f32; 2];
+                for v in &mut n {
+                    *v = parts
+                        .next()
+                        .ok_or("file-drag X Y PATH...")?
+                        .parse()
+                        .map_err(|e| format!("file-drag: {e}"))?;
+                }
+                let paths: Vec<_> = parts.map(output_path).collect();
+                let position = Self::point(n[0], n[1]);
+                self.cx.simulate_event(
+                    w,
+                    FileDropEvent::Entered {
+                        position,
+                        paths: ExternalPaths(paths.into()),
+                    },
+                );
+                self.cx
+                    .simulate_event(w, FileDropEvent::Pending { position });
+                self.pump(20);
+            }
+            "file-drop" => {
+                let n = nums()?;
+                let position = Self::point(n[0], n[1]);
+                self.cx
+                    .simulate_event(w, FileDropEvent::Submit { position });
+                self.pump(50);
+            }
+            "file-leave" => {
+                self.cx.simulate_event(w, FileDropEvent::Exited);
+                self.pump(20);
             }
             "double-click" => {
                 let n = nums()?;
@@ -1349,6 +1399,16 @@ impl Harness {
                 self.pump(50);
             }
             "host-start" => {
+                // `firmware` last: the host keeps firmware (none at first) and takes the app's.
+                let (rest, firmware) = match rest.trim().strip_suffix(" firmware") {
+                    Some(r) => (r, true),
+                    None => (rest.trim(), false),
+                };
+                let firmware = firmware.then(|| {
+                    let root = output_path("host-firmware");
+                    let _ = std::fs::remove_dir_all(&root);
+                    root
+                });
                 let (secret, pair) = match rest.trim().split_once(" pair=") {
                     Some((s, code)) => (s, Some(code)),
                     None => (rest.trim(), None),
@@ -1373,6 +1433,8 @@ impl Harness {
                         flexdrum_session::remote::compat::Install::Standalone,
                     ),
                     update: None,
+                    accept_firmware: firmware.is_some(),
+                    firmware,
                 })
                 .map_err(|e| format!("host-start: {e}"))?;
                 let address = host.addr().to_string();

@@ -8,7 +8,7 @@
 -app-name = Flexdrum
 -flexcolor = FlexColor
 
-## Length units (Settings > Viewer > Units, crop fields, grid)
+## Length units (Settings > View > Units, crop fields, grid)
 
 # Unit names in Settings.
 units-mm-name = Millimeters
@@ -65,6 +65,7 @@ action-check-for-updates = Check for Updates
 action-preferences = Settings
 action-toggle-help = { -app-name } Help
 action-show-shortcuts = Keyboard Shortcuts
+action-show-welcome-guide = Welcome Guide
 action-hide-app = Hide { -app-name }
 action-hide-others = Hide Others
 action-show-all = Show All
@@ -264,6 +265,7 @@ step-failed-scan = Scan failed
 step-failed-read-usage = Cannot read the usage log
 step-failed-check-focus = Cannot check the focus
 step-failed-detail = Cannot scan the detail
+step-failed-send-firmware = Cannot send the firmware
 step-error = { $failed }: { $error }
 step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
@@ -398,7 +400,10 @@ toolbar-reconnect-waiting = Connect again now. { -app-name } waits for the scann
 toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is ready, connect again.
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
-toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
+toolbar-connect-network-tooltip = The scanner host in Settings > Connect > Network scanner
+toolbar-pair = Pair With { $host }
+toolbar-pair-tooltip = { $host } is a scanner host on this network. Pair with the host to use its scanner.
+toolbar-host-tooltip = The scanner host at { $address }
 toolbar-use-simulator = Use simulator
 toolbar-find-scanners = Find scanners
 toolbar-export = Export
@@ -427,6 +432,7 @@ library-import-scans = Import scans...
 sheet-settings = Settings
 sheet-about = About
 sheet-firmware = Scanner Firmware
+sheet-welcome-guide = Welcome Guide
 sheet-shortcuts = Keyboard Shortcuts
 sheet-paste-adjustments = Paste Adjustments
 sheet-unsaved-changes = Unsaved Changes
@@ -450,12 +456,18 @@ about-ijg = JPEG export is based in part on the work of the Independent JPEG Gro
 
 # The accessible name of the ⓘ button beside a setting. $label: the setting's label (Batch fit).
 info-about = About { $label }
-prefs-pane-appearance = Appearance
-prefs-pane-scanning = Scanning
-prefs-pane-scanner = Scanner
-prefs-pane-output = Output
-prefs-pane-viewer = Viewer
-prefs-pane-performance = Performance
+prefs-pane-connect = Connect
+prefs-pane-scan = Scan
+prefs-pane-view = View
+prefs-pane-color = Color
+prefs-pane-export = Export
+prefs-pane-scanner-care = Scanner care
+prefs-pane-application = Application
+prefs-section-workflow = Workflow
+prefs-section-other = Other
+prefs-group-appearance = Appearance
+prefs-search-placeholder = Search settings
+prefs-search-none = No settings match.
 prefs-pane-notifications = Notifications
 prefs-pane-shortcuts = Shortcuts
 prefs-pane-shortcuts-title = Keyboard Shortcuts
@@ -537,11 +549,11 @@ reveal-in-file-manager = { $os ->
 trash-trash = Trash
 trash-recycle-bin = Recycle Bin
 
-## Settings > Viewer
+## Settings > View and Settings > Color (display)
 
-prefs-viewer-group-color = Color
+prefs-viewer-group-color = Display
 prefs-viewer-color-management = Color management
-    .info = { -app-name } converts the image through the color space of the export (Settings > Output) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
+    .info = { -app-name } converts the image through the color space of the export (Settings > Color) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
 prefs-viewer-manage-display = Show images as they export, matched to the display
 prefs-viewer-cache = Cache
     .info = { -app-name } keeps working copies and focus maps of scans here, so a scan opens again without a full read of its file. When the cache is full, the items not used for the longest time go first.
@@ -605,7 +617,7 @@ status-display-profile = Display profile: { $profile }
 # $file: the chosen file's path; $error: why it cannot be used, in English for now.
 status-display-profile-failed = Cannot use { $file }: { $error }
 
-## Settings > Scanning
+## Settings > Scan
 
 prefs-scanning-group-new-documents = New documents
 prefs-scanning-holder = Holder
@@ -621,8 +633,7 @@ prefs-scanning-every-scan = Every scan
     .info = When this is off, { -app-name } uses the last calibration again, as { -flexcolor } does.
 prefs-scanning-cal-every = Calibrate before every scan
 prefs-scanning-recalibrate-after-idle = Recalibrate after idle
-prefs-scanning-group-saved-files = Saved files
-prefs-scanning-3f-files = 3F files
+prefs-scanning-3f-files = Serial number
     .info = Exported TIFFs never contain the serial number.
 prefs-scanning-serial = Include the scanner's serial number
 prefs-scanning-group-simulator = Simulator
@@ -641,7 +652,7 @@ prefs-scanning-skew = Skew
     .info = { -app-name } 3F and TIFF files are straight. Save for { -flexcolor } keeps the box without the turn.
 prefs-scanning-straighten = Straighten skewed frames
 
-## Settings > Scanner
+## Settings > Connect: the scanner
 
 prefs-scanner-group-statistics = Statistics
 prefs-scanner-group-scanner = Scanner
@@ -649,7 +660,7 @@ prefs-scanner-model = Model
 prefs-scanner-model-note = Connect a scanner or the simulator to see its details.
 prefs-scanner-model-2 = Model
 prefs-scanner-serial-number = Serial number
-prefs-scanner-serial-number-note = Partly hidden. See Settings > Scanning > 3F files.
+prefs-scanner-serial-number-note = Partly hidden. See Settings > Export > Serial number.
 prefs-scanner-firmware = Firmware
 prefs-scanner-connection = Connection
 prefs-scanner-calibration = Calibration
@@ -675,7 +686,7 @@ prefs-scanner-breakdown = Breakdown
 prefs-scanner-activity = Activity
 prefs-scanner-activity-note = Scans dark, previews light.
 
-## Settings > Output
+## Settings > Export
 
 prefs-output-size-by = Size by
     .info = { -app-name } never makes a small image larger. { -app-name } resizes in linear light.
@@ -685,12 +696,22 @@ prefs-output-long-edge-2-note = Percent of the scan size.
 prefs-output-long-edge-3 = Long edge
 prefs-output-resolution = Resolution
 # $px: pixels on the long edge (6000); $ppi: whole pixels per inch (300).
-prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file. The unit follows Settings > Viewer.
+prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file. The unit follows Settings > View.
 prefs-output-group-files = Files
 prefs-output-folder = Folder
 prefs-output-3f-files = 3F files
     .info = Also writes the binary settings that { -flexcolor } versions before 4.x read. This applies only to 3F files that you save for { -flexcolor }.
 prefs-output-max-compat = Maximum { -flexcolor } compatibility
+prefs-output-open-scans = Open .fff and .3f
+    .info = When you double-click a 3F scan (.fff or .3f), your computer opens it in one application. On macOS and Linux, { -app-name } sets itself as that application. Windows lets only you set it: Windows Settings opens, and you select { -app-name } there.
+prefs-output-open-scans-button = Make { -app-name } the Default
+# Windows: the button only opens Settings > Default apps, where the user selects the application.
+prefs-output-open-scans-button-windows = Open Default Apps
+prefs-output-open-scans-yes = { -app-name } opens .fff and .3f files.
+prefs-output-open-scans-no = Another application opens .fff and .3f files.
+prefs-output-open-scans-choose = In Windows Settings, select { -app-name } for .fff and for .3f.
+# $error: the reason from the operating system.
+prefs-output-open-scans-failed = { -app-name } cannot set the application for 3F scans: { $error }
 prefs-output-group-file-names = File names
 prefs-output-group-export = Export
 prefs-output-format = Format
@@ -715,7 +736,7 @@ prefs-output-open-exports-in = Open exports in
 prefs-output-after-exporting = After exporting
 prefs-output-open-after-export = Open each export after it is written
 prefs-output-group-credit = Credit
-prefs-output-group-color = Color
+prefs-output-group-color = Exports
 prefs-output-color-space = Color space
     .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } engine starts from the scanner profile. Print and Flat start from sRGB.
 prefs-output-rgb-profile = RGB profile
@@ -723,7 +744,7 @@ prefs-output-gray-images = Gray images
 prefs-output-gray-profile = Gray profile
 prefs-output-scanner-profile = Scanner profile
 
-## Settings > Performance
+## Settings > Application: performance
 
 prefs-performance-group-profile = Profile
 prefs-performance-profile = Profile
@@ -750,7 +771,7 @@ prefs-notifications-stalled-after = Stalled after
 prefs-notifications-disconnect = Disconnect
 prefs-notifications-notify-disconnected = The scanner disconnects during a batch
 prefs-notifications-holder = Holder
-    .info = This notification works only when Settings > Scanning checks the holder before each batch scan.
+    .info = This notification works only when Settings > Scan checks the holder before each batch scan.
 prefs-notifications-notify-holder = The holder changes during a batch
 prefs-notifications-group-how = How
 prefs-notifications-window = Window
@@ -767,7 +788,7 @@ prefs-notifications-sent-off-this-mac = Sent off this Mac
     .info = Notifications stay on this computer. { -app-name } cannot send them to a phone or a webhook yet.
 prefs-notifications-group-status = Status
 
-## Settings > Profiles
+## Settings > Export: credit
 
 prefs-profiles-byline = Byline
     .info = If the roll has no photographer, { -app-name } writes this name as the photographer. The name goes into EXIF Artist, XMP creator and IPTC by-line.
@@ -825,7 +846,7 @@ prefs-performance-machine = { $chip }, { $memory }, { $cores ->
 # $auto: the profile Auto picks (Full); $machine: prefs-performance-machine.
 prefs-performance-profile-note = Auto selects { $auto } on this computer ({ $machine }).
 prefs-notifications-nothing = Nothing
-# Placeholders in the credit fields (Settings > Output).
+# Placeholders in the credit fields (Settings > Export).
 prefs-output-byline-placeholder = Your name
 prefs-output-copyright-placeholder = (c) 2026 Your name
 prefs-output-keywords-placeholder = film, scan, 35mm
@@ -868,7 +889,7 @@ prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR is set and replaces this folder.
 # $profile: the scanner (input) profile's name.
 status-scanner-profile = Scanner profile: { $profile }
 
-## Settings > Scanner: statistics and maintenance
+## Settings > Scanner care: statistics and maintenance
 
 # $error: why the statistics database could not open, in English.
 prefs-scanner-stats-unavailable = Statistics are not available: { $error }
@@ -1002,7 +1023,7 @@ prefs-scanner-export-json = Export JSON...
 prefs-scanner-reset = Reset...
 prefs-scanner-reset-confirm = Reset all statistics
 prefs-scanner-reset-confirm-note = Click again to delete all recorded passes and events. Cleanings stay.
-prefs-scanner-export-note = Exports contain all statistics. Serial numbers follow Settings > Scanning > 3F files.
+prefs-scanner-export-note = Exports contain all statistics. Serial numbers follow Settings > Export > Serial number.
 
 ## Library
 
@@ -1220,7 +1241,7 @@ export-group-user = My presets
 export-name-empty = Type a name.
 export-name-builtin = A built-in preset has this name. Type a different name.
 export-lossless = Lossless
-# The first preset: the export choices in Settings > Output as they are.
+# The first preset: the export choices in Settings > Export as they are.
 export-preset-settings = Settings
 export-preset-name = Preset name
 export-preset-saved = Saved preset { $name }.
@@ -1344,7 +1365,7 @@ disk-short = { $what ->
         [scan] This scan
        *[export] This export
     } writes about { $need }. The disk of { $folder } has { $free } free. { -app-name } keeps { $spare } free, and this file goes past that limit. If the disk becomes full, the file is incomplete.
-disk-short-help = Make some space free, select a different output folder (Settings > Output), or scan fewer crops or at a lower resolution.
+disk-short-help = Make some space free, select a different output folder (Settings > Export), or scan fewer crops or at a lower resolution.
 status-disk-canceled = Canceled. Not enough disk space.
 
 ## Linked exports (round trip)
@@ -1418,6 +1439,100 @@ firmware-later = Later
 firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
+
+## Welcome guide (one question at a time)
+
+# $step: 1 to 4. $name: the question, by its key.
+setup-kicker = Step { $step } of 4 · { $name ->
+    [connection] Connection
+    [firmware] Firmware
+    [pairing] Pairing
+    [output] Output
+   *[files] Files
+}
+setup-kicker-done = Done
+setup-status = Status
+setup-again-note = Help > Welcome Guide opens this again.
+setup-back = Back
+setup-skip = Skip
+setup-skip-note = You can do this later in Settings.
+setup-continue = Continue
+setup-connection-title = Where is your Flextight?
+setup-choice-local = On This Computer
+    .note = Connected by FireWire or SCSI.
+setup-choice-network = On Another Computer
+    .note = That computer runs flexctl serve.
+setup-choice-none = No Scanner Now
+    .note = Open files or use the simulator.
+setup-fw-title = Add the scanner firmware.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies three files from it and checks each file.
+setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
+setup-fw-select = Select File...
+setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
+# $step: what the import does now.
+setup-busy-firmware = { -app-name } reads the installer: { $step }...
+setup-busy-looking = { -app-name } looks for the scanner...
+setup-busy-pairing = { -app-name } waits for the host...
+setup-busy-sending = { -app-name } sends the firmware to the host...
+setup-busy-files = { -app-name } changes the file setting...
+# $name: the scanner, such as "Imacon Flextight 848".
+setup-scanner-connected = Connected: { $name }
+setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then look again.
+setup-connect = Connect
+setup-look-again = Look Again
+setup-pair-title = Which computer has the scanner?
+setup-pair-body = Select the computer, then type the code that it shows.
+setup-pair-none-found = { -app-name } found no scanner host on this network. Start flexctl serve on that computer.
+setup-output-title = Where do your scans go?
+setup-output-body = { -app-name } saves scans and exports in this folder.
+setup-folder-change = Change...
+setup-folder-use = Use This Folder
+setup-files-title = Open .fff and .3f files in { -app-name }?
+setup-files-body = Then a double-click on a scan opens it in { -app-name }. { -app-name } does not change this without your permission.
+setup-files-body-windows = Only you can change this in Windows. { -app-name } opens Default Apps. Select { -app-name } for .fff and for .3f.
+setup-files-no = Not Now
+setup-done-title = Ready to scan.
+setup-done-scanner = Put a holder in the scanner and make a preview.
+setup-done-no-scanner = Open a 3F or TIFF file. You can connect a scanner from the toolbar at any time.
+setup-notify = Notify me when a batch ends
+setup-preview = Make a Preview
+setup-open-file = Open a File
+setup-simulator = Try the Simulator
+setup-fact-firmware = Firmware
+# $status: the firmware set's state, such as "Verified".
+setup-fact-firmware-ok = { $status }
+setup-fact-firmware-not-needed = Not necessary for files
+setup-fact-scanner = Scanner
+# $name: the simulated scanner's name.
+setup-fact-scanner-simulator = { $name } (simulator)
+setup-fact-scanner-none = None
+setup-fact-scanner-not-connected = Not connected
+setup-fact-output = Output folder
+setup-fact-files = .fff and .3f files
+setup-fact-files-ok = Open in { -app-name }
+setup-fact-files-not-now = Not now
+setup-fact-not-set = Not set
+prefs-welcome-guide = Welcome guide
+    .info = The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.
+prefs-welcome-guide-button = Open Welcome Guide
+
+## Scanner firmware on a scanner host
+
+firmware-host-step = Send to the scanner host
+firmware-host-note = The scanner host has no firmware. { -app-name } sends the firmware from this computer. The host checks the firmware before it keeps it.
+firmware-host-note-done = The scanner host has firmware. Send the firmware again only to replace the set on the host.
+firmware-host-note-refuses = The scanner host does not accept firmware from this application. On the scanner host, import the firmware with flexctl firmware import.
+firmware-send-to-host = Send to Host
+firmware-sending = Sending firmware...
+# $status: the firmware set's state on the host, such as "Verified".
+status-firmware-sent = The scanner host has the firmware: { $status }
+# $error: why the host did not keep the firmware.
+firmware-host-refused = The scanner host did not keep the firmware: { $error }
+status-host-firmware-needed = The scanner host has no scanner firmware. Send the firmware from this computer.
+# $files: the firmware files and their versions on the scanner host.
+firmware-host-installed = Scanner host: Flextight 848 firmware, { $status }: { $files }
+firmware-host-none = The scanner host has no firmware.
+prefs-host-firmware = Scanner host firmware
 
 ## File name presets
 
@@ -2295,6 +2410,14 @@ docs-closed = Closed { $count ->
 docs-read-failed = Cannot read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Cannot open { $path }: { $error }
+# Shown over the window while files from another application are dragged over it.
+drop-hint-open = Release to open the scans
+drop-hint-import = Release to import into the library
+# After a release of files on the window: the files that are not scans, and folders with no scans.
+status-drop-skipped = { $count ->
+    [one] { $count } item is not a scan and did not open.
+   *[other] { $count } items are not scans and did not open.
+}
 scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
 scan-reading-holder = Reading the holder...
 scan-previewing = Previewing { $frame }...
@@ -2327,7 +2450,7 @@ network-found =
     }
 network-paired = Paired with { $host } at { $address }. Connect the host from the device list.
 network-pair-failed = Cannot pair with { $address }: { $error }
-network-secret-needed = Type the secret of the scanner host in Settings > Scanning. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
+network-secret-needed = Type the secret of the scanner host in Settings > Connect. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
 network-address-placeholder = scanpc.local or 192.168.1.20
 network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.
@@ -2352,6 +2475,13 @@ secret-save-failed = Cannot save the secret in the system credential store ({ $w
 ## Scanner host and app versions (the Update Needed sheet)
 
 sheet-host-compat = Update Needed
+sheet-pair = Pair With Scanner Host
+pair-sheet-cancel = Cancel
+pair-sheet-pair = Pair
+pair-sheet-type-code = Type the { $digits }-digit code that the host shows. Then click Pair.
+pair-sheet-start-pairing = The host is not in pairing mode. On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
+pair-sheet-state-ready = Pairing mode
+pair-sheet-state-waiting = Not in pairing mode
 host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.
 host-compat-status-app-old = { -app-name } is too old for the scanner host. Update { -app-name }.
 host-compat-status-feature = The flexctl on the scanner host cannot do this command. Update flexctl on the host.

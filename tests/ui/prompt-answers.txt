@@ -34,7 +34,7 @@ idle 30
 expect-no-file "exported frame 2.tif"
 # Output folder Choose (Settings > Output): a folder with a space.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 answer "out:scan folder"
 click-id pref-choose-dir
 wait-for New scans go to

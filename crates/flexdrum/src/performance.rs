@@ -29,7 +29,7 @@ use crate::memory_budget::Budget;
 use crate::platform::Machine;
 use crate::workspace::{AppSettings, EffectsQuality};
 
-/// The profile chosen in Settings > Performance.
+/// The profile chosen in Settings > Application.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Profile {
     /// Reduced or Full by the machine ([`auto`]).

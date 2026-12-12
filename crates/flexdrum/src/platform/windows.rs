@@ -29,6 +29,8 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = true;
+
 pub const MAC: bool = false;
 
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in
@@ -719,6 +721,344 @@ pub fn updater_stop() {
         // SAFETY: called once, at quit, after `init`.
         unsafe { (api.cleanup)() }
     }
+}
+
+// The application for 3F scans. Windows 10 and 11 do not let an application set a default
+// (Settings keeps it, behind a hash that only Settings writes). So Flexdrum registers as an
+// application for .fff and .3f (the installer does it, see packaging/windows/flexdrum.iss; a build
+// without the installer does it here, for the user) and opens Settings > Default apps at its own
+// page, where the user selects it. Windows 11 opens that page from the link; Windows 10 opens
+// Default apps.
+
+const SCAN_PROGID: &str = "Flexdrum.Scan";
+const SCAN_EXTENSIONS: [&str; 2] = [".fff", ".3f"];
+const CAPABILITIES: &str = "Software\\Flexdrum\\Capabilities";
+const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
+/// The value name under RegisteredApplications, and the Settings page's name for the app.
+const REGISTERED_NAME: &str = "Flexdrum";
+
+fn reg_string(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    value: Option<&str>,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::RRF_RT_REG_SZ;
+    let key = wide(key.as_ref());
+    let value = value.map(|v| wide(v.as_ref()));
+    let value_ptr = value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+    let mut buf = [0u16; 1024];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: NUL-terminated names and a buffer of `size` bytes.
+    let err = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            value_ptr,
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if err != 0 {
+        return None;
+    }
+    let len = (size as usize / 2).min(buf.len());
+    let end = buf[..len].iter().position(|&c| c == 0).unwrap_or(len);
+    Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// Sets a string value under HKEY_CURRENT_USER, making the key when it is missing.
+fn reg_set_user(key: &str, value: Option<&str>, data: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{REG_SZ, RegSetKeyValueW};
+    let k = wide(key.as_ref());
+    let v = value.map(|v| wide(v.as_ref()));
+    let d = wide(data.as_ref());
+    // SAFETY: NUL-terminated strings; the size counts the data's bytes with its NUL.
+    let err = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            k.as_ptr(),
+            v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+            REG_SZ,
+            d.as_ptr().cast(),
+            (d.len() * 2) as u32,
+        )
+    };
+    if err == 0 {
+        Ok(())
+    } else {
+        Err(format!("registry error {err} at {key}"))
+    }
+}
+
+/// True when the user's choice for `ext` is Flexdrum. The choice is in UserChoiceLatest on
+/// newer Windows 11 builds and UserChoice before them.
+fn user_choice_is_flexdrum(ext: &str) -> Option<bool> {
+    let base = format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{ext}");
+    let prog = ["UserChoiceLatest", "UserChoice"]
+        .iter()
+        .find_map(|k| reg_string(HKEY_CURRENT_USER, &format!("{base}\\{k}"), Some("ProgId")))?;
+    Some(
+        prog.eq_ignore_ascii_case(SCAN_PROGID)
+            || prog.eq_ignore_ascii_case("Applications\\flexdrum.exe"),
+    )
+}
+
+pub fn opens_scans() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::HKEY_CLASSES_ROOT;
+    Some(SCAN_EXTENSIONS.iter().all(|ext| {
+        user_choice_is_flexdrum(ext).unwrap_or_else(|| {
+            // No choice made: the extension's own class decides.
+            reg_string(HKEY_CLASSES_ROOT, ext, None)
+                .is_some_and(|p| p.eq_ignore_ascii_case(SCAN_PROGID))
+        })
+    }))
+}
+
+/// Registers Flexdrum for 3F scans for this user, as the installer does for the machine.
+fn register_for_user() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find the program file: {e}"))?;
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    let classes = "Software\\Classes";
+    reg_set_user(&format!("{classes}\\{SCAN_PROGID}"), None, "3F scan")?;
+    reg_set_user(
+        &format!("{classes}\\{SCAN_PROGID}\\shell\\open\\command"),
+        None,
+        &command,
+    )?;
+    for ext in SCAN_EXTENSIONS {
+        reg_set_user(
+            &format!("{classes}\\{ext}\\OpenWithProgids"),
+            Some(SCAN_PROGID),
+            "",
+        )?;
+        reg_set_user(
+            &format!("{CAPABILITIES}\\FileAssociations"),
+            Some(ext),
+            SCAN_PROGID,
+        )?;
+    }
+    reg_set_user(CAPABILITIES, Some("ApplicationName"), "Flexdrum")?;
+    reg_set_user(
+        CAPABILITIES,
+        Some("ApplicationDescription"),
+        "Scanning and film conversion for Flextight scanners",
+    )?;
+    reg_set_user(REGISTERED_APPS, Some(REGISTERED_NAME), CAPABILITIES)?;
+    // SAFETY: SHCNE_ASSOCCHANGED takes no items.
+    unsafe {
+        windows_sys::Win32::UI::Shell::SHChangeNotify(
+            windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
+            windows_sys::Win32::UI::Shell::SHCNF_IDLIST,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    Ok(())
+}
+
+pub fn open_scans_here() -> Result<super::ScanDefault, String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CLASSES_ROOT, HKEY_LOCAL_MACHINE};
+    let machine = reg_string(HKEY_LOCAL_MACHINE, REGISTERED_APPS, Some(REGISTERED_NAME)).is_some();
+    let user = reg_string(HKEY_CURRENT_USER, REGISTERED_APPS, Some(REGISTERED_NAME)).is_some();
+    let class = reg_string(
+        HKEY_CLASSES_ROOT,
+        &format!("{SCAN_PROGID}\\shell\\open\\command"),
+        None,
+    )
+    .is_some();
+    let per_user = if machine && class {
+        false
+    } else {
+        register_for_user()?;
+        true
+    };
+    let param = if per_user || user {
+        "registeredAppUser"
+    } else {
+        "registeredAppMachine"
+    };
+    std::process::Command::new("explorer")
+        .arg(format!("ms-settings:defaultapps?{param}={REGISTERED_NAME}"))
+        .spawn()
+        .map_err(|e| format!("cannot open Settings: {e}"))?;
+    Ok(super::ScanDefault::UserMustChoose)
+}
+
+// One running copy: the first instance of the named pipe `\\.\pipe\<name>` is the claim
+// (FILE_FLAG_FIRST_PIPE_INSTANCE), held until the process exits. Only this user can write to it
+// (the default pipe DACL gives others read access only), and remote clients are refused.
+
+pub fn claim_instance(
+    name: &str,
+    _dir: &std::path::Path,
+    message: &[u8],
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) -> super::InstanceClaim {
+    use super::InstanceClaim;
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, GetLastError, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
+    };
+
+    let pipe = pipe_name(name);
+    let wide = wide(std::ffi::OsStr::new(&pipe));
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide.as_ptr(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            64 * 1024,
+            0,
+            std::ptr::null(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        // SAFETY: reads this thread's last error.
+        let code = unsafe { GetLastError() };
+        // Another copy has the pipe: access denied for the first-instance flag, or busy when its
+        // one instance already exists (Windows checks the instance count first).
+        if code != ERROR_ACCESS_DENIED && code != ERROR_PIPE_BUSY {
+            return InstanceClaim::Unavailable(format!("{pipe}: Windows error {code}"));
+        }
+        return match send(&pipe, message) {
+            Ok(()) => InstanceClaim::Forwarded,
+            Err(e) => InstanceClaim::Unavailable(format!("{pipe}: {e}")),
+        };
+    }
+    // The handle crosses to the listener thread as an integer (a raw pointer is not Send).
+    let handle = handle as usize;
+    std::thread::Builder::new()
+        .name("one-copy".into())
+        .spawn(move || listen(handle as _, on_message))
+        .map_or_else(
+            |e| InstanceClaim::Unavailable(format!("listener thread: {e}")),
+            |_| InstanceClaim::First,
+        )
+}
+
+/// Serves the pipe instance `handle` for the life of the process: one client at a time, read to
+/// the end, then disconnected for the next.
+fn listen(
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) {
+    use std::os::windows::io::FromRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, GetLastError};
+    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
+
+    // Reads through std; ManuallyDrop keeps the handle open after each client.
+    // SAFETY: `handle` is a valid pipe handle this thread owns for the life of the process.
+    let mut pipe = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_handle(handle) });
+    loop {
+        // SAFETY: a synchronous pipe handle, no OVERLAPPED.
+        let connected = unsafe { ConnectNamedPipe(handle, std::ptr::null_mut()) } != 0
+            // SAFETY: reads this thread's last error.
+            || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
+        if connected {
+            match read_request(&mut pipe) {
+                Ok(msg) => on_message(msg),
+                Err(e) => log::warn!("one running copy: read a launch request: {e}"),
+            }
+        } else {
+            log::warn!("one running copy: {}", std::io::Error::last_os_error());
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        // SAFETY: disconnects the client (if any) from a handle this thread owns.
+        unsafe { DisconnectNamedPipe(handle) };
+    }
+}
+
+/// One request: a little-endian u32 length and the message, answered with one byte. The sender
+/// waits for that byte before it closes its end: a client that closes before the listener has
+/// called `ConnectNamedPipe` would otherwise lose its message (ERROR_NO_DATA).
+fn read_request(pipe: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Write};
+    let mut len = [0u8; 4];
+    pipe.read_exact(&mut len)?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > super::MAX_INSTANCE_MESSAGE {
+        return Err(std::io::Error::other(format!("{len} bytes is too long")));
+    }
+    let mut msg = vec![0; len];
+    pipe.read_exact(&mut msg)?;
+    pipe.write_all(&[1])?;
+    pipe.flush()?;
+    Ok(msg)
+}
+
+/// Writes `message` to the running copy, and lets it take the foreground (Windows gives focus
+/// only to the process the user started, which is this one). The one pipe instance serves one
+/// launch at a time, so a busy pipe is waited for.
+fn send(pipe: &str, message: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+    use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+
+    // SAFETY: no pointers.
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    let wide = wide(std::ffi::OsStr::new(pipe));
+    let mut tries = 0;
+    let mut file = loop {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe)
+        {
+            Ok(f) => break f,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && tries < 10 => {
+                tries += 1;
+                // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call.
+                unsafe { WaitNamedPipeW(wide.as_ptr(), 500) };
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    file.write_all(&(message.len() as u32).to_le_bytes())?;
+    file.write_all(message)?;
+    file.flush()?;
+    // Wait for the running copy to say it has the message (see `read_request`).
+    let mut ack = [0u8; 1];
+    std::io::Read::read_exact(&mut file, &mut ack)
+}
+
+/// `\\.\pipe\<name>`, with the user's name so two users on one PC each have their own copy.
+fn pipe_name(name: &str) -> String {
+    let user: String = std::env::var("USERNAME")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    format!(r"\\.\pipe\{name}-{user}")
+}
+
+/// UTF-16 code units, little-endian: Windows paths can hold unpaired surrogates.
+pub fn path_to_bytes(path: &std::path::Path) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str()
+        .encode_wide()
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    if !bytes.len().is_multiple_of(2) {
+        return None;
+    }
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let units: Vec<u16> = pairs.iter().map(|&c| u16::from_le_bytes(c)).collect();
+    Some(std::ffi::OsString::from_wide(&units).into())
 }
 
 #[cfg(test)]

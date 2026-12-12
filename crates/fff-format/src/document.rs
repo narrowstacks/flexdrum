@@ -409,6 +409,50 @@ pub struct ScanDocument {
     pub iptc: Vec<u8>,
 }
 
+/// Reads the settings list of a 3F from its IFD0: the XML tag, else FlexColor's own fallbacks
+/// (the binary list, then the legacy tag). A file with none gives an empty list. `path` names
+/// the setting of a legacy file. The app, the library and Quick Look all read settings here.
+pub fn read_settings(o: ByteOrder, ifd0: &tiff::Ifd, path: &Path) -> Result<SettingsList> {
+    Ok(match ifd0.get(tag::SETTINGS_XML) {
+        Some(e) if e.bytes.len() >= 4 => {
+            let n = o.read_u32(&e.bytes[..4]) as usize;
+            let xml = e
+                .bytes
+                .get(4..4 + n)
+                .ok_or_else(|| Error::Format("settings length past tag".into()))?;
+            SettingsList::from_xml(xml)?
+        }
+        // FlexColor's own fallbacks (`ReadSettings` 0x3874c0): binary list, then legacy.
+        _ => match (
+            ifd0.get(tag::SETTINGS_BINARY),
+            ifd0.get(tag::SETTINGS_LEGACY),
+        ) {
+            (Some(e), _) => SettingsList::from_binary(o, &e.bytes).unwrap_or_else(|err| {
+                log::warn!("binary settings (tag 0xB4C5) not usable: {err}");
+                SettingsList::default()
+            }),
+            (None, Some(e)) => {
+                let name = path
+                    .file_stem()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let created = std::fs::metadata(path)
+                    .and_then(|m| m.created())
+                    .ok()
+                    .map(|t| DateTime::from_system(t).to_plist());
+                SettingsList::from_legacy(o, &e.bytes, &name, created).unwrap_or_else(|err| {
+                    log::warn!("legacy settings (tag 0xB4C0) not usable: {err}");
+                    SettingsList::default()
+                })
+            }
+            (None, None) => {
+                log::warn!("no settings tag (0xC519, 0xB4C5 or 0xB4C0)");
+                SettingsList::default()
+            }
+        },
+    })
+}
+
 impl ScanDocument {
     /// A document whose Created and Modified dates are the source's creation time.
     pub fn new(
@@ -719,44 +763,7 @@ impl ScanDocument {
                 "unsupported 3F image: {samples} samples, {bits} bits"
             )));
         }
-        let mut settings = match ifd0.get(tag::SETTINGS_XML) {
-            Some(e) if e.bytes.len() >= 4 => {
-                let n = o.read_u32(&e.bytes[..4]) as usize;
-                let xml = e
-                    .bytes
-                    .get(4..4 + n)
-                    .ok_or_else(|| Error::Format("settings length past tag".into()))?;
-                SettingsList::from_xml(xml)?
-            }
-            // FlexColor's own fallbacks (`ReadSettings` 0x3874c0): binary list, then legacy.
-            _ => match (
-                ifd0.get(tag::SETTINGS_BINARY),
-                ifd0.get(tag::SETTINGS_LEGACY),
-            ) {
-                (Some(e), _) => SettingsList::from_binary(o, &e.bytes).unwrap_or_else(|err| {
-                    log::warn!("binary settings (tag 0xB4C5) not usable: {err}");
-                    SettingsList::default()
-                }),
-                (None, Some(e)) => {
-                    let name = path
-                        .file_stem()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_default();
-                    let created = std::fs::metadata(path)
-                        .and_then(|m| m.created())
-                        .ok()
-                        .map(|t| DateTime::from_system(t).to_plist());
-                    SettingsList::from_legacy(o, &e.bytes, &name, created).unwrap_or_else(|err| {
-                        log::warn!("legacy settings (tag 0xB4C0) not usable: {err}");
-                        SettingsList::default()
-                    })
-                }
-                (None, None) => {
-                    log::warn!("no settings tag (0xC519, 0xB4C5 or 0xB4C0)");
-                    SettingsList::default()
-                }
-            },
-        };
+        let mut settings = read_settings(o, &ifd0, path)?;
         if settings.settings.is_empty() {
             settings
                 .settings

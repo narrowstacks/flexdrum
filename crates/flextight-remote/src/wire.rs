@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
+use flextight::firmware::import::Role;
 use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
@@ -20,7 +21,9 @@ use snow::StatelessTransportState;
 
 use super::{ClientId, Secret};
 use crate::compat::{self, HostInfo, Mismatch};
-use crate::{Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Step, StepError};
+use crate::{
+    Command, Event, HostFirmware, JobFailure, LiveTarget, RowBand, ScanJob, Step, StepError,
+};
 
 /// The protocol's major version. Both ends must speak the same one; it goes up only for a
 /// change an older end cannot work with. An addition is a feature instead ([`crate::compat`]),
@@ -597,6 +600,65 @@ pub enum ToHost {
     Skip(u64),
     Reorder(Vec<u64>),
     Ping,
+    /// The app's scanner firmware, for a host that has none ([`compat::FIRMWARE`]). The
+    /// payload is the files' bytes one after the other, in the order and lengths of `files`.
+    /// `source`: what the app imported the set from. The host checks the files as an import
+    /// does, stores them and answers with [`ToClient::Firmware`].
+    SendFirmware {
+        source: String,
+        files: Vec<FirmwarePart>,
+    },
+}
+
+/// One file of [`ToHost::SendFirmware`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FirmwarePart {
+    pub role: Role,
+    pub len: u32,
+}
+
+/// The message and payload that send `files` (from `source`) to a host.
+pub fn send_firmware(source: &str, files: &[(Role, Vec<u8>)]) -> (ToHost, Vec<u8>) {
+    let parts = files
+        .iter()
+        .map(|(role, data)| FirmwarePart {
+            role: *role,
+            len: data.len() as u32,
+        })
+        .collect();
+    let payload = files.iter().flat_map(|(_, d)| d.iter().copied()).collect();
+    (
+        ToHost::SendFirmware {
+            source: source.to_string(),
+            files: parts,
+        },
+        payload,
+    )
+}
+
+/// The files of a [`ToHost::SendFirmware`]: `payload` cut as `parts` say. An error when the
+/// lengths do not add up to the payload.
+pub fn firmware_files(
+    parts: &[FirmwarePart],
+    payload: &[u8],
+) -> Result<Vec<(Role, Vec<u8>)>, String> {
+    let total: u64 = parts.iter().map(|p| u64::from(p.len)).sum();
+    if total != payload.len() as u64 {
+        return Err(format!(
+            "the files come to {total} bytes, but {} arrived",
+            payload.len()
+        ));
+    }
+    let mut at = 0;
+    Ok(parts
+        .iter()
+        .map(|p| {
+            let end = at + p.len as usize;
+            let data = payload[at..end].to_vec();
+            at = end;
+            (p.role, data)
+        })
+        .collect())
 }
 
 impl ToHost {
@@ -628,6 +690,7 @@ impl ToHost {
             | ToHost::Skip(_)
             | ToHost::Reorder(_)
             | ToHost::Ping => None,
+            ToHost::SendFirmware { .. } => Some(compat::FIRMWARE),
         }
     }
 
@@ -662,6 +725,10 @@ pub enum ToClient {
         info: Option<HostInfo>,
         #[serde(default)]
         features: Vec<String>,
+        /// The host's scanner firmware; None from a host without [`compat::FIRMWARE`], and
+        /// left out then, so the Welcome reads as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        firmware: Option<HostFirmware>,
     },
     /// Before Welcome: the host is still finishing job `job` for this client, whose connection
     /// dropped mid-scan.
@@ -672,6 +739,8 @@ pub enum ToClient {
     /// The host serves another client; the connection closes.
     Busy(String),
     Event(WireEvent),
+    /// The host's scanner firmware after a [`ToHost::SendFirmware`] ([`compat::FIRMWARE`]).
+    Firmware(HostFirmware),
     /// Rows of a scan; the payload is the rows' samples, little-endian u16. `live` rows are
     /// shown as they arrive; the rest are the tail a finished image needs that was not sent live.
     Rows {
@@ -831,6 +900,8 @@ pub enum Outgoing {
         event: WireEvent,
     },
     Event(WireEvent),
+    /// [`Event::HostFirmware`], which goes as [`ToClient::Firmware`].
+    Firmware(HostFirmware),
 }
 
 /// Splits an event into what goes on the wire.
@@ -935,6 +1006,7 @@ pub fn outgoing(e: Event) -> Outgoing {
             }
         }
         Event::Idle => Outgoing::Event(WireEvent::Idle),
+        Event::HostFirmware(f) => Outgoing::Firmware(f),
         Event::Error { during, error } => Outgoing::Event(WireEvent::Error {
             during,
             error: error.map(|e| (&e).into()),
@@ -1285,6 +1357,7 @@ mod tests {
                     install: compat::Install::Standalone,
                 }),
                 features: vec!["detail".into()],
+                firmware: None,
             },
             ToClient::Finishing {
                 job: 3,
@@ -1570,6 +1643,54 @@ mod tests {
             let text = e.describe(Step::Connect);
             let back: StepError = through(e.map(|e| WireError::from(&e))).map(Into::into);
             assert_eq!(back.describe(Step::Connect), text);
+        }
+    }
+
+    #[test]
+    fn firmware_goes_as_its_bytes_and_comes_apart_the_same() {
+        let files = vec![
+            (Role::OsCode, vec![1u8, 2, 3]),
+            (Role::MainFpga, vec![4u8]),
+            (Role::CcdFpga, Vec::new()),
+        ];
+        let (msg, payload) = send_firmware("Mac", &files);
+        assert_eq!(msg.feature(), Some(compat::FIRMWARE));
+        assert_eq!(
+            serde_json::to_string(&msg).unwrap(),
+            r#"{"SendFirmware":{"source":"Mac","files":[{"role":"os_code","len":3},{"role":"main_fpga","len":1},{"role":"ccd_fpga","len":0}]}}"#
+        );
+        let ToHost::SendFirmware { files: parts, .. } = msg else {
+            panic!("not SendFirmware");
+        };
+        assert_eq!(firmware_files(&parts, &payload).unwrap(), files);
+        assert!(firmware_files(&parts, &payload[1..]).is_err());
+        assert!(firmware_files(&parts, &[payload.clone(), vec![0]].concat()).is_err());
+    }
+
+    #[test]
+    fn an_older_client_reads_a_welcome_with_firmware() {
+        let report = HostFirmware {
+            installed: None,
+            error: Some("damaged".into()),
+            accepts: true,
+        };
+        let welcome = ToClient::Welcome {
+            host: "scanpc".into(),
+            held: Vec::new(),
+            info: None,
+            features: compat::features(),
+            firmware: Some(report.clone()),
+        };
+        let json = serde_json::to_string(&welcome).unwrap();
+        // A Welcome without the field (an older host) reads as no report.
+        let older = r#"{"Welcome":{"host":"scanpc","held":[]}}"#;
+        match serde_json::from_str::<ToClient>(older).unwrap() {
+            ToClient::Welcome { firmware, .. } => assert_eq!(firmware, None),
+            other => panic!("{other:?}"),
+        }
+        match serde_json::from_str::<ToClient>(&json).unwrap() {
+            ToClient::Welcome { firmware, .. } => assert_eq!(firmware, Some(report)),
+            other => panic!("{other:?}"),
         }
     }
 }

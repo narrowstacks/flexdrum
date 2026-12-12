@@ -61,7 +61,8 @@ impl Workspace {
         self.save_settings(cx);
     }
 
-    pub(super) fn viewer_pane(&mut self, cx: &mut Context<Self>) -> Div {
+    /// The View pane, and the display rows that the Color pane shows.
+    pub(super) fn viewer_pane(&mut self, cx: &mut Context<Self>) -> (Div, Div) {
         let s = self.settings.clone();
 
         let mut live_effect = segmented(cx);
@@ -206,7 +207,7 @@ impl Workspace {
             ))
             .into_any_element();
 
-        div()
+        let color = div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-viewer-group-color"), cx))
             .child(Self::pref_row_info(
@@ -223,13 +224,6 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_row_info(
-                &t!("prefs-viewer-cache"),
-                Some(t!("prefs-viewer-cache", "info")),
-                cache,
-                None,
-                cx,
-            ))
-            .child(Self::pref_row_info(
                 &t!("prefs-viewer-preview-color-accuracy"),
                 Some(t!("prefs-viewer-preview-color-accuracy", "info")),
                 accuracy,
@@ -241,8 +235,17 @@ impl Workspace {
                 display_row,
                 Some(display_note),
                 cx,
-            ))
+            ));
+        let view = div()
+            .v_flex()
             .child(Self::pref_group(&t!("prefs-viewer-group-image"), cx))
+            .child(Self::pref_row_info(
+                &t!("prefs-viewer-cache"),
+                Some(t!("prefs-viewer-cache", "info")),
+                cache,
+                None,
+                cx,
+            ))
             .child(Self::pref_row(
                 &t!("prefs-viewer-histogram"),
                 Self::pref_check(
@@ -358,7 +361,8 @@ impl Workspace {
                 self.glow_line_switch(cx),
                 None,
                 cx,
-            ))
+            ));
+        (view, color)
     }
 
     /// Effects quality (Auto, Light, Full): in Viewer > Live scan, and under the performance

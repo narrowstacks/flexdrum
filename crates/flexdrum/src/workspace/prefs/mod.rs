@@ -11,8 +11,12 @@ mod profiles;
 mod rows;
 mod scanner;
 mod scanning;
+mod search;
 mod viewer;
 
+use std::collections::HashMap;
+
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -29,6 +33,16 @@ pub use model::{
 };
 pub(super) use model::{CACHE_GB, config_dir, load_input_profile};
 pub(super) use profiles::CreditInputs;
+pub(super) use rows::SearchHit;
+
+/// The search field at the top of the Settings sidebar, and each pane's scroll (a search result
+/// scrolls its pane to the row).
+#[derive(Default)]
+pub(in crate::workspace) struct SettingsSearch {
+    input: Option<Entity<InputState>>,
+    query: String,
+    scrolls: HashMap<SettingsPane, ScrollHandle>,
+}
 
 actions!(settings_sheet, [PreviousPane, NextPane]);
 
@@ -47,10 +61,14 @@ impl Workspace {
             self.ensure_name_inputs(window, cx);
             self.ensure_credit_inputs(window, cx);
             self.ensure_network_inputs(window, cx);
+            self.ensure_settings_search(window, cx);
         }
         if sheet == Sheet::Preferences {
-            if self.settings.settings_pane == SettingsPane::Scanner {
+            if shows_usage(self.settings.settings_pane) {
                 self.request_usage();
+            }
+            if self.settings.settings_pane == SettingsPane::Export {
+                self.check_scan_default(cx);
             }
             self.open_key_editor(window, cx);
             // The sidebar takes the keys, so Up and Down move between panes at once.
@@ -62,11 +80,115 @@ impl Workspace {
 
     pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sheet = None;
+        clear_hit(cx);
         self.close_pending.clear();
         self.round.clear_prompts();
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Settings is open at the Export pane (which has the Open .fff and .3f row).
+    pub(super) fn output_pane_open(&self) -> bool {
+        self.sheet == Some(Sheet::Preferences)
+            && self.settings.settings_pane == SettingsPane::Export
+    }
+
+    /// Creates the search field the first time Settings opens.
+    fn ensure_settings_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings_search.input.is_some() {
+            return;
+        }
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("prefs-search-placeholder")));
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this: &mut Self, i, ev: &InputEvent, _, cx| match ev {
+                InputEvent::Change => {
+                    let query = i.read(cx).value().to_string();
+                    if query != this.settings_search.query {
+                        this.settings_search.query = query;
+                        clear_hit(cx);
+                        cx.notify();
+                    }
+                }
+                // Enter shows the first match.
+                InputEvent::PressEnter { .. } => {
+                    if let Some(hit) = search::search(&this.settings_search.query).first() {
+                        this.show_hit(hit.clone(), cx);
+                    }
+                }
+                _ => {}
+            },
+        );
+        self._subscriptions.push(sub);
+        self.settings_search.input = Some(input);
+    }
+
+    /// Shows the pane of a search result, marks the result's row and scrolls to it.
+    fn show_hit(&mut self, hit: search::Hit, cx: &mut Context<Self>) {
+        self.show_pane(hit.pane, cx);
+        let scroll = self
+            .settings_search
+            .scrolls
+            .entry(hit.pane)
+            .or_default()
+            .clone();
+        cx.set_global(SearchHit {
+            label: hit.label,
+            scroll,
+            tries: Default::default(),
+        });
+        cx.notify();
+    }
+
+    /// The sidebar's list while a search is typed: the matches, each with its pane.
+    fn search_results(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let hits = search::search(&self.settings_search.query);
+        let shown = cx.try_global::<SearchHit>().map(|h| h.label.clone());
+        if hits.is_empty() {
+            return div()
+                .px_2()
+                .py_1()
+                .child(Self::note(t!("prefs-search-none"), cx));
+        }
+        div()
+            .v_flex()
+            .gap_0p5()
+            .children(hits.into_iter().enumerate().map(|(i, hit)| {
+                let id = SharedString::from(format!("pref-hit-{i}"));
+                let selected = shown.as_deref() == Some(hit.label.as_str())
+                    && hit.pane == self.settings.settings_pane;
+                let pane = hit.pane.label();
+                tid(
+                    &id,
+                    div()
+                        .id(id.clone())
+                        .v_flex()
+                        .px_2()
+                        .py_1()
+                        .rounded(px(6.))
+                        .selected_row(selected, cx)
+                        .when(!selected, |d| d.cursor_pointer().hover(|d| d.bg(p.hover)))
+                        .child(
+                            div()
+                                .text_role(TextRole::Body, cx)
+                                .text_color(p.fg)
+                                .child(hit.label.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .child(pane),
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.show_hit(hit.clone(), cx)),
+                        ),
+                )
+            }))
     }
 
     /// Shows another Settings pane and remembers it for the next time Settings opens.
@@ -75,8 +197,11 @@ impl Workspace {
             return;
         }
         self.settings.settings_pane = pane;
-        if pane == SettingsPane::Scanner {
+        if shows_usage(pane) {
             self.request_usage();
+        }
+        if pane == SettingsPane::Export {
+            self.check_scan_default(cx);
         }
         // Keys being recorded belong to a row that is no longer shown.
         self.stop_recording(cx);
@@ -113,6 +238,12 @@ impl Workspace {
                 t!("sheet-firmware"),
                 scrolled(self.firmware_sheet(cx)),
                 540.,
+            ),
+            // The question and the Status panel lay out on their own.
+            Sheet::Setup => (
+                t!("sheet-welcome-guide"),
+                self.setup_sheet(cx).into_any_element(),
+                760.,
             ),
             Sheet::Shortcuts => (
                 t!("sheet-shortcuts"),
@@ -165,6 +296,7 @@ impl Workspace {
                 scrolled(self.host_compat_sheet(cx)),
                 480.,
             ),
+            Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")
@@ -173,6 +305,7 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
+            .when(sheet == Sheet::Setup, |d| d.h(px(520.)))
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -233,7 +366,28 @@ impl Workspace {
             .bg(p.app)
             .border_r_1()
             .border_color(p.border);
-        for pane in SettingsPane::ALL {
+        sidebar = sidebar.children(self.settings_search.input.as_ref().map(|i| {
+            div()
+                .pb_1()
+                .child(tid("pref-search", Input::new(i).small().cleanable(true)))
+        }));
+        let searching = !self.settings_search.query.trim().is_empty();
+        if searching {
+            sidebar = sidebar.child(self.search_results(cx));
+        }
+        for pane in SettingsPane::ALL.into_iter().filter(|_| !searching) {
+            if let Some(heading) = pane.section() {
+                sidebar = sidebar.child(
+                    div()
+                        .px_2()
+                        .pt_2()
+                        .pb_0p5()
+                        .text_role(TextRole::Caption, cx)
+                        .font_semibold()
+                        .text_color(p.muted)
+                        .child(heading.to_uppercase()),
+                );
+            }
             let selected = pane == current;
             let id = SharedString::from(format!("pref-pane-{}", pane.key().to_lowercase()));
             sidebar = sidebar.child(tid(
@@ -253,22 +407,41 @@ impl Workspace {
                     .child(pane.label())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         window.focus(&this.pane_focus, cx);
+                        clear_hit(cx);
                         this.show_pane(pane, cx);
                     })),
             ));
         }
 
         let (fixed, body) = match current {
-            SettingsPane::Appearance => (None, self.appearance_pane(cx)),
-            SettingsPane::Scanning => (None, self.scanning_pane(cx)),
-            SettingsPane::Scanner => (None, self.scanner_pane(cx)),
-            SettingsPane::Output => (None, self.output_pane(cx)),
-            SettingsPane::Viewer => (None, self.viewer_pane(cx)),
-            SettingsPane::Performance => (None, self.performance_pane(cx)),
+            SettingsPane::Connect => (None, self.connect_pane(cx)),
+            SettingsPane::Scan => (None, self.scanning_pane(cx)),
+            SettingsPane::View => (None, self.viewer_pane(cx).0),
+            SettingsPane::Color => {
+                let display = self.viewer_pane(cx).1;
+                let export = self.output_pane(cx).1;
+                (None, div().v_flex().child(display).child(export))
+            }
+            SettingsPane::Export => (None, self.output_pane(cx).0),
+            SettingsPane::ScannerCare => (None, self.scanner_care_pane(cx)),
+            SettingsPane::Application => (
+                None,
+                div()
+                    .v_flex()
+                    .child(Self::pref_group(&t!("prefs-group-appearance"), cx))
+                    .child(self.appearance_pane(cx))
+                    .child(self.performance_pane(cx)),
+            ),
             SettingsPane::Notifications => (None, self.notifications_pane(cx)),
             SettingsPane::Shortcuts => (Some(self.shortcut_toolbar(cx)), self.shortcut_list(cx)),
             SettingsPane::Developer => (None, self.developer_pane(cx)),
         };
+        let scroll = self
+            .settings_search
+            .scrolls
+            .entry(current)
+            .or_default()
+            .clone();
         let content = div()
             .flex_1()
             .min_w_0()
@@ -289,6 +462,7 @@ impl Workspace {
                         "pref-body-{}",
                         current.key().to_lowercase()
                     )))
+                    .track_scroll(&scroll)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -362,5 +536,17 @@ impl Workspace {
                     .text_color(p.muted)
                     .child(t!("about-ijg")),
             )
+    }
+}
+
+/// The panes that show the scanner's usage counters, read again when they open.
+fn shows_usage(pane: SettingsPane) -> bool {
+    matches!(pane, SettingsPane::Connect | SettingsPane::ScannerCare)
+}
+
+/// Takes the mark off the search result shown.
+fn clear_hit(cx: &mut App) {
+    if cx.has_global::<SearchHit>() {
+        cx.remove_global::<SearchHit>();
     }
 }

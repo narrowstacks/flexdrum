@@ -7,9 +7,14 @@
 //!
 //! Files without usable previews (re-saved by another program) fall back to a coarse, strip by
 //! strip decimation of IFD0, capped so a Quick Look extension stays inside its memory budget.
+//!
+//! FlexColor stores the preview before its gray conversion (that is a line handler of its own,
+//! after the correction), so a B&W setting's preview keeps the film's slight color. When the
+//! current setting has a gray Mode, the rendering is made gray here, as the app shows it.
 
 use std::path::Path;
 
+use fff_format::document::read_settings;
 use fff_format::tiff::{ByteOrder, Ifd, TiffFile, tag};
 use fff_format::{Error, Result};
 
@@ -41,6 +46,39 @@ pub enum Source {
 /// Renders `path` for a request whose longest side is `max_side` pixels.
 pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
     let mut t = TiffFile::open(path)?;
+    let (mut img, src) = render_rgb(&mut t, max_side)?;
+    if is_gray(&t, path) {
+        to_gray(&mut img);
+    }
+    Ok((img, src))
+}
+
+/// Whether the file's current setting has a gray Mode (B&W film). Unreadable settings count as
+/// color, as the app opens them with a default color setting.
+fn is_gray(t: &TiffFile, path: &Path) -> bool {
+    t.ifds
+        .first()
+        .and_then(|ifd0| read_settings(t.order, ifd0, path).ok())
+        .and_then(|s| s.current().map(|c| c.correction.is_gray()))
+        .unwrap_or(false)
+}
+
+/// `RGBToGray`'s weights, FlexColor's gray for Gray Modes; the same as the app's
+/// `flexdrum_imaging::helpers::GRAY_FLEXCOLOR_WEIGHTS` (a test checks they agree). This crate
+/// does not depend on flexdrum-imaging, to keep the extensions small.
+const GRAY_WEIGHTS: [f32; 3] = [0.2125, 0.7154, 0.0721];
+
+/// Makes every pixel gray with [`GRAY_WEIGHTS`].
+fn to_gray(i: &mut Rgb8) {
+    let [wr, wg, wb] = GRAY_WEIGHTS;
+    for p in i.data.as_chunks_mut::<3>().0 {
+        let [r, g, b] = p.map(f32::from);
+        let v = (wr * r + wg * g + wb * b).round().min(255.0) as u8;
+        *p = [v; 3];
+    }
+}
+
+fn render_rgb(t: &mut TiffFile, max_side: u32) -> Result<(Rgb8, Source)> {
     let ifd0 = t.ifds.first().ok_or_else(|| bad("no IFD0"))?.clone();
     let is_3f = [tag::THUMBNAIL, tag::THUMBNAIL_LEGACY, tag::SETTINGS_XML]
         .iter()
@@ -55,13 +93,13 @@ pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
     {
         return Ok(r);
     }
-    if let Some(i) = corrected_preview(&mut t) {
+    if let Some(i) = corrected_preview(t) {
         return Ok((i, Source::Preview));
     }
     if let Some(r) = thumb() {
         return Ok(r);
     }
-    fallback(&mut t, max_side.max(THUMBNAIL_MAX_SIDE)).map(|i| (i, Source::Fallback))
+    fallback(t, max_side.max(THUMBNAIL_MAX_SIDE)).map(|i| (i, Source::Fallback))
 }
 
 fn bad(msg: &str) -> Error {
@@ -251,6 +289,12 @@ mod tests {
 
     /// Writes a synthetic scan (a red-to-black ramp, no real film) as a 3F.
     fn synthetic_3f(path: &Path, w: usize, h: usize, flavor: Flavor) {
+        synthetic_3f_with(path, w, h, flavor, ImageCorrection::positive());
+    }
+
+    /// As [`synthetic_3f`], with this correction. The preview is stored without gray conversion,
+    /// as FlexColor stores it.
+    fn synthetic_3f_with(path: &Path, w: usize, h: usize, flavor: Flavor, c: ImageCorrection) {
         let mut img = Image::new(w, h);
         for y in 0..h {
             for x in 0..w {
@@ -261,7 +305,7 @@ mod tests {
         let doc = ScanDocument::new(
             img,
             3200.0,
-            ImageSetting::new("Scan", ImageCorrection::positive()),
+            ImageSetting::new("Scan", c),
             flexdrum_metadata(3200.0),
             SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
         );
@@ -305,6 +349,34 @@ mod tests {
         for max in [128, 1024] {
             assert_reddish(&render(&p, max).unwrap().0);
         }
+    }
+
+    #[test]
+    fn gray_mode_scans_render_gray() {
+        for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+            let p = scratch(&format!("gray-{flavor:?}.fff"));
+            synthetic_3f_with(&p, 1200, 800, flavor, ImageCorrection::bw_positive());
+            for max in [128, 1024] {
+                let (i, _) = render(&p, max).unwrap();
+                assert!(
+                    i.data
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .all(|p| p[0] == p[1] && p[1] == p[2]),
+                    "{flavor:?} {max}"
+                );
+                // The red end of the ramp is the red weight of full scale, not white or black.
+                let v = i.data[(i.width - 1) * 3];
+                assert!((40..=80).contains(&v), "{flavor:?} {max}: {v}");
+            }
+        }
+    }
+
+    #[test]
+    fn gray_weights_are_the_apps() {
+        let w = flexdrum_imaging::helpers::GRAY_FLEXCOLOR_WEIGHTS;
+        assert_eq!(GRAY_WEIGHTS, w.map(|v| v as f32));
     }
 
     #[test]
