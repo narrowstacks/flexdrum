@@ -728,7 +728,7 @@ pub fn claim_instance(
         ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, GetLastError, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND,
+        FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
     };
     use windows_sys::Win32::System::Pipes::{
         CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
@@ -740,7 +740,7 @@ pub fn claim_instance(
     let handle = unsafe {
         CreateNamedPipeW(
             wide.as_ptr(),
-            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             0,
@@ -779,7 +779,6 @@ fn listen(
     handle: windows_sys::Win32::Foundation::HANDLE,
     on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
 ) {
-    use std::io::Read;
     use std::os::windows::io::FromRawHandle;
     use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, GetLastError};
     use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe};
@@ -793,12 +792,8 @@ fn listen(
             // SAFETY: reads this thread's last error.
             || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
         if connected {
-            let mut msg = Vec::new();
-            let max = super::MAX_INSTANCE_MESSAGE as u64;
-            // A client that closes its end reads as the end of the message (ERROR_BROKEN_PIPE,
-            // which std reads as end of file).
-            match (&mut *pipe).take(max).read_to_end(&mut msg) {
-                Ok(_) => on_message(msg),
+            match read_request(&mut pipe) {
+                Ok(msg) => on_message(msg),
                 Err(e) => log::warn!("one running copy: read a launch request: {e}"),
             }
         } else {
@@ -808,6 +803,24 @@ fn listen(
         // SAFETY: disconnects the client (if any) from a handle this thread owns.
         unsafe { DisconnectNamedPipe(handle) };
     }
+}
+
+/// One request: a little-endian u32 length and the message, answered with one byte. The sender
+/// waits for that byte before it closes its end: a client that closes before the listener has
+/// called `ConnectNamedPipe` would otherwise lose its message (ERROR_NO_DATA).
+fn read_request(pipe: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Write};
+    let mut len = [0u8; 4];
+    pipe.read_exact(&mut len)?;
+    let len = u32::from_le_bytes(len) as usize;
+    if len > super::MAX_INSTANCE_MESSAGE {
+        return Err(std::io::Error::other(format!("{len} bytes is too long")));
+    }
+    let mut msg = vec![0; len];
+    pipe.read_exact(&mut msg)?;
+    pipe.write_all(&[1])?;
+    pipe.flush()?;
+    Ok(msg)
 }
 
 /// Writes `message` to the running copy, and lets it take the foreground (Windows gives focus
@@ -824,7 +837,11 @@ fn send(pipe: &str, message: &[u8]) -> std::io::Result<()> {
     let wide = wide(std::ffi::OsStr::new(pipe));
     let mut tries = 0;
     let mut file = loop {
-        match std::fs::OpenOptions::new().write(true).open(pipe) {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe)
+        {
             Ok(f) => break f,
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && tries < 10 => {
                 tries += 1;
@@ -834,8 +851,12 @@ fn send(pipe: &str, message: &[u8]) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     };
+    file.write_all(&(message.len() as u32).to_le_bytes())?;
     file.write_all(message)?;
-    file.flush()
+    file.flush()?;
+    // Wait for the running copy to say it has the message (see `read_request`).
+    let mut ack = [0u8; 1];
+    std::io::Read::read_exact(&mut file, &mut ack)
 }
 
 /// `\\.\pipe\<name>`, with the user's name so two users on one PC each have their own copy.
