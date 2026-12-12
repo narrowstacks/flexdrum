@@ -38,11 +38,17 @@ fn updater_quit() {
 }
 
 impl Workspace {
-    /// Starts the updater, when this build has a feed. Called once, from `Workspace::new`.
+    /// Starts the updater, when this build has a feed. Called from `Workspace::new`: the updater
+    /// starts once, and a main window opened again only reads whether the OS updater checks.
     pub(super) fn start_updates(&mut self, cx: &mut Context<Self>) {
+        static NATIVE: OnceLock<bool> = OnceLock::new();
         let (Some(feed), Some(key)) = (updates::feed_url(), updates::PUBLIC_KEY) else {
             return;
         };
+        if let Some(&native) = NATIVE.get() {
+            self.updates.native = native;
+            return;
+        }
         let (tx, rx) = async_channel::bounded(1);
         if QUIT.set(tx).is_ok() {
             cx.spawn(async move |_, cx| {
@@ -54,6 +60,7 @@ impl Workspace {
         }
         self.updates.native =
             platform::updater_start(&feed, key, self.settings.check_updates, updater_quit);
+        let _ = NATIVE.set(self.updates.native);
         log::info!(
             "updates: {}",
             if self.updates.native {

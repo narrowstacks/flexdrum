@@ -122,6 +122,7 @@ declare_actions! {
     "Window" Minimize crate::t!("action-minimize");
     "Window" ZoomWindow crate::t!("action-zoom-window");
     "Window" ToggleFullScreen crate::t!("action-toggle-full-screen");
+    "Window" ShowMainWindow crate::t!("action-show-main-window");
 }
 
 /// The platform's command modifier: Cmd on macOS, Ctrl on Windows and Linux.
@@ -137,11 +138,15 @@ pub fn bind_keys(cx: &mut App) {
     cx.on_action(|_: &HideApp, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &ShowMainWindow, cx| super::show_main_window(cx));
 }
 
-/// The default menus, before a window exists.
+/// The default menus, before a window exists and after the user closed it (macOS).
 pub fn menus() -> Vec<Menu> {
-    vec![menu("Flexdrum", vec![menu_item(Quit)]).1]
+    vec![
+        menu("Flexdrum", vec![menu_item(Quit)]).1,
+        menu("Window", vec![menu_item(ShowMainWindow)]).1,
+    ]
 }
 
 /// A menu's title from its id in [`GROUPS`](shortcuts::GROUPS) ("File"). Ids are English and
@@ -412,15 +417,17 @@ impl Workspace {
                 menu_item(PreviousDocument).disabled(self.docs.is_empty()),
             ],
         );
-        let window = menu(
-            "Window",
-            vec![
-                menu_item(Minimize),
-                menu_item(ZoomWindow),
-                MenuItem::separator(),
-                menu_item(ToggleFullScreen),
-            ],
-        );
+        let mut window_items = vec![
+            menu_item(Minimize),
+            menu_item(ZoomWindow),
+            MenuItem::separator(),
+            menu_item(ToggleFullScreen),
+        ];
+        // macOS keeps the app running with no window; Windows and Linux quit instead.
+        if self.menu_bar.is_none() {
+            window_items.extend([MenuItem::separator(), menu_item(ShowMainWindow)]);
+        }
+        let window = menu("Window", window_items);
         let help = menu(
             "Help",
             vec![

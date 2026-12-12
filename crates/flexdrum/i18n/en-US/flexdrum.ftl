@@ -159,6 +159,8 @@ action-previous-document = Previous Document
 action-minimize = Minimize
 action-zoom-window = Zoom
 action-toggle-full-screen = Enter Full Screen
+# Opens the main window again after it was closed (macOS).
+action-show-main-window = Main Window
 
 # The Scan item when the preview has no crops. $frame: the holder frame's name (35 mm strip).
 scan-whole-frame = Scan whole { $frame }
