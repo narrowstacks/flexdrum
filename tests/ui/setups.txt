@@ -22,7 +22,7 @@ scroll-to setup-summary
 shot setups-1-search.png
 click-id setup-apply
 idle 30
-expect Applied the setup "Vivid" to 1 document(s)
+expect Applied the setup "Vivid" to 1 document
 expect setup look: saturation=25 contrast=12 brightness=0
 # A tool setup only sets its own keys: Vivid's sliders stay.
 click-id setup-search
@@ -59,7 +59,7 @@ keys backspace
 expect shown_stored=[Punchy slide]
 # FlexColor's setups from its install: folders as FlexColor lists them, tool presets too.
 click-id setup-import-flexcolor
-expect setup notice: Imported 4 setup(s) from FlexColor (4 new)
+expect setup notice: Imported 4 setups from FlexColor (4 new)
 expect setups: stored=5
 click-id setup-search
 type acme
@@ -68,7 +68,7 @@ expect selected=flexcolor/Film Specific/ACME/Acme Color 200
 shot setups-2-flexcolor.png
 # Importing again updates rather than duplicates.
 click-id setup-import-flexcolor
-expect setup notice: Imported 4 setup(s) from FlexColor (0 new)
+expect setup notice: Imported 4 setups from FlexColor (0 new)
 expect setups: stored=5
 # The film-specific setup becomes the default for negatives: the next negative preview starts
 # from it, with the film and engine chosen for the scan.
@@ -84,7 +84,7 @@ shot setups-3-default.png
 # Files chosen by hand: a Windows .xml_2 setup.
 answer "tests/ui/fixtures/setup-files/Synthetic_Slide_100.xml_2"
 click-id setup-import
-expect setup notice: Imported 1 setup(s) from Synthetic_Slide_100.xml_2 (1 new)
+expect setup notice: Imported 1 setup from Synthetic_Slide_100.xml_2 (1 new)
 click-id setup-search
 keys secondary-a
 type synthetic

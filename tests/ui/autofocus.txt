@@ -17,6 +17,6 @@ idle 300
 expect save=Saved
 keys secondary-right
 expect selected: Some(1)
-expect info Autofocus: moved the lens +2000 steps
+expect info Autofocus: lens moved +2000 steps
 click-id autofocus
 expect autofocus: false

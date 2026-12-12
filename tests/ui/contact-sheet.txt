@@ -12,7 +12,7 @@ scroll-to lib-sheet-export
 shot contact-sheet-section.png
 answer out:roll.pdf
 click-id lib-sheet-export
-wait-for Contact sheet: 3 frame(s) in
+wait-for Contact sheet: 3 frames in
 expect-file roll.pdf %PDF-1.4
 expect-file-has roll.pdf /Subtype /TrueType
 # Choices: 120 layout on US Letter, landscape, as JPEG.
@@ -37,5 +37,5 @@ click-id lib-roll-all
 expect shown=6
 answer out:all.jpg
 click-id lib-sheet-export
-wait-for Contact sheet: 6 frame(s) in
+wait-for Contact sheet: 6 frames in
 expect-file all.jpg JFIF

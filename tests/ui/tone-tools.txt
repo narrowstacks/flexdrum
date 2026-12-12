@@ -47,18 +47,18 @@ click-id pick-highlight
 expect tool=Some(Highlight)
 click 560 300
 idle 30
-wait-for Highlight set from the picked point
+wait-for Highlight set from the sampled point
 expect tool=None
 expect-not highlight=[243, 243, 243, 243]
 click-id pick-shadow
 click 700 650
 idle 30
-wait-for Shadow set from the picked point
+wait-for Shadow set from the sampled point
 # The gray picker sets the neutral point; Clear takes it away.
 click-id pick-neutral
 click 600 200
 idle 30
-wait-for Neutral point set on the picked area
+wait-for Neutral point set on the sampled area
 expect-not neutral=[128, 128, 128]
 scroll-to pick-highlight
 shot tone-levels.png

@@ -15,7 +15,7 @@ click-id wb-pick
 expect picking=true
 click 567 140
 idle 30
-wait-for Balanced on the picked area
+wait-for Balanced on the sampled area
 expect picking=false
 expect undo=1 redo=0
 expect-not balance=[+0.000, +0.000, +0.000]
