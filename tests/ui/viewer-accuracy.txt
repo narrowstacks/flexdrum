@@ -10,8 +10,8 @@ idle 60
 wait-for view render fresh: Some(true)
 expect accuracy=Standard
 keys secondary-,
-click-id pref-pane-viewer
-expect settings pane: Viewer
+click-id pref-pane-color
+expect settings pane: Color
 expect-visible pref-accuracy-standard
 expect-visible pref-accuracy-high
 shot prefs-viewer-accuracy.png

@@ -8,7 +8,7 @@ expect preview 60x60
 # The check is a Settings choice, off by default (FlexColor does not re-identify the holder).
 expect check_holder: false
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-scan
 expect-visible pref-check-holder
 shot holder-setting.png
 click-id pref-check-holder
@@ -54,7 +54,7 @@ expect-not The holder changed.
 shot holder-restored.png
 # With the check off, a swap during the batch does not stop it: every frame is scanned.
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-scan
 click-id pref-check-holder
 expect check_holder: false
 keys escape

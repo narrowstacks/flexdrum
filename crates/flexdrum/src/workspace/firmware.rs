@@ -590,7 +590,7 @@ impl Workspace {
             )
     }
 
-    /// Settings > Scanning: what is stored, with import, reveal and download.
+    /// Settings > Connect: what is stored, with import, reveal and download.
     pub(super) fn firmware_prefs(&mut self, cx: &mut Context<Self>) -> Div {
         let dir = self.fw.installed.as_ref().map(|i| i.dir.clone());
         // Three buttons once a set is stored: wrap them, or the last one is cut off in a narrow pane.

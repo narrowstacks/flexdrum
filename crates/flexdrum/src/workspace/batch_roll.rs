@@ -2,7 +2,7 @@
 //! Flat look land one at a time, each with its own fit; once the batch is over (finished,
 //! canceled or failed part way) the frames that were saved share one roll fit over their own
 //! scans (`finish::batch_roll`), as Fit roll over marked scans does, and are saved again.
-//! "Fit each scan on its own" in Settings > Scanning leaves each frame with its own fit.
+//! "Fit each scan on its own" in Settings > Scan leaves each frame with its own fit.
 
 use flexdrum_acquisition::finish::{BatchFrame, batch_roll};
 use flexdrum_imaging::develop;

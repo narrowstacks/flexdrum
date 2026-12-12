@@ -13,7 +13,7 @@ expect linked export: none
 expect-not Update Export
 # Linking is off by default: the export is a plain file and the library is not asked.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 click-id pref-format-jpeg
 keys escape
 export plain.jpg
@@ -23,7 +23,7 @@ expect-file-lacks plain.jpg flexdrum:RoundTrip
 expect linked export: none
 # Turn it on in Settings, Output: the next export is linked to the scan it came from.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 scroll-to pref-link-exports
 shot round-trip-setting.png
 click-id pref-link-exports
@@ -54,7 +54,7 @@ expect-file-has photo.jpg xmp:Rating
 expect-file-has photo.jpg flexdrum:Setting
 # Turned off again, an export is plain, but a file already linked keeps working below.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 scroll-to pref-link-exports
 click-id pref-link-exports
 keys escape
@@ -99,7 +99,7 @@ expect linked export: none
 # A source that is gone: the export says which scan it needs and offers to look for it. (Linking
 # is on again for this export.)
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 scroll-to pref-link-exports
 click-id pref-link-exports
 keys escape

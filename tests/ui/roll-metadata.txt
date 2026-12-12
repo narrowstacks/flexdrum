@@ -45,7 +45,7 @@ expect frame=1 caption=Tram 28
 scroll-to frame-no
 shot roll-frame.png
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 click-id pref-format-jpeg
 scroll-to pref-gps
 shot roll-prefs-gps.png

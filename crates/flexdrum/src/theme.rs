@@ -73,7 +73,7 @@ pub struct Palette {
     pub border: Hsla,
     /// Behind thumbnails and the loupe.
     pub viewer: Hsla,
-    /// Around the picture in the viewer (Settings > Appearance > Viewer surround).
+    /// Around the picture in the viewer (Settings > Application > Viewer surround).
     pub surround: Hsla,
     pub fg: Hsla,
     pub muted: Hsla,

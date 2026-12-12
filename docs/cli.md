@@ -406,7 +406,7 @@ flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file FILE] [--new-se
 ```
 
 Runs a scanner host: the scanner attached to this machine (or the simulator with `--sim`) for a
-Flexdrum app on another machine, which connects in Settings > Scanning > Network scanner. One app
+Flexdrum app on another machine, which connects in Settings > Connect > Network scanner. One app
 at a time. It listens on 127.0.0.1 only unless `--lan` is given, on port 48848 by default (open
 it in the firewall for `--lan`); with `--lan` it also announces itself on the local network
 (mDNS) so apps list it, under `--name` (default: the computer's name). Apps must give the host's
@@ -425,7 +425,7 @@ secret and while no app is connected, and `serve` starts again on the new binary
 arguments. `--no-remote-update` refuses that.
 
 When the host has no scanner firmware, the app can send the firmware it imported (Send to Host in
-the firmware sheet or in Settings > Scanning). The host checks the files as `flexctl firmware
+the firmware sheet or in Settings > Connect). The host checks the files as `flexctl firmware
 import` does and stores them in its own config folder. It refuses them while it scans, and never
 replaces a verified set with files that are not a known release. `--no-remote-firmware` refuses
 firmware from apps.
@@ -867,7 +867,7 @@ It prints `N frame(s) on M PDF file(s)` on success.
 flexctl stats [--period day|week|month|all] [--by DIMENSION] [--simulator] [--json | --csv]
 ```
 
-Prints the scanner usage statistics the app records in `stats.sqlite` (Settings > Scanner):
+Prints the scanner usage statistics the app records in `stats.sqlite` (Settings > Scanner care):
 scanning time, previews, scans, frames saved, exports, megapixels, bytes written, the time and
 size per frame, calibrations and problems for the period, then a tab-separated breakdown. It only
 reads, and a missing file reads as empty. Scans made with `flexctl scan` are not recorded. The
@@ -882,7 +882,7 @@ first line on stderr is `stats PATH`.
 | `--csv` | The period's passes, one line each, as the app's Export CSV writes them. |
 | `--stats FILE` | Another statistics file. |
 
-Serial numbers are shown in full only when the app's Settings > Scanning > 3F files includes them;
+Serial numbers are shown in full only when the app's Settings > Export > Serial number includes them;
 otherwise all but the last four characters are hidden.
 
 ```sh

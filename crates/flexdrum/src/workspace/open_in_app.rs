@@ -55,7 +55,7 @@ impl Workspace {
         }
     }
 
-    /// Opens `path` in the application chosen in Settings > Output (else its default one).
+    /// Opens `path` in the application chosen in Settings > Export (else its default one).
     pub(super) fn open_in_app(&mut self, path: &Path, cx: &mut Context<Self>) {
         let app = self.settings.open_with.clone();
         let name = path.file_name().map_or_else(

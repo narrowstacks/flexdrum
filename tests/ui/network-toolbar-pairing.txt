@@ -29,6 +29,6 @@ expect remote=true
 # Network scanner is the first group of Settings > Scanning, with no scroll.
 click-id disconnect
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-connect
 expect-visible pref-net-pair
 shot network-settings-top.png

@@ -5,8 +5,8 @@ sim
 idle 60
 expect export: format=Tiff bits=16 quality=90 long_edge=full sharpening=Off rounding=Round
 keys secondary-,
-click-id pref-pane-output
-expect settings pane: Output
+click-id pref-pane-export
+expect settings pane: Export
 click-id pref-format-jpeg
 expect export: format=Jpeg bits=8 quality=90
 click-id pref-quality-less
@@ -56,7 +56,7 @@ wait-for frame.dng
 expect-file frame.dng II*
 # The choices persist across reopening Settings.
 keys secondary-,
-expect settings pane: Output
+expect settings pane: Export
 expect format=Dng
 click-id pref-format-tiff
 expect format=Tiff bits=16

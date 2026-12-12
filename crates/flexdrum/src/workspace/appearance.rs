@@ -1,4 +1,4 @@
-//! Settings > Appearance: theme (built-in or a user file), accent, text size and the
+//! Settings > Application: theme (built-in or a user file), accent, text size and the
 //! viewer surround, and applying them at startup.
 
 use std::path::PathBuf;

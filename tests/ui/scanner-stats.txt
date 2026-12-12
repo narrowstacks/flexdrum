@@ -27,10 +27,13 @@ expect stats real: previews=0 scans=0 frames=0 failed=0
 expect cleaning: scans=4 days=0 cleaned=false due=false shown=false
 # The pane: the connected scanner, then nothing counted while the simulator is left out.
 keys secondary-,
-click-id pref-pane-scanner
-expect settings pane: Scanner
+click-id pref-pane-connect
+expect settings pane: Connect
+scroll-to pref-scanner-serial
 expect-visible pref-scanner-serial
 shot scanner-info.png
+click-id pref-pane-scannercare
+expect settings pane: ScannerCare
 scroll-to pref-stats-calibrations
 expect-visible pref-stats-calibrations
 scroll-to pref-stats-sim
@@ -94,7 +97,7 @@ expect stats shown: period=all by=holder simulator=true
 expect stats all: previews=1 scans=7 frames=6
 # Reset asks twice and keeps the cleaning.
 keys secondary-,
-expect settings pane: Scanner
+expect settings pane: ScannerCare
 scroll-to pref-stats-reset
 click-id pref-stats-reset
 expect stats all: previews=1 scans=7

@@ -6,7 +6,7 @@
 expect quality=Auto
 expect rate=Auto
 keys secondary-,
-click-id pref-pane-viewer
+click-id pref-pane-view
 click-id pref-fps-24
 expect rate=Fps24 interval_ms=41
 click-id pref-fps-native

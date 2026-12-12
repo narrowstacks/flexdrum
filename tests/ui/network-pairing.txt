@@ -2,7 +2,7 @@
 # code is refused, the right one fills in the secret, and the app then connects with it.
 host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-connect
 expect found=0
 net-found Scan-PC host pair
 net-found Old-iMac 192.168.1.30:48848

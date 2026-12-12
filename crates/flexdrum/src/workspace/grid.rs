@@ -1,5 +1,5 @@
 //! The grid overlay (FlexColor's Grid): evenly spaced lines over the image to check that
-//! horizons and verticals are straight, spaced in the unit chosen in Settings > Viewer.
+//! horizons and verticals are straight, spaced in the unit chosen in Settings > View.
 
 use gpui_kit::*;
 

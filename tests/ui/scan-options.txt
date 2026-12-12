@@ -58,7 +58,7 @@ click-id size-limit-0
 expect size_limit=None
 # Detect frames after each preview: the next preview comes in cropped, frame by frame.
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-scan
 click-id pref-detect-after-preview
 expect after_preview=true
 keys escape

@@ -1,4 +1,4 @@
-//! A scanner on another machine (#206): the host's address and secret in Settings > Scanning,
+//! A scanner on another machine (#206): the host's address and secret in Settings > Connect,
 //! and connecting to it. The host is `flexctl serve` next to the scanner. Hosts on the local
 //! network are found from the start (mDNS) and listed in the toolbar and in Settings, and
 //! pairing by the code a host shows fills in its secret (#286). The pairing sheet
@@ -270,7 +270,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Pairs with the host in the Host field (Settings > Scanning).
+    /// Pairs with the host in the Host field (Settings > Connect).
     fn pair_network(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let address = self.settings.network.address.trim().to_string();
         self.pair_with(address, false, window, cx);
@@ -653,7 +653,7 @@ impl Workspace {
             })
     }
 
-    /// Settings > Scanning, Network scanner: the host's address and secret.
+    /// Settings > Connect, Network scanner: the host's address and secret.
     pub(in crate::workspace) fn network_rows(&self, cx: &mut Context<Self>) -> Div {
         let field = |id: &'static str, input: Option<&Entity<InputState>>, masked: bool| {
             div().max_w(px(320.)).children(input.map(|i| {

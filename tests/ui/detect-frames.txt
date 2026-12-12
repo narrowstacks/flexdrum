@@ -24,7 +24,7 @@ expect added 1
 expect (0.055,0.831 0.768x0.157 skew=+1.20) (0.153,0.176 0.768x0.157 skew=+1.20)]
 # Keep 1 mm of film base: every box grows by 2 mm each way.
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-scan
 click-id pref-margin-more
 click-id pref-margin-more
 expect frame detection: margin=+1.0mm
