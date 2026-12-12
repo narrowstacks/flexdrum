@@ -1,4 +1,4 @@
-//! Settings > Output: custom RGB and gray output profiles, and the default byline, copyright and
+//! Settings > Export: custom RGB and gray output profiles, and the default byline, copyright and
 //! keywords written into every export.
 
 use flexdrum_imaging::icc::{self, CustomProfile, GrayOutput, OutputSpace};
@@ -120,7 +120,7 @@ impl Workspace {
         });
     }
 
-    /// Settings > Output, Credit: the default byline, copyright and keywords.
+    /// Settings > Export, Credit: the default byline, copyright and keywords.
     pub(super) fn credit_rows(&self, cx: &mut Context<Self>) -> Div {
         let field = |id: &'static str, input: Option<&Entity<InputState>>| {
             div()

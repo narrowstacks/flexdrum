@@ -1,7 +1,7 @@
 //! Scanner usage statistics in the window (docs/roadmap/scanner-stats.md): what each preview,
 //! batch scan and export adds to `stats.sqlite`, scanner events (connected, calibrated, lost,
 //! failed, focus warnings), the batch log read in once when the statistics start, and the
-//! cleaning reminder over the status bar. Settings > Scanner shows them (`prefs/scanner.rs`).
+//! cleaning reminder over the status bar. Settings > Scanner care shows them (`prefs/scanner.rs`).
 
 use std::path::Path;
 use std::sync::Arc;

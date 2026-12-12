@@ -85,10 +85,8 @@ impl Workspace {
             );
         }
 
-        // How to reach the scanner comes first: without it, nothing below matters.
         div()
             .v_flex()
-            .child(self.network_rows(cx))
             .child(Self::pref_group(
                 &t!("prefs-scanning-group-new-documents"),
                 cx,
@@ -154,23 +152,6 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(Self::pref_group(
-                &t!("prefs-scanning-group-saved-files"),
-                cx,
-            ))
-            .child(Self::pref_row_info(
-                &t!("prefs-scanning-3f-files"),
-                Some(t!("prefs-scanning-3f-files", "info")),
-                Self::pref_check(
-                    "pref-serial",
-                    t!("prefs-scanning-serial"),
-                    s.include_serial,
-                    |s| s.include_serial = !s.include_serial,
-                    cx,
-                ),
-                None,
-                cx,
-            ))
             .when(self.simulated, |d| {
                 d.child(Self::pref_group(&t!("prefs-scanning-group-simulator"), cx))
                     .child(Self::pref_row(
@@ -231,7 +212,6 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(self.firmware_prefs(cx))
     }
 
     /// Minus and plus around the idle limit in minutes.

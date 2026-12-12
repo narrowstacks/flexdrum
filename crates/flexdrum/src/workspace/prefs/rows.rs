@@ -1,5 +1,8 @@
 //! The building blocks of a Settings pane: labelled rows, notes, group headings and switches.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
@@ -12,6 +15,63 @@ use crate::workspace::testid::tid;
 /// Width of the label column and height of one control line in a Settings row.
 const LABEL_W: f32 = 160.;
 const ROW_H: f32 = 28.;
+
+/// The setting that a Settings search result points at: its row (or group heading) is marked,
+/// and the pane scrolls it into view once.
+#[derive(Clone)]
+pub(in crate::workspace) struct SearchHit {
+    /// The label as the row shows it.
+    pub label: String,
+    /// The scroll of the pane that shows it.
+    pub scroll: ScrollHandle,
+    /// Frames spent waiting to scroll to it; `u8::MAX` once it has.
+    pub tries: Rc<Cell<u8>>,
+}
+
+impl Global for SearchHit {}
+
+/// Marks `row` when it is the search result shown, and scrolls its pane to it the first time it
+/// is laid out.
+fn mark_hit(row: Div, label: &str, cx: &App) -> Div {
+    let Some(hit) = cx
+        .try_global::<SearchHit>()
+        .filter(|h| h.label == label)
+        .cloned()
+    else {
+        return row;
+    };
+    let p = palette(cx);
+    row.relative()
+        .rounded(px(6.))
+        .bg(p.accent.opacity(0.14))
+        .child(
+            canvas(
+                move |bounds, window, _| {
+                    let tries = hit.tries.get();
+                    if tries == u8::MAX {
+                        return;
+                    }
+                    let view = hit.scroll.bounds();
+                    let at = hit.scroll.offset();
+                    let max = hit.scroll.max_offset();
+                    // A pane that just opened has no scroll extent yet: try again next frame.
+                    if bounds.bottom() > view.bottom() && max.y <= px(0.) && tries < 10 {
+                        hit.tries.set(tries + 1);
+                        window.refresh();
+                        return;
+                    }
+                    hit.tries.set(u8::MAX);
+                    // A little room above the row, so its group heading shows too.
+                    let y = at.y - (bounds.top() - view.top() - px(32.));
+                    hit.scroll.set_offset(point(at.x, y.clamp(-max.y, px(0.))));
+                    window.refresh();
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        )
+}
 
 impl Workspace {
     /// One setting: a right-aligned label, the control beside it, an optional note below the
@@ -35,7 +95,7 @@ impl Workspace {
         cx: &App,
     ) -> Div {
         let p = palette(cx);
-        div()
+        let row = div()
             .h_flex()
             .items_start()
             .gap_3()
@@ -74,7 +134,8 @@ impl Workspace {
                             .child(control),
                     )
                     .children(note),
-            )
+            );
+        mark_hit(row, label, cx)
     }
 
     /// Muted help text under a control.
@@ -97,13 +158,14 @@ impl Workspace {
 
     /// A small heading over a group of rows in a pane.
     pub(in crate::workspace) fn pref_group(title: &str, cx: &App) -> Div {
-        div()
+        let heading = div()
             .pt_4()
             .pb_1()
             .text_role(TextRole::Caption, cx)
             .font_semibold()
             .text_color(palette(cx).muted)
-            .child(title.to_uppercase())
+            .child(title.to_uppercase());
+        mark_hit(heading, title, cx)
     }
 
     /// A switch that flips one setting and saves.

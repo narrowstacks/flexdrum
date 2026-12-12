@@ -1,4 +1,4 @@
-//! The application that opens 3F scans on a double-click: the row in Settings > Output that shows
+//! The application that opens 3F scans on a double-click: the row in Settings > Export that shows
 //! it and makes Flexdrum that application. The per-OS work is `platform::open_scans_here`; the
 //! welcome guide (`setup_sheet.rs`) asks the same question.
 
@@ -63,7 +63,7 @@ impl ScanDefaultUi {
 }
 
 impl Workspace {
-    /// Asks the OS again which application opens 3F scans (when Settings > Output shows, and
+    /// Asks the OS again which application opens 3F scans (when Settings > Export shows, and
     /// when the window comes back to the front after the user changed it in the OS settings).
     pub(super) fn check_scan_default(&mut self, cx: &mut Context<Self>) {
         if self.scan_default.busy {
@@ -148,7 +148,7 @@ impl Workspace {
         (control, note)
     }
 
-    /// The Settings > Output row.
+    /// The Settings > Export row.
     pub(super) fn scan_default_row(&self, cx: &mut Context<Self>) -> Div {
         let (control, note) = self.scan_default_control(cx);
         Self::pref_row_info(

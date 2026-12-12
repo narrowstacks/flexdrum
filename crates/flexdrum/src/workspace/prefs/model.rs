@@ -39,29 +39,40 @@ pub(in crate::workspace) fn load_input_profile() -> InputProfile {
     InputProfile::locate(&[])
 }
 
-/// The panes of the Settings sheet, in sidebar order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The panes of the Settings sheet, in sidebar order: the workflow first (connect, scan, view,
+/// color, export), then the rest. Older settings files name the panes of the first layout; serde
+/// reads those names as the pane that holds most of their settings now.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum SettingsPane {
     #[default]
-    Appearance,
-    Scanning,
-    Scanner,
-    Output,
-    Viewer,
-    Performance,
+    Connect,
+    #[serde(alias = "Scanning")]
+    Scan,
+    #[serde(alias = "Viewer")]
+    View,
+    Color,
+    #[serde(alias = "Output")]
+    Export,
+    #[serde(alias = "Scanner")]
+    ScannerCare,
+    #[serde(alias = "Appearance", alias = "Performance")]
+    Application,
     Notifications,
     Shortcuts,
     Developer,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 9] = [
-        SettingsPane::Appearance,
-        SettingsPane::Scanning,
-        SettingsPane::Scanner,
-        SettingsPane::Output,
-        SettingsPane::Viewer,
-        SettingsPane::Performance,
+    pub const ALL: [SettingsPane; 10] = [
+        SettingsPane::Connect,
+        SettingsPane::Scan,
+        SettingsPane::View,
+        SettingsPane::Color,
+        SettingsPane::Export,
+        SettingsPane::ScannerCare,
+        SettingsPane::Application,
         SettingsPane::Notifications,
         SettingsPane::Shortcuts,
         SettingsPane::Developer,
@@ -70,12 +81,13 @@ impl SettingsPane {
     /// Stable English name for test ids; never shown.
     pub fn key(self) -> &'static str {
         match self {
-            SettingsPane::Appearance => "Appearance",
-            SettingsPane::Scanning => "Scanning",
-            SettingsPane::Scanner => "Scanner",
-            SettingsPane::Output => "Output",
-            SettingsPane::Viewer => "Viewer",
-            SettingsPane::Performance => "Performance",
+            SettingsPane::Connect => "Connect",
+            SettingsPane::Scan => "Scan",
+            SettingsPane::View => "View",
+            SettingsPane::Color => "Color",
+            SettingsPane::Export => "Export",
+            SettingsPane::ScannerCare => "ScannerCare",
+            SettingsPane::Application => "Application",
             SettingsPane::Notifications => "Notifications",
             SettingsPane::Shortcuts => "Shortcuts",
             SettingsPane::Developer => "Developer",
@@ -85,12 +97,13 @@ impl SettingsPane {
     /// The pane's name in the list.
     pub fn label(self) -> String {
         match self {
-            SettingsPane::Appearance => crate::t!("prefs-pane-appearance"),
-            SettingsPane::Scanning => crate::t!("prefs-pane-scanning"),
-            SettingsPane::Scanner => crate::t!("prefs-pane-scanner"),
-            SettingsPane::Output => crate::t!("prefs-pane-output"),
-            SettingsPane::Viewer => crate::t!("prefs-pane-viewer"),
-            SettingsPane::Performance => crate::t!("prefs-pane-performance"),
+            SettingsPane::Connect => crate::t!("prefs-pane-connect"),
+            SettingsPane::Scan => crate::t!("prefs-pane-scan"),
+            SettingsPane::View => crate::t!("prefs-pane-view"),
+            SettingsPane::Color => crate::t!("prefs-pane-color"),
+            SettingsPane::Export => crate::t!("prefs-pane-export"),
+            SettingsPane::ScannerCare => crate::t!("prefs-pane-scanner-care"),
+            SettingsPane::Application => crate::t!("prefs-pane-application"),
             SettingsPane::Notifications => crate::t!("prefs-pane-notifications"),
             SettingsPane::Shortcuts => crate::t!("prefs-pane-shortcuts"),
             SettingsPane::Developer => crate::t!("prefs-pane-developer"),
@@ -105,14 +118,24 @@ impl SettingsPane {
         }
     }
 
+    /// The sidebar heading that starts a section at this pane, if one does.
+    pub(super) fn section(self) -> Option<String> {
+        match self {
+            SettingsPane::Connect => Some(crate::t!("prefs-section-workflow")),
+            SettingsPane::ScannerCare => Some(crate::t!("prefs-section-other")),
+            _ => None,
+        }
+    }
+
     pub(super) fn icon(self) -> IconName {
         match self {
-            SettingsPane::Appearance => IconName::Palette,
-            SettingsPane::Scanning => IconName::ScanLine,
-            SettingsPane::Scanner => IconName::ChartColumn,
-            SettingsPane::Output => IconName::HardDriveDownload,
-            SettingsPane::Viewer => IconName::Eye,
-            SettingsPane::Performance => IconName::Cpu,
+            SettingsPane::Connect => IconName::Cable,
+            SettingsPane::Scan => IconName::ScanLine,
+            SettingsPane::View => IconName::Eye,
+            SettingsPane::Color => IconName::Contrast,
+            SettingsPane::Export => IconName::ImageDown,
+            SettingsPane::ScannerCare => IconName::ChartColumn,
+            SettingsPane::Application => IconName::Palette,
             SettingsPane::Notifications => IconName::Bell,
             SettingsPane::Shortcuts => IconName::Keyboard,
             SettingsPane::Developer => IconName::Bug,
@@ -166,10 +189,10 @@ pub struct AppSettings {
     pub brightness: Brightness,
     pub accent: Accent,
     pub text_size: TextSize,
-    /// A user theme by name (Settings > Appearance); None uses `brightness`.
+    /// A user theme by name (Settings > Application); None uses `brightness`.
     pub user_theme: Option<String>,
     pub viewer_surround: ViewerSurround,
-    /// Rich or Flat (Settings > Appearance > Style).
+    /// Rich or Flat (Settings > Application > Style).
     pub style: Style,
     /// None: Pictures/Flexdrum.
     pub output_dir: Option<PathBuf>,
@@ -243,7 +266,7 @@ pub struct AppSettings {
     pub idle_minutes: u32,
     /// Write the scanner's serial number into saved 3F files (exports never carry it).
     pub include_serial: bool,
-    /// A scanner on another machine (Settings > Scanning > Network scanner).
+    /// A scanner on another machine (Settings > Connect > Network scanner).
     pub network: NetworkSettings,
     /// The scanner firmware sheet was shown on a first launch.
     #[serde(default)]
@@ -299,13 +322,13 @@ pub struct AppSettings {
     /// Debugging and bug-report aids (Settings > Developer).
     #[serde(default)]
     pub dev: DevSettings,
-    /// Settings > Scanner: what the statistics show, and cleaning reminders.
+    /// Settings > Scanner care: what the statistics show, and cleaning reminders.
     #[serde(default)]
     pub stats: StatsSettings,
     /// Unattended raw scanning and batch export (Scan 3F and Batch Save in FlexColor).
     #[serde(default)]
     pub batch: BatchSettings,
-    /// The performance profile and the knobs it sets (Settings > Performance).
+    /// The performance profile and the knobs it sets (Settings > Application).
     #[serde(default)]
     pub performance: crate::performance::Performance,
     /// The user's own export presets (`flexdrum_library::presets`; `flexctl` reads them too).
@@ -316,7 +339,7 @@ pub struct AppSettings {
     pub export_last: String,
 }
 
-/// Settings > Scanner. Reminders are off until the user sets one.
+/// Settings > Scanner care. Reminders are off until the user sets one.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct StatsSettings {
@@ -357,7 +380,7 @@ pub struct NeutralPreset {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct BatchSettings {
-    /// Run Detect Frames on every new preview (Settings > Scanning).
+    /// Run Detect Frames on every new preview (Settings > Scan).
     pub detect_after_preview: bool,
     /// Fit each negative scan on its own instead of one roll fit over a batch's scans (#319).
     pub fit_each_scan_alone: bool,
@@ -449,7 +472,7 @@ impl Default for DevSettings {
     }
 }
 
-/// How the export size is chosen (Settings > Output).
+/// How the export size is chosen (Settings > Export).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SizeMode {
@@ -812,21 +835,38 @@ mod tests {
     }
 
     #[test]
-    fn settings_pane_persists_old_files_open_on_appearance_and_steps_stop_at_the_ends() {
+    fn settings_pane_persists_old_files_open_on_connect_and_steps_stop_at_the_ends() {
         use super::SettingsPane;
         let old: AppSettings = serde_json::from_str(r#"{"collapsed": ["Other"]}"#).unwrap();
-        assert_eq!(old.settings_pane, SettingsPane::Appearance);
+        assert_eq!(old.settings_pane, SettingsPane::Connect);
         let s = AppSettings {
-            settings_pane: SettingsPane::Output,
+            settings_pane: SettingsPane::Export,
             ..Default::default()
         };
         let back: AppSettings = serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();
-        assert_eq!(back.settings_pane, SettingsPane::Output);
-        assert_eq!(SettingsPane::Output.step(1), SettingsPane::Viewer);
-        assert_eq!(SettingsPane::Scanning.step(1), SettingsPane::Scanner);
-        assert_eq!(SettingsPane::Appearance.step(-1), SettingsPane::Appearance);
+        assert_eq!(back.settings_pane, SettingsPane::Export);
+        assert_eq!(SettingsPane::View.step(1), SettingsPane::Color);
+        assert_eq!(SettingsPane::Connect.step(-1), SettingsPane::Connect);
         assert_eq!(SettingsPane::Shortcuts.step(1), SettingsPane::Developer);
         assert_eq!(SettingsPane::Developer.step(1), SettingsPane::Developer);
+    }
+
+    #[test]
+    fn panes_saved_by_the_first_layout_open_where_their_settings_went() {
+        use super::SettingsPane;
+        for (old, new) in [
+            ("Appearance", SettingsPane::Application),
+            ("Scanning", SettingsPane::Scan),
+            ("Scanner", SettingsPane::ScannerCare),
+            ("Output", SettingsPane::Export),
+            ("Viewer", SettingsPane::View),
+            ("Performance", SettingsPane::Application),
+            ("Notifications", SettingsPane::Notifications),
+        ] {
+            let json = format!(r#"{{"settings_pane": "{old}"}}"#);
+            let s: AppSettings = serde_json::from_str(&json).unwrap();
+            assert_eq!(s.settings_pane, new, "{old}");
+        }
     }
 
     #[test]

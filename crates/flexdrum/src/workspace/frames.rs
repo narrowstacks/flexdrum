@@ -120,7 +120,7 @@ impl Workspace {
         Some((crops, found))
     }
 
-    /// Settings > Scanning "Detect frames after each preview": crops the new preview `i` when
+    /// Settings > Scan "Detect frames after each preview": crops the new preview `i` when
     /// detection is sure of every frame it found; otherwise leaves it uncropped and says why.
     pub(super) fn detect_after_preview(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some((crops, found)) = self.detect_on(i) else {

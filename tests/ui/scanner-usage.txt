@@ -7,12 +7,15 @@ sim
 wait-for usage: power_on=412800 power_ups=1287 film=18342 film_light=96500 reflective=126 feeder=0
 expect service=2025-03-14 since=9250 percent=37 state=Recommended
 keys secondary-,
-click-id pref-pane-scanner
-expect settings pane: Scanner
+click-id pref-pane-connect
+expect settings pane: Connect
 scroll-to pref-scanner-film-scans
 expect-visible pref-scanner-power-on
 expect-visible pref-scanner-film-scans
 shot scanner-usage.png
+# The service record and the cleaning reminder are in Scanner care.
+click-id pref-pane-scannercare
+expect settings pane: ScannerCare
 scroll-to pref-scanner-service
 expect-visible pref-scanner-service
 expect-visible pref-clean-status

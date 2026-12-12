@@ -3,7 +3,7 @@
 # keeps. The fixture is made-up files that pass the structural checks (never real firmware).
 host-start TEST1-SECRT-FOR22-THE33-HOST4 firmware
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-connect
 scroll-to pref-net-secret
 click-id pref-net-secret
 type TEST1-SECRT-FOR22-THE33-HOST4

@@ -663,7 +663,7 @@ pub struct Workspace {
     setups: setups::SetupsUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
-    /// The application that opens 3F scans on a double-click (Settings > Output).
+    /// The application that opens 3F scans on a double-click (Settings > Export).
     scan_default: file_default::ScanDefaultUi,
     setup: setup_sheet::SetupUi,
     /// Scanner usage statistics and the cleaning reminder.
@@ -676,6 +676,7 @@ pub struct Workspace {
     /// The default byline, copyright and keywords fields in Settings.
     credit_inputs: Option<prefs::CreditInputs>,
     network_inputs: Option<network::NetworkInputs>,
+    settings_search: prefs::SettingsSearch,
     /// The shortcut editor in Settings.
     key_edit: shortcut_editor::KeyEditor,
     /// A slider per adjustment knob (`flexdrum_imaging::knobs`).
@@ -941,6 +942,7 @@ impl Workspace {
             names: Default::default(),
             credit_inputs: None,
             network_inputs: None,
+            settings_search: Default::default(),
             key_edit: Default::default(),
             sliders,
             syncing_sliders: false,
