@@ -327,7 +327,7 @@ crop-row-place = { $crop }   { $width } x { $height } cm   at { $x }, { $y }
 
 ## Output section
 
-output-choose-folder = Choose output folder...
+output-choose-folder = Select output folder...
 output-show-folder = Show output folder
 
 ## Toolbar and status bar
@@ -366,7 +366,7 @@ status-progress = { $task } { $percent }%
 
 ## Empty states
 
-library-empty-title = No scans in the library yet
+library-empty-title = No scans in the library
 library-empty-body = Import folders of 3F or TIFF scans. Each scan that you make or open also goes into the library.
 library-import-scans = Import scans...
 
@@ -390,8 +390,8 @@ sheet-close = Close (Esc)
 
 # $version: the app version (0.1.0).
 about-version = Version { $version }
-about-description = Scanning and film conversion for Flextight scanners. An independent rebuild, not made or endorsed by Hasselblad.
-about-license = Free software under the GNU General Public License, version 3 or later. It comes with no warranty.
+about-description = Scanning and film conversion for Flextight scanners. An independent rebuild, not made or approved by Hasselblad.
+about-license = Free software under the GNU General Public License, version 3 or later. It has no warranty.
 about-ijg = JPEG export is based in part on the work of the Independent JPEG Group.
 
 ## Settings
@@ -954,10 +954,13 @@ prefs-scanner-export-note = Exports contain all statistics. Serial numbers follo
 
 ## Library
 
-library-when-just-now = just now
+library-when-just-now = now
 library-when-minutes = { $minutes } min ago
 library-when-hours = { $hours } h ago
-status-library-relinked = Library: found { $count } moved file(s)
+status-library-relinked = Library: found { $count ->
+    [one] { $count } moved file
+   *[other] { $count } moved files
+}
 # $error: the library's own error text.
 status-library-error = Library: { $error }
 status-library-unavailable = The library is not available: { $error }
@@ -970,15 +973,24 @@ status-library-import-failed = Import failed: { $error }
 # Confirm button of the folder picker for an import.
 library-import-button = Import
 library-relinking = Looking for moved files...
-status-library-relinked-missing = Library: found { $count } moved file(s), { $missing } still missing
-status-library-relink-failed = Finding moved files failed: { $error }
+status-library-relinked-missing = Library: found { $count ->
+    [one] { $count } moved file
+   *[other] { $count } moved files
+}, { $missing } still missing
+status-library-relink-failed = Cannot find moved files: { $error }
 # Confirm button of the folder picker for finding moved files.
 library-search-here = Search Here
 library-checking = Checking the archive...
 library-backups-progress = Looking at backups: { $done } of { $total } { $file }
 library-check-progress = Checking { $done } of { $total } { $file }
-status-library-check-stopped = Archive check stopped after { $checked } file(s); { $remaining } left
-status-library-checked = Archive checked: { $ok } file(s) fine, { $problems } with problems, { $skipped } skipped
+status-library-check-stopped = Archive check stopped after { $checked ->
+    [one] { $checked } file
+   *[other] { $checked } files
+}. { $remaining } left
+status-library-checked = Archive checked: { $ok ->
+    [one] { $ok } file correct
+   *[other] { $ok } files correct
+}, { $problems } with problems, { $skipped } skipped
 status-library-backups-looked = Backup folders looked at
 status-library-check-failed = Archive check failed: { $error }
 library-stopping = Stopping...
@@ -987,10 +999,10 @@ library-use-as-backup = Use as Backup
 # The default name of a virtual copy; it is saved in the library.
 library-copy-name = Copy { $n }
 status-library-copy-made = Made virtual copy { $n }
-status-library-file-missing = { $path } is missing; use Find moved files in the Library
+status-library-file-missing = { $path } is missing. Use Find moved files in the Library.
 library-opening = Opening { $name }...
 status-library-opened = Opened { $name }
-status-library-open-failed = Could not open { $path }: { $error }
+status-library-open-failed = Cannot open { $path }: { $error }
 # The default name of a snapshot; it is saved in the library.
 library-snapshot-name = Snapshot { $n }
 status-library-snapshot-saved = Snapshot "{ $name }" saved
@@ -1000,17 +1012,20 @@ library-snapshot-placeholder = Snapshot name
 library-restore = Restore: { $name }
 library-older-steps = { $count } older steps
 library-snapshot = Snapshot
-library-snapshot-tip = Pin this state under a name
+library-snapshot-tip = Keep this state under a name
 library-virtual-copy = Virtual copy
-library-virtual-copy-tip = Another set of edits for the same scan, without copying the file
-library-not-opened = The library could not be opened: { $error }
+library-virtual-copy-tip = A second set of edits for the same scan, with no copy of the file
+library-not-opened = Cannot open the library: { $error }
 library-title = Library
 library-counts = { $scans } scans on { $rolls } rolls
-library-missing-files = { $count } file(s) missing
+library-missing-files = { $count ->
+    [one] { $count } file missing
+   *[other] { $count } files missing
+}
 library-import = Import...
 library-import-tip = Add folders of 3F and TIFF scans
 library-relink = Find moved files...
-library-relink-tip = Look for missing files by their content
+library-relink-tip = Find missing files by their content
 library-rolls = Rolls
 library-all-scans = All scans
 library-film = Film
@@ -1021,24 +1036,27 @@ library-rating = Rating
 library-rating-at-least = { $n }+
 library-missing-only = Missing files only
 library-archive-health = Archive health
-library-health-no-files = No files yet.
-library-health-not-checked = Not checked yet.
+library-health-no-files = No files.
+library-health-not-checked = Not checked.
 # $oldest: a relative time such as "3 min ago".
-library-health-checked-oldest = { $verified } of { $files } files checked; the oldest { $oldest }.
+library-health-checked-oldest = { $verified } of { $files } files checked. The oldest check was { $oldest }.
 library-health-checked = { $verified } of { $files } files checked.
 library-health-last-run = Last full run { $when }.
 library-health-backups = Backup copies: { $none } none, { $one } one, { $more } more.
-library-health-fine = Nothing wrong found.
-library-health-problems = { $count } file(s) need a look:
+library-health-fine = No problems found.
+library-health-problems = { $count ->
+    [one] { $count } file needs a check:
+   *[other] { $count } files need a check:
+}
 library-health-more = and { $count } more (flexctl library verify)
 library-accept-tip = Accept the file as it is now
 library-stop = Stop
 library-check-all = Check all files
-library-check-all-tip = Re-read every file and compare it with what was recorded
+library-check-all-tip = Read all files again and compare them with the records
 library-remove = Remove
 library-add-backup = Add backup folder...
-library-add-backup-tip = A folder with copies of the scans; matching files count as backups
-library-showing = Showing { $shown } of { $total } scans; search or filter to narrow
+library-add-backup-tip = A folder with copies of the scans. Matching files count as backups.
+library-showing = { $shown } of { $total } scans shown. Search or filter to see fewer.
 library-scan-count =
     { $count ->
         [one] { $count } scan
@@ -1047,7 +1065,7 @@ library-scan-count =
 library-no-match = No scans match.
 library-badge-missing = MISSING
 library-badge-copy = COPY
-library-detail-hint = Click a scan to see its details; double-click to open it.
+library-detail-hint = Click a scan to see its details. Double-click to open it.
 library-scan = Scan
 library-field-roll = Roll
 library-field-frame = Frame
@@ -1059,7 +1077,10 @@ library-size = { $width } x { $height } px, { $dpi } dpi
 library-field-shot = Shot
 library-field-scanned = Scanned
 library-field-edits = Edits
-library-edits = { $count } step(s)
+library-edits = { $count ->
+    [one] { $count } step
+   *[other] { $count } steps
+}
 library-field-file = File
 library-field-verified = Verified
 library-not-yet = not yet
@@ -1070,7 +1091,7 @@ library-backup-copies =
         [one] 1 verified copy
        *[other] { $count } verified copies
     }
-library-file-missing = The file is missing. Find moved files looks for it by its content.
+library-file-missing = The file is missing. Find moved files looks for the file by its content.
 library-open = Open
 library-snapshots = Snapshots
 
@@ -1082,7 +1103,7 @@ report-csv-name = { $roll } exposure.csv
 status-report-saved = Exposure report saved to { $path }
 status-report-not-saved = Exposure report not saved: { $error }
 report-button = Exposure report
-report-button-tip = Shadow, mid and highlight density of every frame, and a verdict
+report-button-tip = Shadow, mid and highlight density of each frame, with a result
 # Goes back from the report to the grid of scans.
 report-back = Scans
 report-title = Exposure report: { $roll }
@@ -1110,10 +1131,13 @@ report-col-band = Band
 report-col-base = Base
 report-col-clipped = Clipped
 report-frames = Frames
-report-base-from-rebate = from the rebate of { $count } frame(s)
+report-base-from-rebate = from the rebate of { $count ->
+    [one] { $count } frame
+   *[other] { $count } frames
+}
 report-base-estimated = estimated from the clearest film
 # $source: report-base-from-rebate or report-base-estimated.
-report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over it, channel mean. Bands: thin under { $thin }, dense over { $dense } D (shadows).
+report-base-note = Film base { $red } / { $green } / { $blue } D (R / G / B), { $source }. Densities are net over the base, channel mean. Bands: thin under { $thin } D, dense over { $dense } D (shadows).
 
 ## Export sheet
 
@@ -1126,7 +1150,7 @@ export-size-full-tip = Export all pixels of the scan.
 export-size-long-tip = Set the length of the longest side in pixels.
 export-size-short-tip = Set the length of the shortest side in pixels.
 export-size-percent-tip = Set the size as a percent of the scan.
-export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its shape.
+export-size-fit-tip = Set a width and a height. The picture fits in them and keeps its proportions.
 export-summary-flexcolor = { $width } x { $height } px, { -flexcolor } 3F
 export-summary-flexdrum = { $width } x { $height } px, { -app-name } 3F
 export-summary-dng = { $width } x { $height } px, linear DNG
@@ -1151,7 +1175,7 @@ export-preset-saved = Saved preset { $name }.
 export-preset-deleted = Deleted preset { $name }.
 export-badge-changed = CHANGED
 export-revert = Revert
-export-revert-tip = Go back to the preset as saved.
+export-revert-tip = Go back to the saved preset.
 export-kind = Kind
 export-3f-flexdrum = { -app-name } 3F
 export-3f-flexcolor = { -flexcolor } 3F
@@ -1161,8 +1185,8 @@ export-3f-type = Type
 export-raw-dng = DNG
 export-raw-dng-tip = A linear DNG with the scanner's color matrices.
 export-raw-tiff = Linear TIFF
-export-raw-tiff-tip = A 16-bit linear TIFF. Use it in tools that do not read DNG.
-export-raw-note = { -app-name } inverts a negative into a linear positive. Slides are as scanned. No size, sharpening or color conversion.
+export-raw-tiff-tip = A 16-bit linear TIFF, for tools that do not read DNG.
+export-raw-note = { -app-name } inverts a negative into a linear positive. Slides are as scanned. No resize, sharpening or color conversion.
 export-raw-negative-note = The negative as scanned. { -app-name } does not invert it. Use this file in Negative Lab Pro or a raw editor.
 export-file-type = File type
 export-result = Result
@@ -1171,7 +1195,7 @@ export-export = Export...
 export-changed-not-saved = Changed, not saved
 export-save = Save
 export-save-preset = Save as Preset...
-export-save-preset-tip = Keep these choices as a preset with a name.
+export-save-preset-tip = Keep these settings as a named preset.
 export-delete-preset = Delete Preset
 export-format = Format
 export-bits = { $bits }-bit
@@ -1186,8 +1210,8 @@ export-space-settings = As in Settings
 ## Batch export
 
 # $trash: the Trash or the Recycle Bin.
-export-unlinked-note = exported without a link (its source is going to the { $trash })
-status-batch-nothing = Nothing to export: mark scans in the filmstrip first
+export-unlinked-note = exported without a link (its source goes to the { $trash })
+status-batch-nothing = Nothing to export. Mark scans in the filmstrip first.
 status-batch-exporting =
     { $count ->
         [one] Exporting { $count } document...
@@ -1197,8 +1221,8 @@ status-exporting = Exporting { $name }...
 status-exported = Exported { $path }
 status-export-failed = Export of { $name } failed: { $error }
 # A status line with a note added after it.
-status-with-note = { $status }; { $note }
-status-batch-done-failed = Batch export done, { $failed } failed: see the queue's Log tab
+status-with-note = { $status }. { $note }
+status-batch-done-failed = Batch export complete, { $failed } failed. See the Log tab of the queue.
 batch-start-and-move =
     { $sources ->
         [one] Export { $count }, then move { $sources } 3F file to the { $trash }
@@ -1217,25 +1241,25 @@ batch-documents-more =
        *[other] { $count } documents: { $names } and { $more } more
     }
 # $preset: what the preset writes; $suffix: the end of the file names.
-batch-preset-suffix = { $preset }. Names end in { $suffix }
-batch-where = Into { $folder }, named by the exports' file name preset. One at a time in the background; the queue shows progress and the Log tab every result.
-batch-move-sources = Move each source 3F to the { $trash } once its export is checked
-batch-no-sources = None of these documents has a 3F file on disk.
-batch-move-note = A 3F goes only after its export is written and reads back whole; a failed export keeps it. The { $trash } keeps them until you empty it ({ $sources } of { $count } have a 3F).
+batch-preset-suffix = { $preset }. File names end in { $suffix }
+batch-where = To { $folder }, with names from the file name preset for exports. Exports run one at a time in the background. The queue shows the progress, and its Log tab shows each result.
+batch-move-sources = Move each source 3F to the { $trash } after its export is checked
+batch-no-sources = No document in this batch has a 3F file on disk.
+batch-move-note = A 3F moves only after its export is written and reads back complete. If an export fails, its 3F stays. The { $trash } keeps the files until you empty it ({ $sources } of { $count } have a 3F).
 batch-move-note-unlinked = { $note } Those exports are written without a link to their 3F.
-batch-move-off = Off: the 3F files stay where they are.
+batch-move-off = Off. The 3F files stay where they are.
 
 ## Save and LUT export
 
 lut-exporting = Exporting look as LUT...
 # Delta E: the color difference between the LUT and the app's own render.
-status-lut-exported = Exported look LUT { $file } with its input { $input } (Delta E to { -app-name }'s render: mean { $mean }, max { $max })
+status-lut-exported = Exported the look LUT { $file } with its input { $input } (Delta E to the { -app-name } render: mean { $mean }, max { $max })
 status-lut-failed = LUT export failed: { $error }
 status-saved = Saved { $path }
 status-save-failed = Save failed: { $error }
 # Confirm button of the output folder picker.
-output-choose = Choose
-status-output-dir = Scans now go to { $folder }
+output-choose = Select
+status-output-dir = New scans go to { $folder }
 
 ## Paste, close and disk space sheets
 
@@ -1257,61 +1281,60 @@ paste-any-frame-note = Crops and orientation go between previews, or between sca
 paste-apply = Paste
 # A list of names with how many more are not shown.
 names-and-more = { $names } and { $more } more
-close-unsaved = { $count } of { $total } document(s) have unsaved changes. Closing discards them.
+close-unsaved = { $count } of { $total } documents have changes that are not saved. If you close them, the changes are lost.
 close-keep-open = Keep Open
 close-discard = Close Without Saving
-status-disk-short = Not enough disk space: needs about { $need }, { $free } free
+status-disk-short = Not enough disk space: about { $need } necessary, { $free } free
 disk-scan-anyway = Scan Anyway
 disk-export-anyway = Export Anyway
 # $what: "scan" or "export". $need, $free and $spare are sizes such as "1.2 GB".
-disk-short =
-    { $what ->
+disk-short = { $what ->
         [scan] This scan
        *[export] This export
-    } writes about { $need }, and the disk holding { $folder } has { $free } free. That leaves less than the { $spare } { -app-name } keeps spare; if the disk fills up, the file being written fails partway.
-disk-short-help = Free some space, choose another output folder (Settings > Output), or scan fewer crops or at a lower resolution.
-status-disk-canceled = Canceled: not enough disk space
+    } writes about { $need }. The disk of { $folder } has { $free } free. { -app-name } keeps { $spare } free, and this file goes past that limit. If the disk becomes full, the file is incomplete.
+disk-short-help = Make some space free, select a different output folder (Settings > Output), or scan fewer crops or at a lower resolution.
+status-disk-canceled = Canceled. Not enough disk space.
 
 ## Linked exports (round trip)
 
 status-export-error = Export failed: { $error }
-status-roundtrip-no-link = This document has no linked export; export it, or open an export
+status-roundtrip-no-link = This document has no linked export. Export it, or open an export.
 status-roundtrip-checking = Checking { $name }...
-status-roundtrip-gone = The linked export is no longer there; export again
-status-roundtrip-paused = Update paused: the export may have been edited elsewhere
+status-roundtrip-gone = The linked export is not there. Export again.
+status-roundtrip-paused = Update stopped. Possibly another application changed the export.
 status-roundtrip-updating = Updating { $name }...
 status-roundtrip-updated = Updated { $name } ({ $width } x { $height } px)
 status-roundtrip-update-failed = Update failed: { $error }
 status-roundtrip-unlinked = Unlinked the export
 status-roundtrip-opening = Opening the source of { $name }...
 # Why the source scan of an export cannot be opened.
-roundtrip-why-offline = { $name } is in the library but its file is offline
+roundtrip-why-offline = { $name } is in the library, but its file is offline
 roundtrip-why-missing = it is not in the library and not at its recorded path
 status-roundtrip-source-missing = The source scan of { $name } is not available
 # A history step: the setting an export was made with.
 roundtrip-step = From export { $name }
 # $setting: what happened to the scan's setting.
-status-roundtrip-opened = Opened { $name } from { $export }: { $setting ->
-        [loaded] its setting is loaded
-        [same] the scan already has its setting
-       *[too-large] its setting was too large for the file, so the scan keeps its own
-    }. Update Export (File menu) writes the new render back
+status-roundtrip-opened = Opened { $name } from { $export }. { $setting ->
+        [loaded] Its setting is loaded.
+        [same] The scan already has its setting.
+       *[too-large] Its setting was too large for the file, so the scan keeps its own setting.
+    } Update Export (File menu) writes the new render back.
 # Confirm button of the file picker that points to a source scan.
 roundtrip-use-scan = Use This Scan
-roundtrip-edited-outside = { $name } was changed in another program since { -app-name } wrote it. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
-roundtrip-unknown-writer = { -app-name } has no record of writing { $name } on this computer, so changes made in another program cannot be ruled out. Updating replaces its pixels with the new render; keywords, ratings and other metadata stay.
+roundtrip-edited-outside = Another application changed { $name } after { -app-name } wrote it. An update replaces its pixels with the new render. Keywords, ratings and other metadata stay.
+roundtrip-unknown-writer = { -app-name } has no record that it wrote { $name } on this computer. Possibly another application changed it. An update replaces its pixels with the new render. Keywords, ratings and other metadata stay.
 roundtrip-replace-anyway = Replace Anyway
 roundtrip-update-anyway = Update Anyway
-roundtrip-save-new-note = Save as New File exports the render to another name and leaves this file alone.
+roundtrip-save-new-note = Save as New File exports the render to a different name and does not change this file.
 roundtrip-save-new = Save as New File...
 # Added after a file path: the start of the file's content hash.
 roundtrip-content-hash = { " " }(content { $hash }...)
-roundtrip-source-missing = { $name } was made from a scan that is not available: { $why }.
-roundtrip-source-missing-help = Connect the drive and open the export again, search for the moved file, or point { -app-name } at the scan.
+roundtrip-source-missing = { $name } comes from a scan that is not available: { $why }.
+roundtrip-source-missing-help = Connect the drive and open the export again, find the moved file, or show { -app-name } where the scan is.
 roundtrip-find-moved = Find Moved Files...
 roundtrip-locate = Locate Scan...
 roundtrip-unlink-tip = Stop linking this export
-roundtrip-linked-note = { $format } export; Update Export renders this scan again over the file and keeps its keywords and ratings.
+roundtrip-linked-note = { $format } export. Update Export renders this scan again into the file and keeps its keywords and ratings.
 
 ## Scanner firmware
 
@@ -1327,20 +1350,20 @@ firmware-step = { $step }...
 firmware-installed = Flextight 848 firmware, { $status }: { $files }
 # $source: the download or folder the firmware came from.
 firmware-from = From { $source }
-firmware-none = No firmware imported yet.
+firmware-none = No firmware imported.
 firmware-open-downloads = Open Hasselblad downloads
-firmware-intro = A Flextight needs its firmware from Hasselblad's { -flexcolor }. It is not included with { -app-name }: download { -flexcolor } yourself, and { -app-name } copies only the firmware out of it, checks it and keeps it on this computer.
+firmware-intro = A Flextight needs its firmware from { -flexcolor }, the Hasselblad software. { -app-name } does not include it. Download { -flexcolor } yourself. { -app-name } then copies only the firmware from it, checks it and keeps it on this computer.
 firmware-download = Download { -flexcolor }
-firmware-download-note = For Mac or Windows. Either works; your computer does not need to match.
+firmware-download-note = For Mac or Windows. Both work, and your computer does not have to match.
 firmware-import = Import the download
-firmware-import-note = Choose the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
+firmware-import-note = Select the downloaded .zip as it is, the installer (.exe or .mpkg), or an installed { -flexcolor }.app or { -flexcolor } folder.
 firmware-import-again = Import again...
-firmware-choose-installer = Choose installer...
+firmware-choose-installer = Select installer...
 firmware-simulator-note = No scanner? The simulator works without firmware.
 firmware-use-simulator = Use simulator
 firmware-done = Done
 firmware-later = Later
-firmware-reimport = Re-import...
+firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
 
@@ -1349,38 +1372,38 @@ prefs-firmware-group = Scanner firmware
 # The default name of a new file name preset; it is saved in Settings.
 names-new-preset-name = New preset
 status-names-deleted = Deleted the name preset "{ $name }"
-status-names-skipped = Not exported: { $path } exists (the preset "{ $preset }" skips existing files)
-names-same-as-above = same name as above: gets a number
+status-names-skipped = Not exported: { $path } exists, and the preset "{ $preset }" skips existing files
+names-same-as-above = same name as above, gets a number
 names-next-scans = Next scans
 names-selected-document = Selected document
 # $vars: template variables in braces; $first: the first variable's name, without braces.
-names-no-value = No value for { $vars }: left empty. Give a fallback, e.g. {"{"}{ $first }|none{"}"}.
+names-no-value = No value for { $vars }, so it stays empty. Give a fallback, for example {"{"}{ $first }|none{"}"}.
 names-tag-scans = scans
 names-tag-exports = exports
 # A preset name with what it is used for, such as "FlexColor (scans, exports)".
 names-preset-tags = { $name } ({ $tags })
 names-new = New
-names-new-tip = A new preset from this one's template
+names-new-tip = A new preset from the template of this preset
 names-duplicate = Duplicate
 names-duplicate-tip = Copy this preset to edit it
 names-delete = Delete
 names-delete-tip = Delete this preset
 names-use-scans = Use for scans
-names-use-scans-tip = Batch scans are saved with this preset
+names-use-scans-tip = Batch scans get their names from this preset
 names-use-exports = Use for exports
-names-use-exports-tip = Exports and Save As are named with this preset
-names-built-in = Built-in presets cannot be changed: Duplicate one to edit it.
+names-use-exports-tip = Exports and Save As get their names from this preset
+names-built-in = You cannot change a built-in preset. Duplicate it to edit the copy.
 names-preview-empty = Select a preview or a scan to see its file name here.
 # Keep the variables in braces as they are.
-names-template-note = Variables in braces; {"{"}seq:4{"}"} pads to 0042, {"{"}date:%Y%m%d{"}"} formats a date, {"{"}stock|none{"}"} gives a fallback, / makes a subfolder.
+names-template-note = Put variables in braces. {"{"}seq:4{"}"} adds zeros to 0042. {"{"}date:%Y%m%d{"}"} formats a date. {"{"}stock|none{"}"} gives a fallback. A / makes a subfolder.
 names-hide-vars = Hide variables
 names-all-vars = All variables
-names-overwrite-confirm = Replace existing files with the same name? Scans and exports with this preset will overwrite them without asking again (a file open in { -app-name } is never replaced).
+names-overwrite-confirm = Replace files that have the same name? Scans and exports with this preset then replace them without a question. { -app-name } never replaces a file that is open in it.
 names-replace-files = Replace files
-names-conflict-counter = An existing file is kept; the new one gets a number: "name 2".
-names-conflict-skip = An existing file is kept and nothing is written: batch scans leave out crops whose file exists, exports stop.
-names-conflict-overwrite = An existing file is replaced (never one open in { -app-name }).
-names-seq-note = The next {"{"}seq{"}"}; {"{"}roll_seq{"}"} and {"{"}day_seq{"}"} count per roll and per day. Counters move on only when a file is written.
+names-conflict-counter = The existing file stays. The new file gets a number: "name 2".
+names-conflict-skip = The existing file stays and nothing is written. Batch scans skip crops whose file exists, and exports stop.
+names-conflict-overwrite = The new file replaces the existing file, but never a file that is open in { -app-name }.
+names-seq-note = The next {"{"}seq{"}"}. {"{"}roll_seq{"}"} and {"{"}day_seq{"}"} count for each roll and each day. A counter goes up only when a file is written.
 names-presets = Presets
 names-name = Name
 names-template = Template
@@ -2228,14 +2251,14 @@ scan-canceling = Canceling...
 
 ## Updates
 
-updates-available-status = Flexdrum { $version } is available: About Flexdrum has the download
+updates-available-status = { -app-name } { $version } is available. Get it from About { -app-name }.
 updates-up-to-date-status = Flexdrum is up to date
-updates-failed-status = Could not check for updates: { $error }
-updates-none = This build does not update itself.
+updates-failed-status = Cannot check for updates: { $error }
+updates-none = This build does not update automatically.
 updates-checking = Checking for updates...
 updates-available = Flexdrum { $version } is available.
 updates-up-to-date = Flexdrum is up to date.
-updates-failed = Could not check: { $error }
+updates-failed = Cannot check: { $error }
 updates-check = Check for Updates
 updates-download = Download { $version }
 updates-auto = Check for updates automatically

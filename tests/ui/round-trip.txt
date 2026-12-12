@@ -70,7 +70,7 @@ wait-for step="Film: Positive"
 restart
 expect-not linked doc
 open out:photo.jpg
-wait-for its setting is loaded
+wait-for Its setting is loaded
 wait-for linked doc
 expect film: BwNegative
 wait-for step="From export photo.jpg"
@@ -83,7 +83,7 @@ wait-for sheet: Some(UpdateExport)
 shot round-trip-edited-elsewhere.png
 click-id update-cancel
 expect sheet: None
-wait-for Update paused
+wait-for Update stopped
 click-id update-export
 wait-for sheet: Some(UpdateExport)
 click-id update-replace

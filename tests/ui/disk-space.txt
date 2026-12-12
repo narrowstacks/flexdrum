@@ -17,7 +17,7 @@ expect prompt=Some(DiskPrompt { what: Scan, need: 2
 shot disk-space.png
 click-id disk-cancel
 expect sheet: None
-expect status: Canceled: not enough disk space
+expect status: Canceled. Not enough disk space.
 expect-not job 1:
 keys secondary-r
 click-id disk-anyway

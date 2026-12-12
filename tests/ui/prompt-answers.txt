@@ -37,6 +37,6 @@ keys secondary-,
 click-id pref-pane-output
 answer "out:scan folder"
 click-id pref-choose-dir
-wait-for Scans now go to
+wait-for New scans go to
 expect scan folder
 keys escape
