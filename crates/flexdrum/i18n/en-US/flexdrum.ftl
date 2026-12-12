@@ -264,6 +264,7 @@ step-failed-scan = Scan failed
 step-failed-read-usage = Cannot read the usage log
 step-failed-check-focus = Cannot check the focus
 step-failed-detail = Cannot scan the detail
+step-failed-send-firmware = Cannot send the firmware
 step-error = { $failed }: { $error }
 step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
@@ -399,6 +400,9 @@ toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
 toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
+toolbar-pair = Pair With { $host }
+toolbar-pair-tooltip = { $host } is a scanner host on this network. Pair with the host to use its scanner.
+toolbar-host-tooltip = The scanner host at { $address }
 toolbar-use-simulator = Use simulator
 toolbar-find-scanners = Find scanners
 toolbar-export = Export
@@ -1419,6 +1423,24 @@ firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
 
+## Scanner firmware on a scanner host
+
+firmware-host-step = Send to the scanner host
+firmware-host-note = The scanner host has no firmware. { -app-name } sends the firmware from this computer. The host checks the firmware before it keeps it.
+firmware-host-note-done = The scanner host has firmware. Send the firmware again only to replace the set on the host.
+firmware-host-note-refuses = The scanner host does not accept firmware from this application. On the scanner host, import the firmware with flexctl firmware import.
+firmware-send-to-host = Send to Host
+firmware-sending = Sending firmware...
+# $status: the firmware set's state on the host, such as "Verified".
+status-firmware-sent = The scanner host has the firmware: { $status }
+# $error: why the host did not keep the firmware.
+firmware-host-refused = The scanner host did not keep the firmware: { $error }
+status-host-firmware-needed = The scanner host has no scanner firmware. Send the firmware from this computer.
+# $files: the firmware files and their versions on the scanner host.
+firmware-host-installed = Scanner host: Flextight 848 firmware, { $status }: { $files }
+firmware-host-none = The scanner host has no firmware.
+prefs-host-firmware = Scanner host firmware
+
 ## File name presets
 
 # The default name of a new file name preset; it is saved in Settings.
@@ -2352,6 +2374,13 @@ secret-save-failed = Cannot save the secret in the system credential store ({ $w
 ## Scanner host and app versions (the Update Needed sheet)
 
 sheet-host-compat = Update Needed
+sheet-pair = Pair With Scanner Host
+pair-sheet-cancel = Cancel
+pair-sheet-pair = Pair
+pair-sheet-type-code = Type the { $digits }-digit code that the host shows. Then click Pair.
+pair-sheet-start-pairing = The host is not in pairing mode. On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
+pair-sheet-state-ready = Pairing mode
+pair-sheet-state-waiting = Not in pairing mode
 host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.
 host-compat-status-app-old = { -app-name } is too old for the scanner host. Update { -app-name }.
 host-compat-status-feature = The flexctl on the scanner host cannot do this command. Update flexctl on the host.

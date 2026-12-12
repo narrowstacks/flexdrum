@@ -85,8 +85,10 @@ impl Workspace {
             );
         }
 
+        // How to reach the scanner comes first: without it, nothing below matters.
         div()
             .v_flex()
+            .child(self.network_rows(cx))
             .child(Self::pref_group(
                 &t!("prefs-scanning-group-new-documents"),
                 cx,
@@ -229,7 +231,6 @@ impl Workspace {
                 None,
                 cx,
             ))
-            .child(self.network_rows(cx))
             .child(self.firmware_prefs(cx))
     }
 

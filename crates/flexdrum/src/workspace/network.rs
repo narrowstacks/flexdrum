@@ -1,7 +1,8 @@
 //! A scanner on another machine (#206): the host's address and secret in Settings > Scanning,
 //! and connecting to it. The host is `flexctl serve` next to the scanner. Hosts on the local
-//! network are listed there (mDNS), and pairing by the code a host shows fills in its secret
-//! (#286).
+//! network are found from the start (mDNS) and listed in the toolbar and in Settings, and
+//! pairing by the code a host shows fills in its secret (#286). The pairing sheet
+//! ([`Workspace::pairing_body`]) stands alone, so other flows (first-run setup) can show it.
 
 use std::time::Duration;
 
@@ -11,16 +12,18 @@ use flexdrum_session::remote::wire::LinkError;
 use flexdrum_session::remote::{MIN_SECRET, RemoteHost, Secret};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use crate::icons::IconName;
 use crate::session::{Command, Source};
 use crate::t;
-use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
-use crate::workspace::Workspace;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 use crate::workspace::testid::tid;
+use crate::workspace::{Sheet, Workspace};
 
-/// How often the Settings view looks for changes in the hosts found.
+/// How often the window looks for changes in the hosts found.
 const FOUND_POLL: Duration = Duration::from_secs(1);
 
 /// The address, secret and pairing code fields, and the hosts found on the network.
@@ -33,6 +36,10 @@ pub(in crate::workspace) struct NetworkInputs {
     drawn: u64,
     /// A pairing is under way.
     pairing: bool,
+    /// The host the pairing sheet pairs with.
+    pair_with: Option<FoundHost>,
+    /// Why the last pairing from the sheet failed.
+    pair_error: Option<String>,
     /// Why the last save of the secret to the credential store failed (None when it worked).
     secret_note: Option<String>,
     _watch: Task<()>,
@@ -75,6 +82,36 @@ fn found_label(h: &FoundHost) -> String {
         address = h.address.to_string(),
         state = state
     )
+}
+
+/// What a found host's toolbar button does when clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum HostAction {
+    /// Its address and a usable secret are in the settings: connect.
+    Connect,
+    /// It works with this app but has no secret here: pair first.
+    Pair,
+    /// It speaks another protocol version: one end needs an update.
+    Update,
+}
+
+/// What clicking a found host does, given the host and secret in the settings.
+pub(in crate::workspace) fn host_action(
+    h: &FoundHost,
+    s: &super::prefs::NetworkSettings,
+) -> HostAction {
+    if h.update().is_some() || (h.version.is_some() && !h.compatible()) {
+        HostAction::Update
+    } else if same_host(&h.address, &s.address) && Secret::parse(&s.secret).is_some() {
+        HostAction::Connect
+    } else {
+        HostAction::Pair
+    }
+}
+
+/// Two host addresses name the same host (case and spaces aside).
+fn same_host(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
 }
 
 /// The status line after a pairing.
@@ -180,6 +217,17 @@ impl Workspace {
             ),
         ];
         self._subscriptions.extend(subs);
+        // Enter in the pairing sheet pairs.
+        let enter = cx.subscribe_in(
+            &code,
+            window,
+            |this: &mut Self, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) && this.sheet == Some(Sheet::Pair) {
+                    this.pair_from_sheet(window, cx);
+                }
+            },
+        );
+        self._subscriptions.push(enter);
         let watch = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(FOUND_POLL).await;
@@ -204,6 +252,8 @@ impl Workspace {
             browser: browser(),
             drawn: 0,
             pairing: false,
+            pair_with: None,
+            pair_error: None,
             secret_note: None,
             _watch: watch,
         });
@@ -220,18 +270,47 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Pairs with the host in the Host field by the code typed: the secret it hands over is
-    /// kept (credential store) and fills the Secret field.
+    /// Pairs with the host in the Host field (Settings > Scanning).
     fn pair_network(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let address = self.settings.network.address.trim().to_string();
+        self.pair_with(address, false, window, cx);
+    }
+
+    /// Pairs with the pairing sheet's host, and connects it when the pairing works.
+    fn pair_from_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(address) = self
+            .network_inputs
+            .as_ref()
+            .and_then(|n| n.pair_with.as_ref())
+            .map(|h| h.address.clone())
+        else {
+            return;
+        };
+        self.pair_with(address, true, window, cx);
+    }
+
+    /// Pairs with the host at `address` by the code typed: the secret it hands over is kept
+    /// (credential store) and fills the Secret field. With `connect`, the host then becomes
+    /// the scanner and the pairing sheet closes.
+    fn pair_with(
+        &mut self,
+        address: String,
+        connect: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(n) = &mut self.network_inputs else {
             return;
         };
         if n.pairing {
             return;
         }
-        let address = self.settings.network.address.trim().to_string();
         let Some(code) = PairingCode::parse(&n.code.read(cx).value()) else {
-            self.status = t!("network-type-code", digits = CODE_DIGITS);
+            let why = t!("network-type-code", digits = CODE_DIGITS);
+            if connect {
+                n.pair_error = Some(why.clone());
+            }
+            self.status = why;
             cx.notify();
             return;
         };
@@ -241,6 +320,7 @@ impl Workspace {
             return;
         }
         n.pairing = true;
+        n.pair_error = None;
         self.status = t!("network-pairing-with", address = address.as_str());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -249,7 +329,9 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move { pairing::pair(&to, &code) })
                 .await;
-            let _ = this.update_in(cx, |w, window, cx| w.paired(&address, r, window, cx));
+            let _ = this.update_in(cx, |w, window, cx| {
+                w.paired(&address, r, connect, window, cx)
+            });
         })
         .detach();
     }
@@ -258,12 +340,23 @@ impl Workspace {
         &mut self,
         address: &str,
         r: Result<Paired, LinkError>,
+        connect: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.status = paired_status(address, &r);
+        let mut connect_now = false;
         if let Some(n) = &mut self.network_inputs {
             n.pairing = false;
+            if let Err(e) = &r
+                && connect
+            {
+                n.pair_error = Some(t!(
+                    "network-pair-failed",
+                    address = address,
+                    error = e.to_string()
+                ));
+            }
             if let Ok(p) = &r {
                 let secret = p.secret.display();
                 let saved = crate::secrets::store_network_secret(
@@ -278,11 +371,286 @@ impl Workspace {
                 n.secret
                     .update(cx, |st, cx| st.set_value(secret.clone(), window, cx));
                 n.code.update(cx, |st, cx| st.set_value("", window, cx));
+                n.address
+                    .update(cx, |st, cx| st.set_value(address.to_string(), window, cx));
+                n.pair_with = None;
                 self.settings.network.address = address.to_string();
                 self.save_settings(cx);
+                connect_now = connect;
             }
         }
+        if connect_now {
+            if self.sheet == Some(Sheet::Pair) {
+                self.close_sheet(window, cx);
+            }
+            self.connect_network(cx);
+        }
         cx.notify();
+    }
+
+    /// The scanner hosts found on the network, by name.
+    pub(in crate::workspace) fn found_hosts(&self) -> Vec<FoundHost> {
+        self.network_inputs
+            .as_ref()
+            .map(|n| n.browser.hosts())
+            .unwrap_or_default()
+    }
+
+    /// Opens the pairing sheet for `host`. The sheet asks for the code the host shows, pairs,
+    /// and connects.
+    pub(in crate::workspace) fn open_pairing(
+        &mut self,
+        host: FoundHost,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_network_inputs(window, cx);
+        if let Some(n) = &mut self.network_inputs {
+            n.pair_with = Some(host);
+            n.pair_error = None;
+            n.code.update(cx, |st, cx| {
+                st.set_value("", window, cx);
+                st.focus(window, cx);
+            });
+        }
+        self.open_sheet(Sheet::Pair, window, cx);
+    }
+
+    /// A found host's toolbar button was clicked: connect it, pair with it, or say which end
+    /// to update.
+    fn use_network_host(&mut self, host: FoundHost, window: &mut Window, cx: &mut Context<Self>) {
+        match host_action(&host, &self.settings.network) {
+            HostAction::Connect => {
+                self.settings.network.address = host.address;
+                self.connect_network(cx);
+            }
+            HostAction::Pair => self.open_pairing(host, window, cx),
+            HostAction::Update => {
+                self.status = found_label(&host);
+                cx.notify();
+            }
+        }
+    }
+
+    /// The toolbar buttons for the scanner hosts found on the network, and for the host in
+    /// the settings when it is not one of them.
+    pub(in crate::workspace) fn network_toolbar_buttons(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let found = self.found_hosts();
+        let mut out = Vec::new();
+        for (i, h) in found.iter().enumerate() {
+            let action = host_action(h, &self.settings.network);
+            let id = SharedString::from(format!("dev-host-{i}"));
+            let name = h.name.as_str();
+            let b = button(
+                id.clone(),
+                if action == HostAction::Connect {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Secondary
+                },
+                ButtonSize::Small,
+                cx,
+            )
+            .icon(icon(IconName::Wifi));
+            let b = match action {
+                HostAction::Connect => b
+                    .label(t!("toolbar-connect", scanner = name))
+                    .tooltip(t!("toolbar-host-tooltip", address = h.address.as_str())),
+                HostAction::Pair => b
+                    .label(t!("toolbar-pair", host = name))
+                    .tooltip(t!("toolbar-pair-tooltip", host = name)),
+                HostAction::Update => b
+                    .label(name.to_string())
+                    .unavailable(true)
+                    .tooltip(found_label(h)),
+            };
+            let host = h.clone();
+            out.push(
+                div()
+                    .occlude()
+                    .child(tid(
+                        id,
+                        b.on_click(cx.listener(move |this, _, window, cx| {
+                            this.use_network_host(host.clone(), window, cx)
+                        })),
+                    ))
+                    .into_any_element(),
+            );
+        }
+        let configured = self.settings.network.address.trim();
+        if !configured.is_empty() && !found.iter().any(|h| same_host(&h.address, configured)) {
+            out.push(
+                div()
+                    .occlude()
+                    .child(tid(
+                        "dev-net",
+                        button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
+                            .icon(icon(IconName::Wifi))
+                            .label(t!("toolbar-connect", scanner = configured))
+                            .tooltip(t!("toolbar-connect-network-tooltip"))
+                            .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
+                    ))
+                    .into_any_element(),
+            );
+        }
+        out
+    }
+
+    /// The pairing sheet: the host, the code field and Pair.
+    pub(in crate::workspace) fn pairing_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let buttons = div()
+            .h_flex()
+            .justify_end()
+            .gap_2()
+            .pt_2()
+            .child(tid(
+                "pair-cancel",
+                button("pair-cancel", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .label(t!("pair-sheet-cancel"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
+            ))
+            .child(self.pair_button(cx));
+        div()
+            .v_flex()
+            .gap_3()
+            .pt_2()
+            .child(self.pairing_body(cx))
+            .child(buttons)
+    }
+
+    /// The Pair button of the pairing sheet.
+    pub(in crate::workspace) fn pair_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let n = self.network_inputs.as_ref();
+        let pairing = n.is_some_and(|n| n.pairing);
+        tid(
+            "pair-go",
+            button("pair-go", ButtonKind::Primary, ButtonSize::Small, cx)
+                .icon(icon(IconName::KeyRound))
+                .label(if pairing {
+                    t!("network-pairing")
+                } else {
+                    t!("pair-sheet-pair")
+                })
+                .unavailable(pairing || n.and_then(|n| n.pair_with.as_ref()).is_none())
+                .on_click(cx.listener(|this, _, window, cx| this.pair_from_sheet(window, cx))),
+        )
+    }
+
+    /// The pairing sheet without its buttons: which host, what to do on it, and the code
+    /// field. Other sheets (first-run setup) can show it with [`Self::pair_button`] after
+    /// [`Self::open_pairing`] picked the host.
+    pub(in crate::workspace) fn pairing_body(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let Some(n) = self.network_inputs.as_ref() else {
+            return div();
+        };
+        let Some(target) = n.pair_with.as_ref() else {
+            return div();
+        };
+        // The host as the network last announced it (it can enter pairing mode while the
+        // sheet is open).
+        let host = n
+            .browser
+            .hosts()
+            .into_iter()
+            .find(|h| same_host(&h.address, &target.address))
+            .unwrap_or_else(|| target.clone());
+        let step = if host.pairing {
+            t!("pair-sheet-type-code", digits = CODE_DIGITS)
+        } else {
+            t!("pair-sheet-start-pairing")
+        };
+        div()
+            .v_flex()
+            .gap_3()
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded(px(8.))
+                    .bg(p.raised)
+                    .child(
+                        div()
+                            .size(px(32.))
+                            .flex_shrink_0()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(p.accent.opacity(0.18))
+                            .text_color(p.accent)
+                            .child(icon(IconName::Wifi)),
+                    )
+                    .child(
+                        div()
+                            .v_flex()
+                            .min_w_0()
+                            .child(
+                                tid("pair-host-name", div())
+                                    .text_role(TextRole::Body, cx)
+                                    .font_semibold()
+                                    .child(host.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(host.address.clone()),
+                            ),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        tid("pair-host-state", div())
+                            .flex_shrink_0()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_full()
+                            .text_role(TextRole::Caption, cx)
+                            .when(host.pairing, |d| {
+                                d.bg(p.ok.opacity(0.18))
+                                    .text_color(p.ok)
+                                    .child(t!("pair-sheet-state-ready"))
+                            })
+                            .when(!host.pairing, |d| {
+                                d.bg(p.warn.opacity(0.18))
+                                    .text_color(p.warn)
+                                    .child(t!("pair-sheet-state-waiting"))
+                            }),
+                    ),
+            )
+            .child(
+                tid("pair-step", div())
+                    .text_role(TextRole::Body, cx)
+                    .child(step),
+            )
+            .child(
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .child(t!("network-pairing-code")),
+                    )
+                    .child(
+                        div()
+                            .w(px(180.))
+                            .child(tid("pair-code", Input::new(&n.code))),
+                    ),
+            )
+            .when_some(n.pair_error.clone(), |d, why| {
+                d.child(
+                    tid("pair-error", div())
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.warn)
+                        .child(why),
+                )
+            })
     }
 
     /// Settings > Scanning, Network scanner: the host's address and secret.
@@ -386,6 +754,8 @@ impl Workspace {
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
                 self.status = t!("network-connecting", address = host.address.as_str());
+                // The new host reports its own firmware.
+                self.fw.host = None;
                 self.session.send(Command::Connect(Source::Remote(host)));
             }
             Some(Err(why)) => self.status = why,
@@ -410,7 +780,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Test hook: as if mDNS found a scanner host (Settings must have been opened once).
+    /// Test hook: as if mDNS found a scanner host.
     pub fn inject_found_host(&self, name: &str, address: std::net::SocketAddr, pairing: bool) {
         if let Some(n) = &self.network_inputs {
             n.browser.inject(Seen::Resolved {
@@ -467,7 +837,41 @@ mod tests {
     use flexdrum_session::remote::pairing::Paired;
     use flexdrum_session::remote::wire::LinkError;
 
-    use super::{found_label, paired_status};
+    use super::{HostAction, found_label, host_action, paired_status};
+    use crate::workspace::prefs::NetworkSettings;
+
+    #[test]
+    fn a_found_host_connects_only_with_its_secret_here() {
+        let h = FoundHost {
+            name: "Scan PC".into(),
+            address: "192.168.1.20:48848".into(),
+            version: Some(flexdrum_session::remote::wire::VERSION),
+            pairing: false,
+        };
+        let secret = Secret::generate().display();
+        let mut s = NetworkSettings::default();
+        // No host in the settings: pair first.
+        assert_eq!(host_action(&h, &s), HostAction::Pair);
+        // The host, but no secret: pair.
+        s.address = "192.168.1.20:48848".into();
+        assert_eq!(host_action(&h, &s), HostAction::Pair);
+        // The host and its secret: connect.
+        s.secret = secret.clone();
+        assert_eq!(host_action(&h, &s), HostAction::Connect);
+        // A secret for another host does not count.
+        s.address = "192.168.1.30:48848".into();
+        assert_eq!(host_action(&h, &s), HostAction::Pair);
+        // A host of another protocol version: update first.
+        let old = FoundHost {
+            version: Some(1),
+            ..h.clone()
+        };
+        s.address = h.address.clone();
+        assert_eq!(host_action(&old, &s), HostAction::Update);
+        // A host that did not say its version can still be tried.
+        let quiet = FoundHost { version: None, ..h };
+        assert_eq!(host_action(&quiet, &s), HostAction::Connect);
+    }
 
     #[test]
     fn found_hosts_say_when_they_pair_or_cannot_be_used() {

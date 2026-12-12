@@ -47,6 +47,11 @@ pub struct ServeArgs {
     /// flexctl update itself (`self-update`, signed releases only) and start again.
     #[arg(long)]
     no_remote_update: bool,
+    /// Refuse scanner firmware from the app. Without it, an app with the secret can send the
+    /// firmware it imported when this host has none; the host checks it as `flexctl firmware
+    /// import` does and never replaces a verified set with one that is not.
+    #[arg(long)]
+    no_remote_firmware: bool,
 }
 
 pub fn run(a: ServeArgs) -> Result<()> {
@@ -85,6 +90,8 @@ pub fn run(a: ServeArgs) -> Result<()> {
         hold: HoldConfig::new(Spill::new(config.spill(), spill::MEMORY_BOUND)),
         info: HostInfo::this(install),
         update,
+        firmware: Some(config.firmware_root()),
+        accept_firmware: !a.no_remote_firmware,
     })
     .map_err(|e| format!("listening on port {}: {e}", a.port))?;
     let what = if a.sim {

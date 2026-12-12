@@ -448,6 +448,8 @@ enum Sheet {
     QuitWhileBusy,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
+    /// Pairing with a scanner host found on the network, by the code that it shows.
+    Pair,
 }
 
 impl Sheet {
@@ -463,6 +465,7 @@ impl Sheet {
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
+            Sheet::Pair => IconName::Wifi,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -935,6 +938,8 @@ impl Workspace {
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
         ws.start_updates(cx);
+        // Look for scanner hosts on the network from the start, for the toolbar.
+        ws.ensure_network_inputs(window, cx);
         ws
     }
 

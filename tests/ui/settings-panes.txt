@@ -13,11 +13,13 @@ expect look: Dark Amber Normal
 # Scanning (the simulator speed shows only with the simulator connected)
 click-id pref-pane-scanning
 expect settings pane: Scanning
-expect-visible pref-sim-instant
 click-id pref-detect
 expect auto_detect: false
 click-id pref-detect
 expect auto_detect: true
+# The Network scanner group comes first, so the simulator speed is further down.
+scroll-to pref-sim-instant
+expect-visible pref-sim-instant
 # Output
 click-id pref-pane-output
 expect settings pane: Output
