@@ -15,7 +15,8 @@
 #                                                      Azure Artifact Signing, authenticated with
 #                                                      AZURE_TENANT_ID, AZURE_CLIENT_ID and
 #                                                      AZURE_CLIENT_SECRET
-# Our two programs and the setup are signed; WinSparkle.dll keeps its maker's signature.
+# Our two programs, the setup and its uninstaller are signed (tools\release\sign.ps1);
+# WinSparkle.dll keeps its maker's signature.
 [CmdletBinding()]
 param([ValidateSet("x64", "arm64")][string]$Arch = "x64")
 $ErrorActionPreference = "Stop"
@@ -36,18 +37,6 @@ function Read-Env($path) {
         if ($line -match '^\s*([A-Za-z0-9_]+)=(.*)$') { $vars[$Matches[1]] = $Matches[2].Trim() }
     }
     $vars
-}
-
-# The newest Windows SDK folder holding all of `names` (signtool is not on PATH by default).
-function Find-SdkBin([string[]]$names) {
-    $root = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
-    $dirs = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Where-Object Name -match '^\d+\.' |
-        Sort-Object { [version]$_.Name } -Descending
-    foreach ($d in $dirs) {
-        $x64 = Join-Path $d.FullName 'x64'
-        if (-not ($names | Where-Object { -not (Test-Path (Join-Path $x64 $_)) })) { return $x64 }
-    }
-    throw "No Windows SDK under $root has $($names -join ' and ') (install the Windows SDK)"
 }
 
 function Find-Iscc {
@@ -92,34 +81,10 @@ function Get-WinSparkle {
     Join-Path $out "WinSparkle-$($pins.WINSPARKLE_VERSION)"
 }
 
-function Invoke-Sign([string[]]$files) {
-    $signtool = Join-Path (Find-SdkBin @('signtool.exe')) 'signtool.exe'
-    $common = @('sign', '/fd', 'SHA256', '/td', 'SHA256', '/d', 'Flexdrum', '/du', 'https://github.com/narrowstacks/flexdrum')
-    if ($env:WINDOWS_SIGN_PFX_B64) {
-        Step "Signing with the certificate: $($files | Split-Path -Leaf)"
-        $pfx = Join-Path ([System.IO.Path]::GetTempPath()) "flexdrum-$([guid]::NewGuid()).pfx"
-        [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_B64))
-        try {
-            Invoke-Checked $signtool ($common + @('/tr', 'http://timestamp.digicert.com', '/f', $pfx, '/p', $env:WINDOWS_SIGN_PFX_PASSWORD) + $files)
-        } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
-    } elseif ($env:AZURE_SIGNING_ENDPOINT) {
-        Step "Signing with Azure Artifact Signing: $($files | Split-Path -Leaf)"
-        $client = Join-Path $deps 'signing-client'
-        if (-not (Test-Path $client)) {
-            $nupkg = Join-Path $deps 'signing-client.zip'
-            Invoke-WebRequest 'https://www.nuget.org/api/v2/package/Microsoft.Trusted.Signing.Client' -OutFile $nupkg
-            Expand-Archive $nupkg $client
-        }
-        $dlib = Get-ChildItem $client -Recurse -Filter 'Azure.CodeSigning.Dlib.dll' | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
-        if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll (x64) not found in the signing client package' }
-        $metadata = Join-Path $deps 'signing-metadata.json'
-        @{ Endpoint = $env:AZURE_SIGNING_ENDPOINT; CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT
-           CertificateProfileName = $env:AZURE_SIGNING_PROFILE } | ConvertTo-Json | Set-Content $metadata
-        Invoke-Checked $signtool ($common + @('/tr', 'http://timestamp.acs.microsoft.com', '/dlib', $dlib.FullName, '/dmdf', $metadata) + $files)
-    } else {
-        Write-Warning "Not signing $($files | Split-Path -Leaf): no certificate is set up (see the top of this script). SmartScreen will warn about unsigned builds."
-    }
-}
+# Signs with tools\release\sign.ps1, which Inno Setup also runs for the uninstaller.
+$signScript = Join-Path $PSScriptRoot 'sign.ps1'
+function Invoke-Sign([string[]]$files) { & $signScript @files }
+$signing = [bool]($env:WINDOWS_SIGN_PFX_B64 -or $env:AZURE_SIGNING_ENDPOINT)
 
 Step "Building flexdrum and flexctl $version for $triple"
 Invoke-Checked cargo @('build', '--release', '--locked', '-p', 'flexdrum', '-p', 'flexctl', '--target', $triple)
@@ -141,7 +106,17 @@ Remove-Item $cliZip -ErrorAction SilentlyContinue
 Compress-Archive (Join-Path $stage 'flexctl.exe') $cliZip
 
 Step 'Building the installer'
-Invoke-Checked (Find-Iscc) @('/Q', "/DAppVersion=$version", "/DArch=$Arch", "/DSourceDir=$(Resolve-Path $stage)", 'packaging\windows\flexdrum.iss')
+$isccArgs = @('/Q', "/DAppVersion=$version", "/DArch=$Arch", "/DSourceDir=$(Resolve-Path $stage)")
+if ($signing) {
+    # Inno Setup signs the uninstaller it embeds (unins000.exe, else UAC shows "Unknown
+    # publisher" when removing Flexdrum) and the setup itself, through the same script. It puts the
+    # quoted file name for $f and a quote for $q; the signing variables reach the script through
+    # the environment.
+    $shell = (Get-Process -Id $PID).Path
+    $isccArgs += '/Sflexdrum=$q' + $shell + '$q -NoProfile -ExecutionPolicy Bypass -File $q' + $signScript + '$q $f'
+    $isccArgs += '/DSign'
+}
+Invoke-Checked (Find-Iscc) ($isccArgs + @('packaging\windows\flexdrum.iss'))
 $setup = "dist\Flexdrum-$version-windows-$Arch-setup.exe"
-Invoke-Sign @($setup)
+if (-not $signing) { Invoke-Sign @($setup) }
 Step "Wrote $setup"

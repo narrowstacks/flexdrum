@@ -37,6 +37,14 @@ pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     std::process::Command::new(app.map_or(std::ffi::OsStr::new("explorer"), |a| a.as_os_str()))
 }
 
+/// Starts a console program (PowerShell for the done sound) with no console window: the app is
+/// a GUI program, so Windows would otherwise open a new console for the child.
+pub fn no_console_window(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt as _;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
 pub const DONE_SOUND: (&str, &[&str]) = (
     "powershell",
     &[
