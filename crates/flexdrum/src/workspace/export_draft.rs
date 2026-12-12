@@ -10,13 +10,36 @@ use crate::t;
 /// The first preset in the list: the export choices in Settings > Export as they are.
 pub const SETTINGS: &str = "Settings";
 
-/// A preset's name as shown: the Settings entry is named in the app's language; other names
-/// are the presets' own (they are also the presets' ids).
+/// The settings of the last export that used no saved preset as it is. Not a preset: it is
+/// kept on its own in the app settings, listed under "Start from", and cannot be deleted.
+pub const LAST_USED: &str = "Last used";
+
+/// A preset's name as shown: the Settings and Last used entries are named in the app's
+/// language; other names are the presets' own (they are also the presets' ids).
 pub fn shown_name(name: &str) -> String {
     if name == SETTINGS {
         t!("export-preset-settings")
+    } else if name == LAST_USED {
+        t!("export-preset-last-used")
     } else {
         name.to_string()
+    }
+}
+
+/// What the sheet keeps after an export of `d`: the name to open on next time
+/// (`export_last`), and the last used settings, when they are not a listed preset as it is.
+/// An unchanged preset needs no copy: the sheet opens on it, and the old copy goes.
+pub fn remember(d: &ExportDraft, list: &[ExportPreset]) -> (String, Option<ExportPreset>) {
+    if d.changed(list) {
+        let last = ExportPreset {
+            name: LAST_USED.into(),
+            ..d.preset.clone()
+        };
+        (LAST_USED.into(), Some(last))
+    } else if d.from == LAST_USED {
+        (LAST_USED.into(), presets::find(list, LAST_USED).cloned())
+    } else {
+        (d.from.clone(), None)
     }
 }
 
@@ -329,7 +352,7 @@ impl PresetGroup {
     }
 
     fn of(p: &ExportPreset, user: &[ExportPreset]) -> PresetGroup {
-        if p.name == SETTINGS {
+        if p.name == SETTINGS || p.name == LAST_USED {
             PresetGroup::Start
         } else if user.iter().any(|u| u.name.eq_ignore_ascii_case(&p.name)) {
             PresetGroup::User
@@ -363,9 +386,21 @@ pub fn grouped(
         .collect()
 }
 
-/// The presets the sheet lists: Settings' own choices first, then the built-ins, then the user's.
-pub fn listed(settings: &ExportSettings, user: &[ExportPreset]) -> Vec<ExportPreset> {
-    let mut all = vec![ExportPreset::from_settings(SETTINGS, settings)];
+/// The presets the sheet lists: the last used settings (when kept) and Settings' own choices
+/// first, then the built-ins, then the user's.
+pub fn listed(
+    settings: &ExportSettings,
+    user: &[ExportPreset],
+    last: Option<&ExportPreset>,
+) -> Vec<ExportPreset> {
+    let mut all: Vec<ExportPreset> = last
+        .map(|l| ExportPreset {
+            name: LAST_USED.into(),
+            ..l.clone()
+        })
+        .into_iter()
+        .collect();
+    all.push(ExportPreset::from_settings(SETTINGS, settings));
     all.extend(ExportPreset::builtins());
     all.extend(user.iter().cloned());
     all
@@ -376,7 +411,10 @@ pub fn name_problem(name: &str) -> Option<String> {
     let n = name.trim();
     if n.is_empty() {
         Some(t!("export-name-empty"))
-    } else if n.eq_ignore_ascii_case(SETTINGS) || ExportPreset::is_builtin(n) {
+    } else if n.eq_ignore_ascii_case(SETTINGS)
+        || n.eq_ignore_ascii_case(LAST_USED)
+        || ExportPreset::is_builtin(n)
+    {
         Some(t!("export-name-builtin"))
     } else {
         None
@@ -419,14 +457,14 @@ mod tests {
     use flexdrum_imaging::icc::OutputSpace;
 
     fn draft(name: &str) -> (Vec<ExportPreset>, ExportDraft) {
-        let list = listed(&ExportSettings::default(), &[]);
+        let list = listed(&ExportSettings::default(), &[], None);
         let d = ExportDraft::of(presets::find(&list, name).unwrap());
         (list, d)
     }
 
     #[test]
     fn settings_come_first_and_name_the_kind() {
-        let list = listed(&ExportSettings::default(), &[]);
+        let list = listed(&ExportSettings::default(), &[], None);
         assert_eq!(list[0].name, SETTINGS);
         assert_eq!(list[0].kind, OutputKind::Edited);
         assert_eq!(list[0].space, Some(OutputSpace::AdobeRgb));
@@ -513,6 +551,7 @@ mod tests {
         assert!(save_user(&mut user, &d.preset, " ").is_err());
         assert!(save_user(&mut user, &d.preset, "web jpeg").is_err());
         assert!(save_user(&mut user, &d.preset, "settings").is_err());
+        assert!(save_user(&mut user, &d.preset, "LAST USED").is_err());
         save_user(&mut user, &d.preset, " Instagram ").unwrap();
         let mut q = d.preset.clone();
         q.spec.quality = 60;
@@ -532,7 +571,11 @@ mod tests {
             name: "Small web".into(),
             ..ExportPreset::builtins()[0].clone()
         };
-        let list = listed(&ExportSettings::default(), std::slice::from_ref(&mine));
+        let list = listed(
+            &ExportSettings::default(),
+            std::slice::from_ref(&mine),
+            None,
+        );
         let groups = grouped(&list, std::slice::from_ref(&mine));
         let names = |g: PresetGroup| -> Vec<String> {
             groups
@@ -553,7 +596,40 @@ mod tests {
         assert_eq!(names(PresetGroup::User), ["Small web"]);
         assert!(!names(PresetGroup::Edited).contains(&"Small web".to_string()));
         // No user presets: no empty heading.
-        let groups = grouped(&listed(&ExportSettings::default(), &[]), &[]);
+        let groups = grouped(&listed(&ExportSettings::default(), &[], None), &[]);
         assert!(groups.iter().all(|(g, _)| *g != PresetGroup::User));
+    }
+
+    #[test]
+    fn a_changed_export_is_kept_as_last_used_and_an_unchanged_one_is_not() {
+        let settings = ExportSettings::default();
+        // Web JPEG as it is: the sheet opens on Web JPEG, and keeps no copy.
+        let (list, mut d) = draft("Web JPEG");
+        assert_eq!(remember(&d, &list), ("Web JPEG".to_string(), None));
+        // Changed: the sheet keeps the settings as Last used and opens on them.
+        assert!(d.set_quality("70"));
+        let (name, last) = remember(&d, &list);
+        assert_eq!(name, LAST_USED);
+        let last = last.unwrap();
+        assert_eq!((last.name.as_str(), last.spec.quality), (LAST_USED, 70));
+        // Next time it is listed first, under Start from, and opens unchanged.
+        let list = listed(&settings, &[], Some(&last));
+        assert_eq!(list[0].name, LAST_USED);
+        assert_eq!(list[1].name, SETTINGS);
+        let groups = grouped(&list, &[]);
+        let start = groups.iter().find(|(g, _)| *g == PresetGroup::Start);
+        let start: Vec<&str> = start.unwrap().1.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(start, [LAST_USED, SETTINGS]);
+        let mut d = ExportDraft::of(presets::find(&list, LAST_USED).unwrap());
+        assert!(!d.changed(&list));
+        assert_eq!(d.spec().quality, 70);
+        // Exported again as it is: still Last used.
+        assert_eq!(remember(&d, &list), (LAST_USED.to_string(), Some(last)));
+        // Changed again: the new settings replace the old.
+        assert!(d.set_quality("60"));
+        assert_eq!(remember(&d, &list).1.unwrap().spec.quality, 60);
+        // A preset as it is again: the copy goes.
+        let d = ExportDraft::of(presets::find(&list, "Web JPEG").unwrap());
+        assert_eq!(remember(&d, &list), ("Web JPEG".to_string(), None));
     }
 }

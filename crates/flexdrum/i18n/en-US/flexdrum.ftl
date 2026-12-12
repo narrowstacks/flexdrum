@@ -1243,12 +1243,16 @@ export-name-builtin = A built-in preset has this name. Type a different name.
 export-lossless = Lossless
 # The first preset: the export choices in Settings > Export as they are.
 export-preset-settings = Settings
+# The settings of the last export that used no saved preset as it is. Not a preset.
+export-preset-last-used = Last used
+export-preset-last-used-tip = The settings of the last export. They are not a preset. To keep them, use Save as Preset.
 export-preset-name = Preset name
 export-preset-saved = Saved preset { $name }.
 export-preset-deleted = Deleted preset { $name }.
 export-badge-changed = CHANGED
 export-revert = Revert
 export-revert-tip = Go back to the saved preset.
+export-revert-last-used-tip = Go back to the last used settings.
 export-kind = Kind
 export-3f-flexdrum = { -app-name } 3F
 export-3f-flexcolor = { -flexcolor } 3F

@@ -13,7 +13,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
-use super::export_draft::{self, ExportDraft, SETTINGS, SizeBy};
+use super::export_draft::{self, ExportDraft, LAST_USED, SETTINGS, SizeBy};
 use super::pick::pick_new_path;
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -120,12 +120,17 @@ fn preset_id(name: &str) -> SharedString {
 }
 
 impl Workspace {
-    /// The presets the sheet lists: Settings, the built-ins, the user's.
+    /// The presets the sheet lists: Last used (when kept), Settings, the built-ins, the user's.
     pub(super) fn export_list(&self) -> Vec<ExportPreset> {
-        export_draft::listed(&self.export_settings(), &self.settings.export_presets)
+        export_draft::listed(
+            &self.export_settings(),
+            &self.settings.export_presets,
+            self.settings.export_last_used.as_ref(),
+        )
     }
 
-    /// File > Export...: the export sheet for the selected document, from the last preset used.
+    /// File > Export...: the export sheet for the selected document, from the last preset used,
+    /// or from the last used settings when those were not a preset as it is.
     pub(super) fn open_export_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected.is_none() {
             return;
@@ -284,8 +289,10 @@ impl Workspace {
             return;
         };
         let list = self.export_list();
-        if !d.changed(&list) {
-            self.settings.export_last = d.from.clone();
+        let (last, last_used) = export_draft::remember(&d, &list);
+        if last != self.settings.export_last || last_used != self.settings.export_last_used {
+            self.settings.export_last = last;
+            self.settings.export_last_used = last_used;
             self.save_settings(cx);
         }
         let (dir, name) = self.suggested(i, &d.preset.suffix, d.extension());
@@ -427,7 +434,11 @@ impl Workspace {
                     "ex-revert",
                     button("ex-revert", ButtonKind::Ghost, ButtonSize::Small, cx)
                         .label(t!("export-revert"))
-                        .tooltip(t!("export-revert-tip"))
+                        .tooltip(if from == LAST_USED {
+                            t!("export-revert-last-used-tip")
+                        } else {
+                            t!("export-revert-tip")
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.pick_export_preset(&from, window, cx)
                         })),
@@ -672,6 +683,9 @@ impl Workspace {
                         .rounded(px(6.))
                         .selected_row(selected, cx)
                         .when(!selected, |r| r.cursor_pointer().hover(|r| r.bg(p.hover)))
+                        .when(pr.name == LAST_USED, |r| {
+                            r.tooltip(tip(t!("export-preset-last-used-tip")))
+                        })
                         .child(
                             div()
                                 .text_role(TextRole::Body, cx)

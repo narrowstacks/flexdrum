@@ -51,8 +51,11 @@ impl LegacyBatchPreset {
 }
 
 /// The presets a batch can use: every listed one but 3F, which is saved, not exported.
+/// Not the export sheet's "Last used": it changes with each export, so a batch could not keep it.
 pub(in crate::workspace) fn batch_presets(list: Vec<ExportPreset>) -> Vec<ExportPreset> {
-    list.into_iter().filter(|p| p.spec().is_some()).collect()
+    list.into_iter()
+        .filter(|p| p.spec().is_some() && p.name != export_draft::LAST_USED)
+        .collect()
 }
 
 /// Where one export is.
@@ -620,7 +623,7 @@ mod tests {
     #[test]
     fn old_batch_choices_name_the_same_presets_and_3f_is_left_out() {
         use flexdrum_imaging::dng::DngContent;
-        let list = batch_presets(export_draft::listed(&ExportSettings::default(), &[]));
+        let list = batch_presets(export_draft::listed(&ExportSettings::default(), &[], None));
         assert!(list.iter().all(|p| p.spec().is_some()));
         for (old, dng, want) in [
             (LegacyBatchPreset::Normal, DngContent::Scan, "Settings"),

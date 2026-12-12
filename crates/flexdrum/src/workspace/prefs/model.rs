@@ -337,6 +337,10 @@ pub struct AppSettings {
     /// The preset the export sheet used last; empty starts from Settings.
     #[serde(default)]
     pub export_last: String,
+    /// The settings of the last export that used no preset as it is ("Last used" in the
+    /// export sheet). Not a preset: `flexctl` does not list it.
+    #[serde(default)]
+    pub export_last_used: Option<flexdrum_library::presets::ExportPreset>,
 }
 
 /// Settings > Scanner care. Reminders are off until the user sets one.
@@ -612,6 +616,7 @@ impl Default for AppSettings {
             export: ExportSpec::default(),
             export_presets: Vec::new(),
             export_last: String::new(),
+            export_last_used: None,
             size_mode: SizeMode::Pixels,
             print_long_mm: 200.0,
             print_ppi: 300,
