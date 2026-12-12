@@ -160,6 +160,7 @@
 //!                          scrolls its panel first when needed
 //!   scroll-to ID           scroll the element's scrollable ancestor until ID is in view
 //!   expect-visible ID      fail unless ID is drawn (within 10 s) and its center is inside its clipping panel
+//!   expect-whole ID        fail unless ID is drawn and no part of it is cut off by its clipping panel
 //!   expect-hidden ID       fail when ID is drawn
 //!   expect-same-size A B   fail unless A and B are drawn at the same width and height
 //!   style rich|flat        switch the style (Settings no longer offers Rich; this turns it on)
@@ -856,6 +857,16 @@ impl Harness {
                 if !Self::centered_in_view(&placed) {
                     return Err(format!(
                         "{id} is drawn at {:?} but clipped to {:?}",
+                        placed.bounds, placed.clip
+                    ));
+                }
+            }
+            "expect-whole" => {
+                let id = rest.trim();
+                let placed = self.placed_soon(id)?;
+                if !Self::fully_in_view(&placed) {
+                    return Err(format!(
+                        "{id} is cut off: drawn at {:?} but clipped to {:?}",
                         placed.bounds, placed.clip
                     ));
                 }
