@@ -126,6 +126,12 @@ impl Workspace {
                 scrolled(self.firmware_sheet(cx)),
                 540.,
             ),
+            // The question and the Status panel lay out on their own.
+            Sheet::Setup => (
+                t!("sheet-welcome-guide"),
+                self.setup_sheet(cx).into_any_element(),
+                760.,
+            ),
             Sheet::Shortcuts => (
                 t!("sheet-shortcuts"),
                 scrolled(self.shortcuts_sheet(cx)),
@@ -185,6 +191,7 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
+            .when(sheet == Sheet::Setup, |d| d.h(px(520.)))
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(

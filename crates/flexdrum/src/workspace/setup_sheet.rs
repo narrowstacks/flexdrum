@@ -1,0 +1,784 @@
+//! The welcome guide sheet: one question at a time, with what is running under the question and
+//! a Status panel beside it. It opens on the first launch without firmware and from Help and
+//! Settings. Which question shows is `onboarding.rs`; the work behind each answer reuses the
+//! firmware import, network pairing, output folder and 3F default code.
+
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+use super::onboarding::{Link, Question, Segment, SetupFlow};
+use super::testid::tid;
+use super::{Sheet, Workspace};
+use crate::icons::IconName;
+use crate::platform;
+use crate::session::{Command, Source};
+use crate::t;
+use crate::theme::{TextRole, TextRoleExt, icon, palette};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, switch};
+
+/// The guide's state while the sheet is open.
+#[derive(Default)]
+pub(super) struct SetupUi {
+    flow: SetupFlow,
+    /// The guide asked for a scanner search that has not answered yet.
+    looking: bool,
+    /// The user accepted the output folder.
+    folder_set: bool,
+    /// The user selected Not Now on the Files question.
+    files_declined: bool,
+}
+
+/// One row of the Status panel.
+struct Fact {
+    label: String,
+    note: String,
+    ok: bool,
+}
+
+impl Workspace {
+    /// Opens the welcome guide at its first question.
+    pub(super) fn open_setup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.setup = SetupUi::default();
+        self.check_scan_default(cx);
+        self.open_sheet(Sheet::Setup, window, cx);
+    }
+
+    fn setup_flow(&mut self, f: impl FnOnce(&mut SetupFlow), cx: &mut Context<Self>) {
+        f(&mut self.setup.flow);
+        cx.notify();
+    }
+
+    /// The answer to the first question.
+    fn setup_choose(&mut self, link: Link, window: &mut Window, cx: &mut Context<Self>) {
+        self.setup.flow.choose(link);
+        match link {
+            Link::Network => self.ensure_network_inputs(window, cx),
+            Link::Local if self.fw.ready() => self.setup_look(cx),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Looks for a scanner on this computer, showing it under the question.
+    fn setup_look(&mut self, cx: &mut Context<Self>) {
+        if self.connected.is_some() {
+            return;
+        }
+        self.setup.looking = true;
+        self.find_scanners(cx);
+    }
+
+    /// A scanner search ended.
+    pub(super) fn setup_found(&mut self) {
+        self.setup.looking = false;
+    }
+
+    /// An import ended: on the Firmware question for a local scanner, look for it next.
+    pub(super) fn setup_firmware_imported(&mut self, cx: &mut Context<Self>) {
+        if self.sheet == Some(Sheet::Setup)
+            && self.setup.flow.question() == Question::Firmware
+            && self.setup.flow.link() == Some(Link::Local)
+            && self.fw.ready()
+        {
+            self.setup_look(cx);
+        }
+    }
+
+    /// A pairing ended: on the Pairing question, connect to the host and go on to its firmware.
+    pub(super) fn setup_paired(&mut self, ok: bool, cx: &mut Context<Self>) {
+        if ok && self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Pairing
+        {
+            self.connect_network(cx);
+            self.setup.flow.next();
+        }
+    }
+
+    /// What runs now, shown under the question with a spinner.
+    fn setup_busy(&self) -> Option<String> {
+        if let Some(step) = &self.fw.importing {
+            return Some(t!("setup-busy-firmware", step = step.clone()));
+        }
+        match self.setup.flow.question() {
+            Question::Firmware if self.setup.looking => Some(t!("setup-busy-looking")),
+            Question::Pairing if self.network_pairing() => Some(t!("setup-busy-pairing")),
+            Question::Files if self.scan_default.busy() => Some(t!("setup-busy-files")),
+            _ => None,
+        }
+    }
+
+    fn setup_facts(&self) -> [Fact; 4] {
+        let link = self.setup.flow.link();
+        let firmware = match (&self.fw.installed, link) {
+            (Some(i), _) => Fact {
+                label: t!("setup-fact-firmware"),
+                note: t!("setup-fact-firmware-ok", status = i.manifest.status()),
+                ok: true,
+            },
+            (None, Some(Link::NoScanner)) => Fact {
+                label: t!("setup-fact-firmware"),
+                note: t!("setup-fact-firmware-not-needed"),
+                ok: false,
+            },
+            (None, _) => Fact {
+                label: t!("setup-fact-firmware"),
+                note: t!("setup-fact-not-set"),
+                ok: false,
+            },
+        };
+        let scanner = Fact {
+            label: t!("setup-fact-scanner"),
+            note: match (&self.connected, link) {
+                (Some((name, _)), _) if self.simulated => {
+                    t!("setup-fact-scanner-simulator", name = name.as_str())
+                }
+                (Some((name, _)), _) => name.clone(),
+                (None, Some(Link::NoScanner)) => t!("setup-fact-scanner-none"),
+                (None, _) => t!("setup-fact-scanner-not-connected"),
+            },
+            ok: self.connected.is_some(),
+        };
+        let folder = self.output_dir();
+        let output = Fact {
+            label: t!("setup-fact-output"),
+            note: folder
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| folder.display().to_string()),
+            ok: self.setup.folder_set || self.settings.output_dir.is_some(),
+        };
+        let opens = self.scan_default.opens_here() == Some(true);
+        let files = Fact {
+            label: t!("setup-fact-files"),
+            note: if opens {
+                t!("setup-fact-files-ok")
+            } else if self.setup.files_declined {
+                t!("setup-fact-files-not-now")
+            } else {
+                t!("setup-fact-not-set")
+            },
+            ok: opens,
+        };
+        [firmware, scanner, output, files]
+    }
+
+    /// The welcome guide sheet's body.
+    pub(super) fn setup_sheet(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let flow = self.setup.flow.clone();
+        let q = flow.question();
+        let kicker = match q.number() {
+            Some(n) => t!("setup-kicker", step = n, name = q.id()),
+            None => t!("setup-kicker-done"),
+        };
+        let bars = div()
+            .h_flex()
+            .gap_1()
+            .children(flow.segments().into_iter().map(|s| {
+                div().flex_1().h(px(3.)).rounded_full().bg(match s {
+                    Segment::Done => p.accent,
+                    Segment::Current => p.muted,
+                    Segment::ToDo => p.border,
+                })
+            }));
+        let busy = self.setup_busy().map(|text| {
+            let spin = if cx.reduce_motion() {
+                icon(IconName::LoaderCircle).small().into_any_element()
+            } else {
+                Spinner::new()
+                    .icon(icon(IconName::LoaderCircle))
+                    .small()
+                    .color(p.accent)
+                    .into_any_element()
+            };
+            tid(
+                "setup-busy",
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.))
+                    .bg(p.accent_soft)
+                    .child(spin)
+                    .child(div().text_role(TextRole::Body, cx).child(text)),
+            )
+        });
+        let page = match q {
+            Question::Connection => self.setup_connection(cx),
+            Question::Firmware => self.setup_firmware(cx),
+            Question::Pairing => self.setup_pairing(cx),
+            Question::Output => self.setup_output(cx),
+            Question::Files => self.setup_files(cx),
+            Question::Done => self.setup_done(cx),
+        };
+        // Continue shows once the question has its answer; the other questions go on by their
+        // own buttons.
+        let can_continue = match q {
+            Question::Firmware => self.fw.ready() && self.fw.importing.is_none(),
+            Question::Files => self.scan_default.opens_here() == Some(true),
+            _ => false,
+        };
+        let footer = div()
+            .h_flex()
+            .items_center()
+            .gap_3()
+            .pt_3()
+            .border_t_1()
+            .border_color(p.border)
+            .child(div().when(flow.can_back(), |d| {
+                d.child(tid(
+                    "setup-back",
+                    button("setup-back", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .icon(icon(IconName::ChevronLeft))
+                        .label(t!("setup-back"))
+                        .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.back(), cx))),
+                ))
+            }))
+            .child(div().flex_1())
+            .when(flow.can_skip(), |d| {
+                d.child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(t!("setup-skip-note")),
+                )
+                .child(tid(
+                    "setup-skip",
+                    button("setup-skip", ButtonKind::Ghost, ButtonSize::Small, cx)
+                        .label(t!("setup-skip"))
+                        .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
+                ))
+            })
+            .when(can_continue, |d| d.child(Self::setup_continue(cx)));
+        let main = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .v_flex()
+            .gap_3()
+            .p_5()
+            .child(
+                div()
+                    .text_role(TextRole::Caption, cx)
+                    .text_color(p.accent_text)
+                    .child(kicker),
+            )
+            .child(bars)
+            .child(
+                div()
+                    .id("setup-page")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .v_flex()
+                    .gap_3()
+                    .pt_2()
+                    .child(page)
+                    .children(busy),
+            )
+            .child(footer);
+        div()
+            .flex_1()
+            .min_h_0()
+            .h_flex()
+            .items_start()
+            .child(main)
+            .child(self.setup_status(cx))
+    }
+
+    /// The Status panel: one row for each thing the guide sets.
+    fn setup_status(&self, cx: &mut Context<Self>) -> AnyElement {
+        let p = palette(cx);
+        let rows = self.setup_facts().into_iter().map(|f| {
+            div()
+                .h_flex()
+                .items_start()
+                .gap_2()
+                .py_1p5()
+                .child(
+                    div()
+                        .mt(px(1.))
+                        .size(px(16.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(f.ok, |d| {
+                            d.bg(p.ok)
+                                .child(icon(IconName::Check).size(px(11.)).text_color(p.app))
+                        })
+                        .when(!f.ok, |d| d.border_1().border_color(p.border)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .v_flex()
+                        .child(div().text_role(TextRole::Label, cx).child(f.label))
+                        .child(
+                            div()
+                                .text_role(TextRole::Caption, cx)
+                                .text_color(p.muted)
+                                .child(f.note),
+                        ),
+                )
+        });
+        tid(
+            "setup-status",
+            div()
+                .w(px(220.))
+                .h_full()
+                .flex_shrink_0()
+                .v_flex()
+                .gap_1()
+                .p_4()
+                .bg(p.app)
+                .border_l_1()
+                .border_color(p.border)
+                .child(
+                    div()
+                        .pb_1()
+                        .text_role(TextRole::Header, cx)
+                        .text_color(p.muted)
+                        .child(t!("setup-status")),
+                )
+                .children(rows)
+                .child(div().flex_1())
+                .child(
+                    div()
+                        .text_role(TextRole::Caption, cx)
+                        .text_color(p.muted)
+                        .child(t!("setup-again-note")),
+                ),
+        )
+        .into_any_element()
+    }
+
+    fn setup_title(text: String, body: Option<String>, cx: &App) -> Div {
+        let p = palette(cx);
+        div()
+            .v_flex()
+            .gap_1p5()
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_semibold()
+                    .text_color(p.fg)
+                    .child(text),
+            )
+            .when_some(body, |d, body| {
+                d.child(
+                    div()
+                        .text_role(TextRole::Body, cx)
+                        .text_color(p.muted)
+                        .child(body),
+                )
+            })
+    }
+
+    fn setup_connection(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let choices = [
+            (
+                Link::Local,
+                "local",
+                IconName::Cable,
+                t!("setup-choice-local"),
+                t!("setup-choice-local", "note"),
+            ),
+            (
+                Link::Network,
+                "network",
+                IconName::Link,
+                t!("setup-choice-network"),
+                t!("setup-choice-network", "note"),
+            ),
+            (
+                Link::NoScanner,
+                "none",
+                IconName::Image,
+                t!("setup-choice-none"),
+                t!("setup-choice-none", "note"),
+            ),
+        ];
+        let chosen = self.setup.flow.link();
+        let mut list = div().v_flex().gap_2();
+        for (n, (link, key, glyph, label, note)) in choices.into_iter().enumerate() {
+            let id = SharedString::from(format!("setup-choice-{key}"));
+            let on = chosen == Some(link);
+            list = list.child(tid(
+                id.clone(),
+                div()
+                    .id(id)
+                    .h_flex()
+                    .items_center()
+                    .gap_3()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if on { p.accent } else { p.border })
+                    .bg(p.raised)
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.hover))
+                    .on_click(
+                        cx.listener(move |this, _, window, cx| this.setup_choose(link, window, cx)),
+                    )
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .flex_shrink_0()
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(p.border)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_role(TextRole::Caption, cx)
+                            .text_color(p.muted)
+                            .child((n + 1).to_string()),
+                    )
+                    .child(icon(glyph).text_color(p.accent_text))
+                    .child(
+                        div()
+                            .flex_1()
+                            .v_flex()
+                            .child(div().text_role(TextRole::Label, cx).child(label))
+                            .child(
+                                div()
+                                    .text_role(TextRole::Caption, cx)
+                                    .text_color(p.muted)
+                                    .child(note),
+                            ),
+                    ),
+            ));
+        }
+        div()
+            .v_flex()
+            .gap_4()
+            .child(Self::setup_title(t!("setup-connection-title"), None, cx))
+            .child(list)
+    }
+
+    fn setup_firmware(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let network = self.setup.flow.link() == Some(Link::Network);
+        let ready = self.fw.ready();
+        let importing = self.fw.importing.is_some();
+        let buttons = div()
+            .h_flex()
+            .flex_wrap()
+            .gap_2()
+            .child(tid(
+                "setup-fw-choose",
+                button(
+                    "setup-fw-choose",
+                    if ready {
+                        ButtonKind::Secondary
+                    } else {
+                        ButtonKind::Primary
+                    },
+                    ButtonSize::Small,
+                    cx,
+                )
+                .icon(icon(IconName::FolderOpen))
+                .label(if ready {
+                    t!("firmware-import-again")
+                } else {
+                    t!("setup-fw-select")
+                })
+                .unavailable(importing)
+                .on_click(cx.listener(|this, _, _, cx| this.choose_firmware_source(cx))),
+            ))
+            .child(Self::download_button("setup-fw-download", cx));
+        let mut page = div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-fw-title"),
+                Some(if network {
+                    t!("setup-fw-body-network")
+                } else {
+                    t!("setup-fw-body")
+                }),
+                cx,
+            ))
+            .child(buttons)
+            .child(
+                div()
+                    .p_3()
+                    .rounded(px(8.))
+                    .bg(p.raised)
+                    .child(self.firmware_status(cx)),
+            );
+        // A local scanner: once the firmware is stored, find it and connect.
+        if ready && !network && !importing {
+            page = page.child(self.setup_local_scanner(cx));
+        }
+        page
+    }
+
+    /// The scanners found on this computer, each with Connect, or Look Again.
+    fn setup_local_scanner(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        if let Some((name, _)) = &self.connected {
+            return div()
+                .h_flex()
+                .gap_2()
+                .items_center()
+                .child(icon(IconName::CircleCheck).small().text_color(p.ok))
+                .child(
+                    div()
+                        .text_role(TextRole::Body, cx)
+                        .child(t!("setup-scanner-connected", name = name.as_str())),
+                );
+        }
+        let mut list = div().v_flex().gap_2();
+        let real: Vec<_> = self
+            .devices
+            .iter()
+            .filter(|d| !d.simulated)
+            .cloned()
+            .collect();
+        if real.is_empty() && !self.setup.looking {
+            list = list.child(
+                div()
+                    .text_role(TextRole::Body, cx)
+                    .text_color(p.muted)
+                    .child(t!("setup-scanner-none")),
+            );
+        }
+        for (i, d) in real.into_iter().enumerate() {
+            let id = SharedString::from(format!("setup-connect-{i}"));
+            let name = d.name.clone();
+            list = list.child(
+                div()
+                    .h_flex()
+                    .gap_3()
+                    .items_center()
+                    .child(div().flex_1().text_role(TextRole::Body, cx).child(name))
+                    .child(tid(
+                        id.clone(),
+                        button(id, ButtonKind::Primary, ButtonSize::Small, cx)
+                            .label(t!("setup-connect"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.connect_device(d.clone(), window, cx)
+                            })),
+                    )),
+            );
+        }
+        list.child(
+            div().h_flex().child(tid(
+                "setup-look",
+                button("setup-look", ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::RefreshCw))
+                    .label(t!("setup-look-again"))
+                    .unavailable(self.setup.looking)
+                    .on_click(cx.listener(|this, _, _, cx| this.setup_look(cx))),
+            )),
+        )
+    }
+
+    fn setup_continue(cx: &mut Context<Self>) -> impl IntoElement {
+        tid(
+            "setup-continue",
+            button("setup-continue", ButtonKind::Primary, ButtonSize::Small, cx)
+                .label(t!("setup-continue"))
+                .on_click(cx.listener(|this, _, _, cx| this.setup_flow(|f| f.next(), cx))),
+        )
+    }
+
+    fn setup_pairing(&mut self, cx: &mut Context<Self>) -> Div {
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-pair-title"),
+                Some(t!("setup-pair-body")),
+                cx,
+            ))
+            .child(self.guide_pairing_rows(cx))
+    }
+
+    fn setup_output(&mut self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let folder = self.output_dir().display().to_string();
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-output-title"),
+                Some(t!("setup-output-body")),
+                cx,
+            ))
+            .child(
+                div()
+                    .h_flex()
+                    .gap_2()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.))
+                    .bg(p.raised)
+                    .child(icon(IconName::FolderOpen).small().text_color(p.muted))
+                    .child(tid(
+                        "setup-folder",
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_role(TextRole::Body, cx)
+                            .child(folder),
+                    ))
+                    .child(tid(
+                        "setup-folder-change",
+                        button(
+                            "setup-folder-change",
+                            ButtonKind::Secondary,
+                            ButtonSize::Small,
+                            cx,
+                        )
+                        .label(t!("setup-folder-change"))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_output_dir(cx))),
+                    )),
+            )
+            .child(
+                div().h_flex().child(tid(
+                    "setup-folder-use",
+                    button(
+                        "setup-folder-use",
+                        ButtonKind::Primary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(t!("setup-folder-use"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.setup.folder_set = true;
+                        this.setup_flow(|f| f.next(), cx)
+                    })),
+                )),
+            )
+    }
+
+    fn setup_files(&mut self, cx: &mut Context<Self>) -> Div {
+        let windows = platform::DEFAULT_APP_IN_OS_SETTINGS;
+        let done = self.scan_default.opens_here() == Some(true);
+        let buttons = div().h_flex().gap_2().when(!done, |d| {
+            d.child(tid(
+                "setup-files-yes",
+                button(
+                    "setup-files-yes",
+                    ButtonKind::Primary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .label(if windows {
+                    t!("prefs-output-open-scans-button-windows")
+                } else {
+                    t!("prefs-output-open-scans-button")
+                })
+                .unavailable(self.scan_default.busy())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.open_scans_here(cx);
+                    this.setup_flow(|f| f.next(), cx)
+                })),
+            ))
+            .child(tid(
+                "setup-files-no",
+                button(
+                    "setup-files-no",
+                    ButtonKind::Secondary,
+                    ButtonSize::Small,
+                    cx,
+                )
+                .label(t!("setup-files-no"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.setup.files_declined = true;
+                    this.setup_flow(|f| f.next(), cx)
+                })),
+            ))
+        });
+        div()
+            .v_flex()
+            .gap_3()
+            .child(Self::setup_title(
+                t!("setup-files-title"),
+                Some(if done {
+                    t!("prefs-output-open-scans-yes")
+                } else if windows {
+                    t!("setup-files-body-windows")
+                } else {
+                    t!("setup-files-body")
+                }),
+                cx,
+            ))
+            .child(buttons)
+    }
+
+    fn setup_done(&mut self, cx: &mut Context<Self>) -> Div {
+        let scanner = self.connected.is_some();
+        let primary = if scanner {
+            tid(
+                "setup-preview",
+                button("setup-preview", ButtonKind::Primary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::Scan))
+                    .label(t!("setup-preview"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_sheet(window, cx);
+                        this.start_preview(cx);
+                    })),
+            )
+            .into_any_element()
+        } else {
+            tid(
+                "setup-open",
+                button("setup-open", ButtonKind::Primary, ButtonSize::Small, cx)
+                    .icon(icon(IconName::FolderOpen))
+                    .label(t!("setup-open-file"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_sheet(window, cx);
+                        this.open_files(cx);
+                    })),
+            )
+            .into_any_element()
+        };
+        div()
+            .v_flex()
+            .gap_4()
+            .child(Self::setup_title(
+                t!("setup-done-title"),
+                Some(if scanner {
+                    t!("setup-done-scanner")
+                } else {
+                    t!("setup-done-no-scanner")
+                }),
+                cx,
+            ))
+            .child(tid(
+                "setup-notify",
+                switch("setup-notify", cx)
+                    .label(t!("setup-notify"))
+                    .checked(self.settings.notify.done)
+                    .on_click(cx.listener(|this, _: &bool, _, cx| {
+                        this.settings.notify.done = !this.settings.notify.done;
+                        this.save_settings(cx);
+                    })),
+            ))
+            .child(div().h_flex().gap_2().child(primary).when(!scanner, |d| {
+                d.child(tid(
+                    "setup-sim",
+                    button("setup-sim", ButtonKind::Secondary, ButtonSize::Small, cx)
+                        .icon(icon(IconName::Cpu))
+                        .label(t!("setup-simulator"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.session.send(Command::Connect(Source::Simulator));
+                            this.close_sheet(window, cx);
+                        })),
+                ))
+            }))
+    }
+}

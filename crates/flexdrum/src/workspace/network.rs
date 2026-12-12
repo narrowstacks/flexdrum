@@ -11,12 +11,13 @@ use flexdrum_session::remote::wire::LinkError;
 use flexdrum_session::remote::{MIN_SECRET, RemoteHost, Secret};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, palette};
-use crate::widgets::{ButtonKind, ButtonSize, button};
+use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button};
 use crate::workspace::Workspace;
 use crate::workspace::testid::tid;
 
@@ -262,6 +263,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         self.status = paired_status(address, &r);
+        let ok = r.is_ok();
         if let Some(n) = &mut self.network_inputs {
             n.pairing = false;
             if let Ok(p) = &r {
@@ -282,7 +284,86 @@ impl Workspace {
                 self.save_settings(cx);
             }
         }
+        self.setup_paired(ok, cx);
         cx.notify();
+    }
+
+    /// A pairing is under way.
+    pub(in crate::workspace) fn network_pairing(&self) -> bool {
+        self.network_inputs.as_ref().is_some_and(|n| n.pairing)
+    }
+
+    /// The welcome guide's pairing question: the hosts found, each with Pair, and the code.
+    pub(in crate::workspace) fn guide_pairing_rows(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let inputs = self.network_inputs.as_ref();
+        let found = inputs.map(|n| n.browser.hosts()).unwrap_or_default();
+        let chosen = self.settings.network.address.trim().to_string();
+        let pairing = inputs.is_some_and(|n| n.pairing);
+        let mut list = div().v_flex().gap_2();
+        if found.is_empty() {
+            list = list.child(Self::note(t!("setup-pair-none-found"), cx));
+        }
+        for (i, h) in found.into_iter().enumerate() {
+            let id = SharedString::from(format!("setup-host-{i}"));
+            let address = h.address.clone();
+            let on = address == chosen;
+            list = list.child(
+                div()
+                    .h_flex()
+                    .gap_3()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if on { p.accent } else { p.border })
+                    .bg(p.raised)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_role(TextRole::Body, cx)
+                            .child(found_label(&h)),
+                    )
+                    .child(tid(
+                        id.clone(),
+                        button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
+                            .label(t!("network-pair"))
+                            .unavailable(!h.compatible())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.use_found_host(address.clone(), window, cx)
+                            })),
+                    )),
+            );
+        }
+        let code_row = div()
+            .h_flex()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .w(px(140.))
+                    .children(inputs.map(|n| tid("setup-pair-code", Input::new(&n.code).small()))),
+            )
+            .child(tid(
+                "setup-pair",
+                button("setup-pair", ButtonKind::Primary, ButtonSize::Small, cx)
+                    .label(t!("network-pair"))
+                    .unavailable(pairing || chosen.is_empty())
+                    .on_click(cx.listener(|this, _, window, cx| this.pair_network(window, cx))),
+            ));
+        div()
+            .v_flex()
+            .gap_3()
+            .child(list)
+            .when(!chosen.is_empty(), |d| {
+                d.child(Self::note(
+                    t!("setup-pair-code-note", address = chosen.as_str()),
+                    cx,
+                ))
+                .child(code_row)
+            })
     }
 
     /// Settings > Scanning, Network scanner: the host's address and secret.

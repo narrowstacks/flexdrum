@@ -52,6 +52,7 @@ mod nav_shortcuts;
 mod negative;
 mod network;
 mod notifications;
+mod onboarding;
 mod one_preview;
 mod open_in_app;
 mod open_urls;
@@ -72,6 +73,7 @@ mod scan_progress;
 mod selective_color;
 mod session_events;
 mod settings_links;
+mod setup_sheet;
 mod setups;
 mod sharpening;
 mod shortcut_editor;
@@ -431,6 +433,8 @@ enum Sheet {
     Shortcuts,
     /// Scanner firmware onboarding and import.
     Firmware,
+    /// The welcome guide: one question at a time (`setup_sheet.rs`).
+    Setup,
     /// Choosing which groups of the copied adjustments to paste.
     PasteSelected,
     /// Closing documents with unsaved changes: keep them open, or discard.
@@ -459,6 +463,7 @@ impl Sheet {
             Sheet::Preferences => IconName::Settings,
             Sheet::Shortcuts => IconName::Keyboard,
             Sheet::Firmware => IconName::Cpu,
+            Sheet::Setup => IconName::Scan,
             Sheet::About => IconName::Info,
             Sheet::PasteSelected => IconName::ClipboardPaste,
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
@@ -654,6 +659,7 @@ pub struct Workspace {
     fw: firmware::FirmwareUi,
     /// The application that opens 3F scans on a double-click (Settings > Output).
     scan_default: file_default::ScanDefaultUi,
+    setup: setup_sheet::SetupUi,
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
@@ -921,6 +927,7 @@ impl Workspace {
             setups: setups::SetupsUi::load(),
             fw: firmware::FirmwareUi::load(),
             scan_default: Default::default(),
+            setup: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
             pane_focus: cx.focus_handle(),

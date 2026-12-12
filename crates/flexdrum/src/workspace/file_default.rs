@@ -1,6 +1,6 @@
 //! The application that opens 3F scans on a double-click: the row in Settings > Output that shows
 //! it and makes Flexdrum that application. The per-OS work is `platform::open_scans_here`; the
-//! first-run onboarding can reuse [`Workspace::scan_default_control`].
+//! welcome guide (`setup_sheet.rs`) asks the same question.
 
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
@@ -30,6 +30,16 @@ enum Outcome {
 }
 
 impl ScanDefaultUi {
+    /// Some(true) when the OS opens 3F scans in Flexdrum.
+    pub(super) fn opens_here(&self) -> Option<bool> {
+        self.opens_here
+    }
+
+    /// A check or a change runs.
+    pub(super) fn busy(&self) -> bool {
+        self.busy
+    }
+
     /// The line under the button, if there is one.
     fn note(&self) -> Option<(String, bool)> {
         match &self.outcome {
@@ -73,7 +83,7 @@ impl Workspace {
     }
 
     /// Makes Flexdrum the application for 3F scans, or opens the OS settings where the user does.
-    fn open_scans_here(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_scans_here(&mut self, cx: &mut Context<Self>) {
         if self.scan_default.busy {
             return;
         }
