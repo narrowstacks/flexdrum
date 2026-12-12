@@ -159,7 +159,7 @@ jobs:
     name: macOS x86_64
     needs: [changes, lint]
     if: needs.changes.outputs.x86_64 == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -180,7 +180,7 @@ jobs:
     name: macOS UI suite
     needs: [changes, lint]
     if: needs.changes.outputs.ui == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
