@@ -160,9 +160,6 @@ and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
   package: macOS signed, notarised and stapled; Windows x64 and arm64 signed through Azure
   Artifact Signing; Linux x86_64 and aarch64 AppImage and `.deb`. Publishing, the appcasts as
   installed copies read them, and the Homebrew job have not run for real.
-- The Sparkle quit guard path (Install and Relaunch with a batch running, cancelling, quitting
-  later) has not run against a real update: check it with a throwaway key and a local appcast
-  (see "Building locally").
 - `flexctl self-update` and the install scripts were tested on macOS only (a throwaway key,
   `--from` with good, tampered and unsigned zips, `install.sh` from a local folder); `install.ps1`
   has not run.
