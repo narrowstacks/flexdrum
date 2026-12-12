@@ -6,6 +6,11 @@
 //! documents. When Flexdrum already runs, the files go to that copy and this one exits, unless
 //! `--new-instance` is given (see `flexdrum_app::single_instance`).
 
+// Release builds on Windows are GUI programs, so Explorer and the Start menu open no console
+// window beside the app. Debug builds keep the console for the log. This attribute must be at
+// the crate root, so it cannot live in `platform/`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 
 use flexdrum_app::{single_instance, workspace};

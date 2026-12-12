@@ -920,6 +920,9 @@ On Windows, in PowerShell:
 irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps1 | iex
 ```
 
+A downloaded `install.ps1` is signed, so PowerShell's default policy runs it as
+`.\install.ps1`; the first run asks whether to trust the publisher.
+
 The script installs to `/usr/local/bin` when it can write there, else `~/.local/bin`
 (`%LOCALAPPDATA%\Programs\flexctl` on Windows); `FLEXCTL_INSTALL_DIR` picks another folder. With
 Homebrew: `brew install --cask narrowstacks/flexdrum/flexctl`.

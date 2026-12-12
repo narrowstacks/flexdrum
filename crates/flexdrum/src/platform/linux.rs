@@ -16,6 +16,9 @@ pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     std::process::Command::new(app.map_or(std::ffi::OsStr::new("xdg-open"), |a| a.as_os_str()))
 }
 
+/// Child programs open no window here; nothing to do.
+pub fn no_console_window(_cmd: &mut std::process::Command) {}
+
 pub const DONE_SOUND: (&str, &[&str]) = ("canberra-gtk-play", &["-i", "complete"]);
 
 pub fn resident_memory() -> Option<u64> {

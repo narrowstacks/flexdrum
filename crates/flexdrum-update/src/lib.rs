@@ -102,18 +102,27 @@ pub fn verify(data: &[u8], signature: &str, public_key: &str) -> Result<(), Stri
 /// later, and every desktop Linux), so neither the app nor `flexctl` carries an HTTP or TLS stack.
 /// HTTPS only. Blocking.
 pub fn http_get(url: &str, timeout: Duration, user_agent: &str) -> Result<Vec<u8>, String> {
-    let out = Command::new("curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--max-time",
-        ])
-        .arg(timeout.as_secs().max(1).to_string())
-        .args(["--proto", "=https", "--user-agent", user_agent])
-        .arg(url)
-        .stdin(Stdio::null())
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-time",
+    ])
+    .arg(timeout.as_secs().max(1).to_string())
+    .args(["--proto", "=https", "--user-agent", user_agent])
+    .arg(url)
+    .stdin(Stdio::null());
+    // The Windows app is a GUI program: without this, each update check would open a console
+    // window for curl. The output is piped either way, so `flexctl` loses nothing.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
         .output()
         .map_err(|e| format!("could not run curl: {e}"))?;
     if out.status.success() {

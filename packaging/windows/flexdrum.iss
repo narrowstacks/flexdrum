@@ -46,6 +46,13 @@ SetupIconFile=..\icons\flexdrum.ico
 ; Close a running Flexdrum before replacing it (WinSparkle has already asked it to quit).
 CloseApplications=yes
 RestartApplications=no
+#ifdef Sign
+; windows.ps1 passes /DSign and the "flexdrum" sign tool (tools\release\sign.ps1) when signing is
+; set up. Inno Setup then signs the setup and the uninstaller it writes (unins000.exe), so
+; Windows shows the publisher when Flexdrum is removed.
+SignTool=flexdrum
+SignedUninstaller=yes
+#endif
 
 [Files]
 Source: "{#SourceDir}\flexdrum.exe"; DestDir: "{app}"; Flags: ignoreversion

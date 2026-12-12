@@ -197,7 +197,9 @@ pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {
 pub fn play_done_sound() {
     let (program, args): (&str, &[&str]) = imp::DONE_SOUND;
     std::thread::spawn(move || {
-        let status = Command::new(program)
+        let mut cmd = Command::new(program);
+        imp::no_console_window(&mut cmd);
+        let status = cmd
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -214,7 +214,10 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-${{ matrix.arch }}
-          path: dist/flexctl-*-windows-*.zip
+          # install.ps1 is signed here; both architectures write the same script.
+          path: |
+            dist/flexctl-*-windows-*.zip
+            dist/install.ps1
           if-no-files-found: error
 
   linux:
@@ -301,7 +304,14 @@ jobs:
         run: python3 tools/release/flexctl.py --version "$VERSION" dist/flexctl-"$VERSION"-*.zip
 
       - name: Install scripts
-        run: cp packaging/install/install.sh packaging/install/install.ps1 dist/
+        run: |
+          cp packaging/install/install.sh dist/
+          # The Windows jobs sign install.ps1; without them, ship the unsigned script (irm | iex
+          # still runs it, a downloaded copy needs -ExecutionPolicy Bypass).
+          if [ ! -f dist/install.ps1 ]; then
+            echo "::warning::no signed install.ps1 from the Windows jobs; publishing it unsigned"
+            cp packaging/install/install.ps1 dist/
+          fi
 
       - name: Checksums
         run: cd dist && shasum -a 256 Flexdrum-* flexdrum_* flexctl-* install.* > SHA256SUMS
