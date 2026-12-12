@@ -425,7 +425,7 @@ secret and while no app is connected, and `serve` starts again on the new binary
 arguments. `--no-remote-update` refuses that.
 
 When the host has no scanner firmware, the app can send the firmware it imported (Send to Host in
-the firmware sheet or in Settings > Scanning). The host checks the files as `flexctl firmware
+the firmware sheet or in Settings > Connect). The host checks the files as `flexctl firmware
 import` does and stores them in its own config folder. It refuses them while it scans, and never
 replaces a verified set with files that are not a known release. `--no-remote-firmware` refuses
 firmware from apps.

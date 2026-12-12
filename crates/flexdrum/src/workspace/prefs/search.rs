@@ -23,6 +23,7 @@ pub(super) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Row, "network-pairing-code"),
     (Connect, Group, "prefs-firmware-group"),
     (Connect, Row, "prefs-scanner-firmware"),
+    (Connect, Row, "prefs-host-firmware"),
     (Connect, Group, "prefs-scanner-group-scanner"),
     (Connect, Row, "prefs-scanner-model"),
     (Connect, Row, "prefs-scanner-model-2"),
@@ -202,7 +203,10 @@ pub(super) fn search(query: &str) -> Vec<Hit> {
         for &(_, kind, id) in INDEX.iter().filter(|(p, ..)| *p == pane) {
             let label = LOADER.get(id);
             let info = if LOADER.has_attr(id, "info") {
-                LOADER.get_attr(id, "info")
+                // The search reads the words only, so a variable gets an empty value (one info
+                // card has `$hz`); without it Fluent logs an error on each search.
+                let args = std::collections::HashMap::from([("hz", "".into())]);
+                LOADER.get_attr_args_concrete(id, "info", args)
             } else {
                 String::new()
             };
