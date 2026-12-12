@@ -127,14 +127,16 @@ enum Msg {
 }
 
 impl Workspace {
-    /// Opens the firmware sheet on the first launch without firmware (not under the harness).
+    /// Opens the welcome guide on the first launch without firmware (not under the harness).
+    /// Someone who saw the firmware sheet before does not get the guide on their own: Help and
+    /// Settings open it.
     pub(super) fn first_run_firmware(&mut self) {
         if self.fw.ready() || self.settings.firmware_intro_seen || skip_onboarding() {
             return;
         }
         self.settings.firmware_intro_seen = true;
         self.settings.save();
-        self.sheet = Some(Sheet::Firmware);
+        self.sheet = Some(Sheet::Setup);
     }
 
     /// Connects a real scanner, or asks for the firmware first when none is stored.
@@ -211,7 +213,7 @@ impl Workspace {
 
     /// The scanner host's set, or that it has none, with an icon. None when the host said
     /// nothing.
-    fn host_firmware_status(&self, cx: &App) -> Option<Div> {
+    pub(super) fn host_firmware_status(&self, cx: &App) -> Option<Div> {
         let h = self.fw.host.as_ref()?;
         let p = palette(cx);
         let (name, color, text) = if self.fw.sending {
@@ -267,7 +269,11 @@ impl Workspace {
         Some(out)
     }
 
-    fn send_to_host_button(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn send_to_host_button(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         tid(
             id,
             button(id, ButtonKind::Primary, ButtonSize::Small, cx)
@@ -278,7 +284,7 @@ impl Workspace {
         )
     }
 
-    fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_firmware_source(&mut self, cx: &mut Context<Self>) {
         pick_path(
             cx,
             PickKind::FilesOrFolders,
@@ -325,6 +331,7 @@ impl Workspace {
                                 }
                                 Err(e) => w.fw.error = Some(e),
                             }
+                            w.setup_firmware_imported(cx);
                         }
                     }
                     cx.notify();
@@ -336,7 +343,7 @@ impl Workspace {
     }
 
     /// The stored set, a running import or the last error, with an icon.
-    fn firmware_status(&self, cx: &App) -> Div {
+    pub(super) fn firmware_status(&self, cx: &App) -> Div {
         let p = palette(cx);
         let line = |name: IconName, color: Hsla, text: String| {
             div()
@@ -411,7 +418,7 @@ impl Workspace {
         out
     }
 
-    fn download_button(id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn download_button(id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
         tid(
             id,
             button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
@@ -659,5 +666,22 @@ impl Workspace {
             .when_some(host, |d, status| {
                 d.child(Self::pref_row(&t!("prefs-host-firmware"), status, send, cx))
             })
+            .child(Self::pref_row_info(
+                &t!("prefs-welcome-guide"),
+                Some(t!("prefs-welcome-guide", "info")),
+                div().h_flex().child(tid(
+                    "pref-welcome-guide",
+                    button(
+                        "pref-welcome-guide",
+                        ButtonKind::Secondary,
+                        ButtonSize::Small,
+                        cx,
+                    )
+                    .label(t!("prefs-welcome-guide-button"))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_setup(window, cx))),
+                )),
+                None,
+                cx,
+            ))
     }
 }

@@ -34,6 +34,7 @@ impl Workspace {
             };
         }
         self.devices = found.candidates;
+        self.setup_found();
         cx.notify();
     }
 

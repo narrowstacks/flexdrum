@@ -24,6 +24,7 @@ pub(super) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Group, "prefs-firmware-group"),
     (Connect, Row, "prefs-scanner-firmware"),
     (Connect, Row, "prefs-host-firmware"),
+    (Connect, Row, "prefs-welcome-guide"),
     (Connect, Group, "prefs-scanner-group-scanner"),
     (Connect, Row, "prefs-scanner-model"),
     (Connect, Row, "prefs-scanner-model-2"),

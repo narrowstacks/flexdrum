@@ -62,7 +62,7 @@ fn browser() -> Browser {
 }
 
 /// How a found host is listed.
-fn found_label(h: &FoundHost) -> String {
+pub(in crate::workspace) fn found_label(h: &FoundHost) -> String {
     use flexdrum_session::remote::compat::Update;
     let state = if let Some(update) = h.update() {
         match update {
@@ -385,7 +385,38 @@ impl Workspace {
             }
             self.connect_network(cx);
         }
+        self.setup_paired(connect_now, cx);
         cx.notify();
+    }
+
+    /// A pairing is under way.
+    pub(in crate::workspace) fn network_pairing(&self) -> bool {
+        self.network_inputs.as_ref().is_some_and(|n| n.pairing)
+    }
+
+    /// Selects `host` for the pairing body ([`Self::pairing_body`]) without opening a sheet: the
+    /// welcome guide shows the body in its own page.
+    pub(in crate::workspace) fn select_pair_host(
+        &mut self,
+        host: FoundHost,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_network_inputs(window, cx);
+        if let Some(n) = &mut self.network_inputs {
+            n.pair_with = Some(host);
+            n.pair_error = None;
+            n.code.update(cx, |st, cx| {
+                st.set_value("", window, cx);
+                st.focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    /// The host the pairing body pairs with, if one is selected.
+    pub(in crate::workspace) fn pair_host(&self) -> Option<&FoundHost> {
+        self.network_inputs.as_ref()?.pair_with.as_ref()
     }
 
     /// The scanner hosts found on the network, by name.
@@ -404,15 +435,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ensure_network_inputs(window, cx);
-        if let Some(n) = &mut self.network_inputs {
-            n.pair_with = Some(host);
-            n.pair_error = None;
-            n.code.update(cx, |st, cx| {
-                st.set_value("", window, cx);
-                st.focus(window, cx);
-            });
-        }
+        self.select_pair_host(host, window, cx);
         self.open_sheet(Sheet::Pair, window, cx);
     }
 

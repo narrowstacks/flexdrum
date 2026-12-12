@@ -67,6 +67,9 @@ impl Workspace {
             if shows_usage(self.settings.settings_pane) {
                 self.request_usage();
             }
+            if self.settings.settings_pane == SettingsPane::Export {
+                self.check_scan_default(cx);
+            }
             self.open_key_editor(window, cx);
             // The sidebar takes the keys, so Up and Down move between panes at once.
             window.focus(&self.pane_focus, cx);
@@ -83,6 +86,12 @@ impl Workspace {
         self.open_key_editor(window, cx);
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// Settings is open at the Export pane (which has the Open .fff and .3f row).
+    pub(super) fn output_pane_open(&self) -> bool {
+        self.sheet == Some(Sheet::Preferences)
+            && self.settings.settings_pane == SettingsPane::Export
     }
 
     /// Creates the search field the first time Settings opens.
@@ -191,6 +200,9 @@ impl Workspace {
         if shows_usage(pane) {
             self.request_usage();
         }
+        if pane == SettingsPane::Export {
+            self.check_scan_default(cx);
+        }
         // Keys being recorded belong to a row that is no longer shown.
         self.stop_recording(cx);
         self.settings.save();
@@ -226,6 +238,12 @@ impl Workspace {
                 t!("sheet-firmware"),
                 scrolled(self.firmware_sheet(cx)),
                 540.,
+            ),
+            // The question and the Status panel lay out on their own.
+            Sheet::Setup => (
+                t!("sheet-welcome-guide"),
+                self.setup_sheet(cx).into_any_element(),
+                760.,
             ),
             Sheet::Shortcuts => (
                 t!("sheet-shortcuts"),
@@ -287,6 +305,7 @@ impl Workspace {
             // Settings keeps one size, so switching panes does not make it jump.
             .when(sheet == Sheet::Preferences, |d| d.h(px(580.)))
             .when(sheet == Sheet::Export, |d| d.h(px(560.)))
+            .when(sheet == Sheet::Setup, |d| d.h(px(520.)))
             .max_h(relative(0.88))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(

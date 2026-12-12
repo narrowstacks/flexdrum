@@ -405,6 +405,14 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   scanner backends, for a scanner on this machine or on a scanner host (`Session.connect`,
   `pair`, `list_hosts`) (`crates/flextight-py`; simulator only so far).
 - **Universal macOS build** and Linux/Windows transports.
+- **Opt-in default application for 3F scans** on every OS: Settings > Export > Open .fff and .3f makes
+  Flexdrum open .fff and .3f (LaunchServices on macOS, the user's mimeapps.list on Linux, Settings
+  > Default apps on Windows, which lets only the user choose); installing never takes the default
+  (`app/workspace/file_default.rs`, `app/platform/mod.rs`).
+- **Welcome guide**: the first launch without firmware asks one question at a time (where the
+  scanner is, firmware or pairing, the output folder, the 3F default, batch notifications), with a
+  Status panel beside it; Help > Welcome Guide and Settings > Connect open it again
+  (`app/workspace/setup_sheet.rs`, `app/workspace/onboarding.rs`).
 - **Drag files onto the window** on every OS: 3F, TIFF and exports open like File > Open (a
   folder opens the scans directly in it); in the Library, scans and folders are imported
   (`app/workspace/file_drop.rs`).
@@ -497,5 +505,8 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
 - 2026-12-09: FC-CAL-04 status column set to `done` to match its Changelog line (#405); dates of the
   848 check corrected from 2026-12-10 (UTC) to 2026-12-09. No count changed (the Summary already
   counted it as done).
+- 2026-12-12: Beyond FlexColor: default application for 3F scans (Settings > Export >
+  Open .fff and .3f). No row or count changed.
+- 2026-12-12: Beyond FlexColor: welcome guide (one question at a time). No row or count changed.
 - 2026-12-12: Beyond FlexColor: files dragged onto the window open, or go into the Library. No
   count changed.

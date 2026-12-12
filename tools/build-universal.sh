@@ -107,6 +107,18 @@ case " $packages " in
                 <string>public.avif</string>
             </array>
         </dict>
+        <!-- 3F scans: Alternate too, so installing never takes the default; Settings > Files
+             makes Flexdrum the default (LaunchServices needs this declaration for that). -->
+        <dict>
+            <key>CFBundleTypeName</key><string>3F scan</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>com.hasselblad.fff-raw-image</string>
+                <string>org.flexdrum.3f-scan</string>
+            </array>
+        </dict>
     </array>
     <!-- The ".3f" spelling of 3F scan files has no system type (".fff" is already
          com.hasselblad.fff-raw-image), so declare one for the Quick Look extensions. -->

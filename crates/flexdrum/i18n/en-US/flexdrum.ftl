@@ -65,6 +65,7 @@ action-check-for-updates = Check for Updates
 action-preferences = Settings
 action-toggle-help = { -app-name } Help
 action-show-shortcuts = Keyboard Shortcuts
+action-show-welcome-guide = Welcome Guide
 action-hide-app = Hide { -app-name }
 action-hide-others = Hide Others
 action-show-all = Show All
@@ -431,6 +432,7 @@ library-import-scans = Import scans...
 sheet-settings = Settings
 sheet-about = About
 sheet-firmware = Scanner Firmware
+sheet-welcome-guide = Welcome Guide
 sheet-shortcuts = Keyboard Shortcuts
 sheet-paste-adjustments = Paste Adjustments
 sheet-unsaved-changes = Unsaved Changes
@@ -700,6 +702,16 @@ prefs-output-folder = Folder
 prefs-output-3f-files = 3F files
     .info = Also writes the binary settings that { -flexcolor } versions before 4.x read. This applies only to 3F files that you save for { -flexcolor }.
 prefs-output-max-compat = Maximum { -flexcolor } compatibility
+prefs-output-open-scans = Open .fff and .3f
+    .info = When you double-click a 3F scan (.fff or .3f), your computer opens it in one application. On macOS and Linux, { -app-name } sets itself as that application. Windows lets only you set it: Windows Settings opens, and you select { -app-name } there.
+prefs-output-open-scans-button = Make { -app-name } the Default
+# Windows: the button only opens Settings > Default apps, where the user selects the application.
+prefs-output-open-scans-button-windows = Open Default Apps
+prefs-output-open-scans-yes = { -app-name } opens .fff and .3f files.
+prefs-output-open-scans-no = Another application opens .fff and .3f files.
+prefs-output-open-scans-choose = In Windows Settings, select { -app-name } for .fff and for .3f.
+# $error: the reason from the operating system.
+prefs-output-open-scans-failed = { -app-name } cannot set the application for 3F scans: { $error }
 prefs-output-group-file-names = File names
 prefs-output-group-export = Export
 prefs-output-format = Format
@@ -1427,6 +1439,82 @@ firmware-later = Later
 firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
+
+## Welcome guide (one question at a time)
+
+# $step: 1 to 4. $name: the question, by its key.
+setup-kicker = Step { $step } of 4 · { $name ->
+    [connection] Connection
+    [firmware] Firmware
+    [pairing] Pairing
+    [output] Output
+   *[files] Files
+}
+setup-kicker-done = Done
+setup-status = Status
+setup-again-note = Help > Welcome Guide opens this again.
+setup-back = Back
+setup-skip = Skip
+setup-skip-note = You can do this later in Settings.
+setup-continue = Continue
+setup-connection-title = Where is your Flextight?
+setup-choice-local = On This Computer
+    .note = Connected by FireWire or SCSI.
+setup-choice-network = On Another Computer
+    .note = That computer runs flexctl serve.
+setup-choice-none = No Scanner Now
+    .note = Open files or use the simulator.
+setup-fw-title = Add the scanner firmware.
+setup-fw-body = The scanner needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } copies three files from it and checks each file.
+setup-fw-body-network = The scanner host needs firmware from Hasselblad { -flexcolor }. Select the { -flexcolor } .zip file or installer, for Mac or Windows. { -app-name } checks the files and sends them to the host.
+setup-fw-select = Select File...
+setup-fw-host-not-connected = Pair with the scanner host first. Then { -app-name } can send the firmware to it.
+# $step: what the import does now.
+setup-busy-firmware = { -app-name } reads the installer: { $step }...
+setup-busy-looking = { -app-name } looks for the scanner...
+setup-busy-pairing = { -app-name } waits for the host...
+setup-busy-sending = { -app-name } sends the firmware to the host...
+setup-busy-files = { -app-name } changes the file setting...
+# $name: the scanner, such as "Imacon Flextight 848".
+setup-scanner-connected = Connected: { $name }
+setup-scanner-none = { -app-name } found no scanner. Turn on the scanner, then look again.
+setup-connect = Connect
+setup-look-again = Look Again
+setup-pair-title = Which computer has the scanner?
+setup-pair-body = Select the computer, then type the code that it shows.
+setup-pair-none-found = { -app-name } found no scanner host on this network. Start flexctl serve on that computer.
+setup-output-title = Where do your scans go?
+setup-output-body = { -app-name } saves scans and exports in this folder.
+setup-folder-change = Change...
+setup-folder-use = Use This Folder
+setup-files-title = Open .fff and .3f files in { -app-name }?
+setup-files-body = Then a double-click on a scan opens it in { -app-name }. { -app-name } does not change this without your permission.
+setup-files-body-windows = Only you can change this in Windows. { -app-name } opens Default Apps. Select { -app-name } for .fff and for .3f.
+setup-files-no = Not Now
+setup-done-title = Ready to scan.
+setup-done-scanner = Put a holder in the scanner and make a preview.
+setup-done-no-scanner = Open a 3F or TIFF file. You can connect a scanner from the toolbar at any time.
+setup-notify = Notify me when a batch ends
+setup-preview = Make a Preview
+setup-open-file = Open a File
+setup-simulator = Try the Simulator
+setup-fact-firmware = Firmware
+# $status: the firmware set's state, such as "Verified".
+setup-fact-firmware-ok = { $status }
+setup-fact-firmware-not-needed = Not necessary for files
+setup-fact-scanner = Scanner
+# $name: the simulated scanner's name.
+setup-fact-scanner-simulator = { $name } (simulator)
+setup-fact-scanner-none = None
+setup-fact-scanner-not-connected = Not connected
+setup-fact-output = Output folder
+setup-fact-files = .fff and .3f files
+setup-fact-files-ok = Open in { -app-name }
+setup-fact-files-not-now = Not now
+setup-fact-not-set = Not set
+prefs-welcome-guide = Welcome guide
+    .info = The welcome guide asks for the scanner connection, the firmware, the output folder and the application for 3F files, one question at a time.
+prefs-welcome-guide-button = Open Welcome Guide
 
 ## Scanner firmware on a scanner host
 

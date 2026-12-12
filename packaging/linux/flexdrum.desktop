@@ -7,4 +7,4 @@ Exec=flexdrum %F
 Icon=flexdrum
 Terminal=false
 Categories=Graphics;Photography;Scanning;
-MimeType=image/tiff;image/jpeg;image/png;image/webp;image/avif;
+MimeType=image/x-hasselblad-3f;image/tiff;image/jpeg;image/png;image/webp;image/avif;

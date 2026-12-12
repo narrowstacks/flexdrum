@@ -1,15 +1,17 @@
-# Scanner firmware: the first-run sheet, skipped by the simulator, and importing a set from
-# Settings, which lets a real scanner connect. The fixture is made-up files that pass the
-# structural checks (never real firmware), so the set imports as Checked, not Verified.
+# Scanner firmware: the first launch opens the welcome guide (welcome-guide.txt walks it), the
+# simulator needs no firmware, and importing a set from Settings lets a real scanner connect.
+# The fixture is made-up files that pass the structural checks (never real firmware), so the
+# set imports as Checked, not Verified.
 # env: FLEXDRUM_SKIP_ONBOARDING=0
-expect sheet: Some(Firmware)
+expect sheet: Some(Setup)
 expect firmware: none
 expect real scanner: needs firmware
-expect-visible fw-download
-expect-visible fw-choose
-shot firmware-sheet-first-run.png
-# The simulator needs no firmware: choosing it closes the sheet and scans.
-click-id fw-sim
+# No scanner now: the guide goes to the output folder, then ends with the simulator.
+click-id setup-choice-none
+click-id setup-folder-use
+click-id setup-files-no
+expect-visible setup-sim
+click-id setup-sim
 expect sheet: None
 wait-for connected: Imacon Flextight 848
 click-id preview

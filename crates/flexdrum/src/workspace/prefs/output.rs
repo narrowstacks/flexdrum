@@ -616,6 +616,7 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(self.scan_default_row(cx))
             .child(Self::pref_row_info(
                 &t!("prefs-scanning-3f-files"),
                 Some(t!("prefs-scanning-3f-files", "info")),
