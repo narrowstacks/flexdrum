@@ -52,11 +52,7 @@ pub(in crate::workspace) fn advice(m: &Mismatch) -> Advice {
 
 /// The status line for a mismatch.
 pub(in crate::workspace) fn status(m: &Mismatch) -> String {
-    match (m.update(), &m.feature) {
-        (Update::Host, Some(_)) => t!("host-compat-status-feature"),
-        (Update::Host, None) => t!("host-compat-status-host-old"),
-        (Update::App, _) => t!("host-compat-status-app-old"),
-    }
+    crate::labels::incompatible(m)
 }
 
 /// The text for Update Host's outcome.
