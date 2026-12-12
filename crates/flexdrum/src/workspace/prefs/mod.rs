@@ -52,6 +52,9 @@ impl Workspace {
             if self.settings.settings_pane == SettingsPane::Scanner {
                 self.request_usage();
             }
+            if self.settings.settings_pane == SettingsPane::Output {
+                self.check_scan_default(cx);
+            }
             self.open_key_editor(window, cx);
             // The sidebar takes the keys, so Up and Down move between panes at once.
             window.focus(&self.pane_focus, cx);
@@ -69,6 +72,12 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Settings is open at the Output pane.
+    pub(super) fn output_pane_open(&self) -> bool {
+        self.sheet == Some(Sheet::Preferences)
+            && self.settings.settings_pane == SettingsPane::Output
+    }
+
     /// Shows another Settings pane and remembers it for the next time Settings opens.
     fn show_pane(&mut self, pane: SettingsPane, cx: &mut Context<Self>) {
         if self.settings.settings_pane == pane {
@@ -77,6 +86,9 @@ impl Workspace {
         self.settings.settings_pane = pane;
         if pane == SettingsPane::Scanner {
             self.request_usage();
+        }
+        if pane == SettingsPane::Output {
+            self.check_scan_default(cx);
         }
         // Keys being recorded belong to a row that is no longer shown.
         self.stop_recording(cx);

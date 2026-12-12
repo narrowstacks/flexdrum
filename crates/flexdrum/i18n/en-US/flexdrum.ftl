@@ -691,6 +691,14 @@ prefs-output-folder = Folder
 prefs-output-3f-files = 3F files
     .info = Also writes the binary settings that { -flexcolor } versions before 4.x read. This applies only to 3F files that you save for { -flexcolor }.
 prefs-output-max-compat = Maximum { -flexcolor } compatibility
+prefs-output-open-scans = Double-click
+    .info = When you double-click a 3F scan (.fff or .3f), your computer opens it in one application. On macOS and Linux, { -app-name } sets itself as that application. Windows lets only you set it: Windows Settings opens, and you select { -app-name } there.
+prefs-output-open-scans-button = Open 3F Scans in { -app-name }
+prefs-output-open-scans-yes = { -app-name } opens 3F scans.
+prefs-output-open-scans-no = Another application opens 3F scans.
+prefs-output-open-scans-choose = In Windows Settings, select { -app-name } for .fff and for .3f.
+# $error: the reason from the operating system.
+prefs-output-open-scans-failed = { -app-name } cannot set the application for 3F scans: { $error }
 prefs-output-group-file-names = File names
 prefs-output-group-export = Export
 prefs-output-format = Format

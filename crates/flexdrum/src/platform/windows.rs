@@ -720,3 +720,166 @@ mod tests {
         assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
     }
 }
+
+// The application for 3F scans. Windows 10 and 11 do not let an application set a default
+// (Settings keeps it, behind a hash that only Settings writes). So Flexdrum registers as an
+// application for .fff and .3f (the installer does it, see packaging/windows/flexdrum.iss; a build
+// without the installer does it here, for the user) and opens Settings > Default apps at its own
+// page, where the user selects it. Windows 11 opens that page from the link; Windows 10 opens
+// Default apps.
+
+const SCAN_PROGID: &str = "Flexdrum.Scan";
+const SCAN_EXTENSIONS: [&str; 2] = [".fff", ".3f"];
+const CAPABILITIES: &str = "Software\\Flexdrum\\Capabilities";
+const REGISTERED_APPS: &str = "Software\\RegisteredApplications";
+/// The value name under RegisteredApplications, and the Settings page's name for the app.
+const REGISTERED_NAME: &str = "Flexdrum";
+
+fn reg_string(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    value: Option<&str>,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::RRF_RT_REG_SZ;
+    let key = wide(key.as_ref());
+    let value = value.map(|v| wide(v.as_ref()));
+    let value_ptr = value.as_ref().map_or(std::ptr::null(), |v| v.as_ptr());
+    let mut buf = [0u16; 1024];
+    let mut size = (buf.len() * 2) as u32;
+    // SAFETY: NUL-terminated names and a buffer of `size` bytes.
+    let err = unsafe {
+        RegGetValueW(
+            root,
+            key.as_ptr(),
+            value_ptr,
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if err != 0 {
+        return None;
+    }
+    let len = (size as usize / 2).min(buf.len());
+    let end = buf[..len].iter().position(|&c| c == 0).unwrap_or(len);
+    Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// Sets a string value under HKEY_CURRENT_USER, making the key when it is missing.
+fn reg_set_user(key: &str, value: Option<&str>, data: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::{REG_SZ, RegSetKeyValueW};
+    let k = wide(key.as_ref());
+    let v = value.map(|v| wide(v.as_ref()));
+    let d = wide(data.as_ref());
+    // SAFETY: NUL-terminated strings; the size counts the data's bytes with its NUL.
+    let err = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            k.as_ptr(),
+            v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr()),
+            REG_SZ,
+            d.as_ptr().cast(),
+            (d.len() * 2) as u32,
+        )
+    };
+    if err == 0 {
+        Ok(())
+    } else {
+        Err(format!("registry error {err} at {key}"))
+    }
+}
+
+/// True when the user's choice for `ext` is Flexdrum. The choice is in UserChoiceLatest on
+/// newer Windows 11 builds and UserChoice before them.
+fn user_choice_is_flexdrum(ext: &str) -> Option<bool> {
+    let base = format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\{ext}");
+    let prog = ["UserChoiceLatest", "UserChoice"]
+        .iter()
+        .find_map(|k| reg_string(HKEY_CURRENT_USER, &format!("{base}\\{k}"), Some("ProgId")))?;
+    Some(
+        prog.eq_ignore_ascii_case(SCAN_PROGID)
+            || prog.eq_ignore_ascii_case("Applications\\flexdrum.exe"),
+    )
+}
+
+pub fn opens_scans() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::HKEY_CLASSES_ROOT;
+    Some(SCAN_EXTENSIONS.iter().all(|ext| {
+        user_choice_is_flexdrum(ext).unwrap_or_else(|| {
+            // No choice made: the extension's own class decides.
+            reg_string(HKEY_CLASSES_ROOT, ext, None)
+                .is_some_and(|p| p.eq_ignore_ascii_case(SCAN_PROGID))
+        })
+    }))
+}
+
+/// Registers Flexdrum for 3F scans for this user, as the installer does for the machine.
+fn register_for_user() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("cannot find the program file: {e}"))?;
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    let classes = "Software\\Classes";
+    reg_set_user(&format!("{classes}\\{SCAN_PROGID}"), None, "3F scan")?;
+    reg_set_user(
+        &format!("{classes}\\{SCAN_PROGID}\\shell\\open\\command"),
+        None,
+        &command,
+    )?;
+    for ext in SCAN_EXTENSIONS {
+        reg_set_user(
+            &format!("{classes}\\{ext}\\OpenWithProgids"),
+            Some(SCAN_PROGID),
+            "",
+        )?;
+        reg_set_user(
+            &format!("{CAPABILITIES}\\FileAssociations"),
+            Some(ext),
+            SCAN_PROGID,
+        )?;
+    }
+    reg_set_user(CAPABILITIES, Some("ApplicationName"), "Flexdrum")?;
+    reg_set_user(
+        CAPABILITIES,
+        Some("ApplicationDescription"),
+        "Scanning and film conversion for Flextight scanners",
+    )?;
+    reg_set_user(REGISTERED_APPS, Some(REGISTERED_NAME), CAPABILITIES)?;
+    // SAFETY: SHCNE_ASSOCCHANGED takes no items.
+    unsafe {
+        windows_sys::Win32::UI::Shell::SHChangeNotify(
+            windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
+            windows_sys::Win32::UI::Shell::SHCNF_IDLIST,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    Ok(())
+}
+
+pub fn open_scans_here() -> Result<super::ScanDefault, String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CLASSES_ROOT, HKEY_LOCAL_MACHINE};
+    let machine = reg_string(HKEY_LOCAL_MACHINE, REGISTERED_APPS, Some(REGISTERED_NAME)).is_some();
+    let user = reg_string(HKEY_CURRENT_USER, REGISTERED_APPS, Some(REGISTERED_NAME)).is_some();
+    let class = reg_string(
+        HKEY_CLASSES_ROOT,
+        &format!("{SCAN_PROGID}\\shell\\open\\command"),
+        None,
+    )
+    .is_some();
+    let per_user = if machine && class {
+        false
+    } else {
+        register_for_user()?;
+        true
+    };
+    let param = if per_user || user {
+        "registeredAppUser"
+    } else {
+        "registeredAppMachine"
+    };
+    std::process::Command::new("explorer")
+        .arg(format!("ms-settings:defaultapps?{param}={REGISTERED_NAME}"))
+        .spawn()
+        .map_err(|e| format!("cannot open Settings: {e}"))?;
+    Ok(super::ScanDefault::UserMustChoose)
+}

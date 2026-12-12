@@ -24,6 +24,7 @@ mod dx;
 mod empty_states;
 mod export_draft;
 mod export_sheet;
+mod file_default;
 mod filmstrip;
 mod firmware;
 mod focus;
@@ -651,6 +652,8 @@ pub struct Workspace {
     setups: setups::SetupsUi,
     /// The imported scanner firmware.
     fw: firmware::FirmwareUi,
+    /// The application that opens 3F scans on a double-click (Settings > Output).
+    scan_default: file_default::ScanDefaultUi,
     /// Scanner usage statistics and the cleaning reminder.
     stats: stats::StatsUi,
     sheet: Option<Sheet>,
@@ -776,6 +779,10 @@ impl Workspace {
         subs.push(cx.observe_window_activation(window, |this, window, cx| {
             this.refresh_display(window, cx);
             this.follow_system_accent(cx);
+            // The user can change the application for 3F scans in the OS settings.
+            if window.is_window_active() && this.output_pane_open() {
+                this.check_scan_default(cx);
+            }
             // Live effects paused in the background (on Intel) start again.
             this.ensure_live_ticker(cx);
         }));
@@ -913,6 +920,7 @@ impl Workspace {
             library,
             setups: setups::SetupsUi::load(),
             fw: firmware::FirmwareUi::load(),
+            scan_default: Default::default(),
             stats: stats::StatsUi::open(),
             sheet: None,
             pane_focus: cx.focus_handle(),

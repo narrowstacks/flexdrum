@@ -615,6 +615,7 @@ impl Workspace {
                 None,
                 cx,
             ))
+            .child(self.scan_default_row(cx))
             .child(Self::pref_group(&t!("prefs-output-group-file-names"), cx))
             .child(self.name_rows(cx))
             .child(Self::pref_group(&t!("prefs-output-group-export"), cx))

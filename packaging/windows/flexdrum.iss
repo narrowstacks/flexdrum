@@ -12,6 +12,8 @@
 #endif
 
 [Setup]
+; Tell Explorer that the 3F associations below changed.
+ChangesAssociations=yes
 AppId={{6C3B9A52-0E2D-4F7B-9E57-6B2E1F0D8A41}
 AppName=Flexdrum
 AppVersion={#AppVersion}
@@ -68,6 +70,14 @@ Root: HKA; Subkey: "Software\Classes\.3f\OpenWithProgids"; ValueType: string; Va
 Root: HKA; Subkey: "Software\Classes\.fff\OpenWithProgids"; ValueType: string; ValueName: "Flexdrum.Scan"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan"; ValueType: string; ValueData: "3F scan"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan\shell\open\command"; ValueType: string; ValueData: """{app}\flexdrum.exe"" ""%1"""
+; Capabilities: Flexdrum gets its own page in Settings > Default apps, which Settings > Output >
+; Double-click opens (Windows lets only the user set a default; see src/platform/windows.rs).
+Root: HKA; Subkey: "Software\Flexdrum"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Flexdrum\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Flexdrum"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Flexdrum\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Scanning and film conversion for Flextight scanners"
+Root: HKA; Subkey: "Software\Flexdrum\Capabilities\FileAssociations"; ValueType: string; ValueName: ".3f"; ValueData: "Flexdrum.Scan"
+Root: HKA; Subkey: "Software\Flexdrum\Capabilities\FileAssociations"; ValueType: string; ValueName: ".fff"; ValueData: "Flexdrum.Scan"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Flexdrum"; ValueData: "Software\Flexdrum\Capabilities"; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\flexdrum.exe"; Description: "{cm:LaunchProgram,Flexdrum}"; Flags: nowait postinstall skipifsilent

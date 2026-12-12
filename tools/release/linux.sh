@@ -21,6 +21,7 @@ install_usr() { # destination root
     install -Dm755 "$bin/flexdrum" "$1/usr/bin/flexdrum"
     install -Dm755 "$bin/flexctl" "$1/usr/bin/flexctl"
     install -Dm644 packaging/linux/flexdrum.desktop "$1/usr/share/applications/org.flexdrum.Flexdrum.desktop"
+    install -Dm644 packaging/linux/org.flexdrum.Flexdrum.xml "$1/usr/share/mime/packages/org.flexdrum.Flexdrum.xml"
     install -Dm644 packaging/icons/flexdrum.svg "$1/usr/share/icons/hicolor/scalable/apps/flexdrum.svg"
     install -Dm644 packaging/icons/flexdrum.png "$1/usr/share/icons/hicolor/512x512/apps/flexdrum.png"
     install -Dm644 packaging/linux/60-flexdrum.rules "$1/usr/share/flexdrum/60-flexdrum.rules"
