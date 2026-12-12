@@ -252,6 +252,13 @@ pub fn updater_set_auto(on: bool) {
     imp::updater_set_auto(on)
 }
 
+/// The quit guard has let the app quit: when the updater was waiting on that to install (Sparkle's
+/// Install and Relaunch), hands over to it, and it quits and relaunches the app itself. False
+/// when nothing waits, and the caller quits as usual.
+pub fn updater_install_now() -> bool {
+    imp::updater_install_now()
+}
+
 /// Shuts the updater down, at quit (WinSparkle asks for it; the others need nothing).
 pub fn updater_stop() {
     imp::updater_stop()

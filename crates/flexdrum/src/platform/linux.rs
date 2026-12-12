@@ -187,4 +187,8 @@ pub fn updater_check() {}
 
 pub fn updater_set_auto(_on: bool) {}
 
+pub fn updater_install_now() -> bool {
+    false
+}
+
 pub fn updater_stop() {}
