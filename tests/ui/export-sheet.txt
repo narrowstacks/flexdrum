@@ -1,4 +1,5 @@
-# Export sheet: Cmd/Ctrl E opens it on the last preset (Settings at first). Pick Web JPEG, size
+# Export sheet: Cmd/Ctrl E opens it on the last preset (Settings at first), or on "Last used"
+# after an export with changed settings. Pick Web JPEG, size
 # it by percent and by a box, save that as a preset, export it; then a raw negative as DNG and as
 # linear TIFF, and a FlexColor 3F: each of the four kinds named in the sheet.
 sim
@@ -61,7 +62,13 @@ answer out:neg-negative.tif
 click-id ex-export
 wait-for neg-negative.tif
 expect-file neg-negative.tif II
+# Changed settings are kept as "Last used", not as a preset: the sheet opens on them.
 keys secondary-e
+expect export sheet: preset=Last used changed=false kind=Raw negative
+expect px, linear TIFF 16-bit
+expect presets=1
+shot out/export-sheet-last-used.png
+click-id ex-preset-settings
 click-id ex-kind-3f
 click-id ex-3f-flexcolor
 expect kind=3F file
@@ -86,7 +93,9 @@ answer out:archive.jxl
 click-id ex-export
 wait-for archive.jxl
 expect-file archive.jxl
+# A preset used as it is: the sheet opens on it again, and "Last used" goes.
 keys secondary-e
+expect export sheet: preset=Archive JPEG XL changed=false
 click-id ex-preset-archive-jpeg-xl
 click-id ex-quality-85
 expect px, JPEG XL 16-bit, quality 85
