@@ -30,10 +30,15 @@ keeps it for the app to collect when it reconnects. #286: hosts are found on the
   user disconnects or connects a local scanner. Connecting a host first disconnects a local
   scanner that is connected or being waited for. The app keeps its one event loop: the host's
   events join the session's own queue.
-- **App**: Settings > Scanning > Network scanner lists the hosts found on the network (click one
-  to use it), holds the host (name or address, `:port` optional), the secret (masked field) and a
-  pairing code field with Pair, which fills in the secret. A "Connect HOST" button sits in the toolbar's device
-  list while no scanner is connected. The status line says "Connected to ... on HOST".
+- **App**: the app looks for hosts on the network from the start. While no scanner is
+  connected, each host found has a button in the toolbar's device list: "Connect HOST" when its
+  address and a secret are in the settings, else "Pair With HOST", which opens the pairing sheet
+  (host, pairing state, code field; Pair connects at once). A host of another protocol version is
+  listed but unavailable, with which end to update in its tooltip. The host in the settings gets a
+  "Connect HOST" button of its own when it is not found on the network. Settings > Scanning starts
+  with Network scanner: the hosts found (click one to use it), the host (name or address, `:port`
+  optional), the secret (masked field) and a pairing code field with Pair, which fills in the
+  secret. The status line says "Connected to ... on HOST".
 
 ### Protocol (major version 6)
 

@@ -399,6 +399,9 @@ toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
 toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
+toolbar-pair = Pair With { $host }
+toolbar-pair-tooltip = { $host } is a scanner host on this network. Pair with the host to use its scanner.
+toolbar-host-tooltip = The scanner host at { $address }
 toolbar-use-simulator = Use simulator
 toolbar-find-scanners = Find scanners
 toolbar-export = Export
@@ -2352,6 +2355,13 @@ secret-save-failed = Cannot save the secret in the system credential store ({ $w
 ## Scanner host and app versions (the Update Needed sheet)
 
 sheet-host-compat = Update Needed
+sheet-pair = Pair With Scanner Host
+pair-sheet-cancel = Cancel
+pair-sheet-pair = Pair
+pair-sheet-type-code = Type the { $digits }-digit code that the host shows. Then click Pair.
+pair-sheet-start-pairing = The host is not in pairing mode. On the host, run `flexctl serve --lan --pair`. Then type the code that the host shows.
+pair-sheet-state-ready = Pairing mode
+pair-sheet-state-waiting = Not in pairing mode
 host-compat-status-host-old = The flexctl on the scanner host is too old. Update flexctl on the host.
 host-compat-status-app-old = { -app-name } is too old for the scanner host. Update { -app-name }.
 host-compat-status-feature = The flexctl on the scanner host cannot do this command. Update flexctl on the host.
