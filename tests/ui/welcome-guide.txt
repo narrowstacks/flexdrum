@@ -40,9 +40,20 @@ scroll-to pref-welcome-guide
 click-id pref-welcome-guide
 expect sheet: Some(Setup)
 expect-visible setup-choice-network
-# On Another Computer: pairing first.
+# On Another Computer: pairing first, then the host's firmware.
+host-start TEST1-SECRT-FOR22-THE33-HOST4 pair=24681357
 click-id setup-choice-network
 expect-visible setup-back
+net-found Scan-PC host pair
+click-id setup-host-0
+expect-visible pair-code
+click-id pair-code
+type 2468 1357
 shot welcome-guide-pairing.png
+click-id pair-go
+wait-for connected: Imacon Flextight 848
+expect remote=true
+expect-visible setup-fw-choose
+shot welcome-guide-network-firmware.png
 click-id setup-back
-expect-visible setup-choice-local
+expect-visible setup-host-0

@@ -183,6 +183,7 @@ impl Workspace {
                 scrolled(self.host_compat_sheet(cx)),
                 480.,
             ),
+            Sheet::Pair => (t!("sheet-pair"), scrolled(self.pairing_sheet(cx)), 440.),
         };
         let card = sheet_surface(cx)
             .id("sheet-card")

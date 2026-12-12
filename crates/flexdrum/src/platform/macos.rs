@@ -4,7 +4,10 @@ use gpui_kit::Window;
 use objc2_app_kit::{NSColor, NSColorSpace, NSView};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
+pub use super::posix::{
+    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
+    thread_cpu_time,
+};
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 

@@ -8,6 +8,7 @@ use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
+use super::network::{HostAction, found_label, host_action};
 use super::onboarding::{Link, Question, Segment, SetupFlow};
 use super::testid::tid;
 use super::{Sheet, Workspace};
@@ -17,6 +18,7 @@ use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
 use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, switch};
+use flexdrum_session::remote::discovery::FoundHost;
 
 /// The guide's state while the sheet is open.
 #[derive(Default)]
@@ -84,14 +86,38 @@ impl Workspace {
         {
             self.setup_look(cx);
         }
+        // A network scanner: send the new set to a host that has none.
+        if self.sheet == Some(Sheet::Setup)
+            && self.setup.flow.question() == Question::Firmware
+            && self.setup.flow.link() == Some(Link::Network)
+            && self.fw.can_send()
+        {
+            self.send_firmware_to_host(cx);
+        }
     }
 
-    /// A pairing ended: on the Pairing question, connect to the host and go on to its firmware.
-    pub(super) fn setup_paired(&mut self, ok: bool, cx: &mut Context<Self>) {
-        if ok && self.sheet == Some(Sheet::Setup) && self.setup.flow.question() == Question::Pairing
+    /// A pairing ended and the host connects: on the Pairing question, go on to its firmware.
+    pub(super) fn setup_paired(&mut self, connected: bool, cx: &mut Context<Self>) {
+        if connected
+            && self.sheet == Some(Sheet::Setup)
+            && self.setup.flow.question() == Question::Pairing
         {
-            self.connect_network(cx);
             self.setup.flow.next();
+            cx.notify();
+        }
+    }
+
+    /// A found host on the Pairing question: connect it when it is paired, else pair with it.
+    fn setup_use_host(&mut self, host: FoundHost, window: &mut Window, cx: &mut Context<Self>) {
+        match host_action(&host, &self.settings.network) {
+            HostAction::Connect => {
+                self.settings.network.address = host.address;
+                self.connect_network(cx);
+                self.setup.flow.next();
+                cx.notify();
+            }
+            HostAction::Pair => self.select_pair_host(host, window, cx),
+            HostAction::Update => {}
         }
     }
 
@@ -99,6 +125,9 @@ impl Workspace {
     fn setup_busy(&self) -> Option<String> {
         if let Some(step) = &self.fw.importing {
             return Some(t!("setup-busy-firmware", step = step.clone()));
+        }
+        if self.fw.sending {
+            return Some(t!("setup-busy-sending"));
         }
         match self.setup.flow.question() {
             Question::Firmware if self.setup.looking => Some(t!("setup-busy-looking")),
@@ -217,6 +246,9 @@ impl Workspace {
         // Continue shows once the question has its answer; the other questions go on by their
         // own buttons.
         let can_continue = match q {
+            Question::Firmware if self.setup.flow.link() == Some(Link::Network) => {
+                self.connected.is_some() && self.fw.usable(true) && !self.fw.sending
+            }
             Question::Firmware => self.fw.ready() && self.fw.importing.is_none(),
             Question::Files => self.scan_default.opens_here() == Some(true),
             _ => false,
@@ -515,6 +547,27 @@ impl Workspace {
                     .bg(p.raised)
                     .child(self.firmware_status(cx)),
             );
+        // A network scanner: what the host has, and Send to Host when it has none.
+        if network {
+            page = match self.host_firmware_status(cx) {
+                Some(host) => page
+                    .child(div().p_3().rounded(px(8.)).bg(p.raised).child(host))
+                    .when(self.fw.can_send(), |d| {
+                        d.child(
+                            div()
+                                .h_flex()
+                                .child(self.send_to_host_button("setup-fw-send", cx)),
+                        )
+                    }),
+                None if self.connected.is_none() => page.child(
+                    div()
+                        .text_role(TextRole::Body, cx)
+                        .text_color(p.muted)
+                        .child(t!("setup-fw-host-not-connected")),
+                ),
+                None => page,
+            };
+        }
         // A local scanner: once the firmware is stored, find it and connect.
         if ready && !network && !importing {
             page = page.child(self.setup_local_scanner(cx));
@@ -601,7 +654,61 @@ impl Workspace {
                 Some(t!("setup-pair-body")),
                 cx,
             ))
-            .child(self.guide_pairing_rows(cx))
+            .child(self.setup_hosts(cx))
+            .when(self.pair_host().is_some(), |d| {
+                d.child(self.pairing_body(cx))
+                    .child(div().h_flex().child(self.pair_button(cx)))
+            })
+    }
+
+    /// The scanner hosts found on the network, each with Pair or Connect.
+    fn setup_hosts(&self, cx: &mut Context<Self>) -> Div {
+        let p = palette(cx);
+        let found = self.found_hosts();
+        let selected = self.pair_host().map(|h| h.address.clone());
+        let mut list = div().v_flex().gap_2();
+        if found.is_empty() {
+            list = list.child(Self::note(t!("setup-pair-none-found"), cx));
+        }
+        for (i, h) in found.into_iter().enumerate() {
+            let id = SharedString::from(format!("setup-host-{i}"));
+            let action = host_action(&h, &self.settings.network);
+            let on = selected.as_deref() == Some(h.address.as_str());
+            let host = h.clone();
+            list = list.child(
+                div()
+                    .h_flex()
+                    .gap_3()
+                    .items_center()
+                    .px_3()
+                    .py_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if on { p.accent } else { p.border })
+                    .bg(p.raised)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_role(TextRole::Body, cx)
+                            .child(found_label(&h)),
+                    )
+                    .child(tid(
+                        id.clone(),
+                        button(id, ButtonKind::Secondary, ButtonSize::Small, cx)
+                            .label(if action == HostAction::Connect {
+                                t!("setup-connect")
+                            } else {
+                                t!("network-pair")
+                            })
+                            .unavailable(action == HostAction::Update)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.setup_use_host(host.clone(), window, cx)
+                            })),
+                    )),
+            );
+        }
+        list
     }
 
     fn setup_output(&mut self, cx: &mut Context<Self>) -> Div {

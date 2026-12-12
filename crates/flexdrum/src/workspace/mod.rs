@@ -25,6 +25,7 @@ mod empty_states;
 mod export_draft;
 mod export_sheet;
 mod file_default;
+mod file_drop;
 mod filmstrip;
 mod firmware;
 mod focus;
@@ -114,7 +115,7 @@ pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use main_window::{open_main_window, reset_menus_when_closed, show_main_window};
 pub use menus::{MOD, bind_keys, menus};
-pub use open_urls::{listen_for_open_requests, queue_open_urls};
+pub use open_urls::{listen_for_open_requests, queue_open_paths, queue_open_urls};
 use prefs::config_dir;
 pub use prefs::{AppSettings, NetworkSettings};
 
@@ -453,6 +454,8 @@ enum Sheet {
     QuitWhileBusy,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
+    /// Pairing with a scanner host found on the network, by the code that it shows.
+    Pair,
 }
 
 impl Sheet {
@@ -469,6 +472,7 @@ impl Sheet {
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
+            Sheet::Pair => IconName::Wifi,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -576,6 +580,8 @@ pub struct Workspace {
     resolution_note: Option<String>,
     /// The holder and frame list is open over the window (from the toolbar's holder pill).
     holder_open: bool,
+    /// Files from another application are dragged over the window (`file_drop`).
+    file_drag: bool,
     /// The help panel beside the inspector.
     help: help_panel::HelpState,
     /// The menu bar above the toolbar on Windows and Linux, which have no native one; None on
@@ -874,6 +880,7 @@ impl Workspace {
             zoom: false,
             resolution_note: None,
             holder_open: false,
+            file_drag: false,
             help: Default::default(),
             menu_bar: (!crate::platform::MAC)
                 .then(|| gpui_kit::component::menu::AppMenuBar::new(cx)),
@@ -950,6 +957,8 @@ impl Workspace {
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
         ws.start_updates(cx);
+        // Look for scanner hosts on the network from the start, for the toolbar.
+        ws.ensure_network_inputs(window, cx);
         ws
     }
 

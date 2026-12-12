@@ -2,7 +2,10 @@
 
 use gpui_kit::Window;
 
-pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
+pub use super::posix::{
+    claim_instance, path_from_bytes, path_to_bytes, physical_memory, process_cpu_time,
+    thread_cpu_time,
+};
 
 pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 

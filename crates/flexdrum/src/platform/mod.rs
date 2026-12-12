@@ -293,3 +293,45 @@ pub fn opens_scans() -> Option<bool> {
 pub fn open_scans_here() -> Result<ScanDefault, String> {
     imp::open_scans_here()
 }
+
+// One running copy (see `crate::single_instance`). macOS and Linux use a Unix socket beside a
+// lock file (`posix.rs`), in `$XDG_RUNTIME_DIR` when it is set and otherwise in the config
+// folder. Windows uses a named pipe; the pipe itself is the claim.
+
+/// How this process's claim to be the one running copy went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InstanceClaim {
+    /// No other copy runs. This one now listens, and calls `on_message` for each later launch.
+    First,
+    /// Another copy runs and took the message: this process should exit.
+    Forwarded,
+    /// Neither worked (the reason says why): run as usual, without listening.
+    Unavailable(String),
+}
+
+/// Largest message the running copy reads from a later launch.
+pub const MAX_INSTANCE_MESSAGE: usize = 1 << 20;
+
+/// Claims the one running copy called `name`, or sends `message` to the copy that has the claim.
+/// `dir` is a folder of the user's own for the socket where the OS needs one. `on_message` is
+/// called on a background thread with each message a later launch sends, at most
+/// [`MAX_INSTANCE_MESSAGE`] bytes.
+pub fn claim_instance(
+    name: &str,
+    dir: &Path,
+    message: &[u8],
+    on_message: Box<dyn Fn(Vec<u8>) + Send + Sync>,
+) -> InstanceClaim {
+    imp::claim_instance(name, dir, message, on_message)
+}
+
+/// A path as bytes that [`path_from_bytes`] turns back into the same path on this OS, including
+/// names that are not valid Unicode.
+pub fn path_to_bytes(path: &Path) -> Vec<u8> {
+    imp::path_to_bytes(path)
+}
+
+/// The path [`path_to_bytes`] gave `bytes`, or None when they cannot be one.
+pub fn path_from_bytes(bytes: &[u8]) -> Option<std::path::PathBuf> {
+    imp::path_from_bytes(bytes)
+}

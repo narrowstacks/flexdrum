@@ -215,6 +215,7 @@ fn step_failed(s: Step) -> String {
         Step::ReadUsage => t!("step-failed-read-usage"),
         Step::CheckFocus => t!("step-failed-check-focus"),
         Step::Detail => t!("step-failed-detail"),
+        Step::SendFirmware => t!("step-failed-send-firmware"),
     }
 }
 

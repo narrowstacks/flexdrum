@@ -104,6 +104,7 @@ impl Workspace {
                 };
                 self.lost = None;
                 self.connected = Some((name, serial));
+                self.host_firmware_needed();
                 self.refresh_menus(cx);
             }
             Event::Disconnected { reason, watching } => {
@@ -324,6 +325,15 @@ impl Workspace {
                 {
                     self.start_scan(cx);
                 }
+            }
+            Event::HostFirmware(f) => self.host_firmware(f),
+            // Sending the firmware fails apart from the scanner's work: it leaves that alone.
+            Event::Error {
+                during: crate::session::Step::SendFirmware,
+                error,
+            } => {
+                let e = crate::labels::step_error(crate::session::Step::SendFirmware, &error);
+                self.send_firmware_failed(e);
             }
             Event::Error {
                 error: crate::session::StepError::Incompatible(m),
