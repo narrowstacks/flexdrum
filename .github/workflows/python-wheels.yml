@@ -12,6 +12,9 @@ on:
       - "crates/fff-format/**"
       - "Cargo.lock"
       - ".github/workflows/python-wheels.yml"
+      # Crate READMEs are not built in, except this one, which goes into the wheel.
+      - "!crates/**/*.md"
+      - "crates/flextight-py/README.md"
   push:
     branches: [main]
     paths:
@@ -22,6 +25,9 @@ on:
       - "crates/fff-format/**"
       - "Cargo.lock"
       - ".github/workflows/python-wheels.yml"
+      # Crate READMEs are not built in, except this one, which goes into the wheel.
+      - "!crates/**/*.md"
+      - "crates/flextight-py/README.md"
   workflow_dispatch:
 
 permissions:
