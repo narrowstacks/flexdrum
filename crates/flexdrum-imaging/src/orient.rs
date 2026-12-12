@@ -23,7 +23,9 @@ impl Orient {
 
     /// The orientation a FlexColor setting asks for.
     pub fn of_setting(s: &ImageSetting) -> Orient {
-        let d = s.description.clone().unwrap_or_default();
+        let Some(d) = &s.description else {
+            return Self::IDENTITY;
+        };
         Orient {
             turns: d.rotation.unwrap_or(0).clamp(0, 3) as u8,
             mirror: d.mirror.unwrap_or(false),
@@ -107,9 +109,33 @@ impl Orient {
     }
 
     /// An image in film orientation, oriented.
-    pub fn image(self, img: Image) -> Image {
-        let img = if self.mirror { img.mirror() } else { img };
-        img.rotate(u32::from(self.turns % 4))
+    pub fn image(self, mut img: Image) -> Image {
+        let turns = self.turns % 4;
+        if img.width == 0 && !self.swaps() {
+            return img;
+        }
+        // A mirror followed by a half turn is just a vertical flip.
+        if turns == 2 {
+            if self.mirror {
+                let mut rows = img.data.chunks_exact_mut(img.width * 3);
+                while let (Some(top), Some(bottom)) = (rows.next(), rows.next_back()) {
+                    top.swap_with_slice(bottom);
+                }
+            } else {
+                img.data.as_chunks_mut::<3>().0.reverse();
+            }
+            return img;
+        }
+        if self.mirror {
+            for y in 0..img.height {
+                img.row_mut(y).as_chunks_mut::<3>().0.reverse();
+            }
+        }
+        if turns == 0 {
+            img
+        } else {
+            img.rotate(u32::from(turns))
+        }
     }
 
     /// "r1", "r3m": quarter turns and mirror, for state dumps.
@@ -145,6 +171,26 @@ mod tests {
                 mirror: k >= 4,
             })
             .collect()
+    }
+
+    #[test]
+    fn orientation_preserves_pixels_and_reuses_non_transposed_storage() {
+        for (w, h) in [(0, 3), (3, 0), (1, 5), (4, 3), (3, 4)] {
+            for a in all_orients() {
+                let mut img = Image::new(w, h);
+                for (i, v) in img.data.iter_mut().enumerate() {
+                    *v = i as u16;
+                }
+                let expected =
+                    if a.mirror { img.mirror() } else { img.clone() }.rotate(u32::from(a.turns));
+                let ptr = img.data.as_ptr();
+                let out = a.image(img);
+                assert_eq!(out, expected, "{a:?}");
+                if !a.swaps() {
+                    assert_eq!(out.data.as_ptr(), ptr);
+                }
+            }
+        }
     }
 
     #[test]
