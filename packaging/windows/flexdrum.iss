@@ -71,7 +71,7 @@ Root: HKA; Subkey: "Software\Classes\.fff\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan"; ValueType: string; ValueData: "3F scan"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Flexdrum.Scan\shell\open\command"; ValueType: string; ValueData: """{app}\flexdrum.exe"" ""%1"""
 ; Capabilities: Flexdrum gets its own page in Settings > Default apps, which Settings > Output >
-; Double-click opens (Windows lets only the user set a default; see src/platform/windows.rs).
+; Open .fff and .3f opens (Windows lets only the user set a default; see src/platform/windows.rs).
 Root: HKA; Subkey: "Software\Flexdrum"; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Flexdrum\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Flexdrum"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Flexdrum\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Scanning and film conversion for Flextight scanners"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- The 3F scan type (.fff and .3f), which shared-mime-info does not define. Installed to
      /usr/share/mime/packages by the .deb, and to ~/.local/share/mime/packages when the user turns
-     on Settings > Output > Double-click (src/platform/linux.rs reads this file). -->
+     on Settings > Output > Open .fff and .3f (src/platform/linux.rs reads this file). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="image/x-hasselblad-3f">
     <comment>3F scan</comment>

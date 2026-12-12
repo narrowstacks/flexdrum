@@ -277,6 +277,10 @@ pub enum ScanDefault {
     UserMustChoose,
 }
 
+/// True where the OS lets only the user set the default (Windows): [`open_scans_here`] opens
+/// the OS settings, and the button says so.
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = imp::DEFAULT_APP_IN_OS_SETTINGS;
+
 /// True when the OS opens 3F scans in Flexdrum, false when it opens them in another app or in
 /// none, None when it cannot tell (for example a build that does not run from its app bundle).
 pub fn opens_scans() -> Option<bool> {

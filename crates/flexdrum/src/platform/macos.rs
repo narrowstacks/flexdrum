@@ -6,6 +6,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
+
 pub const MAC: bool = true;
 
 /// `open -a <app> <file>`, or `open <file>` for the default app.

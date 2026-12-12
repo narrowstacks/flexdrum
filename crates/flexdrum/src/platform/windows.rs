@@ -29,6 +29,8 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEOPSTRUCTW, SHFileOperationW,
 };
 
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = true;
+
 pub const MAC: bool = false;
 
 /// The chosen program, or Explorer for the default app: `cmd /c start` would read `&` or `^` in

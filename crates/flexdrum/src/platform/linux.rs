@@ -4,6 +4,8 @@ use gpui_kit::Window;
 
 pub use super::posix::{physical_memory, process_cpu_time, thread_cpu_time};
 
+pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
+
 pub const MAC: bool = false;
 
 /// The chosen program, or `xdg-open` for the default app.

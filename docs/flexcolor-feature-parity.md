@@ -405,7 +405,7 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   scanner backends, for a scanner on this machine or on a scanner host (`Session.connect`,
   `pair`, `list_hosts`) (`crates/flextight-py`; simulator only so far).
 - **Universal macOS build** and Linux/Windows transports.
-- **Opt-in default application for 3F scans** on every OS: Settings > Output > Double-click makes
+- **Opt-in default application for 3F scans** on every OS: Settings > Output > Open .fff and .3f makes
   Flexdrum open .fff and .3f (LaunchServices on macOS, the user's mimeapps.list on Linux, Settings
   > Default apps on Windows, which lets only the user choose); installing never takes the default
   (`app/workspace/file_default.rs`, `app/platform/mod.rs`).
@@ -499,4 +499,4 @@ These four rows are counted under `won't do` and "Not needed" in the Summary.
   848 check corrected from 2026-12-10 (UTC) to 2026-12-09. No count changed (the Summary already
   counted it as done).
 - 2026-12-12: Beyond FlexColor: default application for 3F scans (Settings > Output >
-  Double-click). No row or count changed.
+  Open .fff and .3f). No row or count changed.

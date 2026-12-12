@@ -118,7 +118,11 @@ impl Workspace {
                 ButtonSize::Small,
                 cx,
             )
-            .label(t!("prefs-output-open-scans-button"))
+            .label(if platform::DEFAULT_APP_IN_OS_SETTINGS {
+                t!("prefs-output-open-scans-button-windows")
+            } else {
+                t!("prefs-output-open-scans-button")
+            })
             .unavailable(s.busy || done)
             .on_click(cx.listener(|this, _, _, cx| this.open_scans_here(cx))),
         )
