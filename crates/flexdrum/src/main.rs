@@ -7,8 +7,6 @@
 use std::path::PathBuf;
 
 use flexdrum_app::workspace;
-use gpui_kit::component::TitleBar;
-use gpui_kit::*;
 
 fn main() {
     flexdrum_app::logging::init(Some(flexdrum_library::ConfigDir::resolve().logs()));
@@ -24,6 +22,8 @@ fn main() {
     let app = gpui_kit::application().with_assets(flexdrum_app::icons::Assets);
     // Open With, Lightroom's Edit In and drops on the Dock icon arrive as URLs.
     app.on_open_urls(workspace::queue_open_urls);
+    // macOS: a click on the Dock icon with no window open opens the main window again.
+    app.on_reopen(workspace::show_main_window);
     app.run(move |cx| {
         gpui_kit::init(cx);
         // The user's look (dark by default, like an image editor) before any window draws.
@@ -33,29 +33,8 @@ fn main() {
         workspace::apply_look(&s, cx);
         workspace::bind_keys(cx);
         cx.set_menus(workspace::menus());
-        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
-        // A transparent title bar: the toolbar is drawn in it, beside the traffic lights.
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some("Flexdrum".into()),
-                ..TitleBar::title_bar_options()
-            }),
-            ..TitleBar::window_options()
-        };
-        gpui_kit::open_window(options, cx, move |window, cx| {
-            cx.new(|cx| {
-                let mut w = workspace::Workspace::new(window, cx);
-                if !files.is_empty() {
-                    w.open_paths(files.clone(), cx);
-                }
-                if simulator {
-                    w.demo(cx);
-                }
-                w
-            })
-        })
-        .detach_and_log_err(cx);
-        cx.activate(true);
+        workspace::listen_for_open_requests(cx);
+        workspace::reset_menus_when_closed(cx);
+        workspace::open_main_window(files, simulator, cx);
     });
 }

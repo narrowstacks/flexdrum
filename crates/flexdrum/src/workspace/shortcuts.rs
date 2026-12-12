@@ -66,7 +66,7 @@ pub const GROUPS: &[&str] = &[
 ];
 
 /// Actions that work everywhere in the app, not only in the window's key context.
-const GLOBAL: &[&str] = &["Quit", "HideApp", "HideOthers", "ShowAll"];
+const GLOBAL: &[&str] = &["Quit", "HideApp", "HideOthers", "ShowAll", "ShowMainWindow"];
 
 /// The shipped shortcuts on every platform.
 const DEFAULTS: &[(&str, &str)] = &[

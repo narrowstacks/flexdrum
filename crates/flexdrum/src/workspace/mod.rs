@@ -43,6 +43,7 @@ mod job_plan;
 mod library;
 mod live;
 mod live_view;
+mod main_window;
 mod menus;
 mod names;
 mod nav_shortcuts;
@@ -107,8 +108,9 @@ use crate::session::{Command, Session, Source};
 
 pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
+pub use main_window::{open_main_window, reset_menus_when_closed, show_main_window};
 pub use menus::{MOD, bind_keys, menus};
-pub use open_urls::queue_open_urls;
+pub use open_urls::{listen_for_open_requests, queue_open_urls};
 use prefs::config_dir;
 pub use prefs::{AppSettings, NetworkSettings};
 
@@ -922,7 +924,6 @@ impl Workspace {
         ws.first_run_firmware();
         ws.library_startup(cx);
         ws.stats_startup(cx);
-        Self::listen_for_open_requests(cx);
         Self::install_quit_guard(window, cx);
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);

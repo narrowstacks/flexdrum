@@ -5,8 +5,6 @@ use std::path::PathBuf;
 
 use gpui_kit::*;
 
-use super::Workspace;
-
 type OpenQueue = (
     async_channel::Sender<Vec<PathBuf>>,
     async_channel::Receiver<Vec<PathBuf>>,
@@ -29,23 +27,14 @@ pub fn queue_open_urls(urls: Vec<String>) {
     }
 }
 
-impl Workspace {
-    /// Opens the files the OS hands the running app (see [`queue_open_urls`]).
-    pub(super) fn listen_for_open_requests(cx: &mut Context<Self>) {
-        let rx = open_queue().1.clone();
-        cx.spawn(async move |this, cx| {
-            while let Ok(paths) = rx.recv().await {
-                if this
-                    .update(cx, |w, cx| {
-                        w.open_paths(paths, cx);
-                        cx.activate(true);
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        })
-        .detach();
-    }
+/// Opens the files the OS hands the running app (see [`queue_open_urls`]) in the main window,
+/// which opens first when the user closed it. Called once, at launch.
+pub fn listen_for_open_requests(cx: &mut App) {
+    let rx = open_queue().1.clone();
+    cx.spawn(async move |cx| {
+        while let Ok(paths) = rx.recv().await {
+            cx.update(|cx| super::main_window::open_files(paths, cx));
+        }
+    })
+    .detach();
 }

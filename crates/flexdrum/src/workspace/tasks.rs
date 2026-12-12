@@ -90,15 +90,9 @@ pub(super) struct BgTask {
     pub guards_quit: bool,
 }
 
-/// The window's workspace, for the app-wide Quit action.
-struct QuitTarget(WeakEntity<Workspace>);
-
-impl Global for QuitTarget {}
-
 /// The Quit action: asks the workspace first, which asks the user while tasks run.
 pub fn request_quit(cx: &mut App) {
-    let ws = cx.try_global::<QuitTarget>().and_then(|t| t.0.upgrade());
-    match ws {
+    match super::main_window::workspace(cx) {
         Some(ws) => ws.update(cx, |w, cx| w.request_quit(cx)),
         None => quit_now(cx),
     }
@@ -113,9 +107,9 @@ fn quit_now(cx: &mut App) {
 }
 
 impl Workspace {
-    /// Routes Quit and closing the window through the quit guard.
+    /// Routes closing the window through the quit guard (Quit finds the workspace through
+    /// [`main_window`](super::main_window)).
     pub(super) fn install_quit_guard(window: &mut Window, cx: &mut Context<Self>) {
-        cx.set_global(QuitTarget(cx.weak_entity()));
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
             weak.upgrade()
