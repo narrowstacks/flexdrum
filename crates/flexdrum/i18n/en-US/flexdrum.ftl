@@ -2317,6 +2317,14 @@ docs-closed = Closed { $count ->
 docs-read-failed = Cannot read the full scan of { $name }: { $error }
 docs-open = Open
 docs-open-failed = Cannot open { $path }: { $error }
+# Shown over the window while files from another application are dragged over it.
+drop-hint-open = Release to open the scans
+drop-hint-import = Release to import into the library
+# After a release of files on the window: the files that are not scans, and folders with no scans.
+status-drop-skipped = { $count ->
+    [one] { $count } item is not a scan and did not open.
+   *[other] { $count } items are not scans and did not open.
+}
 scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
 scan-reading-holder = Reading the holder...
 scan-previewing = Previewing { $frame }...
