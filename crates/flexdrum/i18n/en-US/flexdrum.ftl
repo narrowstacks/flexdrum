@@ -264,6 +264,7 @@ step-failed-scan = Scan failed
 step-failed-read-usage = Cannot read the usage log
 step-failed-check-focus = Cannot check the focus
 step-failed-detail = Cannot scan the detail
+step-failed-send-firmware = Cannot send the firmware
 step-error = { $failed }: { $error }
 step-error-no-scanner = No scanner connected
 step-error-no-scanner-why = No scanner connected. { $why }
@@ -1418,6 +1419,24 @@ firmware-later = Later
 firmware-reimport = Import again...
 prefs-firmware-group = Scanner firmware
     .info = A real scanner needs the firmware to connect. The simulator works without firmware. { -app-name } copies the firmware from your own { -flexcolor } download and never includes it.
+
+## Scanner firmware on a scanner host
+
+firmware-host-step = Send to the scanner host
+firmware-host-note = The scanner host has no firmware. { -app-name } sends the firmware from this computer. The host checks the firmware before it keeps it.
+firmware-host-note-done = The scanner host has firmware. Send the firmware again only to replace the set on the host.
+firmware-host-note-refuses = The scanner host does not accept firmware from this application. On the scanner host, import the firmware with flexctl firmware import.
+firmware-send-to-host = Send to Host
+firmware-sending = Sending firmware...
+# $status: the firmware set's state on the host, such as "Verified".
+status-firmware-sent = The scanner host has the firmware: { $status }
+# $error: why the host did not keep the firmware.
+firmware-host-refused = The scanner host did not keep the firmware: { $error }
+status-host-firmware-needed = The scanner host has no scanner firmware. Send the firmware from this computer.
+# $files: the firmware files and their versions on the scanner host.
+firmware-host-installed = Scanner host: Flextight 848 firmware, { $status }: { $files }
+firmware-host-none = The scanner host has no firmware.
+prefs-host-firmware = Scanner host firmware
 
 ## File name presets
 

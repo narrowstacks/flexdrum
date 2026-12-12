@@ -17,6 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use flextight::ScsiSource;
+use flextight::firmware::import;
 use flextight::sim::SimSpeed;
 
 use super::compat::{self, HostInfo, Install};
@@ -29,7 +30,7 @@ use super::wire::{
     WireEvent,
 };
 use super::{ClientId, Secret};
-use crate::{Command, Event, LiveTarget, RowBand, Session, Source, Step, StepError};
+use crate::{Command, Event, HostFirmware, LiveTarget, RowBand, Session, Source, Step, StepError};
 
 /// The longest a host waits for a canceled scan to stop before taking the next client anyway.
 const SETTLE: Duration = Duration::from_secs(120);
@@ -63,6 +64,11 @@ pub struct HostConfig {
     pub info: HostInfo,
     /// How the app's Update Host updates this flexctl; None refuses it.
     pub update: Option<RemoteUpdate>,
+    /// Where the host keeps its scanner firmware (the Firmware folder of its config folder),
+    /// which it reports to each client. None reports nothing (a host for tests).
+    pub firmware: Option<PathBuf>,
+    /// Take a firmware set from a client (the app's Send to Host) and keep it in `firmware`.
+    pub accept_firmware: bool,
 }
 
 /// How the host updates its own flexctl for the app's Update Host.
@@ -500,6 +506,7 @@ impl Inner {
             held: held.iter().map(|h| h.job).collect(),
             info: Some(self.config.info.clone()),
             features: compat::features(),
+            firmware: self.firmware_report(None),
         };
         if sealer.send(&welcome, &[]).is_err() {
             return None;
@@ -511,8 +518,8 @@ impl Inner {
         let writer = thread::Builder::new()
             .name("host-write".into())
             .spawn(move || write(sealer, held, rx, &un));
-        while let Ok((r, _)) = opener.recv::<ToHost>() {
-            self.apply(id, r, &tx, &unconfirmed);
+        while let Ok((r, payload)) = opener.recv::<ToHost>() {
+            self.apply(id, r, payload, &tx, &unconfirmed);
         }
         if let Some(c) = self.client.lock().unwrap().as_ref() {
             let _ = c.stream.shutdown(std::net::Shutdown::Both);
@@ -587,7 +594,14 @@ impl Inner {
         self.held.lock().unwrap().keep(id, kept);
     }
 
-    fn apply(&self, id: ClientId, r: ToHost, out: &mpsc::Sender<Event>, sent: &Unconfirmed) {
+    fn apply(
+        &self,
+        id: ClientId,
+        r: ToHost,
+        payload: Vec<u8>,
+        out: &mpsc::Sender<Event>,
+        sent: &Unconfirmed,
+    ) {
         let s = &self.session;
         match r {
             ToHost::Connect => match self.config.source {
@@ -623,8 +637,67 @@ impl Inner {
                 sent.lock().unwrap().retain(|k| k.job != job);
                 self.held.lock().unwrap().received(id, job);
             }
+            ToHost::SendFirmware { source, files } => {
+                let refused = self.take_firmware(id, &source, &files, &payload).err();
+                if let Some(report) = self.firmware_report(refused) {
+                    let _ = out.send(Event::HostFirmware(report));
+                }
+            }
             ToHost::Identify { .. } | ToHost::Ping => {}
         }
+    }
+
+    /// The host's scanner firmware for its clients, with `error` (a refused set) when the
+    /// stored set has no error of its own. None when the host keeps no firmware.
+    fn firmware_report(&self, error: Option<String>) -> Option<HostFirmware> {
+        let root = self.config.firmware.as_ref()?;
+        let (installed, damaged) = match import::installed(root) {
+            Ok(i) => (i.map(|i| i.manifest), None),
+            Err(e) => (None, Some(e.to_string())),
+        };
+        Some(HostFirmware {
+            installed,
+            error: damaged.or(error),
+            accepts: self.config.accept_firmware,
+        })
+    }
+
+    /// Checks a firmware set a client sent as an import does and keeps it. Refused when the
+    /// host does not take firmware, while it scans, and when it would replace a verified set
+    /// with one that is not.
+    fn take_firmware(
+        &self,
+        id: ClientId,
+        source: &str,
+        parts: &[wire::FirmwarePart],
+        payload: &[u8],
+    ) -> Result<(), String> {
+        let root = match &self.config.firmware {
+            Some(root) if self.config.accept_firmware => root,
+            _ => return Err("this scanner host does not take firmware from apps".into()),
+        };
+        if self.route.lock().unwrap().job.is_some() {
+            return Err("the scanner host is scanning; send the firmware after the scan".into());
+        }
+        let files = wire::firmware_files(parts, payload)?;
+        let checked = import::receive(source, files).map_err(|e| e.to_string())?;
+        if !checked.manifest.verified()
+            && let Ok(Some(old)) = import::installed(root)
+            && old.manifest.verified()
+        {
+            return Err(
+                "the scanner host keeps a verified set and does not replace it with files that \
+                 are not a known release"
+                    .into(),
+            );
+        }
+        import::store(&checked, root).map_err(|e| e.to_string())?;
+        log::info!(
+            "client {id:?} sent scanner firmware from {source} ({}); stored in {}",
+            checked.manifest.status(),
+            root.display()
+        );
+        Ok(())
     }
 
     /// After a client: stops what it left running and disconnects the scanner, so the next
@@ -790,6 +863,7 @@ fn send_event(
             }
             r
         }
+        Outgoing::Firmware(f) => sealer.send(&ToClient::Firmware(f), &[]),
         Outgoing::Event(event) => {
             if matches!(event, WireEvent::Idle) {
                 *sent = RowsSent::default();

@@ -6,6 +6,7 @@
 use fff_format::image::Image;
 use flextight::calib_cache::CalPolicy;
 use flextight::discovery::Candidate;
+use flextight::firmware::import::Manifest;
 use flextight::focus::Sweep;
 use flextight::frames::Frame;
 use flextight::holders::Detection;
@@ -174,12 +175,35 @@ pub enum Event {
         info: ScanInfo,
     },
     Idle,
+    /// What the scanner host says about its scanner firmware: when the connection is made, and
+    /// after [`crate::client::Link::send_firmware`]. Only from a host with the
+    /// [`crate::compat::FIRMWARE`] feature; never from a scanner on this machine.
+    HostFirmware(HostFirmware),
     /// A step that is not a batch job failed: what the session was doing, and why.
     /// [`StepError::describe`] is the text the user reads.
     Error {
         during: Step,
         error: StepError,
     },
+}
+
+/// A scanner host's scanner firmware, as it reports it ([`Event::HostFirmware`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostFirmware {
+    /// The set the host keeps; None when it has none (or it is damaged: see `error`).
+    pub installed: Option<Manifest>,
+    /// Why the stored set cannot be used, or why the firmware sent last was refused.
+    pub error: Option<String>,
+    /// The host takes firmware from its clients (`flexctl serve` without
+    /// `--no-remote-firmware`).
+    pub accepts: bool,
+}
+
+impl HostFirmware {
+    /// The host has a checked set, so a real scanner there may be used.
+    pub fn ready(&self) -> bool {
+        self.installed.is_some()
+    }
 }
 
 /// What [`JobFailure::NotScanned`] says: why queued jobs fail when the connection is lost
@@ -274,6 +298,8 @@ pub enum Step {
     CheckFocus,
     /// Scanning a detail.
     Detail,
+    /// Sending the scanner firmware to the scanner host.
+    SendFirmware,
 }
 
 impl Step {
@@ -288,6 +314,7 @@ impl Step {
             Step::ReadUsage => "Cannot read the usage log",
             Step::CheckFocus => "Cannot check the focus",
             Step::Detail => "Cannot scan the detail",
+            Step::SendFirmware => "Cannot send the firmware",
         }
     }
 }

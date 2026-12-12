@@ -20,10 +20,10 @@ keeps it for the app to collect when it reconnects. #286: hosts are found on the
 ### Pieces
 
 - **Host**: `flexctl serve [--sim] [--lan] [--pair] [--port N] [--secret-file F] [--new-secret]
-  [--name N]` (`remote::host::Host`). It owns one `Session` for its lifetime and serves one client
+  [--name N] [--no-remote-update] [--no-remote-firmware]` (`remote::host::Host`). It owns one `Session` for its lifetime and serves one client
   at a time. With `--sim` it serves the simulator, otherwise the first Flextight
   `flextight::discover` finds when the client connects (firmware and calibration stay on the
-  host). It uses only std networking, `flextight` and the session crate, no GPUI and no
+  host; the app can send the host its firmware, see [Firmware](#firmware)). It uses only std networking, `flextight` and the session crate, no GPUI and no
   OS-specific code, so it builds for Windows and for old Intel Macs.
 - **Client**: `Session::send(Command::Connect(Source::Remote(RemoteHost { address, secret })))`.
   From then on the session's commands, `cancel`, `skip` and `reorder` go to the host until the
@@ -97,6 +97,26 @@ The user updates the app or the host only when they truly no longer fit (`flexti
   (signed releases only), sends `Working` every 2 s and then `Done`, and starts again on the
   new binary with the same arguments (`exec` on macOS and Linux). Only a standalone flexctl,
   only with no client connected, and never with `serve --no-remote-update`.
+
+### Firmware
+
+The host keeps its own scanner firmware (the Firmware folder of its config folder, as `flexctl
+firmware import` stores it). The client needs none to scan through a host. The `firmware`
+feature (no major version change) lets an app set up a host that has none:
+
+- The host's `Welcome` carries `firmware`: its stored set's manifest (or none), why the set is
+  damaged, and whether it takes a set from apps. The field is left out when the host keeps no
+  firmware (tests), and an older client skips it. The app shows the host's set in the firmware
+  sheet and in Settings > Scanning, and opens the sheet when the host's real scanner connects
+  and the host has no set.
+- `SendFirmware { source, files: [{ role, len }] }` carries the three files as the payload, one
+  after the other. It goes only to a host that lists the feature, only over a connection that
+  proved the secret. The host checks the files as an import does (`import::receive`: the same
+  structural checks and known hashes), stores them atomically, and answers `ToClient::Firmware`
+  with its new state or why it refused: `serve --no-remote-firmware`, a scan running, a broken
+  or missing file, or a verified set that a set of unknown files would replace.
+- A real scanner on a host scans when the host has a set, or when the host says nothing (an
+  older host). The app's own set does not matter then.
 
 `Frame` names travel as text; the host keeps a standard frame's own name and interns a custom
 holder's (`frames::intern_name`, each distinct name once).
@@ -216,7 +236,7 @@ same path a local session takes, sent as a one-job batch, and returned through
 preview with detection and cancels it once the holder is known. The host sends failures as
 text; `RemoteSession` reads the driver's messages back into `flextight::Error`, so retryable,
 canceled and lost classify as on a local session, and a refused, busy or unreachable host gets
-its own kind. Firmware stays the host's job. The Python package's `Session.connect(address,
+its own kind. Firmware stays the host's job (the app can send it its set: [Firmware](#firmware)). The Python package's `Session.connect(address,
 secret)`, `pair(address, code)` and `list_hosts(timeout)` wrap this.
 
 ### Tests
@@ -322,7 +342,8 @@ Details for the session-level design:
   `scanner.rs` already does), keeps finished lines for a short time, and lets the same client
   reconnect and fetch them; cancel from the client maps to the existing cancel token.
 - Firmware and calibration stay on the host (the firmware is proprietary and is imported there,
-  `firmware-import-onboarding`); the client only sees model, holder and status.
+  `firmware-import-onboarding`, or sent from the app's own import: [Firmware](#firmware)); the
+  client only sees model, holder and status.
 - Host UI: a tray/menu-bar status or a console log is enough at first; the full app can also act
   as a host ("Share this scanner").
 
