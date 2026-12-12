@@ -309,12 +309,13 @@ pub enum PresetGroup {
 }
 
 impl PresetGroup {
+    /// In list order: the user's own first, where they are quickest to reach.
     pub const ALL: [PresetGroup; 5] = [
+        PresetGroup::User,
         PresetGroup::Start,
         PresetGroup::Edited,
         PresetGroup::Raw,
         PresetGroup::File3F,
-        PresetGroup::User,
     ];
 
     pub fn label(self) -> String {
@@ -526,7 +527,7 @@ mod tests {
     }
 
     #[test]
-    fn presets_group_by_kind_with_the_users_last() {
+    fn presets_group_by_kind_with_the_users_first() {
         let mine = ExportPreset {
             name: "Small web".into(),
             ..ExportPreset::builtins()[0].clone()
@@ -542,6 +543,7 @@ mod tests {
         };
         let heads: Vec<PresetGroup> = groups.iter().map(|(g, _)| *g).collect();
         assert_eq!(heads, PresetGroup::ALL.to_vec());
+        assert_eq!(heads[0], PresetGroup::User);
         assert_eq!(names(PresetGroup::Start), [SETTINGS]);
         assert_eq!(
             names(PresetGroup::Raw),
