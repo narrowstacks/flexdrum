@@ -44,7 +44,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           # What the Rust build reads: the crates, the workspace files, and the docs, themes and
-          # icons the app compiles in (help.rs, user_themes.rs, build.rs).
+          # icons the app compiles in (help.rs, user_themes.rs, build.rs). Any other doc
+          # (docs/ outside these, README.md, CHANGELOG.md, GLOSSARY.md) runs nothing.
           rust='^(crates/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|docs/help/|docs/themes/|packaging/icons/)'
           # Crates the macOS and Windows jobs never build (the Python bindings: python-wheels.yml).
           not_native='^crates/flextight-py/'
@@ -56,6 +57,11 @@ jobs:
             # No usable base (manual run, new branch, force push): run everything.
             git ls-files > "$RUNNER_TEMP/changed"
           fi
+          # Markdown under crates/ (the crate READMEs, fixture notes) is not compiled in or read
+          # by a test, so a change to it alone runs nothing. The help topics the app compiles in
+          # are under docs/help/, matched above. (flextight-py's README goes into its wheel:
+          # python-wheels.yml, not this file, builds that.)
+          sed -i -E '/^crates\/.*\.md$/d' "$RUNNER_TEMP/changed"
           has() { grep -qE "$1" "$RUNNER_TEMP/changed"; }
           rust_except() { grep -E "$rust" "$RUNNER_TEMP/changed" | grep -vE "$1" | grep -c . >/dev/null; }
           linux=false native=false x86_64=false ui=false lint=false
