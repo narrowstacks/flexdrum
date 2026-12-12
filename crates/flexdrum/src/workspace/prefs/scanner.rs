@@ -82,12 +82,20 @@ fn step(steps: &[u32], v: u32, by: i32) -> u32 {
 }
 
 impl Workspace {
-    pub(super) fn scanner_pane(&mut self, cx: &mut Context<Self>) -> Div {
+    /// Connect: how to reach the scanner (network host, firmware), then what it reports.
+    pub(super) fn connect_pane(&mut self, cx: &mut Context<Self>) -> Div {
         let report = self.scanner_report();
-        let pane = div()
+        div()
             .v_flex()
+            .child(self.network_rows(cx))
+            .child(self.firmware_prefs(cx))
             .child(self.scanner_info(report.as_ref(), cx))
-            .child(self.maintenance(report.as_ref(), cx));
+    }
+
+    /// Scanner care: cleaning and service, and the scan statistics.
+    pub(super) fn scanner_care_pane(&mut self, cx: &mut Context<Self>) -> Div {
+        let report = self.scanner_report();
+        let pane = div().v_flex().child(self.maintenance(report.as_ref(), cx));
         if self.stats.db.is_none() {
             return pane
                 .child(Self::pref_group(&t!("prefs-scanner-group-statistics"), cx))

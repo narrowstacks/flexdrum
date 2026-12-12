@@ -17,7 +17,7 @@ idle 60
 expect selected: Some(0)
 # The sheet does not come back on its own.
 keys secondary-,
-click-id pref-pane-scanning
+click-id pref-pane-connect
 scroll-to pref-fw-import
 expect-visible pref-fw-import
 expect-whole pref-fw-download

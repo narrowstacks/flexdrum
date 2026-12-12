@@ -44,7 +44,7 @@ impl Workspace {
                     .child(self.settings.name_presets.scan_preset().name.clone())
                     .child(icon(IconName::Settings).size(px(11.)))
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings_on(SettingsPane::Output, window, cx)
+                        this.open_settings_on(SettingsPane::Export, window, cx)
                     })),
             ))
     }

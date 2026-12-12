@@ -19,6 +19,7 @@ idle 120
 expect scan glow: Still
 # The inspector sits over the window ground, so the viewer surround does not change it.
 keys secondary-,
+click-id pref-pane-application
 click-id pref-surround-gray18
 keys escape
 expect inspector: panel=0.80 cards=0.45

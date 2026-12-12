@@ -1,4 +1,4 @@
-//! File name presets (docs/roadmap/file-name-presets.md): the editor in Settings > Output, the
+//! File name presets (docs/roadmap/file-name-presets.md): the editor in Settings > Export, the
 //! names batch scans and exports get, and the conflict policy applied when a file exists.
 //! Templates, presets and counters are `flexdrum_imaging::naming` (shared with `flexctl`).
 
@@ -496,7 +496,7 @@ impl Workspace {
         (out, problems)
     }
 
-    /// Settings > Output, File names: the presets, the editor and its live preview.
+    /// Settings > Export, File names: the presets, the editor and its live preview.
     pub(super) fn name_rows(&mut self, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let editing = self.editing();

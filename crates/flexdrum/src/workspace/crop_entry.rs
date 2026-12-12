@@ -1,5 +1,5 @@
 //! Numeric crop entry: the selected crop's place and size on the film in the unit chosen in
-//! Settings > Viewer (mm, cm, inch or pixels), and the size of its scan in pixels, typed in the
+//! Settings > View (mm, cm, inch or pixels), and the size of its scan in pixels, typed in the
 //! Crops section.
 
 use flextight::optics::Calibration;

@@ -169,7 +169,7 @@ pub fn set_badge(failed: u32) {
     imp::set_badge(failed)
 }
 
-/// Opens `file` in `app` (an application the user chose in Settings > Output: a bundle on macOS,
+/// Opens `file` in `app` (an application the user chose in Settings > Export: a bundle on macOS,
 /// a program elsewhere), or in the file's default application when `app` is None. Returns
 /// once the program has been started.
 pub fn open_in_app(app: Option<&Path>, file: &Path) -> Result<(), String> {

@@ -8,8 +8,8 @@ drag 403.9 80 696.6 324.1
 expect crop_mm: 4.0,5.1 50.0x41.7 out=6305x5257
 # Units: the crop fields follow Settings > Viewer; a suffix names another unit.
 keys secondary-,
-click-id pref-pane-viewer
-expect settings pane: Viewer
+click-id pref-pane-view
+expect settings pane: View
 click-id pref-units-cm
 expect units=Cm
 shot units-viewer-pane.png
@@ -44,13 +44,13 @@ expect grid: on=false
 keys secondary-'
 expect grid: on=true
 keys secondary-,
-click-id pref-pane-viewer
+click-id pref-pane-view
 click-id pref-grid-spacing-2
 shot grid-settings.png
 keys escape
 # Export size by percent and print size.
 keys secondary-,
-click-id pref-pane-output
+click-id pref-pane-export
 click-id pref-sizemode-percent
 expect size_mode=Percent percent=Some(50)
 click-id pref-percent-25

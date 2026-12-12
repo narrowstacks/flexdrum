@@ -13,7 +13,7 @@ Put `*.json` files in the `Themes` folder of the config folder:
 - Windows: `%APPDATA%\Flexdrum\Themes\`
 
 `FLEXDRUM_CONFIG_DIR` moves the config folder; `FLEXDRUM_THEMES_DIR` points at a themes folder
-directly. Settings > Appearance > Custom themes lists the themes, opens the folder and reloads it
+directly. Settings > Application > Custom themes lists the themes, opens the folder and reloads it
 after you edit a file. The choice is saved with the other settings.
 
 ## Format
@@ -45,7 +45,7 @@ This file is in the repo as [`themes/example.json`](themes/example.json), and a 
 | `surfaces.raised` | Controls and popovers on a panel. |
 | `surfaces.hover` | Hovered rows and buttons. |
 | `surfaces.border` | Lines between areas and around controls. |
-| `surfaces.viewer` | Behind thumbnails and the loupe. The main viewer uses Settings > Appearance > Viewer surround instead. |
+| `surfaces.viewer` | Behind thumbnails and the loupe. The main viewer uses Settings > Application > Viewer surround instead. |
 | `surfaces.control` | Neutral fill of slider tracks. Keep it gray so it never tints how a picture looks. |
 | `text.fg` | Main text. |
 | `text.muted` | Help text and secondary values. |

@@ -68,7 +68,7 @@
 //!                          which a fast scan could run on
 //!   sim-release            let a held scan finish (and disarm a hold that has not caught one)
 //!   host-start SECRET      start a scanner host (the simulator, at the app's sim speed) on this
-//!                          machine with SECRET and put its address in Settings > Scanning >
+//!                          machine with SECRET and put its address in Settings > Connect >
 //!                          Network scanner; from then on `sim-hold`, `sim-step`, `sim-release`
 //!                          and `sim-fault` act on the host's simulator
 //!   host-start SECRET pair=CODE  the same, in pairing mode with CODE (8 digits)

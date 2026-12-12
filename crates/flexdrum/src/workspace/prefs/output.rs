@@ -283,7 +283,8 @@ impl Workspace {
         );
     }
 
-    pub(super) fn output_pane(&mut self, cx: &mut Context<Self>) -> Div {
+    /// The Export pane, and the export color rows that the Color pane shows.
+    pub(super) fn output_pane(&mut self, cx: &mut Context<Self>) -> (Div, Div) {
         let p = palette(cx);
         let s = self.settings.clone();
 
@@ -593,7 +594,7 @@ impl Workspace {
                 .child(t!("prefs-output-env-dir"))
                 .into_any_element()
         });
-        div()
+        let export = div()
             .v_flex()
             .child(Self::pref_group(&t!("prefs-output-group-files"), cx))
             .child(Self::pref_row(
@@ -610,6 +611,19 @@ impl Workspace {
                     t!("prefs-output-max-compat"),
                     s.max_flexcolor_compat,
                     |s| s.max_flexcolor_compat = !s.max_flexcolor_compat,
+                    cx,
+                ),
+                None,
+                cx,
+            ))
+            .child(Self::pref_row_info(
+                &t!("prefs-scanning-3f-files"),
+                Some(t!("prefs-scanning-3f-files", "info")),
+                Self::pref_check(
+                    "pref-serial",
+                    t!("prefs-scanning-serial"),
+                    s.include_serial,
+                    |s| s.include_serial = !s.include_serial,
                     cx,
                 ),
                 None,
@@ -727,7 +741,9 @@ impl Workspace {
                 cx,
             ))
             .child(Self::pref_group(&t!("prefs-output-group-credit"), cx))
-            .child(self.credit_rows(cx))
+            .child(self.credit_rows(cx));
+        let color = div()
+            .v_flex()
             .child(Self::pref_group(&t!("prefs-output-group-color"), cx))
             .child(Self::pref_row_info(
                 &t!("prefs-output-color-space"),
@@ -759,7 +775,8 @@ impl Workspace {
                 profile_row,
                 Some(profile_note),
                 cx,
-            ))
+            ));
+        (export, color)
     }
 
     fn quality_stepper(&self, cx: &mut Context<Self>) -> Div {

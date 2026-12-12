@@ -8,7 +8,7 @@
 -app-name = Flexdrum
 -flexcolor = FlexColor
 
-## Length units (Settings > Viewer > Units, crop fields, grid)
+## Length units (Settings > View > Units, crop fields, grid)
 
 # Unit names in Settings.
 units-mm-name = Millimeters
@@ -398,7 +398,7 @@ toolbar-reconnect-waiting = Connect again now. { -app-name } waits for the scann
 toolbar-reconnect-power-cycle = Turn the scanner off and on. When the scanner is ready, connect again.
 # $scanner: a scanner's name (Flextight 848) or a network host (192.168.1.20).
 toolbar-connect = Connect { $scanner }
-toolbar-connect-network-tooltip = The scanner host in Settings > Scanning > Network scanner
+toolbar-connect-network-tooltip = The scanner host in Settings > Connect > Network scanner
 toolbar-pair = Pair With { $host }
 toolbar-pair-tooltip = { $host } is a scanner host on this network. Pair with the host to use its scanner.
 toolbar-host-tooltip = The scanner host at { $address }
@@ -453,12 +453,18 @@ about-ijg = JPEG export is based in part on the work of the Independent JPEG Gro
 
 # The accessible name of the ⓘ button beside a setting. $label: the setting's label (Batch fit).
 info-about = About { $label }
-prefs-pane-appearance = Appearance
-prefs-pane-scanning = Scanning
-prefs-pane-scanner = Scanner
-prefs-pane-output = Output
-prefs-pane-viewer = Viewer
-prefs-pane-performance = Performance
+prefs-pane-connect = Connect
+prefs-pane-scan = Scan
+prefs-pane-view = View
+prefs-pane-color = Color
+prefs-pane-export = Export
+prefs-pane-scanner-care = Scanner care
+prefs-pane-application = Application
+prefs-section-workflow = Workflow
+prefs-section-other = Other
+prefs-group-appearance = Appearance
+prefs-search-placeholder = Search settings
+prefs-search-none = No settings match.
 prefs-pane-notifications = Notifications
 prefs-pane-shortcuts = Shortcuts
 prefs-pane-shortcuts-title = Keyboard Shortcuts
@@ -540,11 +546,11 @@ reveal-in-file-manager = { $os ->
 trash-trash = Trash
 trash-recycle-bin = Recycle Bin
 
-## Settings > Viewer
+## Settings > View and Settings > Color (display)
 
-prefs-viewer-group-color = Color
+prefs-viewer-group-color = Display
 prefs-viewer-color-management = Color management
-    .info = { -app-name } converts the image through the color space of the export (Settings > Output) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
+    .info = { -app-name } converts the image through the color space of the export (Settings > Color) and the display profile. When this is off, you see the developed pixels with no conversion, for comparison. The histogram always shows the values of the export.
 prefs-viewer-manage-display = Show images as they export, matched to the display
 prefs-viewer-cache = Cache
     .info = { -app-name } keeps working copies and focus maps of scans here, so a scan opens again without a full read of its file. When the cache is full, the items not used for the longest time go first.
@@ -608,7 +614,7 @@ status-display-profile = Display profile: { $profile }
 # $file: the chosen file's path; $error: why it cannot be used, in English for now.
 status-display-profile-failed = Cannot use { $file }: { $error }
 
-## Settings > Scanning
+## Settings > Scan
 
 prefs-scanning-group-new-documents = New documents
 prefs-scanning-holder = Holder
@@ -624,8 +630,7 @@ prefs-scanning-every-scan = Every scan
     .info = When this is off, { -app-name } uses the last calibration again, as { -flexcolor } does.
 prefs-scanning-cal-every = Calibrate before every scan
 prefs-scanning-recalibrate-after-idle = Recalibrate after idle
-prefs-scanning-group-saved-files = Saved files
-prefs-scanning-3f-files = 3F files
+prefs-scanning-3f-files = Serial number
     .info = Exported TIFFs never contain the serial number.
 prefs-scanning-serial = Include the scanner's serial number
 prefs-scanning-group-simulator = Simulator
@@ -644,7 +649,7 @@ prefs-scanning-skew = Skew
     .info = { -app-name } 3F and TIFF files are straight. Save for { -flexcolor } keeps the box without the turn.
 prefs-scanning-straighten = Straighten skewed frames
 
-## Settings > Scanner
+## Settings > Connect: the scanner
 
 prefs-scanner-group-statistics = Statistics
 prefs-scanner-group-scanner = Scanner
@@ -652,7 +657,7 @@ prefs-scanner-model = Model
 prefs-scanner-model-note = Connect a scanner or the simulator to see its details.
 prefs-scanner-model-2 = Model
 prefs-scanner-serial-number = Serial number
-prefs-scanner-serial-number-note = Partly hidden. See Settings > Scanning > 3F files.
+prefs-scanner-serial-number-note = Partly hidden. See Settings > Export > Serial number.
 prefs-scanner-firmware = Firmware
 prefs-scanner-connection = Connection
 prefs-scanner-calibration = Calibration
@@ -678,7 +683,7 @@ prefs-scanner-breakdown = Breakdown
 prefs-scanner-activity = Activity
 prefs-scanner-activity-note = Scans dark, previews light.
 
-## Settings > Output
+## Settings > Export
 
 prefs-output-size-by = Size by
     .info = { -app-name } never makes a small image larger. { -app-name } resizes in linear light.
@@ -688,7 +693,7 @@ prefs-output-long-edge-2-note = Percent of the scan size.
 prefs-output-long-edge-3 = Long edge
 prefs-output-resolution = Resolution
 # $px: pixels on the long edge (6000); $ppi: whole pixels per inch (300).
-prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file. The unit follows Settings > Viewer.
+prefs-output-resolution-note = { $px } pixels on the long edge, at { $ppi } ppi in the file. The unit follows Settings > View.
 prefs-output-group-files = Files
 prefs-output-folder = Folder
 prefs-output-3f-files = 3F files
@@ -718,7 +723,7 @@ prefs-output-open-exports-in = Open exports in
 prefs-output-after-exporting = After exporting
 prefs-output-open-after-export = Open each export after it is written
 prefs-output-group-credit = Credit
-prefs-output-group-color = Color
+prefs-output-group-color = Exports
 prefs-output-color-space = Color space
     .info = { -app-name } converts each export to this color space and attaches the profile. The { -flexcolor } engine starts from the scanner profile. Print and Flat start from sRGB.
 prefs-output-rgb-profile = RGB profile
@@ -726,7 +731,7 @@ prefs-output-gray-images = Gray images
 prefs-output-gray-profile = Gray profile
 prefs-output-scanner-profile = Scanner profile
 
-## Settings > Performance
+## Settings > Application: performance
 
 prefs-performance-group-profile = Profile
 prefs-performance-profile = Profile
@@ -753,7 +758,7 @@ prefs-notifications-stalled-after = Stalled after
 prefs-notifications-disconnect = Disconnect
 prefs-notifications-notify-disconnected = The scanner disconnects during a batch
 prefs-notifications-holder = Holder
-    .info = This notification works only when Settings > Scanning checks the holder before each batch scan.
+    .info = This notification works only when Settings > Scan checks the holder before each batch scan.
 prefs-notifications-notify-holder = The holder changes during a batch
 prefs-notifications-group-how = How
 prefs-notifications-window = Window
@@ -770,7 +775,7 @@ prefs-notifications-sent-off-this-mac = Sent off this Mac
     .info = Notifications stay on this computer. { -app-name } cannot send them to a phone or a webhook yet.
 prefs-notifications-group-status = Status
 
-## Settings > Profiles
+## Settings > Export: credit
 
 prefs-profiles-byline = Byline
     .info = If the roll has no photographer, { -app-name } writes this name as the photographer. The name goes into EXIF Artist, XMP creator and IPTC by-line.
@@ -828,7 +833,7 @@ prefs-performance-machine = { $chip }, { $memory }, { $cores ->
 # $auto: the profile Auto picks (Full); $machine: prefs-performance-machine.
 prefs-performance-profile-note = Auto selects { $auto } on this computer ({ $machine }).
 prefs-notifications-nothing = Nothing
-# Placeholders in the credit fields (Settings > Output).
+# Placeholders in the credit fields (Settings > Export).
 prefs-output-byline-placeholder = Your name
 prefs-output-copyright-placeholder = (c) 2026 Your name
 prefs-output-keywords-placeholder = film, scan, 35mm
@@ -871,7 +876,7 @@ prefs-output-env-dir = FLEXDRUM_OUTPUT_DIR is set and replaces this folder.
 # $profile: the scanner (input) profile's name.
 status-scanner-profile = Scanner profile: { $profile }
 
-## Settings > Scanner: statistics and maintenance
+## Settings > Scanner care: statistics and maintenance
 
 # $error: why the statistics database could not open, in English.
 prefs-scanner-stats-unavailable = Statistics are not available: { $error }
@@ -1005,7 +1010,7 @@ prefs-scanner-export-json = Export JSON...
 prefs-scanner-reset = Reset...
 prefs-scanner-reset-confirm = Reset all statistics
 prefs-scanner-reset-confirm-note = Click again to delete all recorded passes and events. Cleanings stay.
-prefs-scanner-export-note = Exports contain all statistics. Serial numbers follow Settings > Scanning > 3F files.
+prefs-scanner-export-note = Exports contain all statistics. Serial numbers follow Settings > Export > Serial number.
 
 ## Library
 
@@ -1223,7 +1228,7 @@ export-group-user = My presets
 export-name-empty = Type a name.
 export-name-builtin = A built-in preset has this name. Type a different name.
 export-lossless = Lossless
-# The first preset: the export choices in Settings > Output as they are.
+# The first preset: the export choices in Settings > Export as they are.
 export-preset-settings = Settings
 export-preset-name = Preset name
 export-preset-saved = Saved preset { $name }.
@@ -1347,7 +1352,7 @@ disk-short = { $what ->
         [scan] This scan
        *[export] This export
     } writes about { $need }. The disk of { $folder } has { $free } free. { -app-name } keeps { $spare } free, and this file goes past that limit. If the disk becomes full, the file is incomplete.
-disk-short-help = Make some space free, select a different output folder (Settings > Output), or scan fewer crops or at a lower resolution.
+disk-short-help = Make some space free, select a different output folder (Settings > Export), or scan fewer crops or at a lower resolution.
 status-disk-canceled = Canceled. Not enough disk space.
 
 ## Linked exports (round trip)
@@ -2330,7 +2335,7 @@ network-found =
     }
 network-paired = Paired with { $host } at { $address }. Connect the host from the device list.
 network-pair-failed = Cannot pair with { $address }: { $error }
-network-secret-needed = Type the secret of the scanner host in Settings > Scanning. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
+network-secret-needed = Type the secret of the scanner host in Settings > Connect. The secret has at least { $min } letters and digits. `flexctl serve` shows it.
 network-address-placeholder = scanpc.local or 192.168.1.20
 network-type-code = Type the { $digits }-digit code that the scanner host shows.
 network-pick-host = Select a scanner host or type its address first.

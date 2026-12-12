@@ -11,8 +11,8 @@ expect engine: Classic
 expect view color: managed=true display="Flexdrum sRGB" origin=from FLEXDRUM_DISPLAY_PROFILE
 shot viewer-managed.png
 keys secondary-,
-click-id pref-pane-viewer
-expect settings pane: Viewer
+click-id pref-pane-color
+expect settings pane: Color
 expect-visible pref-manage-display
 expect-visible pref-choose-display
 shot prefs-viewer-color.png
