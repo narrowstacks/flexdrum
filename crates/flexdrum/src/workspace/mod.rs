@@ -951,12 +951,12 @@ fn view_scale(view: &Image, doc: &ScanDocument) -> f32 {
 }
 
 /// "Color negative": a film type as the app names it in sentences.
-pub(crate) fn film_name(f: Film) -> &'static str {
+pub(crate) fn film_name(f: Film) -> String {
     match f {
-        Film::Positive => "Positive",
-        Film::ColorNegative => "Color negative",
-        Film::BwNegative => "B&W negative",
-        Film::BwPositive => "B&W positive",
+        Film::Positive => crate::t!("film-positive"),
+        Film::ColorNegative => crate::t!("film-color-negative"),
+        Film::BwNegative => crate::t!("film-bw-negative"),
+        Film::BwPositive => crate::t!("film-bw-positive"),
     }
 }
 

@@ -478,7 +478,7 @@ impl Links {
                 Ok(None) => {}
                 Ok(Some(message)) => return Err(JobError::HolderChanged(message)),
                 Err(e) if e.connection_lost() => {
-                    let what = format!("Reading the holder failed: {e}");
+                    let what = format!("Cannot read the holder: {e}");
                     return Err(JobError::Lost {
                         error: e,
                         what,
@@ -875,7 +875,7 @@ impl Worker {
         match s.usage() {
             Ok(u) => self.links.send(Event::Usage(Ok(u))),
             Err(e) if e.connection_lost() => {
-                self.lose(&e, format!("Reading the usage log failed: {e}"))
+                self.lose(&e, format!("Cannot read the usage log: {e}"))
             }
             Err(e) => {
                 log::warn!("usage log: {e}");
@@ -1576,7 +1576,7 @@ mod tests {
         assert!(next().starts_with("No scanner connected. Scan 1 failed: the scanner"));
         let e = next();
         assert!(
-            e.starts_with("Could not connect: the scanner disconnected"),
+            e.starts_with("Cannot connect: the scanner disconnected"),
             "{e}"
         );
         assert_eq!(next(), "disconnected");
@@ -1823,7 +1823,7 @@ mod tests {
         let got = until_idle(&events);
         assert!(got[0].ends_with(" watching"), "{got:?}");
         session.send(Command::Reconnect);
-        assert!(next_named(&events).starts_with("error Could not reconnect: the scanner"));
+        assert!(next_named(&events).starts_with("error Cannot reconnect: the scanner"));
         session.sim_faults().replug();
         assert_eq!(next_named(&events), "reconnected");
     }

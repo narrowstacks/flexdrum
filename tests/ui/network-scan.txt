@@ -18,7 +18,7 @@ expect secret=set
 shot network-prefs.png
 keys escape
 click-id dev-net
-wait-for status: Could not connect to 127.0.0.1
+wait-for status: Cannot connect to 127.0.0.1
 expect the host refused the secret
 expect connected: no
 expect remote=false

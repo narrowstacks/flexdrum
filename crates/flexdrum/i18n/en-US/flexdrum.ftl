@@ -225,11 +225,61 @@ film-short-positive = Positive
 film-short-color-negative = Color neg
 film-short-bw-negative = B&W neg
 film-short-bw-positive = B&W pos
+film-positive = Positive
+film-color-negative = Color negative
+film-bw-negative = B&W negative
+film-bw-positive = B&W positive
 film-auto = Auto: select from each preview
 # $film: a film type name (Color negative); $why: the reason, in English for now (orange mask).
 film-auto-picked = Selected { $film } ({ $why }). To use a different film type, select it.
 film-auto-unsure = Not sure ({ $why }). { $film } stays.
 film-auto-waiting = The next preview selects the film type.
+# Why Film type Auto selected a film type, in parentheses after it.
+film-clue-orange-base = orange film base
+film-clue-neutral = neutral film
+film-clue-no-mask = no orange mask
+film-clue-too-little = not enough film in view
+# Parts of a setup summary in the setups list, joined with commas: "Color negative, FlexColor engine, saturation +12, levels".
+setup-part-nothing = Changes nothing
+setup-part-engine = { $engine } engine
+setup-part-brightness = brightness { $value }
+setup-part-contrast = contrast { $value }
+setup-part-saturation = saturation { $value }
+setup-part-levels = levels
+setup-part-curves = curves
+setup-part-straight-curves = straight curves
+setup-part-color-correction = color correction
+setup-part-no-sharpening = no sharpening
+setup-part-sharpening = sharpening { $amount }% at { $radius } px
+setup-part-color-noise = color noise filter
+setup-part-modern-sharpening = modern sharpening { $amount }% at { $radius } µm
+# What the status line says when a scanner step fails. $failed is one of the step-failed messages.
+step-failed-connect = Cannot connect
+step-failed-reconnect = Cannot reconnect
+step-failed-holder-read = Cannot read the holder
+step-failed-preview = Preview failed
+step-failed-scan = Scan failed
+step-failed-read-usage = Cannot read the usage log
+step-failed-check-focus = Cannot check the focus
+step-failed-detail = Cannot scan the detail
+step-error = { $failed }: { $error }
+step-error-no-scanner = No scanner connected
+step-error-no-scanner-why = No scanner connected. { $why }
+step-error-nothing-to-reconnect = No scanner to reconnect to
+step-error-no-scanner-on-host = { $failed }: the host has no scanner
+step-error-unreachable = { $failed } to { $address }: { $why }
+# Why a batch job was not scanned, in the queue and the status line.
+failure-canceled = canceled
+failure-removed = removed
+failure-holder-changed = not scanned: the holder changed: { $message }
+failure-not-scanned = not scanned: the connection to the scanner was lost
+failure-host-lost = the connection to the scanner host was lost: { $why }
+failure-incomplete = the image from the scanner host is not complete
+# How a color reference lies on the scan, joined with commas: "turned 90 degrees, mirrored, covers 64% of the scan".
+registration-turned = turned { $degrees } degrees
+registration-mirrored = mirrored
+registration-tilted = tilted { $degrees } degrees
+registration-covers = covers { $percent }% of the scan
 
 adjust-auto = Auto
 adjust-auto-tooltip = Fit levels (or film base and ranges) to the selected crop or the whole image

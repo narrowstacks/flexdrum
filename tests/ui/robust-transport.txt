@@ -28,7 +28,7 @@ shot unplugged-batch.png
 sim
 idle 60
 expect connected: no
-expect status: No scanner connected. Could not connect: the scanner disconnected
+expect status: No scanner connected. Cannot connect: the scanner disconnected
 # Plugged back in: connect, preview, and retry the three failed jobs.
 sim-fault replug
 sim

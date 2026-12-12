@@ -199,7 +199,7 @@ impl Registration {
         if self.angle_deg.abs() >= 0.1 {
             parts.push(format!("tilted {:+.1} degrees", self.angle_deg));
         }
-        parts.push(format!("covers {:.0} % of the scan", self.coverage * 100.0));
+        parts.push(format!("covers {:.0}% of the scan", self.coverage * 100.0));
         parts.join(", ")
     }
 }

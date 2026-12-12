@@ -124,66 +124,79 @@ impl Setup {
             .all(|w| hay.contains(&w.to_lowercase()))
     }
 
-    /// What applying the setup sets, in a line: shown on hover in the setups list.
-    pub fn summary(&self) -> String {
+    /// What applying the setup sets, part by part. The app words each part in the UI language;
+    /// [`Setup::summary`] is the English.
+    pub fn summary_parts(&self) -> Vec<SummaryPart> {
         let c = &self.setting.correction;
         let mut parts = Vec::new();
         if let Some(f) = self.film() {
-            parts.push(film_label(f).to_string());
+            parts.push(SummaryPart::Film(f));
             if self.setting.extra.contains_key(develop::ENGINE_KEY) {
-                parts.push(format!("{:?} engine", develop::engine(&self.setting)));
+                parts.push(SummaryPart::Engine(develop::engine(&self.setting)));
             } else if self.groups.contains(PasteGroup::Engine) {
-                parts.push("FlexColor engine".into());
+                parts.push(SummaryPart::Engine(develop::EngineKind::Classic));
             }
         }
-        for (label, v) in [
-            ("brightness", c.brightness),
-            ("contrast", c.contrast),
-            ("saturation", c.saturation),
+        for (slider, v) in [
+            (Slider::Brightness, c.brightness),
+            (Slider::Contrast, c.contrast),
+            (Slider::Saturation, c.saturation),
         ] {
             // A tool setup that sets a slider to 0 resets it, which is worth saying.
             match v {
-                Some(0) if self.kind == SetupKind::Tool => parts.push(format!("{label} 0")),
-                Some(v) if v != 0 => parts.push(format!("{label} {v:+}")),
+                Some(0) if self.kind == SetupKind::Tool => {
+                    parts.push(SummaryPart::Slider(slider, 0));
+                }
+                Some(v) if v != 0 => parts.push(SummaryPart::Slider(slider, v)),
                 _ => {}
             }
         }
         if c.highlight.is_some() || c.shadow.is_some() {
-            parts.push("levels".into());
+            parts.push(SummaryPart::Levels);
         }
         if let Some(g) = &c.gradations {
             let curved = g
                 .iter()
                 .any(|g| g.points.iter().any(|p| p.x != p.y) || g.points.len() > 2);
-            parts.push(if curved { "curves" } else { "straight curves" }.into());
+            parts.push(SummaryPart::Curves { curved });
         }
         if c.color_corr
             .as_ref()
             .is_some_and(|v| v.iter().any(|x| *x != 0))
         {
-            parts.push("color correction".into());
+            parts.push(SummaryPart::ColorCorrection);
         }
         match (c.apply_usm, c.usm_amount) {
-            (Some(false), _) | (_, Some(0)) => parts.push("no sharpening".into()),
-            (_, Some(a)) => {
-                let r = c.usm_radius.unwrap_or(10) as f32 / 10.0;
-                parts.push(format!("sharpening {a}% at {r:.1} px"));
-            }
+            (Some(false), _) | (_, Some(0)) => parts.push(SummaryPart::NoSharpening),
+            (_, Some(amount)) => parts.push(SummaryPart::Sharpening {
+                amount,
+                radius_px: c.usm_radius.unwrap_or(10) as f32 / 10.0,
+            }),
             _ => {}
         }
         if c.apply_color_noise == Some(true) {
-            parts.push("color noise filter".into());
+            parts.push(SummaryPart::ColorNoise);
         }
         if let Some(m) = develop::modern_sharpening(&self.setting).filter(|m| m.amount > 0.0) {
-            parts.push(format!(
-                "modern sharpening {:.0}% at {:.0} \u{b5}m",
-                m.amount, m.radius_um
-            ));
+            parts.push(SummaryPart::ModernSharpening {
+                amount: m.amount,
+                radius_um: m.radius_um,
+            });
         }
+        parts
+    }
+
+    /// What applying the setup sets, in an English line, for logs and `flexctl`.
+    pub fn summary(&self) -> String {
+        let parts = self.summary_parts();
         if parts.is_empty() {
             return "Changes nothing".into();
         }
-        let mut s = parts.join(", ");
+        let mut s = parts
+            .iter()
+            .map(SummaryPart::english)
+            .collect::<Vec<_>>()
+            .join(", ");
         if let Some(first) = s.get(..1) {
             s = first.to_uppercase() + &s[1..];
         }
@@ -223,6 +236,77 @@ impl Setup {
             })
             .collect();
         format!("{}.xml", clean.trim())
+    }
+}
+
+/// A slider a setup can set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slider {
+    Brightness,
+    Contrast,
+    Saturation,
+}
+
+/// One thing applying a setup sets, from [`Setup::summary_parts`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SummaryPart {
+    Film(Film),
+    /// The negative engine; Classic is the FlexColor engine.
+    Engine(develop::EngineKind),
+    /// The slider and its value; 0 (a tool setup) resets it.
+    Slider(Slider, i64),
+    Levels,
+    /// Curves; `curved` is false when every curve is straight.
+    Curves {
+        curved: bool,
+    },
+    ColorCorrection,
+    NoSharpening,
+    /// Unsharp mask: `amount` percent at `radius_px` pixels.
+    Sharpening {
+        amount: i64,
+        radius_px: f32,
+    },
+    ColorNoise,
+    /// Modern sharpening: `amount` percent at `radius_um` microns.
+    ModernSharpening {
+        amount: f32,
+        radius_um: f32,
+    },
+}
+
+impl SummaryPart {
+    /// The part in English.
+    pub fn english(&self) -> String {
+        match *self {
+            SummaryPart::Film(f) => film_label(f).into(),
+            SummaryPart::Engine(develop::EngineKind::Classic) => "FlexColor engine".into(),
+            SummaryPart::Engine(e) => format!("{e:?} engine"),
+            SummaryPart::Slider(slider, v) => {
+                let label = match slider {
+                    Slider::Brightness => "brightness",
+                    Slider::Contrast => "contrast",
+                    Slider::Saturation => "saturation",
+                };
+                if v == 0 {
+                    format!("{label} 0")
+                } else {
+                    format!("{label} {v:+}")
+                }
+            }
+            SummaryPart::Levels => "levels".into(),
+            SummaryPart::Curves { curved: true } => "curves".into(),
+            SummaryPart::Curves { curved: false } => "straight curves".into(),
+            SummaryPart::ColorCorrection => "color correction".into(),
+            SummaryPart::NoSharpening => "no sharpening".into(),
+            SummaryPart::Sharpening { amount, radius_px } => {
+                format!("sharpening {amount}% at {radius_px:.1} px")
+            }
+            SummaryPart::ColorNoise => "color noise filter".into(),
+            SummaryPart::ModernSharpening { amount, radius_um } => {
+                format!("modern sharpening {amount:.0}% at {radius_um:.0} \u{b5}m")
+            }
+        }
     }
 }
 

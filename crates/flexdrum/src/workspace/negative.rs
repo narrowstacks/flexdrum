@@ -358,7 +358,7 @@ impl Workspace {
                         count = members.len(),
                         before = before,
                         after = after,
-                        registration = m.registration.describe()
+                        registration = crate::labels::registration(&m.registration)
                     )
                 } else {
                     t!(
@@ -366,7 +366,7 @@ impl Workspace {
                         name = name.clone(),
                         before = before,
                         after = after,
-                        registration = m.registration.describe()
+                        registration = crate::labels::registration(&m.registration)
                     )
                 };
                 w.status = std::iter::once(note.clone())

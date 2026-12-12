@@ -140,9 +140,9 @@ attributes and fails when:
 - a sentence has more than 25 words (a placeable such as `{ $name }` counts as one word);
 - a `.tooltip` has more than 25 words, or a message with a `.tooltip` or `.info` has a label of
   more than 4 words;
-- a message has a word from the "Do not use" column above, a filler word, "(s)", or a semicolon;
-- a message id is in the test's list of texts not yet rewritten and passes (remove it from the
-  list).
+- a message has a word from the "Do not use" column above, a filler word, "(s)", or a semicolon.
+
+The same sentence and word rules apply to the help topics in `docs/help/`.
 
 `english_style_advisories` also prints likely passive voice (run it with `--nocapture`). It does
 not fail, because a program cannot tell a passive from correct text every time. Check -ing words

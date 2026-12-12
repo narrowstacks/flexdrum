@@ -28,12 +28,36 @@ const GRAY_CHROMA: f32 = 0.06;
 /// Fewest film pixels worth a guess.
 const MIN_PIXELS: usize = 200;
 
-/// What Film type Auto picked, and why in a few words.
+/// Why Film type Auto picked a film, or why it made no guess. The app shows each one in the UI
+/// language; [`Clue::as_str`] is the English for logs and `flexctl`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Clue {
+    /// The film shows an orange mask: color negative.
+    OrangeBase,
+    /// The film is nearly neutral: B&W negative.
+    NeutralFilm,
+    /// The film has color but no orange mask: positive.
+    NoOrangeMask,
+    /// Too little film showed to guess.
+    TooLittleFilm,
+}
+
+impl Clue {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Clue::OrangeBase => "orange film base",
+            Clue::NeutralFilm => "neutral film",
+            Clue::NoOrangeMask => "no orange mask",
+            Clue::TooLittleFilm => "not enough film in view",
+        }
+    }
+}
+
+/// What Film type Auto picked, and why.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FilmGuess {
     pub film: Film,
-    /// "orange film base", "neutral film", "no orange mask"; or why no guess was made.
-    pub why: &'static str,
+    pub why: Clue,
     /// False when too little film showed to guess; `film` is then the fallback given.
     pub sure: bool,
 }
@@ -56,7 +80,7 @@ pub fn guess(image: &Image, fallback: Film) -> FilmGuess {
     if blue.len() < MIN_PIXELS {
         return FilmGuess {
             film: fallback,
-            why: "too little film in view",
+            why: Clue::TooLittleFilm,
             sure: false,
         };
     }
@@ -64,11 +88,11 @@ pub fn guess(image: &Image, fallback: Film) -> FilmGuess {
         unreachable!("at least MIN_PIXELS samples");
     };
     let (film, why) = if b < ORANGE_BLUE {
-        (Film::ColorNegative, "orange film base")
+        (Film::ColorNegative, Clue::OrangeBase)
     } else if c < GRAY_CHROMA {
-        (Film::BwNegative, "neutral film")
+        (Film::BwNegative, Clue::NeutralFilm)
     } else {
-        (Film::Positive, "no orange mask")
+        (Film::Positive, Clue::NoOrangeMask)
     };
     FilmGuess {
         film,

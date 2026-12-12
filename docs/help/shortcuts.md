@@ -4,6 +4,6 @@ elements: inspector
 ---
 ## Shortcuts
 
-Placeholder entry. Every shortcut is listed under Help > Keyboard Shortcuts and can be changed in Settings.
+This topic is not complete. Help > Keyboard Shortcuts shows all the shortcuts. To change a shortcut, go to Settings > Shortcuts.
 
 [Back to the welcome topic](help:welcome)

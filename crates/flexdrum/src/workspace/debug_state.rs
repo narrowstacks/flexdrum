@@ -56,7 +56,7 @@ impl Workspace {
             self.settings.batch.size_limit_mb,
             readout.hint.as_ref().map_or("", |h| h.0.as_str()),
             self.film_auto,
-            self.film_guess.map(|g| (g.film, g.why, g.sure)),
+            self.film_guess.map(|g| (g.film, g.why.as_str(), g.sure)),
         );
         let jobs = self.jobs();
         let focus: Vec<String> = jobs

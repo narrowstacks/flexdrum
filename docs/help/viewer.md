@@ -4,6 +4,6 @@ elements: viewer-card
 ---
 ## Viewer
 
-Placeholder entry. This topic opens when F1 is pressed over the picture.
+This topic is not complete. It opens when you press F1 with the pointer on the picture.
 
 [Back to the welcome topic](help:welcome)
