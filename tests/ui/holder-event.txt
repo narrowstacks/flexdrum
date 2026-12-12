@@ -27,14 +27,14 @@ keys secondary-r
 idle 120
 expect connected: Imacon Flextight 848
 expect busy: false
-expect job 2: 60x60-60x45 2 Failed("not scanned: the holder changed: expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the right holder back, then retry the failed jobs")
+expect job 2: 60x60-60x45 2 Failed("not scanned: the holder changed: expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the correct holder back, then retry the failed jobs")
 expect job 3: 60x60-60x45 3 Failed("not scanned: the holder changed: expected the 60x60 / 60x45 holder, found the 24x36x4 holder.
 expect job 1: 60x60-60x45 1 Done(
-expect notify 1: holder | Holder changed | 2 frames were not scanned. Put the right holder back and retry.
-expect notify 2: done | Scan batch finished | 1 saved, 2 failed
+expect notify 1: holder | Holder changed | 2 frames were not scanned. Put the correct holder back and retry.
+expect notify 2: done | Scan batch complete | 1 saved, 2 failed
 expect notifications: 2
 # Job 1 finished saving after the event, and the status still says what happened.
-expect status: The holder changed. expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the right holder back
+expect status: The holder changed. expected the 60x60 / 60x45 holder, found the 24x36x4 holder. Put the correct holder back
 expect-not status: Scan 1 saved
 expect drawer=open
 shot holder-changed.png

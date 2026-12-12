@@ -81,7 +81,7 @@ action-export-marked = Export Marked
 action-open-in-app = Open in App
 action-update-export = Update Export
 action-export-lut = Export Look as LUT
-action-choose-output = Choose Output Folder
+action-choose-output = Select Output Folder
 action-reveal-output = Show Output Folder
 action-close-document = Close
 
@@ -90,7 +90,7 @@ action-undo = Undo
 action-redo = Redo
 action-copy-settings = Copy Adjustments
 action-paste-settings = Paste Adjustments
-action-paste-settings-selectively = Paste Adjustments Selectively
+action-paste-settings-selectively = Paste Some Adjustments
 action-sync-settings = Apply Adjustments to Selected
 action-select-all-docs = Select All Documents
 action-delete-crop = Delete Crop
@@ -473,7 +473,7 @@ status-diagnostics-saved = Diagnostics saved: { $count ->
        *[other] { $count } files
     } in { $folder }
 # $error: the system's error message, in English.
-status-diagnostics-failed = Could not save diagnostics: { $error }
+status-diagnostics-failed = Cannot save diagnostics: { $error }
 
 ## File manager names (platform)
 
@@ -551,7 +551,7 @@ prefs-viewer-accuracy-high = High
 # $profile: the display profile's name (Display P3).
 status-display-profile = Display profile: { $profile }
 # $file: the chosen file's path; $error: why it cannot be used, in English for now.
-status-display-profile-failed = Could not use { $file }: { $error }
+status-display-profile-failed = Cannot use { $file }: { $error }
 
 ## Settings > Scanning
 
@@ -1612,7 +1612,7 @@ setups-items = { $count ->
    *[other] { $count } items
 }
 setups-exported = Exported to { $path }
-setups-export-failed = Could not export to { $path }: { $error }
+setups-export-failed = Cannot export to { $path }: { $error }
 setups-help = A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked +. New negative previews start from the setup marked -. { -flexcolor } setups develop with the { -flexcolor } engine.
 setups-save-tip = Save the selected picture's adjustments as a setup
 setups-mine = My setups
@@ -1665,7 +1665,7 @@ roll-hint-ei = box speed
 roll-hint-date = YYYY-MM-DD
 roll-hint-keywords = street, night
 roll-hint-frame-keywords = added to the roll's
-status-roll-save-failed = Could not save the roll: { $error }
+status-roll-save-failed = Cannot save the roll: { $error }
 status-roll-new = New roll { $roll }. Scans go on this roll until you end it.
 # $save: the Save shortcut.
 status-roll-assigned = { $count ->
@@ -2059,7 +2059,7 @@ dx-note = DX { $code }: { $stock }.
 dx-note-unknown = DX { $code }: not in the stock list.
 dx-note-unsure = DX { $code } (unsure).
 dx-remembered = DX { $code } is { $stock } from now on.
-dx-save-failed = Could not save the DX number: { $error }
+dx-save-failed = Cannot save the DX number: { $error }
 dx-read = Read DX code
 dx-read-tip = Read the DX edge code of the film on the rebate of the preview
 dx-none = No DX edge code on the preview.
@@ -2086,7 +2086,7 @@ holders-imported = Imported { $count ->
     [one] { $count } custom holder
    *[other] { $count } custom holders
 } from { $path }
-holders-import-failed = Could not import { $path }: { $error }
+holders-import-failed = Cannot import { $path }: { $error }
 
 ## Appearance
 
@@ -2103,9 +2103,9 @@ appearance-surround-gray18 = 18% gray
 appearance-themes-folder = Show themes folder
 appearance-reload-themes = Reload themes
 appearance-themes-note = JSON theme files in { $dir } (see docs/theming.md).
-appearance-theme-missing = “{ $name }” is not in the themes folder; showing { $theme }.
+appearance-theme-missing = The themes folder has no theme "{ $name }". { $theme } shows.
 appearance-own-accent = This theme sets its own accent color.
-appearance-surround-note = Around the picture in the viewer, whatever the interface theme.
+appearance-surround-note = The area around the picture in the viewer, for all interface themes.
 appearance-interface = Interface
 appearance-custom-themes = Custom themes
 appearance-accent = Accent color
@@ -2198,7 +2198,7 @@ job-failed = Scan { $job } failed: { $error }
 
 notify-scan-failed = Scan failed
 notify-scan-failed-body = { $name }: { $cause }
-notify-batch-done = Scan batch finished
+notify-batch-done = Scan batch complete
 notify-stalled-on = on { $name }
 notify-stalled-waiting = waiting to start the next frame
 notify-stalled = Scanner stalled
@@ -2210,11 +2210,10 @@ notify-disconnected-body =
        *[other] { $count } frames were not scanned.
     }
 notify-holder-changed = Holder changed
-notify-holder-changed-body =
-    { $count ->
-        [one] { $count } frame was not scanned. Put the right holder back and retry.
-       *[other] { $count } frames were not scanned. Put the right holder back and retry.
-    }
+notify-holder-changed-body = { $count ->
+    [one] { $count } frame was not scanned. Put the correct holder back and retry.
+   *[other] { $count } frames were not scanned. Put the correct holder back and retry.
+}
 notify-batch-saved =
     { $count ->
         [one] { $count } frame saved in { $time }.
@@ -2231,7 +2230,7 @@ duration-hours-minutes = { $h } h { $m } min
 
 progress-scanning = Scanning { $percent }%
 progress-estimating = time left not known yet
-progress-under-minute = under 1 min left
+progress-under-minute = less than 1 min left
 progress-minutes-left = { $m } min left
 progress-hours-left = { $h } h { $m } min left
 
@@ -2241,9 +2240,9 @@ docs-closed = Closed { $count ->
     [one] { $count } document
    *[other] { $count } documents
 }
-docs-read-failed = Could not read the full scan of { $name }: { $error }
+docs-read-failed = Cannot read the full scan of { $name }: { $error }
 docs-open = Open
-docs-open-failed = Could not open { $path }: { $error }
+docs-open-failed = Cannot open { $path }: { $error }
 scan-needs-zoom = { $dpi } dpi needs zoom: back to Native { $native } dpi
 scan-reading-holder = Reading the holder...
 scan-previewing = Previewing { $frame }...
@@ -2293,15 +2292,14 @@ network-secret = Secret
 network-pairing-code = Pairing code
     .info = You can pair instead of typing the secret. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows. Pairing then sets the secret.
 network-connecting = Connecting to { $address }...
-secret-remove-failed = Could not remove the saved secret from the system credential store ({ $why }). It may come back the next time you start Flexdrum.
-secret-save-failed = Could not save the secret to the system credential store ({ $why }). It works until you quit Flexdrum but is not remembered: enter it again next time.
+secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
+secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }. Type it again the next time.
 
 ## Cleaning reminder and statistics files
 
 clean-marked = Marked the drum and glass cleaned
 # $since: cleaning or start.
-clean-due =
-    Time to clean the drum and glass: { $scans ->
+clean-due = Clean the drum and glass. { $scans ->
         [one] { $scans } scan
        *[other] { $scans } scans
     }, { $days ->
@@ -2309,7 +2307,7 @@ clean-due =
        *[other] { $days } days
     } { $since ->
         [cleaning] since the last cleaning.
-       *[start] since statistics began.
+       *[start] since the statistics started.
     }
 clean-mark = Mark cleaned
 clean-later = Later
@@ -2343,7 +2341,7 @@ drawer-retry-failed = Retry failed ({ $count })
 drawer-show-file = Show file
 drawer-clear-finished = Clear finished
 drawer-running = Running
-drawer-queued = Queued · drag to reorder
+drawer-queued = Queued. Drag to change the order.
 drawer-remove-job = Remove from queue
 drawer-exports = Exports
 drawer-export-waiting = { $format } · waiting
@@ -2355,7 +2353,7 @@ drawer-job-canceled = canceled
 drawer-job-removed = removed
 drawer-save-partial = Save partial scan
 drawer-retry = Retry
-drawer-empty = Nothing to scan yet: preview, then the batch and the queue show here.
+drawer-empty = Nothing to scan. Make a preview. The batch and the queue then show here.
 drawer-chip-scanning-of = Scanning { $index }/{ $total }
 drawer-chip-scanning = Scanning
 drawer-chip-to-go = Batch { $jobs } · Queue { $active } to go
@@ -2375,18 +2373,21 @@ task-kind-opening = Opening
 task-kind-matching = Matching
 task-batch-detail = { $index } of { $total }
 task-working = Working
-task-saving-detail = { $count } batch scan(s)
-task-reconnecting-detail = Waiting for the scanner to come back
-task-none = Nothing is running in the background.
-task-nothing-running = Nothing running
+task-saving-detail = { $count ->
+    [one] { $count } batch scan
+   *[other] { $count } batch scans
+}
+task-reconnecting-detail = Waiting for the scanner
+task-none = No background tasks.
+task-nothing-running = No tasks
 task-count =
     { $count ->
         [one] { $count } task
        *[other] { $count } tasks
     }
-quit-stopping = Stopping the scanner, then quitting...
-quit-all-done = Everything has finished.
-quit-tasks-running = Background tasks are still running. Quitting stops them: a running scan is canceled and the batch's remaining frames are not scanned.
+quit-stopping = The scanner stops, then { -app-name } quits...
+quit-all-done = All tasks are complete.
+quit-tasks-running = Background tasks are running. If you quit, they stop. A scan in progress is canceled, and the other frames of the batch are not scanned.
 quit-keep = Keep Running
 quit-quit = Quit
 quit-stop-and-quit = Stop and Quit
@@ -2401,8 +2402,11 @@ joblog-removed = removed
 joblog-exported = exported
 joblog-export-failed = export failed
 joblog-retry = retry
-joblog-empty = No jobs logged yet. Every scan and batch export that ends is added here.
-joblog-retrying = Retrying { $count } failed job(s)...
+joblog-empty = No jobs in the log. Each scan and batch export that ends goes here.
+joblog-retrying = Retrying { $count ->
+    [one] { $count } failed job
+   *[other] { $count } failed jobs
+}...
 
 ## Keys and shortcuts
 
@@ -2434,13 +2438,13 @@ key-modifier =
        *[fn] Fn
     }
 keys-assigned = { $action } is now { $keys }
-keys-reset-all-done = All shortcuts are back to their defaults.
+keys-reset-all-done = All shortcuts have their default keys again.
 keys-file-name = Flexdrum Shortcuts.json
 keys-exported = Exported to { $path }
-keys-export-failed = Could not export: { $error }
+keys-export-failed = Cannot export: { $error }
 keys-imported = Imported { $path }
-keys-imported-skipped = Imported { $path }; skipped actions this version does not have: { $skipped }
-keys-import-failed = Could not import: { $error }
+keys-imported-skipped = Imported { $path }. Skipped actions that this version does not have: { $skipped }
+keys-import-failed = Cannot import: { $error }
 keys-search = Search
 keys-import = Import shortcuts...
 keys-export = Export shortcuts...
@@ -2452,12 +2456,12 @@ keys-none = None
 keys-remove = Remove
 keys-reset-one = Reset to default
 keys-add = Add a shortcut
-keys-not-in-fields = Not while typing in a field
+keys-not-in-fields = Not during typing in a field
 keys-used-by = { $keys } is used by { $actions }.
-keys-reserved = { $keys } may never reach Flexdrum: { $why }.
+keys-reserved = Possibly { $keys } never gets to { -app-name }: { $why }.
 keys-use-anyway = Use Anyway
 keys-replace = Replace
-keys-change-in-settings = Change shortcuts in Settings, under Shortcuts.
+keys-change-in-settings = To change shortcuts, go to Settings > Shortcuts.
 
 ## Status line odds and ends
 
@@ -2468,20 +2472,19 @@ crop-look =
        *[no] Crop { $crop } scans as { $film }, { $engine }
     }
 focusmap-measuring = Measuring focus...
-focusmap-no-texture = Focus map: too little texture to judge
-focusmap-even = Focus map: even across the frame
+focusmap-no-texture = Focus map: not enough texture to measure
+focusmap-even = Focus map: the same across the frame
 help-topics = Help topics
 help-all-topics = All topics
 help-close = Close help (F1)
 nav-resolution-native = Resolution: native ({ $dpi } dpi)
 nav-resolution = Resolution: { $dpi } dpi
 nav-aspect = Crop aspect: { $aspect }
-preview-lost-crops =
-    { $count ->
-        [one] A crop of the previous preview was never scanned and is gone.
-       *[other] { $count } crops of the previous preview were never scanned and are gone.
-    }
-open-nothing-saved = Nothing saved to open yet: export the image first
+preview-lost-crops = { $count ->
+    [one] A crop of the last preview was not scanned and is gone.
+   *[other] { $count } crops of the last preview were not scanned and are gone.
+}
+open-nothing-saved = Nothing saved to open. Export the image first.
 open-opened = Opened { $name }
 open-opened-in = Opened { $name } in { $app }
 bx-source-kept = source kept: { $path }
@@ -2497,7 +2500,7 @@ roll-film-mismatch = The film of the roll, { $stock }, is { $kind }. The scans u
 roll-break-film = film type changed from { $from } to { $to }
 roll-break-size = film size changed from { $from } to { $to }
 roll-break = New roll: { $what }
-tile-preview-resolution = Preview resolution: scan a crop to see more detail
+tile-preview-resolution = Preview resolution. Scan a crop to see more detail.
 library-scan-vanished = scan vanished
 prefs-quality-lower = Lower quality
 prefs-quality-higher = Higher quality
@@ -2505,7 +2508,7 @@ scanner-usage-not-read = not read yet
 
 ## Theme files
 
-theme-err-not-object = a theme file is a JSON object
+theme-err-not-object = a theme file must be a JSON object
 theme-err-unknown-base = unknown base "{ $base }" (Black, Dark, Medium or Light)
 theme-err-base-type = "base" is the name of a built-in theme
 theme-err-name-empty = the name is empty
@@ -2514,12 +2517,11 @@ theme-err-name-builtin = "{ $name }" is the name of a built-in theme
 theme-err-radius = radius.{ $what } { $value } is outside 0 to 24
 theme-err-text-size = text size { $size } is outside { $min } to { $max }
 # $what: text, muted, disabled or warnings.
-theme-warn-contrast =
-    { $what ->
-        [muted] muted text on panels is { $ratio }:1 (4.5 is needed)
-        [disabled] disabled text on panels is { $ratio }:1 (4.5 is needed)
-        [warnings] warnings on panels is { $ratio }:1 (4.5 is needed)
-       *[text] text on panels is { $ratio }:1 (4.5 is needed)
+theme-warn-contrast = { $what ->
+        [muted] muted text on panels is { $ratio }:1 (4.5 is necessary)
+        [disabled] unavailable text on panels is { $ratio }:1 (4.5 is necessary)
+        [warnings] warnings on panels are { $ratio }:1 (4.5 is necessary)
+       *[text] text on panels is { $ratio }:1 (4.5 is necessary)
     }
 
 ## Names of shared values

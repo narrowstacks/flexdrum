@@ -158,7 +158,7 @@ pub(super) fn estimate_left(elapsed: Duration, done: f32, left: f32) -> Option<D
     Some(elapsed.mul_f32(left / done))
 }
 
-/// "under 1 min left", "3 min left" (rounded up), "1 h 5 min left".
+/// "less than 1 min left", "3 min left" (rounded up), "1 h 5 min left".
 pub(super) fn time_left(d: Duration) -> String {
     let secs = d.as_secs();
     if secs < 60 {
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn time_left_rounds_minutes_up() {
-        assert_eq!(time_left(Duration::from_secs(20)), "under 1 min left");
+        assert_eq!(time_left(Duration::from_secs(20)), "less than 1 min left");
         assert_eq!(time_left(Duration::from_secs(61)), "2 min left");
         assert_eq!(time_left(Duration::from_secs(180)), "3 min left");
         assert_eq!(time_left(Duration::from_secs(3900)), "1 h 5 min left");

@@ -16,7 +16,7 @@ idle 300
 expect notifications: 2
 expect notify 1: failed | Scan failed |
 expect job=Some(2)
-expect notify 2: done | Scan batch finished | 2 saved, 1 failed in
+expect notify 2: done | Scan batch complete | 2 saved, 1 failed in
 expect badge=1
 shot notified-queue.png
 # Clicking the failure notification opens the queue on its job.
@@ -42,7 +42,7 @@ expect notifications: 3
 sim-release
 idle 300
 expect notifications: 4
-expect notify 4: done | Scan batch finished | 3 frames saved in
+expect notify 4: done | Scan batch complete | 3 frames saved in
 # Settings > Notifications: each kind can be turned off, and the stall time stepped.
 keys secondary-,
 click-id pref-pane-notifications
