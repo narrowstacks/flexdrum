@@ -713,14 +713,6 @@ pub fn updater_stop() {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn dwm_colors_are_abgr() {
-        assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
-    }
-}
-
 // The application for 3F scans. Windows 10 and 11 do not let an application set a default
 // (Settings keeps it, behind a hash that only Settings writes). So Flexdrum registers as an
 // application for .fff and .3f (the installer does it, see packaging/windows/flexdrum.iss; a build
@@ -882,4 +874,12 @@ pub fn open_scans_here() -> Result<super::ScanDefault, String> {
         .spawn()
         .map_err(|e| format!("cannot open Settings: {e}"))?;
     Ok(super::ScanDefault::UserMustChoose)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dwm_colors_are_abgr() {
+        assert_eq!(super::abgr_to_rgb(0xff_d7_78_00), 0x00_78_d7);
+    }
 }
