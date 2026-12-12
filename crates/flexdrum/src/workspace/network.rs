@@ -754,6 +754,8 @@ impl Workspace {
         match remote_host(&self.settings.network) {
             Some(Ok(host)) => {
                 self.status = t!("network-connecting", address = host.address.as_str());
+                // The new host reports its own firmware.
+                self.fw.host = None;
                 self.session.send(Command::Connect(Source::Remote(host)));
             }
             Some(Err(why)) => self.status = why,
