@@ -112,7 +112,7 @@ pub use appearance::apply_look;
 pub use live::{EffectsQuality, EffectsRate, LiveEffect};
 pub use main_window::{open_main_window, reset_menus_when_closed, show_main_window};
 pub use menus::{MOD, bind_keys, menus};
-pub use open_urls::{listen_for_open_requests, queue_open_urls};
+pub use open_urls::{listen_for_open_requests, queue_open_paths, queue_open_urls};
 use prefs::config_dir;
 pub use prefs::{AppSettings, NetworkSettings};
 
@@ -449,6 +449,8 @@ enum Sheet {
     QuitWhileBusy,
     /// The scanner host and this app cannot work together: which one to update, and how.
     HostCompat,
+    /// Pairing with a scanner host found on the network, by the code that it shows.
+    Pair,
 }
 
 impl Sheet {
@@ -464,6 +466,7 @@ impl Sheet {
             Sheet::Export | Sheet::BatchExport => IconName::ImageDown,
             Sheet::DiskSpace => IconName::HardDriveDownload,
             Sheet::HostCompat => IconName::TriangleAlert,
+            Sheet::Pair => IconName::Wifi,
             Sheet::CloseUnsaved
             | Sheet::UpdateExport
             | Sheet::SourceMissing
@@ -939,6 +942,8 @@ impl Workspace {
         ws.refresh_menus(cx);
         ws.apply_dev_settings(cx);
         ws.start_updates(cx);
+        // Look for scanner hosts on the network from the start, for the toolbar.
+        ws.ensure_network_inputs(window, cx);
         ws
     }
 

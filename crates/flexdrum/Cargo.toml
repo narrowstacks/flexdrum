@@ -71,15 +71,19 @@ futures-lite = "2"
 
 # Physical memory and CPU clocks (src/platform/windows.rs) and free disk space
 # (src/platform/disk.rs), Credential Manager secrets, the display profile and refresh rate,
-# the accent color, the Recycle Bin and notifications; same version as the transport.
+# the accent color, the Recycle Bin, notifications and the one-running-copy pipe; same version
+# as the transport.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
     "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
+    "Win32_System_IO",
     "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
     "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",

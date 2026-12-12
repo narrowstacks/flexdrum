@@ -122,6 +122,10 @@ cargo run -p flexctl -- --help          # the command line tool, see docs/cli.md
 cargo run -p flexctl -- scan --sim -o scan.fff   # a scan from the simulator
 ```
 
+Flexdrum runs one copy per config folder: a second launch hands its files to the running copy
+and exits. Pass `--new-instance`, or set `FLEXDRUM_CONFIG_DIR` to another folder, to run a
+second copy.
+
 Universal macOS build (arm64 + x86_64), checked with `lipo`, wrapped as `dist/Flexdrum.app`:
 
 ```sh

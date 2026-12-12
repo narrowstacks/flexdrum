@@ -9,6 +9,6 @@ pub mod remote;
 pub mod spill;
 
 pub use flextight_remote::{
-    Command, Event, JobFailure, LiveTarget, RowBand, ScanJob, Source, Step, StepError,
+    Command, Event, HostFirmware, JobFailure, LiveTarget, RowBand, ScanJob, Source, Step, StepError,
 };
 pub use session::*;

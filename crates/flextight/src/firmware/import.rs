@@ -480,6 +480,59 @@ pub fn load_installed(root: &Path) -> Result<FirmwareSet> {
     FirmwareSet::load(&inst.dir)
 }
 
+/// The files of a stored set, in [`Role::ALL`] order, after checking that they still match its
+/// manifest. For sending the set to a scanner host.
+pub fn installed_files(inst: &Installed) -> Result<Vec<(Role, Vec<u8>)>> {
+    Role::ALL
+        .into_iter()
+        .map(|role| {
+            let rec = inst.manifest.file(role).ok_or_else(|| {
+                Error::Firmware(format!("manifest lists no {}", role.file_name()))
+            })?;
+            let data = std::fs::read(inst.dir.join(&rec.name))?;
+            if sha256_hex(&data) != rec.sha256 {
+                return Err(Error::Firmware(format!(
+                    "{} changed since it was imported; import it again",
+                    rec.name
+                )));
+            }
+            Ok((role, data))
+        })
+        .collect()
+}
+
+/// Checks a set another machine sent (a Flexdrum app to its scanner host) as an import checks
+/// what it finds: the same structural checks and known hashes. `source` names where it came
+/// from, for the manifest. Nothing is stored; [`store`] the result.
+pub fn receive(source: &str, files: Vec<(Role, Vec<u8>)>) -> Result<Checked> {
+    let mut seen = Vec::new();
+    for (role, data) in &files {
+        if seen.contains(role) {
+            return Err(Error::Firmware(format!(
+                "{} was sent twice",
+                role.file_name()
+            )));
+        }
+        if data.len() as u64 > MAX_FIRMWARE {
+            return Err(Error::Firmware(format!(
+                "{} is {} bytes, too large for firmware",
+                role.file_name(),
+                data.len()
+            )));
+        }
+        seen.push(*role);
+    }
+    let found = files
+        .into_iter()
+        .map(|(role, data)| Found {
+            role,
+            origin: format!("{source}/{}", role.file_name()),
+            data,
+        })
+        .collect();
+    choose(source, found, &[])
+}
+
 fn base_name(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
@@ -1109,6 +1162,52 @@ mod tests {
         assert!(installed(&root).is_err());
         let _ = std::fs::remove_dir_all(&src);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_sent_set_is_checked_like_an_import() {
+        let src = tmp("send-src");
+        let root = tmp("send-root");
+        let other = tmp("send-other");
+        write_synthetic_848(&src, 185).unwrap();
+        import(&src, &root, &mut quiet()).unwrap();
+        let inst = installed(&root).unwrap().unwrap();
+        let files = installed_files(&inst).unwrap();
+        assert_eq!(
+            files.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
+            Role::ALL.to_vec()
+        );
+        // The receiving end checks and stores the same set.
+        let checked = receive("Mac", files.clone()).unwrap();
+        assert_eq!(checked.manifest.source, "Mac");
+        store(&checked, &other).unwrap();
+        let got = installed(&other).unwrap().unwrap();
+        assert_eq!(
+            got.manifest
+                .files
+                .iter()
+                .map(|f| &f.sha256)
+                .collect::<Vec<_>>(),
+            inst.manifest
+                .files
+                .iter()
+                .map(|f| &f.sha256)
+                .collect::<Vec<_>>()
+        );
+        // A missing, doubled or broken file is refused.
+        assert!(receive("Mac", files[..2].to_vec()).is_err());
+        let mut twice = files.clone();
+        twice.push(files[0].clone());
+        assert!(receive("Mac", twice).is_err());
+        let mut broken = files.clone();
+        broken[0].1.truncate(100);
+        assert!(receive("Mac", broken).is_err());
+        // A file changed on disk is not sent.
+        std::fs::write(inst.dir.join(OS_CODE), b"x").unwrap();
+        assert!(installed_files(&inst).is_err());
+        for d in [src, root, other] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     /// A cpio (odc) archive holding `files`.

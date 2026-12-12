@@ -20,6 +20,7 @@ keys secondary-,
 click-id pref-pane-scanning
 scroll-to pref-fw-import
 expect-visible pref-fw-import
+expect-whole pref-fw-download
 shot firmware-settings-none.png
 # Import from Settings opens the sheet; a bad source fails with a reason and stores nothing.
 click-id pref-fw-import
@@ -38,6 +39,9 @@ expect sheet: None
 keys secondary-,
 scroll-to pref-fw-reveal
 expect-visible pref-fw-reveal
+# Three buttons now: the last one must not be cut off (it wraps to a new line).
+expect-whole pref-fw-import
+expect-whole pref-fw-download
 shot firmware-settings-imported.png
 keys escape
 expect sheet: None

@@ -2395,6 +2395,7 @@ name = "flexdrum-quicklook"
 version = "0.1.0"
 dependencies = [
  "fff-format",
+ "flexdrum-imaging",
  "log",
 ]
 

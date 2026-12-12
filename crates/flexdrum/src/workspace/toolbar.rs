@@ -187,18 +187,8 @@ impl Workspace {
                             })),
                     ));
                 }
-                if let Some(host) =
-                    Some(self.settings.network.address.as_str()).filter(|a| !a.is_empty())
-                {
-                    bar = bar.child(control(
-                        "dev-net",
-                        button("dev-net", ButtonKind::Primary, ButtonSize::Small, cx)
-                            .icon(icon(IconName::Cable))
-                            .label(t!("toolbar-connect", scanner = host))
-                            .tooltip(t!("toolbar-connect-network-tooltip"))
-                            .on_click(cx.listener(|this, _, _, cx| this.connect_network(cx))),
-                    ));
-                }
+                // Scanner hosts on the network, paired or not, and the host in Settings.
+                bar = bar.children(self.network_toolbar_buttons(cx));
                 // The start card has its own, bigger "Use simulator".
                 bar = bar
                     .when(!self.shows_start_card(), |b| {
