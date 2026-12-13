@@ -122,7 +122,10 @@ impl Workspace {
             |_, _, _| String::new(),
         );
         if self.settings.autofocus {
-            batch::autofocus_jobs(&mut jobs, self.focus_preview());
+            let preview = self
+                .target_preview()
+                .map(|i| (self.docs[i].view(), self.docs[i].size_cm()));
+            self.focus_lines.borrow_mut().autofocus(&mut jobs, preview);
         }
         self.name_jobs(&mut jobs, None, now);
         jobs

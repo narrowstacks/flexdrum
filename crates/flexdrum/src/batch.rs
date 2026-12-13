@@ -420,6 +420,52 @@ pub fn autofocus_jobs(jobs: &mut [PlannedJob], preview: Option<(&Image, (f32, f3
     }
 }
 
+/// The focus lines [`autofocus_jobs`] found, kept for the preview they were read from: the
+/// window plans its jobs on every redraw (the Scan footer, the estimate, the queue), and reading
+/// each crop's rows again every time costs about a millisecond a crop.
+#[derive(Default)]
+pub struct FocusLines {
+    /// The preview the lines were read from (held, so its address is not reused) and its size.
+    preview: Option<(std::sync::Arc<Image>, (f32, f32))>,
+    lines: std::collections::HashMap<[u32; 4], Option<f32>>,
+}
+
+impl FocusLines {
+    /// Kept lines past this many are dropped (a long drag leaves one for each step).
+    const MAX: usize = 256;
+
+    /// [`autofocus_jobs`] for a preview kept as an `Arc`, with the lines already found reused.
+    pub fn autofocus(
+        &mut self,
+        jobs: &mut [PlannedJob],
+        preview: Option<(&std::sync::Arc<Image>, (f32, f32))>,
+    ) {
+        let same = match (&self.preview, preview) {
+            (Some((a, sa)), Some((b, sb))) => std::sync::Arc::ptr_eq(a, b) && *sa == sb,
+            _ => false,
+        };
+        if !same {
+            self.lines.clear();
+            self.preview = preview.map(|(img, size)| (img.clone(), size));
+        }
+        if self.lines.len() > Self::MAX {
+            self.lines.clear();
+        }
+        for job in jobs {
+            let req = &mut job.request;
+            req.autofocus = true;
+            req.focus_line_cm = preview.and_then(|(img, size)| {
+                let key = [req.crop_left, req.crop_top, req.crop_width, req.crop_height]
+                    .map(f32::to_bits);
+                *self
+                    .lines
+                    .entry(key)
+                    .or_insert_with(|| focus_line(img, size, req))
+            });
+        }
+    }
+}
+
 /// The line of `req`'s crop with the most detail on a preview `size_cm` across, in cm from the
 /// frame's top (as `crop_top`), away from the crop's top and bottom edges.
 fn focus_line(img: &Image, size_cm: (f32, f32), req: &ScanRequest) -> Option<f32> {
@@ -834,6 +880,53 @@ mod tests {
             jobs.iter()
                 .all(|j| j.request.autofocus && j.request.focus_line_cm.is_none())
         );
+    }
+
+    #[test]
+    fn kept_focus_lines_match_a_fresh_read_and_follow_the_preview() {
+        let mut img = Image::new(200, 200);
+        for y in 0..200 {
+            for x in 0..200 {
+                let v = if y == 120 && x % 2 == 0 { 2000 } else { 9000 };
+                img.data[(y * 200 + x) * 3..(y * 200 + x) * 3 + 3].fill(v);
+            }
+        }
+        let img = std::sync::Arc::new(img);
+        let crops = [Crop {
+            x: 0.1,
+            y: 0.1,
+            w: 0.8,
+            h: 0.8,
+            ..Crop::WHOLE
+        }];
+        let size = size();
+        let plan = || {
+            plan_batch(
+                frame(),
+                Some(size),
+                &crops,
+                &opts(false),
+                &Calibration::DEFAULT,
+                |_, _, _| String::new(),
+            )
+        };
+        let mut fresh = plan();
+        autofocus_jobs(&mut fresh, Some((&img, size)));
+        let mut kept = FocusLines::default();
+        for _ in 0..2 {
+            let mut jobs = plan();
+            kept.autofocus(&mut jobs, Some((&img, size)));
+            assert_eq!(
+                jobs[0].request.focus_line_cm,
+                fresh[0].request.focus_line_cm
+            );
+            assert!(jobs[0].request.focus_line_cm.is_some());
+        }
+        // A new preview is read again, not answered from the old one's lines.
+        let flat = std::sync::Arc::new(Image::new(200, 200));
+        let mut jobs = plan();
+        kept.autofocus(&mut jobs, Some((&flat, size)));
+        assert_eq!(jobs[0].request.focus_line_cm, None);
     }
 
     #[test]
