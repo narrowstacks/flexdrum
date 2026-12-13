@@ -59,8 +59,9 @@ impl Workspace {
             ))
     }
 
-    /// The app's name at the left of the toolbar, after the window controls. Plain text for now;
-    /// kept apart so a style can draw it differently.
+    /// The app's name at the left of the toolbar, after the traffic lights. macOS only: on
+    /// Windows and Linux the menus already fill the row above, and the window title still names
+    /// the app for the taskbar and screen readers.
     fn wordmark(cx: &App) -> impl IntoElement {
         tid(
             "wordmark",
@@ -80,10 +81,17 @@ impl Workspace {
     pub(in crate::workspace) fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = palette(cx);
         let doc = self.selected.is_some();
-        let mut bar = div().h_flex().flex_1().gap_1().pr_2().items_center();
+        // Without the word mark, the tabs keep the same inset from the window edge as its padding.
+        let mut bar = div()
+            .h_flex()
+            .flex_1()
+            .gap_1()
+            .pr_2()
+            .when(!crate::platform::MAC, |bar| bar.pl_2())
+            .items_center();
         let in_library = self.library.open;
         bar = bar
-            .child(Self::wordmark(cx))
+            .when(crate::platform::MAC, |bar| bar.child(Self::wordmark(cx)))
             .child(
                 compact_tabs(cx)
                     .occlude()
