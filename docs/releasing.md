@@ -162,8 +162,10 @@ and `.png`; the Windows program icon is embedded by `crates/flexdrum/build.rs`.
   package: macOS signed, notarised and stapled; Windows x64 and arm64 signed through Azure
   Artifact Signing; Linux x86_64 and aarch64 AppImage and `.deb`. Publishing, the appcasts as
   installed copies read them, and the Homebrew job have not run for real.
-- `flexctl self-update` and the install scripts were tested on macOS only (a throwaway key,
-  `--from` with good, tampered and unsigned zips, `install.sh` from a local folder); `install.ps1`
-  has not run.
+- `flexctl self-update` was tested on macOS only (a throwaway key, `--from` with good, tampered
+  and unsigned zips). The install scripts ran against a dry run's files on a local server
+  (`FLEXCTL_RELEASE_URL`): `install.ps1` on Windows x64, `install.sh` on macOS, Ubuntu and Fedora.
+  Neither has run against a published release. The hand smoke test of every package is #481.
 - No beta channel: stenobar's `sparkle:channel` approach would add one.
-- The AppImage relies on the host's Vulkan, Wayland/X11 and fontconfig libraries.
+- The AppImage relies on the host's Vulkan, Wayland/X11 and fontconfig libraries, and on at least
+  one installed font: with none, the app panics at start (seen in a bare Arch container).
