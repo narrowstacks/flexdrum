@@ -171,7 +171,8 @@ On macOS 26 and later the icon comes from `packaging/icons/flexdrum.icon` (an Ic
 document), compiled to the committed `Assets.car`: a dark mark on amber in light mode, an amber
 mark on black in dark mode, and a white mark the system tints in tinted and clear modes. Edit it in
 Icon Composer (in Xcode) or by hand, then run `tools/make-icons.sh` on a Mac with Xcode 26 or
-later. Preview each look with Icon Composer's `ictool`
+later; it also writes `packaging/icons/checksums.sha256`, which CI (`tools/check-icons.sh`) compares
+with the sources and outputs, so an edit without a new run fails. Preview each look with Icon Composer's `ictool`
 (`Icon Composer.app/Contents/Executables/ictool flexdrum.icon --export-image --rendition Dark ...`).
 
 ## Not done yet

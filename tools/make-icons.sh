@@ -26,7 +26,8 @@ magick "$work"/ico-16.png "$work"/ico-24.png "$work"/ico-32.png "$work"/ico-48.p
 png 512 flexdrum.png
 
 # actool also writes a small fallback .icns; keep the full-size one rendered above.
-xcrun actool flexdrum.icon --compile "$work" --platform macosx --minimum-deployment-target 11.0 \
+xcrun actool "$PWD/flexdrum.icon" --compile "$work" --platform macosx --minimum-deployment-target 11.0 \
     --app-icon flexdrum --output-partial-info-plist "$work/partial.plist" >/dev/null
 cp "$work/Assets.car" Assets.car
+../../tools/check-icons.sh --write
 ls -l flexdrum.icns flexdrum.ico flexdrum.png Assets.car
