@@ -292,7 +292,10 @@ impl Workspace {
             // `control`) so a press opens a menu instead of moving the window.
             Some(menus) => div()
                 .v_flex()
-                .child(title_bar().child(div().occlude().h_full().child(menus.clone())))
+                .child(tid(
+                    "menu-row",
+                    title_bar().child(div().occlude().h_full().child(menus.clone())),
+                ))
                 .child(title_bar().window_controls(false).child(bar))
                 .into_any_element(),
         }

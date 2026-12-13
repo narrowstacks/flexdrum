@@ -31,16 +31,21 @@ click-id pref-surround-gray18
 expect surround=Gray18
 click-id pref-surround-black
 expect surround=Black
-click-id pref-accent-system
-expect look: Light System Normal
+# The system accent is a Mac option; elsewhere Graphite stands in for it.
+[mac] click-id pref-accent-system
+[mac] expect look: Light System Normal
+[not-mac] click-id pref-accent-graphite
+[not-mac] expect look: Light Graphite Normal
 # A built-in theme replaces the user theme.
 click-id pref-bright-dark
-expect look: Dark System Normal theme=None
+[mac] expect look: Dark System Normal theme=None
+[not-mac] expect look: Dark Graphite Normal theme=None
 click-id pref-theme-darkroom-red
 click-id pref-themes-reload
 expect theme=Some("Darkroom Red")
 keys escape
 shot main-user-theme.png
 restart
-expect look: Dark System Normal theme=Some("Darkroom Red") surround=Black
+[mac] expect look: Dark System Normal theme=Some("Darkroom Red") surround=Black
+[not-mac] expect look: Dark Graphite Normal theme=Some("Darkroom Red") surround=Black
 expect style: setting=Flat

@@ -213,6 +213,17 @@ const SCAN_MIME: &str = "image/x-hasselblad-3f";
 const MIME_PACKAGE: &str = include_str!("../../../../packaging/linux/org.flexdrum.Flexdrum.xml");
 const MIME_FILE: &str = "org.flexdrum.Flexdrum.xml";
 const DESKTOP_ID: &str = "org.flexdrum.Flexdrum.desktop";
+/// The icon the desktop file names (`Icon=flexdrum`), as the packages install it.
+const ICONS: [(&str, &[u8]); 2] = [
+    (
+        "icons/hicolor/scalable/apps/flexdrum.svg",
+        include_bytes!("../../../../packaging/icons/flexdrum.svg"),
+    ),
+    (
+        "icons/hicolor/512x512/apps/flexdrum.png",
+        include_bytes!("../../../../packaging/icons/flexdrum.png"),
+    ),
+];
 const DEFAULTS: &str = "Default Applications";
 const ADDED: &str = "Added Associations";
 
@@ -371,6 +382,10 @@ pub fn open_scans_here() -> Result<super::ScanDefault, String> {
             .or_else(|| std::env::current_exe().ok())
             .ok_or("cannot find the program file")?;
         write_file(&user_desktop, &desktop_entry(&exec))?;
+        // Its icon: without it the desktop shows a generic one for the window and the file type.
+        for (path, bytes) in ICONS {
+            write_bytes(&data.join(path), bytes)?;
+        }
     }
     // The default.
     let list_path = mimeapps_list().ok_or("HOME is not set")?;
@@ -386,15 +401,32 @@ pub fn open_scans_here() -> Result<super::ScanDefault, String> {
 }
 
 fn write_file(path: &Path, text: &str) -> Result<(), String> {
+    write_bytes(path, text.as_bytes())
+}
+
+fn write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_file_is_named_for_the_app_id() {
+        // A Linux desktop matches a window to its desktop file by the window's app id.
+        assert_eq!(DESKTOP_ID, format!("{}.desktop", crate::platform::APP_ID));
+        let entry = include_str!("../../../../packaging/linux/flexdrum.desktop");
+        assert!(entry.lines().any(|l| l == "Icon=flexdrum"));
+        assert!(
+            ICONS
+                .iter()
+                .all(|(p, _)| p.ends_with("/flexdrum.svg") || p.ends_with("/flexdrum.png"))
+        );
+    }
 
     #[test]
     fn an_empty_list_gets_the_section_and_the_default() {

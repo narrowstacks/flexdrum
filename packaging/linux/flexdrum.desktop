@@ -5,6 +5,7 @@ GenericName=Film Scanner
 Comment=Scanning and film conversion for Flextight scanners
 Exec=flexdrum %F
 Icon=flexdrum
+StartupWMClass=org.flexdrum.Flexdrum
 Terminal=false
 Categories=Graphics;Photography;Scanning;
 MimeType=image/x-hasselblad-3f;image/tiff;image/jpeg;image/png;image/webp;image/avif;

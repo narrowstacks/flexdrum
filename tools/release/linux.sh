@@ -35,7 +35,7 @@ trap 'rm -rf "$work"' EXIT
 # host, as on every desktop; nothing is bundled.
 appdir="$work/Flexdrum.AppDir"
 install_usr "$appdir"
-cp packaging/linux/flexdrum.desktop "$appdir/flexdrum.desktop"
+cp packaging/linux/flexdrum.desktop "$appdir/org.flexdrum.Flexdrum.desktop"
 cp packaging/icons/flexdrum.png "$appdir/flexdrum.png"
 ln -s usr/bin/flexdrum "$appdir/AppRun"
 fetch "https://github.com/AppImage/appimagetool/releases/download/$APPIMAGETOOL_VERSION/appimagetool-$arch.AppImage" \
