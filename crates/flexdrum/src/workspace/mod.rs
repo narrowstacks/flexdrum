@@ -408,11 +408,14 @@ enum Gesture {
         grab: (f32, f32),
         orig: Crop,
     },
-    /// Resizing crop `index` by the edges in `edges` (left, top, right, bottom).
+    /// Resizing crop `index` by the edges in `edges` (left, top, right, bottom). `offset` is
+    /// from the pointer to the grabbed edges (image coordinates), so they move with the pointer
+    /// and do not jump to it: a handle is drawn on whole device pixels, a little off its edge.
     Resize {
         index: usize,
         edges: [bool; 4],
         orig: Crop,
+        offset: (f32, f32),
     },
     /// Panning the zoomed image, from the mouse position and pan at the start.
     Pan { start: (f32, f32), orig: (f32, f32) },

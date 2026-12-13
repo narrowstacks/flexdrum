@@ -115,6 +115,9 @@ irm https://github.com/narrowstacks/flexdrum/releases/latest/download/install.ps
 Requirements: Rust (the version is pinned in `rust-toolchain.toml` and installed by `rustup`
 automatically), on macOS the Xcode command line tools, and on Windows the Visual Studio Build
 Tools with the "Desktop development with C++" workload (MSVC and the Windows SDK).
+On Linux, the packages in `tools/release/linux-deps.sh` (Debian and Ubuntu names). A build
+from source has no desktop entry, so the desktop shows a generic icon for its window until you
+run `tools/linux-desktop-entry.sh` once.
 
 ```sh
 cargo run -p flexdrum -- --simulator    # the app, connected to the built-in 848 simulator

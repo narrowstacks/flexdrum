@@ -16,7 +16,11 @@
 //! Scripts run under the Full performance profile, whatever the machine, unless
 //! FLEXDRUM_UITEST_PROFILE says `reduced` or `auto`.
 //!
-//! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points):
+//! Script commands, one per line (a lone `#` starts a comment, see `strip_comment`; coordinates are window points
+//! of the macOS layout, below the Windows and Linux menu row: see `menu_row`):
+//! A line that starts with `[mac] ` runs on macOS only; one that starts with `[not-mac] `
+//! runs everywhere else (for what only one platform has, such as the system accent color).
+//!
 //!   click X Y [MODS]       left click; MODS: any of shift, secondary (cmd/ctrl), alt
 //!   double-click X Y       left double-click (a click, then a second with a click count of 2)
 //!   drag X1 Y1 X2 Y2 [MODS]
@@ -235,7 +239,22 @@ struct Harness {
     shots: bool,
 }
 
-/// Opens the app's window offscreen at `size` (points), laid out for screen `scale` if given.
+/// Height in points of the menu row that Windows and Linux draw above the toolbar (on macOS the
+/// menus are in the system menu bar). Scripts are written for the macOS layout: the window
+/// opens this much taller and script coordinates move down by it, so everything under the row
+/// is where the scripts expect it on every platform.
+fn menu_row() -> f32 {
+    if flexdrum_app::platform::MAC {
+        0.0
+    } else {
+        // gpui-kit's TITLE_BAR_HEIGHT, which it does not export; `main` checks it against the
+        // row as drawn.
+        34.0
+    }
+}
+
+/// Opens the app's window offscreen at `size` (points, without the menu row: see `menu_row`),
+/// laid out for screen `scale` if given.
 fn open_window(
     cx: &mut UiTestContext,
     size_pt: (f32, f32),
@@ -244,12 +263,15 @@ fn open_window(
     let slot: std::rc::Rc<std::cell::RefCell<Option<Entity<Workspace>>>> = Default::default();
     let fill = slot.clone();
     let window = cx
-        .open_offscreen_window(size(px(size_pt.0), px(size_pt.1)), move |window, cx| {
-            let ws = cx.new(|cx| Workspace::new(window, cx));
-            *fill.borrow_mut() = Some(ws.clone());
-            // Same root as gpui_kit::open_window, which the component widgets expect.
-            cx.new(|cx| gpui_kit::base::Root::new(ws, window, cx))
-        })
+        .open_offscreen_window(
+            size(px(size_pt.0), px(size_pt.1 + menu_row())),
+            move |window, cx| {
+                let ws = cx.new(|cx| Workspace::new(window, cx));
+                *fill.borrow_mut() = Some(ws.clone());
+                // Same root as gpui_kit::open_window, which the component widgets expect.
+                cx.new(|cx| gpui_kit::base::Root::new(ws, window, cx))
+            },
+        )
         .expect("open offscreen window");
     if let Some(s) = scale {
         window
@@ -550,8 +572,9 @@ impl Harness {
         Ok(())
     }
 
+    /// A script's window point: below the menu row where there is one (see `menu_row`).
     fn point(x: f32, y: f32) -> Point<Pixels> {
-        point(px(x), px(y))
+        point(px(x), px(y + menu_row()))
     }
 
     fn modifiers<'a>(words: impl Iterator<Item = &'a str>) -> Result<Modifiers, String> {
@@ -818,7 +841,19 @@ impl Harness {
     }
 
     fn run(&mut self, line: &str) -> Result<(), String> {
-        let line = strip_comment(line);
+        let mut line = strip_comment(line);
+        // `[mac] COMMAND` runs on macOS only, `[not-mac] COMMAND` everywhere else.
+        for (tag, here) in [
+            ("[mac] ", flexdrum_app::platform::MAC),
+            ("[not-mac] ", !flexdrum_app::platform::MAC),
+        ] {
+            if let Some(rest) = line.strip_prefix(tag) {
+                if !here {
+                    return Ok(());
+                }
+                line = rest.trim_start();
+            }
+        }
         if line.is_empty() {
             return Ok(());
         }
@@ -1704,6 +1739,13 @@ impl Harness {
                 self.window = window;
                 self.entity = entity;
                 self.instant_sim();
+                let e = self.entity.clone();
+                self.cx.update(|cx| {
+                    e.update(cx, |w, _| {
+                        w.pin_fx_lag();
+                        w.pin_arm();
+                    })
+                });
                 self.pump(200);
             }
             "expect-clipboard" => {
@@ -1985,11 +2027,20 @@ fn main() {
     h.cx.update(|cx| {
         e.update(cx, |w, _| {
             w.pin_fx_lag();
+            w.pin_arm();
             w.record_notifications();
             w.record_opens();
         })
     });
     h.pump(100);
+    if !flexdrum_app::platform::MAC {
+        let row = h.placed("menu-row").expect("menu row").bounds;
+        assert!(
+            row.origin.y == px(0.) && row.size.height == px(menu_row()),
+            "the menu row is drawn at {row:?}, not {}pt tall at the top: update `menu_row`",
+            menu_row()
+        );
+    }
 
     let reader: Box<dyn BufRead> = match script.as_deref() {
         None | Some("-") => Box::new(std::io::BufReader::new(std::io::stdin())),

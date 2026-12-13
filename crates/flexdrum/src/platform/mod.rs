@@ -65,6 +65,10 @@ use crate::notify::Notification;
 /// display profile and accent color the OS provides.
 pub const MAC: bool = imp::MAC;
 
+/// The app's reverse-DNS id. Windows carry it (the Wayland app id, the X11 window class), so a
+/// Linux desktop finds `org.flexdrum.Flexdrum.desktop`, with the app's name and icon, for them.
+pub const APP_ID: &str = "org.flexdrum.Flexdrum";
+
 /// ICC data of the screen the window is on.
 pub fn display_icc(window: &Window) -> Option<Vec<u8>> {
     imp::display_icc(window)
