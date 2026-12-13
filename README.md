@@ -89,7 +89,7 @@ Downloads are on the [releases page](https://github.com/narrowstacks/flexdrum/re
 first release is out: a DMG for macOS 11 and later, an installer for Windows 10 and 11 (x64 and
 ARM64), and an AppImage and `.deb` for Linux. The app updates itself.
 
-With Homebrew on macOS:
+With Homebrew on macOS or Linux (on Linux, Homebrew 6.0 or later installs the AppImage):
 
 ```sh
 brew install --cask narrowstacks/flexdrum/flexdrum

@@ -925,7 +925,7 @@ A downloaded `install.ps1` is signed, so PowerShell's default policy runs it as
 
 The script installs to `/usr/local/bin` when it can write there, else `~/.local/bin`
 (`%LOCALAPPDATA%\Programs\flexctl` on Windows); `FLEXCTL_INSTALL_DIR` picks another folder. With
-Homebrew: `brew install --cask narrowstacks/flexdrum/flexctl`.
+Homebrew (macOS or Linux): `brew install --cask narrowstacks/flexdrum/flexctl`.
 
 ### self-update
 
