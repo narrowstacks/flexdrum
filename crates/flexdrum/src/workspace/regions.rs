@@ -174,6 +174,23 @@ impl Regions {
         }
     }
 
+    /// Draws the filmstrip again without the other regions.
+    pub(super) fn notify_filmstrip(&self, cx: &mut App) {
+        Self::notify(&self.filmstrip, cx);
+    }
+
+    /// Draws the inspector again without the other regions.
+    pub(super) fn notify_right(&self, cx: &mut App) {
+        Self::notify(&self.right, cx);
+    }
+
+    fn notify(region: &Entity<Region>, cx: &mut App) {
+        region.update(cx, |r, cx| {
+            r.redraws += 1;
+            cx.notify()
+        });
+    }
+
     /// Draws the viewer again without the other regions.
     pub(super) fn notify_viewer(&self, cx: &mut App) {
         self.viewer.update(cx, |r, cx| {
