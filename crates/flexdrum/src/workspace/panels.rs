@@ -131,7 +131,7 @@ impl Render for Workspace {
             .bg(effects::ground_fill(&p).unwrap_or(p.app.into()))
             .text_color(p.fg)
             .children(texture::grain(&p, 1, px(0.)))
-            .child(self.toolbar(cx))
+            .child(r.toolbar(self.menu_bar.is_some()))
             .child(
                 div()
                     .v_flex()

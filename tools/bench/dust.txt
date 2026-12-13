@@ -1,0 +1,13 @@
+# The dust brush on dusty.tif (docs/perf/frame-budget.md): hovering with the brush out, and a
+# stroke. Run as tools/bench/viewer.txt says.
+open tests/ui/fixtures/dusty.tif
+idle 30
+click-id tab-develop
+click-id film-pos
+idle 30
+click-id dust-on
+idle 30
+click-id dust-brush-add
+idle 30
+bench brush-hover 240 hover 600 200 600
+bench brush-stroke 240 drag-id viewer-image 100

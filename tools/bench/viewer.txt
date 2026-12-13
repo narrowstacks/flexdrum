@@ -1,0 +1,32 @@
+# Viewer gestures and the Settings sheet (docs/perf/frame-budget.md). Run on a release build:
+#   cargo build --release -p flexdrum --features ui-test --bin flexdrum-uitest
+#   FLEXDRUM_BENCH_NATURAL=1 target/release/flexdrum-uitest --scale 2 tools/bench/viewer.txt
+# A simulator preview with four crops: wheel zoom, the before/after split, the densitometer's
+# hover and area drag, then scrolling the Settings sheet.
+sim
+idle 60
+drag 403.9 80 696.6 324.1
+drag 420 400 520 470
+drag 560 400 660 470
+drag 700 400 800 470
+click-id crop-cell-0-0
+idle 30
+bench wheel-zoom 240 wheel 550 250 1
+idle 30
+click-id compare
+idle 60
+bench split-drag 240 drag-id viewer-image 100
+click-id compare
+idle 30
+click-id densitometer
+idle 30
+bench dens-hover 240 hover 550 150 650
+bench dens-area 240 drag-id viewer-image 80
+click-id densitometer
+idle 30
+keys secondary-,
+expect-visible pref-pane-developer
+idle 60
+bench settings-scroll 240 scroll 720 450 8
+keys escape
+idle 30
