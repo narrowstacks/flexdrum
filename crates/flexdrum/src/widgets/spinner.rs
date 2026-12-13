@@ -70,6 +70,44 @@ impl Render for ScanSpinner {
     }
 }
 
+/// A spinner that turns every frame, as a view of its own: an animation asks to draw the view it
+/// is in again each frame, so a spinner put straight into a big view (the workspace, whose sheets
+/// draw in it) draws all of that view and every region observing it, each frame. Put it as a
+/// cached view: then each frame draws only this.
+pub struct BusySpinner {
+    color: Hsla,
+}
+
+impl BusySpinner {
+    pub fn new(color: Hsla) -> Self {
+        Self { color }
+    }
+
+    /// Changes the color, drawing this view again only when it changed.
+    pub fn set_color(&mut self, color: Hsla, cx: &mut Context<Self>) {
+        if self.color != color {
+            self.color = color;
+            cx.notify();
+        }
+    }
+
+    /// The spinner's place: a small icon's size.
+    pub fn layout() -> StyleRefinement {
+        StyleRefinement::default().flex_shrink_0()
+    }
+}
+
+impl Render for BusySpinner {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().flex_shrink_0().child(
+            gpui_kit::component::spinner::Spinner::new()
+                .icon(crate::theme::icon(crate::icons::IconName::LoaderCircle))
+                .small()
+                .color(self.color),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BATCH_STEPS, SPOKE_STEPS, spinner_step};
