@@ -35,6 +35,7 @@ jobs:
       native: ${{ steps.f.outputs.native }}
       x86_64: ${{ steps.f.outputs.x86_64 }}
       ui: ${{ steps.f.outputs.ui }}
+      homebrew: ${{ steps.f.outputs.homebrew }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,11 +65,14 @@ jobs:
           sed -i -E '/^crates\/.*\.md$/d' "$RUNNER_TEMP/changed"
           has() { grep -qE "$1" "$RUNNER_TEMP/changed"; }
           rust_except() { grep -E "$rust" "$RUNNER_TEMP/changed" | grep -vE "$1" | grep -c . >/dev/null; }
-          linux=false native=false x86_64=false ui=false lint=false
+          linux=false native=false x86_64=false ui=false lint=false homebrew=false
           if has "$rust|^tools/release/linux-deps\.sh$"; then linux=true; fi
           if rust_except "$not_native"; then native=true; fi
           if [ "$native" = true ] || has '^tools/check-macos-min\.sh$'; then x86_64=true; fi
           if rust_except "$not_app" || has '^(tests/ui/|tools/ui-test\.sh$)'; then ui=true; fi
+          if has '^(packaging/homebrew/|tools/release/(homebrew|check-homebrew)\.sh$|\.github/workflows/ci\.yml$)'; then
+            homebrew=true
+          fi
           if [ "$linux$native$x86_64$ui" != falsefalsefalsefalse ] \
             || has '^(\.github/workflows/ci\.yml|tools/check-platform\.sh)$'; then
             lint=true
@@ -79,7 +83,25 @@ jobs:
           native=$native
           x86_64=$x86_64
           ui=$ui
+          homebrew=$homebrew
           OUT
+
+  # The cask templates, filled in and checked with the runner's Homebrew (brew style, brew info).
+  homebrew:
+    name: Homebrew casks
+    needs: changes
+    if: needs.changes.outputs.homebrew == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the casks
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          # The runner image's copy can be weeks old; casks on Linux need a current one.
+          brew update --quiet
+          brew --version
+          tools/release/check-homebrew.sh
 
   lint:
     name: Lint

@@ -139,15 +139,26 @@ appcasts) and writes `flexctl.json`, one line per platform with the zip's name, 
 ## Homebrew
 
 The tap is `narrowstacks/homebrew-flexdrum` (create it, public, with an empty `Casks/`). Its casks
-come from the templates in `packaging/homebrew/`: `flexdrum` (the DMG; `auto_updates`, since
-Sparkle updates the app, and it links `flexctl`) and `flexctl` (the macOS zip alone). They conflict
-with each other, as both provide `flexctl`.
+come from the templates in `packaging/homebrew/`. Both run on macOS and on Linux (Homebrew 6.0
+and later install casks and AppImages there), with the file for that system:
+
+- `flexdrum`: on macOS the DMG (`auto_updates`, since Sparkle updates the app, and it links
+  `flexctl`); on Linux the AppImage for the machine's architecture, moved to `~/Applications` with
+  its desktop entry. The Linux app has no updater, so `brew upgrade` updates it there. An AppImage
+  cannot link `flexctl`, so on Linux the cask depends on the `flexctl` cask instead.
+- `flexctl`: the macOS zip, or the Linux zip for the machine's architecture, alone.
+
+On macOS the two conflict with each other, as both provide `flexctl`. Homebrew on Linux does not
+install the udev rule (that needs root); on Linux both casks print the commands that copy it from
+the release's tag.
 
 `.github/workflows/homebrew.yml` runs when a release is published (not on the tag, since releases
-start as drafts), skips prereleases, fills in the version and the hashes from `SHA256SUMS` with
-`tools/release/homebrew.sh`, and pushes to the tap. It needs `HOMEBREW_TAP_TOKEN`, a fine-grained
+start as drafts), skips prereleases, fills in the version and the hashes (the macOS file and both
+Linux architectures) from `SHA256SUMS` with `tools/release/homebrew.sh`, and pushes to the tap. It needs `HOMEBREW_TAP_TOKEN`, a fine-grained
 token with Contents read and write on the tap only; without it the job only leaves a notice. Run it
-by hand (Actions > Homebrew, with a tag) to redo one. The official `homebrew/cask` needs notability
+by hand (Actions > Homebrew, with a tag) to redo one. CI's Homebrew casks job
+(`tools/release/check-homebrew.sh`) fills in the templates with made-up hashes and runs `brew style`
+and `brew info` on them, for every OS and architecture, whenever they change. The official `homebrew/cask` needs notability
 (75 stars, or 225 when the owner submits), so it comes later.
 
 ## Icon
