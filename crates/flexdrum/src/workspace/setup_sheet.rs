@@ -3,7 +3,6 @@
 //! Settings. Which question shows is `onboarding.rs`; the work behind each answer reuses the
 //! firmware import, network pairing, output folder and 3F default code.
 
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -17,7 +16,7 @@ use crate::platform;
 use crate::session::{Command, Source};
 use crate::t;
 use crate::theme::{TextRole, TextRoleExt, icon, palette};
-use crate::widgets::{ButtonKind, ButtonSize, Unavailable, button, switch};
+use crate::widgets::{BusySpinner, ButtonKind, ButtonSize, Unavailable, button, switch};
 use flexdrum_session::remote::discovery::FoundHost;
 
 /// The guide's state while the sheet is open.
@@ -30,6 +29,8 @@ pub(super) struct SetupUi {
     folder_set: bool,
     /// The user selected Not Now on the Files question.
     files_declined: bool,
+    /// The busy note's spinner, a view of its own so its frames draw only it.
+    spinner: Option<Entity<BusySpinner>>,
 }
 
 /// One row of the Status panel.
@@ -215,11 +216,14 @@ impl Workspace {
             let spin = if cx.reduce_motion() {
                 icon(IconName::LoaderCircle).small().into_any_element()
             } else {
-                Spinner::new()
-                    .icon(icon(IconName::LoaderCircle))
-                    .small()
-                    .color(p.accent)
-                    .into_any_element()
+                let accent = p.accent;
+                let s = self
+                    .setup
+                    .spinner
+                    .get_or_insert_with(|| cx.new(|_| BusySpinner::new(accent)))
+                    .clone();
+                s.update(cx, |s, cx| s.set_color(accent, cx));
+                s.cached(BusySpinner::layout()).into_any_element()
             };
             tid(
                 "setup-busy",

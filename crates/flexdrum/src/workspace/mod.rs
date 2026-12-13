@@ -514,6 +514,8 @@ pub struct Workspace {
     job_crops: HashMap<u64, (u64, Crop)>,
     /// What each batch job plans for its frame, until its scan is received.
     job_plans: job_plan::JobPlans,
+    /// Autofocus lines read from the target preview, reused while it and the crops stay.
+    focus_lines: RefCell<crate::batch::FocusLines>,
     /// This machine's memory, cores and architecture, read once at startup: the performance
     /// profile's Auto, the worker pool and the memory budget follow it.
     machine: crate::platform::Machine,
@@ -837,6 +839,7 @@ impl Workspace {
             fx_lag_pinned: false,
             job_crops: HashMap::new(),
             job_plans: Default::default(),
+            focus_lines: Default::default(),
             machine,
             budget,
             partials: partial_scan::Partials::new(budget.held_rows()),
