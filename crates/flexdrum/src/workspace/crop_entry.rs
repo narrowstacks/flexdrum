@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use std::time::{Duration, Instant};
 
 use super::Workspace;
 use super::testid::tid;
@@ -64,6 +65,54 @@ pub(super) struct CropEntry {
     synced: Option<(u64, usize, Crop, ScanOptions, Units)>,
     /// The text each field was filled with: leaving a field unchanged edits nothing.
     filled: Vec<(CropField, String)>,
+    /// While a crop is dragged: when the other regions last drew it.
+    pub(super) drag: DragRefresh,
+}
+
+/// How often each region other than the viewer (the filmstrip's crop picture; the crop fields
+/// and the histogram in the inspector) shows a crop that is being dragged. The viewer shows every
+/// move.
+pub(super) const DRAG_REFRESH: Duration = Duration::from_millis(100);
+
+/// What a move of a crop drag draws besides the viewer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DragDraw {
+    /// Every region: the first move of a drag.
+    All,
+    Filmstrip,
+    Inspector,
+}
+
+/// Paces the regions other than the viewer during a crop drag: drawing all of them on every
+/// pointer move costs a new filmstrip picture, a histogram count and their layout each time. The
+/// filmstrip and the inspector take turns, half a [`DRAG_REFRESH`] apart, so no frame draws both.
+#[derive(Default)]
+pub(super) struct DragRefresh {
+    /// When a region other than the viewer was last told to draw, and which.
+    last: Option<(Instant, DragDraw)>,
+    /// The inspector's next draw also fills the crop fields.
+    pub(super) sync: bool,
+}
+
+impl DragRefresh {
+    /// What this move draws besides the viewer: everything on the first move of a drag, then
+    /// the filmstrip and the inspector by turns.
+    pub(super) fn due(&mut self, now: Instant) -> Option<DragDraw> {
+        let next = match self.last {
+            None => DragDraw::All,
+            Some((t, _)) if now.saturating_duration_since(t) < DRAG_REFRESH / 2 => return None,
+            Some((_, DragDraw::Filmstrip)) => DragDraw::Inspector,
+            Some(_) => DragDraw::Filmstrip,
+        };
+        self.last = Some((now, next));
+        self.sync |= next != DragDraw::Filmstrip;
+        Some(next)
+    }
+
+    /// The drag ended: the next drag starts with a full draw.
+    pub(super) fn end(&mut self) {
+        *self = Self::default();
+    }
 }
 
 impl Workspace {
@@ -128,6 +177,10 @@ impl Workspace {
                 self._subscriptions.push(sub);
                 self.crop_entry.inputs.push((f, input));
             }
+        }
+        // During a crop drag the fields follow at the drag's pace, not on every frame.
+        if self.crop_dragging() && !std::mem::take(&mut self.crop_entry.drag.sync) {
+            return;
         }
         let Some((id, ci, c, frame, size)) = self.entry_target() else {
             self.crop_entry.synced = None;
@@ -380,5 +433,34 @@ impl Workspace {
                         .child(dpi),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DragDraw, DragRefresh};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_drag_draws_the_other_regions_by_turns() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut d = DragRefresh::default();
+        // The first move draws everything and fills the fields.
+        assert_eq!(d.due(t0), Some(DragDraw::All));
+        assert!(std::mem::take(&mut d.sync));
+        // Moves inside half the period draw the viewer alone.
+        assert_eq!(d.due(ms(16)), None);
+        assert_eq!(d.due(ms(49)), None);
+        // Then the filmstrip and the inspector take turns; only the inspector fills the fields.
+        assert_eq!(d.due(ms(50)), Some(DragDraw::Filmstrip));
+        assert!(!d.sync);
+        assert_eq!(d.due(ms(80)), None);
+        assert_eq!(d.due(ms(100)), Some(DragDraw::Inspector));
+        assert!(d.sync);
+        assert_eq!(d.due(ms(150)), Some(DragDraw::Filmstrip));
+        // A new drag starts with a full draw.
+        d.end();
+        assert_eq!(d.due(ms(151)), Some(DragDraw::All));
     }
 }
