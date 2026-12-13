@@ -30,6 +30,8 @@ enum Part {
     StatusBar,
     ScanFooter,
     Drawer,
+    /// The open sheet over the window (Settings, Export, the welcome guide...).
+    Sheet,
 }
 
 impl Part {
@@ -45,7 +47,7 @@ impl Part {
         match self {
             Part::StatusBar | Part::Drawer => true,
             Part::ScanFooter | Part::Filmstrip => batch,
-            Part::Left | Part::Right | Part::Viewer | Part::Library => false,
+            Part::Left | Part::Right | Part::Viewer | Part::Library | Part::Sheet => false,
         }
     }
 }
@@ -83,8 +85,14 @@ impl Render for Region {
                     Part::StatusBar => ws.status_bar(cx).into_any_element(),
                     Part::ScanFooter => ws.scan_footer(cx).into_any_element(),
                     Part::Drawer => ws.drawer(window, cx),
+                    Part::Sheet => ws
+                        .sheet_layer(window, cx)
+                        .unwrap_or_else(|| div().into_any_element()),
                 };
-                (el, ws.settings.dev.flash_repaints && !part.readout())
+                (
+                    el,
+                    ws.settings.dev.flash_repaints && !part.readout() && part != Part::Sheet,
+                )
             })
             .unwrap_or_else(|_| (div().into_any_element(), false));
         if let Some(start) = start {
@@ -122,6 +130,7 @@ pub(super) struct Regions {
     status_bar: Entity<Region>,
     scan_footer: Entity<Region>,
     drawer: Entity<Region>,
+    sheet: Entity<Region>,
 }
 
 impl Regions {
@@ -161,6 +170,7 @@ impl Regions {
             status_bar: region(Part::StatusBar),
             scan_footer: region(Part::ScanFooter),
             drawer: region(Part::Drawer),
+            sheet: region(Part::Sheet),
         }
     }
 
@@ -218,5 +228,12 @@ impl Regions {
 
     pub(super) fn drawer(&self) -> AnyElement {
         self.drawer.clone().into_any_element()
+    }
+
+    /// The open sheet, as a cached view: scrolling it or hovering its rows draws the sheet
+    /// alone, not every region behind it.
+    pub(super) fn sheet(&self) -> AnyElement {
+        let style = StyleRefinement::default().absolute().size_full();
+        self.sheet.clone().cached(style).into_any_element()
     }
 }
