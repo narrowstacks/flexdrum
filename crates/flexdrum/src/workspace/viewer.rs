@@ -1,6 +1,8 @@
 //! The image in the middle: zoom and pan, crops (draw, select, move, resize, aspect, keyboard),
 //! before/after, the histogram, and the empty state.
 
+use std::time::Instant;
+
 use flextight::optics::Calibration;
 use gpui_kit::component::{Disableable, Sizable, StyledExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -523,6 +525,7 @@ impl Workspace {
             let a = (p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0));
             self.gesture = Some(Gesture::Draw { anchor: a, to: a });
         }
+        self.crop_entry.drag.end();
         self.refresh_menus(cx);
         cx.notify();
     }
@@ -551,7 +554,11 @@ impl Workspace {
             return;
         };
         match g {
-            Gesture::Draw { anchor, .. } => self.gesture = Some(Gesture::Draw { anchor, to: p }),
+            // Only the viewer shows a crop being drawn.
+            Gesture::Draw { anchor, .. } => {
+                self.gesture = Some(Gesture::Draw { anchor, to: p });
+                return self.notify_viewer(cx);
+            }
             Gesture::Move { index, grab, orig } => {
                 let n = Crop {
                     x: orig.x + p.0 - grab.0,
@@ -560,6 +567,7 @@ impl Workspace {
                 }
                 .clamped((0.0, 0.0));
                 self.edit_crop(index, n, Step::Continue);
+                return self.notify_crop_drag(cx);
             }
             Gesture::Resize {
                 index,
@@ -582,6 +590,7 @@ impl Workspace {
                 if n.w >= min.0 - 1e-5 && n.h >= min.1 - 1e-5 {
                     self.edit_crop(index, n, Step::Continue);
                 }
+                return self.notify_crop_drag(cx);
             }
             Gesture::Pan { start, orig } => {
                 return self.pan_to((orig.0 + local.0 - start.0, orig.1 + local.1 - start.1), cx);
@@ -614,7 +623,35 @@ impl Workspace {
         cx.notify();
     }
 
+    /// A crop moved or resized: the viewer draws it now; the filmstrip and the inspector follow
+    /// by turns (see [`super::crop_entry::DragRefresh`]), and in full when the drag ends.
+    fn notify_crop_drag(&mut self, cx: &mut Context<Self>) {
+        use super::crop_entry::DragDraw;
+        let due = self.crop_entry.drag.due(Instant::now());
+        match (&self.regions, due) {
+            (_, Some(DragDraw::All)) | (None, Some(_)) => cx.notify(),
+            (Some(r), Some(DragDraw::Filmstrip)) => {
+                r.notify_filmstrip(cx);
+                r.notify_viewer(cx);
+            }
+            (Some(r), Some(DragDraw::Inspector)) => {
+                r.notify_right(cx);
+                r.notify_viewer(cx);
+            }
+            (_, None) => self.notify_viewer(cx),
+        }
+    }
+
+    /// A crop is being moved or resized.
+    pub(super) fn crop_dragging(&self) -> bool {
+        matches!(
+            self.gesture,
+            Some(Gesture::Move { .. } | Gesture::Resize { .. })
+        )
+    }
+
     fn on_up(&mut self, cx: &mut Context<Self>) {
+        self.crop_entry.drag.end();
         let Some(g) = self.gesture.take() else { return };
         if let (Gesture::Brush, Some((_, _, w, _))) = (g, self.selected_rect()) {
             self.brush_up(w, cx);
