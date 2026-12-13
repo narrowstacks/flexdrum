@@ -1,9 +1,15 @@
 [package]
 name = "flextight-remote"
 description = "Scanning with a Flextight attached to another machine: the network protocol, the client, LAN discovery and pairing by code"
-version.workspace = true
+# Its own version, not the app's: bump it (and the workspace dependency) only when this crate
+# changes, by semver. See docs/releasing.md, Publishing the libraries.
+version = "0.1.0"
 edition.workspace = true
 license = "MIT"
+repository.workspace = true
+readme = "README.md"
+keywords = ["flextight", "scanner", "network", "mdns", "pairing"]
+categories = ["hardware-support", "network-programming"]
 
 [dependencies]
 flextight.workspace = true

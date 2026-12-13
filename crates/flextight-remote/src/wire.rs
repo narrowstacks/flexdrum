@@ -571,8 +571,8 @@ impl Opener {
 /// Client to host: the session's commands and calls.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToHost {
-    /// The first message after the handshake: which client this is, its version and its
-    /// [`compat::FEATURES`].
+    /// The first message after the handshake: which client this is, its flextight-remote
+    /// version and its [`compat::FEATURES`].
     Identify {
         id: ClientId,
         #[serde(default)]
@@ -662,7 +662,7 @@ pub fn firmware_files(
 }
 
 impl ToHost {
-    /// The client's first message: `id`, with this build's version and features.
+    /// The client's first message: `id`, with this crate's version and this build's features.
     pub fn identify(id: ClientId) -> ToHost {
         ToHost::Identify {
             id,

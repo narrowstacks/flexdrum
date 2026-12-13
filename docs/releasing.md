@@ -89,7 +89,8 @@ ad-hoc, not notarised; no appcast without the update key).
 
 ## Cutting a release
 
-1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and add its section to
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`), and the `fff-format`
+   version in `[workspace.dependencies]` to match (see Publishing the libraries), and add its section to
    `CHANGELOG.md` (`## [0.2.0] - <date>`; the release refuses a version without one), commit, merge.
 2. Tag `v<version>` on main and push the tag. The Release workflow builds macOS, Windows (x64,
    arm64) and Linux (x86_64, aarch64), signs, notarises, writes the three appcasts and opens a
@@ -100,6 +101,26 @@ ad-hoc, not notarised; no appcast without the update key).
 A Windows or Linux build failure does not stop the release: the draft is made without that OS's
 files and its appcast, and those users hear of the next release instead. Running the workflow by
 hand is a dry run that keeps everything as workflow artifacts.
+
+## Publishing the libraries
+
+The MIT crates are meant for other programs: `flexdrum-pool`, `fff-format`, `flextight-transport`,
+`flextight` and `flextight-remote` on crates.io, and the `flextight` Python package
+(`crates/flextight-py`) on PyPI. The other crates are part of the app and say `publish = false`.
+Nothing is published yet, and no workflow publishes them.
+
+- **Versions.** Each library has its own `version` and follows semver for its API, apart from the
+  app. Bump a library only when it changes, and bump its `version = "..."` in
+  `[workspace.dependencies]` with it. `fff-format` is the exception: it writes "Flexdrum
+  <version>" into every file it saves, so it keeps the app's version and a release bumps it.
+- **Order.** A crate can only be published after the crates it uses: `flexdrum-pool`,
+  `fff-format`, `flextight-transport`, `flextight`, `flextight-remote`.
+  `cargo publish --workspace --dry-run` checks them all in that order.
+- **First publish.** crates.io takes the first version of a new crate only with an API token.
+  After that, add this repository as a trusted publisher for each crate, so a workflow can publish
+  with `rust-lang/crates-io-auth-action` and no stored token. PyPI can take a pending trusted
+  publisher for `flextight` before its first upload (`pypa/gh-action-pypi-publish`, fed by the
+  wheels from `python-wheels.yml` and an sdist).
 
 ## Building locally
 

@@ -1,8 +1,14 @@
 [package]
 name = "flexdrum-pool"
 description = "One bounded worker pool for Flexdrum's image kernels, with background priority for work nobody is waiting on"
-version.workspace = true
+# Its own version, not the app's: bump it (and the workspace dependency) only when this crate
+# changes, by semver. See docs/releasing.md, Publishing the libraries.
+version = "0.1.0"
 edition.workspace = true
 license = "MIT"
+repository.workspace = true
+readme = "README.md"
+keywords = ["thread-pool", "worker", "image-processing"]
+categories = ["concurrency"]
 
 [dependencies]

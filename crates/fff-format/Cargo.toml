@@ -1,9 +1,15 @@
 [package]
 name = "fff-format"
 description = "Read and write Hasselblad/Imacon FlexColor 3F (FFF) scan files: TIFF/BigTIFF container, previews, FlexColor image settings (XML and binary)"
+# Stays on the app's version: `document::SOFTWARE` writes "Flexdrum <this version>" into every
+# file, so it must name the Flexdrum release that wrote it.
 version.workspace = true
 edition.workspace = true
 license = "MIT"
+repository.workspace = true
+readme = "README.md"
+keywords = ["flexcolor", "3f", "fff", "tiff", "scanner"]
+categories = ["multimedia::images", "parser-implementations", "encoding"]
 
 [dependencies]
 flexdrum-pool.workspace = true

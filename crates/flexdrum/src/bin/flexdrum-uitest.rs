@@ -1465,6 +1465,7 @@ impl Harness {
                         spill::MEMORY_BOUND,
                     )),
                     info: flexdrum_session::remote::compat::HostInfo::this(
+                        env!("CARGO_PKG_VERSION"),
                         flexdrum_session::remote::compat::Install::Standalone,
                     ),
                     update: None,
