@@ -23,6 +23,12 @@ All user-facing English (labels, tooltips, info cards, notes, status lines, erro
 - UI text goes in `crates/flexdrum/i18n/en-US/flexdrum.ftl` and is read with `t!`; never persist, compare or match on display text. See `docs/agents/i18n.md`.
 - Shared imaging helpers (percentile, median, luma, 8-bit conversion, blur) live in one module.
 
+## Frame budget
+
+- UI work gets at most 6 ms of main-thread time per frame (165 Hz displays), and less where it can. Optimize and test every UI change against it: `flexdrum-uitest bench` on a release build with `FLEXDRUM_BENCH_NATURAL=1` (see `docs/perf/`), median and p95.
+- A slow image never slows the UI: develop, render, histogram, thumbnail and texture work runs off the main thread or is cached by key, and the UI keeps its frame rate while it runs.
+- Notify only what changed: a change that only the viewer shows uses `notify_viewer`, not `cx.notify()` on `Workspace`. Animations go in small cached views of their own, never inside `Workspace` or a region.
+
 ## Parallel work
 
 - Several PRs land together: keep edits to shared files (`menus.rs`, `shortcuts.rs`, `prefs/model.rs`, `workspace/mod.rs`) small and additive. Do not hand-edit the parity doc's Summary counts beyond your own rows; they are recounted when PRs land.
