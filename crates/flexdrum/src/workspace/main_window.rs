@@ -69,6 +69,7 @@ pub fn open_main_window(files: Vec<PathBuf>, simulator: bool, cx: &mut App) {
     // A transparent title bar: the toolbar is drawn in it, beside the traffic lights.
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        app_id: Some(crate::platform::APP_ID.into()),
         titlebar: Some(TitlebarOptions {
             title: Some("Flexdrum".into()),
             ..TitleBar::title_bar_options()

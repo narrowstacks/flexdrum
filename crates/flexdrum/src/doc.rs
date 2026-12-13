@@ -721,6 +721,25 @@ pub fn constrain(
     Crop::from_points(anchor, (anchor.0 + sx * aw / wcm, anchor.1 + sy * ah / hcm))
 }
 
+/// From a pointer at `p` to the edges of `orig` (left, top, right, bottom) a resize drags, per
+/// axis (0 on an axis with no edge dragged). Added to the pointer during the drag, it moves the
+/// edges as far as the pointer moves.
+pub fn grab_offset(orig: Crop, edges: [bool; 4], p: (f32, f32)) -> (f32, f32) {
+    let edge = |lo: f32, len: f32, low: bool, high: bool, p: f32| {
+        if low {
+            lo - p
+        } else if high {
+            lo + len - p
+        } else {
+            0.0
+        }
+    };
+    (
+        edge(orig.x, orig.w, edges[0], edges[2], p.0),
+        edge(orig.y, orig.h, edges[1], edges[3], p.1),
+    )
+}
+
 /// Crop `orig` (0..1 of an image `size_cm` across) resized by dragging the handle on `edges`
 /// (left, top, right, bottom: one edge, or two for a corner) to `p`. With `ratio` (width /
 /// height in cm) a corner keeps it and an edge sets the other side to match, centered as it
@@ -1533,6 +1552,30 @@ mod tests {
             resize(c, l, (0.6, 0.5), None, false, size, min),
             (0.55, 0.2, 0.05, 0.4)
         ));
+    }
+
+    #[test]
+    fn a_grabbed_handle_moves_its_edge_by_the_pointer_travel() {
+        let c = Crop {
+            x: 0.2,
+            y: 0.2,
+            w: 0.4,
+            h: 0.4,
+            ..Crop::WHOLE
+        };
+        // Grabbed a little off the left edge and below the corner: the edges move with the
+        // pointer, they do not jump to it.
+        let l = [true, false, false, false];
+        let br = [false, false, true, true];
+        let off = grab_offset(c, l, (0.21, 0.5));
+        assert!((off.0 + 0.01).abs() < 1e-6 && off.1 == 0.0);
+        let p = (0.31 + off.0, 0.5 + off.1);
+        assert!(near(
+            resize(c, l, p, None, false, (4.0, 4.0), (0.0, 0.0)),
+            (0.3, 0.2, 0.3, 0.4)
+        ));
+        let off = grab_offset(c, br, (0.59, 0.62));
+        assert!((off.0 - 0.01).abs() < 1e-6 && (off.1 + 0.02).abs() < 1e-6);
     }
 
     #[test]

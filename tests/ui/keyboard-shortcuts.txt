@@ -43,8 +43,10 @@ expect shortcut recording: None
 expect sheet: Some(Preferences)
 # Keys the system keeps get a warning; Cancel leaves everything as it was.
 click-id key-add-open
-keys secondary-space
-expect shortcut pending: Some(("Open", "secondary-space", [], Some(
+[mac] keys secondary-space
+[mac] expect shortcut pending: Some(("Open", "secondary-space", [], Some(
+[not-mac] keys alt-f4
+[not-mac] expect shortcut pending: Some(("Open", "alt-f4", [], Some(
 click-id key-cancel
 expect shortcut pending: None
 expect shortcut Open: secondary-o

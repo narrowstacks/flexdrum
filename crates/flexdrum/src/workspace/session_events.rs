@@ -583,6 +583,12 @@ impl Workspace {
         self.fx_lag_pinned = true;
     }
 
+    /// Treats the machine as ARM, as Apple silicon, whatever it is (the UI test harness: the
+    /// scripts are written for it, and Auto effects quality follows the CPU).
+    pub fn pin_arm(&mut self) {
+        self.machine.arm = true;
+    }
+
     pub(super) fn set_job(&mut self, job: u64, state: JobState, now: crate::clock::Now) {
         if let Some(e) = notifications::QueueEvent::of(job, &state) {
             self.notify.push(e);

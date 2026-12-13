@@ -490,7 +490,13 @@ impl Workspace {
         if let Some((index, edges)) = grab
             && let Some(orig) = self.view_crop(index)
         {
-            self.gesture = Some(Gesture::Resize { index, edges, orig });
+            let offset = doc::grab_offset(orig, edges, p);
+            self.gesture = Some(Gesture::Resize {
+                index,
+                edges,
+                orig,
+                offset,
+            });
         } else if let Some(index) = self.crop_at(p)
             && let Some(orig) = self.view_crop(index)
         {
@@ -551,7 +557,12 @@ impl Workspace {
                 .clamped((0.0, 0.0));
                 self.edit_crop(index, n, Step::Continue);
             }
-            Gesture::Resize { index, edges, orig } => {
+            Gesture::Resize {
+                index,
+                edges,
+                orig,
+                offset,
+            } => {
                 // Shift keeps a free crop's own aspect; Alt resizes about the center.
                 let size = self.selected_cm();
                 let ratio = self
@@ -562,6 +573,7 @@ impl Workspace {
                             .then(|| orig.w * size.0 / (orig.h * size.1).max(1e-6))
                     });
                 let min = self.min_crop();
+                let p = (p.0 + offset.0, p.1 + offset.1);
                 let n = doc::resize(orig, edges, p, ratio, ev.modifiers.alt, size, min);
                 if n.w >= min.0 - 1e-5 && n.h >= min.1 - 1e-5 {
                     self.edit_crop(index, n, Step::Continue);

@@ -10,10 +10,10 @@ drag-id crop-handle-e -40 0
 expect crop_mm: 4.0,5.1 43.2x41.7
 # Alt: both sides move, the center stays.
 drag-id crop-handle-w 20 0 alt
-expect crop_mm: 7.5,5.1 36.1x41.7
+expect crop_mm: 7.4,5.1 36.4x41.7
 # Shift on a corner keeps the crop's own aspect.
 drag-id crop-handle-se 30 30 shift
-expect crop_mm: 7.5,5.1 40.6x46.9
+expect crop_mm: 7.4,5.1 40.8x46.9
 shot crop-handles-free.png
 # A preset takes the crop's orientation (it is tall now), X swaps it.
 click-id aspect-3-2
@@ -23,20 +23,20 @@ expect aspect: Ratio(3.0, 2.0) portrait=false
 expect Crop orientation: landscape
 # With the aspect locked, edge handles move the other side too (centered).
 drag-id crop-handle-n 0 20
-expect crop_mm: 3.7,14.3 48.2x32.1
+expect crop_mm: 3.6,14.1 48.4x32.3
 drag-id crop-handle-e 20 0
-expect crop_mm: 3.7,13.1 51.7x34.4
+expect crop_mm: 3.6,13.0 51.9x34.6
 # Frame: the holder's nominal aspect (60x60 here).
 click-id aspect-frame
 expect aspect: Frame
-expect crop_mm: 8.5,9.3 42.2x42.2
+expect crop_mm: 8.4,9.1 42.3x42.3
 # Numeric entry: mm on the film, then output pixels; each is one undo step.
 click-id aspect-free
 click-id crop-mm-w
 keys secondary-a
 type 30
 keys enter
-expect crop_mm: 8.5,9.3 30.0x42.2
+expect crop_mm: 8.4,9.1 30.0x42.3
 click-id crop-px-w
 keys secondary-a
 type 4000
@@ -44,7 +44,7 @@ keys enter
 expect out=4000x
 shot crop-handles-entry.png
 keys secondary-z
-expect crop_mm: 8.5,9.3 30.0x42.2
+expect crop_mm: 8.4,9.1 30.0x42.3
 keys secondary-shift-z
 expect out=4000x
 # Handles keep working zoomed in on a small crop (past 100 %, drawn over tiles).
@@ -53,5 +53,5 @@ expect crop_mm: 11.9,68.4 12.0x8.5
 double-click 485 475
 expect view_zoom: 10.67
 drag-id crop-handle-e 30 0
-expect crop_mm: 11.9,68.4 12.5x8.5
+expect crop_mm: 11.9,68.4 12.4x8.5
 shot crop-handles-zoomed.png

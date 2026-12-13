@@ -172,15 +172,16 @@ impl Regions {
         });
     }
 
-    /// Each style matches the root of the region's builder: a cached view is laid out at it.
+    /// The holder list. Not cached: it is drawn only inside the holder popover, a deferred draw,
+    /// and upstream GPUI does not keep a cached view inside a deferred draw right. When the view
+    /// around the popover is reused, the cached view keeps text layout ranges from an older
+    /// frame, and the next fresh draw of the popover reuses them out of range (a panic in
+    /// `LineLayoutCache::reuse_layouts`, seen on Linux, whose menu row moves the ranges).
     pub(super) fn left(&self) -> AnyElement {
-        let style = StyleRefinement::default()
-            .w(px(232.))
-            .flex_shrink_0()
-            .h_full();
-        self.left.clone().cached(style).into_any_element()
+        self.left.clone().into_any_element()
     }
 
+    /// Each style matches the root of the region's builder: a cached view is laid out at it.
     pub(super) fn right(&self) -> AnyElement {
         let style = StyleRefinement::default()
             .w(px(300.))
