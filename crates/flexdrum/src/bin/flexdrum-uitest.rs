@@ -137,7 +137,9 @@
 //!                          p95 (and the slowest) main-thread CPU per frame and the process
 //!                          CPU. KIND:
 //!                          `still` (no input), `scroll X Y DY` (DY points a frame, reversing
-//!                          every 60 frames), `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
+//!                          every 60 frames), `wheel X Y LINES` (a mouse wheel at X Y,
+//!                          LINES a frame, in for 60 frames then out: zooms the viewer),
+//!                          `hover X Y1 Y2` (pointer sweeps Y1..Y2 and back),
 //!                          `drag-id ID DX` (holds ID's center and sweeps DX points either way),
 //!                          `sweep-id ID DX DY` (holds ID's center and moves DX DY points in
 //!                          even steps, one way: a long pan into parts not seen yet),
@@ -1267,6 +1269,24 @@ impl Harness {
                                 ScrollEvent {
                                     position: pos,
                                     delta: ScrollDelta::Pixels(point(px(0.0), px(dir * dy))),
+                                    ..Default::default()
+                                },
+                            );
+                        })?
+                    }
+                    "wheel" => {
+                        // A mouse wheel (line steps): zooms the viewer about the pointer, in for
+                        // 60 frames, then out.
+                        let (pos, lines) = (Self::point(num(0)?, num(1)?), num(2)?);
+                        self.cx
+                            .simulate_mouse_move(w, pos, None, Modifiers::default());
+                        self.bench(&name, frames, |h, i| {
+                            let dir = if (i / 60) % 2 == 0 { -1.0 } else { 1.0 };
+                            h.cx.simulate_event(
+                                h.window,
+                                ScrollEvent {
+                                    position: pos,
+                                    delta: ScrollDelta::Lines(point(0.0, dir * lines)),
                                     ..Default::default()
                                 },
                             );
