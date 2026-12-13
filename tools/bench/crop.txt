@@ -1,0 +1,17 @@
+# Crop dragging benchmark (docs/perf/crop-drag.md). Run on a release build:
+#   cargo build --release -p flexdrum --features ui-test --bin flexdrum-uitest
+#   FLEXDRUM_BENCH_NATURAL=1 target/release/flexdrum-uitest [--scale 2] tools/bench/crop.txt
+# A simulator preview with crops. `drag-id` holds a crop handle and sweeps the pointer 60 points
+# either way, 300 frames: every frame resizes the crop.
+sim
+idle 60
+drag 403.9 80 696.6 324.1
+idle 30
+bench resize-1crop 300 drag-id crop-handle-e 60
+bench corner-1crop 300 drag-id crop-handle-se 40
+# Two more crops: the filmstrip shows three crop cells.
+drag 420 400 520 470
+drag 560 400 660 470
+click-id crop-cell-0-0
+idle 30
+bench resize-3crops 300 drag-id crop-handle-e 60
