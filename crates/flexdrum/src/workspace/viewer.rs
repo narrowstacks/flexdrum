@@ -530,16 +530,18 @@ impl Workspace {
 
     fn on_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) {
         let local = self.local(ev.position);
+        // The brush ring and the densitometer's loupe show only in the viewer: a hover draws it
+        // alone, not every region on each pointer move.
         if self.brushing() {
             self.dust_ui.hover = Some(local);
             if self.gesture.is_none() {
-                return cx.notify();
+                return self.notify_viewer(cx);
             }
         }
         if self.dens.on {
             self.dens_hover(self.to_image_coords(ev.position), local);
             if self.gesture.is_none() {
-                return cx.notify();
+                return self.notify_viewer(cx);
             }
         }
         let Some(g) = self.gesture else { return };
