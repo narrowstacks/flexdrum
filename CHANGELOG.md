@@ -4,6 +4,16 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: Flexdrum no longer crashes at start on a system with no fonts installed. It uses a built-in font instead ([#552](https://github.com/narrowstacks/flexdrum/issues/552)).
+- Linux: no more font warnings in the log at every start ([#467](https://github.com/narrowstacks/flexdrum/issues/467)).
+- The Scan section no longer warns about low disk space for scans it will skip because their files already exist ([#523](https://github.com/narrowstacks/flexdrum/issues/523)).
+- Retry failed now keeps each scan's own film type, conversion and setting when you retry failed scans from different batches together ([#522](https://github.com/narrowstacks/flexdrum/issues/522)).
+- The shared roll fit at the end of a batch now uses the batch's own Print or Flat output, not the first frame's ([#442](https://github.com/narrowstacks/flexdrum/issues/442)).
+- macOS: Finder thumbnails of 3F files without saved previews are now turned the right way, and negatives show as positives. 3F files also get a document icon ([#240](https://github.com/narrowstacks/flexdrum/issues/240)).
+- Linux: when no Secret Service (GNOME Keyring, KWallet or KeePassXC) is running, Settings now says what to install to save the network secret ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
+
 ## [0.1.0]
 
 - Initial release.
