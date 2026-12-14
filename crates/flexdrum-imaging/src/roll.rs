@@ -21,6 +21,23 @@ pub struct RollFrame<'a> {
     pub rect: Option<(f32, f32, f32, f32)>,
 }
 
+/// The roll fit over whole scans: the one path Fit roll over marked scans and a finished
+/// batch's shared fit both take (#442). Each scan is `(image, size on the film in cm)`.
+/// `output` is the output the fit is for, chosen by the caller and never by the order of the
+/// scans: the selected scan's for Fit roll, the batch's own look for a batch. A scan whose
+/// output differs joins the fit with its own output kept, as a roll it joins later would.
+pub fn fit_scans(scans: &[(&Image, (f32, f32))], output: NegOutput) -> NegativeParams {
+    let frames: Vec<RollFrame> = scans
+        .iter()
+        .map(|&(image, size_cm)| RollFrame {
+            image,
+            size_cm: Some(size_cm),
+            rect: None,
+        })
+        .collect();
+    fit(&frames, output)
+}
+
 /// Fits one set of negative parameters over the frames. The film base is the median of the
 /// rebate samples found (an image with several crops is sampled once), else the clearest pixels
 /// over all frames. Each frame weighs the same in the range fit, clipped as `output` asks
