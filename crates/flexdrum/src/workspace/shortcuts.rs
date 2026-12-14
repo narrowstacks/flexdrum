@@ -405,7 +405,7 @@ pub fn normalize(keys: &str) -> Option<String> {
 }
 
 /// [`normalize`] as a Mac (`mac`) or a Windows or Linux computer reads the keys.
-fn normalize_for(keys: &str, mac: bool) -> Option<String> {
+pub(in crate::workspace) fn normalize_for(keys: &str, mac: bool) -> Option<String> {
     let (mods, key) = split(keys)?;
     let (mut ctrl, mut alt, mut shift, mut sup, mut sec, mut func) =
         (false, false, false, false, false, false);

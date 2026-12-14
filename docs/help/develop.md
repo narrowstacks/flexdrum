@@ -3,7 +3,7 @@ title: Develop a scan
 description: The sections of the Develop tab, from film type to dust repair and setups.
 section: film
 order: 10
-elements: section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups
+elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups
 ---
 The **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
 

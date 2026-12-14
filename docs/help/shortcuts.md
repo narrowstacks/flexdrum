@@ -3,7 +3,6 @@ title: Keyboard shortcuts
 description: All the keyboard shortcuts, and how to change them.
 section: scanners-help
 order: 30
-elements: inspector
 ---
 **Help > Keyboard Shortcuts** shows the shortcuts in the app. To change a shortcut, go to **Settings > Shortcuts**. This list shows the shortcuts that Flexdrum starts with.
 
@@ -98,7 +97,10 @@ On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key
 - **Minimize**: `⌘M` on macOS, `Ctrl+M` on Windows and Linux
 - **Enter Full Screen**: `⌃⌘F` on macOS, `F11` on Windows and Linux
 
-## Help
+## In help
 
-- **Flexdrum Help**: `F1` over a part of the window shows its topic.
-- **Go back** and **Go forward** in help: `⌘[` and `⌘]` on macOS, `Alt+←` and `Alt+→` on Windows and Linux.
+These keys work while help has the focus. You cannot change them.
+
+- **Go back**: `⌘[` on macOS, `Alt+Left` on Windows and Linux
+- **Go forward**: `⌘]` on macOS, `Alt+Right` on Windows and Linux
+- **Find in help**: `⌘F` on macOS, `Ctrl+F` on Windows and Linux

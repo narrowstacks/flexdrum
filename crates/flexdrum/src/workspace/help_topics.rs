@@ -46,7 +46,7 @@ mod generate {
         out
     }
 
-    /// The header every generated topic starts with, and a note for people who edit the file.
+    /// The front matter every generated topic starts with.
     fn header(
         title: &str,
         description: &str,
@@ -75,7 +75,7 @@ mod generate {
             "All the keyboard shortcuts, and how to change them.",
             "scanners-help",
             30,
-            "inspector",
+            "",
         );
         s += "**Help > Keyboard Shortcuts** shows the shortcuts in the app. To change a shortcut, \
           go to **Settings > Shortcuts**. This list shows the shortcuts that Flexdrum starts \
@@ -111,10 +111,23 @@ mod generate {
                 s += &format!("\n## {}\n\n{}\n", menu_title(group), lines.join("\n"));
             }
         }
-        s += "\n## Help\n\n\
-          - **Flexdrum Help**: `F1` over a part of the window shows its topic.\n\
-          - **Go back** and **Go forward** in help: `⌘[` and `⌘]` on macOS, `Alt+←` and `Alt+→` \
-          on Windows and Linux.\n";
+        // Back, Forward and Find are fixed keys of the help panel, not in the shortcut editor.
+        let nav = |mac: bool| {
+            let (back, forward, find) = super::super::help_panel::help_nav_keys(mac);
+            [back, forward, find].map(|k| {
+                let k = shortcuts::normalize_for(k, mac).expect("help keys read");
+                format!("`{}`", shortcuts::display_for(&k, mac))
+            })
+        };
+        let (m, o) = (nav(true), nav(false));
+        s += &format!(
+            "\n## In help\n\n\
+             These keys work while help has the focus. You cannot change them.\n\n\
+             - **Go back**: {} on macOS, {} on Windows and Linux\n\
+             - **Go forward**: {} on macOS, {} on Windows and Linux\n\
+             - **Find in help**: {} on macOS, {} on Windows and Linux\n",
+            m[0], o[0], m[1], o[1], m[2], o[2]
+        );
         s
     }
 
