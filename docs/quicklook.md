@@ -47,8 +47,8 @@ on the Mac (`docs/re/3f-format.md` section 5).
   certificate (`CODESIGN_IDENTITY="Developer ID Application: ..." tools/build-universal.sh`) with
   the hardened runtime, and the app notarized, or Gatekeeper and PlugInKit will not load the
   extensions. Sign the extensions first (the script does), then the app; the entitlements file is
-  `crates/flexdrum-quicklook/macos/extension.entitlements`. Code signing and notarization are
-  deferred project-wide, so this is not set up yet.
+  `crates/flexdrum-quicklook/macos/extension.entitlements`. The Release workflow signs and
+  notarizes them (`tools/release/macos.sh`).
 - If FlexColor or another app also ships Quick Look extensions for the Hasselblad `.fff` type,
   macOS picks one; disable the other in System Settings if Finder shows its thumbnails instead.
 
