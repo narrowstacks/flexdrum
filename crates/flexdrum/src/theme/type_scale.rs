@@ -78,8 +78,18 @@ impl TypeScale {
 }
 
 /// Figures of equal width, so changing values do not jiggle.
+///
+/// The two GPUI backends build the list differently: upstream GPUI keeps tag names as strings,
+/// GPUI Fast keeps checked four-byte tags.
 pub fn tabular_figures() -> FontFeatures {
-    FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+    #[cfg(feature = "gpui-fast")]
+    {
+        FontFeatures::new([(gpui_kit::FontFeatureTag::expect_valid(*b"tnum"), 1)])
+    }
+    #[cfg(not(feature = "gpui-fast"))]
+    {
+        FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+    }
 }
 
 /// Text roles for any element: `div().text_role(TextRole::Caption, cx)`.
