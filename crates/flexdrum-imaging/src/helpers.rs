@@ -35,8 +35,13 @@ pub fn percentile_sorted_pct(sorted: &[f32], pct: f32) -> Option<f32> {
     if sorted.is_empty() {
         return None;
     }
-    let i = ((sorted.len() - 1) as f32 * pct / 100.0).round() as usize;
-    Some(sorted[i.min(sorted.len() - 1)])
+    Some(sorted[percentile_rank_pct(sorted.len(), pct)])
+}
+
+/// Zero-based rank for a nonempty sample, with the rounding of [`percentile_sorted_pct`].
+pub(crate) fn percentile_rank_pct(len: usize, pct: f32) -> usize {
+    let i = ((len - 1) as f32 * pct / 100.0).round() as usize;
+    i.min(len - 1)
 }
 
 /// The median of `v`, the mean of the two middle elements when `len` is even (reorders `v`).

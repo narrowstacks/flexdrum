@@ -5,7 +5,7 @@
 //!
 //! Works on the linear scan, in the units of `negative.rs` (values over full scale).
 
-use crate::density::DensityScale;
+use crate::density::{DensityScale, density_cutoff};
 use crate::detect::{self, DetectOptions};
 use crate::image::Image;
 
@@ -15,6 +15,8 @@ const SCALE: DensityScale = DensityScale::full_scale();
 
 /// Long side of the work copy, pixels.
 const WORK_SIDE: usize = 1000;
+/// First sample considered clipped for rebate sampling.
+const CLIPPED: u16 = 16000;
 /// Densest film taken for rebate (the holder mask and opaque areas are denser), D.
 const MAX_D: f32 = 2.5;
 /// Clearest film taken for rebate: denser than open light in at least one channel, D.
@@ -152,14 +154,19 @@ fn region(img: &Image, b: [f32; 4]) -> Vec<[u16; 3]> {
     out
 }
 
-/// Whether a linear pixel (full scale 16383) can be film: unclipped, not open light, not opaque.
-pub(crate) fn is_film(p: [u16; 3]) -> bool {
-    film_density(p, SCALE).is_some()
+/// The same rejection rules as film_density on the engines' scale, for a whole fit.
+pub(crate) fn film_filter() -> impl Fn([u16; 3]) -> bool {
+    let dark = density_cutoff(|v| SCALE.density(f32::from(v)) > MAX_D);
+    let open = density_cutoff(|v| SCALE.density(f32::from(v)) >= OPEN_D);
+    move |[r, g, b]| {
+        let min = u32::from(r.min(g).min(b));
+        min >= dark && min < open && r.max(g).max(b) < CLIPPED
+    }
 }
 
 /// Summed density of a pixel when it can be film base: unclipped, not open light, not opaque.
 fn film_density(p: [u16; 3], scale: DensityScale) -> Option<f32> {
-    if p.iter().any(|&v| v >= 16000) {
+    if p.iter().any(|&v| v >= CLIPPED) {
         return None;
     }
     let d = p.map(|v| scale.density(f32::from(v)));
@@ -267,6 +274,16 @@ mod tests {
 
     /// Transmittance of a color negative: orange base, then `d` more density in every channel.
     const BASE: [f32; 3] = [0.70, 0.45, 0.22];
+
+    #[test]
+    fn film_filter_matches_density_checks_at_every_level() {
+        let keep = film_filter();
+        for v in 0..=u16::MAX {
+            for p in [[v; 3], [v, 1000, 15000], [15000, v, 15000]] {
+                assert_eq!(keep(p), film_density(p, SCALE).is_some(), "{p:?}");
+            }
+        }
+    }
 
     fn picture(b: [f32; 4]) -> Picture {
         Picture {

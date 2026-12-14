@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 
 use crate::color::GrayMix;
-use crate::density::DensityScale;
-use crate::helpers::percentile_sorted_pct;
+use crate::density::{DensityScale, density_cutoff};
+use crate::helpers::percentile_rank_pct;
 use crate::image::Image;
 use crate::pipeline::{Engine, band_rows, par_bands};
 use crate::rebate;
@@ -160,6 +160,32 @@ pub fn pixels(image: &Image) -> Vec<[u16; 3]> {
     image.data.as_chunks::<3>().0.to_vec()
 }
 
+/// Count linear levels once per channel. If too few samples pass the film
+/// or image filter, the fit uses the whole pool instead.
+fn histograms(
+    pixels: &[[u16; 3]],
+    keep: impl Fn([u16; 3]) -> bool,
+    minimum: usize,
+) -> ([Vec<u64>; 3], usize) {
+    // Include the full u16 range so even out-of-scale inputs retain their ranks.
+    let mut hist = std::array::from_fn(|_| vec![0u64; usize::from(u16::MAX) + 1]);
+    let mut count = 0;
+    for accepted in [true, false] {
+        for &p in pixels {
+            if keep(p) == accepted {
+                for c in 0..3 {
+                    hist[c][p[c] as usize] += 1;
+                }
+                count += 1;
+            }
+        }
+        if count >= minimum {
+            break;
+        }
+    }
+    (hist, count)
+}
+
 impl NegativeParams {
     /// Fits base and per-channel density range from a linear preview of the frame.
     /// `base` overrides the estimate (e.g. sampled from the rebate between frames).
@@ -200,29 +226,28 @@ impl NegativeParams {
         let base = base.unwrap_or_else(|| NegativeParams::estimate_base(&pool));
         // Range fit on image pixels only: the rebate and other clear film (density near 0 in every
         // channel) would pin all three black points to the base and leave the shadows unbalanced.
-        let dens: Vec<[f32; 3]> = pool
-            .iter()
-            .map(|px| std::array::from_fn(|c| density(px[c], base[c])))
-            .collect();
-        let image: Vec<&[f32; 3]> = dens
-            .iter()
-            .filter(|d| d.iter().any(|v| *v > 0.06))
-            .collect();
-        let pool: Vec<&[f32; 3]> = if image.len() * 10 > dens.len() {
-            image
-        } else {
-            dens.iter().collect()
-        };
+        let cutoff = base.map(|b| density_cutoff(|v| density(v, b) > 0.06));
+        let (hist, count) = histograms(
+            &pool,
+            |p| (0..3).any(|c| u32::from(p[c]) < cutoff[c]),
+            pool.len() / 10 + 1,
+        );
         let clip = clip.max(0.05);
         let mut d_min = [0.0; 3];
         let mut d_max = [0.0; 3];
         for c in 0..3 {
-            let mut d: Vec<f32> = pool.iter().map(|v| v[c]).collect();
-            d.sort_by(f32::total_cmp);
-            d_min[c] = percentile_sorted_pct(&d, clip).unwrap_or(0.0);
-            d_max[c] = percentile_sorted_pct(&d, 100.0 - clip)
-                .unwrap_or(0.0)
-                .max(d_min[c] + 0.05);
+            // Density falls as the sample rises. Reverse the ranks, keeping
+            // the original percentage rounding even at exact half steps.
+            let at = |pct| {
+                if count == 0 {
+                    return 0.0;
+                }
+                let rank = count - 1 - percentile_rank_pct(count, pct);
+                let v = tail_bin(hist[c].iter().enumerate(), rank as u64).unwrap();
+                density(v as u16, base[c])
+            };
+            d_min[c] = at(clip);
+            d_max[c] = at(100.0 - clip).max(d_min[c] + 0.05);
         }
         NegativeParams {
             base,
@@ -241,21 +266,11 @@ impl NegativeParams {
     /// 99.9th percentile ignores dust holes; clipped and open light around the film are left out
     /// (as for the rebate) unless there is next to nothing else.
     pub fn estimate_base(pixels: &[[u16; 3]]) -> [f32; 3] {
-        let film: Vec<[u16; 3]> = pixels
-            .iter()
-            .copied()
-            .filter(|&p| rebate::is_film(p))
-            .collect();
-        let pixels = if film.len() * 100 >= pixels.len() {
-            &film[..]
-        } else {
-            pixels
-        };
-        std::array::from_fn(|c| {
-            let mut v: Vec<u16> = pixels.iter().map(|p| p[c]).collect();
-            v.sort_unstable();
-            let i = ((v.len().max(1) - 1) as f32 * 0.999) as usize;
-            (f32::from(*v.get(i).unwrap_or(&16383)) / 16383.0).max(1e-4)
+        let (hist, count) = histograms(pixels, rebate::film_filter(), pixels.len().div_ceil(100));
+        let rank = (count.saturating_sub(1) as f32 * 0.999) as u64;
+        hist.map(|bins| {
+            let v = tail_bin(bins.iter().enumerate(), rank).unwrap_or(16383);
+            (v as f32 / 16383.0).max(1e-4)
         })
     }
 
@@ -742,6 +757,70 @@ impl Engine for Modern {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn histogram_fit_matches_sorted_densities() {
+        use crate::helpers::percentile_sorted_pct;
+        let mut state = 12345u32;
+        let mut pixels: Vec<_> = (0..10001)
+            .map(|_| {
+                std::array::from_fn(|_| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (state >> 18) as u16
+                })
+            })
+            .collect();
+        pixels.extend([[0; 3], [u16::MAX; 3]]);
+        let mut clear = vec![[16383; 3]; 100];
+        clear[..10].fill([123; 3]);
+        for region in [vec![], vec![[0; 3]], clear, pixels] {
+            for given in [None, Some([0.80, 0.55, 0.30])] {
+                let base = given.unwrap_or_else(|| {
+                    let keep = rebate::film_filter();
+                    let mut film: Vec<_> = region.iter().copied().filter(|&p| keep(p)).collect();
+                    if film.len() * 100 < region.len() {
+                        film.clone_from(&region);
+                    }
+                    std::array::from_fn(|c| {
+                        let mut v: Vec<_> = film.iter().map(|p| p[c]).collect();
+                        v.sort_unstable();
+                        let i = (v.len().saturating_sub(1) as f32 * 0.999) as usize;
+                        (f32::from(*v.get(i).unwrap_or(&16383)) / 16383.0).max(1e-4)
+                    })
+                });
+                let all: Vec<[f32; 3]> = region
+                    .iter()
+                    .map(|p| std::array::from_fn(|c| density(p[c], base[c])))
+                    .collect();
+                let mut image: Vec<_> = all
+                    .iter()
+                    .copied()
+                    .filter(|p| p.iter().any(|&v| v > 0.06))
+                    .collect();
+                if image.len() * 10 <= all.len() {
+                    image = all;
+                }
+                for clip in [0.05, 0.1, 0.5, 12.5] {
+                    let fit = NegativeParams::analyze_regions(
+                        std::slice::from_ref(&region),
+                        given,
+                        NegOutput::Flat,
+                        clip,
+                    );
+                    assert_eq!(fit.base, base);
+                    for c in 0..3 {
+                        let mut d: Vec<_> = image.iter().map(|p| p[c]).collect();
+                        d.sort_by(f32::total_cmp);
+                        let lo = percentile_sorted_pct(&d, clip).unwrap_or_default();
+                        let hi = percentile_sorted_pct(&d, 100.0 - clip)
+                            .unwrap_or_default()
+                            .max(lo + 0.05);
+                        assert_eq!((fit.d_min[c], fit.d_max[c]), (lo, hi));
+                    }
+                }
+            }
+        }
+    }
 
     /// Open light around the film (clipped, a fifth of the scan) must not become the base: the
     /// estimate comes from the film, where a patch of clear base shows.
