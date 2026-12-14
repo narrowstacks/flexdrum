@@ -502,8 +502,8 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
 }
 
 /// The OS always has its credential store.
-pub fn secret_store_running() -> bool {
-    true
+pub fn secret_store_state() -> super::SecretStoreState {
+    super::SecretStoreState::Ready
 }
 
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {

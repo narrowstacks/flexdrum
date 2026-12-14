@@ -94,10 +94,17 @@ pub fn notification_events() -> Option<async_channel::Receiver<super::Notificati
 
 pub fn set_badge(_failed: u32) {}
 
-// Secrets live in the freedesktop Secret Service (GNOME Keyring, KWallet) over D-Bus, through
-// oo7 as GPUI uses it. Items are found by the `service` and `account` attributes, the names the
-// macOS Keychain uses. The calls block the caller, as the Keychain's do, and the keyring may ask
-// to be unlocked first.
+// Secrets live in the freedesktop Secret Service (GNOME Keyring, KWallet, KeePassXC) over D-Bus,
+// through oo7 as GPUI uses it. Items are found by the `service` and `account` attributes, the
+// names the macOS Keychain uses, in the store's default collection. The calls block the caller,
+// as the Keychain's do, and the store may ask to be unlocked first.
+//
+// Only saving makes a default collection when the store has none. Reading and removing never
+// do: on a store with no default keyring (GNOME Keyring started without PAM, KeePassXC with no
+// exposed group) that shows a "new keyring" or "new database" dialog, and reading happens at
+// start (#469).
+
+use oo7::dbus::{Collection, Service};
 
 const SECRET_SERVICE: &str = "Flexdrum";
 
@@ -105,52 +112,61 @@ fn secret_attributes(account: &str) -> [(&'static str, &str); 2] {
     [("service", SECRET_SERVICE), ("account", account)]
 }
 
-/// The default collection; Err when no Secret Service is running.
-async fn connect() -> Result<oo7::Keyring, String> {
-    oo7::Keyring::new()
+/// The Secret Service; Err when none answers on the session bus.
+async fn service() -> Result<Service, String> {
+    Service::new()
         .await
-        .map_err(|e| format!("no Secret Service (GNOME Keyring or KWallet) is running: {e}"))
+        .map_err(|e| format!("no Secret Service is running: {e}"))
 }
 
-/// Unlocks it, which may show the desktop's unlock prompt.
-async fn unlock(keyring: &oo7::Keyring) -> Result<(), String> {
-    keyring
-        .unlock()
+/// The store's default collection, None when it has none.
+async fn default_collection(service: &Service) -> Result<Option<Collection>, String> {
+    service
+        .with_alias(Service::DEFAULT_COLLECTION)
         .await
-        .map_err(|e| format!("the keyring is locked: {e}"))
+        .map_err(|e| format!("Secret Service: {e}"))
 }
 
-/// The default collection, unlocked; Err says why there is none to use.
-async fn keyring() -> Result<oo7::Keyring, String> {
-    let keyring = connect().await?;
-    unlock(&keyring).await?;
-    Ok(keyring)
+/// Unlocks `c` when it is locked, which may show the store's unlock prompt.
+async fn unlock(c: &Collection) -> Result<(), String> {
+    if c.is_locked().await.unwrap_or(true) {
+        c.unlock(None)
+            .await
+            .map_err(|e| format!("the keyring is locked: {e}"))?;
+    }
+    Ok(())
 }
 
-/// None when the secret is not stored, and also when no Secret Service is running: nothing can
-/// be stored then, and a machine without one (a minimal desktop) should not warn at every start.
-/// Saving reports it instead.
+/// None when the secret is not stored, and also when no Secret Service is running or it has no
+/// default collection: nothing can be stored then, and a machine without one (a minimal
+/// desktop) should not warn at every start. Saving reports it instead.
 pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     futures_lite::future::block_on(async {
-        let keyring = match connect().await {
-            Ok(k) => k,
+        let service = match service().await {
+            Ok(s) => s,
             Err(e) => {
                 log::info!("secrets last for the session: {e}");
                 return Ok(None);
             }
         };
+        let Some(c) = default_collection(&service).await? else {
+            log::info!("secrets last for the session: the Secret Service has no default keyring");
+            return Ok(None);
+        };
         // A keyring left locked (its prompt dismissed) is an error, not an empty store.
-        unlock(&keyring).await?;
-        let items = keyring
+        unlock(&c).await?;
+        let items = c
             .search_items(&secret_attributes(account))
             .await
             .map_err(|e| format!("Secret Service: {e}"))?;
         let Some(item) = items.first() else {
             return Ok(None);
         };
-        item.unlock()
-            .await
-            .map_err(|e| format!("Secret Service: {e}"))?;
+        if item.is_locked().await.unwrap_or(true) {
+            item.unlock(None)
+                .await
+                .map_err(|e| format!("Secret Service: {e}"))?;
+        }
         let secret = item
             .secret()
             .await
@@ -161,37 +177,64 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     })
 }
 
-/// Whether a Secret Service answers on the session bus (locked or not).
-pub fn secret_store_running() -> bool {
-    futures_lite::future::block_on(connect()).is_ok()
-}
-
-pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
+/// Whether a Secret Service answers on the session bus, and whether it has a default
+/// collection to save in (locked or not).
+pub fn secret_store_state() -> super::SecretStoreState {
     futures_lite::future::block_on(async {
-        keyring()
-            .await?
-            .create_item(
-                &format!("{SECRET_SERVICE} ({account})"),
-                &secret_attributes(account),
-                secret.as_bytes(),
-                true,
-            )
-            .await
-            .map_err(|e| format!("Secret Service: {e}"))
+        let Ok(service) = service().await else {
+            return super::SecretStoreState::Missing;
+        };
+        match default_collection(&service).await {
+            Ok(Some(_)) => super::SecretStoreState::Ready,
+            _ => super::SecretStoreState::NoDefault,
+        }
     })
 }
 
-/// With no Secret Service running nothing can be stored, so there is nothing to remove.
+/// Makes the default collection first when the store has none, which shows the store's own
+/// dialog for it.
+pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
+    futures_lite::future::block_on(async {
+        let service = service().await?;
+        let c = service
+            .default_collection()
+            .await
+            .map_err(|e| format!("no default keyring: {e}"))?;
+        unlock(&c).await?;
+        c.create_item(
+            &format!("{SECRET_SERVICE} ({account})"),
+            &secret_attributes(account),
+            secret.as_bytes(),
+            true,
+            None,
+        )
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("Secret Service: {e}"))
+    })
+}
+
+/// With no Secret Service running, or no default collection, nothing can be stored, so there
+/// is nothing to remove.
 pub fn secret_delete(account: &str) -> Result<(), String> {
     futures_lite::future::block_on(async {
-        let Ok(keyring) = connect().await else {
+        let Ok(service) = service().await else {
             return Ok(());
         };
-        unlock(&keyring).await?;
-        keyring
-            .delete(&secret_attributes(account))
+        let Some(c) = default_collection(&service).await? else {
+            return Ok(());
+        };
+        unlock(&c).await?;
+        for item in c
+            .search_items(&secret_attributes(account))
             .await
-            .map_err(|e| format!("Secret Service: {e}"))
+            .map_err(|e| format!("Secret Service: {e}"))?
+        {
+            item.delete(None)
+                .await
+                .map_err(|e| format!("Secret Service: {e}"))?;
+        }
+        Ok(())
     })
 }
 

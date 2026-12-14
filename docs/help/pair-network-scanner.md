@@ -34,4 +34,9 @@ Flexdrum keeps the secret in the system credential store. On Linux, this is a Se
 - **KeePassXC:** in the KeePassXC settings, turn on **Secret Service Integration**, then select a database group for it. Unlock the database before you start Flexdrum.
 - **A window manager without a desktop (Sway, Hyprland, i3):** start the keyring when you log in, for example with `gnome-keyring-daemon --start --components=secrets`. To unlock it when you log in, add `pam_gnome_keyring.so` to the PAM file of your login.
 
-Flexdrum is tested with GNOME Keyring on Ubuntu. The other Secret Services, and `pass-secret-service` and `oo7-daemon`, are not tested yet.
+If Settings says that the credential store has no default keyring, the store runs but has no place to keep the secret. This occurs when GNOME Keyring starts without PAM, or when KeePassXC has no database group for the Secret Service. Do one of these steps:
+
+- **GNOME Keyring:** open Passwords and Keys (`seahorse`), add a password keyring, and set it as the default.
+- **KeePassXC:** in the database settings, select a group for the Secret Service.
+
+Flexdrum is tested with GNOME Keyring: unlocked, locked, and with no default keyring. KeePassXC is tested with no database group. KWallet, `pass-secret-service` and `oo7-daemon` are not tested yet.

@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: Flexdrum no longer asks you to make a new keyring or KeePassXC database when it starts. If the credential store has no default keyring, Settings now tells you how to make one ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
+
 ## [0.1.1] - 2026-12-14
 
 ### Added
