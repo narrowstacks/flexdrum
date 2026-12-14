@@ -13,15 +13,26 @@ A Flextight connects through FireWire (IEEE 1394). Most modern computers do not 
 - Apple removed its FireWire drivers in macOS 26. Flexdrum has its own path for macOS 26 and later, but this path is not tested with a scanner.
 - An older Mac can be a scanner host for a newer computer. See [scan from another computer](help:network-host).
 
+## FireWire cards for a PC
+
+A desktop PC needs a PCI Express FireWire card. These cards work with a Flextight:
+
+- cards with a Texas Instruments (TI) FireWire chip
+- the StarTech PCI Express FireWire card
+
 ## Windows
 
 1. Put a FireWire card in the computer.
-2. Install FlexColor for Windows. We think that its installer adds the Hasselblad scanner driver. We tested only on a computer that already had FlexColor.
-3. Turn on the scanner. Make sure that the scanner uses the Hasselblad driver in Device Manager.
+2. Install FlexColor for Windows.
+3. Turn on the scanner. In Device Manager, the scanner shows as an imaging device with the name of the scanner.
+
+The FlexColor installer adds the Hasselblad driver files. These files give the scanner its name and connect it to the Windows scanner driver (`scsiscan.sys`). Hasselblad does not have its own driver program. Flexdrum then talks to the scanner through the standard Windows SCSI interface.
+
+We did not test Flexdrum on a computer that did not have FlexColor before.
 
 ## Linux
 
-Flexdrum reads the scanner through the Linux SCSI generic driver (`/dev/sg*`). This path is not tested with a scanner.
+Flexdrum reads the scanner through the Linux SCSI generic driver (`/dev/sg*`). This connection is tested with a scanner. Your user account must have permission to read and write the `/dev/sg*` device of the scanner.
 
 ## Connect
 

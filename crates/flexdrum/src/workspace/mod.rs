@@ -35,6 +35,7 @@ mod full_dust;
 mod fx;
 mod grid;
 mod help_panel;
+mod help_window;
 mod holder_popover;
 mod holders;
 mod host_compat;
