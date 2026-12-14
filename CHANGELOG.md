@@ -4,6 +4,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- Info cards in the inspector and in Settings now end with **More in Help**, which opens the help topic that tells more ([#653](https://github.com/narrowstacks/flexdrum/pull/653)).
+- New help topics: **Develop a scan**, **Color and color management**, one topic for each Settings pane, and a full list of keyboard shortcuts for macOS, Windows and Linux ([#653](https://github.com/narrowstacks/flexdrum/pull/653)).
+
 ### Changed
 
 - Help has Back and Forward buttons, and its search field is always at the top. In the help window, the topic list is in a sidebar beside the topic ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).

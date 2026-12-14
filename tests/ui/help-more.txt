@@ -1,0 +1,11 @@
+# An info card links to the help topic that tells more: "More in Help" in the Conversion card
+# closes the card and opens the Develop topic in the help panel.
+sim
+click-id tab-develop
+click-id help-conversion
+wait 100
+click-id help-card-conversion-more
+wait 100
+expect help: open=true topic=Some("develop")
+expect-visible help-panel
+shot help-more.png

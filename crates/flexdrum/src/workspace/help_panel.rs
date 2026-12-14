@@ -31,15 +31,26 @@ const PAGE_MAX_W: Pixels = px(640.);
 
 actions!(help_nav, [HelpBack, HelpForward, FindInHelp]);
 
+/// The keys of Back, Forward and Find in help on macOS (`mac`) or on Windows and Linux. The
+/// generated shortcuts topic lists them too.
+pub(super) fn help_nav_keys(mac: bool) -> (&'static str, &'static str, &'static str) {
+    if mac {
+        ("cmd-[", "cmd-]", "cmd-f")
+    } else {
+        ("alt-left", "alt-right", "ctrl-f")
+    }
+}
+
 /// Back, Forward and Find in help (the docked panel while a part of it has focus, and the help
 /// window). The actions live outside the `flexdrum` namespace, so the shortcut editor neither
 /// lists nor replaces them.
 pub(super) fn bind_help_keys(cx: &mut App) {
-    let (back, forward, find) = if crate::platform::MAC {
-        ("cmd-[", "cmd-]", "cmd-f")
-    } else {
-        ("alt-left", "alt-right", "ctrl-f")
-    };
+    let (back, forward, find) = help_nav_keys(crate::platform::MAC);
+    cx.set_global(crate::widgets::info::HelpOpener(|id, window, cx| {
+        if let Some(ws) = super::main_window::workspace(cx) {
+            ws.update(cx, |w, cx| w.show_help_topic(id, window, cx));
+        }
+    }));
     cx.bind_keys([
         KeyBinding::new(back, HelpBack, Some("Help && !Input")),
         KeyBinding::new(forward, HelpForward, Some("Help && !Input")),
@@ -217,6 +228,26 @@ impl Workspace {
             h.open = true;
         }
         cx.notify();
+    }
+
+    /// Opens help at topic `id` (an info card's "More in Help"), docked or in its window.
+    pub(super) fn show_help_topic(
+        &mut self,
+        id: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.go_to_topic(Some(id), cx);
+        if self.settings.help_window {
+            match self.help.window.clone() {
+                Some((handle, _)) => help_window::activate(handle, cx),
+                None => self.open_help_window(cx),
+            }
+        } else {
+            self.ensure_help_search(window, cx);
+            self.help.open = true;
+            cx.notify();
+        }
     }
 
     fn open_help_window(&mut self, cx: &mut Context<Self>) {

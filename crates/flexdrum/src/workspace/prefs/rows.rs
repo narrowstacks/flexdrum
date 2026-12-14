@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui_kit::component::StyledExt;
 use gpui_kit::*;
 
-use super::model::AppSettings;
+use super::model::{AppSettings, SettingsPane};
 use crate::theme::{TextRole, TextRoleExt, palette};
 use crate::widgets::{info_button, switch};
 use crate::workspace::Workspace;
@@ -15,6 +15,12 @@ use crate::workspace::testid::tid;
 /// Width of the label column and height of one control line in a Settings row.
 const LABEL_W: f32 = 160.;
 const ROW_H: f32 = 28.;
+
+/// The Settings pane on screen, set while Settings draws, so a row's info card can link to the
+/// pane's help topic.
+pub(in crate::workspace) struct ShownPane(pub SettingsPane);
+
+impl Global for ShownPane {}
 
 /// The setting that a Settings search result points at: its row (or group heading) is marked,
 /// and the pane scrolls it into view once.
@@ -123,6 +129,8 @@ impl Workspace {
                             ElementId::Name(format!("pref-info-{label}").into()),
                             label,
                             text,
+                            cx.try_global::<ShownPane>()
+                                .map(|p| super::super::help_topics::settings_topic_id(p.0)),
                             cx,
                         )
                     })),

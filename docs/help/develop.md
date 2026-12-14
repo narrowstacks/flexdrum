@@ -1,0 +1,60 @@
+---
+title: Develop a scan
+description: The sections of the Develop tab, from film type to dust repair and setups.
+section: film
+order: 10
+elements: inspector, section-film, section-conversion, section-levels, section-curves, section-sharpening, section-dust, section-setups
+---
+The **Develop** tab in the inspector changes how Flexdrum turns the scan data into a picture. The changes apply to the selected pictures. They do not change the scan data, so you can change them again at any time.
+
+To copy the adjustments of one picture to other pictures, use **Edit > Copy Adjustments** and **Edit > Paste Adjustments**. **Paste Some Adjustments** lets you select the groups to paste.
+
+## Film
+
+Select the film type: **Positive**, **Color negative**, **B&W negative** or **B&W positive**. **Auto** selects the film type from each preview. It looks for an orange film base and for neutral film. If Auto is not sure, the film type does not change.
+
+## Conversion
+
+The conversion engine turns the scan data into a positive picture.
+
+- **FlexColor**: the correction of FlexColor 4.8, as in the original app.
+- **Print**: on negatives, removes the film base in density space and gives contrast like a print. On positives, it sets the white balance in linear light and keeps the hue of soft highlights. Nothing clips.
+- **Flat**: a flat positive with no clipping, for work in other software.
+
+For negatives, **Sample neutral** sets the color balance from a gray or white in the picture. **Fit roll** makes one fit for the frames of a roll, so that they match. **Match reference** fits exposure, balance and contrast to a lab scan or a photo of the same frame. The match is a start point.
+
+**Export look as LUT** saves the color and tone of this develop as a .cube 3D LUT, for Resolve, Photoshop, darktable and other applications. A LUT does not contain sharpening or dust repair.
+
+## Adjust
+
+**Exposure**, **Contrast** and the color balance sliders change the whole picture. **Auto** fits the levels to the selected crop or to the whole picture. On negatives, it fits the film base and the ranges.
+
+## Levels
+
+**Shadow** and **Highlight** are the input levels that become black and white, on the FlexColor scale of 0 to 255. **Auto** sets them from the histogram of the selected crop.
+
+## Curves
+
+The FlexColor gradation curves, from 0 to 255.
+
+1. Click the curve to add a point. A curve can have up to 10 points.
+2. Drag a point to move it.
+3. Double-click a point to remove it.
+
+**RGB** changes all the channels together.
+
+## Color
+
+See [Color and color management](help:color).
+
+## Sharpening
+
+The FlexColor sharpening works as in FlexColor 4.8: **Grain limit** protects fine grain, and **Dark limit** protects the shadows. The modern sharpening works on the brightness in linear light. Its radius is on the film, so the result is the same at all resolutions. To judge the sharpening, view the picture at 100%.
+
+## Dust
+
+The FlexColor detector finds specks that are different from the area around them. **Auto** finds dust and scratches of all sizes. **Texture** repairs from the film nearby, with its grain.
+
+## Setups
+
+A setup is a named group of settings that you apply to the selected pictures. New positive previews start from the setup marked **+**, and new negative previews start from the setup marked **-**. You can import the setups of FlexColor. FlexColor setups develop with the FlexColor engine.
