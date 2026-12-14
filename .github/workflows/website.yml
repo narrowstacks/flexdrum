@@ -1,0 +1,72 @@
+# When a release is published (not when it is tagged: releases start as drafts), rebuilds the
+# website, narrowstacks/flexdrum-website, so its download buttons, version and changelog show the
+# new release. Prereleases are skipped, as the website shows only full releases.
+#
+# The website reads the releases at build time, and its Vercel builds are opt-in through a
+# [deploy] marker in the commit subject. So this pushes one commit to its main,
+# "chore: ship Flexdrum <v> [deploy]", which also copies this tag's CHANGELOG.md into
+# src/data/CHANGELOG.md (the website's fallback when the GitHub API can't be read). The commit
+# is made through the API, so nothing is cloned. Deep Field's release does the same.
+#
+# Secret: WEBSITE_DEPLOY_TOKEN, a fine-grained token with Contents read and write on
+# narrowstacks/flexdrum-website only. Without it the job only leaves a notice. Run it by hand
+# (Actions > Website, with a tag) to redo one. See docs/releasing.md.
+name: Website
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to ship to the website (v0.2.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Rebuild the website
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    env:
+      HAS_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN != '' }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: No website token
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::WEBSITE_DEPLOY_TOKEN is not set; the website was not rebuilt"
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TOKEN == 'true'
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Push the deploy commit
+        if: env.HAS_TOKEN == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DEPLOY_TOKEN }}
+          REPO: narrowstacks/flexdrum-website
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          HEAD_SHA=$(gh api "repos/$REPO/git/ref/heads/main" -q .object.sha)
+          BASE_TREE=$(gh api "repos/$REPO/git/commits/$HEAD_SHA" -q .tree.sha)
+          BLOB=$(base64 -w0 CHANGELOG.md | jq -Rs '{content: ., encoding: "base64"}' |
+            gh api "repos/$REPO/git/blobs" --input - -q .sha)
+          TREE=$(jq -n --arg base "$BASE_TREE" --arg blob "$BLOB" \
+            '{base_tree: $base, tree: [{path: "src/data/CHANGELOG.md", mode: "100644", type: "blob", sha: $blob}]}' |
+            gh api "repos/$REPO/git/trees" --input - -q .sha)
+          # The same tree as main when the changelog is already current: an empty commit then,
+          # which still carries the [deploy] marker.
+          NEW=$(gh api "repos/$REPO/git/commits" -f message="chore: ship Flexdrum $VERSION [deploy]" \
+            -f tree="$TREE" -f "parents[]=$HEAD_SHA" -q .sha)
+          # Not forced: if main moved since it was read, this fails rather than drop a commit.
+          # Run the workflow again then.
+          gh api -X PATCH "repos/$REPO/git/refs/heads/main" -f sha="$NEW" >/dev/null
+          echo "Pushed $NEW to $REPO main"
