@@ -130,6 +130,8 @@ impl Workspace {
                         SharedString::from(format!("help-card-{title}")),
                         &section_title(title),
                         help,
+                        crate::help::for_element(&format!("section-{}", title.to_lowercase()))
+                            .map(|t| t.id),
                         cx,
                     ))
                     // The card explains; a click on the button must not fold the section.

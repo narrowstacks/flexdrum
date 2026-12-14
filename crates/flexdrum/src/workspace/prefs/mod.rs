@@ -11,7 +11,7 @@ mod profiles;
 mod rows;
 mod scanner;
 mod scanning;
-mod search;
+pub(in crate::workspace) mod search;
 mod viewer;
 
 use std::collections::HashMap;
@@ -346,6 +346,7 @@ impl Workspace {
     fn preferences(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let current = self.settings.settings_pane;
+        cx.set_global(rows::ShownPane(current));
 
         let mut sidebar = div()
             .id("pref-panes")

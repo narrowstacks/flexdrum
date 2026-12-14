@@ -3,7 +3,7 @@ title: Make your first scan
 description: Put a holder in the scanner, make a preview, add crops and scan.
 section: scanning
 order: 0
-elements:
+elements: section-crops
 ---
 Before you start, [connect the scanner](help:connect-firewire) and [import the firmware](help:firmware).
 

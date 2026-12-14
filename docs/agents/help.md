@@ -59,3 +59,17 @@ The app reads a small Markdown subset; keep to it, so the app and the website sh
 - Say what is tested and what is not. Only the 848 is tested with real hardware.
 - A PR that changes what a person sees or does updates the topic that describes it.
 - `cargo test -p flexdrum --lib help` checks that links, sections, pictures and elements resolve.
+
+## Generated topics
+
+`shortcuts.md` and the `settings-*.md` topics are made from the code
+(`crates/flexdrum/src/workspace/help_topics.rs`): the shipped shortcuts, and the Settings search
+index with each row's info card. Do not edit them by hand. After a change to the shortcuts or to
+Settings, run `FLEXDRUM_WRITE_HELP=1 cargo test -p flexdrum --lib help_topics` and commit the
+changed files; the same test fails in CI when they are out of date.
+
+## More in Help
+
+An inspector section's info card links to the topic that claims `section-<title>` in its
+`elements` (for example `section-conversion`). A Settings row's info card links to its pane's
+`settings-*` topic.

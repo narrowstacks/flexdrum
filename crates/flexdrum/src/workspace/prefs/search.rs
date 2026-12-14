@@ -7,7 +7,7 @@ use crate::i18n::LOADER;
 
 /// Whether an index entry is a group title or a row label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(in crate::workspace) enum Kind {
     Group,
     Row,
 }
@@ -15,7 +15,7 @@ use Kind::*;
 
 /// Every group title and row label in Settings (message ids), by pane, in pane order.
 /// `index_names_every_row_in_the_pane_files` fails when a row is added without an entry here.
-pub(super) const INDEX: &[(SettingsPane, Kind, &str)] = &[
+pub(in crate::workspace) const INDEX: &[(SettingsPane, Kind, &str)] = &[
     (Connect, Group, "network-title"),
     (Connect, Row, "network-on-lan"),
     (Connect, Row, "network-host"),

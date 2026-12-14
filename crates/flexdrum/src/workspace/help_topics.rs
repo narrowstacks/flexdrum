@@ -1,0 +1,203 @@
+//! Help topics made from the code: the keyboard shortcuts (from the shipped shortcut set) and one
+//! topic for each Settings pane (from the Settings search index and the rows' info cards). The
+//! topics are checked in under `docs/help/` like the hand-written ones, so the website shows them
+//! too; a test fails when one is out of date, and writes them again with
+//! `FLEXDRUM_WRITE_HELP=1 cargo test -p flexdrum --lib help_topics`.
+
+use super::prefs::SettingsPane;
+
+/// The file name (without `.md`) of the topic for a Settings pane. Shortcuts has the
+/// keyboard shortcuts topic.
+pub(super) fn settings_topic_id(pane: SettingsPane) -> &'static str {
+    match pane {
+        SettingsPane::Connect => "settings-connect",
+        SettingsPane::Scan => "settings-scan",
+        SettingsPane::View => "settings-view",
+        SettingsPane::Color => "settings-color",
+        SettingsPane::Export => "settings-export",
+        SettingsPane::ScannerCare => "settings-scannercare",
+        SettingsPane::Application => "settings-application",
+        SettingsPane::Notifications => "settings-notifications",
+        SettingsPane::Shortcuts => "shortcuts",
+        SettingsPane::Developer => "settings-developer",
+    }
+}
+
+/// The generator runs in the test that checks the files, never in the app.
+#[cfg(test)]
+mod generate {
+    use std::collections::HashMap;
+
+    use super::settings_topic_id;
+    use crate::i18n::LOADER;
+    use crate::workspace::menus::menu_title;
+    use crate::workspace::prefs::SettingsPane;
+    use crate::workspace::prefs::search::{INDEX, Kind};
+    use crate::workspace::shortcuts::{self, GROUPS};
+
+    /// Every generated topic: (file name without `.md`, the file's text).
+    pub(super) fn generated() -> Vec<(String, String)> {
+        let mut out = vec![("shortcuts".to_string(), shortcuts_topic())];
+        for (n, pane) in SettingsPane::ALL.into_iter().enumerate() {
+            if let Some(text) = settings_topic(pane, n) {
+                out.push((settings_topic_id(pane).to_string(), text));
+            }
+        }
+        out
+    }
+
+    /// The header every generated topic starts with, and a note for people who edit the file.
+    fn header(
+        title: &str,
+        description: &str,
+        section: &str,
+        order: usize,
+        elements: &str,
+    ) -> String {
+        let mut s = format!(
+            "---\ntitle: {title}\ndescription: {description}\nsection: {section}\norder: {order}\n"
+        );
+        if !elements.is_empty() {
+            s += &format!("elements: {elements}\n");
+        }
+        s + "---\n"
+    }
+
+    /// The keyboard shortcuts topic: each menu's actions with their keys on macOS and on Windows and
+    /// Linux, in menu order.
+    fn shortcuts_topic() -> String {
+        let binds = shortcuts::defaults();
+        let mut s = header(
+            "Keyboard shortcuts",
+            "All the keyboard shortcuts, and how to change them.",
+            "scanners-help",
+            30,
+            "inspector",
+        );
+        s += "**Help > Keyboard Shortcuts** shows the shortcuts in the app. To change a shortcut, \
+          go to **Settings > Shortcuts**. This list shows the shortcuts that Flexdrum starts \
+          with.\n\n\
+          On macOS, ⌘ is the Command key, ⌥ is the Option key and ⇧ is the Shift key.\n";
+        for group in GROUPS {
+            let mut lines = Vec::new();
+            for (_, action, label) in shortcuts::ACTIONS.iter().filter(|(g, ..)| g == group) {
+                let keys: Vec<&str> = binds
+                    .iter()
+                    .filter(|b| b.action == *action)
+                    .map(|b| b.keys.as_str())
+                    .collect();
+                if keys.is_empty() {
+                    continue;
+                }
+                let shown = |mac: bool| {
+                    keys.iter()
+                        .map(|k| format!("`{}`", shortcuts::display_for(k, mac)))
+                        .collect::<Vec<_>>()
+                        .join(" or ")
+                };
+                let (mac, other) = (shown(true), shown(false));
+                lines.push(if mac == other {
+                    format!("- **{}**: {mac}", plain_label(label))
+                } else {
+                    format!(
+                        "- **{}**: {mac} on macOS, {other} on Windows and Linux",
+                        plain_label(label)
+                    )
+                });
+            }
+            if !lines.is_empty() {
+                s += &format!("\n## {}\n\n{}\n", menu_title(group), lines.join("\n"));
+            }
+        }
+        s += "\n## Help\n\n\
+          - **Flexdrum Help**: `F1` over a part of the window shows its topic.\n\
+          - **Go back** and **Go forward** in help: `⌘[` and `⌘]` on macOS, `Alt+←` and `Alt+→` \
+          on Windows and Linux.\n";
+        s
+    }
+
+    /// A menu label without the dots that tell that a dialog opens.
+    fn plain_label(label: &str) -> &str {
+        label
+            .trim_end_matches('\u{2026}')
+            .trim_end_matches("...")
+            .trim()
+    }
+
+    /// A Settings message's info card, as plain text for a topic.
+    fn info(id: &str) -> Option<String> {
+        for attr in ["info", "tooltip"] {
+            if LOADER.has_attr(id, attr) {
+                // One card names the screen's refresh rate (`$hz`), which a topic cannot know.
+                let args = HashMap::from([("hz", "".into())]);
+                let text = LOADER
+                    .get_attr_args_concrete(id, attr, args)
+                    .replace(['\u{2068}', '\u{2069}'], "")
+                    .replace(",  Hz.", ".");
+                let text = text.split("\n\n").collect::<Vec<_>>().join(" ");
+                return Some(text.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+        }
+        None
+    }
+
+    /// The topic for one Settings pane: its groups as headings, each row with its info card. None
+    /// for a pane with no rows in the index (Shortcuts has a topic of its own).
+    fn settings_topic(pane: SettingsPane, n: usize) -> Option<String> {
+        let rows: Vec<_> = INDEX.iter().filter(|(p, ..)| *p == pane).collect();
+        if !rows.iter().any(|(_, kind, _)| *kind == Kind::Row) {
+            return None;
+        }
+        let name = pane.label();
+        let mut s = header(
+            &format!("Settings: {name}"),
+            &format!("What each setting in the {name} pane does."),
+            "settings",
+            // After the hand-written Settings topics.
+            100 + n,
+            "",
+        );
+        s += &format!("Go to **Settings > {name}**.\n");
+        for (_, kind, id) in rows {
+            let label = LOADER.get(id);
+            match kind {
+                Kind::Group => s += &format!("\n## {label}\n\n"),
+                Kind::Row => {
+                    s += &match info(id) {
+                        Some(text) => format!("- **{label}**: {text}\n"),
+                        None => format!("- **{label}**\n"),
+                    }
+                }
+            }
+        }
+        Some(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::generate::generated;
+
+    /// The generated topics in `docs/help/` match what the code makes now. With
+    /// `FLEXDRUM_WRITE_HELP=1` the test writes them first.
+    #[test]
+    fn generated_help_topics_are_current() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/help");
+        let write = std::env::var_os("FLEXDRUM_WRITE_HELP").is_some();
+        let mut stale = Vec::new();
+        for (id, text) in generated() {
+            let path = dir.join(format!("{id}.md"));
+            if write {
+                std::fs::write(&path, &text).unwrap();
+            }
+            if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                stale.push(id);
+            }
+        }
+        assert!(
+            stale.is_empty(),
+            "out of date in docs/help: {stale:?}. Run FLEXDRUM_WRITE_HELP=1 cargo test -p \
+             flexdrum --lib help_topics, then check the diff"
+        );
+    }
+}

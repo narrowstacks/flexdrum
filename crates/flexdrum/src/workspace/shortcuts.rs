@@ -508,10 +508,15 @@ pub fn reserved(keys: &str) -> Option<String> {
 
 /// Keys as shown to people: macOS symbols on a Mac, "Ctrl+Shift+S" elsewhere.
 pub fn display(keys: &str) -> String {
+    display_for(keys, crate::platform::MAC)
+}
+
+/// Keys as a Mac (`mac`) or a Windows or Linux computer shows them, for the help topic that
+/// lists both.
+pub fn display_for(keys: &str, mac: bool) -> String {
     let Some((mods, key)) = split(keys) else {
         return keys.to_string();
     };
-    let mac = crate::platform::MAC;
     let key = match key {
         "left" if mac => "\u{2190}".to_string(),
         "right" if mac => "\u{2192}".to_string(),

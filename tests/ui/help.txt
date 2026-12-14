@@ -23,19 +23,19 @@ click-id help-forward
 expect help: open=true topic=Some("welcome") window=false back=3 forward=0
 click-id help-topics
 expect help: open=true topic=None
-expect-visible help-topic-shortcuts
+expect-visible help-topic-first-scan
 # The search field is always there: typing a word shows only the topics with it.
 click-id help-search
 type viewer
 expect-visible help-topic-viewer
-expect-hidden help-topic-shortcuts
+expect-hidden help-topic-welcome
 shot help-search.png
 keys secondary-a backspace
-expect-visible help-topic-shortcuts
-click-id help-topic-shortcuts
-expect topic=Some("shortcuts")
+expect-visible help-topic-welcome
+click-id help-topic-first-scan
+expect topic=Some("first-scan")
 click-id help-close
-expect help: open=false topic=Some("shortcuts")
+expect help: open=false topic=Some("first-scan")
 # Over the inspector F1 opens its topic; pressing it again over the same topic closes the panel.
 hover-id inspector
 keys f1

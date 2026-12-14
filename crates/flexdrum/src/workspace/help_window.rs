@@ -132,19 +132,15 @@ impl Render for HelpWindow {
         };
         let title_bar = self.title_bar(nav, cx);
         let body = div()
-            .id("help-window")
-            // "Workspace": the app's shortcuts reach this window too, so F1 (as the user set it)
-            // closes it. "Help": Back, Forward and Find.
-            .key_context("Workspace Help HelpWindow")
+            .id("help-window-body")
+            // "Help", inside "Workspace" below: Back, Forward and Find. The inner context wins
+            // over the app's shortcuts on the same keys (Cmd+[ rotates in the main window).
+            .key_context("Help HelpWindow")
             .track_focus(&self.focus)
             .size_full()
             .v_flex()
             .bg(p.panel)
             .text_color(p.fg)
-            .on_action(cx.listener(|this, _: &ToggleHelp, window, cx| {
-                this.ws.update(cx, |w, cx| w.help_window_closed(cx)).ok();
-                window.remove_window();
-            }))
             .on_action(cx.listener(|this, _: &FindInHelp, window, cx| {
                 let handle = this.search.read(cx).focus_handle(cx);
                 window.focus(&handle, cx);
@@ -162,25 +158,37 @@ impl Render for HelpWindow {
         // Back and Forward keys and mouse buttons, handled by the workspace.
         let ws = self.ws.clone();
         let back = ws.clone();
-        body.on_action(move |_: &super::help_panel::HelpBack, _, cx| {
-            back.update(cx, |w, cx| w.help_back(cx)).ok();
-        })
-        .on_action(move |_: &super::help_panel::HelpForward, _, cx| {
-            ws.update(cx, |w, cx| w.help_forward(cx)).ok();
-        })
-        .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), {
-            let ws = self.ws.clone();
-            move |_, _, cx| {
-                ws.update(cx, |w, cx| w.help_back(cx)).ok();
-            }
-        })
-        .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), {
-            let ws = self.ws.clone();
-            move |_, _, cx| {
+        let body = body
+            .on_action(move |_: &super::help_panel::HelpBack, _, cx| {
+                back.update(cx, |w, cx| w.help_back(cx)).ok();
+            })
+            .on_action(move |_: &super::help_panel::HelpForward, _, cx| {
                 ws.update(cx, |w, cx| w.help_forward(cx)).ok();
-            }
-        })
-        .into_any_element()
+            })
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), {
+                let ws = self.ws.clone();
+                move |_, _, cx| {
+                    ws.update(cx, |w, cx| w.help_back(cx)).ok();
+                }
+            })
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), {
+                let ws = self.ws.clone();
+                move |_, _, cx| {
+                    ws.update(cx, |w, cx| w.help_forward(cx)).ok();
+                }
+            });
+        // "Workspace": the app's shortcuts reach this window too, so F1 (as the user set it)
+        // closes it, as it closes the docked panel.
+        div()
+            .id("help-window")
+            .key_context("Workspace")
+            .size_full()
+            .on_action(cx.listener(|this, _: &ToggleHelp, window, cx| {
+                this.ws.update(cx, |w, cx| w.help_window_closed(cx)).ok();
+                window.remove_window();
+            }))
+            .child(body)
+            .into_any_element()
     }
 }
 

@@ -456,6 +456,7 @@ about-ijg = JPEG export is based in part on the work of the Independent JPEG Gro
 
 # The accessible name of the ⓘ button beside a setting. $label: the setting's label (Batch fit).
 info-about = About { $label }
+info-more-in-help = More in Help
 prefs-pane-connect = Connect
 prefs-pane-scan = Scan
 prefs-pane-view = View
