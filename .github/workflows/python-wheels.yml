@@ -1,5 +1,11 @@
-# Builds the flextight Python wheels (crates/flextight-py) and tests them against the simulator.
-# Nothing is published: the wheels are kept as workflow artifacts.
+# Builds the flextight Python wheels (crates/flextight-py) and an sdist, and tests them against
+# the simulator. They are kept as workflow artifacts. Run by hand with "publish" ticked
+# (Actions > Python wheels > Run workflow), it also uploads them to PyPI once every build has
+# passed. A version already on PyPI cannot be uploaded again: bump `version` in
+# crates/flextight-py/Cargo.toml first (Cargo "0.1.0-alpha.1" becomes PyPI "0.1.0a1").
+#
+# The upload uses PyPI trusted publishing, no token: the PyPI project `flextight` trusts this
+# repository's python-wheels.yml in the `pypi` environment.
 name: Python wheels
 
 on:
@@ -29,6 +35,11 @@ on:
       - "!crates/**/*.md"
       - "crates/flextight-py/README.md"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload to PyPI after the builds pass"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -86,3 +97,48 @@ jobs:
         with:
           name: wheel-${{ matrix.os }}-${{ matrix.target }}
           path: crates/flextight-py/dist/*.whl
+
+  sdist:
+    name: sdist
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/flextight-py
+          command: sdist
+          args: --out dist
+      - name: Build and test the sdist
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install crates/flextight-py/dist/*.tar.gz pytest
+          cd "$RUNNER_TEMP"
+          python -m pytest -q "$GITHUB_WORKSPACE/crates/flextight-py/tests"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: crates/flextight-py/dist/*.tar.gz
+
+  publish:
+    name: Upload to PyPI
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [wheels, sdist]
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/flextight
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist

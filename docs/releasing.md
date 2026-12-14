@@ -110,7 +110,7 @@ hand is a dry run that keeps everything as workflow artifacts.
 The MIT crates are meant for other programs: `flexdrum-pool`, `fff-format`, `flextight-transport`,
 `flextight` and `flextight-remote` on crates.io, and the `flextight` Python package
 (`crates/flextight-py`) on PyPI. The other crates are part of the app and say `publish = false`.
-Nothing is published yet, and no workflow publishes them.
+Both are published by hand-run workflows, never on a tag.
 
 - **Versions.** Each library has its own `version` and follows semver for its API, apart from the
   app. Bump a library only when it changes, and bump its `version = "..."` in
@@ -120,11 +120,15 @@ Nothing is published yet, and no workflow publishes them.
 - **Order.** A crate can only be published after the crates it uses: `flexdrum-pool`,
   `fff-format`, `flextight-transport`, `flextight`, `flextight-remote`.
   `cargo publish --workspace --dry-run` checks them all in that order.
-- **First publish.** crates.io takes the first version of a new crate only with an API token.
-  After that, add this repository as a trusted publisher for each crate, so a workflow can publish
-  with `rust-lang/crates-io-auth-action` and no stored token. PyPI can take a pending trusted
-  publisher for `flextight` before its first upload (`pypa/gh-action-pypi-publish`, fed by the
-  wheels from `python-wheels.yml` and an sdist).
+- **crates.io.** Actions > Publish crates > Run workflow (`publish-crates.yml`). Unticked, it
+  is a dry run. List crates to publish only those (each version can be published once). It uses
+  the `CARGO_REGISTRY_TOKEN` secret, because crates.io takes a new crate's first version only
+  with a token. Once each crate is on crates.io, adding this repository as its trusted publisher
+  lets the workflow move to `rust-lang/crates-io-auth-action` and the token go.
+- **PyPI.** Actions > Python wheels > Run workflow with "publish" ticked. It builds every wheel and
+  the sdist, tests them, then uploads in the `pypi` environment through PyPI trusted publishing
+  (project `flextight`, workflow `python-wheels.yml`, environment `pypi`). A pre-release is a
+  Cargo version like `0.1.0-alpha.1`, which becomes `0.1.0a1` on PyPI.
 
 ## Website
 
