@@ -83,6 +83,7 @@ gpui_kit::assets::icon_assets!(
         Settings,
         SlidersHorizontal,
         Spline,
+        SquareArrowOutUpRight,
         SquareDashed,
         Trash,
         TriangleAlert,

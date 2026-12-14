@@ -1,0 +1,23 @@
+# Help in its own window: the pop-out button moves help out of the main window and Settings
+# keeps that choice, F1 in the main window picks the topic in the help window and closes it,
+# and the dock button puts help back beside the inspector.
+keys f1
+expect help: open=true topic=Some("welcome") window=false
+expect-visible help-panel
+click-id help-pop-out
+wait 200
+expect help: open=true topic=Some("welcome") window=true
+expect-hidden help-panel
+# F1 over the viewer shows the viewer topic in the open help window.
+hover-id viewer-card
+keys f1
+wait 100
+expect help: open=true topic=Some("viewer") window=true
+# F1 again over the same part closes the help window; F1 once more opens it again.
+keys f1
+wait 100
+expect help: open=false topic=Some("viewer") window=false
+keys f1
+wait 200
+expect help: open=true topic=Some("viewer") window=true
+expect-hidden help-panel

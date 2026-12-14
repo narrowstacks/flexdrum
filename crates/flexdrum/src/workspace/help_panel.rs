@@ -14,6 +14,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use super::Workspace;
+use super::help_window::{self, HelpWindow};
 use super::testid::tid;
 use crate::help::{self, Block, Inline, Target, Topic};
 use crate::icons::IconName;
@@ -33,6 +34,8 @@ pub(super) struct HelpState {
     query: String,
     /// The topics that match `query`, found when the query changes.
     hits: Vec<&'static str>,
+    /// The help window, while it is open (`Settings::help_window`).
+    window: Option<(AnyWindowHandle, WeakEntity<HelpWindow>)>,
 }
 
 /// The tagged elements under the pointer, outermost first.
@@ -102,18 +105,103 @@ impl Workspace {
     /// F1 and Help > Flexdrum Help: open help for what the pointer is over, or close it when it
     /// already shows that.
     pub(super) fn toggle_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ensure_help_search(window, cx);
         let target = hovered_topic(cx).map(|t| t.id);
         let h = &mut self.help;
-        if h.open && (target.is_none() || target == h.topic) {
+        let close = h.open && (target.is_none() || target == h.topic);
+        if !close {
+            h.topic = target.or(h.topic).or(Some(help::HOME));
+        }
+        if self.settings.help_window {
+            match (close, self.help.window.clone()) {
+                (true, Some((handle, _))) => {
+                    self.help_window_closed(cx);
+                    help_window::close(handle, cx);
+                }
+                (_, Some((handle, _))) => {
+                    help_window::activate(handle, cx);
+                    self.help_changed(cx);
+                }
+                (_, None) => self.open_help_window(cx),
+            }
+            return;
+        }
+        self.ensure_help_search(window, cx);
+        let h = &mut self.help;
+        if close {
             h.open = false;
             // The search field leaves with the panel: give the keys back to the window.
             window.focus(&self.focus, cx);
         } else {
             h.open = true;
-            h.topic = target.or(h.topic).or(Some(help::HOME));
         }
         cx.notify();
+    }
+
+    fn open_help_window(&mut self, cx: &mut Context<Self>) {
+        self.help.open = true;
+        help_window::open(cx.entity(), cx);
+        cx.notify();
+    }
+
+    /// The help window is open: note it, so F1 and the menu can reach it.
+    pub(super) fn help_window_opened(
+        &mut self,
+        handle: AnyWindowHandle,
+        view: WeakEntity<HelpWindow>,
+        cx: &mut Context<Self>,
+    ) {
+        self.help.window = Some((handle, view));
+        cx.notify();
+    }
+
+    /// The help window closed (its close button, F1 in it, or F1 here).
+    pub(super) fn help_window_closed(&mut self, cx: &mut Context<Self>) {
+        self.help.window = None;
+        self.help.open = false;
+        cx.notify();
+    }
+
+    /// Moves help into its own window, and keeps that choice for next time.
+    fn pop_out_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.help_window = true;
+        self.save_settings(cx);
+        window.focus(&self.focus, cx);
+        self.open_help_window(cx);
+    }
+
+    /// Puts help back beside the inspector, and keeps that choice for next time.
+    fn dock_help(&mut self, cx: &mut Context<Self>) {
+        self.settings.help_window = false;
+        self.save_settings(cx);
+        if let Some((handle, _)) = self.help.window.take() {
+            help_window::close(handle, cx);
+        }
+        self.help.open = true;
+        if let Some(main) = super::main_window::window(cx) {
+            help_window::activate(main, cx);
+        }
+        cx.notify();
+    }
+
+    /// Redraws what shows help: the docked panel, or the help window.
+    fn help_changed(&mut self, cx: &mut Context<Self>) {
+        match self.help.window.as_ref().and_then(|(_, v)| v.upgrade()) {
+            Some(view) => view.update(cx, |_, cx| cx.notify()),
+            None => cx.notify(),
+        }
+    }
+
+    /// A change in a help search field: a new query, or Enter, which opens the first match.
+    pub(super) fn help_search(&mut self, query: String, enter: bool, cx: &mut Context<Self>) {
+        if enter {
+            if let Some(id) = self.help.hits.first().copied() {
+                self.show_topic(Some(id), cx);
+            }
+        } else if query != self.help.query {
+            self.help.hits = help::search(&query).iter().map(|t| t.id).collect();
+            self.help.query = query;
+            self.help_changed(cx);
+        }
     }
 
     /// Creates the search field the first time help opens.
@@ -127,22 +215,14 @@ impl Workspace {
         let sub = cx.subscribe_in(
             &input,
             window,
-            |this: &mut Self, i, ev: &InputEvent, _, cx| match ev {
-                InputEvent::Change => {
-                    let query = i.read(cx).value().to_string();
-                    if query != this.help.query {
-                        this.help.hits = help::search(&query).iter().map(|t| t.id).collect();
-                        this.help.query = query;
-                        cx.notify();
-                    }
-                }
-                // Enter opens the first match.
-                InputEvent::PressEnter { .. } => {
-                    if let Some(id) = this.help.hits.first().copied() {
-                        this.show_topic(Some(id), cx);
-                    }
-                }
-                _ => {}
+            |this: &mut Self, i, ev: &InputEvent, _, cx| {
+                let enter = match ev {
+                    InputEvent::Change => false,
+                    InputEvent::PressEnter { .. } => true,
+                    _ => return,
+                };
+                let query = i.read(cx).value().to_string();
+                this.help_search(query, enter, cx);
             },
         );
         self._subscriptions.push(sub);
@@ -151,7 +231,7 @@ impl Workspace {
 
     fn show_topic(&mut self, id: Option<&'static str>, cx: &mut Context<Self>) {
         self.help.topic = id;
-        cx.notify();
+        self.help_changed(cx);
     }
 
     fn follow(&mut self, target: &Target, cx: &mut Context<Self>) {
@@ -165,16 +245,39 @@ impl Workspace {
         }
     }
 
+    /// The docked help panel, when help is open and not in its own window.
     pub(super) fn help_column(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.help.open {
+        if !self.help.open || self.settings.help_window {
             return None;
         }
+        let p = palette(cx);
+        let search = self.help.search.clone();
+        let panel = self
+            .help_view(false, search.as_ref(), cx)
+            .into_any_element();
+        Some(
+            tid(
+                "help-panel",
+                card(panel, &p).w(HELP_W).flex_shrink_0().h_full(),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// The header, then the topic or the topic list. `in_window`: for the help window, which
+    /// has a button to dock help again in place of the close button.
+    pub(super) fn help_view(
+        &self,
+        in_window: bool,
+        search: Option<&Entity<InputState>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = palette(cx);
         let topic = self.help.topic.and_then(help::topic);
         let title = topic.map_or_else(|| crate::t!("help-topics"), |t| t.title.to_string());
         let body = match topic {
             Some(t) => self.topic_body(t, cx),
-            None => self.topic_list(cx),
+            None => self.topic_list(search, cx),
         };
         let header = div()
             .h_flex()
@@ -202,38 +305,46 @@ impl Workspace {
                     .font_semibold()
                     .child(title),
             )
-            .child(tid(
-                "help-close",
-                tool_button("help-close", IconName::X, crate::t!("help-close"))
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_help(window, cx))),
-            ));
-        let panel = div()
-            .v_flex()
-            .size_full()
-            .child(header)
-            .child(
-                div()
-                    .id("help-body")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body),
-            )
-            .into_any_element();
-        Some(
-            tid(
-                "help-panel",
-                card(panel, &p).w(HELP_W).flex_shrink_0().h_full(),
-            )
-            .into_any_element(),
+            .map(|d| {
+                if in_window {
+                    d.child(tid(
+                        "help-dock",
+                        tool_button("help-dock", IconName::PanelRight, crate::t!("help-dock"))
+                            .on_click(cx.listener(|this, _, _, cx| this.dock_help(cx))),
+                    ))
+                } else {
+                    d.child(tid(
+                        "help-pop-out",
+                        tool_button(
+                            "help-pop-out",
+                            IconName::SquareArrowOutUpRight,
+                            crate::t!("help-pop-out"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.pop_out_help(window, cx))),
+                    ))
+                    .child(tid(
+                        "help-close",
+                        tool_button("help-close", IconName::X, crate::t!("help-close")).on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_help(window, cx)),
+                        ),
+                    ))
+                }
+            });
+        div().v_flex().size_full().child(header).child(
+            div()
+                .id("help-body")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(body),
         )
     }
 
     /// The search field, then the matches or every topic by section.
-    fn topic_list(&self, cx: &mut Context<Self>) -> Div {
+    fn topic_list(&self, search: Option<&Entity<InputState>>, cx: &mut Context<Self>) -> Div {
         let p = palette(cx);
         let mut body = div().v_flex().gap_2().p_3();
-        if let Some(input) = &self.help.search {
+        if let Some(input) = search {
             body = body.child(tid(
                 "help-search",
                 Input::new(input).small().cleanable(true),
@@ -456,8 +567,10 @@ impl Workspace {
     /// The panel's state for the UI test harness.
     pub(super) fn help_state(&self) -> String {
         format!(
-            "help: open={} topic={:?}\n",
-            self.help.open, self.help.topic
+            "help: open={} topic={:?} window={}\n",
+            self.help.open,
+            self.help.topic,
+            self.help.window.is_some()
         )
     }
 }

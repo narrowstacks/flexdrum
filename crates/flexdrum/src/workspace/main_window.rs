@@ -51,6 +51,12 @@ pub(super) fn workspace(cx: &App) -> Option<Entity<Workspace>> {
     cx.try_global::<MainWindow>()?.workspace.as_ref()?.upgrade()
 }
 
+/// The main window, when it is open.
+pub(super) fn window(cx: &App) -> Option<AnyWindowHandle> {
+    workspace(cx)?;
+    cx.try_global::<MainWindow>()?.window
+}
+
 /// Notes the main window's workspace, from `Workspace::new` (so the UI test harness, which
 /// builds its own window, has one too).
 pub(super) fn register(workspace: WeakEntity<Workspace>, window: AnyWindowHandle, cx: &mut App) {
