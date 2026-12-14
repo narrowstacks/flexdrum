@@ -100,7 +100,7 @@ jobs:
 
   sdist:
     name: sdist
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -128,7 +128,7 @@ jobs:
     name: Upload to PyPI
     if: github.event_name == 'workflow_dispatch' && inputs.publish
     needs: [wheels, sdist]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment:
       name: pypi
       url: https://pypi.org/p/flextight
