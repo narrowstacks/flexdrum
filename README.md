@@ -4,13 +4,22 @@ Open software for Hasselblad Flextight scanners.
 
 Flexdrum is a modern replacement for FlexColor, the scanning software that shipped with
 Imacon and Hasselblad Flextight film scanners. It is written in Rust with the GPUI toolkit and
-runs natively on current Macs, both Apple silicon and Intel. Windows builds run too; Linux is in
-progress.
+runs natively on macOS (Apple silicon and Intel), Windows (x64 and ARM64) and Linux (x86_64 and
+aarch64).
 
-> **Status: early.** The driver scans with a real Flextight 848 over FireWire on Windows and on
-> a Big Sur era iMac (previews, final scans, holder reading, autofocus and the detail view). The
-> ASFireWire path for macOS 26 and later and the other models have not run on hardware yet, and
-> much of the app has only been exercised against the built-in 848 simulator. See [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
+The first release, v0.1.0, came out on 2026-12-14. Download it from the
+[releases page](https://github.com/narrowstacks/flexdrum/releases/latest) or see
+[Installing](#installing). User guides are at
+[flexdrum.narrowstacks.dev/docs](https://flexdrum.narrowstacks.dev/docs/) and in the app's Help
+panel.
+
+> **Status: early.** The driver scans with a real Flextight 848 over FireWire on Windows, on Linux
+> (Ubuntu) and on a Big Sur era iMac (previews, final scans, holder reading, autofocus and the
+> detail view). Local FireWire scanning on macOS 26 and later has not run on a scanner yet
+> ([#520](https://github.com/narrowstacks/flexdrum/issues/520)); on those Macs, scan over the
+> network from a host that can reach the scanner. The other models are untested, and parts of the
+> app have only run against the built-in 848 simulator. See
+> [hardware bring-up](docs/roadmap/hardware-bring-up-848.md).
 
 ## Features
 
@@ -57,6 +66,7 @@ progress.
 - **Libraries:** other programs can drive a scanner through the `flextight` crate's stable
   `flextight::api` module (Rust), or its Python bindings, which return scans as numpy arrays,
   locally or through a scanner host. See [crates/flextight-py](crates/flextight-py/README.md).
+  These are not on crates.io or PyPI yet; use them from this repository for now.
 
 [docs/flexcolor-feature-parity.md](docs/flexcolor-feature-parity.md) compares every FlexColor
 feature with Flexdrum's, and [docs/roadmap/ROADMAP.md](docs/roadmap/ROADMAP.md) lists what is
@@ -64,12 +74,16 @@ planned.
 
 ## Supported scanners
 
-The Flextight 848 is the first target and the only one tested. The driver already recognizes the
+The Flextight 848 is the first target and the only one tested: on Windows, on Linux and on macOS
+11 (Big Sur). The driver already recognizes the
 other models (343, 646, 949, X1, X5), but supporting them needs testing on real hardware
 and, for some, different firmware files.
 
 On macOS 26 and later, FireWire scanners are reached through the ASFireWire driver's SCSI task
-interface. On Windows the scanner must be bound to the `scsiscan` still-image driver with
+interface. That path is not tested on a scanner yet
+([#520](https://github.com/narrowstacks/flexdrum/issues/520)). On Linux the scanner appears as a
+SCSI generic device through `firewire-sbp2`; the `.deb` installs a udev rule that gives the
+logged-in user access (the Homebrew `flexctl` cask prints the same rule). On Windows the scanner must be bound to the `scsiscan` still-image driver with
 Hasselblad's INF.
 
 ## Firmware
@@ -85,9 +99,11 @@ Flexdrum never writes to scanner flash.
 
 ## Installing
 
-Downloads are on the [releases page](https://github.com/narrowstacks/flexdrum/releases) once the
-first release is out: a DMG for macOS 11 and later, an installer for Windows 10 and 11 (x64 and
-ARM64), and an AppImage and `.deb` for Linux. The app updates itself.
+Downloads are on the [releases page](https://github.com/narrowstacks/flexdrum/releases/latest):
+a DMG for macOS 11 and later, an installer for Windows 10 and 11 (x64 and
+ARM64), and an AppImage and `.deb` for Linux (x86_64 and aarch64). The macOS and Windows builds are
+signed, and the app updates itself. Install steps for each system are in the
+[guides](https://flexdrum.narrowstacks.dev/docs/).
 
 With Homebrew on macOS or Linux (on Linux, Homebrew 6.0 or later installs the AppImage):
 
@@ -183,7 +199,7 @@ Each crate has its own README.
 | `docs/roadmap` | Planned work, one file per item, indexed in [ROADMAP.md](docs/roadmap/ROADMAP.md) |
 | `docs/hardware` | Hardware bring-up session plans |
 | `docs/perf`, `docs/research` | Performance measurements and research notes |
-| `docs/help` | The app's in-app help topics |
+| `docs/help` | The user guides: the app's Help panel and the website's `/docs` read these files |
 | `examples/scripts` | Shell and Python scripts that use `flexctl` ([guide](docs/cli-examples.md)) |
 | `tests/ui` | Scripts for the offscreen UI tests |
 | `tools` | Build, test and local analysis scripts |
