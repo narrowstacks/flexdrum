@@ -9,6 +9,9 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - Help: topics are grouped in sections and have a search field. 14 topics cover install, first scan, network scanning, export and more. Each topic has **Open on the Website** ([#553](https://github.com/narrowstacks/flexdrum/pull/553)).
 - Help can open in a window of its own. Click the pop-out button in the help panel; Flexdrum remembers the choice ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
 - Help now names FireWire cards that work (cards with a TI chip, and the StarTech PCIe card) ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
+- Twelve included themes: Catppuccin (Latte, Frappé, Macchiato, Mocha), Dracula, Gruvbox Dark and Light, Nord, Rosé Pine, Solarized Dark and Light, and Tokyo Night. They never change the viewer or the colors of your pictures ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
+- **Settings > Application** now has one **Theme** menu for the built-in, included and custom themes. Hover over a theme to preview it; close the menu to go back ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
+- A new **Themes** help topic tells how to select a theme and make your own theme file ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
 
 ### Fixed
 

@@ -1,0 +1,22 @@
+{
+  "name": "Nord",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#242933",
+    "panel": "#2e3440",
+    "raised": "#3b4252",
+    "hover": "#434c5e",
+    "border": "#4c566a"
+  },
+  "text": {
+    "fg": "#eceff4",
+    "muted": "#d8dee9",
+    "disabled": "#a3abbb"
+  },
+  "accent": "#88c0d0",
+  "semantic": {
+    "danger": "#d08a91",
+    "ok": "#a3be8c",
+    "warn": "#ebcb8b"
+  }
+}

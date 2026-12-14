@@ -1,6 +1,7 @@
 //! User themes: JSON files in the config folder's Themes folder (docs/theming.md). A file names a
 //! built-in `base` and overrides any part of it; files that fail to read or validate are listed
-//! with the reason and never applied.
+//! with the reason and never applied. The included themes (`included`) load with them; a user
+//! file with the same name takes the included theme's place.
 
 use std::path::{Path, PathBuf};
 
@@ -31,24 +32,51 @@ pub struct ThemeError {
     pub message: String,
 }
 
-/// The themes found in the themes folder, kept as a global until Settings reloads them.
+/// The themes found in the themes folder and the included ones, kept as a global until Settings
+/// reloads them.
 #[derive(Clone, Debug, Default)]
 pub struct UserThemes {
     pub dir: PathBuf,
     pub themes: Vec<UserTheme>,
     pub errors: Vec<ThemeError>,
+    /// The included themes that no user file replaces (their `path` is empty).
+    pub included: Vec<UserTheme>,
 }
 
 impl Global for UserThemes {}
 
 impl UserThemes {
+    /// A user theme by name, else an included one.
     pub fn find(&self, name: &str) -> Option<&UserTheme> {
-        self.themes.iter().find(|t| t.spec.name == name)
+        self.themes
+            .iter()
+            .chain(&self.included)
+            .find(|t| t.spec.name == name)
+    }
+
+    /// Whether `name` is one of the user's own files (not an included theme).
+    pub fn is_users(&self, name: &str) -> bool {
+        self.themes.iter().any(|t| t.spec.name == name)
     }
 }
 
-/// Reads every `*.json` in `dir`, sorted by file name. A missing folder has no themes.
+/// Reads every `*.json` in `dir`, sorted by file name, then adds the included themes that no
+/// file replaces. A missing folder has no user themes.
 pub fn load(dir: &Path) -> UserThemes {
+    let mut out = load_files(dir);
+    out.included = super::included::all()
+        .into_iter()
+        .filter(|spec| !out.is_users(&spec.name))
+        .map(|spec| UserTheme {
+            warnings: Vec::new(),
+            spec,
+            path: PathBuf::new(),
+        })
+        .collect();
+    out
+}
+
+fn load_files(dir: &Path) -> UserThemes {
     let mut out = UserThemes {
         dir: dir.to_path_buf(),
         ..Default::default()
@@ -269,7 +297,26 @@ mod tests {
         assert_eq!(t.themes.len(), 1);
         assert_eq!(t.errors.len(), 2);
         assert!(t.find("One").is_some());
-        assert!(load(Path::new("/nonexistent/themes")).themes.is_empty());
+        assert!(t.find("Nord").is_some());
+        let none = load(Path::new("/nonexistent/themes"));
+        assert!(none.themes.is_empty());
+        assert_eq!(none.included.len(), crate::theme::included::all().len());
+    }
+
+    #[test]
+    fn a_user_file_replaces_an_included_theme_of_the_same_name() {
+        let dir = std::env::temp_dir().join(format!("flexdrum-themes-nord-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("nord.json"),
+            r##"{ "name": "Nord", "accent": "#123456" }"##,
+        )
+        .unwrap();
+        let t = load(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(t.is_users("Nord"));
+        assert!(t.included.iter().all(|i| i.spec.name != "Nord"));
+        assert_eq!(t.find("Nord").unwrap().spec.accent, Some(Color(0x123456)));
     }
 
     #[test]

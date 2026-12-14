@@ -1,0 +1,22 @@
+{
+  "name": "Dracula",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#191a21",
+    "panel": "#282a36",
+    "raised": "#343746",
+    "hover": "#44475a",
+    "border": "#44475a"
+  },
+  "text": {
+    "fg": "#f8f8f2",
+    "muted": "#c4c7d6",
+    "disabled": "#8591b8"
+  },
+  "accent": "#bd93f9",
+  "semantic": {
+    "danger": "#ff5757",
+    "ok": "#50fa7b",
+    "warn": "#f1fa8c"
+  }
+}

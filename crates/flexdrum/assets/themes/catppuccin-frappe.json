@@ -1,0 +1,22 @@
+{
+  "name": "Catppuccin Frappé",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#232634",
+    "panel": "#303446",
+    "raised": "#414559",
+    "hover": "#51576d",
+    "border": "#51576d"
+  },
+  "text": {
+    "fg": "#c6d0f5",
+    "muted": "#a5adce",
+    "disabled": "#979eb5"
+  },
+  "accent": "#ca9ee6",
+  "semantic": {
+    "danger": "#e78284",
+    "ok": "#a6d189",
+    "warn": "#e5c890"
+  }
+}

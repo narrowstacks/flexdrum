@@ -27,6 +27,7 @@ scroll-to slider-blue
 shot sliders-large.png
 keys secondary-,
 click-id pref-pane-application
+click-id pref-theme
 click-id pref-bright-light
 keys escape
 shot sliders-large-light.png
