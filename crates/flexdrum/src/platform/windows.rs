@@ -501,6 +501,11 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// The OS always has its credential store.
+pub fn secret_store_running() -> bool {
+    true
+}
+
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
     use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Security::Credentials::{

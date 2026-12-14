@@ -231,6 +231,12 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
 }
 
 /// Stores `secret` under `account`, replacing any earlier one.
+/// False when the OS has no credential store to save in at all (Linux with no Secret Service
+/// provider), so a failed save can say what to install. Always true where the OS has one.
+pub fn secret_store_running() -> bool {
+    imp::secret_store_running()
+}
+
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
     imp::secret_set(account, secret)
 }
