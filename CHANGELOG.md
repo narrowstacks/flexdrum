@@ -4,6 +4,11 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS 11 (Big Sur): Flexdrum can update itself again. Flexdrum 0.1.0 cannot update itself on macOS 11, so download this version once from the website.
+- The update window shows the release notes with headings, lists and links. A link opens in your browser. On Windows, the notes no longer show as one long paragraph.
+
 ## [0.1.0]
 
 - Initial release.
