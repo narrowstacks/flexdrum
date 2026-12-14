@@ -4,9 +4,26 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
-- Twelve included themes: Catppuccin (Latte, Frappé, Macchiato, Mocha), Dracula, Gruvbox Dark and Light, Nord, Rosé Pine, Solarized Dark and Light, and Tokyo Night. They never change the viewer or the colors of your pictures.
-- **Settings > Application** now has one **Theme** menu for the built-in, included and custom themes. Hover over a theme to preview it; close the menu to go back.
-- A new **Themes** help topic tells how to select a theme and make your own theme file.
+### Added
+
+- Help: topics are grouped in sections and have a search field. 14 topics cover install, first scan, network scanning, export and more. Each topic has **Open on the Website** ([#553](https://github.com/narrowstacks/flexdrum/pull/553)).
+- Help can open in a window of its own. Click the pop-out button in the help panel; Flexdrum remembers the choice ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
+- Help now names FireWire cards that work (cards with a TI chip, and the StarTech PCIe card) ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
+- Twelve included themes: Catppuccin (Latte, Frappé, Macchiato, Mocha), Dracula, Gruvbox Dark and Light, Nord, Rosé Pine, Solarized Dark and Light, and Tokyo Night. They never change the viewer or the colors of your pictures ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
+- **Settings > Application** now has one **Theme** menu for the built-in, included and custom themes. Hover over a theme to preview it; close the menu to go back ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
+- A new **Themes** help topic tells how to select a theme and make your own theme file ([#643](https://github.com/narrowstacks/flexdrum/pull/643)).
+
+### Fixed
+
+- Linux: Flexdrum no longer crashes at start on a system with no fonts installed. It uses a built-in font instead ([#552](https://github.com/narrowstacks/flexdrum/issues/552)).
+- Linux: no more font warnings in the log at every start ([#467](https://github.com/narrowstacks/flexdrum/issues/467)).
+- The Scan section no longer warns about low disk space for scans it will skip because their files already exist ([#523](https://github.com/narrowstacks/flexdrum/issues/523)).
+- Retry failed now keeps each scan's own film type, conversion and setting when you retry failed scans from different batches together ([#522](https://github.com/narrowstacks/flexdrum/issues/522)).
+- The shared roll fit at the end of a batch now uses the batch's own Print or Flat output, not the first frame's ([#442](https://github.com/narrowstacks/flexdrum/issues/442)).
+- macOS: Finder thumbnails of 3F files without saved previews are now turned the right way, and negatives show as positives. 3F files also get a document icon ([#240](https://github.com/narrowstacks/flexdrum/issues/240)).
+- Linux: when no Secret Service (GNOME Keyring, KWallet or KeePassXC) is running, Settings now says what to install to save the network secret ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
+- macOS 11 (Big Sur): Flexdrum can update itself again. Flexdrum 0.1.0 cannot update itself on macOS 11, so download this version once from the website ([#646](https://github.com/narrowstacks/flexdrum/pull/646)).
+- The update window shows the release notes with headings, lists and links. A link opens in your browser. On Windows, the notes no longer show as one long paragraph ([#646](https://github.com/narrowstacks/flexdrum/pull/646)).
 
 ## [0.1.0]
 

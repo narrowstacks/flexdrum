@@ -10,6 +10,10 @@ Rust + GPUI rebuild of Hasselblad FlexColor for Flextight scanners. See `README.
 
 `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` must both be clean before any commit. Fix warnings, or use a targeted `#[allow(...)]` with a one-line reason. The UI text checks (`cargo test -p flexdrum --lib i18n`) must also pass.
 
+## Changelog
+
+A PR that changes what a person sees or does adds an entry under `## [Unreleased]` in `CHANGELOG.md`: one plain sentence for users, with the issue link. Leave out changes nobody using the app can notice (refactors, tests, CI, release tooling, dependency bumps with no visible effect). When several PRs land together, one changelog PR after them avoids conflicts.
+
 ## User docs
 
 The help topics in `docs/help/` are the user docs for both the app's help panel and the website's `/docs`. A PR that changes what a person sees or does updates its topic. See `docs/agents/help.md`.

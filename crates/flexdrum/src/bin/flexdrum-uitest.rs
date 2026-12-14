@@ -2042,7 +2042,9 @@ fn main() {
 
     let mut cx = ui_test_context(Arc::new(flexdrum_app::icons::Assets));
     cx.update(|cx| {
+        flexdrum_app::fonts::ensure_ui_font(cx);
         gpui_kit::init(cx);
+        flexdrum_app::fonts::name_ui_font(cx);
         let s = flexdrum_app::workspace::AppSettings::load();
         flexdrum_app::workspace::apply_look(&s, cx);
         flexdrum_app::workspace::bind_keys(cx);

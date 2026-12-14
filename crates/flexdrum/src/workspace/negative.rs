@@ -226,15 +226,10 @@ impl Workspace {
                 .iter()
                 .map(|&i| (self.docs[i].view().clone(), self.docs[i].size_cm()))
                 .collect();
-            let frames: Vec<RollFrame> = views
-                .iter()
-                .map(|(v, cm)| RollFrame {
-                    image: v,
-                    size_cm: Some(*cm),
-                    rect: None,
-                })
-                .collect();
-            let fit = roll::fit(&frames, output);
+            let scans: Vec<(&Image, (f32, f32))> =
+                views.iter().map(|(v, cm)| (v.as_ref(), *cm)).collect();
+            // The selected scan's output, as for a preview's crops (#442).
+            let fit = roll::fit_scans(&scans, output);
             (members, fit)
         };
         // A cataloged roll's frames share its id; otherwise the fit gets one of its own.

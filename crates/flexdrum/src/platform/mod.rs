@@ -79,6 +79,14 @@ pub fn screen_fps(window: &Window) -> Option<u32> {
     imp::screen_fps(window)
 }
 
+/// Font files the app carries for a system with none of GPUI's UI font families installed (a
+/// bare container, a minimal window-manager install). Empty where the OS always has one.
+pub const FALLBACK_FONTS: &[&[u8]] = imp::FALLBACK_FONTS;
+
+/// The family GPUI's `.SystemUIFont` stands for, where it may not be installed (Linux names a
+/// fixed family). None where it is always the OS's own UI font.
+pub const SYSTEM_UI_FAMILY: Option<&str> = imp::SYSTEM_UI_FAMILY;
+
 /// The OS accent color as 0xRRGGBB.
 pub fn system_accent() -> Option<u32> {
     imp::system_accent()
@@ -223,6 +231,12 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
 }
 
 /// Stores `secret` under `account`, replacing any earlier one.
+/// False when the OS has no credential store to save in at all (Linux with no Secret Service
+/// provider), so a failed save can say what to install. Always true where the OS has one.
+pub fn secret_store_running() -> bool {
+    imp::secret_store_running()
+}
+
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
     imp::secret_set(account, secret)
 }

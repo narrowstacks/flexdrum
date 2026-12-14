@@ -10,7 +10,7 @@ use flexdrum_imaging::document::{DateTime, ScanDocument};
 use flexdrum_imaging::image::Image;
 use flexdrum_imaging::negative::NegativeParams;
 use flexdrum_imaging::orient::Orient;
-use flexdrum_imaging::roll::{self, RollFrame};
+use flexdrum_imaging::roll;
 use flexdrum_imaging::settings::ImageSetting;
 use flexdrum_imaging::workflow::{self, ScanDetails};
 
@@ -105,23 +105,17 @@ pub fn batch_roll(
     frames: &[BatchFrame<'_>],
     alone: bool,
 ) -> Option<NegativeParams> {
-    let explicit = develop::negative_params(look)?.on_explicit_roll();
-    let frames: Vec<(&BatchFrame, NegativeParams)> = frames
+    let look = develop::negative_params(look)?;
+    let scans: Vec<(&Image, (f32, f32))> = frames
         .iter()
-        .filter_map(|f| Some((f, develop::negative_params(f.setting)?)))
+        .filter(|f| develop::negative_params(f.setting).is_some())
+        .map(|f| (f.image, f.size_cm))
         .collect();
-    if alone || explicit || frames.len() < 2 {
+    if alone || look.on_explicit_roll() || scans.len() < 2 {
         return None;
     }
-    let roll: Vec<RollFrame> = frames
-        .iter()
-        .map(|(f, _)| RollFrame {
-            image: f.image,
-            size_cm: Some(f.size_cm),
-            rect: None,
-        })
-        .collect();
-    Some(roll::fit(&roll, frames[0].1.output))
+    // The batch's own output, not whichever frame came first (#442).
+    Some(roll::fit_scans(&scans, look.output))
 }
 
 /// `s` fitted to `image` with auto levels (positives get the classic engine), or `s` unchanged
@@ -218,6 +212,7 @@ mod tests {
     use flexdrum_imaging::catalog::Roll;
     use flexdrum_imaging::develop::Adjustments;
     use flexdrum_imaging::document::Flavor;
+    use flexdrum_imaging::roll::RollFrame;
     use flexdrum_imaging::settings::ImageDescription;
 
     const NOW: i64 = 1_765_100_000;
@@ -531,6 +526,25 @@ mod tests {
             develop::follow_roll(&mut s, false, &own);
             assert_eq!(develop::negative_params(&s).unwrap().d_max, own.d_max);
         }
+    }
+
+    /// Frames whose outputs differ (a crop with its own conversion) share a fit for the batch's
+    /// own look, whatever frame comes first (#442).
+    #[test]
+    fn a_mixed_batch_fits_for_the_batch_look() {
+        let (look, docs) = batch_of_two();
+        let wanted = develop::negative_params(&look).unwrap().output;
+        let flat = negative(EngineKind::Flat);
+        let other = develop::negative_params(&flat).unwrap().output;
+        assert_ne!(other, wanted, "the test needs two outputs");
+        let mut frames = frames(&docs);
+        frames[0].0 = flat;
+        let scans: Vec<(&Image, (f32, f32))> = frames
+            .iter()
+            .map(|(_, img)| (img, size_cm(img, details().dpi as f32)))
+            .collect();
+        let fit = batch_roll(&look, &batch(&frames), false).expect("a batch roll");
+        assert_eq!(fit, roll::fit_scans(&scans, wanted));
     }
 
     /// A batch of one frame keeps its per-scan fit.

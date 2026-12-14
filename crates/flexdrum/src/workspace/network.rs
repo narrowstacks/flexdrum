@@ -209,7 +209,11 @@ impl Workspace {
                             crate::secrets::default_store(),
                         );
                         if let Some(n) = this.network_inputs.as_mut() {
-                            n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
+                            n.secret_note = crate::secrets::save_failure_note(
+                                &secret,
+                                &saved,
+                                crate::platform::secret_store_running,
+                            );
                         }
                         this.save_settings(cx);
                     }
@@ -364,7 +368,11 @@ impl Workspace {
                     secret.clone(),
                     crate::secrets::default_store(),
                 );
-                n.secret_note = crate::secrets::save_failure_note(&secret, &saved);
+                n.secret_note = crate::secrets::save_failure_note(
+                    &secret,
+                    &saved,
+                    crate::platform::secret_store_running,
+                );
                 if saved.is_err() {
                     self.status.push_str(&t!("network-secret-not-saved"));
                 }

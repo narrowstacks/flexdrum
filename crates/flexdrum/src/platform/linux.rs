@@ -11,6 +11,15 @@ pub const DEFAULT_APP_IN_OS_SETTINGS: bool = false;
 
 pub const MAC: bool = false;
 
+/// IBM Plex Sans, the family GPUI's `.SystemUIFont` names on Linux (`assets/fonts/README.md`).
+/// GPUI's Linux text system names IBM Plex Sans for `.SystemUIFont`, which few desktops install.
+pub const SYSTEM_UI_FAMILY: Option<&str> = Some("IBM Plex Sans");
+
+pub const FALLBACK_FONTS: &[&[u8]] = &[
+    include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+];
+
 /// The chosen program, or `xdg-open` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     std::process::Command::new(app.map_or(std::ffi::OsStr::new("xdg-open"), |a| a.as_os_str()))
@@ -150,6 +159,11 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
             .map(Some)
             .map_err(|e| format!("Secret Service: {e}"))
     })
+}
+
+/// Whether a Secret Service answers on the session bus (locked or not).
+pub fn secret_store_running() -> bool {
+    futures_lite::future::block_on(connect()).is_ok()
 }
 
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
