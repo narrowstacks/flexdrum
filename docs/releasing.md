@@ -56,7 +56,7 @@ copy it by hand (instructions in the file).
 `tools/release/notes.sh <version>` prints a section; the GitHub release shows it as Markdown and
 the update windows (Sparkle, WinSparkle) as plain text through `tools/release/plain-notes.sh`
 (links reduced to their text, code spans quoted). Until there is a second release the file says
-only "Initial release." for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
+only "Initial release." and its known limits for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
 changes land, and that heading is renamed to the version when it ships.
 
 ## One-time setup
@@ -96,6 +96,10 @@ ad-hoc, not notarised; no appcast without the update key).
    **draft** release whose notes are the version's `CHANGELOG.md` section. A `-beta.N` suffix makes it a prerelease.
 3. Check the draft (download a package per OS, look at the appcasts), then publish it. Publishing
    is what moves `releases/latest` and so what installed copies see.
+4. Publishing also starts the Website and Homebrew workflows. Website pushes
+   `chore: ship Flexdrum <v> [deploy]` to narrowstacks/flexdrum-website's main, with this tag's
+   `CHANGELOG.md` copied to its `src/data/CHANGELOG.md`, so Vercel rebuilds the site with the new
+   downloads (see below).
 
 A Windows or Linux build failure does not stop the release: the draft is made without that OS's
 files and its appcast, and those users hear of the next release instead. Running the workflow by
@@ -121,6 +125,17 @@ Nothing is published yet, and no workflow publishes them.
   with `rust-lang/crates-io-auth-action` and no stored token. PyPI can take a pending trusted
   publisher for `flextight` before its first upload (`pypa/gh-action-pypi-publish`, fed by the
   wheels from `python-wheels.yml` and an sdist).
+
+## Website
+
+`.github/workflows/website.yml` runs when a full release is published (prereleases are skipped,
+as the site shows only full releases). The website reads the releases from the GitHub API at build
+time, and Vercel builds it only for a main commit whose subject has `[deploy]`. So the workflow
+makes one commit there through the API: `chore: ship Flexdrum <v> [deploy]`, which also refreshes
+the site's fallback changelog. It needs `WEBSITE_DEPLOY_TOKEN`, a fine-grained token with Contents
+read and write on narrowstacks/flexdrum-website only; without it the job only leaves a notice. If
+it fails (for example because the site's main moved during the run), run it by hand (Actions >
+Website, with the tag), or push an empty `chore: ship [deploy]` commit to the site.
 
 ## Building locally
 
