@@ -24,7 +24,6 @@ use crate::settings::{self, ImageCorrection, ImageSetting, ScanMetadata, Setting
 use crate::tiff::{self, ByteOrder, Entry, IfdSpec, tag, ty};
 use crate::{Error, Result};
 
-pub const SOFTWARE: &str = concat!("Flexdrum ", env!("CARGO_PKG_VERSION"));
 pub const ENCODING_SQRT16: &str = "sqrt16";
 const THUMB_SIDE: usize = 300;
 /// Preview IFD long side of the Flexdrum flavor. The strict flavor uses FlexColor's own size
@@ -38,13 +37,17 @@ pub enum Flavor {
 }
 
 /// Choices for [`ScanDocument::write_3f`] beyond the flavor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveOptions {
     /// Maximum compatibility: the strict flavor also writes the binary settings tag 0xB4C5 that
     /// FlexColor writes next to the XML tag, for FlexColor versions older than 4.x that only read
     /// the binary form (docs/re/3f-format.md §7.3). FlexColor 4.8 reads the XML tag first, so this
     /// is off by default. Ignored for the Flexdrum flavor.
     pub binary_settings: bool,
+    /// The program writing the file, for example "Flexdrum 0.1.0": the Flexdrum flavor's TIFF
+    /// Software tag, and the metadata block's Software when the document has no block yet. None
+    /// leaves the tag out.
+    pub software: Option<String>,
 }
 
 /// Renders the corrected preview a 3F stores (IFD1 and the 0xC51A thumbnail).
@@ -236,8 +239,23 @@ pub struct SourceInfo {
 }
 
 impl SourceInfo {
-    pub fn scanner_848(dpi: f64, frame: i16, dark_std_dev: f32, scanner: &str) -> SourceInfo {
-        SourceInfo::scanner_848_at(dpi, frame, dark_std_dev, scanner, DateTime::now())
+    /// A scan from an 848 by `scanner` (its serial), made by `application` (the program and its
+    /// version, for example "Flexdrum 0.1.0"; FlexColor writes its own here).
+    pub fn scanner_848(
+        dpi: f64,
+        frame: i16,
+        dark_std_dev: f32,
+        scanner: &str,
+        application: &str,
+    ) -> SourceInfo {
+        SourceInfo::scanner_848_at(
+            dpi,
+            frame,
+            dark_std_dev,
+            scanner,
+            application,
+            DateTime::now(),
+        )
     }
 
     /// As [`SourceInfo::scanner_848`], created at `created`.
@@ -246,6 +264,7 @@ impl SourceInfo {
         frame: i16,
         dark_std_dev: f32,
         scanner: &str,
+        application: &str,
         created: DateTime,
     ) -> SourceInfo {
         SourceInfo {
@@ -257,7 +276,7 @@ impl SourceInfo {
             scan_ppi: dpi.round().clamp(0.0, 65535.0) as u16,
             frame,
             flag: false,
-            application: SOFTWARE.into(),
+            application: application.into(),
             scanner: scanner.into(),
             approval_level: 0,
         }
@@ -372,13 +391,14 @@ impl Reader<'_> {
     }
 }
 
-/// An empty Flexdrum metadata block for a scan at `dpi`.
-pub fn flexdrum_metadata(dpi: f64) -> ScanMetadata {
+/// An empty Flexdrum metadata block for a scan at `dpi`, written by `software` (the program and
+/// its version, for example "Flexdrum 0.1.0").
+pub fn flexdrum_metadata(dpi: f64, software: &str) -> ScanMetadata {
     ScanMetadata {
         format_version: 1,
         encoding: ENCODING_SQRT16.into(),
         dpi,
-        software: SOFTWARE.into(),
+        software: software.into(),
         scanner: None,
         serial: None,
         frame_name: None,
@@ -559,9 +579,9 @@ impl ScanDocument {
                 *s = settings::flexcolor_setting(s);
             }
         } else {
-            let m = list
-                .metadata
-                .get_or_insert_with(|| flexdrum_metadata(self.dpi));
+            let m = list.metadata.get_or_insert_with(|| {
+                flexdrum_metadata(self.dpi, opts.software.as_deref().unwrap_or_default())
+            });
             m.encoding = ENCODING_SQRT16.into();
             m.dpi = self.dpi;
         }
@@ -634,7 +654,9 @@ impl ScanDocument {
             ifd0.push(Entry::shorts(o, tag::RESOLUTION_UNIT, &[1]));
         } else {
             ifd0.extend(resolution(o, self.dpi));
-            ifd0.push(Entry::ascii(tag::SOFTWARE, SOFTWARE));
+            if let Some(software) = &opts.software {
+                ifd0.push(Entry::ascii(tag::SOFTWARE, software));
+            }
         }
 
         let g2 = gamma2_lut();
@@ -791,7 +813,7 @@ impl ScanDocument {
         let source = ifd0
             .get(tag::SOURCE_INFO)
             .and_then(|e| SourceInfo::decode(o, &e.bytes))
-            .unwrap_or_else(|| SourceInfo::scanner_848(0.0, 0, 2.0, ""));
+            .unwrap_or_else(|| SourceInfo::scanner_848(0.0, 0, 2.0, "", ""));
         let dpi = settings
             .metadata
             .as_ref()
@@ -854,10 +876,12 @@ impl ScanDocument {
 
     /// Imports a plain 16-bit RGB TIFF whose pixels are scan data in a known encoding, e.g. a 3F
     /// re-saved by Photoshop (the 3F plugin keeps IFD0's samples but drops FlexColor's tags).
+    /// `software` is the program importing it, as [`flexdrum_metadata`] takes it.
     pub fn import_tiff(
         path: &Path,
         enc: PixelEncoding,
         setting: ImageSetting,
+        software: &str,
     ) -> Result<ScanDocument> {
         let image = ScanPixels::read(path, enc)?;
         let t = tiff::TiffFile::open(path)?;
@@ -872,7 +896,7 @@ impl ScanDocument {
             format_version: 1,
             encoding: ENCODING_SQRT16.into(),
             dpi,
-            software: SOFTWARE.into(),
+            software: software.into(),
             ..Default::default()
         };
         let mut doc = ScanDocument::new(
@@ -880,7 +904,7 @@ impl ScanDocument {
             dpi,
             setting,
             meta,
-            SourceInfo::scanner_848(dpi, 0, 2.0, ""),
+            SourceInfo::scanner_848(dpi, 0, 2.0, "", software),
         );
         doc.image = image;
         Ok(doc)
@@ -911,6 +935,8 @@ pub fn resolution(o: ByteOrder, dpi: f64) -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
+    const TEST_SOFTWARE: &str = "fff-format test";
+
     #[test]
     fn documents_are_created_at_the_time_given() {
         let t = DateTime::from_unix(1_796_600_000);
@@ -918,7 +944,7 @@ mod tests {
             (t.year, t.month, t.day, t.hour, t.minute, t.second),
             (2026, 12, 6, 23, 33, 20)
         );
-        let source = SourceInfo::scanner_848_at(1600.0, 3, 2.0, "SIM", t);
+        let source = SourceInfo::scanner_848_at(1600.0, 3, 2.0, "SIM", TEST_SOFTWARE, t);
         assert_eq!(source.created, t);
         let doc = ScanDocument::new(
             Image::new(2, 2),
@@ -953,7 +979,7 @@ mod tests {
             format_version: 1,
             encoding: ENCODING_SQRT16.into(),
             dpi: 3200.0,
-            software: SOFTWARE.into(),
+            software: TEST_SOFTWARE.into(),
             scanner: Some("Flextight 848".into()),
             serial: None,
             frame_name: Some("60x60".into()),
@@ -969,7 +995,7 @@ mod tests {
             3200.0,
             ImageSetting::new("Scan", ImageCorrection::positive()),
             meta,
-            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", TEST_SOFTWARE),
         )
     }
 
@@ -982,7 +1008,7 @@ mod tests {
 
     #[test]
     fn source_info_round_trip() {
-        let s = SourceInfo::scanner_848(3200.0, 3, 1.5, "SIM0000848");
+        let s = SourceInfo::scanner_848(3200.0, 3, 1.5, "SIM0000848", TEST_SOFTWARE);
         for o in [ByteOrder::Big, ByteOrder::Little] {
             assert_eq!(SourceInfo::decode(o, &s.encode(o)), Some(s.clone()));
         }

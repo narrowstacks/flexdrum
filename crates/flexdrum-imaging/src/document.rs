@@ -8,6 +8,10 @@ use std::path::Path;
 
 pub use fff_format::document::*;
 
+/// The program and version Flexdrum stamps into the files it writes: the 3F's source info and
+/// metadata block, the TIFF Software tag, and exports.
+pub const SOFTWARE: &str = concat!("Flexdrum ", env!("CARGO_PKG_VERSION"));
+
 use crate::catalog::Catalog;
 use crate::develop;
 use crate::export::ExportSpec;
@@ -111,7 +115,8 @@ impl ScanDocumentExt for ScanDocument {
         self.save_with(path, flavor, SaveOptions::default())
     }
 
-    fn save_with(&self, path: &Path, flavor: Flavor, opts: SaveOptions) -> Result<FileHashes> {
+    fn save_with(&self, path: &Path, flavor: Flavor, mut opts: SaveOptions) -> Result<FileHashes> {
+        opts.software.get_or_insert_with(|| SOFTWARE.into());
         self.write_3f(path, flavor, opts, &Developed)
     }
 
@@ -171,7 +176,7 @@ impl ScanDocumentExt for ScanDocument {
         let m = self
             .settings
             .metadata
-            .get_or_insert_with(|| flexdrum_metadata(dpi));
+            .get_or_insert_with(|| flexdrum_metadata(dpi, crate::document::SOFTWARE));
         match c {
             Some(c) => c.store(m),
             None => Catalog::remove(m),
@@ -257,14 +262,14 @@ pub(crate) fn test_document() -> ScanDocument {
     let meta = ScanMetadata {
         scanner: Some("Flextight 848".into()),
         dark_std_dev: Some(2.0),
-        ..flexdrum_metadata(3200.0)
+        ..flexdrum_metadata(3200.0, crate::document::SOFTWARE)
     };
     ScanDocument::new(
         img,
         3200.0,
         ImageSetting::new("Scan", ImageCorrection::positive()),
         meta,
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", crate::document::SOFTWARE),
     )
 }
 
@@ -466,7 +471,7 @@ mod tests {
             3200.0,
             ImageSetting::new("Scan", ImageCorrection::positive()),
             meta,
-            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", crate::document::SOFTWARE),
         )
     }
 

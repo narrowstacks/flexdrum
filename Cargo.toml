@@ -10,8 +10,7 @@ repository = "https://github.com/narrowstacks/flexdrum"
 
 [workspace.dependencies]
 # The MIT crates are published to crates.io, so their path dependencies also carry the version
-# that crates.io resolves. Keep each one equal to that crate's own `version` (fff-format follows
-# the app's version above, so a release bumps both).
+# that crates.io resolves. Keep each one equal to that crate's own `version`.
 flextight-transport = { path = "crates/flextight-transport", version = "0.1.0" }
 flextight = { path = "crates/flextight", version = "0.1.0" }
 flexdrum-imaging = { path = "crates/flexdrum-imaging" }

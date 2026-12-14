@@ -963,7 +963,7 @@ mod tests {
 
     #[test]
     fn catalog_round_trips_through_the_metadata_block_and_a_3f() {
-        let mut meta = crate::document::flexdrum_metadata(3200.0);
+        let mut meta = crate::document::flexdrum_metadata(3200.0, crate::document::SOFTWARE);
         let c = Catalog::new(roll(), Some("07".into()));
         c.store(&mut meta);
         assert_eq!(Catalog::of(&meta), Some(c.clone()));

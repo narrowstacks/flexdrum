@@ -1,9 +1,9 @@
 [package]
 name = "fff-format"
 description = "Read and write Hasselblad/Imacon FlexColor 3F (FFF) scan files: TIFF/BigTIFF container, previews, FlexColor image settings (XML and binary)"
-# Stays on the app's version: `document::SOFTWARE` writes "Flexdrum <this version>" into every
-# file, so it must name the Flexdrum release that wrote it.
-version.workspace = true
+# Its own version, not the app's: bump it (and the workspace dependency) only when this crate
+# changes, by semver. The app passes its own name and version in for the files it writes.
+version = "0.1.0"
 edition.workspace = true
 license = "MIT"
 repository.workspace = true

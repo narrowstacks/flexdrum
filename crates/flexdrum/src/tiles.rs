@@ -790,7 +790,8 @@ mod tests {
             white_target: None,
             extra: Default::default(),
         };
-        let source = SourceInfo::scanner_848(2400.0, 3, 2.0, "SIM");
+        let source =
+            SourceInfo::scanner_848(2400.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE);
         let mut linear = scan(160, 120);
         // Wider than a tile: the ramp again to the right.
         linear = Image {

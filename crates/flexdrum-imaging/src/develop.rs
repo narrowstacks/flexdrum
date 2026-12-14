@@ -1467,7 +1467,7 @@ mod tests {
             3200.0,
             setting,
             meta,
-            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+            SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", crate::document::SOFTWARE),
         )
     }
 

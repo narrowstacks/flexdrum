@@ -89,8 +89,7 @@ ad-hoc, not notarised; no appcast without the update key).
 
 ## Cutting a release
 
-1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`), and the `fff-format`
-   version in `[workspace.dependencies]` to match (see Publishing the libraries), and add its section to
+1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and add its section to
    `CHANGELOG.md` (`## [0.2.0] - <date>`; the release refuses a version without one), commit, merge.
 2. Tag `v<version>` on main and push the tag. The Release workflow builds macOS, Windows (x64,
    arm64) and Linux (x86_64, aarch64), signs, notarises, writes the three appcasts and opens a
@@ -111,8 +110,9 @@ Nothing is published yet, and no workflow publishes them.
 
 - **Versions.** Each library has its own `version` and follows semver for its API, apart from the
   app. Bump a library only when it changes, and bump its `version = "..."` in
-  `[workspace.dependencies]` with it. `fff-format` is the exception: it writes "Flexdrum
-  <version>" into every file it saves, so it keeps the app's version and a release bumps it.
+  `[workspace.dependencies]` with it. The libraries never stamp files with their own version:
+  the app passes "Flexdrum <app version>" in (`flexdrum_imaging::document::SOFTWARE`), and
+  another program passes its own name.
 - **Order.** A crate can only be published after the crates it uses: `flexdrum-pool`,
   `fff-format`, `flextight-transport`, `flextight`, `flextight-remote`.
   `cargo publish --workspace --dry-run` checks them all in that order.

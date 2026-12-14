@@ -386,7 +386,7 @@ fn doc(w: usize, h: usize, c: ImageCorrection) -> ScanDocument {
             dpi: 3200.0,
             ..Default::default()
         },
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", "fff-format test"),
     )
 }
 
@@ -407,6 +407,7 @@ fn strict_files_follow_the_writer_checklist() {
                 Flavor::FlexColor,
                 SaveOptions {
                     binary_settings: binary,
+                    ..Default::default()
                 },
                 &Uncorrected,
             )
@@ -426,6 +427,7 @@ fn strict_files_follow_the_writer_checklist() {
         Flavor::Flexdrum,
         SaveOptions {
             binary_settings: true,
+            ..Default::default()
         },
         &Uncorrected,
     )
@@ -448,6 +450,7 @@ fn strict_binary_settings_decode() {
         Flavor::FlexColor,
         SaveOptions {
             binary_settings: true,
+            ..Default::default()
         },
         &Uncorrected,
     )

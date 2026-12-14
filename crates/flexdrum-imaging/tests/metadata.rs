@@ -72,7 +72,7 @@ fn doc(film_negative: bool) -> ScanDocument {
         3200.0,
         ImageSetting::new("Scan", correction),
         meta,
-        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM"),
+        SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", flexdrum_imaging::document::SOFTWARE),
     );
     d.set_catalog(Some(&catalog()));
     d
