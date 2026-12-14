@@ -117,11 +117,19 @@ pub fn store_network_secret(
 }
 
 /// The line under the Secret field in Settings when the last save failed: what failed and what
-/// it means. None when the save worked, which clears an earlier message.
-pub fn save_failure_note(secret: &str, r: &Result<(), String>) -> Option<String> {
+/// it means. None when the save worked, which clears an earlier message. `store_running` is
+/// asked only after a failed save (`platform::secret_store_running`): with no store at all the
+/// line says what to install or turn on (#469).
+pub fn save_failure_note(
+    secret: &str,
+    r: &Result<(), String>,
+    store_running: impl FnOnce() -> bool,
+) -> Option<String> {
     let why = r.as_ref().err()?;
     Some(if secret.is_empty() {
         crate::t!("secret-remove-failed", why = why.as_str())
+    } else if !store_running() {
+        crate::t!("secret-no-store")
     } else {
         crate::t!("secret-save-failed", why = why.as_str())
     })
@@ -223,6 +231,22 @@ mod tests {
     }
 
     #[test]
+    fn with_no_store_running_the_note_says_what_to_install() {
+        let r = Err("no Secret Service is running".to_string());
+        let note = save_failure_note(SECRET, &r, || false).unwrap();
+        assert!(note.contains("GNOME Keyring"), "{note}");
+        assert!(note.contains("until you quit"), "{note}");
+        // A store that runs but refuses keeps the reason, and a removal never asks.
+        assert!(
+            save_failure_note(SECRET, &r, || true)
+                .unwrap()
+                .contains("no Secret Service")
+        );
+        let removed = save_failure_note("", &r, || panic!("not asked")).unwrap();
+        assert!(removed.contains("remove"), "{removed}");
+    }
+
+    #[test]
     fn a_failed_save_says_what_failed_and_a_good_one_clears_it() {
         struct Refuse;
         impl SecretStore for Refuse {
@@ -239,16 +263,24 @@ mod tests {
         let mut n = NetworkSettings::default();
         let r = store_network_secret(&mut n, SECRET.into(), &Refuse);
         assert_eq!(n.secret, SECRET);
-        let note = save_failure_note(SECRET, &r).unwrap();
+        let note = save_failure_note(SECRET, &r, || true).unwrap();
         assert!(note.contains("access denied"), "{note}");
         assert!(note.contains("until you quit"), "{note}");
         assert!(!note.contains(SECRET));
-        let gone =
-            save_failure_note("", &store_network_secret(&mut n, String::new(), &Refuse)).unwrap();
+        let gone = save_failure_note(
+            "",
+            &store_network_secret(&mut n, String::new(), &Refuse),
+            || true,
+        )
+        .unwrap();
         assert!(gone.contains("remove"), "{gone}");
         let store = MemoryStore::default();
         assert_eq!(
-            save_failure_note(SECRET, &store_network_secret(&mut n, SECRET.into(), &store)),
+            save_failure_note(
+                SECRET,
+                &store_network_secret(&mut n, SECRET.into(), &store),
+                || true
+            ),
             None
         );
     }

@@ -152,6 +152,11 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
     })
 }
 
+/// Whether a Secret Service answers on the session bus (locked or not).
+pub fn secret_store_running() -> bool {
+    futures_lite::future::block_on(connect()).is_ok()
+}
+
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {
     futures_lite::future::block_on(async {
         keyring()
