@@ -16,6 +16,9 @@ pub const MAC: bool = true;
 /// The OS always has a UI font.
 pub const FALLBACK_FONTS: &[&[u8]] = &[];
 
+/// `.SystemUIFont` is the OS's own UI font.
+pub const SYSTEM_UI_FAMILY: Option<&str> = None;
+
 /// `open -a <app> <file>`, or `open <file>` for the default app.
 pub fn open_command(app: Option<&std::path::Path>) -> std::process::Command {
     let mut c = std::process::Command::new("open");
@@ -306,6 +309,11 @@ pub fn secret_get(account: &str) -> Result<Option<String>, String> {
         Err(e) if e.code() == NOT_FOUND => Ok(None),
         Err(e) => Err(format!("keychain: {e}")),
     }
+}
+
+/// The OS always has its credential store.
+pub fn secret_store_running() -> bool {
+    true
 }
 
 pub fn secret_set(account: &str, secret: &str) -> Result<(), String> {

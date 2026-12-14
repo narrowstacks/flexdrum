@@ -517,6 +517,8 @@ pub struct Workspace {
     job_plans: job_plan::JobPlans,
     /// Autofocus lines read from the target preview, reused while it and the crops stay.
     focus_lines: RefCell<crate::batch::FocusLines>,
+    /// The output folder's files, for the Scan readout's disk check under Skip.
+    existing_scans: RefCell<batch_start::ExistingScans>,
     /// This machine's memory, cores and architecture, read once at startup: the performance
     /// profile's Auto, the worker pool and the memory budget follow it.
     machine: crate::platform::Machine,
@@ -841,6 +843,7 @@ impl Workspace {
             job_crops: HashMap::new(),
             job_plans: Default::default(),
             focus_lines: Default::default(),
+            existing_scans: Default::default(),
             machine,
             budget,
             partials: partial_scan::Partials::new(budget.held_rows()),

@@ -2474,6 +2474,7 @@ network-pairing-code = Pairing code
     .info = You can pair instead of typing the secret. Start the host with `flexctl serve --lan --pair`, then type the code that the host shows. Pairing then sets the secret.
 network-connecting = Connecting to { $address }...
 secret-remove-failed = Cannot remove the saved secret from the system credential store ({ $why }). The secret can come back when { -app-name } starts again.
+secret-no-store = Cannot save the secret: no credential store is running. Install and start GNOME Keyring, or turn on the Secret Service in KWallet or KeePassXC. The secret works until you quit { -app-name }.
 secret-save-failed = Cannot save the secret in the system credential store ({ $why }). The secret works until you quit { -app-name }. Type it again the next time.
 
 ## Scanner host and app versions (the Update Needed sheet)

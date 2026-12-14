@@ -19,6 +19,8 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 - The shared roll fit at the end of a batch now uses the batch's own Print or Flat output, not the first frame's ([#442](https://github.com/narrowstacks/flexdrum/issues/442)).
 - macOS: Finder thumbnails of 3F files without saved previews are now turned the right way, and negatives show as positives. 3F files also get a document icon ([#240](https://github.com/narrowstacks/flexdrum/issues/240)).
 - Linux: when no Secret Service (GNOME Keyring, KWallet or KeePassXC) is running, Settings now says what to install to save the network secret ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
+- macOS 11 (Big Sur): Flexdrum can update itself again. Flexdrum 0.1.0 cannot update itself on macOS 11, so download this version once from the website ([#646](https://github.com/narrowstacks/flexdrum/pull/646)).
+- The update window shows the release notes with headings, lists and links. A link opens in your browser. On Windows, the notes no longer show as one long paragraph ([#646](https://github.com/narrowstacks/flexdrum/pull/646)).
 
 ## [0.1.0]
 

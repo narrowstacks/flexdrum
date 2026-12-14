@@ -12,8 +12,8 @@ docs/releasing.md.
   tools/release/appcast.py linux --version 0.2.0 \\
       linux-x86_64=dist/Flexdrum-0.2.0-linux-x86_64.AppImage
 
-The update window's text is the version's CHANGELOG.md section (tools/release/notes.sh) as plain
-text (tools/release/plain-notes.sh); a version without a section is refused.
+The update window's text is the version's CHANGELOG.md section (tools/release/notes.sh) as HTML
+(tools/release/notes_html.py); a version without a section is refused.
 
 The private key comes from SPARKLE_ED_PRIVATE_KEY, handed to Sparkle's sign_update on stdin;
 without it sign_update reads it from the login keychain, account "flexdrum" (where
@@ -30,6 +30,8 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import notes_html
 
 SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 ET.register_namespace("sparkle", SPARKLE)
@@ -57,13 +59,12 @@ def sign(tool, path):
 
 
 def release_notes(version):
-    """The version's CHANGELOG.md section as plain text."""
+    """The version's CHANGELOG.md section as HTML, which both update windows show."""
     here = Path(__file__).parent
     md = subprocess.run([str(here / "notes.sh"), version], check=True, capture_output=True, text=True).stdout
     if not md.strip():
         sys.exit(f"CHANGELOG.md has no section for {version}")
-    return subprocess.run([str(here / "plain-notes.sh")], input=md, check=True, capture_output=True,
-                          text=True).stdout.strip()
+    return notes_html.to_html(md)
 
 
 def main():
@@ -107,7 +108,8 @@ def main():
     ET.SubElement(item, sparkle("version")).text = a.build if a.os == "macos" else a.version
     ET.SubElement(item, sparkle("shortVersionString")).text = a.version
     ET.SubElement(item, sparkle("fullReleaseNotesLink")).text = f"{REPO}/releases/tag/{tag}"
-    ET.SubElement(item, "description", {sparkle("format"): "plain-text"}).text = release_notes(a.version)
+    # No sparkle:format: HTML is the default, and the one format WinSparkle shows.
+    ET.SubElement(item, "description").text = release_notes(a.version)
     if a.os in MIN_SYSTEM:
         ET.SubElement(item, sparkle("minimumSystemVersion")).text = MIN_SYSTEM[a.os]
     for os_value, path in files:

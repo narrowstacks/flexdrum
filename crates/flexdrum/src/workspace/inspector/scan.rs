@@ -489,7 +489,7 @@ impl Workspace {
             ));
         }
         // No room for it on the output disk outweighs every other hint.
-        if let Some(free) = self.disk_short_for(total.bytes_3f) {
+        if let Some(free) = self.disk_short_for(self.bytes_to_scan(&jobs, out)) {
             warn = true;
             hint = Some((
                 t!("readout-disk-short", free = batch::format_bytes(free)),

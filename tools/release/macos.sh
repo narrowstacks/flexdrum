@@ -21,6 +21,12 @@ if [ -n "${FLEXDRUM_UPDATE_KEY:-}" ]; then
     mkdir -p "$app/Contents/Frameworks"
     rm -rf "$app/Contents/Frameworks/Sparkle.framework"
     ditto "$sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    # A Sparkle that needs a newer macOS than the app does not load there, and those Macs get no
+    # updates (Sparkle 2.10 and later need macOS 12).
+    min=$(pb "Print :LSMinimumSystemVersion")
+    for arch in arm64 x86_64; do
+        tools/check-macos-min.sh "$app/Contents/Frameworks/Sparkle.framework/Sparkle" "$arch" "$min"
+    done
     pb "Add :SUFeedURL string $FLEXDRUM_UPDATE_BASE/appcast.xml"
     pb "Add :SUPublicEDKey string $FLEXDRUM_UPDATE_KEY"
     # The app's own setting (About > Check for updates automatically) asks nothing, so neither

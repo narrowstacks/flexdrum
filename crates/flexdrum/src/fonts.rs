@@ -1,10 +1,16 @@
 //! The UI font at start. GPUI panics on the first text it lays out when neither the requested
 //! family nor any family of its fallback stack is installed (#552), so the app adds the font
 //! files it carries (`platform::FALLBACK_FONTS`) before anything draws.
+//!
+//! Where `.SystemUIFont` names a family that is not installed (Linux), GPUI logs a warning for
+//! every font (weight and features) it first resolves through its fallback stack. gpui-component
+//! names the family it lands on, but only after the first update, when the window has already
+//! measured text (#467). [`name_ui_font`] names it before any window opens.
 
 use std::borrow::Cow;
 
 use gpui_kit::App;
+use gpui_kit::component::Theme;
 
 use crate::platform;
 
@@ -22,6 +28,41 @@ const GPUI_FALLBACKS: &[&str] = &[
     "DejaVu Sans",
     "Arial",
 ];
+
+/// The family GPUI draws `.SystemUIFont` with when `system` (its platform name) is not
+/// installed: the first installed family of its fallback stack. Lilex is a monospace family, so
+/// it is passed over for a sans when there is one. None when `system` is installed (GPUI finds
+/// it directly, with no warning) or nothing of the stack is.
+pub fn ui_family<'a>(system: &str, installed: &'a [String]) -> Option<&'a str> {
+    let has = |family: &str| installed.iter().find(|name| *name == family);
+    if has(system).is_some() {
+        return None;
+    }
+    GPUI_FALLBACKS
+        .iter()
+        .skip(1)
+        .chain(GPUI_FALLBACKS.first())
+        .find_map(|family| has(family))
+        .map(String::as_str)
+}
+
+/// Names the installed family `.SystemUIFont` lands on, on the theme, before any window lays
+/// out text: GPUI then finds it directly and logs no warning, and text draws as before. Call it
+/// after `gpui_kit::init` (which makes the theme) and before the look is applied. A theme that
+/// names a family of its own is left alone. Nothing to do where the OS has the font.
+pub fn name_ui_font(cx: &mut App) {
+    let Some(system) = platform::SYSTEM_UI_FAMILY else {
+        return;
+    };
+    if Theme::global(cx).font_family != ".SystemUIFont" {
+        return;
+    }
+    let installed = cx.text_system().all_font_names();
+    if let Some(family) = ui_family(system, &installed) {
+        log::info!("UI font: {system} is not installed, using {family}.");
+        Theme::global_mut(cx).font_family = family.to_string().into();
+    }
+}
 
 /// True when none of GPUI's fallback families is among the installed ones.
 pub fn needs_fallback(installed: &[String]) -> bool {
@@ -63,6 +104,33 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_ui_family_is_the_first_installed_fallback() {
+        let ubuntu = names(&["DejaVu Sans", "Liberation Serif", "Ubuntu"]);
+        assert_eq!(ui_family("IBM Plex Sans", &ubuntu), Some("Ubuntu"));
+        let plasma = names(&["DejaVu Sans", "Noto Sans"]);
+        assert_eq!(ui_family("IBM Plex Sans", &plasma), Some("Noto Sans"));
+    }
+
+    #[test]
+    fn an_installed_system_font_needs_no_name() {
+        let with_plex = names(&["IBM Plex Sans", "Ubuntu"]);
+        assert_eq!(ui_family("IBM Plex Sans", &with_plex), None);
+    }
+
+    #[test]
+    fn a_monospace_fallback_comes_last() {
+        assert_eq!(
+            ui_family("IBM Plex Sans", &names(&["Lilex", "Cantarell"])),
+            Some("Cantarell")
+        );
+        assert_eq!(
+            ui_family("IBM Plex Sans", &names(&["Lilex"])),
+            Some("Lilex")
+        );
+        assert_eq!(ui_family("IBM Plex Sans", &names(&["Terminus"])), None);
     }
 
     #[test]

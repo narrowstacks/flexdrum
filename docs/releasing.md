@@ -54,8 +54,10 @@ copy it by hand (instructions in the file).
 
 `CHANGELOG.md` has a `## [version]` section per release, as in deep-field.
 `tools/release/notes.sh <version>` prints a section; the GitHub release shows it as Markdown and
-the update windows (Sparkle, WinSparkle) as plain text through `tools/release/plain-notes.sh`
-(links reduced to their text, code spans quoted). Until there is a second release the file says
+the update windows (Sparkle, WinSparkle) as HTML through `tools/release/notes_html.py`
+(headings, lists, links, code and bold; issue numbers such as #552 link to the issue). Both
+windows open a clicked link in the default browser. `tools/release/notes_html.py --test` checks
+the converter. Until there is a second release the file says
 only "Initial release." and its known limits for 0.1.0; from then on, user-facing notes go under `## [Unreleased]` as
 changes land, and that heading is renamed to the version when it ships.
 

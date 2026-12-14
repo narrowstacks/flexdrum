@@ -287,8 +287,38 @@ impl Workspace {
 
     /// With the Skip policy, a planned job whose file already exists is not scanned.
     pub(super) fn skip_existing(&self, job: &PlannedJob) -> bool {
-        let p = self.presets().scan_preset();
-        p.conflict == Conflict::Skip && self.output_dir().join(format!("{}.fff", job.name)).exists()
+        self.skips_existing()
+            && self
+                .output_dir()
+                .join(super::batch_start::scan_file(&job.name))
+                .exists()
+    }
+
+    /// The scans' naming policy is Skip: planned jobs whose files exist do not run.
+    pub(super) fn skips_existing(&self) -> bool {
+        self.presets().scan_preset().conflict == Conflict::Skip
+    }
+
+    /// The 3F bytes the planned `jobs` need on disk, as the launch will count them: under Skip
+    /// without the jobs whose files exist now (read from [`ExistingScans`], so a redraw does not
+    /// probe each job).
+    ///
+    /// [`ExistingScans`]: super::batch_start::ExistingScans
+    pub(super) fn bytes_to_scan(
+        &self,
+        jobs: &[PlannedJob],
+        out: crate::batch::OutputFormat,
+    ) -> u64 {
+        let mut existing = self.existing_scans.borrow_mut();
+        let names = self
+            .skips_existing()
+            .then(|| existing.names(&self.output_dir()));
+        super::batch_start::plan(
+            jobs.iter().collect(),
+            |job| names.is_some_and(|n| n.contains(&super::batch_start::scan_file(&job.name))),
+            |job| job.estimate(out).map(|e| e.bytes_3f),
+        )
+        .bytes_needed
     }
 
     /// Whether `p` is a file open in the window (never replaced).

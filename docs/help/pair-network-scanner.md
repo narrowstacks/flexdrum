@@ -24,3 +24,14 @@ You can also pair in **Settings > Connect**, at **Network scanner**. Type the ad
 - **Too old:** the application and the host must have versions that work together. Flexdrum tells you which one to update, and how.
 
 Without pairing, you can type the secret of the host in **Settings > Connect**. `flexctl serve` shows the secret when it starts.
+
+## Keep the secret on Linux
+
+Flexdrum keeps the secret in the system credential store. On Linux, this is a Secret Service, for example GNOME Keyring, KWallet or KeePassXC. If no Secret Service runs, Flexdrum uses the secret until you quit, and Settings shows a note. Then do one of these steps:
+
+- **GNOME Keyring:** install `gnome-keyring` (Arch, Debian, Ubuntu and Fedora use this name). GNOME starts it when you log in.
+- **KWallet:** in the KWallet settings, turn on the Secret Service.
+- **KeePassXC:** in the KeePassXC settings, turn on **Secret Service Integration**, then select a database group for it. Unlock the database before you start Flexdrum.
+- **A window manager without a desktop (Sway, Hyprland, i3):** start the keyring when you log in, for example with `gnome-keyring-daemon --start --components=secrets`. To unlock it when you log in, add `pam_gnome_keyring.so` to the PAM file of your login.
+
+Flexdrum is tested with GNOME Keyring on Ubuntu. The other Secret Services, and `pass-secret-service` and `oo7-daemon`, are not tested yet.

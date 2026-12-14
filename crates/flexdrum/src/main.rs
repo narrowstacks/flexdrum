@@ -44,6 +44,7 @@ fn main() {
         // A UI font GPUI can draw with, before anything measures text.
         flexdrum_app::fonts::ensure_ui_font(cx);
         gpui_kit::init(cx);
+        flexdrum_app::fonts::name_ui_font(cx);
         // The user's look (dark by default, like an image editor) before any window draws.
         let s = workspace::AppSettings::load();
         // The UI language before any menu or window is built.

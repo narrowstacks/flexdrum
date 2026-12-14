@@ -46,21 +46,75 @@ pub enum Source {
 /// Renders `path` for a request whose longest side is `max_side` pixels.
 pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
     let mut t = TiffFile::open(path)?;
-    let (mut img, src) = render_rgb(&mut t, max_side)?;
-    if is_gray(&t, path) {
+    let look = Look::of(&t, path);
+    let (mut img, src) = render_rgb(&mut t, max_side, look)?;
+    if look.gray {
         to_gray(&mut img);
     }
     Ok((img, src))
 }
 
-/// Whether the file's current setting has a gray Mode (B&W film). Unreadable settings count as
-/// color, as the app opens them with a default color setting.
-fn is_gray(t: &TiffFile, path: &Path) -> bool {
-    t.ifds
-        .first()
-        .and_then(|ifd0| read_settings(t.order, ifd0, path).ok())
-        .and_then(|s| s.current().map(|c| c.correction.is_gray()))
-        .unwrap_or(false)
+/// What the file's current setting asks of a rendering. Unreadable settings count as an
+/// unturned color positive, as the app opens them with a default setting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Look {
+    /// A gray Mode (B&W film).
+    gray: bool,
+    /// A negative film type: the fallback inverts the raw scan (the stored previews are
+    /// already corrected).
+    negative: bool,
+    /// FlexColor's `Mirror` (left to right, first) and `Rotation` (quarter turns clockwise,
+    /// after), as the app's `Orient` reads them. The stored previews are already turned.
+    mirror: bool,
+    turns: u8,
+}
+
+impl Look {
+    fn of(t: &TiffFile, path: &Path) -> Look {
+        let Some(s) = t
+            .ifds
+            .first()
+            .and_then(|ifd0| read_settings(t.order, ifd0, path).ok())
+            .and_then(|s| s.current().cloned())
+        else {
+            return Look::default();
+        };
+        let d = s.description.as_ref();
+        Look {
+            gray: s.correction.is_gray(),
+            negative: s.correction.film_type.unwrap_or(0) != 0,
+            mirror: d.and_then(|d| d.mirror).unwrap_or(false),
+            turns: d.and_then(|d| d.rotation).unwrap_or(0).clamp(0, 3) as u8,
+        }
+    }
+}
+
+/// `i` mirrored left to right when asked, then turned `turns` quarter turns clockwise, as the
+/// app's `Orient::image` does.
+fn orient(i: Rgb8, mirror: bool, turns: u8) -> Rgb8 {
+    let (w, h) = (i.width, i.height);
+    let swap = turns % 2 == 1;
+    let (ow, oh) = if swap { (h, w) } else { (w, h) };
+    let mut data = vec![0u8; i.data.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let sx = if mirror { w - 1 - x } else { x };
+            let (dx, dy) = match turns % 4 {
+                0 => (x, y),
+                1 => (h - 1 - y, x),
+                2 => (w - 1 - x, h - 1 - y),
+                _ => (y, w - 1 - x),
+            };
+            let from = (y * w + sx) * 3;
+            let to = (dy * ow + dx) * 3;
+            data[to..to + 3].copy_from_slice(&i.data[from..from + 3]);
+        }
+    }
+    Rgb8 {
+        width: ow,
+        height: oh,
+        data,
+    }
 }
 
 /// `RGBToGray`'s weights, FlexColor's gray for Gray Modes; the same as the app's
@@ -78,7 +132,7 @@ fn to_gray(i: &mut Rgb8) {
     }
 }
 
-fn render_rgb(t: &mut TiffFile, max_side: u32) -> Result<(Rgb8, Source)> {
+fn render_rgb(t: &mut TiffFile, max_side: u32, look: Look) -> Result<(Rgb8, Source)> {
     let ifd0 = t.ifds.first().ok_or_else(|| bad("no IFD0"))?.clone();
     let is_3f = [tag::THUMBNAIL, tag::THUMBNAIL_LEGACY, tag::SETTINGS_XML]
         .iter()
@@ -99,7 +153,8 @@ fn render_rgb(t: &mut TiffFile, max_side: u32) -> Result<(Rgb8, Source)> {
     if let Some(r) = thumb() {
         return Ok(r);
     }
-    fallback(t, max_side.max(THUMBNAIL_MAX_SIDE)).map(|i| (i, Source::Fallback))
+    let raw = fallback(t, max_side.max(THUMBNAIL_MAX_SIDE), look.negative)?;
+    Ok((orient(raw, look.mirror, look.turns), Source::Fallback))
 }
 
 fn bad(msg: &str) -> Error {
@@ -146,9 +201,10 @@ fn corrected_preview(t: &mut TiffFile) -> Option<Rgb8> {
 }
 
 /// Box-decimates IFD0 to about `target` px, then stretches each channel between its 0.5 and
-/// 99.5 percentile so a raw scan is viewable. IFD0 holds display-encoded values (gamma 2.0 or
-/// sqrt), so no transfer curve is applied.
-fn fallback(t: &mut TiffFile, target: u32) -> Result<Rgb8> {
+/// 99.5 percentile so a raw scan is viewable, inverted first for a `negative`. IFD0 holds
+/// display-encoded values (gamma 2.0 or sqrt), so no transfer curve is applied. The per-channel
+/// stretch also takes out most of a color negative's orange mask.
+fn fallback(t: &mut TiffFile, target: u32, negative: bool) -> Result<Rgb8> {
     let (w, h) = {
         let ifd = &t.ifds[0];
         let o = t.order;
@@ -185,7 +241,8 @@ fn fallback(t: &mut TiffFile, target: u32) -> Result<Rgb8> {
                 }
             }
             for c in 0..3 {
-                out[(y * ow + x) * 3 + c] = (sum[c] / n) as u16;
+                let v = (sum[c] / n) as u16;
+                out[(y * ow + x) * 3 + c] = if negative { u16::MAX - v } else { v };
             }
         }
     }
@@ -418,6 +475,81 @@ mod tests {
         assert_eq!(src, Source::Fallback);
         assert!(i.width <= 300 && i.width >= 150);
         assert!(i.data[0] < 20 && i.data[(i.width - 1) * 3] > 235);
+    }
+
+    #[test]
+    fn the_fallback_inverts_a_negative() {
+        let p = scratch("bare-negative.fff");
+        let (w, h) = (900usize, 600usize);
+        let o = ByteOrder::Big;
+        let mut data = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                let v = (10_000 + x * 20) as u16;
+                data.extend([v, v, v].iter().flat_map(|v| o.u16(*v)));
+            }
+        }
+        let spec = IfdSpec {
+            width: w as u32,
+            height: h as u32,
+            bits: 16,
+            samples: 3,
+            photometric: 2,
+            entries: vec![Entry::bytes(tag::SETTINGS_XML, ty::BYTE, vec![0; 8])],
+            pixels: Box::new(move |out| out.write_all(&data)),
+            rows_per_strip: None,
+            planar_config: false,
+            deflate: false,
+            children: vec![],
+        };
+        tiff::write(&p, o, vec![spec]).unwrap();
+        let mut t = TiffFile::open(&p).unwrap();
+        let i = fallback(&mut t, 300, true).unwrap();
+        // The film's clear (bright) side is the print's dark side.
+        assert!(i.data[0] > 235 && i.data[(i.width - 1) * 3] < 20);
+    }
+
+    /// A 3x2 image whose pixels are numbered 0..6 in the red channel.
+    fn numbered() -> Rgb8 {
+        Rgb8 {
+            width: 3,
+            height: 2,
+            data: (0..6u8).flat_map(|v| [v, 0, 0]).collect(),
+        }
+    }
+
+    fn reds(i: &Rgb8) -> Vec<u8> {
+        i.data.iter().step_by(3).copied().collect()
+    }
+
+    #[test]
+    fn orient_turns_and_mirrors_as_the_app_does() {
+        // 0 1 2
+        // 3 4 5
+        assert_eq!(reds(&orient(numbered(), false, 0)), [0, 1, 2, 3, 4, 5]);
+        let cw = orient(numbered(), false, 1);
+        assert_eq!((cw.width, cw.height), (2, 3));
+        assert_eq!(reds(&cw), [3, 0, 4, 1, 5, 2]);
+        assert_eq!(reds(&orient(numbered(), false, 2)), [5, 4, 3, 2, 1, 0]);
+        assert_eq!(reds(&orient(numbered(), false, 3)), [2, 5, 1, 4, 0, 3]);
+        // Mirror first, then turn.
+        assert_eq!(reds(&orient(numbered(), true, 0)), [2, 1, 0, 5, 4, 3]);
+        assert_eq!(reds(&orient(numbered(), true, 1)), [5, 2, 4, 1, 3, 0]);
+    }
+
+    #[test]
+    fn the_look_comes_from_the_current_setting() {
+        let p = scratch("negative-turned.fff");
+        synthetic_3f_with(
+            &p,
+            64,
+            48,
+            Flavor::Flexdrum,
+            ImageCorrection::color_negative(),
+        );
+        let t = TiffFile::open(&p).unwrap();
+        let look = Look::of(&t, &p);
+        assert!(look.negative && !look.gray);
     }
 
     #[test]
