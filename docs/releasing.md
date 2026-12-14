@@ -124,10 +124,11 @@ Both are published by hand-run workflows, never on a tag.
   `fff-format`, `flextight-transport`, `flextight`, `flextight-remote`.
   `cargo publish --workspace --dry-run` checks them all in that order.
 - **crates.io.** Actions > Publish crates > Run workflow (`publish-crates.yml`). Unticked, it
-  is a dry run. List crates to publish only those (each version can be published once). It uses
-  the `CARGO_REGISTRY_TOKEN` secret, because crates.io takes a new crate's first version only
-  with a token. Once each crate is on crates.io, adding this repository as its trusted publisher
-  lets the workflow move to `rust-lang/crates-io-auth-action` and the token go.
+  is a dry run. List crates to publish only those (each version can be published once). It
+  uses crates.io trusted publishing (`rust-lang/crates-io-auth-action`), with no stored token:
+  each crate trusts this repository's `publish-crates.yml`. A new crate is the exception:
+  crates.io takes its first version only with an API token, so publish that one by hand
+  (`cargo publish -p <crate>`), then add the trusted publisher on its crates.io settings page.
 - **PyPI.** Actions > Python wheels > Run workflow with "publish" ticked. It builds every wheel and
   the sdist, tests them, then uploads in the `pypi` environment through PyPI trusted publishing
   (project `flextight`, workflow `python-wheels.yml`, environment `pypi`). A pre-release is a
