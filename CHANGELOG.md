@@ -4,8 +4,14 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Changed
+
+- Help has Back and Forward buttons, and its search field is always at the top. In the help window, the topic list is in a sidebar beside the topic ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).
+- **Open on the Website** at the end of each help topic is now a clear button, and links to other topics show as rows with an arrow ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).
+
 ### Fixed
 
+- The help window can be moved again, and its title no longer covers the macOS window buttons. On Windows and Linux it now has window buttons ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).
 - Linux: Flexdrum no longer asks you to make a new keyring or KeePassXC database when it starts. If the credential store has no default keyring, Settings now tells you how to make one ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
 
 ## [0.1.1] - 2026-12-14
