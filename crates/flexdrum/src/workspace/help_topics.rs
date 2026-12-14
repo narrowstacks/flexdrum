@@ -190,7 +190,9 @@ mod tests {
             if write {
                 std::fs::write(&path, &text).unwrap();
             }
-            if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            // A Windows checkout can turn the line ends into CRLF.
+            let on_disk = std::fs::read_to_string(&path).map(|s| s.replace("\r\n", "\n"));
+            if on_disk.ok().as_deref() != Some(text.as_str()) {
                 stale.push(id);
             }
         }
