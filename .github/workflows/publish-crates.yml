@@ -4,9 +4,10 @@
 # ticked. A version already on crates.io cannot be published again: bump the crates that changed
 # first (see docs/releasing.md, Publishing the libraries) and list only those.
 #
-# Secret: CARGO_REGISTRY_TOKEN, a crates.io API token with the publish-new and publish-update
-# scopes. crates.io takes a new crate's first version only with a token; once every crate has
-# this repository as a trusted publisher, this can move to rust-lang/crates-io-auth-action.
+# No stored token: every crate has this repository and workflow as its trusted publisher on
+# crates.io, so rust-lang/crates-io-auth-action trades the run's OIDC identity for a token that
+# lasts 30 minutes. A new crate's first version still needs a crates.io API token by hand (see
+# docs/releasing.md); add the trusted publisher on its crates.io settings page after that.
 name: Publish crates
 
 on:
@@ -32,14 +33,22 @@ jobs:
   publish:
     name: ${{ inputs.publish && 'Publish' || 'Dry run' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # For the crates.io trusted publishing token.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - name: Toolchain
         # rust-toolchain.toml pins the version; this installs it.
         run: rustup show active-toolchain || rustup toolchain install
+      - name: crates.io token
+        if: inputs.publish
+        id: auth
+        uses: rust-lang/crates-io-auth-action@v1
       - name: Publish
         env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
           CRATES: ${{ inputs.crates }}
           PUBLISH: ${{ inputs.publish }}
         run: |
@@ -52,7 +61,7 @@ jobs:
           if [ "$PUBLISH" != "true" ]; then
             args+=(--dry-run)
           elif [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN is not set"
+            echo "::error::no crates.io token from trusted publishing"
             exit 1
           fi
           cargo publish "${args[@]}"
