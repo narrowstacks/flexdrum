@@ -4,6 +4,12 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- Help: topics are grouped in sections and have a search field. 14 topics cover install, first scan, network scanning, export and more. Each topic has **Open on the Website** ([#553](https://github.com/narrowstacks/flexdrum/pull/553)).
+- Help can open in a window of its own. Click the pop-out button in the help panel; Flexdrum remembers the choice ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
+- Help now names FireWire cards that work (cards with a TI chip, and the StarTech PCIe card) ([#634](https://github.com/narrowstacks/flexdrum/pull/634)).
+
 ### Fixed
 
 - Linux: Flexdrum no longer crashes at start on a system with no fonts installed. It uses a built-in font instead ([#552](https://github.com/narrowstacks/flexdrum/issues/552)).
