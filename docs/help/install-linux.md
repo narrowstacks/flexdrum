@@ -3,6 +3,7 @@ title: Install on Linux
 description: Install Flexdrum on Linux as an AppImage, a .deb package or with Homebrew.
 section: get-started
 order: 12
+web-only: true
 platforms: linux
 ---
 Flexdrum for Linux is in development. The Linux scanner connection is not tested with a real scanner.

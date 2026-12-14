@@ -3,6 +3,7 @@ title: Install on Windows
 description: Install Flexdrum on Windows 10 or 11, on x64 or ARM64.
 section: get-started
 order: 11
+web-only: true
 platforms: windows
 ---
 Flexdrum runs on Windows 10 and 11, on x64 and ARM64 computers.

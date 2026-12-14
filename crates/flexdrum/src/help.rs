@@ -10,6 +10,8 @@
 //! - `order:` a number that sorts the topic in its section (lowest first, then by title);
 //! - `platforms:` optional comma list of `macos`, `windows`, `linux`: the app shows the topic
 //!   only on those systems (the website shows all of them);
+//! - `web-only: true` keeps the topic out of the app's panel and search (install guides); a
+//!   link to it in the app opens its website page;
 //! - `elements:` a comma list of UI element ids (the same ids the UI tests use) that the topic
 //!   describes: F1 over one of them opens the topic.
 //!
@@ -44,6 +46,8 @@ pub struct Topic {
     pub order: i32,
     /// Empty: every system.
     pub platforms: Vec<&'static str>,
+    /// Only on the website: the app lists it nowhere and opens links to it in the browser.
+    pub web_only: bool,
     /// UI element ids (as in `tid`) this topic describes.
     pub elements: Vec<&'static str>,
     pub body: &'static str,
@@ -71,7 +75,8 @@ impl Topic {
 
     /// Whether the app shows this topic on the system it runs on.
     pub fn for_this_system(&self) -> bool {
-        self.platforms.is_empty() || self.platforms.contains(&std::env::consts::OS)
+        !self.web_only
+            && (self.platforms.is_empty() || self.platforms.contains(&std::env::consts::OS))
     }
 
     /// The topic's page on the website.
@@ -160,6 +165,7 @@ fn parse(id: &'static str, src: &'static str) -> Topic {
         section: "",
         order: 0,
         platforms: Vec::new(),
+        web_only: false,
         elements: Vec::new(),
         body: src,
         parsed: OnceLock::new(),
@@ -193,6 +199,7 @@ fn parse(id: &'static str, src: &'static str) -> Topic {
             Some(("section", v)) => topic.section = v.trim(),
             Some(("order", v)) => topic.order = v.trim().parse().unwrap_or(0),
             Some(("platforms", v)) => topic.platforms = list(v),
+            Some(("web-only", v)) => topic.web_only = v.trim() == "true",
             Some(("elements", v)) => topic.elements = list(v),
             _ => {}
         }
@@ -444,6 +451,11 @@ mod tests {
             assert!(!t.body.starts_with("---"), "{} header not closed", t.id);
             assert!(!t.body.contains('\u{2014}'), "{} has an em dash", t.id);
             assert!(
+                !(t.web_only && !t.elements.is_empty()),
+                "{}: a web-only topic cannot claim UI elements",
+                t.id
+            );
+            assert!(
                 sections().iter().any(|s| s.id == t.section),
                 "{}: section {:?} is not in sections.txt",
                 t.id,
@@ -572,6 +584,9 @@ mod tests {
         let hits = search("viewer");
         assert_eq!(hits.first().map(|t| t.id), Some("viewer"));
         assert!(search("   ").is_empty());
+        // Install guides are on the website only.
+        assert!(search("install").iter().all(|t| !t.web_only));
+        assert!(topic("install-macos").is_some_and(|t| t.web_only && !t.for_this_system()));
         assert!(search("zzqx-no-such-word").is_empty());
     }
 }

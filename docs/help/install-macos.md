@@ -3,6 +3,7 @@ title: Install on macOS
 description: Install Flexdrum on macOS 11 or later from the disk image or with Homebrew.
 section: get-started
 order: 10
+web-only: true
 platforms: macos
 ---
 Flexdrum runs on macOS 11 and later, on Apple silicon and Intel Macs.

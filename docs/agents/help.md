@@ -29,6 +29,9 @@ Body text.
 - `description` is one sentence for search results and link previews.
 - `platforms` limits the topic to some systems in the app (the website shows all topics). Leave
   it out for topics that apply everywhere.
+- `web-only: true` keeps the topic out of the app (its panel and search), for pages that only
+  help before the app is installed, such as the install guides. A link to it in the app opens
+  its website page. A web-only topic cannot claim `elements`.
 - `elements` are UI test ids (`tid`) that the topic explains. F1 over one of them opens the
   topic. An id can belong to one topic only.
 - Header values are one line each, with no quotes.

@@ -156,11 +156,11 @@ impl Workspace {
 
     fn follow(&mut self, target: &Target, cx: &mut Context<Self>) {
         match target {
-            Target::Topic(id) => {
-                if let Some(t) = help::topic(id) {
-                    self.show_topic(Some(t.id), cx);
-                }
-            }
+            Target::Topic(id) => match help::topic(id) {
+                Some(t) if t.web_only => cx.open_url(&t.web_url()),
+                Some(t) => self.show_topic(Some(t.id), cx),
+                None => {}
+            },
             Target::Url(url) => cx.open_url(url),
         }
     }
@@ -423,24 +423,34 @@ impl Workspace {
                     .into_any_element(),
             },
             Block::Topic { label, id } => match help::topic(id) {
-                Some(t) => self.help_topic_link(label.clone().into(), t.id, cx),
+                Some(t) if !t.web_only => self.help_topic_link(label.clone().into(), t.id, cx),
+                // A web-only topic opens on the website.
+                Some(t) => self.help_web_link(n, label, t.web_url(), cx),
                 None => text.child(label.clone()).into_any_element(),
             },
-            Block::Link { label, url } => {
-                let key = format!("help-link-{n}");
-                let url = url.clone();
-                div()
-                    .h_flex()
-                    .child(tid(
-                        key.clone(),
-                        button(key, ButtonKind::Secondary, ButtonSize::Small, cx)
-                            .label(label.clone())
-                            .tooltip(url.clone())
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
-                    ))
-                    .into_any_element()
-            }
+            Block::Link { label, url } => self.help_web_link(n, label, url.clone(), cx),
         }
+    }
+
+    /// A button that opens `url` in the browser.
+    fn help_web_link(
+        &self,
+        n: usize,
+        label: &str,
+        url: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = format!("help-link-{n}");
+        div()
+            .h_flex()
+            .child(tid(
+                key.clone(),
+                button(key, ButtonKind::Secondary, ButtonSize::Small, cx)
+                    .label(label.to_string())
+                    .tooltip(url.clone())
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))),
+            ))
+            .into_any_element()
     }
 
     /// The panel's state for the UI test harness.
