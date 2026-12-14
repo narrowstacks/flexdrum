@@ -1,6 +1,5 @@
 //! The batch and the scan queue: one list in a popover over the status bar's queue chip.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::{Sizable, StyledExt};
@@ -105,7 +104,7 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let p = palette(cx);
-        let tnum = FontFeatures(Arc::new(vec![("tnum".into(), 1)]));
+        let tnum = crate::theme::type_scale::tabular_figures();
         let ready: Vec<PlannedJob> = if self.is_preview_selected() && !self.busy {
             self.jobs()
         } else {
