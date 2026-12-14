@@ -8,6 +8,7 @@ click-id help-pop-out
 wait 200
 expect help: open=true topic=Some("welcome") window=true
 expect-hidden help-panel
+shot-help help-window.png
 # F1 over the viewer shows the viewer topic in the open help window.
 hover-id viewer-card
 keys f1
@@ -21,3 +22,4 @@ keys f1
 wait 200
 expect help: open=true topic=Some("viewer") window=true
 expect-hidden help-panel
+shot-help help-window-viewer.png
