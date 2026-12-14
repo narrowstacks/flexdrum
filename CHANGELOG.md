@@ -12,6 +12,7 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 ### Fixed
 
 - The help window can be moved again, and its title no longer covers the macOS window buttons. On Windows and Linux it now has window buttons ([#649](https://github.com/narrowstacks/flexdrum/pull/649)).
+- macOS: Quick Look previews and Finder thumbnails of 3F files now show the scan turned, mirrored and straightened as you set it in Flexdrum ([#650](https://github.com/narrowstacks/flexdrum/issues/650)).
 - Linux: Flexdrum no longer asks you to make a new keyring or KeePassXC database when it starts. If the credential store has no default keyring, Settings now tells you how to make one ([#469](https://github.com/narrowstacks/flexdrum/issues/469)).
 
 ## [0.1.1] - 2026-12-14
