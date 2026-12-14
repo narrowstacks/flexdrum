@@ -10,12 +10,21 @@ click-id help-topics
 expect help: open=true topic=None
 click-id help-topic-welcome
 expect help: open=true topic=Some("welcome")
-expect-visible help-open-web
+expect-visible help-title
 shot help-welcome.png
+# Back and Forward retrace the topics seen: the list, then the viewer topic.
+click-id help-back
+expect help: open=true topic=None
+click-id help-back
+expect help: open=true topic=Some("viewer")
+expect-visible help-open-web
+click-id help-forward
+click-id help-forward
+expect help: open=true topic=Some("welcome") window=false back=3 forward=0
 click-id help-topics
 expect help: open=true topic=None
 expect-visible help-topic-shortcuts
-# The topic list has a search field: typing a word shows only the topics with it.
+# The search field is always there: typing a word shows only the topics with it.
 click-id help-search
 type viewer
 expect-visible help-topic-viewer

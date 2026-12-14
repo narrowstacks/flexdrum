@@ -1,15 +1,26 @@
-//! The help panel in a window of its own: Settings remembers whether help opens docked beside the
-//! inspector or in this window (`Settings::help_window`). The window shows the same topic, list
-//! and search as the docked panel; the workspace keeps the state and renders the content, so F1
-//! in the main window still picks the topic for the part under the pointer.
+//! Help in a window of its own: Settings remembers whether help opens docked beside the
+//! inspector or in this window (`Settings::help_window`). The window has a title bar (it moves
+//! the window, and holds Back, Forward and the button that docks help again), the topic list with
+//! the search field in a sidebar, and the topic beside it. The workspace keeps the state and
+//! renders the content, so F1 in the main window still picks the topic for the part under the
+//! pointer.
 
-use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{StyledExt, TitleBar};
 use gpui_kit::*;
 
 use super::Workspace;
+use super::help_panel::FindInHelp;
 use super::menus::ToggleHelp;
-use crate::theme::palette;
+use super::testid::tid;
+use crate::icons::IconName;
+use crate::theme::{TextRole, TextRoleExt, palette};
+use crate::widgets::tool_button;
+
+/// The window's size when it opens, and the smallest it can be: room for the sidebar and a
+/// column of text.
+const SIZE: (f32, f32) = (860., 640.);
+const MIN_SIZE: (f32, f32) = (600., 400.);
 
 /// The root view of the help window.
 pub(super) struct HelpWindow {
@@ -28,7 +39,7 @@ impl HelpWindow {
         let typed = cx.subscribe_in(
             &search,
             window,
-            |this: &mut Self, input, ev: &InputEvent, _, cx| {
+            |this: &mut Self, input, ev: &InputEvent, window, cx| {
                 let enter = match ev {
                     InputEvent::Change => false,
                     InputEvent::PressEnter { .. } => true,
@@ -36,7 +47,7 @@ impl HelpWindow {
                 };
                 let query = input.read(cx).value().to_string();
                 this.ws
-                    .update(cx, |w, cx| w.help_search(query, enter, cx))
+                    .update(cx, |w, cx| w.help_search(query, enter, window, cx))
                     .ok();
             },
         );
@@ -56,39 +67,130 @@ impl HelpWindow {
             _subscriptions: vec![typed, gone],
         }
     }
+
+    /// The title bar: it moves the window (and on Windows and Linux it has the window buttons).
+    /// Back and Forward sit after the traffic lights, the dock button at the other end.
+    fn title_bar(&self, nav: AnyElement, cx: &mut Context<Self>) -> TitleBar {
+        let p = palette(cx);
+        let ws = self.ws.clone();
+        let dock = tid(
+            "help-dock",
+            tool_button("help-dock", IconName::PanelRight, crate::t!("help-dock")).on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.ws.update(cx, |w, cx| w.dock_help(cx)).ok();
+                }),
+            ),
+        );
+        TitleBar::new()
+            .bg(p.app)
+            .border_color(p.border)
+            // Linux draws its own close button: tell the workspace, as the system close does.
+            .on_close_window(move |_, window, cx| {
+                ws.update(cx, |w, cx| w.help_window_closed(cx)).ok();
+                window.remove_window();
+            })
+            .child(
+                div()
+                    .h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .pr_2()
+                    // Occluded, so a press on a button never moves the window.
+                    .child(div().occlude().child(nav))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_role(TextRole::Body, cx)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.muted)
+                            .child(crate::t!("help-window-title")),
+                    )
+                    .child(div().occlude().child(dock)),
+            )
+    }
 }
 
 impl Render for HelpWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let search = self.search.clone();
-        let content = self
+        let parts = self
             .ws
-            .update(cx, |w, cx| w.help_view(true, Some(&search), cx))
-            .map(IntoElement::into_any_element)
-            .unwrap_or_else(|_| div().into_any_element());
-        div()
+            .update(cx, |w, cx| {
+                (
+                    w.help_nav_buttons(cx).into_any_element(),
+                    w.help_sidebar(&search, cx).into_any_element(),
+                    w.help_window_page(cx).into_any_element(),
+                )
+            })
+            .ok();
+        let Some((nav, sidebar, page)) = parts else {
+            return div().into_any_element();
+        };
+        let title_bar = self.title_bar(nav, cx);
+        let body = div()
             .id("help-window")
-            .key_context("HelpWindow")
+            // "Workspace": the app's shortcuts reach this window too, so F1 (as the user set it)
+            // closes it. "Help": Back, Forward and Find.
+            .key_context("Workspace Help HelpWindow")
             .track_focus(&self.focus)
             .size_full()
+            .v_flex()
             .bg(p.panel)
             .text_color(p.fg)
-            // F1 here closes the window, as it closes the docked panel.
             .on_action(cx.listener(|this, _: &ToggleHelp, window, cx| {
                 this.ws.update(cx, |w, cx| w.help_window_closed(cx)).ok();
                 window.remove_window();
             }))
-            .child(content)
+            .on_action(cx.listener(|this, _: &FindInHelp, window, cx| {
+                let handle = this.search.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            }))
+            .child(title_bar)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .h_flex()
+                    .items_start()
+                    .child(sidebar)
+                    .child(page),
+            );
+        // Back and Forward keys and mouse buttons, handled by the workspace.
+        let ws = self.ws.clone();
+        let back = ws.clone();
+        body.on_action(move |_: &super::help_panel::HelpBack, _, cx| {
+            back.update(cx, |w, cx| w.help_back(cx)).ok();
+        })
+        .on_action(move |_: &super::help_panel::HelpForward, _, cx| {
+            ws.update(cx, |w, cx| w.help_forward(cx)).ok();
+        })
+        .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), {
+            let ws = self.ws.clone();
+            move |_, _, cx| {
+                ws.update(cx, |w, cx| w.help_back(cx)).ok();
+            }
+        })
+        .on_mouse_down(MouseButton::Navigate(NavigationDirection::Forward), {
+            let ws = self.ws.clone();
+            move |_, _, cx| {
+                ws.update(cx, |w, cx| w.help_forward(cx)).ok();
+            }
+        })
+        .into_any_element()
     }
 }
 
 /// Opens the help window for the workspace `ws`. The window opens asynchronously; the workspace
 /// notes its handle when it is open.
 pub(super) fn open(ws: Entity<Workspace>, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(440.), px(680.)), cx);
+    let bounds = Bounds::centered(None, size(px(SIZE.0), px(SIZE.1)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
         app_id: Some(crate::platform::APP_ID.into()),
         titlebar: Some(TitlebarOptions {
             title: Some(crate::t!("help-window-title").into()),

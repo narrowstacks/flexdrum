@@ -38,6 +38,7 @@
 //!   shot PATH.png          screenshot of the window; a relative PATH goes under
 //!                          $FLEXDRUM_UITEST_SHOTS or out/ui-shots, folders are created
 //!                          (skipped on Windows, where GPUI cannot read the window back)
+//!   shot-help PATH.png     the same for the help window, when help is open in its own window
 //!   record PATH.mp4 SECONDS [FPS]
 //!                          video of the window for SECONDS (default 30 fps) through ffmpeg;
 //!                          real-time pacing: a frame that comes late repeats the last one.
@@ -1388,18 +1389,25 @@ impl Harness {
                     .map_err(|e| format!("record: {e}"))?;
                 self.record(path, secs, fps)?;
             }
-            "shot" if !self.shots => {
+            "shot" | "shot-help" if !self.shots => {
                 println!(
-                    "shot {}: skipped, no screenshots on this platform",
+                    "{cmd} {}: skipped, no screenshots on this platform",
                     rest.trim()
                 );
             }
-            "shot" => {
+            "shot" | "shot-help" => {
                 self.pump(30);
                 self.settle_springs();
+                let target = if cmd == "shot-help" {
+                    self.cx
+                        .read(|cx| self.entity.read(cx).help_window_handle())
+                        .ok_or("shot-help: help is not in its own window")?
+                } else {
+                    w
+                };
                 let img = self
                     .cx
-                    .capture_screenshot(w)
+                    .capture_screenshot(target)
                     .map_err(|e| format!("screenshot: {e}"))?;
                 let path = shot_path(rest.trim());
                 if let Some(dir) = path.parent() {
