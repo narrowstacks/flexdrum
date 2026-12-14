@@ -34,6 +34,21 @@ pub fn from_transmittance(t: f32) -> f32 {
     -t.log10()
 }
 
+/// First sample outside a dense prefix of the linear scale. Search with the
+/// original density comparison to keep rounding at the threshold identical.
+pub(crate) fn density_cutoff(dense: impl Fn(u16) -> bool) -> u32 {
+    let (mut lo, mut hi) = (0, u32::from(u16::MAX) + 1);
+    while lo < hi {
+        let mid = (lo + hi) / 2;
+        if dense(mid as u16) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
 /// The reference a linear value's transmittance is taken against:
 /// `T = (v - pedestal) / white`, floored so the logarithm stays finite.
 #[derive(Clone, Copy, Debug, PartialEq)]
