@@ -1,0 +1,36 @@
+---
+title: Scan from another computer
+description: Run flexctl serve on the computer with the scanner, and scan from Flexdrum on another computer.
+section: network
+order: 0
+elements:
+---
+The scanner can stay on one computer, the scanner host, while you use Flexdrum on a different computer. The scanner host runs `flexctl`, the Flexdrum command line tool. The scans go to the computer with Flexdrum, not to the host.
+
+This is useful when a new computer has no FireWire. An old Mac with FireWire can be the scanner host. `flexctl` runs on macOS 10.13 and later, Windows and Linux.
+
+## On the scanner host
+
+1. Install `flexctl`. On macOS or Linux, type `curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh` in Terminal.
+2. Connect the scanner and turn it on.
+3. Type `flexctl serve --lan --pair`.
+4. If a firewall asks, let `flexctl` accept connections on port 48848.
+
+`flexctl serve` shows a code for pairing. The host stays in pairing mode for five minutes, or until one computer pairs.
+
+## On your computer
+
+[Pair with the scanner host](help:pair-network-scanner).
+
+## Firmware for the host
+
+The scanner host needs the [scanner firmware](help:firmware). If the host has no firmware, Flexdrum sends its own copy:
+
+1. Go to **Settings > Connect**.
+2. At **Scanner host firmware**, click **Send to Host**.
+
+The host checks the files before it keeps them. The host does not accept firmware during a scan.
+
+## If the connection stops
+
+If the network stops during a scan, the host completes the scan and keeps it for 12 hours. When Flexdrum connects again, it gets the scan.

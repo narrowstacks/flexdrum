@@ -54,7 +54,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # (which builds PNG support already).
 # The update feed (src/updates.rs); already in the lockfile.
 roxmltree = "0.21"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
 # UI text in Fluent files (src/i18n.rs, i18n/): the loader, the `fl!` macro that checks message
 # ids and arguments against the English file at compile time, and the embedded .ftl files.
 i18n-embed = { version = "0.16", features = ["fluent-system", "desktop-requester"] }

@@ -1,0 +1,35 @@
+---
+title: Make your first scan
+description: Put a holder in the scanner, make a preview, add crops and scan.
+section: scanning
+order: 0
+elements:
+---
+Before you start, [connect the scanner](help:connect-firewire) and [import the firmware](help:firmware).
+
+![The Flexdrum window: the viewer in the middle, the Scan panel at the right, the filmstrip at the bottom.](img/window.webp)
+
+## Preview
+
+1. Put the film in a holder. Put the holder in the scanner.
+2. Click **Preview**. Flexdrum reads the code strip on the holder and finds the frames.
+3. The preview shows in the viewer. The **Holder** menu in the **Scan** panel shows the holder that Flexdrum found.
+
+If Flexdrum cannot read the holder, remove the holder and make sure that the code strip is clean. You can also select the frame manually in the **Holder** menu.
+
+## Crops
+
+Drag on the preview to add a crop. If there are no crops, Flexdrum scans the full frame. Each crop becomes one scan.
+
+## Settings for the scan
+
+- **Resolution** shows the optical steps of the scanner. The line under it shows the size of the file and the time for the scan.
+- The **Develop** tab sets the film type, the color and the tone. You can change these settings after the scan.
+
+## Scan
+
+Click **Scan**. The scan rows show in the viewer as they come from the scanner. Flexdrum saves each scan as a 3F file in the output folder. Then you can [export](help:export-presets) a TIFF, JPEG or other file.
+
+**Preview and Scan** does the two steps in one.
+
+No scanner? Select **Scanner > Use Simulator** to try these steps.

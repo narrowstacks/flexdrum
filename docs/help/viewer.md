@@ -1,9 +1,16 @@
 ---
 title: The viewer
+description: Zoom, pan and compare in the viewer.
+section: scanning
+order: 10
 elements: viewer-card
 ---
-## Viewer
+The viewer shows the preview or the scan that you select in the filmstrip. Flexdrum shows the picture with color management, in the colors of your display profile.
 
-This topic is not complete. It opens when you press F1 with the pointer on the picture.
+- Scroll or pinch to zoom. At 100%, each pixel of the scan is one pixel on the screen.
+- Drag to move the picture when you zoom in.
+- Drag on a preview to add a crop.
 
-[Back to the welcome topic](help:welcome)
+Use the **View** menu to show the histogram and the clipping overlays.
+
+This topic is not complete.

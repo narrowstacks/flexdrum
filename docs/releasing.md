@@ -98,8 +98,9 @@ ad-hoc, not notarised; no appcast without the update key).
    is what moves `releases/latest` and so what installed copies see.
 4. Publishing also starts the Website and Homebrew workflows. Website pushes
    `chore: ship Flexdrum <v> [deploy]` to narrowstacks/flexdrum-website's main, with this tag's
-   `CHANGELOG.md` copied to its `src/data/CHANGELOG.md`, so Vercel rebuilds the site with the new
-   downloads (see below).
+   `CHANGELOG.md` copied to its `src/data/CHANGELOG.md` and this tag's user docs (`docs/help/`
+   and `docs/cli.md`) copied to its `src/content/help/`, so Vercel rebuilds the site with the new
+   downloads and docs (see below).
 
 A Windows or Linux build failure does not stop the release: the draft is made without that OS's
 files and its appcast, and those users hear of the next release instead. Running the workflow by
@@ -136,7 +137,7 @@ Both are published by hand-run workflows, never on a tag.
 as the site shows only full releases). The website reads the releases from the GitHub API at build
 time, and Vercel builds it only for a main commit whose subject has `[deploy]`. So the workflow
 makes one commit there through the API: `chore: ship Flexdrum <v> [deploy]`, which also refreshes
-the site's fallback changelog. It needs `WEBSITE_DEPLOY_TOKEN`, a fine-grained token with Contents
+the site's fallback changelog and replaces its `/docs` content with this tag's help topics. It needs `WEBSITE_DEPLOY_TOKEN`, a fine-grained token with Contents
 read and write on narrowstacks/flexdrum-website only; without it the job only leaves a notice. If
 it fails (for example because the site's main moved during the run), run it by hand (Actions >
 Website, with the tag), or push an empty `chore: ship [deploy]` commit to the site.

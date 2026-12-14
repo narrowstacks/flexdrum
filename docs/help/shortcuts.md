@@ -1,9 +1,10 @@
 ---
-title: Keyboard shortcuts and settings
+title: Keyboard shortcuts
+description: See and change the keyboard shortcuts.
+section: scanners-help
+order: 30
 elements: inspector
 ---
-## Shortcuts
+**Help > Keyboard Shortcuts** shows all the shortcuts. To change a shortcut, go to **Settings > Shortcuts**.
 
-This topic is not complete. Help > Keyboard Shortcuts shows all the shortcuts. To change a shortcut, go to Settings > Shortcuts.
-
-[Back to the welcome topic](help:welcome)
+This topic is not complete. A full list of the shortcuts comes later.

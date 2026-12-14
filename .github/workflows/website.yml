@@ -5,8 +5,10 @@
 # The website reads the releases at build time, and its Vercel builds are opt-in through a
 # [deploy] marker in the commit subject. So this pushes one commit to its main,
 # "chore: ship Flexdrum <v> [deploy]", which also copies this tag's CHANGELOG.md into
-# src/data/CHANGELOG.md (the website's fallback when the GitHub API can't be read). The commit
-# is made through the API, so nothing is cloned. Deep Field's release does the same.
+# src/data/CHANGELOG.md (the website's fallback when the GitHub API can't be read), and the
+# user docs: docs/help/ into src/content/help/ (the whole folder is replaced, so a topic deleted
+# here leaves the site too) and docs/cli.md as src/content/help/flexctl.md. The site renders
+# them at /docs (docs/agents/help.md). The commit is made through the API, so nothing is cloned. Deep Field's release does the same.
 #
 # Secret: WEBSITE_DEPLOY_TOKEN, a fine-grained token with Contents read and write on
 # narrowstacks/flexdrum-website only. Without it the job only leaves a notice. Run it by hand
@@ -57,12 +59,33 @@ jobs:
           VERSION="${TAG#v}"
           HEAD_SHA=$(gh api "repos/$REPO/git/ref/heads/main" -q .object.sha)
           BASE_TREE=$(gh api "repos/$REPO/git/commits/$HEAD_SHA" -q .tree.sha)
-          BLOB=$(base64 -w0 CHANGELOG.md | jq -Rs '{content: ., encoding: "base64"}' |
-            gh api "repos/$REPO/git/blobs" --input - -q .sha)
-          TREE=$(jq -n --arg base "$BASE_TREE" --arg blob "$BLOB" \
-            '{base_tree: $base, tree: [{path: "src/data/CHANGELOG.md", mode: "100644", type: "blob", sha: $blob}]}' |
+          blob() {
+            base64 -w0 "$1" | jq -Rs '{content: ., encoding: "base64"}' |
+              gh api "repos/$REPO/git/blobs" --input - -q .sha
+          }
+          entries=$(mktemp)
+          add() { jq -n --arg path "$1" --arg sha "$2" \
+            '{path: $path, mode: "100644", type: "blob", sha: $sha}' >>"$entries"; }
+          add src/data/CHANGELOG.md "$(blob CHANGELOG.md)"
+          # The user docs: every file under docs/help/, then the flexctl reference.
+          new_paths=$(mktemp)
+          while IFS= read -r f; do
+            path="src/content/help/${f#docs/help/}"
+            add "$path" "$(blob "$f")"
+            echo "$path" >>"$new_paths"
+          done < <(find docs/help -type f | sort)
+          add src/content/help/flexctl.md "$(blob docs/cli.md)"
+          echo src/content/help/flexctl.md >>"$new_paths"
+          # Files the site has under src/content/help/ that this tag does not: delete them.
+          gh api "repos/$REPO/git/trees/$BASE_TREE?recursive=1" \
+            -q '.tree[] | select(.type == "blob") | .path | select(startswith("src/content/help/"))' |
+            { grep -vxF -f "$new_paths" || true; } |
+            while IFS= read -r old; do
+              jq -n --arg path "$old" '{path: $path, mode: "100644", type: "blob", sha: null}' >>"$entries"
+            done
+          TREE=$(jq -s --arg base "$BASE_TREE" '{base_tree: $base, tree: .}' "$entries" |
             gh api "repos/$REPO/git/trees" --input - -q .sha)
-          # The same tree as main when the changelog is already current: an empty commit then,
+          # The same tree as main when the changelog and docs are already current: an empty commit then,
           # which still carries the [deploy] marker.
           NEW=$(gh api "repos/$REPO/git/commits" -f message="chore: ship Flexdrum $VERSION [deploy]" \
             -f tree="$TREE" -f "parents[]=$HEAD_SHA" -q .sha)

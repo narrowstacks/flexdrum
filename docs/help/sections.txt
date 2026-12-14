@@ -1,0 +1,11 @@
+# The help sections, in the order the help panel and the website sidebar show them.
+# One section a line: `id = Title`. A topic names its section id in its `section:` header.
+# The titles follow docs/style/ui-text.md, as the topics do. The website uses the same groups.
+get-started = Get started
+flexcolor = Coming from FlexColor
+scanning = Scanning
+network = Network scanning
+film = Film conversion
+export = Files and export
+flexctl = flexctl
+scanners-help = Scanners and help

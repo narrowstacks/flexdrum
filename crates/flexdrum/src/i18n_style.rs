@@ -278,16 +278,25 @@ fn english_follows_the_ui_text_style() {
 /// The help topics under `docs/help/` follow the same sentence and word rules.
 #[test]
 fn help_follows_the_ui_text_style() {
-    use crate::help::{self, Block};
+    use crate::help;
     let mut failures = Vec::new();
+    let sections = Text {
+        id: "sections".to_string(),
+        attr: None,
+        variants: help::sections()
+            .iter()
+            .map(|s| s.title.to_string())
+            .collect(),
+    };
+    let p = problems(&[&sections]);
+    if !p.is_empty() {
+        failures.push(format!("docs/help/sections.txt:\n    {}", p.join("\n    ")));
+    }
     for topic in help::topics() {
         let variants: Vec<String> = help::blocks(topic.body)
-            .into_iter()
-            .map(|b| match b {
-                Block::Heading(t) | Block::Paragraph(t) | Block::Bullet(t) => t,
-                Block::Topic { label, .. } | Block::Link { label, .. } => label,
-            })
-            .chain([topic.title.to_string()])
+            .iter()
+            .map(help::Block::text)
+            .chain([topic.title.to_string(), topic.description.to_string()])
             .collect();
         let text = Text {
             id: topic.id.to_string(),
