@@ -111,7 +111,8 @@ With Homebrew on macOS or Linux (on Linux, Homebrew 6.0 or later installs the Ap
 brew install --cask narrowstacks/flexdrum/flexdrum
 ```
 
-Only the command line tool, `flexctl` (macOS 10.13 and later, Linux):
+Only the command line tool, `flexctl`, on macOS 10.13 and later or on Linux (x86_64 and aarch64,
+glibc 2.35 or later):
 
 ```sh
 curl -fsSL https://github.com/narrowstacks/flexdrum/releases/latest/download/install.sh | sh
