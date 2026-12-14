@@ -4,6 +4,10 @@ All notable changes to Flexdrum. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS: Quick Look previews and Finder thumbnails of 3F files now show the scan turned, mirrored and straightened as you set it in Flexdrum ([#650](https://github.com/narrowstacks/flexdrum/issues/650)).
+
 ## [0.1.1] - 2026-12-14
 
 ### Added

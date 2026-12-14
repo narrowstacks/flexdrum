@@ -11,6 +11,10 @@
 //! FlexColor stores the preview before its gray conversion (that is a line handler of its own,
 //! after the correction), so a B&W setting's preview keeps the film's slight color. When the
 //! current setting has a gray Mode, the rendering is made gray here, as the app shows it.
+//!
+//! The stored previews are also in film orientation: FlexColor and Flexdrum develop them without
+//! the setting's turn, mirror or (Flexdrum's) fine rotation. Every rendering is straightened and
+//! turned here as the app's `develop::orient_image` does it.
 
 use std::path::Path;
 
@@ -51,12 +55,13 @@ pub fn render(path: &Path, max_side: u32) -> Result<(Rgb8, Source)> {
     if look.gray {
         to_gray(&mut img);
     }
+    let img = orient(straighten(&img, look.skew), look.mirror, look.turns);
     Ok((img, src))
 }
 
 /// What the file's current setting asks of a rendering. Unreadable settings count as an
 /// unturned color positive, as the app opens them with a default setting.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Look {
     /// A gray Mode (B&W film).
     gray: bool,
@@ -64,10 +69,17 @@ struct Look {
     /// already corrected).
     negative: bool,
     /// FlexColor's `Mirror` (left to right, first) and `Rotation` (quarter turns clockwise,
-    /// after), as the app's `Orient` reads them. The stored previews are already turned.
+    /// after), as the app's `Orient` reads them.
     mirror: bool,
     turns: u8,
+    /// Flexdrum's fine rotation in degrees (positive clockwise as shown), applied before the
+    /// mirror and turns.
+    skew: f32,
 }
+
+/// The setting key of Flexdrum's fine rotation (the app's `develop::SKEW_KEY`; a test checks
+/// the app writes it). FlexColor's own keys have quarter turns only.
+const SKEW_KEY: &str = "FlexdrumSkew";
 
 impl Look {
     fn of(t: &TiffFile, path: &Path) -> Look {
@@ -85,6 +97,11 @@ impl Look {
             negative: s.correction.film_type.unwrap_or(0) != 0,
             mirror: d.and_then(|d| d.mirror).unwrap_or(false),
             turns: d.and_then(|d| d.rotation).unwrap_or(0).clamp(0, 3) as u8,
+            skew: s
+                .extra
+                .get(SKEW_KEY)
+                .and_then(|v| v.as_real())
+                .map_or(0.0, |v| v as f32),
         }
     }
 }
@@ -108,6 +125,72 @@ fn orient(i: Rgb8, mirror: bool, turns: u8) -> Rgb8 {
             let from = (y * w + sx) * 3;
             let to = (dy * ow + dx) * 3;
             data[to..to + 3].copy_from_slice(&i.data[from..from + 3]);
+        }
+    }
+    Rgb8 {
+        width: ow,
+        height: oh,
+        data,
+    }
+}
+
+/// Below this a skew is not resampled for; larger ones are clamped. The app's
+/// `straighten::MIN_SKEW_DEG` and `MAX_SKEW_DEG` (a test checks they agree).
+const MIN_SKEW_DEG: f32 = 0.05;
+const MAX_SKEW_DEG: f32 = 20.0;
+
+fn is_skewed(deg: f32) -> bool {
+    deg.is_finite() && deg.abs() >= MIN_SKEW_DEG
+}
+
+/// Size of `straighten`'s output for a `width` x `height` image: the largest upright picture
+/// whose bounding box, turned by `deg`, is the image. The same sizes as the app's
+/// `straighten::straightened_size` (a test checks they agree).
+fn straightened_size(width: usize, height: usize, deg: f32) -> (usize, usize) {
+    if !is_skewed(deg) {
+        return (width, height);
+    }
+    let (w, h) = (width as f32, height as f32);
+    let (s, c) = deg.abs().min(MAX_SKEW_DEG).to_radians().sin_cos();
+    let det = c * c - s * s;
+    let iw = ((w * c - h * s) / det).max(1.0);
+    let ih = ((h * c - w * s) / det).max(1.0);
+    (
+        (iw.round() as usize).clamp(1, width),
+        (ih.round() as usize).clamp(1, height),
+    )
+}
+
+/// `i` turned back by `deg` about its center, with the upright picture cut out, as the app's
+/// `straighten::straighten` does. Bilinear, not the app's bicubic: at preview size the
+/// difference does not show, and this keeps the extensions small.
+fn straighten(i: &Rgb8, deg: f32) -> Rgb8 {
+    if !is_skewed(deg) || i.width < 2 || i.height < 2 {
+        return i.clone();
+    }
+    let (ow, oh) = straightened_size(i.width, i.height, deg);
+    let deg = deg.clamp(-MAX_SKEW_DEG, MAX_SKEW_DEG);
+    let (s, c) = deg.to_radians().sin_cos();
+    let (cx, cy) = (i.width as f32 / 2.0, i.height as f32 / 2.0);
+    let (ocx, ocy) = (ow as f32 / 2.0, oh as f32 / 2.0);
+    let (wmax, hmax) = (i.width as f32 - 1.0, i.height as f32 - 1.0);
+    let mut data = Vec::with_capacity(ow * oh * 3);
+    for y in 0..oh {
+        let v = y as f32 + 0.5 - ocy;
+        for x in 0..ow {
+            let u = x as f32 + 0.5 - ocx;
+            // The upright point (u, v) sits turned by deg in the source.
+            let sx = (cx + u * c - v * s - 0.5).clamp(0.0, wmax);
+            let sy = (cy + u * s + v * c - 0.5).clamp(0.0, hmax);
+            let (x0, y0) = (sx as usize, sy as usize);
+            let (x1, y1) = ((x0 + 1).min(i.width - 1), (y0 + 1).min(i.height - 1));
+            let (fx, fy) = (sx - x0 as f32, sy - y0 as f32);
+            let at = |x: usize, y: usize, ch: usize| f32::from(i.data[(y * i.width + x) * 3 + ch]);
+            for ch in 0..3 {
+                let top = at(x0, y0, ch) * (1.0 - fx) + at(x1, y0, ch) * fx;
+                let bottom = at(x0, y1, ch) * (1.0 - fx) + at(x1, y1, ch) * fx;
+                data.push((top * (1.0 - fy) + bottom * fy).round().min(255.0) as u8);
+            }
         }
     }
     Rgb8 {
@@ -154,7 +237,7 @@ fn render_rgb(t: &mut TiffFile, max_side: u32, look: Look) -> Result<(Rgb8, Sour
         return Ok(r);
     }
     let raw = fallback(t, max_side.max(THUMBNAIL_MAX_SIDE), look.negative)?;
-    Ok((orient(raw, look.mirror, look.turns), Source::Fallback))
+    Ok((raw, Source::Fallback))
 }
 
 fn bad(msg: &str) -> Error {
@@ -333,7 +416,7 @@ pub unsafe extern "C" fn fdql_free(ptr: *mut u8, len: usize) {
 mod tests {
     use super::*;
     use fff_format::document::{SourceInfo, flexdrum_metadata};
-    use fff_format::settings::{ImageCorrection, ImageSetting};
+    use fff_format::settings::{ImageCorrection, ImageDescription, ImageSetting};
     use fff_format::tiff::{self, Entry, IfdSpec, ty};
     use fff_format::{Flavor, Image, SaveOptions, ScanDocument};
     use std::path::PathBuf;
@@ -352,6 +435,11 @@ mod tests {
     /// As [`synthetic_3f`], with this correction. The preview is stored without gray conversion,
     /// as FlexColor stores it.
     fn synthetic_3f_with(path: &Path, w: usize, h: usize, flavor: Flavor, c: ImageCorrection) {
+        synthetic_3f_setting(path, w, h, flavor, ImageSetting::new("Scan", c));
+    }
+
+    /// As [`synthetic_3f`], with this current setting.
+    fn synthetic_3f_setting(path: &Path, w: usize, h: usize, flavor: Flavor, s: ImageSetting) {
         let mut img = Image::new(w, h);
         for y in 0..h {
             for x in 0..w {
@@ -362,7 +450,7 @@ mod tests {
         let doc = ScanDocument::new(
             img,
             3200.0,
-            ImageSetting::new("Scan", c),
+            s,
             flexdrum_metadata(3200.0, "Flexdrum"),
             SourceInfo::scanner_848(3200.0, 3, 2.0, "SIM", "Flexdrum"),
         );
@@ -550,6 +638,144 @@ mod tests {
         let t = TiffFile::open(&p).unwrap();
         let look = Look::of(&t, &p);
         assert!(look.negative && !look.gray);
+    }
+
+    /// A positive setting turned and mirrored as asked, with an optional skew in the app's key.
+    fn turned(turns: i64, mirror: bool, skew: f32) -> ImageSetting {
+        let mut s = ImageSetting::new("Scan", ImageCorrection::positive());
+        s.description = Some(ImageDescription {
+            rotation: Some(turns),
+            mirror: Some(mirror),
+            ..Default::default()
+        });
+        if skew != 0.0 {
+            flexdrum_imaging::develop::set_skew(&mut s, skew);
+        }
+        s
+    }
+
+    /// Mean of the red channel over a box given in fractions of the image.
+    fn red_in(i: &Rgb8, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+        let (xs, ys) = (
+            (x0 * i.width as f32) as usize..(x1 * i.width as f32) as usize,
+            (y0 * i.height as f32) as usize..(y1 * i.height as f32) as usize,
+        );
+        let n = (xs.len() * ys.len()).max(1) as f32;
+        let sum: u32 = ys
+            .flat_map(|y| xs.clone().map(move |x| (y, x)))
+            .map(|(y, x)| u32::from(i.data[(y * i.width + x) * 3]))
+            .sum();
+        sum as f32 / n
+    }
+
+    #[test]
+    fn previews_are_turned_and_mirrored_as_the_setting_asks() {
+        // The scan's ramp runs dark to red, left to right.
+        for flavor in [Flavor::Flexdrum, Flavor::FlexColor] {
+            for max in [128, 1024] {
+                let cw = scratch(&format!("cw-{flavor:?}-{max}.fff"));
+                synthetic_3f_setting(&cw, 1200, 800, flavor, turned(1, false, 0.0));
+                let (i, _) = render(&cw, max).unwrap();
+                assert!(i.height > i.width, "{flavor:?} {max}: not turned");
+                // A quarter turn clockwise puts the scan's right edge at the bottom.
+                let (top, bottom) = (
+                    red_in(&i, 0.0, 0.0, 1.0, 0.1),
+                    red_in(&i, 0.0, 0.9, 1.0, 1.0),
+                );
+                assert!(bottom > top + 150.0, "{flavor:?} {max}: {top} {bottom}");
+
+                let m = scratch(&format!("mirror-{flavor:?}-{max}.fff"));
+                synthetic_3f_setting(&m, 1200, 800, flavor, turned(0, true, 0.0));
+                let (i, _) = render(&m, max).unwrap();
+                assert!(i.width > i.height);
+                let (left, right) = (
+                    red_in(&i, 0.0, 0.0, 0.1, 1.0),
+                    red_in(&i, 0.9, 0.0, 1.0, 1.0),
+                );
+                assert!(left > right + 150.0, "{flavor:?} {max}: {left} {right}");
+            }
+        }
+    }
+
+    #[test]
+    fn skewed_scans_are_straightened_first() {
+        let p = scratch("skewed.fff");
+        synthetic_3f_setting(&p, 1200, 800, Flavor::Flexdrum, turned(1, false, 4.0));
+        let t = TiffFile::open(&p).unwrap();
+        let look = Look::of(&t, &p);
+        assert_eq!((look.turns, look.mirror, look.skew), (1, false, 4.0));
+        for max in [128, 1024] {
+            let mut t = TiffFile::open(&p).unwrap();
+            let (stored, _) = render_rgb(&mut t, max, look).unwrap();
+            let (i, _) = render(&p, max).unwrap();
+            let (sw, sh) = straightened_size(stored.width, stored.height, 4.0);
+            assert!(sw < stored.width && sh < stored.height);
+            // Cut, then turned a quarter.
+            assert_eq!((i.width, i.height), (sh, sw), "{max}");
+        }
+    }
+
+    #[test]
+    fn straightening_matches_the_app() {
+        use flexdrum_imaging::straighten as app;
+        assert_eq!(
+            (MIN_SKEW_DEG, MAX_SKEW_DEG),
+            (app::MIN_SKEW_DEG, app::MAX_SKEW_DEG)
+        );
+        for (w, h) in [(300, 200), (200, 300), (596, 739), (40, 30)] {
+            for deg in [
+                -25.0,
+                -7.5,
+                -1.0,
+                -0.04,
+                0.0,
+                0.05,
+                0.3,
+                3.0,
+                19.9,
+                f32::NAN,
+            ] {
+                assert_eq!(
+                    straightened_size(w, h, deg),
+                    app::straightened_size(w, h, deg),
+                    "{w}x{h} {deg}"
+                );
+            }
+        }
+        // A smooth pattern, so bilinear and the app's bicubic agree closely.
+        let (w, h) = (240usize, 160usize);
+        let mut i = Rgb8 {
+            width: w,
+            height: h,
+            data: Vec::with_capacity(w * h * 3),
+        };
+        for y in 0..h {
+            for x in 0..w {
+                i.data.extend([
+                    (x * 255 / (w - 1)) as u8,
+                    (y * 255 / (h - 1)) as u8,
+                    ((x + y) * 255 / (w + h - 2)) as u8,
+                ]);
+            }
+        }
+        let wide = Image {
+            width: w,
+            height: h,
+            data: i.data.iter().map(|&v| u16::from(v) << 6).collect(),
+        };
+        for deg in [-6.0f32, 2.5, 12.0] {
+            let ours = straighten(&i, deg);
+            let theirs = app::straighten(&wide, deg);
+            assert_eq!((ours.width, ours.height), (theirs.width, theirs.height));
+            let worst = ours
+                .data
+                .iter()
+                .zip(&theirs.data)
+                .map(|(&a, &b)| (i32::from(a) - i32::from(b >> 6)).abs())
+                .max()
+                .unwrap();
+            assert!(worst <= 2, "{deg}: off by {worst}");
+        }
     }
 
     #[test]
