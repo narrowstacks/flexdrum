@@ -1,0 +1,22 @@
+---
+title: The Welcome Guide
+description: The first steps after you install Flexdrum: connection, firmware, folder and files.
+section: get-started
+order: 20
+elements:
+---
+The Welcome Guide shows when you open Flexdrum for the first time. It asks one question at a time. To open it again, select **Help > Welcome Guide**, or go to **Settings > Connect** and click **Open Welcome Guide**.
+
+![The Welcome Guide asks where the scanner is. The Status list at the right shows what is set.](img/welcome-guide.webp)
+
+## The steps
+
+1. **Where is your Flextight?** Select **On This Computer** for a FireWire scanner on this computer. Select **On Another Computer** for a [network scanner](help:network-host). Select **No Scanner Now** to open files only.
+2. **Add the scanner firmware.** Select the FlexColor download. See [scanner firmware](help:firmware).
+3. **Connect.** Turn on the scanner and click **Connect**. For a network scanner, select the scanner host and type its pairing code.
+4. **Where do your scans go?** Select the folder for scans and exports.
+5. **Open .fff and .3f files in Flexdrum?** Then a double-click on a 3F file opens it in Flexdrum.
+
+You can click **Skip** at each step. You can do each step later in Settings.
+
+The last step has a switch for notifications when a batch ends. Then click **Make a Preview**, **Open a File** or **Try the Simulator**.

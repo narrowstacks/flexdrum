@@ -6,9 +6,11 @@ keys f1
 expect help: open=true topic=Some("viewer")
 expect-visible help-panel
 shot help-viewer.png
+click-id help-topics
+expect help: open=true topic=None
 click-id help-topic-welcome
 expect help: open=true topic=Some("welcome")
-expect-visible help-link-4
+expect-visible help-open-web
 shot help-welcome.png
 click-id help-topics
 expect help: open=true topic=None
