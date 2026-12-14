@@ -2,12 +2,13 @@
 //! color. The user picks the theme, accent, text size and viewer surround in Settings. The
 //! controls drawn from these tokens are in `widgets`.
 //!
-//! Themes are plain data (`model`): the built-in ones (`builtin`) and the user's files
-//! (`user_themes`, docs/theming.md).
+//! Themes are plain data (`model`): the built-in ones (`builtin`), the included palettes
+//! (`included`) and the user's files (`user_themes`, docs/theming.md).
 
 pub mod accent;
 pub mod builtin;
 pub mod effects;
+pub mod included;
 pub mod model;
 pub mod surround;
 pub mod texture;
@@ -152,7 +153,8 @@ impl Palette {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub brightness: Brightness,
-    /// A user theme by name; the built-in `brightness` is used when it is None or not found.
+    /// A user or included theme by name; the built-in `brightness` is used when it is None or
+    /// not found.
     pub user_theme: Option<String>,
     pub accent: Accent,
     pub text_size: TextSize,

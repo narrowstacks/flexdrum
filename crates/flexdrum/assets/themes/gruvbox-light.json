@@ -1,0 +1,22 @@
+{
+  "name": "Gruvbox Light",
+  "base": "Light",
+  "surfaces": {
+    "app": "#ebdbb2",
+    "panel": "#fbf1c7",
+    "raised": "#f9f5d7",
+    "hover": "#f2e5bc",
+    "border": "#bdae93"
+  },
+  "text": {
+    "fg": "#3c3836",
+    "muted": "#665c54",
+    "disabled": "#776b60"
+  },
+  "accent": "#af3a03",
+  "semantic": {
+    "danger": "#9d0006",
+    "ok": "#746f0d",
+    "warn": "#966211"
+  }
+}

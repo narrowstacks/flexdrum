@@ -8,4 +8,5 @@ network = Network scanning
 film = Film conversion
 export = Files and export
 flexctl = flexctl
+settings = Settings
 scanners-help = Scanners and help

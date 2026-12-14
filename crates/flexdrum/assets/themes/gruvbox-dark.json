@@ -1,0 +1,22 @@
+{
+  "name": "Gruvbox Dark",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#1d2021",
+    "panel": "#282828",
+    "raised": "#3c3836",
+    "hover": "#504945",
+    "border": "#504945"
+  },
+  "text": {
+    "fg": "#ebdbb2",
+    "muted": "#a89984",
+    "disabled": "#9b8d7f"
+  },
+  "accent": "#fabd2f",
+  "semantic": {
+    "danger": "#fb5642",
+    "ok": "#b8bb26",
+    "warn": "#fe8019"
+  }
+}

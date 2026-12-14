@@ -1,0 +1,22 @@
+{
+  "name": "Catppuccin Mocha",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#11111b",
+    "panel": "#1e1e2e",
+    "raised": "#313244",
+    "hover": "#45475a",
+    "border": "#45475a"
+  },
+  "text": {
+    "fg": "#cdd6f4",
+    "muted": "#a6adc8",
+    "disabled": "#82869e"
+  },
+  "accent": "#cba6f7",
+  "semantic": {
+    "danger": "#f38ba8",
+    "ok": "#a6e3a1",
+    "warn": "#f9e2af"
+  }
+}

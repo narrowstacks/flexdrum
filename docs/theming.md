@@ -4,6 +4,29 @@ Flexdrum's look is plain data: surfaces, text colors, an accent, status colors, 
 type scale and a style. The built-in themes (Black, Dark, Medium, Light) are written in the same model
 (`crates/flexdrum/src/theme/builtin.rs`), and you can add your own as JSON files.
 
+## Included themes
+
+Flexdrum ships twelve themes made from well-known palettes: Catppuccin (Latte, Frappé,
+Macchiato, Mocha), Dracula, Gruvbox Dark and Light, Nord, Rosé Pine, Solarized Dark and Light,
+and Tokyo Night. Settings > Application lists them under Included themes.
+
+- They are theme files like a user's, in `crates/flexdrum/assets/themes/`, embedded in the app
+  (`crates/flexdrum/src/theme/included.rs`) and read with the same parser and validation.
+- `tools/gen-themes.py` writes them from each palette's own colors. Where a palette's text or
+  status color reads below 4.5:1 on the panel, the script moves it toward white (dark themes)
+  or black (light themes) until it reaches 4.5:1, and prints what it moved.
+- They set `surfaces` (app, panel, raised, hover, border), `text` (fg, muted, disabled), an
+  `accent` and `semantic`. They never set `surfaces.viewer`, `surfaces.control` or `style`: the
+  areas next to pictures stay the neutral gray of the base, so a theme never tints how a picture
+  is judged. Unit tests check this, the contrast of every text color and the accent.
+- A user file with the same `name` replaces the included theme, so a person can copy one and
+  change it.
+- The palettes are MIT licensed. The notices are in `crates/flexdrum/assets/themes/LICENSES.md`,
+  and the help topic (`docs/help/themes.md`) links to them.
+
+To add one, add its palette to `tools/gen-themes.py`, run it, list the new file in
+`included.rs`, add it to `LICENSES.md` and the help topic.
+
 ## Where theme files go
 
 Put `*.json` files in the `Themes` folder of the config folder:

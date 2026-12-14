@@ -1,0 +1,22 @@
+{
+  "name": "Tokyo Night",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#16161e",
+    "panel": "#1a1b26",
+    "raised": "#24283b",
+    "hover": "#292e42",
+    "border": "#292e42"
+  },
+  "text": {
+    "fg": "#c0caf5",
+    "muted": "#a9b1d6",
+    "disabled": "#7f839e"
+  },
+  "accent": "#7aa2f7",
+  "semantic": {
+    "danger": "#f7768e",
+    "ok": "#9ece6a",
+    "warn": "#e0af68"
+  }
+}

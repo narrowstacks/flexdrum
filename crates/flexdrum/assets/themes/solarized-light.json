@@ -1,0 +1,22 @@
+{
+  "name": "Solarized Light",
+  "base": "Light",
+  "surfaces": {
+    "app": "#e4ddc8",
+    "panel": "#eee8d5",
+    "raised": "#fdf6e3",
+    "hover": "#e4ddc8",
+    "border": "#93a1a1"
+  },
+  "text": {
+    "fg": "#073642",
+    "muted": "#556b71",
+    "disabled": "#586b72"
+  },
+  "accent": "#268bd2",
+  "semantic": {
+    "danger": "#c42c2a",
+    "ok": "#606e00",
+    "warn": "#826300"
+  }
+}

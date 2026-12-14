@@ -1,0 +1,22 @@
+{
+  "name": "Catppuccin Macchiato",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#181926",
+    "panel": "#24273a",
+    "raised": "#363a4f",
+    "hover": "#494d64",
+    "border": "#494d64"
+  },
+  "text": {
+    "fg": "#cad3f5",
+    "muted": "#a5adcb",
+    "disabled": "#898fa9"
+  },
+  "accent": "#c6a0f6",
+  "semantic": {
+    "danger": "#ed8796",
+    "ok": "#a6da95",
+    "warn": "#eed49f"
+  }
+}

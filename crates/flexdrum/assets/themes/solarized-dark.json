@@ -1,0 +1,22 @@
+{
+  "name": "Solarized Dark",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#00212b",
+    "panel": "#002b36",
+    "raised": "#073642",
+    "hover": "#0d4350",
+    "border": "#0d4350"
+  },
+  "text": {
+    "fg": "#93a1a1",
+    "muted": "#839496",
+    "disabled": "#7f9198"
+  },
+  "accent": "#268bd2",
+  "semantic": {
+    "danger": "#e56563",
+    "ok": "#859900",
+    "warn": "#b58900"
+  }
+}

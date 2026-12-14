@@ -1,4 +1,4 @@
-//! Settings > Application: theme (built-in or a user file), accent, text size and the
+//! Settings > Application: theme (built-in, included or a user file), accent, text size and the
 //! viewer surround, and applying them at startup.
 
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use gpui_kit::*;
 
 use super::Workspace;
 use super::prefs::{AppSettings, config_dir};
-use super::testid::tid;
+use super::testid::{Tagged, tid};
 use crate::icons::IconName;
 use crate::t;
 use crate::theme::{
@@ -57,6 +57,41 @@ fn theme_id(name: &str) -> String {
         .collect()
 }
 
+/// One included theme in Settings: a dot of its panel color with its accent inside, then its
+/// name; selected, an accent ring like a selected segment.
+fn theme_chip(
+    id: &str,
+    spec: &theme::ThemeSpec,
+    selected: bool,
+    cx: &App,
+) -> Tagged<Stateful<Div>> {
+    let accent = spec.accent.unwrap_or(spec.surfaces.panel);
+    let dot = div()
+        .size(px(14.))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .border_color(spec.surfaces.border.hsla())
+        .bg(spec.surfaces.panel.hsla())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().size(px(6.)).rounded_full().bg(accent.hsla()));
+    // The segment's own label is empty (it would come before the dot); the name follows it.
+    segment(
+        SharedString::from(id.to_string()),
+        "",
+        None,
+        selected,
+        false,
+        cx,
+    )
+    .flex_none()
+    .px_1p5()
+    .child(dot)
+    .child(spec.name.clone())
+}
+
 impl Workspace {
     fn change_look(&mut self, f: impl FnOnce(&mut AppSettings), cx: &mut Context<Self>) {
         f(&mut self.settings);
@@ -87,6 +122,7 @@ impl Workspace {
         let p = palette(cx);
         let s = &self.settings;
         let themes = cx.try_global::<UserThemes>().cloned().unwrap_or_default();
+        // The chosen theme when it is not built in: a user file or an included theme.
         let user = s.user_theme.as_deref().and_then(|n| themes.find(n));
 
         let mut bright = segmented(cx);
@@ -112,6 +148,26 @@ impl Workspace {
             );
         }
 
+        // Included themes: chips that show each theme's panel and accent.
+        let mut included = div().h_flex().flex_wrap().gap(px(4.));
+        for t in &themes.included {
+            let name = t.spec.name.clone();
+            let selected = user.is_some_and(|u| u.spec.name == name) && !themes.is_users(&name);
+            included = included.child(
+                theme_chip(
+                    &format!("pref-theme-{}", theme_id(&name)),
+                    &t.spec,
+                    selected,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let name = name.clone();
+                    this.change_look(|s| s.user_theme = Some(name), cx)
+                })),
+            );
+        }
+        let included = tid("pref-included-themes", included);
+
         // User themes, then what went wrong with the files that did not load.
         let caption = |text: String, color: Hsla| {
             div()
@@ -124,7 +180,7 @@ impl Workspace {
             let mut seg = segmented(cx);
             for t in &themes.themes {
                 let name = t.spec.name.clone();
-                let selected = user.is_some_and(|u| u.spec.name == name);
+                let selected = user.is_some_and(|u| u.spec.name == name) && themes.is_users(&name);
                 seg = seg.child(
                     segment(
                         SharedString::from(format!("pref-theme-{}", theme_id(&name))),
@@ -273,6 +329,12 @@ impl Workspace {
                 &t!("appearance-interface"),
                 bright,
                 None,
+                cx,
+            ))
+            .child(Self::pref_row(
+                &t!("appearance-included-themes"),
+                included,
+                Some(caption(t!("appearance-included-note"), p.muted).into_any_element()),
                 cx,
             ))
             .child(Self::pref_row(

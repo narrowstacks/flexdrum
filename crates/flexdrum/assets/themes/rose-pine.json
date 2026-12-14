@@ -1,0 +1,22 @@
+{
+  "name": "Rosé Pine",
+  "base": "Dark",
+  "surfaces": {
+    "app": "#191724",
+    "panel": "#1f1d2e",
+    "raised": "#26233a",
+    "hover": "#403d52",
+    "border": "#403d52"
+  },
+  "text": {
+    "fg": "#e0def4",
+    "muted": "#908caa",
+    "disabled": "#88859c"
+  },
+  "accent": "#c4a7e7",
+  "semantic": {
+    "danger": "#eb6f92",
+    "ok": "#9ccfd8",
+    "warn": "#f6c177"
+  }
+}
